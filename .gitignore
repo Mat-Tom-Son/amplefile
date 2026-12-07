@@ -28,3 +28,8 @@ desktop/assets/brand/concepts/
 
 .DS_Store
 Thumbs.db
+
+# Cargo build output for the native workspace.
+/target/
+/benchmarks/native/target/
+/benchmarks/native/window/target/

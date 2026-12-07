@@ -1,0 +1,20 @@
+{
+  "schemaVersion": "0.2.0",
+  "checkpointId": "cp-20261207063000-0d1650c9",
+  "createdAt": "2026-12-07T06:30:00.260Z",
+  "label": "Before adding 1 item",
+  "reason": "pre_add",
+  "scope": "targeted",
+  "manifestHash": "660d30e97528bbd682ea289fea37cd08143fa382bf591d96ebce1141cbe2178a",
+  "fileCount": 0,
+  "totalBytes": 0,
+  "skippedLargeFiles": [],
+  "skippedFiles": [],
+  "captureRoots": [],
+  "deleteOnRestore": [
+    "Linux-ready.txt"
+  ],
+  "movesOnRestore": [],
+  "directories": [],
+  "files": []
+}

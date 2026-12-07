@@ -1,0 +1,818 @@
+use super::*;
+use crate::EntryKind;
+use rustix::fs::{Mode, OFlags, RenameFlags};
+use std::{
+    ffi::{CStr, OsStr},
+    fs::FileTimes,
+    os::unix::ffi::OsStrExt,
+};
+use xattr::FileExt;
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreatedEntry {
+    pub created: bool,
+    pub path: String,
+    pub kind: &'static str,
+    pub safety_checkpoint_id: String,
+}
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddedFiles {
+    pub copied: Vec<String>,
+    pub checkpoint_id: String,
+}
+
+pub fn safe_name(name: &str) -> io::Result<()> {
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_uppercase();
+    let windows_device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (stem.len() == 4
+            && (stem.starts_with("COM") || stem.starts_with("LPT"))
+            && matches!(stem.as_bytes()[3], b'1'..=b'9'));
+    if name.trim().is_empty()
+        || name.ends_with('.')
+        || name.encode_utf16().count() > 240
+        || windows_device
+        || name.chars().any(|c| c < ' ' || "\\/:*?\"<>|".contains(c))
+        || path_reserved(Path::new(name))
+    {
+        return Err(invalid(
+            "Choose a permitted filename of at most 240 characters.",
+        ));
+    }
+    Ok(())
+}
+fn exists(dir: &OwnedFd, name: &str) -> io::Result<bool> {
+    match fs::statat(dir, name, AtFlags::SYMLINK_NOFOLLOW) {
+        Ok(_) => Ok(true),
+        Err(rustix::io::Errno::NOENT) => Ok(false),
+        Err(e) => Err(e.into()),
+    }
+}
+fn fresh_name(dir: &OwnedFd, reserved: &HashSet<String>, name: &str) -> io::Result<String> {
+    let path = Path::new(name);
+    let stem = path.file_stem().unwrap().to_str().unwrap();
+    let extension = &name[stem.len()..];
+    for n in 0..10000 {
+        let candidate = match n {
+            0 => name.to_owned(),
+            1 => format!("{stem} copy{extension}"),
+            n => format!("{stem} copy {n}{extension}"),
+        };
+        if !reserved.contains(&candidate) && !exists(dir, &candidate)? {
+            return Ok(candidate);
+        }
+    }
+    Err(invalid("Too many copies of this name in the destination."))
+}
+pub(super) fn check_parent(
+    scope: &Scope,
+    parent: &OwnedFd,
+    path: &Path,
+    expected_id: &str,
+) -> io::Result<()> {
+    let (now, _) = scope.parent(path)?;
+    let original = fs::fstat(parent)?;
+    let current = fs::fstat(&now)?;
+    let current_root = root_dir(&scope.path)?;
+    let root = fs::fstat(&scope.root)?;
+    let live = fs::fstat(&current_root)?;
+    let identity = identity_from(json_at(
+        &child_dir(&current_root, ".amplefile")?,
+        MANIFEST,
+        1024 * 1024,
+    )?)?;
+    if root.st_dev != live.st_dev
+        || root.st_ino != live.st_ino
+        || original.st_dev != current.st_dev
+        || original.st_ino != current.st_ino
+        || identity.id != expected_id
+    {
+        return Err(invalid(
+            "The destination changed during this file operation.",
+        ));
+    }
+    Ok(())
+}
+pub(super) fn discard_checkpoint(history: &OwnedFd, id: &str) -> io::Result<()> {
+    let dir = child_dir(history, "checkpoints")?;
+    fs::unlinkat(&dir, format!("{id}.json").as_str(), AtFlags::empty())?;
+    fs::fsync(&dir)?;
+    Ok(())
+}
+pub fn create_entry(
+    state: &Path,
+    folder: &ConnectedFolder,
+    path: &Path,
+    kind: EntryKind,
+) -> io::Result<CreatedEntry> {
+    let label = match kind {
+        EntryKind::File => "file",
+        EntryKind::Folder => "folder",
+        _ => return Err(invalid("Choose file or folder.")),
+    };
+    let scope = Scope::new(state, folder, true)?;
+    let text = relative(path)?;
+    let (parent, name) = scope.parent(path)?;
+    safe_name(&name)?;
+    let history = scope.history(true)?.unwrap();
+    fs::flock(&history, FlockOperation::LockExclusive)?;
+    if exists(&parent, &name)? {
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "That name already exists.",
+        ));
+    }
+    let safety = persist(
+        &scope,
+        &history,
+        Capture::default(),
+        Plan {
+            moves: vec![],
+            kind: "targeted",
+            reason: "pre_create",
+            label: Some(&format!("Before creating {name}")),
+            roots: vec![],
+            delete: vec![text.to_owned()],
+        },
+    )?;
+    let id = safety.checkpoint.checkpoint_id;
+    let create = || -> io::Result<()> {
+        check_parent(&scope, &parent, path, &folder.id)?;
+        if kind == EntryKind::Folder {
+            fs::mkdirat(&parent, name.as_str(), Mode::from_raw_mode(0o777))?;
+        } else {
+            let fd = fs::openat(
+                &parent,
+                name.as_str(),
+                OFlags::WRONLY | OFlags::CLOEXEC | OFlags::EXCL | OFlags::CREATE,
+                Mode::from_raw_mode(0o666),
+            )?;
+            drop(fd);
+        }
+        Ok(())
+    };
+    if let Err(error) = create() {
+        discard_checkpoint(&history, &id)?;
+        return Err(error);
+    }
+    fs::fsync(&parent)?;
+    Ok(CreatedEntry {
+        created: true,
+        path: text.into(),
+        kind: label,
+        safety_checkpoint_id: id,
+    })
+}
+
+// A staging directory lives on the destination volume. All names, including
+// symlinks and non-UTF-8 names inside a copied folder, are handled by fd.
+pub(super) struct Stage {
+    pub(super) preserve: bool,
+    parent: OwnedFd,
+    pub(super) name: String,
+    pub(super) dir: OwnedFd,
+}
+impl Stage {
+    pub(super) fn new(parent: &OwnedFd) -> io::Result<Self> {
+        let name = format!(".amplefile-copy-{}", uuid::Uuid::new_v4());
+        fs::mkdirat(parent, name.as_str(), Mode::from_raw_mode(0o700))?;
+        Ok(Self {
+            preserve: false,
+            parent: rustix::io::dup(parent)?,
+            dir: child_dir(parent, &name)?,
+            name,
+        })
+    }
+}
+impl Drop for Stage {
+    fn drop(&mut self) {
+        if self.preserve {
+            return;
+        }
+        // Remove only our own staging root; another app may have renamed it.
+        if let (Ok(actual), Ok(original)) = (
+            fs::statat(&self.parent, self.name.as_str(), AtFlags::SYMLINK_NOFOLLOW),
+            fs::fstat(&self.dir),
+        ) && actual.st_dev == original.st_dev
+            && actual.st_ino == original.st_ino
+        {
+            let _ = clear_stage(&self.dir);
+            let _ = fs::unlinkat(&self.parent, self.name.as_str(), AtFlags::REMOVEDIR);
+        }
+    }
+}
+
+fn real_child(dir: &OwnedFd, name: &CStr) -> io::Result<OwnedFd> {
+    Ok(fs::openat(
+        dir,
+        name,
+        OFlags::CLOEXEC | OFlags::DIRECTORY | OFlags::RDONLY | OFlags::NOFOLLOW,
+        Mode::empty(),
+    )?)
+}
+fn clear_stage(dir: &OwnedFd) -> io::Result<()> {
+    fs::fchmod(dir, Mode::from_raw_mode(0o700))?;
+    for entry in fs::Dir::read_from(dir)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if matches!(name.to_bytes(), b"." | b"..") {
+            continue;
+        }
+        let info = fs::statat(dir, name, AtFlags::SYMLINK_NOFOLLOW)?;
+        let flags = if DiskType::from_raw_mode(info.st_mode) == DiskType::Directory {
+            let child = real_child(dir, name)?;
+            if !crate::portable::same_mount(dir, &child)? {
+                return Err(invalid("A mount inside the staging folder was preserved."));
+            }
+            clear_stage(&child)?;
+            AtFlags::REMOVEDIR
+        } else {
+            AtFlags::empty()
+        };
+        fs::unlinkat(dir, name, flags)?;
+    }
+    Ok(())
+}
+
+fn copy_metadata(source: &File, dest: &File) -> io::Result<()> {
+    let info = source.metadata()?;
+    match source.list_xattr() {
+        Ok(attrs) => {
+            for name in attrs {
+                #[cfg(target_os = "linux")]
+                if name.as_bytes().starts_with(b"security.")
+                    || name.as_bytes().starts_with(b"trusted.")
+                {
+                    continue;
+                }
+                if let Some(data) = source.get_xattr(&name)? {
+                    dest.set_xattr(&name, &data)?;
+                }
+            }
+        }
+        Err(e) if e.kind() == io::ErrorKind::Unsupported => {}
+        Err(e) => return Err(e),
+    }
+    dest.set_permissions(std::fs::Permissions::from_mode(info.mode() & 0o777))?;
+    dest.set_times(
+        FileTimes::new()
+            .set_accessed(info.accessed()?)
+            .set_modified(info.modified()?),
+    )?;
+    dest.sync_all()?;
+    Ok(())
+}
+struct CopyPolicy<'a> {
+    source_owner: Option<&'a Scope>,
+    allow_top_link: bool,
+    omit_reserved: bool,
+    destination: (u64, u64),
+}
+
+fn copy_tree(
+    policy: &CopyPolicy<'_>,
+    source: &OwnedFd,
+    src: &CStr,
+    dest: &OwnedFd,
+    name: &CStr,
+    top: bool,
+) -> io::Result<()> {
+    let info = fs::statat(source, src, AtFlags::SYMLINK_NOFOLLOW)?;
+    match DiskType::from_raw_mode(info.st_mode) {
+        DiskType::Symlink if !top || policy.allow_top_link => {
+            let target = fs::readlinkat(source, src, Vec::new())?;
+            fs::symlinkat(target.as_c_str(), dest, name)?;
+        }
+        DiskType::RegularFile => {
+            let mut input = File::from(fs::openat(
+                source,
+                src,
+                OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+                Mode::empty(),
+            )?);
+            let before = input.metadata()?;
+            if !before.is_file()
+                || before.dev() != crate::portable::device(&info)
+                || before.ino() != info.st_ino
+            {
+                return Err(invalid("Source changed before copying."));
+            }
+            let mut output = File::from(fs::openat(
+                dest,
+                name,
+                OFlags::CREATE | OFlags::EXCL | OFlags::WRONLY | OFlags::CLOEXEC,
+                Mode::from_raw_mode(0o600),
+            )?);
+            let count = io::copy(&mut (&mut input).take(before.len() + 1), &mut output)?;
+            if count != before.len() || !same(&before, &input.metadata()?) {
+                return Err(invalid("Source changed during copying."));
+            }
+            copy_metadata(&input, &output)?;
+        }
+        DiskType::Directory => {
+            if policy.destination == (crate::portable::device(&info), info.st_ino) {
+                return Err(invalid("A folder cannot be copied into itself."));
+            }
+            let input = real_child(source, src)?;
+            if let Some(scope) = policy.source_owner {
+                scope.assert_own_dir(&input)?;
+            }
+            let before = File::from(rustix::io::dup(&input)?).metadata()?;
+            if before.dev() != crate::portable::device(&info) || before.ino() != info.st_ino {
+                return Err(invalid("Source folder changed before copying."));
+            }
+            fs::mkdirat(dest, name, Mode::from_raw_mode(0o700))?;
+            let output = real_child(dest, name)?;
+            for entry in fs::Dir::read_from(&input)? {
+                let entry = entry?;
+                let child = entry.file_name();
+                if matches!(child.to_bytes(), b"." | b"..") {
+                    continue;
+                }
+                if child.to_str().is_ok_and(|s| {
+                    if policy.omit_reserved {
+                        path_reserved(Path::new(s))
+                    } else {
+                        folded(s) == ".amplefile"
+                    }
+                }) {
+                    continue;
+                }
+                copy_tree(policy, &input, child, &output, child, false)?;
+            }
+            let input = File::from(input);
+            if !same(&before, &input.metadata()?) {
+                return Err(invalid("Source folder changed during copying."));
+            }
+            copy_metadata(&input, &File::from(output))?;
+        }
+        _ => return Err(invalid("Choose a regular file or folder to add.")),
+    }
+    Ok(())
+}
+
+// A published item is withdrawn only if the entire copy still has the same
+// identities and times recorded before publication. Never erase later edits.
+pub(super) fn fingerprint(parent: &OwnedFd, name: &CStr) -> io::Result<Vec<u8>> {
+    fn walk(dir: &OwnedFd, name: &CStr, top: bool, hash: &mut Sha256) -> io::Result<()> {
+        let s = fs::statat(dir, name, AtFlags::SYMLINK_NOFOLLOW)?;
+        for v in [
+            s.st_dev as i128,
+            s.st_ino as i128,
+            s.st_mode as i128,
+            s.st_size as i128,
+            s.st_mtime as i128,
+            s.st_mtime_nsec as i128,
+        ] {
+            hash.update(v.to_le_bytes());
+        }
+        if !top {
+            hash.update((s.st_ctime as i128).to_le_bytes());
+            hash.update((s.st_ctime_nsec as i128).to_le_bytes());
+        }
+        if DiskType::from_raw_mode(s.st_mode) == DiskType::Directory {
+            let child = real_child(dir, name)?;
+            let mut names = Vec::new();
+            for e in fs::Dir::read_from(&child)? {
+                let e = e?;
+                if !matches!(e.file_name().to_bytes(), b"." | b"..") {
+                    names.push(e.file_name().to_owned())
+                }
+            }
+            names.sort();
+            for entry in names {
+                hash.update(entry.as_bytes_with_nul());
+                walk(&child, &entry, false, hash)?;
+            }
+        }
+        Ok(())
+    }
+    let mut hash = Sha256::new();
+    walk(parent, name, true, &mut hash)?;
+    Ok(hash.finalize().to_vec())
+}
+
+struct NewParents {
+    created: Vec<(OwnedFd, String, u64, u64)>,
+    keep: bool,
+}
+impl Drop for NewParents {
+    fn drop(&mut self) {
+        if self.keep {
+            return;
+        }
+        for (dir, name, dev, ino) in self.created.iter().rev() {
+            if fs::statat(dir, name.as_str(), AtFlags::SYMLINK_NOFOLLOW)
+                .is_ok_and(|s| crate::portable::device(&s) == *dev && s.st_ino == *ino)
+            {
+                // User-created content keeps a newly created parent in place.
+                let _ = fs::unlinkat(dir, name.as_str(), AtFlags::REMOVEDIR);
+            }
+        }
+    }
+}
+fn target_folder(scope: &Scope, to: &Path) -> io::Result<(OwnedFd, NewParents)> {
+    scope.contains(to)?;
+    let mut new = NewParents {
+        created: vec![],
+        keep: false,
+    };
+    let mut dir = rustix::io::dup(&scope.root)?;
+    for component in to.components() {
+        let Component::Normal(name) = component else {
+            return Err(invalid("Invalid destination folder."));
+        };
+        let name = name.to_str().unwrap();
+        let next = if let Some(fd) = optional(child_dir(&dir, name))? {
+            fd
+        } else {
+            let made = match fs::mkdirat(&dir, name, Mode::from_raw_mode(0o777)) {
+                Ok(()) => true,
+                Err(rustix::io::Errno::EXIST) => false,
+                Err(e) => return Err(e.into()),
+            };
+            let fd = child_dir(&dir, name)?;
+            if made {
+                let info = fs::fstat(&fd)?;
+                new.created.push((
+                    rustix::io::dup(&dir)?,
+                    name.into(),
+                    crate::portable::device(&info),
+                    info.st_ino,
+                ));
+                fs::fsync(&dir)?;
+            }
+            fd
+        };
+        scope.assert_own_dir(&next)?;
+        dir = next;
+    }
+    Ok((dir, new))
+}
+
+pub fn add_files(
+    state: &Path,
+    folder: &ConnectedFolder,
+    sources: &[PathBuf],
+    to: &Path,
+) -> io::Result<AddedFiles> {
+    add_scoped(
+        state,
+        folder,
+        CopySources {
+            paths: sources,
+            owner: None,
+        },
+        to,
+    )
+}
+pub fn copy_from_connected_folder(
+    state: &Path,
+    source: &ConnectedFolder,
+    paths: &[PathBuf],
+    dest: &ConnectedFolder,
+    to: &Path,
+) -> io::Result<AddedFiles> {
+    if source.id == dest.id {
+        return Err(invalid("Choose two distinct Connected Folders."));
+    }
+    let source = Scope::new(state, source, false)?;
+    add_scoped(
+        state,
+        dest,
+        CopySources {
+            paths,
+            owner: Some(&source),
+        },
+        to,
+    )
+}
+#[derive(Clone, Copy)]
+struct CopySources<'a> {
+    paths: &'a [PathBuf],
+    owner: Option<&'a Scope>,
+}
+
+fn add_scoped(
+    state: &Path,
+    folder: &ConnectedFolder,
+    sources: CopySources<'_>,
+    to: &Path,
+) -> io::Result<AddedFiles> {
+    if sources.paths.is_empty() {
+        return Err(invalid("Choose at least one file or folder to add."));
+    }
+    let scope = Scope::new(state, folder, true)?;
+    let destination = if to.as_os_str().is_empty() || to == Path::new(".") {
+        Path::new("")
+    } else {
+        relative(to)?;
+        to
+    };
+    let history = scope.history(true)?.unwrap();
+    fs::flock(&history, FlockOperation::LockExclusive)?;
+    let (parent, mut parents) = target_folder(&scope, destination)?;
+    let result = copy_batch(
+        &parent,
+        &scope.path.join(destination),
+        sources,
+        false,
+        |source| {
+            if source.starts_with(&scope.path)
+                || scope.path.starts_with(source)
+                || source.starts_with(state)
+                || state.starts_with(source)
+            {
+                return Err(invalid(
+                    "Choose material outside this Connected Folder and application data.",
+                ));
+            }
+            Ok(())
+        },
+        |name| {
+            if let Some(owner) = sources.owner {
+                owner.verify_root()?;
+            }
+            check_parent(&scope, &parent, &destination.join(name), &folder.id)
+        },
+        |names| {
+            let copied = names
+                .iter()
+                .map(|n| path_text(&destination.join(n)).map(str::to_owned))
+                .collect::<io::Result<Vec<_>>>()?;
+            let label = format!(
+                "Before adding {} item{}",
+                copied.len(),
+                if copied.len() == 1 { "" } else { "s" }
+            );
+            let cp = persist(
+                &scope,
+                &history,
+                Capture::default(),
+                Plan {
+                    moves: vec![],
+                    kind: "targeted",
+                    reason: "pre_add",
+                    label: Some(&label),
+                    roots: vec![],
+                    delete: copied.clone(),
+                },
+            )?;
+            Ok(AddedFiles {
+                copied,
+                checkpoint_id: cp.checkpoint.checkpoint_id,
+            })
+        },
+    )?;
+    parents.keep = true;
+    Ok(result)
+}
+
+/// Host callers hold their plain-folder ownership reservation through this
+/// call. Re-resolve the directory identity at each no-replace publication.
+pub fn copy_to_plain(destination: &Path, sources: &[PathBuf]) -> io::Result<Vec<PathBuf>> {
+    let path = std::fs::canonicalize(destination)?;
+    if path_reserved(&path) || path_reserved(destination) {
+        return Err(invalid("Choose a content folder."));
+    }
+    let dir = crate::portable::root_dir_no_link(destination)?;
+    let pinned = fs::fstat(&dir)?;
+    copy_batch(
+        &dir,
+        &path,
+        CopySources {
+            paths: sources,
+            owner: None,
+        },
+        true,
+        |_| Ok(()),
+        |_| {
+            let live = fs::fstat(crate::portable::root_dir_no_link(destination)?)?;
+            if live.st_dev != pinned.st_dev || live.st_ino != pinned.st_ino {
+                return Err(invalid("The destination folder changed."));
+            }
+            Ok(())
+        },
+        |names| Ok(names.iter().map(|n| path.join(n)).collect()),
+    )
+}
+
+fn copy_batch<T>(
+    parent: &OwnedFd,
+    target: &Path,
+    sources: CopySources<'_>,
+    plain: bool,
+    allow: impl Fn(&Path) -> io::Result<()>,
+    verify: impl Fn(&OsStr) -> io::Result<()>,
+    commit: impl FnOnce(&[String]) -> io::Result<T>,
+) -> io::Result<T> {
+    use std::ffi::CString;
+    if sources.paths.is_empty() {
+        return Err(invalid("Choose at least one source to copy."));
+    }
+    let pinned = fs::fstat(parent)?;
+    let policy = CopyPolicy {
+        source_owner: sources.owner,
+        allow_top_link: plain,
+        omit_reserved: plain,
+        destination: (crate::portable::device(&pinned), pinned.st_ino),
+    };
+    let mut stage = Stage::new(parent)?;
+
+    let mut copied = vec![];
+    let mut reserved = HashSet::new();
+    let mut plans = Vec::new();
+    for source in sources.paths {
+        let (physical, source_dir) = if let Some(owner) = sources.owner {
+            let (dir, _) = owner.parent(source)?;
+            if owner.nested.iter().any(|nested| nested.starts_with(source)) {
+                return Err(invalid("This selection contains another Connected Folder."));
+            }
+            (owner.path.join(source), dir)
+        } else {
+            let source = std::path::absolute(source)?;
+            let base = source
+                .file_name()
+                .ok_or_else(|| invalid("Invalid source filename."))?;
+            let base_dir = std::fs::canonicalize(source.parent().unwrap())?;
+            (base_dir.join(base), root_dir(&base_dir)?)
+        };
+        if path_reserved(source) || path_reserved(&physical) || target.starts_with(&physical) {
+            return Err(invalid(
+                "Select material outside the destination folder's ancestors and metadata.",
+            ));
+        }
+        allow(&physical)?;
+        let name = physical
+            .file_name()
+            .and_then(OsStr::to_str)
+            .ok_or_else(|| invalid("Invalid source filename."))?;
+        if !plain {
+            safe_name(name)?;
+        }
+        let dest = fresh_name(parent, &reserved, name)?;
+        let source_name = CString::new(name).unwrap();
+        let dest_name = CString::new(dest.as_str()).unwrap();
+
+        copy_tree(
+            &policy,
+            &source_dir,
+            &source_name,
+            &stage.dir,
+            &dest_name,
+            true,
+        )?;
+        plans.push((dest_name.clone(), fingerprint(&stage.dir, &dest_name)?));
+        reserved.insert(dest.clone());
+        copied.push(dest);
+    }
+    let mut published = 0;
+    let result = (|| -> io::Result<T> {
+        for (name, _) in &plans {
+            verify(OsStr::from_bytes(name.as_bytes()))?;
+            fs::renameat_with(
+                &stage.dir,
+                name.as_c_str(),
+                parent,
+                name.as_c_str(),
+                RenameFlags::NOREPLACE,
+            )?;
+            published += 1;
+        }
+        fs::fsync(parent)?;
+        commit(&copied)
+    })();
+    match result {
+        Ok(result) => Ok(result),
+        Err(error) => {
+            for (name, stamp) in plans[..published].iter().rev() {
+                if fingerprint(parent, name)? != *stamp {
+                    return Err(io::Error::other(format!(
+                        "{error}. A copied item changed before rollback and was preserved."
+                    )));
+                }
+                fs::renameat_with(
+                    parent,
+                    name.as_c_str(),
+                    &stage.dir,
+                    name.as_c_str(),
+                    RenameFlags::NOREPLACE,
+                )?;
+                if fingerprint(&stage.dir, name)? != *stamp {
+                    // If another app has already created a new item at the old
+                    // name, keep both entries, including the changed copy.
+                    let restore = fs::renameat_with(
+                        &stage.dir,
+                        name.as_c_str(),
+                        parent,
+                        name.as_c_str(),
+                        RenameFlags::NOREPLACE,
+                    );
+                    if restore.is_err() {
+                        stage.preserve = true;
+                    }
+                    return Err(io::Error::other(format!(
+                        "{error}. A concurrent edit was preserved during rollback."
+                    )));
+                }
+            }
+            fs::fsync(parent)?;
+            Err(error)
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RenamedEntry {
+    pub from_path: String,
+    pub path: String,
+    pub prior_name: String,
+    pub kind: &'static str,
+    pub safety_checkpoint_id: String,
+}
+
+pub fn rename_entry(
+    state: &Path,
+    folder: &ConnectedFolder,
+    path: &Path,
+    new_name: &str,
+) -> io::Result<RenamedEntry> {
+    safe_name(new_name)?;
+    let scope = Scope::new(state, folder, true)?;
+    let source = relative(path)?;
+    let (dir, prior_name) = scope.parent(path)?;
+    let to = path.parent().unwrap().join(new_name);
+    scope.contains(&to)?;
+    if scope
+        .nested
+        .iter()
+        .any(|p| p.starts_with(path) || p.starts_with(&to))
+    {
+        return Err(invalid("This item contains a registered Connected Folder."));
+    }
+    let history = scope.history(true)?.unwrap();
+    fs::flock(&history, FlockOperation::LockExclusive)?;
+    let before = fs::statat(&dir, prior_name.as_str(), AtFlags::SYMLINK_NOFOLLOW)?;
+    let kind = match DiskType::from_raw_mode(before.st_mode) {
+        DiskType::RegularFile | DiskType::Symlink => "file",
+        DiskType::Directory => {
+            scope.assert_own_dir(&child_dir(&dir, &prior_name)?)?;
+            "folder"
+        }
+        _ => return Err(invalid("Choose a file or folder to rename.")),
+    };
+    if exists(&dir, new_name)? {
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "That name already exists.",
+        ));
+    }
+    let to_text = path_text(&to)?;
+    let cp = persist(
+        &scope,
+        &history,
+        Capture::default(),
+        Plan {
+            kind: "targeted",
+            reason: "pre_rename",
+            label: Some(&format!("Before renaming {source}")),
+            roots: vec![],
+            delete: vec![],
+            moves: vec![serde_json::json!({"fromPath":to_text,"toPath":source})],
+        },
+    )?;
+    let id = cp.checkpoint.checkpoint_id;
+    let action = || -> io::Result<()> {
+        check_parent(&scope, &dir, path, &folder.id)?;
+        let current = fs::statat(&dir, prior_name.as_str(), AtFlags::SYMLINK_NOFOLLOW)?;
+        if current.st_dev != before.st_dev || current.st_ino != before.st_ino {
+            return Err(invalid("The source changed before renaming."));
+        }
+        fs::renameat_with(
+            &dir,
+            prior_name.as_str(),
+            &dir,
+            new_name,
+            RenameFlags::NOREPLACE,
+        )?;
+        Ok(())
+    };
+    if let Err(error) = action() {
+        discard_checkpoint(&history, &id)?;
+        return Err(error);
+    }
+    fs::fsync(&dir)?;
+    Ok(RenamedEntry {
+        from_path: source.into(),
+        path: to_text.into(),
+        prior_name,
+        kind,
+        safety_checkpoint_id: id,
+    })
+}

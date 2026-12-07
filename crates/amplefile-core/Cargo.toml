@@ -1,0 +1,33 @@
+[package]
+name = "amplefile-core"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+icu_normalizer = "2"
+icu_properties = "2"
+rustix = { version = "1", features = ["fs"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+base64 = "0.22"
+xattr = "1"
+ignore = "0.4"
+uuid = { version = "1", features = ["v4"] }
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+flate2 = "1.1.11"
+llama-cpp-2 = { version = "0.1.161", default-features = false, optional = true }
+
+[dev-dependencies]
+tempfile = "3"
+
+[features]
+llama-cpp-2 = ["dep:llama-cpp-2"]
+
+[[bin]]
+name = "amplefile-index-worker"
+path = "src/bin/index_worker.rs"
+required-features = ["llama-cpp-2"]

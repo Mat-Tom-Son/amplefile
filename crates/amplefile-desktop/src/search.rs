@@ -1,0 +1,172 @@
+use super::*;
+use amplefile_core::{SearchOptions, SearchPage};
+use gpui_component::input::{InputEvent, InputState};
+use std::time::Duration;
+
+actions!(folder_search, [FindFiles, CloseSearch]);
+pub struct Hit {
+    pub path: PathBuf,
+    pub title: String,
+    pub detail: String,
+    pub directory: bool,
+}
+pub struct FileSearch {
+    pub input: Entity<InputState>,
+    pub open: bool,
+    pub running: bool,
+    pub stopped: bool,
+    pub partial: bool,
+    pub hits: Vec<Hit>,
+    pub error: Option<String>,
+    pub cursor: Option<String>,
+    generation: u64,
+}
+impl FileSearch {
+    pub fn new(w: &mut Window, cx: &mut Context<FileManager>) -> Self {
+        let input = cx.new(|cx| InputState::new(w, cx).placeholder("Search Names and File Text"));
+        cx.subscribe_in(&input, w, |this, _, e, _, cx| {
+            if matches!(e, InputEvent::Change) && this.search.open {
+                this.search_files(false, cx)
+            }
+        })
+        .detach();
+        Self {
+            input,
+            open: false,
+            running: false,
+            stopped: false,
+            partial: false,
+            hits: vec![],
+            error: None,
+            cursor: None,
+            generation: 0,
+        }
+    }
+    pub fn close(&mut self, w: &mut Window, cx: &mut Context<FileManager>) {
+        self.generation += 1;
+        self.open = false;
+        self.running = false;
+        self.stopped = false;
+        self.hits.clear();
+        self.cursor = None;
+        self.error = None;
+        self.input.update(cx, |s, cx| s.set_value("", w, cx));
+    }
+}
+impl FileManager {
+    pub fn toggle_search(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.search.open {
+            self.search.close(w, cx);
+            self.focus.focus(w)
+        } else {
+            self.search.open = true;
+            self.search.input.update(cx, |s, cx| s.focus(w, cx));
+        }
+        cx.notify()
+    }
+    pub fn search_files(&mut self, resume: bool, cx: &mut Context<Self>) {
+        let query = self.search.input.read(cx).value().trim().to_owned();
+        if !resume {
+            self.search.generation += 1;
+            self.search.hits.clear();
+            self.search.cursor = None;
+            self.search.partial = false;
+        }
+        self.search.error = None;
+        self.search.stopped = false;
+        self.search.running = !query.is_empty();
+        cx.notify();
+        if query.is_empty() {
+            return;
+        }
+        let hidden = self.hidden;
+        let generation = self.search.generation;
+        let state = self.state.clone();
+        let folder = self.folder.clone();
+        let path = self.path.clone();
+        let mut cursor = self.search.cursor.clone();
+        let root = folder
+            .as_ref()
+            .map(|f| f.root.clone())
+            .unwrap_or_else(|| path.clone());
+        cx.spawn(async move |this, cx| {
+            if !resume {
+                cx.background_executor()
+                    .timer(Duration::from_millis(180))
+                    .await;
+            }
+            loop {
+                let active = this.update(cx, |this, cx| {
+                    if this.search.generation != generation || !this.search.open {
+                        return false;
+                    }
+                    if this.search.stopped {
+                        this.search.running = false;
+                        cx.notify();
+                        return false;
+                    }
+                    true
+                });
+                if !matches!(active, Ok(true)) {
+                    break;
+                }
+                let (state, folder, path, query) =
+                    (state.clone(), folder.clone(), path.clone(), query.clone());
+                let options = SearchOptions {
+                    show_hidden: hidden,
+                    path: folder
+                        .as_ref()
+                        .and_then(|f| path.strip_prefix(&f.root).ok().map(Path::to_owned)),
+                    cursor,
+                    ..Default::default()
+                };
+                let page = cx
+                    .background_executor()
+                    .spawn(async move {
+                        if let Some(f) = folder {
+                            amplefile_core::search_files(&state, &f, &query, &options)
+                        } else {
+                            amplefile_core::search_standard_folder(&state, &path, &query, &options)
+                        }
+                    })
+                    .await;
+                cursor = page.as_ref().ok().and_then(|page| page.next_cursor.clone());
+                let keep = this.update(cx, |this, cx| {
+                    if this.search.generation != generation {
+                        return false;
+                    }
+                    match page {
+                        Ok(page) => this.accept_page(page, &root),
+                        Err(e) => {
+                            this.search.error = Some(e.to_string());
+                            this.search.cursor = None;
+                        }
+                    }
+                    this.search.running = this.search.cursor.is_some() && !this.search.stopped;
+                    cx.notify();
+                    this.search.running
+                });
+                if !matches!(keep, Ok(true)) {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+    fn accept_page(&mut self, page: SearchPage, root: &Path) {
+        self.search.cursor = page.next_cursor;
+        self.search.partial = self.search.cursor.is_none() && !page.coverage.complete;
+        self.search.hits.extend(page.names.into_iter().map(|m| Hit {
+            path: root.join(&m.path),
+            title: m.name,
+            detail: m.path,
+            directory: m.kind == "folder",
+        }));
+        self.search.hits.extend(page.files.into_iter().map(|m| Hit {
+            path: root.join(&m.path),
+            title: format!("{} · {}", m.path, m.line),
+            detail: m.preview,
+            directory: false,
+        }));
+    }
+}

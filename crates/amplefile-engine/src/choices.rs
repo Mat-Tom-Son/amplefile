@@ -1,0 +1,290 @@
+//! The released machine-local file is shared with the model pickers. Unknown
+//! harness IDs must round-trip, including choices for a disconnected folder.
+use crate::{Engine, Harness, HarnessModels, ModelInfo, invalid, lock, store};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{collections::BTreeMap, fs, io, os::unix::fs::DirBuilderExt, path::PathBuf};
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct ModelChoice {
+    pub id: Harness,
+    pub model: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thinking: Option<String>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SavedChoice {
+    pub id: String,
+    pub model: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thinking: Option<String>,
+    #[serde(flatten)]
+    extra: BTreeMap<String, Value>,
+}
+impl SavedChoice {
+    fn known(&self) -> Option<ModelChoice> {
+        Some(ModelChoice {
+            id: self.id.parse().ok()?,
+            model: self.model.clone(),
+            thinking: self.thinking.clone(),
+        })
+    }
+    fn valid(&self) -> bool {
+        !self.id.trim().is_empty()
+            && !self.model.trim().is_empty()
+            && self.thinking.as_ref().is_none_or(|s| !s.trim().is_empty())
+    }
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ModelChoices {
+    pub version: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default: Option<SavedChoice>,
+    pub scopes: BTreeMap<String, SavedChoice>,
+    pub chats: BTreeMap<String, SavedChoice>,
+    pub reasoning: BTreeMap<String, SavedChoice>,
+    #[serde(flatten)]
+    extra: BTreeMap<String, Value>,
+}
+fn chat_key(scope: &str, id: &str) -> String {
+    let hash = format!(
+        "{:x}",
+        Sha256::digest(format!("model\n{scope}\n{id}").as_bytes())
+    );
+    format!(
+        "{}-{}-5{}-8{}-{}",
+        &hash[..8],
+        &hash[8..12],
+        &hash[13..16],
+        &hash[17..20],
+        &hash[20..32]
+    )
+}
+fn find_model<'a>(catalog: &'a [HarnessModels], choice: &ModelChoice) -> Option<&'a ModelInfo> {
+    catalog
+        .iter()
+        .filter(|p| p.ready() && p.status.harness == choice.id)
+        .flat_map(|p| &p.models)
+        .find(|m| m.id == choice.model || m.aliases.contains(&choice.model))
+}
+impl ModelChoices {
+    fn own(&self, scope: Option<&str>, chat: Option<&str>) -> Option<&SavedChoice> {
+        let scope = scope?;
+        chat.and_then(|id| self.chats.get(&chat_key(scope, id)))
+            .or_else(|| self.scopes.get(scope))
+    }
+    fn first(catalog: &[HarnessModels]) -> io::Result<ModelChoice> {
+        catalog
+            .iter()
+            .find(|p| p.ready())
+            .map(|p| ModelChoice {
+                id: p.status.harness,
+                model: p.models[0].id.clone(),
+                thinking: None,
+            })
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::NotConnected,
+                    "Connect an AI agent app with an available model in Settings.",
+                )
+            })
+    }
+    fn resolve(
+        &self,
+        scope: Option<&str>,
+        chat: Option<&str>,
+        catalog: &[HarnessModels],
+    ) -> io::Result<ModelChoice> {
+        let local = self.own(scope, chat);
+        let mut resolved = [local, self.default.as_ref()]
+            .into_iter()
+            .flatten()
+            .filter_map(SavedChoice::known)
+            .find(|c| find_model(catalog, c).is_some())
+            .map_or_else(|| Self::first(catalog), Ok)?;
+        if let Some(pref) = scope
+            .and_then(|s| self.reasoning.get(s))
+            .and_then(SavedChoice::known)
+            && resolved.id == pref.id
+            && resolved.model == pref.model
+        {
+            resolved.thinking = pref.thinking
+        }
+        if let Some(level) = &resolved.thinking
+            && !find_model(catalog, &resolved)
+                .and_then(|m| m.reasoning.as_ref())
+                .is_some_and(|r| r.levels.contains(level))
+        {
+            resolved.thinking = None;
+        }
+        Ok(resolved)
+    }
+    pub(crate) fn selected_thinking(
+        &self,
+        scope: Option<&str>,
+        chat: &str,
+        harness: Harness,
+        model: Option<&str>,
+    ) -> Option<String> {
+        let model = model?;
+        [
+            scope.and_then(|s| self.reasoning.get(s)),
+            self.own(scope, Some(chat)),
+            self.default.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        .find(|c| c.id == harness.id() && c.model == model)?
+        .thinking
+        .clone()
+    }
+}
+impl Engine {
+    fn choices_path(&self) -> PathBuf {
+        self.inner.store.base.join("engine/harness-choices.json")
+    }
+    pub fn saved_models(&self) -> io::Result<ModelChoices> {
+        let path = self.choices_path();
+        let bytes = match fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                serde_json::to_vec(&json!({"version":1,"scopes":{},"reasoning":{},"chats":{}}))?
+            }
+            Err(e) => return Err(e),
+        };
+        let parsed = serde_json::from_slice::<ModelChoices>(&bytes);
+        match parsed {
+            Ok(file)
+                if file.version == 1
+                    && file
+                        .scopes
+                        .values()
+                        .chain(file.reasoning.values())
+                        .chain(file.chats.values())
+                        .chain(file.default.iter())
+                        .all(SavedChoice::valid) =>
+            {
+                Ok(file)
+            }
+            _ => Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!(
+                    "Check or restore the saved model choices at {}.",
+                    path.display()
+                ),
+            )),
+        }
+    }
+    fn write_models(&self, file: &ModelChoices) -> io::Result<()> {
+        let path = self.choices_path();
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(path.parent().expect("choices have a parent"))?;
+        let mut data = serde_json::to_vec_pretty(file)?;
+        data.push(b'\n');
+        store::atomic(&path, &data)
+    }
+    pub fn resolve_model(
+        &self,
+        scope: Option<&str>,
+        chat_id: Option<&str>,
+    ) -> io::Result<ModelChoice> {
+        self.saved_models()?
+            .resolve(scope, chat_id, &self.model_catalog(false))
+    }
+    pub fn choose_model(
+        &self,
+        scope: Option<&str>,
+        chat_id: Option<&str>,
+        choice: Option<ModelChoice>,
+    ) -> io::Result<()> {
+        if scope.is_some_and(str::is_empty)
+            || chat_id.is_some_and(|s| !amplefile_core::valid_chat_id(s))
+            || (chat_id.is_some() && scope.is_none())
+        {
+            return Err(invalid(
+                "Choose a Connected Folder or the AmpleFile Agent for this Chat.",
+            ));
+        }
+        let catalog = if choice.is_some() {
+            self.model_catalog(false)
+        } else {
+            vec![]
+        };
+        if let Some(c) = &choice {
+            let m = find_model(&catalog, c).ok_or_else(|| {
+                invalid(format!(
+                    "{} does not currently offer the model {}.",
+                    c.id.label(),
+                    c.model
+                ))
+            })?;
+            if let Some(level) = &c.thinking
+                && !m
+                    .reasoning
+                    .as_ref()
+                    .is_some_and(|r| r.levels.contains(level))
+            {
+                return Err(invalid(
+                    "This model does not offer the selected reasoning level.",
+                ));
+            }
+        }
+        let _write = lock(&self.inner.choice_writer);
+        let mut file = self.saved_models()?;
+        let choice = choice
+            .map(|c| serde_json::from_value::<SavedChoice>(serde_json::to_value(c)?))
+            .transpose()?;
+        match (scope, chat_id) {
+            (Some(scope), id) => {
+                if id.is_none() && file.default.is_none() && choice.is_some() {
+                    file.default = Some(serde_json::from_value(serde_json::to_value(
+                        ModelChoices::first(&catalog)?,
+                    )?)?);
+                }
+                let (group, key) = match id {
+                    Some(id) => (&mut file.chats, chat_key(scope, id)),
+                    None => (&mut file.scopes, scope.to_owned()),
+                };
+                if let Some(c) = choice {
+                    group.insert(key, c);
+                } else {
+                    group.remove(&key);
+                }
+            }
+            (None, None) => {
+                file.default = Some(
+                    choice.ok_or_else(|| invalid("Choose a harness and model for the default."))?,
+                )
+            }
+            (None, Some(_)) => unreachable!(),
+        }
+        self.write_models(&file)
+    }
+    pub fn set_thinking(&self, scope: &str, level: &str) -> io::Result<ModelChoice> {
+        if scope.is_empty() {
+            return Err(invalid("Choose where this reasoning level applies."));
+        }
+        let catalog = self.model_catalog(false);
+        let _write = lock(&self.inner.choice_writer);
+        let mut file = self.saved_models()?;
+        let mut choice = file.resolve(Some(scope), None, &catalog)?;
+        if !find_model(&catalog, &choice)
+            .and_then(|m| m.reasoning.as_ref())
+            .is_some_and(|r| r.levels.iter().any(|s| s == level))
+        {
+            return Err(invalid(
+                "This model does not offer the selected reasoning level.",
+            ));
+        }
+        choice.thinking = Some(level.into());
+        file.reasoning.insert(
+            scope.into(),
+            serde_json::from_value(serde_json::to_value(&choice)?)?,
+        );
+        self.write_models(&file)?;
+        Ok(choice)
+    }
+}

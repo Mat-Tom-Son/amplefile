@@ -1,0 +1,473 @@
+use crate::{
+    TurnRecord,
+    process::{self, Sink, Wire},
+};
+use serde_json::{Value, json};
+use std::{
+    io,
+    time::{Duration, Instant},
+};
+
+fn field<'a>(v: &'a Value, key: &str) -> io::Result<&'a str> {
+    v[key].as_str().filter(|v| !v.is_empty()).ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("The harness did not supply {key}."),
+        )
+    })
+}
+fn fail(v: &Value, reason: &str) -> io::Error {
+    io::Error::other(
+        v.as_str()
+            .unwrap_or(reason)
+            .chars()
+            .take(2048)
+            .collect::<String>(),
+    )
+}
+
+pub fn codex_init(wire: &mut Wire) -> io::Result<Value> {
+    let info=wire.call("initialize",json!({"clientInfo":{"name":"amplefile","title":"AmpleFile","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":false}}))?;
+    wire.send(json!({"method":"initialized","params":{}}))?;
+    Ok(info)
+}
+pub fn codex(
+    wire: &mut Wire,
+    sink: &mut Sink<'_>,
+    record: &TurnRecord,
+    standing: &str,
+) -> io::Result<()> {
+    codex_init(wire)?;
+    let mut params = json!({"cwd":record.request.cwd});
+    if !standing.is_empty() {
+        params["developerInstructions"] = json!(standing);
+    }
+    if let Some(model) = &record.request.model {
+        params["model"] = json!(model);
+    }
+    let thread = if let Some(id) = &record.session_id {
+        params["threadId"] = json!(id);
+        wire.call("thread/resume", params)?
+    } else {
+        wire.call("thread/start", params)?
+    };
+    let thread_id = field(&thread["thread"], "id")?;
+    sink.session(thread_id)?;
+    wire.session(thread_id);
+    let mut turn =
+        json!({"threadId":thread_id,"input":[{"type":"text","text":record.request.prompt}]});
+    if let Some(effort) = &record.thinking {
+        turn["effort"] = json!(effort);
+    }
+    let dispatch = wire.request("turn/start", turn)?;
+    // A fast harness can send deltas or a completion before it acknowledges turn/start.
+    let mut pending = Vec::new();
+    let mut pending_bytes = 0;
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let turn_id = loop {
+        let event = wire.next(Some(deadline))?;
+        if event.get("method").is_none() && event["id"].as_u64() == Some(dispatch) {
+            let response = process::result(&event)?;
+            break field(&response["turn"], "id")?.to_owned();
+        }
+        wire.handle_server_request(&event)?;
+        if event.get("id").is_none() && event["params"]["threadId"] == thread_id {
+            pending_bytes += event.to_string().len();
+            if pending_bytes > process::MAX_REPLY || pending.len() >= 1024 {
+                return Err(io::Error::other(
+                    "Too many events arrived before turn admission.",
+                ));
+            }
+            pending.push(event);
+        }
+    };
+    wire.set_cancel(json!({"id":99999,"method":"turn/interrupt","params":{"threadId":thread_id,"turnId":turn_id}}));
+    let mut pending = pending.into_iter();
+    let mut messages = CodexMessages::default();
+    loop {
+        let event = match pending.next() {
+            Some(v) => v,
+            None => wire.next(None)?,
+        };
+        wire.handle_server_request(&event)?;
+        let params = &event["params"];
+        if params["threadId"] != thread_id
+            || (params["turnId"].is_string() && params["turnId"] != turn_id)
+        {
+            continue;
+        }
+        match event["method"].as_str() {
+            Some("item/agentMessage/delta") if params["turnId"] == turn_id => {
+                let id = field(params, "itemId")?;
+                let text = params["delta"].as_str().unwrap_or_default();
+                messages.update(id, text, false, sink)?;
+            }
+            Some("item/completed")
+                if params["turnId"] == turn_id && params["item"]["type"] == "agentMessage" =>
+            {
+                let item = &params["item"];
+                messages.update(
+                    field(item, "id")?,
+                    item["text"].as_str().unwrap_or_default(),
+                    true,
+                    sink,
+                )?;
+            }
+            Some(m @ ("item/started" | "item/completed")) if params["turnId"] == turn_id => {
+                let item = &params["item"];
+                if let (Some(id), Some(kind)) = (item["id"].as_str(), item["type"].as_str())
+                    && matches!(
+                        kind,
+                        "commandExecution"
+                            | "fileChange"
+                            | "mcpToolCall"
+                            | "dynamicToolCall"
+                            | "webSearch"
+                            | "imageGeneration"
+                    )
+                {
+                    let label = item["tool"].as_str().unwrap_or(kind);
+                    let status = if m == "item/started" {
+                        "running"
+                    } else if item["status"] == "failed" || item["error"].is_object() {
+                        "failed"
+                    } else {
+                        "succeeded"
+                    };
+                    sink.tool(id, label, status)?;
+                }
+            }
+            Some("turn/completed") if params["turn"]["id"] == turn_id => {
+                return if params["turn"]["status"] == "completed" {
+                    Ok(())
+                } else {
+                    Err(fail(
+                        &params["turn"]["error"]["message"],
+                        "Codex did not complete the turn.",
+                    ))
+                };
+            }
+            _ => {}
+        }
+    }
+}
+
+#[derive(Default)]
+struct CodexMessages {
+    items: Vec<(String, String)>,
+    size: usize,
+}
+impl CodexMessages {
+    fn update(
+        &mut self,
+        id: &str,
+        text: &str,
+        replace: bool,
+        sink: &mut Sink<'_>,
+    ) -> io::Result<()> {
+        let index = self.items.iter().position(|(k, _)| k == id);
+        let new = index.is_none();
+        if new {
+            if self.items.len() >= 2048 || id.len() > 1024 {
+                return Err(io::Error::other("Codex sent too many message items."));
+            }
+            self.items.push((id.to_owned(), String::new()));
+        }
+        let idx = index.unwrap_or(self.items.len() - 1);
+        let last = idx + 1 == self.items.len();
+        let previous = &mut self.items[idx].1;
+        if replace && previous == text {
+            return Ok(());
+        }
+        self.size = self
+            .size
+            .saturating_sub(if replace { previous.len() } else { 0 })
+            + text.len();
+        if self.size > process::MAX_REPLY {
+            return Err(io::Error::other("The reply exceeds 8 MiB."));
+        }
+        if replace {
+            previous.clear();
+        }
+        previous.push_str(text);
+        if !replace && last {
+            if new && idx > 0 {
+                sink.append("\n\n")?;
+            }
+            return sink.append(text);
+        }
+        let all = self
+            .items
+            .iter()
+            .map(|(_, v)| v.as_str())
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        sink.replace(&all)
+    }
+}
+
+pub fn claude(wire: &mut Wire, sink: &mut Sink<'_>, record: &TurnRecord) -> io::Result<()> {
+    wire.send(json!({"type":"user","message":{"role":"user","content":record.request.prompt},"parent_tool_use_id":null}))?;
+    let mut saw_output = false;
+    loop {
+        let message = wire.next(None)?;
+        if matches!(message["type"].as_str(), Some("assistant" | "user"))
+            && message["parent_tool_use_id"].is_null()
+        {
+            for part in message["message"]["content"]
+                .as_array()
+                .into_iter()
+                .flatten()
+            {
+                match part["type"].as_str() {
+                    Some("tool_use") => sink.tool(
+                        part["id"].as_str().unwrap_or(""),
+                        part["name"].as_str().unwrap_or("Tool"),
+                        "running",
+                    )?,
+                    Some("tool_result") => sink.tool(
+                        part["tool_use_id"].as_str().unwrap_or(""),
+                        "",
+                        if part["is_error"] == true {
+                            "failed"
+                        } else {
+                            "succeeded"
+                        },
+                    )?,
+                    _ => {}
+                }
+            }
+        }
+        match message["type"].as_str() {
+            Some("system") if message["subtype"] == "init" => {
+                sink.session(field(&message, "session_id")?)?;
+            }
+            Some("stream_event") => {
+                let e = &message["event"];
+                if e["type"] == "content_block_delta"
+                    && e["delta"]["type"] == "text_delta"
+                    && message["parent_tool_use_id"].is_null()
+                {
+                    sink.append(e["delta"]["text"].as_str().unwrap_or_default())?;
+                    saw_output = true;
+                }
+            }
+            Some("assistant") if !saw_output && message["parent_tool_use_id"].is_null() => {
+                if let Some(parts) = message["message"]["content"].as_array() {
+                    for part in parts {
+                        if part["type"] == "text" {
+                            sink.append(part["text"].as_str().unwrap_or_default())?;
+                        }
+                    }
+                }
+            }
+            Some("result") => {
+                if message["subtype"] != "success" || message["is_error"] == true {
+                    return Err(fail(
+                        &message["result"],
+                        "Claude Code did not complete the turn.",
+                    ));
+                }
+                if let Some(text) = message["result"].as_str() {
+                    sink.replace(text)?;
+                }
+                if let Some(id) = message["session_id"].as_str() {
+                    sink.session(id)?;
+                }
+                return Ok(());
+            }
+            Some("control_request") if wire.interaction(&message)? => {}
+            Some("control_request") => {
+                return Err(io::Error::other(
+                    "Claude Code requested an interaction this adapter cannot complete.",
+                ));
+            }
+            _ => {}
+        }
+    }
+}
+
+pub fn acp_init(wire: &mut Wire) -> io::Result<Value> {
+    let info=wire.call("initialize",json!({"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"amplefile","version":env!("CARGO_PKG_VERSION")}}))?;
+    if info["protocolVersion"] != 1 {
+        return Err(io::Error::other(
+            "The agent does not support ACP version 1.",
+        ));
+    }
+    Ok(info)
+}
+pub fn acp(
+    wire: &mut Wire,
+    sink: &mut Sink<'_>,
+    record: &TurnRecord,
+    tools: Option<&crate::tool_server::ToolServer>,
+) -> io::Result<()> {
+    let info = acp_init(wire)?;
+    let servers = tools
+        .map(|t| t.acp())
+        .transpose()?
+        .into_iter()
+        .collect::<Vec<_>>();
+    let options = json!({"cwd":record.request.cwd,"mcpServers":servers});
+    let (session, settings) = if let Some(id) = &record.session_id {
+        if info["agentCapabilities"]["loadSession"] != true {
+            return Err(io::Error::other("This agent cannot resume its saved Chat."));
+        }
+        let mut load = options;
+        load["sessionId"] = json!(id);
+        (id.clone(), wire.call("session/load", load)?)
+    } else {
+        let new = wire.call("session/new", options)?;
+        (field(&new, "sessionId")?.to_owned(), new)
+    };
+    sink.session(&session)?;
+    wire.session(&session);
+    if let Some(model) = &record.request.model {
+        if let Some(config) = settings["configOptions"].as_array().and_then(|list| {
+            list.iter()
+                .find(|v| v["category"] == "model" || v["id"] == "model")
+        }) {
+            wire.call(
+                "session/set_config_option",
+                json!({"sessionId":session,"configId":field(config,"id")?,"value":model}),
+            )?;
+        } else if settings.get("models").is_some_and(|v| !v.is_null()) {
+            wire.call(
+                "session/set_model",
+                json!({"sessionId":session,"modelId":model}),
+            )?;
+        } else {
+            return Err(io::Error::other(
+                "This agent did not offer a model selector.",
+            ));
+        }
+    }
+    if let Some(level) = &record.thinking {
+        let option = settings["configOptions"]
+            .as_array()
+            .and_then(|opts| {
+                opts.iter().find(|o| {
+                    o["category"] == "thought_level" || o["id"] == "effort" || o["id"] == "thinking"
+                })
+            })
+            .ok_or_else(|| io::Error::other("This agent did not offer a reasoning selector."))?;
+        wire.call(
+            "session/set_config_option",
+            json!({"sessionId":session,"configId":field(option,"id")?,"value":level}),
+        )?;
+    }
+    let id = wire.request(
+        "session/prompt",
+        json!({"sessionId":session,"prompt":[{"type":"text","text":record.request.prompt}]}),
+    )?;
+    wire.set_cancel(
+        json!({"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":session}}),
+    );
+    loop {
+        let event = wire.next(None)?;
+        wire.handle_server_request(&event)?;
+        if event.get("method").is_none() && event["id"].as_u64() == Some(id) {
+            let result = process::result(&event)?;
+            return if result["stopReason"] == "end_turn" {
+                Ok(())
+            } else {
+                Err(fail(
+                    &result["stopReason"],
+                    "The agent did not complete the turn.",
+                ))
+            };
+        }
+        if event["method"] == "session/update" && event["params"]["sessionId"] == session {
+            let update = &event["params"]["update"];
+            if matches!(
+                update["sessionUpdate"].as_str(),
+                Some("tool_call" | "tool_call_update")
+            ) {
+                let status = match update["status"].as_str() {
+                    Some("completed") => "succeeded",
+                    Some("failed") => "failed",
+                    _ => "running",
+                };
+                sink.tool(
+                    update["toolCallId"].as_str().unwrap_or(""),
+                    update["title"].as_str().unwrap_or(""),
+                    status,
+                )?;
+            }
+            if update["sessionUpdate"] == "agent_message_chunk"
+                && update["content"]["type"] == "text"
+            {
+                sink.append(update["content"]["text"].as_str().unwrap_or_default())?;
+            }
+        }
+    }
+}
+pub fn pi(wire: &mut Wire, sink: &mut Sink<'_>, record: &TurnRecord) -> io::Result<()> {
+    wire.send(json!({"id":"start","type":"prompt","message":record.request.prompt}))?;
+    wire.set_cancel(json!({"id":"stop","type":"abort"}));
+    loop {
+        let event = wire.next(None)?;
+        match event["type"].as_str() {
+            Some("response") if event["success"] == false => {
+                return Err(fail(&event["error"], "Pi rejected the request."));
+            }
+            Some("message_update") if event["assistantMessageEvent"]["type"] == "text_delta" => {
+                sink.append(
+                    event["assistantMessageEvent"]["delta"]
+                        .as_str()
+                        .unwrap_or_default(),
+                )?
+            }
+            Some("message_end")
+                if event["message"]["role"] == "assistant"
+                    && (event["message"]["stopReason"] == "error"
+                        || event["message"]["stopReason"] == "aborted") =>
+            {
+                return Err(fail(
+                    &event["message"]["errorMessage"],
+                    "Pi did not complete the turn.",
+                ));
+            }
+            Some("agent_end") => {
+                if let Some(last) = event["messages"]
+                    .as_array()
+                    .and_then(|list| list.iter().rev().find(|m| m["role"] == "assistant"))
+                {
+                    if last["stopReason"] == "error" || last["stopReason"] == "aborted" {
+                        return Err(fail(&last["errorMessage"], "Pi did not complete the turn."));
+                    }
+                    if let Some(parts) = last["content"].as_array() {
+                        let text = parts
+                            .iter()
+                            .filter(|m| m["type"] == "text")
+                            .filter_map(|p| p["text"].as_str())
+                            .collect::<Vec<_>>()
+                            .join("\n");
+                        if !text.is_empty() {
+                            sink.replace(&text)?;
+                        }
+                    }
+                }
+                return Ok(());
+            }
+            Some("tool_execution_start" | "tool_execution_end") => sink.tool(
+                event["toolCallId"].as_str().unwrap_or(""),
+                event["toolName"].as_str().unwrap_or(""),
+                if event["type"] == "tool_execution_start" {
+                    "running"
+                } else if event["isError"] == true {
+                    "failed"
+                } else {
+                    "succeeded"
+                },
+            )?,
+            Some("extension_ui_request") if wire.interaction(&event)? => {}
+            Some("extension_ui_request") => {
+                return Err(io::Error::other(
+                    "Pi requested an Extension interaction this adapter cannot complete.",
+                ));
+            }
+            _ => {}
+        }
+    }
+}

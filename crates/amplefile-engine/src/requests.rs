@@ -1,0 +1,874 @@
+//! Keep release request, question and result files readable in both directions.
+//! A short-lived transaction file makes changes spanning two append logs atomic
+//! to the Engine and recoverable across process death. Recovery never dispatches.
+use crate::{
+    TurnRecord, TurnStatus, Uuid, invalid, now,
+    store::{self, Store},
+};
+use chrono::{DateTime, SecondsFormat, Utc};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::{
+    collections::{BTreeMap, HashMap, HashSet},
+    fs::{self, File, OpenOptions},
+    io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write},
+    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
+    path::{Path, PathBuf},
+};
+
+pub(crate) fn missing() -> io::Error {
+    io::Error::new(io::ErrorKind::NotFound, "The requested work was not found.")
+}
+fn same_task(v: &Value, task: Uuid) -> bool {
+    v["taskId"]
+        .as_str()
+        .is_some_and(|s| Uuid::parse_str(s) == Ok(task))
+}
+fn stamp(ms: u64) -> String {
+    DateTime::<Utc>::from_timestamp_millis(ms as i64)
+        .unwrap_or(DateTime::UNIX_EPOCH)
+        .to_rfc3339_opts(SecondsFormat::Millis, true)
+}
+fn id(prefix: &str, key: Uuid) -> String {
+    format!(
+        "{prefix}-{}-{}",
+        DateTime::<Utc>::from_timestamp_millis(now() as i64)
+            .unwrap_or(DateTime::UNIX_EPOCH)
+            .format("%Y%m%d%H%M%S"),
+        &key.simple().to_string()[..8]
+    )
+}
+fn safe_id(s: &str, kind: &str) -> bool {
+    let Some(rest) = s.strip_prefix(kind).and_then(|s| s.strip_prefix('-')) else {
+        return false;
+    };
+    let Some((date, rand)) = rest.split_once('-') else {
+        return false;
+    };
+    date.len() == 14
+        && date.bytes().all(|b| b.is_ascii_digit())
+        && rand.len() == 8
+        && rand.bytes().all(|b| b.is_ascii_hexdigit())
+}
+fn private_dir(dir: &Path) -> io::Result<()> {
+    fs::DirBuilder::new()
+        .mode(0o700)
+        .recursive(true)
+        .create(dir)
+}
+fn string(v: &Value, key: &str) -> io::Result<String> {
+    v[key].as_str().map(str::to_owned).ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("Damaged request field {key}."),
+        )
+    })
+}
+fn rows<'a>(v: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
+    v[key].as_array().into_iter().flatten()
+}
+fn push(v: &mut Value, key: &str, item: Value) -> io::Result<()> {
+    v[key]
+        .as_array_mut()
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("Damaged request field {key}."),
+            )
+        })?
+        .push(item);
+    Ok(())
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct Changes {
+    records: Vec<Value>,
+    questions: Vec<Value>,
+    results: Vec<Value>,
+}
+pub(crate) struct Delivery {
+    pub request: String,
+    pub tasks: Vec<String>,
+    pub text: String,
+    pub template: Uuid,
+}
+pub(crate) enum Admission<'a> {
+    Delivery(&'a Delivery),
+    Root {
+        surface: &'a str,
+        parent: Option<Uuid>,
+    },
+    Answer {
+        question: &'a str,
+        text: &'a str,
+        owner: Option<&'a str>,
+    },
+}
+pub(crate) struct Graph {
+    base: PathBuf,
+    pending: PathBuf,
+    owners: PathBuf,
+    records: BTreeMap<String, Value>,
+    questions: BTreeMap<String, Value>,
+    tasks: HashMap<String, String>,
+}
+impl Graph {
+    pub fn open(store: &Store) -> io::Result<Self> {
+        let mut g = Self {
+            base: store.base.join("requests"),
+            pending: store.root.join("request-transaction.json"),
+            owners: store.root.join("request-owners"),
+            records: BTreeMap::new(),
+            questions: BTreeMap::new(),
+            tasks: HashMap::new(),
+        };
+        private_dir(&g.base)?;
+        private_dir(&g.owners)?;
+        for (journal, key, kind) in [
+            ("requests", "requestId", "req"),
+            ("questions", "questionId", "q"),
+        ] {
+            for suffix in [".1.jsonl", ".jsonl"] {
+                let path = g.base.join(format!("{journal}{suffix}"));
+                let file = match File::open(path) {
+                    Ok(f) => f,
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                    Err(e) => return Err(e),
+                };
+                for line in BufReader::new(file).lines() {
+                    let line = line?;
+                    if let Ok(v) = serde_json::from_str::<Value>(&line)
+                        && v[key].as_str().is_some_and(|s| safe_id(s, kind))
+                    {
+                        if key == "requestId" {
+                            g.index(v)?
+                        } else {
+                            g.questions.insert(string(&v, key)?, v);
+                        }
+                    }
+                }
+            }
+        }
+        if g.pending.exists() {
+            let change: Changes = serde_json::from_reader(File::open(&g.pending)?)?;
+            g.apply(change)?;
+        }
+        g.recover(store)?;
+        Ok(g)
+    }
+    fn index(&mut self, v: Value) -> io::Result<()> {
+        let id = string(&v, "requestId")?;
+        for turn in rows(&v, "turns") {
+            if let Some(task) = turn["taskId"].as_str() {
+                self.tasks.insert(task.to_owned(), id.clone());
+            }
+        }
+        self.records.insert(id, v);
+        Ok(())
+    }
+    fn apply(&mut self, change: Changes) -> io::Result<()> {
+        for result in &change.results {
+            let request = string(result, "requestId")?;
+            let id = string(result, "resultId")?;
+            if !safe_id(&request, "req") || !safe_id(&id, "res") {
+                return Err(invalid("Invalid result identity."));
+            }
+            let dir = self.base.join("results").join(request);
+            private_dir(&dir)?;
+            store::atomic(
+                &dir.join(format!("{id}.json")),
+                &serde_json::to_vec(result)?,
+            )?;
+        }
+        for (file, rows) in [
+            ("questions.jsonl", &change.questions),
+            ("requests.jsonl", &change.records),
+        ] {
+            if rows.is_empty() {
+                continue;
+            }
+            let mut f = OpenOptions::new()
+                .read(true)
+                .append(true)
+                .create(true)
+                .mode(0o600)
+                .open(self.base.join(file))?;
+            if f.metadata()?.len() > 0 {
+                f.seek(SeekFrom::End(-1))?;
+                let mut last = [0];
+                f.read_exact(&mut last)?;
+                if last[0] != b'\n' {
+                    f.write_all(b"\n")?;
+                }
+            }
+            for record in rows {
+                serde_json::to_writer(&f, record)?;
+                f.write_all(b"\n")?;
+            }
+            f.sync_all()?;
+        }
+        File::open(&self.base)?.sync_all()?;
+        fs::remove_file(&self.pending)?;
+        File::open(self.pending.parent().unwrap())?.sync_all()?;
+        for r in change.records {
+            self.index(r)?
+        }
+        for q in change.questions {
+            self.questions.insert(string(&q, "questionId")?, q);
+        }
+        Ok(())
+    }
+    fn commit(&mut self, c: Changes) -> io::Result<()> {
+        if self.pending.exists() {
+            return Err(io::Error::other(
+                "Restart the Engine to recover the interrupted request update.",
+            ));
+        }
+        store::atomic(&self.pending, &serde_json::to_vec(&c)?)?;
+        self.apply(c)
+    }
+    pub fn list(&self, folder: Option<&str>) -> Vec<Value> {
+        let mut out = self
+            .records
+            .values()
+            .filter(|v| folder.is_none_or(|f| v["owner"]["connectedFolderId"] == f))
+            .cloned()
+            .collect::<Vec<_>>();
+        out.sort_by(|a, b| b["updatedAt"].as_str().cmp(&a["updatedAt"].as_str()));
+        out
+    }
+    pub fn show(&self, id: &str) -> io::Result<Value> {
+        let r = self
+            .records
+            .get(id)
+            .or_else(|| self.tasks.get(id).and_then(|key| self.records.get(key)))
+            .ok_or_else(missing)?;
+        let mut results = vec![];
+        for rref in rows(r, "results") {
+            let rid = string(rref, "resultId")?;
+            let req = string(r, "requestId")?;
+            if !safe_id(&rid, "res") || !safe_id(&req, "req") {
+                return Err(invalid("Invalid recorded result id."));
+            }
+            let result: Value = serde_json::from_reader(File::open(
+                self.base
+                    .join("results")
+                    .join(req)
+                    .join(format!("{rid}.json")),
+            )?)?;
+            results.push(result);
+        }
+        Ok(
+            json!({"record":r,"questions":rows(r,"questionIds").filter_map(|k|self.questions.get(k.as_str()?)).collect::<Vec<_>>(),"results":results}),
+        )
+    }
+    pub fn show_for(&self, caller: Uuid, requested: &str) -> io::Result<Value> {
+        let caller = self.tasks.get(&caller.to_string()).ok_or_else(missing)?;
+        let id = self
+            .records
+            .get(requested)
+            .and_then(|r| r["requestId"].as_str())
+            .or_else(|| self.tasks.get(requested).map(String::as_str))
+            .ok_or_else(missing)?;
+        if caller == id {
+            return self.show(id);
+        }
+        let child = &self.records[id];
+        if child["parentRequestId"].as_str() != Some(caller) {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "This request was not handed off by the calling task's request.",
+            ));
+        }
+        let show = self.show(id)?;
+        Ok(
+            json!({"record":{"requestId":id,"parentRequestId":caller,"state":child["state"],"owner":child["owner"],"updatedAt":child["updatedAt"],"taskId":rows(child,"turns").last().map(|t|&t["taskId"])},
+            "questions":show["questions"].as_array().into_iter().flatten().filter(|q|q["respondent"]=="parent").collect::<Vec<_>>(),"results":show["results"]}),
+        )
+    }
+    pub fn own(&self, task: Uuid, owner: Option<&str>) -> io::Result<Value> {
+        let r = self
+            .tasks
+            .get(&task.to_string())
+            .and_then(|id| self.records.get(id))
+            .ok_or_else(missing)?;
+        if r["owner"]["connectedFolderId"].as_str() != owner {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "This task belongs to another Chat owner.",
+            ));
+        }
+        if !rows(r, "turns").any(|t| {
+            same_task(t, task) && matches!(t["state"].as_str(), Some("running" | "accepted"))
+        }) {
+            return Err(invalid("This task has already finished."));
+        }
+        Ok(r.clone())
+    }
+    pub fn begin(&mut self, record: &TurnRecord, admission: &Admission) -> io::Result<String> {
+        let task = record.request.id;
+        let at = stamp(record.started_at_ms);
+        if self.tasks.contains_key(&task.to_string()) {
+            return Err(invalid("An existing request already owns this task."));
+        }
+        let turn = json!({"taskId":task,"acceptedAt":at,"role":"origin","state":"running","settledAt":null,"messageId":null,"error":null});
+        let mut c = Changes::default();
+        let rid = match admission {
+            Admission::Root { parent, surface } => {
+                if !matches!(
+                    *surface,
+                    "cli" | "popover" | "main-window" | "renderer" | "system"
+                ) {
+                    return Err(invalid("Unknown request surface."));
+                }
+                let rid = id("req", task);
+                if self.records.contains_key(&rid) {
+                    return Err(io::Error::new(
+                        io::ErrorKind::AlreadyExists,
+                        "Request identity collision.",
+                    ));
+                }
+                let mut root = rid.clone();
+                let mut parent_id = Value::Null;
+                let mut depth = 0;
+                if let Some(parent) = parent {
+                    let mut r = self
+                        .tasks
+                        .get(&parent.to_string())
+                        .and_then(|id| self.records.get(id))
+                        .cloned()
+                        .ok_or_else(missing)?;
+                    if !rows(&r, "turns").any(|t| same_task(t, *parent) && t["state"] == "running")
+                        || !r["stopRequestedAt"].is_null()
+                    {
+                        return Err(invalid("The parent task is no longer running."));
+                    }
+                    if record.is_agent && !r["owner"]["connectedFolderId"].is_null() {
+                        return Err(invalid(
+                            "A Worker cannot transfer its private Chat to the AmpleFile Agent.",
+                        ));
+                    }
+                    root = string(&r, "rootId")?;
+                    parent_id = r["requestId"].clone();
+                    depth = r["depth"].as_u64().unwrap_or(0) + 1;
+                    push(&mut r, "childRequestIds", json!(rid))?;
+                    r["updatedAt"] = json!(at);
+                    c.records.push(r);
+                }
+                let mut owner = json!({"conversationId":record.request.chat_id});
+                if let Some(f) = &record.connected_folder_id {
+                    owner["connectedFolderId"] = json!(f);
+                }
+                store::atomic(&self.owners.join(&rid), b"")?;
+                c.records.push(json!({"schema":"amplefile.request.v1","requestId":rid,"kind":if record.is_agent{"agent"}else if *surface=="cli"{"cli"}else{"connected-folder"},"rootId":root,"parentRequestId":parent_id,"parentTaskId":parent,"depth":depth,"owner":owner,"surface":surface,"createdAt":at,"updatedAt":at,"settledAt":null,"deadline":null,"state":"working","turns":[turn],"childRequestIds":[],"questionIds":[],"results":[],"usage":{"turns":0,"inputTokens":0,"outputTokens":0,"amountUsdComplete":true},"continuationCount":0,"deliveredChildTaskIds":[],"continuationState":null,"stopRequestedAt":null,"limitHit":null,"reconciledAt":null,"remote":null,"assignment":record.request.prompt,"content":record.request.prompt,"attachments":[],"actions":[],"continuedFromTaskId":null}));
+                rid
+            }
+            Admission::Delivery(batch) => {
+                let mut r = self
+                    .records
+                    .get(&batch.request)
+                    .cloned()
+                    .ok_or_else(missing)?;
+                let eligible = self
+                    .delivery(&batch.request)?
+                    .ok_or_else(|| invalid("This child result was already delivered."))?;
+                if eligible.tasks != batch.tasks {
+                    return Err(invalid("The child results changed."));
+                }
+                for task in &batch.tasks {
+                    push(&mut r, "deliveredChildTaskIds", json!(task))?;
+                }
+                let mut turn = turn;
+                turn["role"] = "continuation".into();
+                push(&mut r, "turns", turn)?;
+                r["state"] = "working".into();
+                r["settledAt"] = Value::Null;
+                r["continuationState"] = Value::Null;
+                r["updatedAt"] = json!(at);
+                r["continuationCount"] = (r["continuationCount"].as_u64().unwrap_or(0) + 1).into();
+                c.records.push(r);
+                batch.request.clone()
+            }
+            Admission::Answer {
+                question,
+                text,
+                owner,
+            } => {
+                let mut q = self.questions.get(*question).cloned().ok_or_else(missing)?;
+                let rid = string(&q, "requestId")?;
+                let mut r = self.records.get(&rid).cloned().ok_or_else(missing)?;
+                self.answer_owner(&q, &r, *owner)?;
+                if q["state"] != "open" || !r["stopRequestedAt"].is_null() {
+                    return Err(invalid("This question has already closed."));
+                }
+                q["state"] = "answered".into();
+                q["answer"] = json!(text);
+                q["answeredAt"] = json!(at);
+                q["updatedAt"] = json!(at);
+                q["continuationTaskId"] = json!(task);
+                q["answeredByConnectedFolderId"] = json!(owner);
+                let mut turn = turn;
+                turn["role"] = "continuation".into();
+                push(&mut r, "turns", turn)?;
+                r["content"] = json!(text);
+                r["state"] = "working".into();
+                r["settledAt"] = Value::Null;
+                r["updatedAt"] = json!(at);
+                r["continuationCount"] = (r["continuationCount"].as_u64().unwrap_or(0) + 1).into();
+                c.questions.push(q);
+                c.records.push(r);
+                rid
+            }
+        };
+        self.commit(c)?;
+        Ok(rid)
+    }
+    fn answer_owner(&self, q: &Value, r: &Value, owner: Option<&str>) -> io::Result<()> {
+        let expected = if q["respondent"] == "parent" {
+            self.records
+                .get(r["parentRequestId"].as_str().ok_or_else(missing)?)
+                .ok_or_else(missing)?
+        } else {
+            r
+        };
+        if expected["owner"]["connectedFolderId"].as_str() != owner {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "This question belongs to a different respondent.",
+            ));
+        }
+        Ok(())
+    }
+    pub fn answering(&self, owner: Option<&str>, question: &str) -> io::Result<(Value, Value)> {
+        let q = self.questions.get(question).ok_or_else(missing)?;
+        let r = self
+            .records
+            .get(&string(q, "requestId")?)
+            .ok_or_else(missing)?;
+        self.answer_owner(q, r, owner)?;
+        Ok((q.clone(), r.clone()))
+    }
+    pub fn ask(
+        &mut self,
+        receipt: Uuid,
+        task: Uuid,
+        owner: Option<&str>,
+        text: &str,
+        options: &[String],
+        respondent: &str,
+    ) -> io::Result<Value> {
+        let mut r = self.own(task, owner)?;
+        if !matches!(respondent, "person" | "parent")
+            || (respondent == "parent" && r["parentRequestId"].is_null())
+        {
+            return Err(invalid("This task has no such respondent."));
+        }
+        if text.trim().is_empty()
+            || text.len() > 4 * 1024 * 1024
+            || options.len() > 64
+            || options
+                .iter()
+                .any(|x| x.trim().is_empty() || x.len() > 4096)
+        {
+            return Err(invalid(
+                "The question exceeds its text or options limits in Settings → Automations → Limits.",
+            ));
+        }
+        let at = stamp(now());
+        let qid = id("q", receipt);
+        let mut q = json!({"schema":"amplefile.request-question.v1","questionId":qid,"requestId":r["requestId"],"rootId":r["rootId"],"taskId":task,"respondent":respondent,"text":text,"askedAt":at,"updatedAt":at,"expiresAt":null,"state":"open","answer":null,"answeredAt":null,"continuationTaskId":null,"answeredByConnectedFolderId":null});
+        if !options.is_empty() {
+            q["options"] = json!(options);
+        }
+        push(&mut r, "questionIds", json!(qid))?;
+        r["state"] = "waiting".into();
+        r["updatedAt"] = json!(at);
+        let rid = string(&r, "requestId")?;
+        self.commit(Changes {
+            records: vec![r],
+            questions: vec![q.clone()],
+            ..Default::default()
+        })?;
+        self.refresh(&rid)?;
+        Ok(q)
+    }
+    pub fn report(
+        &mut self,
+        receipt: Uuid,
+        task: Uuid,
+        owner: Option<&str>,
+        envelope: Value,
+    ) -> io::Result<Value> {
+        let mut r = self.own(task, owner)?;
+        let obj = envelope
+            .as_object()
+            .ok_or_else(|| invalid("A result envelope must be an object."))?;
+        if obj
+            .keys()
+            .any(|k| !matches!(k.as_str(), "outcome" | "summary" | "data" | "files"))
+            || !matches!(
+                envelope["outcome"].as_str(),
+                Some("succeeded" | "partial" | "failed")
+            )
+            || envelope["summary"]
+                .as_str()
+                .is_none_or(|v| v.trim().is_empty() || v.len() > 4 * 1024 * 1024)
+            || serde_json::to_vec(&envelope["data"])?.len() > 16 * 1024 * 1024
+        {
+            return Err(invalid(
+                "Invalid result envelope or its payload exceeds the result limits in Settings → Automations → Limits.",
+            ));
+        }
+        let file_count = envelope["files"].as_array().map_or(0, Vec::len);
+        let at = stamp(now());
+        let result_id = id("res", receipt);
+        let rid = string(&r, "requestId")?;
+        let result = json!({"schema":"amplefile.request-result.v1","resultId":result_id,"requestId":rid,"rootId":r["rootId"],"taskId":task,"recordedAt":at,"receiptId":receipt,"envelope":envelope});
+        push(
+            &mut r,
+            "results",
+            json!({"resultId":result_id,"taskId":task,"outcome":envelope["outcome"],"recordedAt":at,"receiptId":receipt,"fileCount":file_count}),
+        )?;
+        r["updatedAt"] = json!(at);
+        self.commit(Changes {
+            records: vec![r],
+            results: vec![result.clone()],
+            ..Default::default()
+        })?;
+        self.refresh(&rid)?;
+        Ok(result)
+    }
+    pub fn delivery_targets(&self, task: Uuid) -> Vec<String> {
+        let Some(r) = self
+            .tasks
+            .get(&task.to_string())
+            .and_then(|id| self.records.get(id))
+        else {
+            return vec![];
+        };
+        ["requestId", "parentRequestId"]
+            .iter()
+            .filter_map(|key| r[*key].as_str().map(str::to_owned))
+            .collect()
+    }
+    pub fn delivery(&self, id: &str) -> io::Result<Option<Delivery>> {
+        let Some(r) = self.records.get(id) else {
+            return Ok(None);
+        };
+        if !r["reconciledAt"].is_null()
+            || !r["stopRequestedAt"].is_null()
+            || rows(r, "turns").any(|t| {
+                matches!(
+                    t["state"].as_str(),
+                    Some("running" | "accepted" | "aborted" | "failed" | "interrupted")
+                )
+            })
+            || rows(r, "questionIds")
+                .filter_map(|q| self.questions.get(q.as_str()?))
+                .any(|q| q["state"] == "open")
+        {
+            return Ok(None);
+        }
+        let mut tasks = vec![];
+        let mut releases = vec![];
+        for child in rows(r, "childRequestIds").filter_map(|id| self.records.get(id.as_str()?)) {
+            let Some(last) = rows(child, "turns").last() else {
+                continue;
+            };
+            let Some(task) = last["taskId"].as_str() else {
+                continue;
+            };
+            if matches!(last["state"].as_str(), Some("running" | "accepted"))
+                || rows(r, "deliveredChildTaskIds").any(|v| v == task)
+            {
+                continue;
+            }
+            let mut payload = json!({"taskId":task,"state":child["state"]});
+            let mut reports = vec![];
+            for result in rows(child, "results").filter(|v| v["taskId"] == task) {
+                let rid = string(child, "requestId")?;
+                let result_id = string(result, "resultId")?;
+                if !safe_id(&rid, "req") || !safe_id(&result_id, "res") {
+                    return Err(invalid("Invalid recorded result id."));
+                }
+                let path = self
+                    .base
+                    .join("results")
+                    .join(rid)
+                    .join(format!("{result_id}.json"));
+                let released: Value = serde_json::from_reader(File::open(path)?)?;
+                let env = &released["envelope"];
+                let mut entry = json!({"resultId":result_id,"outcome":env["outcome"]});
+                // Preserve the exact envelope on disk, release a bounded summary to the model.
+                let summary = env["summary"].as_str().unwrap_or("");
+                entry["summary"] = summary.chars().take(16_384).collect::<String>().into();
+                reports.push(entry);
+            }
+            payload["results"] = json!(reports);
+            let questions=rows(child,"questionIds").filter_map(|q|self.questions.get(q.as_str()?)).filter(|q|q["respondent"]=="parent" && q["state"]=="open" && q["taskId"]==task)
+                .map(|q|json!({"questionId":q["questionId"],"text":q["text"].as_str().unwrap_or("").chars().take(16_384).collect::<String>()})).collect::<Vec<_>>();
+            payload["questions"] = json!(questions);
+            tasks.push(task.into());
+            releases.push(payload);
+            if releases.len() >= 32 {
+                break;
+            }
+        }
+        if tasks.is_empty() {
+            return Ok(None);
+        }
+        let settings = self.base.join("settings.json");
+        if settings.exists() {
+            let settings: Value = serde_json::from_reader(File::open(settings)?)?;
+            if settings["continuationsEnabled"] == false {
+                return Ok(None);
+            }
+        }
+        let template = rows(r, "turns")
+            .next()
+            .and_then(|t| t["taskId"].as_str()?.parse::<Uuid>().ok())
+            .ok_or_else(missing)?;
+        let text = format!(
+            "The following child tasks settled or asked you a question. Use the selected results and questions to continue your assignment.\n{}",
+            serde_json::to_string(&releases)?
+        );
+        Ok(Some(Delivery {
+            request: id.into(),
+            tasks,
+            text,
+            template,
+        }))
+    }
+    pub fn unsettled(&self, folder_id: &str) -> bool {
+        self.records.values().any(|r| {
+            r["owner"]["connectedFolderId"] == folder_id
+                && (matches!(
+                    r["state"].as_str(),
+                    Some("waiting" | "working" | "handed_off")
+                ) || r["continuationState"] == "pending"
+                    || rows(r, "turns")
+                        .any(|t| matches!(t["state"].as_str(), Some("accepted" | "running")))
+                    || rows(r, "jobs").any(|j| j["state"] == "running"))
+        })
+    }
+    pub fn stop(&mut self, task: Uuid) -> io::Result<Vec<Uuid>> {
+        let Some(rid) = self.tasks.get(&task.to_string()).cloned() else {
+            return Ok(vec![task]);
+        };
+        let mut queue = vec![rid.clone()];
+        let mut seen = HashSet::new();
+        let at = stamp(now());
+        let mut c = Changes::default();
+        let mut tasks = vec![];
+        while let Some(id) = queue.pop() {
+            if !seen.insert(id.clone()) {
+                continue;
+            }
+            let Some(mut r) = self.records.get(&id).cloned() else {
+                continue;
+            };
+            queue.extend(
+                rows(&r, "childRequestIds").filter_map(|id| id.as_str().map(str::to_owned)),
+            );
+            if !matches!(
+                r["state"].as_str(),
+                Some("working" | "waiting" | "handed_off")
+            ) {
+                continue;
+            }
+            r["stopRequestedAt"] = json!(at);
+            r["updatedAt"] = json!(at);
+            r["settledAt"] = json!(at);
+            r["state"] = "stopped".into();
+            tasks.extend(
+                rows(&r, "turns")
+                    .filter(|t| matches!(t["state"].as_str(), Some("accepted" | "running")))
+                    .filter_map(|t| t["taskId"].as_str()?.parse::<Uuid>().ok()),
+            );
+            for qid in rows(&r, "questionIds").filter_map(|v| v.as_str()) {
+                if let Some(mut q) = self
+                    .questions
+                    .get(qid)
+                    .filter(|q| q["state"] == "open")
+                    .cloned()
+                {
+                    q["state"] = "cancelled".into();
+                    q["updatedAt"] = json!(at);
+                    c.questions.push(q);
+                }
+            }
+            c.records.push(r);
+        }
+        if !c.records.is_empty() {
+            self.commit(c)?;
+            self.refresh(&rid)?
+        }
+        Ok(tasks)
+    }
+    pub fn settle(&mut self, turn: &TurnRecord) -> io::Result<()> {
+        let Some(rid) = self.tasks.get(&turn.request.id.to_string()).cloned() else {
+            return Ok(());
+        };
+        let mut r = self.records.get(&rid).cloned().ok_or_else(missing)?;
+        let item = r["turns"]
+            .as_array_mut()
+            .and_then(|ts| ts.iter_mut().find(|t| same_task(t, turn.request.id)))
+            .ok_or_else(missing)?;
+        if !matches!(item["state"].as_str(), Some("running" | "accepted")) {
+            return Ok(());
+        }
+        item["state"] = json!(match turn.status {
+            TurnStatus::Succeeded => "succeeded",
+            TurnStatus::Stopped => "aborted",
+            TurnStatus::Failed => "failed",
+            TurnStatus::Interrupted => "interrupted",
+            TurnStatus::Running => return Ok(()),
+        });
+        let at = stamp(turn.ended_at_ms.unwrap_or_else(now));
+        item["settledAt"] = json!(at);
+        item["error"] = json!(turn.error);
+        item["messageId"] = json!(turn.assistant_message_id());
+        r["updatedAt"] = json!(at);
+        r["usage"]["turns"] = (r["usage"]["turns"].as_u64().unwrap_or(0) + 1).into();
+        r["usage"]["amountUsdComplete"] = false.into();
+        if turn.status == TurnStatus::Interrupted {
+            r["reconciledAt"] = json!(at)
+        }
+        self.commit(Changes {
+            records: vec![r],
+            ..Default::default()
+        })?;
+        self.refresh(&rid)
+    }
+    fn refresh(&mut self, rid: &str) -> io::Result<()> {
+        let mut current = Some(rid.to_owned());
+        let mut seen = HashSet::new();
+        while let Some(id) = current {
+            if !seen.insert(id.clone()) {
+                return Err(invalid("Cyclic request ancestry."));
+            }
+            let mut r = self.records.get(&id).cloned().ok_or_else(missing)?;
+            current = r["parentRequestId"].as_str().map(str::to_owned);
+            let has = |key: &str, value: &str| rows(&r, key).any(|t| t["state"] == value);
+            let children = rows(&r, "childRequestIds")
+                .map(|v| {
+                    v.as_str()
+                        .and_then(|s| self.records.get(s))
+                        .and_then(|r| r["state"].as_str())
+                        .unwrap_or("failed")
+                })
+                .collect::<Vec<_>>();
+            let outcome = rows(&r, "results")
+                .last()
+                .and_then(|item| item["outcome"].as_str());
+            let state = if !r["stopRequestedAt"].is_null() || has("turns", "aborted") {
+                "stopped"
+            } else if r["limitHit"]["limit"] == "providerBudget" {
+                "failed"
+            } else if rows(&r, "questionIds").any(|v| {
+                v.as_str()
+                    .and_then(|s| self.questions.get(s))
+                    .is_some_and(|q| q["state"] == "open")
+            }) {
+                "waiting"
+            } else if has("turns", "running") || has("turns", "accepted") || has("jobs", "running")
+            {
+                "working"
+            } else if children.contains(&"waiting") {
+                "waiting"
+            } else if children
+                .iter()
+                .any(|s| matches!(*s, "working" | "handed_off"))
+            {
+                "handed_off"
+            } else if has("turns", "failed")
+                || has("turns", "interrupted")
+                || has("jobs", "interrupted")
+                || children.contains(&"failed")
+            {
+                "failed"
+            } else if children.iter().any(|s| matches!(*s, "stopped" | "expired")) {
+                "stopped"
+            } else if outcome == Some("failed") {
+                "failed"
+            } else if outcome == Some("partial") || children.contains(&"partial") {
+                "partial"
+            } else {
+                "done"
+            };
+            if r["state"] != state {
+                let at = stamp(now());
+                r["state"] = json!(state);
+                r["updatedAt"] = json!(at);
+                r["settledAt"] = if matches!(state, "stopped" | "failed" | "partial" | "done") {
+                    json!(at)
+                } else {
+                    Value::Null
+                };
+                self.commit(Changes {
+                    records: vec![r],
+                    ..Default::default()
+                })?;
+            }
+        }
+        Ok(())
+    }
+    fn recover(&mut self, store: &Store) -> io::Result<()> {
+        let mut tasks = vec![];
+        for r in self.records.values().filter(|v| {
+            v["requestId"]
+                .as_str()
+                .is_some_and(|s| self.owners.join(s).is_file())
+        }) {
+            for turn in rows(r, "turns")
+                .filter(|t| matches!(t["state"].as_str(), Some("accepted" | "running")))
+            {
+                if let Some(task) = turn["taskId"].as_str().and_then(|s| s.parse().ok()) {
+                    tasks.push((string(r, "requestId")?, task))
+                }
+            }
+        }
+        for (req, task) in tasks {
+            match store.get(task) {
+                Ok(turn) => self.settle(&turn)?,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                    let mut r = self.records[&req].clone();
+                    let at = stamp(now());
+                    if let Some(turn) = r["turns"]
+                        .as_array_mut()
+                        .and_then(|ts| ts.iter_mut().find(|t| same_task(t, task)))
+                    {
+                        turn["state"] = "interrupted".into();
+                        turn["settledAt"] = json!(at);
+                        turn["error"] = "The host exited before dispatch.".into();
+                    }
+                    r["reconciledAt"] = json!(at);
+                    self.commit(Changes {
+                        records: vec![r],
+                        ..Default::default()
+                    })?;
+                    self.refresh(&req)?;
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        let ids = self
+            .records
+            .values()
+            .filter(|r| {
+                r["requestId"]
+                    .as_str()
+                    .is_some_and(|s| self.owners.join(s).is_file())
+                    && matches!(
+                        r["state"].as_str(),
+                        Some("working" | "handed_off" | "waiting")
+                    )
+            })
+            .filter_map(|r| r["requestId"].as_str().map(str::to_owned))
+            .collect::<Vec<_>>();
+        for id in ids {
+            self.refresh(&id)?
+        }
+        Ok(())
+    }
+}

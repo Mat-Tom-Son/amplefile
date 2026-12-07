@@ -1,0 +1,159 @@
+{
+  "schema": 1,
+  "baseline": {
+    "macOS": {
+      "ref": "v0.4.0",
+      "commit": "b5f76e892064ff54c2de9c567a36544cb84d44f8"
+    },
+    "Linux": {
+      "ref": "linux-0.4.1",
+      "commit": "a11465b3e98bf2ec4524cfdc59b821277d305e9b"
+    }
+  },
+  "decision": {
+    "status": "proposed before candidate measurement",
+    "primary": {
+      "UI-01": "30% lower median",
+      "UI-02": "25% lower p95",
+      "RES-01": "30% lower median"
+    },
+    "improvement": "On each target OS separately, qualify at least two primary metrics. The upper limit of the paired 95% confidence interval for candidate/baseline must meet that metric's target. The third must clear its regression limit. Report simultaneous intervals or adjust for the three planned comparisons.",
+    "non_regression": "For user-facing latency, upper confidence limit of the candidate minus baseline must be below max(10% of baseline, 5 ms). For footprint, below max(10% of baseline, 10 MiB). Uncertain results stay open.",
+    "behavior": "Every required outcome for the milestone passes on both operating systems. A timeout, crash, lost file, missing event, wrong identity, duplicate action or replay invalidates the scenario for a performance win.",
+    "architecture": "For production qualification, inventory the packaged payload, linked libraries and the launch/Chat process trees. The native window and Engine must work without an AmpleFile-supplied Electron, Chromium, Node or T3 server. Count vendor harness executables separately.",
+    "accuracy": "No required user-visible quality regression. Keep search relevance, thumbnail coverage, accessibility, and file durability as independent outcomes, including when execution is faster.",
+    "measurement_floor": "If baseline p95 selection is already within one refresh interval, freeze that metric as a maintain-one-frame guardrail before testing Rust. In that case startup and memory must both meet their improvement targets."
+  },
+  "classification": {
+    "headline": [
+      "UI-01",
+      "UI-02",
+      "RES-01"
+    ],
+    "supporting": [
+      "CLI-01",
+      "UI-03",
+      "ENG-01",
+      "SEARCH-01"
+    ],
+    "correctness": [
+      "FILES-01",
+      "ENG-02",
+      "AUTO-01",
+      "UPGRADE-01",
+      "CORE-01",
+      "A11Y-01",
+      "HARNESS-01",
+      "NATIVE-01",
+      "CLI-02",
+      "PKG-01"
+    ],
+    "retired": [
+      "embedded browser and its browser_* tools"
+    ]
+  },
+  "scenarios": [
+    {
+      "id": "UI-01",
+      "workload": "Launch release build into an existing profile with a registered 1,000-file Connected Folder. No running instance. Separate process-cold/OS-cache-warm from reboot-cold and first-ever launch.",
+      "observe": "Parent monotonic time before spawn to the first scripted selection visibly acknowledged in the correct folder; send the selection as soon as the target row is exposed. Also record time until all 1,000 correct names are reachable and Engine readiness separately.",
+      "oracle": "Correct selected filename and Info metadata, correct portable folder id, complete listing and usable keyboard focus."
+    },
+    {
+      "id": "UI-02",
+      "workload": "With 10,000 deterministically named files, navigate a fixed input sequence by keyboard, including moving across the visible boundary. Exercise a 100,000-item folder in a separate stress lane.",
+      "observe": "OS input injection to first presented frame showing the new selection on a physical display. Report p50, p95 and interaction failures. Do not substitute an application event timestamp for the presented frame.",
+      "oracle": "Expected selected path for every scored input; keyboard focus, range selection, total count, order, and final file remain correct."
+    },
+    {
+      "id": "RES-01",
+      "workload": "One open window, existing indexed fixture, same ready harness installed, Browser closed on the baseline. No active Chat. Separately repeat with two windows and after one Chat.",
+      "observe": "Record startup peak and median across a fixed 60-second interval beginning 60 seconds after the predeclared ready state. Continue sampling for 10 minutes to detect deferred work. Record CPU-seconds and child lifetimes.",
+      "oracle": "Folder and Chat remain usable; both builds reach the same Engine and indexing state. Include every AmpleFile-owned process and helper, attribute vendor harnesses and GPU separately."
+    },
+    {
+      "id": "UI-03",
+      "workload": "Scroll a fixed long list for 10 seconds and switch between two per-window folder tabs. Open a 2,000-message Chat.",
+      "observe": "Frame-time distribution and fraction of refresh deadlines missed at a fixed refresh rate; tab switch to correct content; Chat open to last message selectable.",
+      "oracle": "Correct rows, thumbnails, per-tab selection, scroll position, Chat identity, and accessible labels. Attach representative screenshots at fixed DPI and theme."
+    },
+    {
+      "id": "ENG-01",
+      "workload": "Run a fixed scripted external harness with known event timestamps, chunk sequence, file effect, and final answer. Include a separate version-pinned live smoke for each supported harness.",
+      "observe": "Send to harness admission, harness emit to first visible text, last event to durable result. Log time spent inside the harness separately.",
+      "oracle": "Exactly one accepted request and one file effect, exact final bytes, transcript and terminal receipt. UI and installed CLI agree."
+    },
+    {
+      "id": "ENG-02",
+      "workload": "Switch folders/close last window mid-reply; Stop during work; drop connection around admission; kill harness before completion; restart with a pending question and deliver its answer twice.",
+      "observe": "Time to acknowledged Stop and time until affected files may be changed. Check raw event log, saved state, and child process exit.",
+      "oracle": "Original request remains attributable, closing window preserves reply, Stop drains before reservation releases, interrupted work is recorded, and an accepted answer continues at most once."
+    },
+    {
+      "id": "FILES-01",
+      "workload": "Same-volume rename, real cross-volume move, busy deletion refusal, Undo, History restore, Recently Deleted recovery. Use supported metadata on each OS.",
+      "observe": "Time through verified bytes and metadata and durable receipt. Time of first progress separately.",
+      "oracle": "Source/destination manifests, hashes, metadata, recovered contents, and receipt agree; untouched neighbor remains byte-identical."
+    },
+    {
+      "id": "SEARCH-01",
+      "workload": "Use existing reference documents and labeled relevance set. Benchmark first build, incremental update, warm query and a query after restart separately.",
+      "observe": "Index-ready time, update lag, query latency, peak footprint and retired worker processes.",
+      "oracle": "Expected documents and page text present, top-k relevance and format coverage retained, including scanned PDF; partial coverage is disclosed."
+    },
+    {
+      "id": "AUTO-01",
+      "workload": "Send a burst of watched files during an Automation, including its own outputs; stop a run and restart with persisted state.",
+      "observe": "Eligible observation to run admission, follow-up count and post-run quiescence.",
+      "oracle": "Expected run identities, attributed effects and receipts; no duplicate or self-trigger loop."
+    },
+    {
+      "id": "UPGRADE-01",
+      "workload": "Open clones of profiles created by the tagged release with Connected Folders, Chats, History and an interrupted request. Check Mac and Linux independently.",
+      "observe": "Startup to usable folder, migration duration and first subsequent launch.",
+      "oracle": "Portable identities, transcripts, History, Recently Deleted data, model choices and request outcomes survived; no interrupted action redispatched."
+    },
+    {
+      "id": "CLI-01",
+      "workload": "Invoke installed amplefile context --json from the root of a new empty disposable profile; no instance for that profile.",
+      "observe": "External command launch to receipt and process exit, OS caches warm. Secondary metric.",
+      "oracle": "Successful exact JSON for the working directory, no Connected Folder, selected path, or active surface. See the executable pilot."
+    },
+    {
+      "id": "CORE-01",
+      "workload": "Seed or open a disposable Connected Folder and run a Worker through an installed external harness with a local scripted model peer. Invoke an AmpleFile file verb from that Worker.",
+      "observe": "Inspect the installed CLI receipt, portable Chat, files and History after the turn settles. Check persisted state after a separate relaunch for the restart scenario.",
+      "oracle": "Exactly the named bytes and identity survive. A matched Chat, History entry and settled request identify the action. Keep seed and restart verification as different results."
+    },
+    {
+      "id": "A11Y-01",
+      "workload": "Walk the file list, Info, open Chat, long selectable reply and modal dialogs using only the keyboard and the native accessibility interface. Check default and enlarged text and reduced motion.",
+      "observe": "Observe native focus, names, roles, selection and restoration. Review fixed-size screenshots around selected regions with pinned fonts and tolerances; review VoiceOver and Orca on the target OS.",
+      "oracle": "Each required task is reachable, visible and correctly announced at both sizes, including a focused off-screen row after scrolling."
+    },
+    {
+      "id": "HARNESS-01",
+      "workload": "Exercise each supported external harness version with a disposable folder. Require a real turn, supported tool use, cancellation, session resume and explicitly reported capability differences.",
+      "observe": "Record harness binary and version, readiness, backend and model when available, complete events and independently checked output; provider unavailability is an inconclusive compatibility run.",
+      "oracle": "Same AmpleFile request and result contract across all supported adapters; exactly one effect and continuation. Live provider wall time is reported separately from host performance."
+    },
+    {
+      "id": "NATIVE-01",
+      "workload": "Use real clipboard and drag-and-drop, platform file dialogs, multiwindow focus, external link opening and supported Computer Control on disposable files and the intended desktop seat.",
+      "observe": "Exercise Apple silicon, Linux X11 and supported Wayland compositor paths. Observe actual clipboard data, external app handoff and helper lifecycle.",
+      "oracle": "Correct object and window receive each action. Native permissions and helper cleanup behave as specified."
+    },
+    {
+      "id": "CLI-02",
+      "workload": "Drive representative read, file, Chat, wait and receipt commands through the installed shell command. Replay an accepted request id after interruption.",
+      "observe": "Capture exit codes, compact JSON, receipt lookup after restart and resulting files.",
+      "oracle": "Published schemas and wait outcomes hold; caller gets one receipt and never two file effects."
+    },
+    {
+      "id": "PKG-01",
+      "workload": "Install and exercise release packages. Upgrade a clone of a prior install. Start the window and run a Chat while recording process trees and installed resources.",
+      "observe": "Collect compressed and installed bytes, binary and dependency inventory, startup and active Chat children, update compatibility and signing evidence on each target.",
+      "oracle": "The update is accepted by the prior version and existing data opens. Production uses native GPUI and the Rust Engine with no bundled Electron, Chromium, Node or T3 runtime; separately installed harness processes are attributed explicitly."
+    }
+  ]
+}

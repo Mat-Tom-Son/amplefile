@@ -1,0 +1,151 @@
+//! History cursors bind a page to the profile's current session, selection and contents.
+use crate::Server;
+use amplefile_core::ConnectedFolder;
+use hmac::{Hmac, Mac};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{io, path::PathBuf};
+
+#[derive(Default, Serialize, Deserialize)]
+pub struct Page {
+    pub limit: Option<usize>,
+    pub cursor: Option<String>,
+}
+#[derive(Serialize, Deserialize)]
+pub enum HistoryAct {
+    List(Page),
+    Restore(String),
+    Save(Option<String>),
+    Versions { path: PathBuf, page: Page },
+    RestoreFile { path: PathBuf, version: String },
+}
+impl HistoryAct {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Restore(_) => "history.restore",
+            Self::List(_) => "history.list",
+            Self::Save(_) => "history.save",
+            Self::Versions { .. } => "history.versions",
+            Self::RestoreFile { .. } => "history.restore-file",
+        }
+    }
+}
+fn conflict() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::WouldBlock,
+        "History changed or the cursor expired. Start the listing again.",
+    )
+}
+impl Server {
+    fn page<T: Serialize>(
+        &self,
+        scope: &[u8],
+        items: &[T],
+        opts: Page,
+        field: &str,
+    ) -> io::Result<Value> {
+        let limit = opts.limit.unwrap_or(50);
+        if !(1..=1000).contains(&limit) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "History page limit must be between 1 and 1000.",
+            ));
+        }
+        let mut hash = Sha256::new();
+        for item in items {
+            serde_json::to_writer(&mut hash, item)?;
+            hash.update(b"\n");
+        }
+        let version = format!("{:x}", hash.finalize());
+        let tag = |offset: usize| {
+            let mut mac = Hmac::<Sha256>::new_from_slice(self.token.as_bytes())
+                .expect("HMAC accepts arbitrary key lengths");
+            mac.update(scope);
+            mac.update(version.as_bytes());
+            mac.update(&offset.to_be_bytes());
+            format!("{offset}.{:x}", mac.finalize().into_bytes())
+        };
+        let offset = if let Some(cursor) = opts.cursor {
+            let (raw, _) = cursor.split_once('.').ok_or_else(conflict)?;
+            let offset = raw.parse().map_err(|_| conflict())?;
+            if cursor != tag(offset) || offset > items.len() {
+                return Err(conflict());
+            }
+            offset
+        } else {
+            0
+        };
+        let end = offset.saturating_add(limit).min(items.len());
+        Ok(
+            json!({field:&items[offset..end],"total":items.len(),"sourceVersion":version,"nextCursor":(end<items.len()).then(||tag(end))}),
+        )
+    }
+    pub(crate) fn history(&self, f: &ConnectedFolder, act: HistoryAct) -> io::Result<Value> {
+        match act {
+            HistoryAct::Restore(id)=>self.with_settled(f,||{
+                let r=amplefile_core::restore_checkpoint(&self.root,f,&id)?;
+                Ok(json!({"restored":r.restored,"checkpointId":r.checkpoint_id,"safetyCheckpointId":r.safety_checkpoint_id,
+                    "restoredFileCount":r.restored_files.len(),"deletedFileCount":r.deleted_files.len(),"movedEntryCount":r.moved_entries.len(),"unchangedFileCount":r.unchanged_files,"skippedLargeFileCount":r.skipped_large_files.len()}))
+            }),
+            HistoryAct::List(page) => {
+                let rows = amplefile_core::list_checkpoints(&self.root, &f.root)?;
+                let projected = rows
+                    .iter()
+                    .map(|row| {
+                        let mut v = json!(row);
+                        if row.label.is_none() {
+                            v.as_object_mut().unwrap().remove("label");
+                        }
+                        v
+                    })
+                    .collect::<Vec<_>>();
+                self.page(f.id.as_bytes(), &projected, page, "checkpoints")
+            }
+            HistoryAct::Save(label) => Ok(json!(amplefile_core::save_checkpoint(
+                &self.root,
+                f,
+                label.as_deref()
+            )?)),
+            HistoryAct::Versions { path, page } => {
+                let rows = amplefile_core::list_file_versions(&self.root, f, &path)?;
+                let mut v = self.page(
+                    &serde_json::to_vec(&(&f.id, &path))?,
+                    &rows,
+                    page,
+                    "versions",
+                )?;
+                v["path"] = json!(path);
+                Ok(v)
+            }
+            HistoryAct::RestoreFile { path, version } => self.with_settled(f, || {
+                Ok(json!(amplefile_core::restore_file_version(
+                    &self.root, f, &path, &version
+                )?))
+            }),
+        }
+    }
+    pub(crate) fn with_settled<T>(
+        &self,
+        folder: &ConnectedFolder,
+        effect: impl FnOnce() -> io::Result<T>,
+    ) -> io::Result<T> {
+        let _fence = self
+            .work_fence
+            .write()
+            .map_err(|_| io::Error::other("Active work reservation unavailable"))?;
+        self.automations.while_folder_idle(&folder.id, || {
+            self.assert_settled(folder)?;
+            effect()
+        })
+    }
+    pub(crate) fn assert_settled(&self, folder: &ConnectedFolder) -> io::Result<()> {
+        if self.engine.has_unsettled_work(&folder.id) {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "This Connected Folder has unfinished work.",
+            ));
+        }
+        Ok(())
+    }
+}

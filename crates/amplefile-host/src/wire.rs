@@ -1,0 +1,239 @@
+// The same bounded protocol is used by the desktop window and CLI.
+use amplefile_engine::TurnRequest;
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use std::io::{self, Read, Write};
+use std::path::PathBuf;
+use uuid::Uuid;
+
+const MAX_FRAME: usize = 16 * 1024 * 1024;
+pub const VERSION: u8 = 1;
+
+#[derive(Serialize, Deserialize)]
+pub struct Request {
+    pub version: u8,
+    pub token: String,
+    pub command: Command,
+}
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "method", content = "params", rename_all = "snake_case")]
+pub enum Command {
+    Ping,
+    Management {
+        id: Uuid,
+        surface: Surface,
+        act: crate::ManagementAct,
+    },
+    Conversation {
+        id: Uuid,
+        selector: Option<String>,
+        act: crate::ConversationAct,
+        surface: Surface,
+    },
+    Requests {
+        id: Uuid,
+        cwd: PathBuf,
+        target: Option<String>,
+    },
+    WindowAction {
+        id: Uuid,
+        action: crate::WindowAction,
+    },
+    StartAgent {
+        request: TurnRequest,
+        surface: Surface,
+    },
+    ListAgent,
+    AnswerInteraction {
+        turn: Uuid,
+        interaction: String,
+        answers: serde_json::Value,
+    },
+    Catalog {
+        refresh: bool,
+    },
+    ResolveModel {
+        scope: Option<String>,
+        chat: Option<String>,
+    },
+    ChooseModel {
+        id: Uuid,
+        surface: Surface,
+        scope: Option<String>,
+        chat: Option<String>,
+        choice: Option<amplefile_engine::ModelChoice>,
+    },
+    ActiveTasks {
+        folder_id: String,
+    },
+    Probe {
+        harness: amplefile_engine::Harness,
+    },
+    FolderAct {
+        id: Uuid,
+        selector: String,
+        act: crate::FolderAct,
+        surface: Surface,
+    },
+    Start {
+        expected: Option<String>,
+        request: TurnRequest,
+        surface: Surface,
+    },
+    Register {
+        id: Uuid,
+        folder: PathBuf,
+        surface: Surface,
+    },
+    Receipt {
+        id: Uuid,
+        target: Uuid,
+    },
+    Get {
+        id: Uuid,
+    },
+    Stop {
+        id: Uuid,
+        receipt_id: Uuid,
+        surface: Surface,
+    },
+    List {
+        chat_id: Option<String>,
+    },
+    Shutdown,
+}
+impl Command {
+    pub fn available_to_cli(&self) -> bool {
+        matches!(
+            self,
+            Self::Management {
+                surface: Surface::Cli,
+                ..
+            } | Self::Ping
+                | Self::Probe { .. }
+                | Self::ActiveTasks { .. }
+                | Self::Receipt { .. }
+                | Self::Requests { .. }
+                | Self::Register {
+                    surface: Surface::Cli,
+                    ..
+                }
+                | Self::FolderAct {
+                    surface: Surface::Cli,
+                    ..
+                }
+                | Self::Conversation {
+                    surface: Surface::Cli,
+                    ..
+                }
+        )
+    }
+}
+#[derive(Debug)]
+pub struct ReceiptError {
+    pub receipt_id: Uuid,
+    pub message: String,
+}
+impl std::fmt::Display for ReceiptError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+impl std::error::Error for ReceiptError {}
+#[derive(Serialize, Deserialize)]
+pub enum Response {
+    Value(serde_json::Value),
+    Error {
+        code: String,
+        message: String,
+        #[serde(default)]
+        receipt_id: Option<Uuid>,
+    },
+}
+impl Response {
+    pub fn from_result<T: Serialize>(result: io::Result<T>) -> Self {
+        match result.and_then(|v| serde_json::to_value(v).map_err(io::Error::other)) {
+            Ok(v) => Self::Value(v),
+            Err(e) => Self::Error {
+                code: format!("{:?}", e.kind()),
+                receipt_id: None,
+                message: e.to_string(),
+            },
+        }
+    }
+    pub fn into_result<T: DeserializeOwned>(self) -> io::Result<T> {
+        match self {
+            Self::Value(v) => serde_json::from_value(v).map_err(io::Error::other),
+            Self::Error {
+                code,
+                message,
+                receipt_id,
+            } => {
+                let kind = match code.as_str() {
+                    "NotFound" => io::ErrorKind::NotFound,
+                    "AlreadyExists" => io::ErrorKind::AlreadyExists,
+                    "PermissionDenied" => io::ErrorKind::PermissionDenied,
+                    "InvalidInput" => io::ErrorKind::InvalidInput,
+                    "InvalidData" => io::ErrorKind::InvalidData,
+                    "WouldBlock" => io::ErrorKind::WouldBlock,
+                    "NotConnected" => io::ErrorKind::NotConnected,
+                    "TimedOut" => io::ErrorKind::TimedOut,
+                    "Unsupported" => io::ErrorKind::Unsupported,
+                    _ => io::ErrorKind::Other,
+                };
+                if let Some(receipt_id) = receipt_id {
+                    Err(io::Error::new(
+                        kind,
+                        ReceiptError {
+                            receipt_id,
+                            message,
+                        },
+                    ))
+                } else {
+                    Err(io::Error::new(kind, message))
+                }
+            }
+        }
+    }
+}
+pub fn write<T: Serialize>(mut to: impl Write, value: &T) -> io::Result<()> {
+    let bytes = serde_json::to_vec(value)?;
+    if bytes.len() > MAX_FRAME {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Engine response is too large",
+        ));
+    }
+    to.write_all(&(bytes.len() as u32).to_be_bytes())?;
+    to.write_all(&bytes)
+}
+pub fn read<T: DeserializeOwned>(mut from: impl Read) -> io::Result<T> {
+    let mut header = [0; 4];
+    from.read_exact(&mut header)?;
+    let len = u32::from_be_bytes(header) as usize;
+    if len > MAX_FRAME {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Engine message is too large",
+        ));
+    }
+    let mut bytes = vec![0; len];
+    from.read_exact(&mut bytes)?;
+    Ok(serde_json::from_slice(&bytes)?)
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Surface {
+    Cli,
+    MainWindow,
+    Popover,
+}
+impl Surface {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Cli => "cli",
+            Self::Popover => "popover",
+            Self::MainWindow => "main-window",
+        }
+    }
+}

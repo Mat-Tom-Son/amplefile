@@ -1,0 +1,203 @@
+use amplefile_core::{
+    ChatSummary, ConnectedFolder, EntryKind, FileEntry, Registry, list_chats, list_folder,
+};
+use chrono::{DateTime, Local};
+use std::{io, path::Path, time::SystemTime};
+
+pub struct FolderSnapshot {
+    pub view: crate::preferences::FolderView,
+    pub entries: Vec<FileEntry>,
+    pub folders: Vec<ConnectedFolder>,
+    pub folder: Option<ConnectedFolder>,
+    pub chats: Vec<ChatSummary>,
+    pub warning: Option<String>,
+}
+
+impl FolderSnapshot {
+    pub fn read(path: &Path, state: &Path, hidden: bool) -> io::Result<Self> {
+        let entries = list_folder(path, hidden)?;
+        let mut snapshot = Self {
+            view: Default::default(),
+            entries,
+            folders: vec![],
+            folder: None,
+            chats: vec![],
+            warning: None,
+        };
+        match Registry::load(state) {
+            Ok(registry) => {
+                snapshot.folder = registry.context(path).cloned();
+                snapshot.folders = registry.folders().to_vec();
+                if let Some(folder) = &snapshot.folder {
+                    match list_chats(&folder.root) {
+                        Ok(chats) => snapshot.chats = chats,
+                        Err(e) => snapshot.warning = Some(format!("Could not read Chats: {e}")),
+                    }
+                }
+            }
+            Err(e) => snapshot.warning = Some(format!("Could not read Connected Folders: {e}")),
+        }
+        let file = crate::preferences::view_file(state, path, snapshot.folder.as_ref());
+        match crate::preferences::read(&file) {
+            Ok(v) => snapshot.view = v.unwrap_or_default(),
+            Err(e) => snapshot.warning = Some(e.to_string()),
+        }
+        Ok(snapshot)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum ViewMode {
+    #[default]
+    List,
+    Icons,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum Sort {
+    #[default]
+    Name,
+    Modified,
+    Size,
+    Kind,
+}
+
+impl Sort {
+    pub fn next_descending(self, current: Self, descending: bool) -> bool {
+        if self == current {
+            !descending
+        } else {
+            matches!(self, Self::Size | Self::Modified)
+        }
+    }
+    pub fn apply(self, entries: &mut [FileEntry], descending: bool) {
+        use icu_collator::{
+            Collator, CollatorPreferences,
+            options::{CollatorOptions, Strength},
+            preferences::CollationNumericOrdering,
+        };
+        use std::cmp::Reverse;
+        let mut prefs = sys_locale::get_locale()
+            .and_then(|s| s.parse::<icu_locale_core::Locale>().ok())
+            .map(CollatorPreferences::from)
+            .unwrap_or_default();
+        prefs.numeric_ordering = Some(CollationNumericOrdering::True);
+        let mut options = CollatorOptions::default();
+        options.strength = Some(Strength::Primary);
+        let collator = Collator::try_new(prefs, options).expect("compiled ICU collation data");
+        let key = |text: &str| {
+            let mut bytes = Vec::with_capacity(text.len() + 2);
+            let Ok(()) = collator.write_sort_key_to(text, &mut bytes);
+            bytes
+        };
+        if self == Self::Name {
+            if descending {
+                entries.sort_by_cached_key(|e| Reverse(key(&e.name)))
+            } else {
+                entries.sort_by_cached_key(|e| key(&e.name))
+            }
+        } else {
+            #[derive(Eq, PartialEq, Ord, PartialOrd)]
+            enum Column {
+                Size(i128),
+                Modified(std::time::SystemTime),
+                Kind(Vec<u8>),
+            }
+            let primary = |e: &FileEntry| match self {
+                Self::Size => Column::Size(
+                    e.size_bytes
+                        .map(i128::from)
+                        .unwrap_or_else(|| if e.kind == EntryKind::Folder { -1 } else { 0 }),
+                ),
+                Self::Modified => Column::Modified(e.modified.unwrap_or(std::time::UNIX_EPOCH)),
+                Self::Kind => Column::Kind(key(&kind_label(e))),
+                Self::Name => unreachable!(),
+            };
+            if descending {
+                entries.sort_by_cached_key(|e| (Reverse(primary(e)), key(&e.name)))
+            } else {
+                entries.sort_by_cached_key(|e| (primary(e), key(&e.name)))
+            }
+        }
+    }
+}
+
+pub fn folder_name(path: &Path) -> String {
+    path.file_name().map_or_else(
+        || "File System".into(),
+        |v| v.to_string_lossy().into_owned(),
+    )
+}
+pub fn kind_label(entry: &FileEntry) -> String {
+    match entry.kind {
+        EntryKind::Folder => "Folder".into(),
+        EntryKind::Symlink => "Link".into(),
+        EntryKind::Other => "Special file".into(),
+        EntryKind::File => match entry
+            .path
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "md" => "Markdown document".into(),
+            "txt" => "Plain text".into(),
+            "rs" => "Rust source".into(),
+            "py" => "Python source".into(),
+            "json" => "JSON document".into(),
+            "png" | "jpg" | "jpeg" | "webp" | "gif" => "Image".into(),
+            "pdf" => "PDF document".into(),
+            "" => "Document".into(),
+            other => format!("{} file", other.to_uppercase()),
+        },
+    }
+}
+pub fn bytes(size: u64) -> String {
+    if size < 1024 {
+        return format!("{size} B");
+    }
+    if size < 1_048_576 {
+        let kb = size as f64 / 1024.;
+        return if size < 10_240 {
+            format!("{kb:.1} KB")
+        } else {
+            format!("{kb:.0} KB")
+        };
+    }
+    format!("{:.1} MB", size as f64 / 1_048_576.)
+}
+pub fn date(time: SystemTime) -> String {
+    DateTime::<Local>::from(time)
+        .format("%b %-d, %Y  %-I:%M %p")
+        .to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn finder_sort_mixes_files_and_folders_and_breaks_column_ties_by_name() {
+        let item = |name: &str, kind: EntryKind| FileEntry {
+            name: name.into(),
+            path: name.into(),
+            kind,
+            size_bytes: (kind == EntryKind::File).then_some(40),
+            modified: None,
+        };
+        let mut entries = vec![
+            item("b2", EntryKind::Folder),
+            item("A10", EntryKind::File),
+            item("a2", EntryKind::Folder),
+            item("B1", EntryKind::File),
+        ];
+        let names = |items: &[FileEntry]| items.iter().map(|e| e.name.clone()).collect::<Vec<_>>();
+        Sort::Name.apply(&mut entries, false);
+        assert_eq!(names(&entries), ["a2", "A10", "B1", "b2"]);
+        Sort::Name.apply(&mut entries, true);
+        assert_eq!(names(&entries), ["b2", "B1", "A10", "a2"]);
+        Sort::Size.apply(&mut entries, true);
+        assert_eq!(names(&entries), ["A10", "B1", "a2", "b2"]);
+        assert!(Sort::Modified.next_descending(Sort::Name, false));
+        assert!(!Sort::Kind.next_descending(Sort::Size, true));
+    }
+}

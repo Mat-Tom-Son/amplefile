@@ -1,0 +1,187 @@
+use rustix::fs::{self, Mode, OFlags};
+use std::{
+    ffi::CStr,
+    fs::File,
+    io::{self, Read},
+    os::fd::OwnedFd,
+    path::Path,
+};
+
+pub(crate) fn invalid(message: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, message)
+}
+
+/// Anchor metadata reads at open directories. Neither a swapped metadata directory
+/// nor a linked transcript can redirect a Chat read across a folder boundary.
+pub(crate) fn root_dir(root: &Path) -> io::Result<OwnedFd> {
+    Ok(fs::open(
+        root,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
+        Mode::empty(),
+    )?)
+}
+
+pub(crate) fn root_dir_no_link(root: &Path) -> io::Result<OwnedFd> {
+    Ok(fs::open(
+        root,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC | OFlags::NOFOLLOW,
+        Mode::empty(),
+    )?)
+}
+
+pub(crate) fn child_dir(parent: &OwnedFd, name: &str) -> io::Result<OwnedFd> {
+    Ok(fs::openat(
+        parent,
+        name,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    )?)
+}
+
+pub(crate) fn file_at(parent: &OwnedFd, name: &str) -> io::Result<File> {
+    let fd = fs::openat(
+        parent,
+        name,
+        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+        Mode::empty(),
+    )?;
+    let file = File::from(fd);
+    if !file.metadata()?.is_file() {
+        return Err(invalid("AmpleFile expected a regular file."));
+    }
+    Ok(file)
+}
+
+pub(crate) fn json_at<T: serde::de::DeserializeOwned>(
+    parent: &OwnedFd,
+    name: &str,
+    limit: usize,
+) -> io::Result<T> {
+    let file = file_at(parent, name)?;
+    let mut bytes = Vec::new();
+    file.take(limit as u64 + 1).read_to_end(&mut bytes)?;
+    if bytes.len() > limit {
+        return Err(invalid("AmpleFile metadata exceeds its size limit."));
+    }
+    serde_json::from_slice(&bytes).map_err(io::Error::from)
+}
+
+pub(crate) fn optional<T>(result: io::Result<T>) -> io::Result<Option<T>> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+pub(crate) fn filenames(dir: &OwnedFd) -> io::Result<Vec<String>> {
+    let mut names = Vec::new();
+    for entry in fs::Dir::read_from(dir)? {
+        let entry = entry?;
+        let name: &CStr = entry.file_name();
+        if let Ok(name) = name.to_str() {
+            names.push(name.to_owned());
+        }
+    }
+    Ok(names)
+}
+
+pub(crate) fn ensure_dir_at(parent: &OwnedFd, name: &str) -> io::Result<OwnedFd> {
+    match child_dir(parent, name) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            match fs::mkdirat(parent, name, Mode::from_raw_mode(0o700)) {
+                Ok(()) => fs::fsync(parent)?,
+                Err(rustix::io::Errno::EXIST) => {}
+                Err(error) => return Err(error.into()),
+            }
+            child_dir(parent, name)
+        }
+        result => result,
+    }
+}
+
+pub(crate) fn atomic_json<T: serde::Serialize>(
+    dir: &OwnedFd,
+    name: &str,
+    value: &T,
+    replace: bool,
+) -> io::Result<()> {
+    use std::io::Write;
+    atomic_file(dir, name, replace, |file| {
+        serde_json::to_writer_pretty(&mut *file, value)?;
+        file.write_all(b"\n")
+    })
+}
+
+pub(crate) fn atomic_file(
+    dir: &OwnedFd,
+    name: &str,
+    replace: bool,
+    mut fill: impl FnMut(&mut File) -> io::Result<()>,
+) -> io::Result<()> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQUENCE: AtomicU64 = AtomicU64::new(0);
+    let (tmp, mut file) = loop {
+        let tmp = format!(
+            ".amplefile-{}-{}.tmp",
+            std::process::id(),
+            SEQUENCE.fetch_add(1, Ordering::Relaxed)
+        );
+        match fs::openat(
+            dir,
+            &*tmp,
+            OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC,
+            Mode::from_raw_mode(0o600),
+        ) {
+            Ok(fd) => break (tmp, File::from(fd)),
+            Err(rustix::io::Errno::EXIST) => continue,
+            Err(error) => return Err(error.into()),
+        }
+    };
+    let mut write = || -> io::Result<()> {
+        fill(&mut file)?;
+        file.sync_all()?;
+        if replace {
+            fs::renameat(dir, tmp.as_str(), dir, name)?
+        } else {
+            fs::renameat_with(dir, tmp.as_str(), dir, name, fs::RenameFlags::NOREPLACE)?
+        }
+        fs::fsync(dir)?;
+        Ok(())
+    };
+    let result = write();
+    if result.is_err() {
+        let _ = fs::unlinkat(dir, tmp.as_str(), fs::AtFlags::empty());
+    }
+    result
+}
+
+/// macOS device numbers are signed 32-bit values, Linux uses u64.
+pub(crate) fn device(st: &rustix::fs::Stat) -> u64 {
+    #[cfg(target_os = "macos")]
+    {
+        st.st_dev as u64
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        st.st_dev
+    }
+}
+pub(crate) fn same_mount(parent: &OwnedFd, child: &OwnedFd) -> io::Result<bool> {
+    #[cfg(target_os = "linux")]
+    {
+        use rustix::fs::{AtFlags, StatxFlags, statx};
+        let id = |fd: &OwnedFd| -> io::Result<u64> {
+            let status = statx(fd, "", AtFlags::EMPTY_PATH, StatxFlags::MNT_ID)?;
+            if !StatxFlags::from_bits_retain(status.stx_mask).contains(StatxFlags::MNT_ID) {
+                return Err(invalid("The filesystem cannot verify its mount identity."));
+            }
+            Ok(status.stx_mnt_id)
+        };
+        Ok(id(parent)? == id(child)?)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Ok(rustix::fs::fstat(parent)?.st_dev == rustix::fs::fstat(child)?.st_dev)
+    }
+}

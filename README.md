@@ -122,3 +122,5 @@ real-world bug reports. [Open an issue](https://github.com/Mat-Tom-Son/amplefile
 or start with the [contributing guide](CONTRIBUTING.md).
 
 [MIT License](LICENSE) · [Security](SECURITY.md) · [Privacy](PRIVACY.md) · [Development](docs/development.md)
+
+The [native Rust development guide](docs/native-rust.md) covers the GPUI candidate, its isolated local build, and its parity and performance measurements.

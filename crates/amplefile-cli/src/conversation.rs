@@ -1,0 +1,398 @@
+use super::{Output, ReceiptId, client, invalid, read_prompt};
+use amplefile_engine::Harness;
+use amplefile_host::{ConversationAct, Selection, Surface};
+use clap::{Args, Subcommand};
+use serde_json::{Value, json};
+use std::{
+    io,
+    path::{Path, PathBuf},
+    thread,
+    time::{Duration, Instant},
+};
+use uuid::Uuid;
+#[derive(Args)]
+pub struct Scope {
+    #[arg(long)]
+    connected_folder: Option<String>,
+    #[command(flatten)]
+    receipt: ReceiptId,
+}
+#[derive(Args)]
+pub struct Target {
+    #[arg(long, required_unless_present = "task", conflicts_with = "task")]
+    conversation: Option<String>,
+    #[arg(long)]
+    task: Option<String>,
+}
+impl Target {
+    fn select(self) -> Selection {
+        match self.task {
+            Some(id) => Selection::Task(id),
+            None => Selection::Chat(self.conversation.expect("clap requires a Chat or task")),
+        }
+    }
+}
+#[derive(Args)]
+pub struct Prompt {
+    #[arg(
+        long,
+        required_unless_present = "message_file",
+        conflicts_with = "message_file"
+    )]
+    message: Option<String>,
+    #[arg(long)]
+    message_file: Option<PathBuf>,
+}
+impl Prompt {
+    fn read(self) -> io::Result<String> {
+        match self.message {
+            Some(text) => Ok(text),
+            None => read_prompt(self.message_file.expect("clap requires a message")),
+        }
+    }
+}
+#[derive(Subcommand)]
+pub enum Chat {
+    Create(Scope),
+    Rename {
+        #[command(flatten)]
+        scope: Scope,
+        #[arg(long)]
+        conversation: String,
+        #[arg(long)]
+        title: String,
+    },
+    Snooze {
+        #[command(flatten)]
+        scope: Scope,
+        #[arg(long)]
+        conversation: String,
+        #[arg(long)]
+        until: String,
+    },
+    Archive {
+        #[command(flatten)]
+        scope: Scope,
+        #[arg(long)]
+        conversation: String,
+    },
+    Resume {
+        #[command(flatten)]
+        scope: Scope,
+        #[arg(long)]
+        conversation: String,
+    },
+    List(Scope),
+    Send {
+        #[command(flatten)]
+        scope: Scope,
+        #[arg(long, required_unless_present = "new", conflicts_with = "new")]
+        conversation: Option<String>,
+        #[arg(long)]
+        new: bool,
+        #[command(flatten)]
+        prompt: Prompt,
+        #[arg(long)]
+        harness: Option<Harness>,
+        #[arg(long)]
+        model: Option<String>,
+        #[arg(long)]
+        parent_task: Option<Uuid>,
+    },
+    Status {
+        #[command(flatten)]
+        scope: Scope,
+        #[command(flatten)]
+        target: Target,
+    },
+    Result {
+        #[command(flatten)]
+        scope: Scope,
+        #[command(flatten)]
+        target: Target,
+        #[arg(long, conflicts_with = "task")]
+        messages: Option<usize>,
+    },
+    Wait {
+        #[arg(long)]
+        connected_folder: Option<String>,
+        #[arg(long)]
+        task: String,
+        #[arg(long, default_value_t = 300)]
+        timeout: u64,
+    },
+    Abort {
+        #[command(flatten)]
+        scope: Scope,
+        #[arg(long)]
+        conversation: String,
+    },
+    Ask {
+        #[command(flatten)]
+        scope: Scope,
+        #[arg(long)]
+        task: Uuid,
+        #[arg(long)]
+        question: String,
+        #[arg(long = "option")]
+        options: Vec<String>,
+        #[arg(long, default_value = "person")]
+        to: String,
+    },
+    Answer {
+        #[command(flatten)]
+        scope: Scope,
+        #[arg(long)]
+        question: String,
+        #[arg(long)]
+        answer: String,
+    },
+    Report {
+        #[command(flatten)]
+        scope: Scope,
+        #[arg(long)]
+        task: Uuid,
+        #[arg(long)]
+        summary: String,
+        #[arg(long, default_value = "succeeded")]
+        outcome: String,
+        #[arg(long)]
+        data: Option<String>,
+        #[arg(long = "file")]
+        files: Vec<String>,
+    },
+    Handoff {
+        #[command(flatten)]
+        scope: Scope,
+        #[arg(long)]
+        task: Uuid,
+        #[arg(long)]
+        to_connected_folder: String,
+        #[arg(long)]
+        to_conversation: Option<String>,
+        #[command(flatten)]
+        prompt: Prompt,
+    },
+    Children {
+        #[command(flatten)]
+        scope: Scope,
+        #[arg(long)]
+        task: Uuid,
+    },
+}
+fn check_scope(agent: bool, id: Option<&str>) -> io::Result<()> {
+    if agent && id.is_some() {
+        return Err(invalid("AmpleFile Agent commands have their own scope."));
+    }
+    if !agent && id.is_none() {
+        return Err(invalid("Provide --connected-folder <id-or-name>."));
+    }
+    Ok(())
+}
+pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
+    let edit = |scope: Scope, edit: amplefile_host::ChatEdit| {
+        if agent {
+            return Err(invalid(
+                "This command belongs to a Connected Folder's Worker Chat.",
+            ));
+        }
+        let scope = super::Scoped {
+            connected_folder: scope
+                .connected_folder
+                .ok_or_else(|| invalid("Provide --connected-folder."))?,
+            receipt: scope.receipt,
+        };
+        super::perform(root, scope, amplefile_host::FolderAct::ChatEdit(edit))
+    };
+    let (scope, act) = match chat {
+        Chat::Create(scope) => return edit(scope, amplefile_host::ChatEdit::Create),
+        Chat::Rename {
+            scope,
+            conversation,
+            title,
+        } => {
+            return edit(
+                scope,
+                amplefile_host::ChatEdit::Rename {
+                    chat: conversation,
+                    title,
+                },
+            );
+        }
+        Chat::Snooze {
+            scope,
+            conversation,
+            until,
+        } => {
+            return edit(
+                scope,
+                amplefile_host::ChatEdit::Snooze {
+                    chat: conversation,
+                    until,
+                },
+            );
+        }
+        Chat::Archive {
+            scope,
+            conversation,
+        } => return edit(scope, amplefile_host::ChatEdit::Archive(conversation)),
+        Chat::Resume {
+            scope,
+            conversation,
+        } => return edit(scope, amplefile_host::ChatEdit::Resume(conversation)),
+        Chat::List(scope) => (scope, ConversationAct::List),
+        Chat::Wait {
+            connected_folder,
+            task,
+            timeout,
+        } => {
+            return wait(
+                root,
+                agent,
+                connected_folder.as_deref(),
+                task,
+                Duration::from_secs(timeout),
+            );
+        }
+        Chat::Send {
+            scope,
+            conversation,
+            prompt,
+            harness,
+            model,
+            parent_task,
+            ..
+        } => (
+            scope,
+            ConversationAct::Send {
+                chat: conversation,
+                prompt: prompt.read()?,
+                harness,
+                model,
+                parent: parent_task,
+            },
+        ),
+        Chat::Status { scope, target } => (scope, ConversationAct::Status(target.select())),
+        Chat::Result {
+            scope,
+            target,
+            messages,
+        } => (
+            scope,
+            ConversationAct::Result {
+                selection: target.select(),
+                messages: messages.unwrap_or(10),
+            },
+        ),
+        Chat::Abort {
+            scope,
+            conversation,
+        } => (scope, ConversationAct::Abort { chat: conversation }),
+        Chat::Ask {
+            scope,
+            task,
+            question,
+            options,
+            to,
+        } => (
+            scope,
+            ConversationAct::Ask {
+                task,
+                question,
+                options,
+                respondent: to,
+            },
+        ),
+        Chat::Answer {
+            scope,
+            question,
+            answer,
+        } => (scope, ConversationAct::Answer { question, answer }),
+        Chat::Report {
+            scope,
+            task,
+            summary,
+            outcome,
+            data,
+            files,
+        } => {
+            let mut envelope = json!({"summary":summary,"outcome":outcome,"files":files});
+            if let Some(raw) = data {
+                envelope["data"] = serde_json::from_str::<Value>(&raw)
+                    .map_err(|_| invalid("--data must contain valid JSON."))?;
+            }
+            (scope, ConversationAct::Report { task, envelope })
+        }
+        Chat::Handoff {
+            scope,
+            task,
+            to_connected_folder,
+            to_conversation,
+            prompt,
+        } => (
+            scope,
+            ConversationAct::Handoff {
+                task,
+                destination: to_connected_folder,
+                chat: to_conversation,
+                message: prompt.read()?,
+            },
+        ),
+        Chat::Children { scope, task } => (scope, ConversationAct::Children { task }),
+    };
+    check_scope(agent, scope.connected_folder.as_deref())?;
+    let id = scope.receipt.get();
+    let name = act.name(agent);
+    let result =
+        client(root)?.conversation(id, scope.connected_folder.as_deref(), act, Surface::Cli)?;
+    Ok(Output::act(name, id, result))
+}
+fn wait(
+    root: &Path,
+    agent: bool,
+    folder: Option<&str>,
+    task: String,
+    timeout: Duration,
+) -> io::Result<Output> {
+    check_scope(agent, folder)?;
+    let host = client(root)?;
+    let start = Instant::now();
+    let name = if agent { "agent.wait" } else { "chat.wait" };
+    loop {
+        let status = host.conversation(
+            Uuid::new_v4(),
+            folder,
+            ConversationAct::Status(Selection::Task(task.clone())),
+            Surface::Cli,
+        )?;
+        match status["waitState"].as_str() {
+            Some("waiting") => return Ok(Output::read(name, status)),
+            Some("settled") => {
+                let result = host.conversation(
+                    Uuid::new_v4(),
+                    folder,
+                    ConversationAct::Result {
+                        selection: Selection::Task(task.clone()),
+                        messages: 1,
+                    },
+                    Surface::Cli,
+                )?;
+                return Ok(Output::read(name, result));
+            }
+            Some("running") => {}
+            _ => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "Unrecognized task status.",
+                ));
+            }
+        }
+        if start.elapsed() >= timeout {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "Timed out waiting for the turn.",
+            ));
+        }
+        thread::sleep(Duration::from_millis(250).min(timeout.saturating_sub(start.elapsed())));
+    }
+}

@@ -1,0 +1,141 @@
+{
+  "build_id": "linux-0.4.1-1",
+  "environment": {
+    "cpu": "AMD Ryzen 5 PRO 7540U w/ Radeon 740M Graphics",
+    "display": ":99",
+    "filesystem": "tmpfs",
+    "kernel": "Linux 7.3.6-200.fc44.x86_64 x86_64 GNU/Linux",
+    "os": "\"Fedora Linux 44 (Workstation Edition)\"",
+    "power_profile": "performance"
+  },
+  "identity": {
+    "cli": "/opt/AmpleFile/bin/amplefile",
+    "cli_sha256": "4b5a394780538508df733e8dc83711ee9d946cc8f74e6b337094f40a93aba7f3",
+    "desktop": "/opt/AmpleFile/amplefile-desktop",
+    "desktop_sha256": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+    "payload_sha256": "3ac6b9818c3018c73af076ddaa8855fb3894c327293d3f2c878b7245f6143b27",
+    "runner_source_sha256": "72a103b90c4c61bcb5622a5b7bcc069d16a19e8f28c6e6ebaf88ece544312fb9"
+  },
+  "max_ms": 714.79657,
+  "measured_runs": 20,
+  "median_ms": 614.9249444999999,
+  "method": "Independent fresh empty profiles; no existing host for this profile; OS caches warm after two warmups. Timer spans external timeout wrapper launch through CLI output and exit. Oracle checks the exact empty-context JSON and cwd. Linux only.",
+  "min_ms": 512.485181,
+  "rounds": [
+    {
+      "correct": true,
+      "exit_code": 0,
+      "ms": 563.346663
+    },
+    {
+      "correct": true,
+      "exit_code": 0,
+      "ms": 668.057753
+    },
+    {
+      "correct": true,
+      "exit_code": 0,
+      "ms": 512.816973
+    },
+    {
+      "correct": true,
+      "exit_code": 0,
+      "ms": 614.9049319999999
+    },
+    {
+      "correct": true,
+      "exit_code": 0,
+      "ms": 714.79657
+    },
+    {
+      "correct": true,
+      "exit_code": 0,
+      "ms": 615.5497720000001
+    },
+    {
+      "correct": true,
+      "exit_code": 0,
+      "ms": 563.220606
+    },
+    {
+      "correct": true,
+      "exit_code": 0,
+      "ms": 665.8771919999999
+    },
+    {
+      "correct": true,
+      "exit_code": 0,
+      "ms": 665.027167
+    },
+    {
+      "correct": true,
+      "exit_code": 0,
+      "ms": 615.223039
+    },
+    {
+      "correct": true,
+      "exit_code": 0,
+      "ms": 512.539803
+    },
+    {
+      "correct": true,
+      "exit_code": 0,
+      "ms": 615.162195
+    },
+    {
+      "correct": true,
+      "exit_code": 0,
+      "ms": 614.5738309999999
+    },
+    {
+      "correct": true,
+      "exit_code": 0,
+      "ms": 564.623739
+    },
+    {
+      "correct": true,
+      "exit_code": 0,
+      "ms": 565.160837
+    },
+    {
+      "correct": true,
+      "exit_code": 0,
+      "ms": 512.918865
+    },
+    {
+      "correct": true,
+      "exit_code": 0,
+      "ms": 615.534223
+    },
+    {
+      "correct": true,
+      "exit_code": 0,
+      "ms": 512.485181
+    },
+    {
+      "correct": true,
+      "exit_code": 0,
+      "ms": 614.2066430000001
+    },
+    {
+      "correct": true,
+      "exit_code": 0,
+      "ms": 665.803935
+    },
+    {
+      "correct": true,
+      "exit_code": 0,
+      "ms": 615.32431
+    },
+    {
+      "correct": true,
+      "exit_code": 0,
+      "ms": 614.9449569999999
+    }
+  ],
+  "scenario": "CLI-01",
+  "schema": 1,
+  "timestamp_utc": "2026-12-07T06:29:37Z",
+  "valid": true,
+  "warmups": 2
+}

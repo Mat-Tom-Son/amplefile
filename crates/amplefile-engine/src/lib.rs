@@ -1,0 +1,483 @@
+//! The native host owns the Engine. Each accepted turn has an immutable identity
+//! and a machine-local result that can be read after the window or harness exits.
+
+mod automation_declaration;
+mod automation_watch;
+mod automations;
+pub use automations::Automations;
+mod catalog;
+mod choices;
+pub use catalog::{HarnessModels, ModelInfo, Reasoning};
+pub use choices::{ModelChoice, ModelChoices, SavedChoice};
+mod harness;
+mod probe;
+mod process;
+pub use probe::{HarnessReadiness, HarnessStatus};
+mod collaboration;
+mod interactions;
+mod protocol;
+mod recorded_turn;
+pub use interactions::{Interaction, InteractionOption, InteractionQuestion, ToolActivity};
+mod requests;
+mod store;
+mod tool_server;
+use requests::Admission;
+pub use tool_server::serve_harness_tools;
+
+pub use harness::Harness;
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::HashMap,
+    fs, io,
+    path::{Path, PathBuf},
+    sync::{
+        Arc, Condvar, Mutex, MutexGuard,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{SystemTime, UNIX_EPOCH},
+};
+pub use uuid::Uuid;
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TurnRequest {
+    pub id: Uuid,
+    pub chat_id: String,
+    pub cwd: PathBuf,
+    pub harness: Harness,
+    pub prompt: String,
+    pub model: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TurnStatus {
+    Running,
+    Succeeded,
+    Failed,
+    Stopped,
+    Interrupted,
+}
+
+impl TurnStatus {
+    pub fn is_terminal(self) -> bool {
+        self != Self::Running
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TurnRecord {
+    pub request: TurnRequest,
+    pub status: TurnStatus,
+    pub reply: String,
+    pub error: Option<String>,
+    pub started_at_ms: u64,
+    pub ended_at_ms: Option<u64>,
+    pub session_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connected_folder_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thinking: Option<String>,
+    #[serde(default)]
+    pub request_id: Option<String>,
+    #[serde(default)]
+    pub is_agent: bool,
+    #[serde(default)]
+    pub tools: Vec<ToolActivity>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interaction: Option<Interaction>,
+}
+
+impl TurnRecord {
+    pub(crate) fn clear_interactions(&mut self) {
+        self.interaction = None;
+        for item in &mut self.tools {
+            if item.status == "running" {
+                item.status = "interrupted".into();
+            }
+        }
+    }
+    pub fn user_message_id(&self) -> String {
+        format!("{}-user", self.request.id)
+    }
+    pub fn assistant_message_id(&self) -> String {
+        format!("{}-assistant", self.request.id)
+    }
+}
+
+pub(crate) fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
+pub(crate) fn invalid(message: impl Into<String>) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, message.into())
+}
+fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
+    value
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+struct ActiveTurn {
+    record: TurnRecord,
+    cancelled: Arc<AtomicBool>,
+    asking: bool,
+    answer: Option<serde_json::Value>,
+}
+#[derive(Default)]
+struct State {
+    active: HashMap<Uuid, ActiveTurn>,
+    shutting_down: bool,
+    // A storage failure must remain visible even when a terminal receipt could not be saved.
+    unsaved: HashMap<Uuid, TurnRecord>,
+}
+struct Inner {
+    store: store::Store,
+    state: Mutex<State>,
+    drained: Condvar,
+    catalog: Mutex<Option<(std::time::Instant, Vec<HarnessModels>)>>,
+    choice_writer: Mutex<()>,
+    graph: Mutex<requests::Graph>,
+    programs: HashMap<Harness, PathBuf>,
+}
+
+#[derive(Clone)]
+pub struct Engine {
+    inner: Arc<Inner>,
+}
+
+impl Engine {
+    pub fn open(state_root: impl AsRef<Path>) -> io::Result<Self> {
+        Self::open_with_programs(state_root, HashMap::new())
+    }
+
+    /// Explicit external executable locations, for managed installations and protocol fixtures.
+    pub fn open_with_programs(
+        state_root: impl AsRef<Path>,
+        programs: HashMap<Harness, PathBuf>,
+    ) -> io::Result<Self> {
+        let store = store::Store::open(state_root.as_ref())?;
+        let graph = Mutex::new(requests::Graph::open(&store)?);
+        Ok(Self {
+            inner: Arc::new(Inner {
+                graph,
+                store,
+                state: Mutex::default(),
+                drained: Condvar::new(),
+                catalog: Mutex::default(),
+                choice_writer: Mutex::new(()),
+                programs,
+            }),
+        })
+    }
+
+    pub fn start(&self, request: TurnRequest) -> io::Result<TurnRecord> {
+        self.start_with_identity(
+            request,
+            None,
+            false,
+            Admission::Root {
+                surface: "main-window",
+                parent: None,
+            },
+        )
+    }
+
+    pub fn start_worker(
+        &self,
+        request: TurnRequest,
+        connected_folder_id: &str,
+    ) -> io::Result<TurnRecord> {
+        self.start_worker_from(request, connected_folder_id, "main-window", None)
+    }
+
+    fn start_with_identity(
+        &self,
+        mut request: TurnRequest,
+        expected: Option<&str>,
+        is_agent: bool,
+        admission: Admission,
+    ) -> io::Result<TurnRecord> {
+        if is_agent {
+            use std::os::unix::fs::DirBuilderExt;
+            let directory = self.inner.store.base.join("management");
+            fs::DirBuilder::new()
+                .mode(0o700)
+                .recursive(true)
+                .create(&directory)?;
+            if directory.canonicalize()? != directory {
+                return Err(invalid("The AmpleFile Agent state directory moved."));
+            }
+            request.cwd = directory;
+        }
+        if !amplefile_core::valid_chat_id(&request.chat_id)
+            || request.prompt.trim().is_empty()
+            || request.prompt.len() > 1024 * 1024
+        {
+            return Err(invalid(
+                "A turn needs a Chat id and a message of up to 1 MiB.",
+            ));
+        }
+        let mut state = lock(&self.inner.state);
+        // A retry can still learn what happened after the folder moves or the harness disappears.
+        let previous = match state
+            .active
+            .get(&request.id)
+            .map(|r| r.record.clone())
+            .or_else(|| state.unsaved.get(&request.id).cloned())
+        {
+            Some(record) => Some(record),
+            None => match self.inner.store.get(request.id) {
+                Ok(record) => Some(record),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+                Err(e) => return Err(e),
+            },
+        };
+        if let Some(previous) = previous {
+            if previous.request.cwd != request.cwd {
+                request.cwd = fs::canonicalize(&request.cwd).unwrap_or(request.cwd);
+            }
+            return if previous.request == request
+                && previous.is_agent == is_agent
+                && expected.is_none_or(|id| previous.connected_folder_id.as_deref() == Some(id))
+            {
+                Ok(previous)
+            } else {
+                Err(invalid("This request id already belongs to another turn."))
+            };
+        }
+        if state.shutting_down {
+            return Err(io::Error::other("The Engine is shutting down."));
+        }
+        request.cwd = fs::canonicalize(&request.cwd)?;
+        if !request.cwd.is_dir() {
+            return Err(invalid("The Chat folder must be a directory."));
+        }
+        if state.active.values().any(|a| {
+            a.record.request.chat_id == request.chat_id && a.record.request.cwd == request.cwd
+        }) {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "This Chat already has a running turn.",
+            ));
+        }
+        let binary = match self.inner.programs.get(&request.harness) {
+            Some(p) => harness::resolve(p.as_os_str()),
+            None => request.harness.executable(),
+        }
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("{} is unavailable.", request.harness.label()),
+            )
+        })?;
+        let connected_folder_id = if is_agent {
+            None
+        } else {
+            self.inner.store.folder_id(&request.cwd)?
+        };
+        if expected.is_some() && expected != connected_folder_id.as_deref() {
+            return Err(invalid("The Connected Folder registration has changed."));
+        }
+        let session_id = self
+            .inner
+            .store
+            .session(&request, connected_folder_id.as_deref())?;
+        let thinking = self.saved_models()?.selected_thinking(
+            connected_folder_id.as_deref(),
+            &request.chat_id,
+            request.harness,
+            request.model.as_deref(),
+        );
+        let mut record = TurnRecord {
+            tools: vec![],
+            interaction: None,
+            is_agent,
+            request_id: None,
+            thinking,
+            request,
+            connected_folder_id,
+            session_id,
+            status: TurnStatus::Running,
+            reply: String::new(),
+            error: None,
+            started_at_ms: now(),
+            ended_at_ms: None,
+        };
+        if is_agent || record.connected_folder_id.is_some() {
+            record.request_id = Some(lock(&self.inner.graph).begin(&record, &admission)?);
+        }
+        self.inner.store.admit(&record)?;
+        if let Err(error) = self.inner.store.deliver(&record, false) {
+            record.status = TurnStatus::Failed;
+            record.ended_at_ms = Some(now());
+            record.error = Some(format!("The Chat message could not be saved: {error}"));
+            self.inner.store.settle(&mut record)?;
+            lock(&self.inner.graph).settle(&record)?;
+            return Ok(record);
+        }
+        let cancelled = Arc::new(AtomicBool::new(false));
+        state.active.insert(
+            record.request.id,
+            ActiveTurn {
+                record: record.clone(),
+                asking: false,
+                answer: None,
+                cancelled: cancelled.clone(),
+            },
+        );
+        drop(state);
+        let engine = self.clone();
+        let accepted = record.clone();
+        let id = record.request.id;
+        if let Err(error) = std::thread::Builder::new()
+            .name("amplefile-turn".into())
+            .spawn(move || {
+                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    process::run(&engine, &accepted, &binary, &cancelled)
+                }))
+                .unwrap_or_else(|_| {
+                    Err(io::Error::other(
+                        "The harness adapter stopped unexpectedly.",
+                    ))
+                });
+                engine.finish(id, outcome);
+            })
+        {
+            self.finish(id, Err(error));
+            return self.get(id);
+        }
+        Ok(record)
+    }
+
+    pub fn get(&self, id: Uuid) -> io::Result<TurnRecord> {
+        let state = lock(&self.inner.state);
+        if let Some(record) = state.active.get(&id) {
+            return Ok(record.record.clone());
+        }
+        if let Some(record) = state.unsaved.get(&id) {
+            return Ok(record.clone());
+        }
+        self.inner.store.get(id)
+    }
+
+    pub fn list(&self, chat_id: Option<&str>) -> io::Result<Vec<TurnRecord>> {
+        let state = lock(&self.inner.state);
+        let mut records = self.inner.store.list()?;
+        for record in &mut records {
+            if let Some(active) = state.active.get(&record.request.id) {
+                *record = active.record.clone();
+            }
+            if let Some(unsaved) = state.unsaved.get(&record.request.id) {
+                *record = unsaved.clone();
+            }
+        }
+        records.retain(|r| chat_id.is_none_or(|id| r.request.chat_id == id));
+        records.sort_by_key(|r| (r.started_at_ms, r.request.id));
+        Ok(records)
+    }
+
+    /// Stop requests interruption; the record stays running until the harness drains.
+    pub fn stop(&self, id: Uuid) -> io::Result<TurnRecord> {
+        let mut state = lock(&self.inner.state);
+        let tasks = lock(&self.inner.graph).stop(id)?;
+        for task in tasks {
+            if let Some(active) = state.active.get_mut(&task) {
+                active.asking = false;
+                active.cancelled.store(true, Ordering::Release);
+            }
+        }
+        drop(state);
+        self.get(id)
+    }
+
+    pub fn shutdown(&self) {
+        let mut state = lock(&self.inner.state);
+        state.shutting_down = true;
+        for active in state.active.values() {
+            active.cancelled.store(true, Ordering::Release);
+        }
+        drop(
+            self.inner
+                .drained
+                .wait_while(state, |s| !s.active.is_empty())
+                .unwrap_or_else(|p| p.into_inner()),
+        );
+    }
+
+    fn update<F>(&self, id: Uuid, persist: bool, update: F) -> io::Result<()>
+    where
+        F: FnOnce(&mut TurnRecord),
+    {
+        let mut state = lock(&self.inner.state);
+        let active = state
+            .active
+            .get_mut(&id)
+            .ok_or_else(|| io::Error::other("This turn is no longer running."))?;
+        update(&mut active.record);
+        if persist {
+            self.inner.store.save(&active.record)?;
+        }
+        Ok(())
+    }
+
+    fn finish(&self, id: Uuid, outcome: io::Result<()>) {
+        let mut state = lock(&self.inner.state);
+        let Some(mut active) = state.active.remove(&id) else {
+            return;
+        };
+        active.record.status = if active.asking {
+            TurnStatus::Succeeded
+        } else if active.cancelled.load(Ordering::Acquire) {
+            TurnStatus::Stopped
+        } else if outcome.is_ok() {
+            TurnStatus::Succeeded
+        } else {
+            TurnStatus::Failed
+        };
+        active.record.error = if active.asking {
+            None
+        } else {
+            outcome.err().map(|error| error.to_string())
+        };
+        active.record.ended_at_ms = Some(now());
+        active.record.clear_interactions();
+        if let Err(error) = self
+            .inner
+            .store
+            .settle(&mut active.record)
+            .and_then(|()| lock(&self.inner.graph).settle(&active.record))
+        {
+            active.record.status = TurnStatus::Failed;
+            active.record.error = Some(format!("The turn result could not be saved: {error}"));
+            state.unsaved.insert(id, active.record);
+        }
+        let follow = !state.shutting_down && !state.unsaved.contains_key(&id);
+        self.inner.drained.notify_all();
+        drop(state);
+        if follow {
+            let targets = lock(&self.inner.graph).delivery_targets(id);
+            for target in targets {
+                let delivery = lock(&self.inner.graph).delivery(&target);
+                if let Ok(Some(batch)) = delivery
+                    && let Ok(template) = self.get(batch.template)
+                {
+                    let request = TurnRequest {
+                        id: Uuid::new_v4(),
+                        prompt: batch.text.clone(),
+                        ..template.request
+                    };
+                    let _ = self.start_with_identity(
+                        request,
+                        template.connected_folder_id.as_deref(),
+                        template.is_agent,
+                        Admission::Delivery(&batch),
+                    );
+                }
+            }
+        }
+    }
+}

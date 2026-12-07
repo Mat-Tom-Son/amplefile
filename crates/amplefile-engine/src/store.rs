@@ -1,0 +1,292 @@
+use crate::{TurnRecord, TurnRequest, TurnStatus, Uuid, now};
+use sha2::{Digest, Sha256};
+use std::{
+    fs::{self, File, OpenOptions},
+    io::{self, Write},
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{DirBuilderExt, OpenOptionsExt},
+    },
+    path::{Path, PathBuf},
+};
+use tempfile::NamedTempFile;
+
+pub struct Store {
+    pub root: PathBuf,
+    pub base: PathBuf,
+    _owner: File,
+}
+impl Store {
+    pub fn open(base: &Path) -> io::Result<Self> {
+        let root = base.join("native-engine-v1");
+        for path in [
+            &root,
+            &root.join("turns"),
+            &root.join("running"),
+            &root.join("sessions"),
+            &root.join("pi"),
+        ] {
+            fs::DirBuilder::new()
+                .mode(0o700)
+                .recursive(true)
+                .create(path)?;
+        }
+        let owner = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .open(root.join("owner.lock"))?;
+        owner.try_lock().map_err(|e| {
+            io::Error::other(format!("Cannot acquire the Engine state directory: {e}"))
+        })?;
+        let store = Self {
+            root,
+            base: fs::canonicalize(base)?,
+            _owner: owner,
+        };
+        for item in fs::read_dir(store.root.join("running"))? {
+            let item = item?;
+            let id =
+                Uuid::parse_str(&item.file_name().to_string_lossy()).map_err(io::Error::other)?;
+            match store.get(id) {
+                Ok(mut record) if record.status == TurnStatus::Running => {
+                    record.status = TurnStatus::Interrupted;
+                    record.clear_interactions();
+                    record.ended_at_ms = Some(now());
+                    record.error = Some("AmpleFile exited before this turn settled.".into());
+                    store.settle(&mut record)?;
+                }
+                Ok(mut record) => store.settle(&mut record)?,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => fs::remove_file(item.path())?,
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(store)
+    }
+
+    pub fn get(&self, id: Uuid) -> io::Result<TurnRecord> {
+        let record: TurnRecord =
+            serde_json::from_reader(io::BufReader::new(File::open(self.turn_path(id))?))?;
+        if record.request.id != id {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Turn record identity does not match.",
+            ));
+        }
+        Ok(record)
+    }
+    pub fn list(&self) -> io::Result<Vec<TurnRecord>> {
+        let mut result = Vec::new();
+        for item in fs::read_dir(self.root.join("turns"))? {
+            let path = item?.path();
+            if path.extension().and_then(|s| s.to_str()) != Some("json") {
+                continue;
+            }
+            let id = Uuid::parse_str(&path.file_stem().unwrap_or_default().to_string_lossy())
+                .map_err(io::Error::other)?;
+            result.push(self.get(id)?);
+        }
+        Ok(result)
+    }
+    pub fn admit(&self, record: &TurnRecord) -> io::Result<()> {
+        let marker = self
+            .root
+            .join("running")
+            .join(record.request.id.to_string());
+        atomic(&marker, &[])?;
+        self.save(record)
+    }
+    pub fn save(&self, record: &TurnRecord) -> io::Result<()> {
+        atomic(
+            &self.turn_path(record.request.id),
+            &serde_json::to_vec(record)?,
+        )
+    }
+    pub fn folder_id(&self, cwd: &Path) -> io::Result<Option<String>> {
+        let registry = amplefile_core::Registry::load(&self.base)?;
+        let Some(folder) = registry.folders().iter().find(|f| f.root == cwd) else {
+            return Ok(None);
+        };
+        if amplefile_core::read_identity(cwd)?.is_none_or(|m| m.id != folder.id) {
+            return Err(io::Error::other(
+                "The Connected Folder identity has changed.",
+            ));
+        }
+        Ok(Some(folder.id.clone()))
+    }
+
+    pub fn deliver(&self, record: &TurnRecord, settled: bool) -> io::Result<()> {
+        use amplefile_core::{ChatMessage, append_chat_message_pinned};
+        let pin = record.connected_folder_id.as_deref();
+        if !record.is_agent && pin.is_none() {
+            return Ok(());
+        }
+        let request = &record.request;
+        if pin.is_some() && self.folder_id(&request.cwd)?.as_deref() != pin {
+            return Err(io::Error::other(
+                "The Connected Folder has moved or disconnected.",
+            ));
+        }
+        let append = |id: String, role: &str, content: &str, timestamp_ms| {
+            let mut message = ChatMessage::turn(id, role, content.to_owned(), timestamp_ms);
+            message
+                .details
+                .insert("turnId".into(), request.id.to_string().into());
+            message.details.insert(
+                "requestId".into(),
+                record
+                    .request_id
+                    .clone()
+                    .unwrap_or_else(|| request.id.to_string())
+                    .into(),
+            );
+            if let Some(pin) = pin {
+                append_chat_message_pinned(&request.cwd, pin, &request.chat_id, &message)
+            } else {
+                amplefile_core::append_agent_chat_message(&self.base, &request.chat_id, &message)
+            }
+        };
+        append(
+            record.user_message_id(),
+            "user",
+            &request.prompt,
+            record.started_at_ms,
+        )?;
+        if settled && !record.reply.is_empty() {
+            append(
+                record.assistant_message_id(),
+                "assistant",
+                &record.reply,
+                record.ended_at_ms.unwrap_or(record.started_at_ms),
+            )?;
+        }
+        Ok(())
+    }
+
+    pub fn settle(&self, record: &mut TurnRecord) -> io::Result<()> {
+        // The terminal receipt must survive an exit between the two portable appends.
+        self.save(record)?;
+        if let Err(error) = self.deliver(record, true) {
+            if record.status == TurnStatus::Succeeded {
+                record.status = TurnStatus::Failed;
+            }
+            record
+                .error
+                .get_or_insert_with(|| format!("The Chat transcript could not be saved: {error}"));
+            self.save(record)?;
+        }
+        if record.status == TurnStatus::Succeeded
+            && let Some(id) = &record.session_id
+        {
+            let path = self.session_path(&record.request, record.connected_folder_id.as_deref());
+            atomic(&path, id.as_bytes())?;
+            if (record.connected_folder_id.is_some() || record.is_agent) && !record.reply.is_empty()
+            {
+                atomic(
+                    &path.with_extension("last-message"),
+                    record.assistant_message_id().as_bytes(),
+                )?;
+            }
+        }
+        let dir = self.root.join("running");
+        fs::remove_file(dir.join(record.request.id.to_string()))?;
+        File::open(dir)?.sync_all()
+    }
+    /// Restore the same settled user/assistant records the released app used
+    /// when it launched a fresh thread. The machine-local request stores the
+    /// person's original text, never an expanded copy of their transcript.
+    pub fn prepare_prompt(&self, record: &mut TurnRecord) -> io::Result<()> {
+        let pin = record.connected_folder_id.as_deref();
+        if !record.is_agent && pin.is_none() {
+            return Ok(());
+        }
+        if pin.is_some() && self.folder_id(&record.request.cwd)?.as_deref() != pin {
+            return Err(io::Error::other(
+                "The Connected Folder registration has changed.",
+            ));
+        }
+        let messages = amplefile_core::read_chat(&record.request.cwd, &record.request.chat_id)?;
+        let Some(end) = messages.iter().rposition(|m| m.role == "assistant") else {
+            return Ok(());
+        };
+        let path = self
+            .session_path(&record.request, pin)
+            .with_extension("last-message");
+        let last = match fs::read_to_string(path) {
+            Ok(v) => Some(v),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e),
+        };
+        if record.session_id.is_some() && last.as_deref() == Some(&messages[end].id) {
+            return Ok(());
+        }
+        record.session_id = None;
+        let mut history = Vec::new();
+        let mut size = 0;
+        for msg in messages
+            .into_iter()
+            .take(end + 1)
+            .filter(|m| m.role != "system")
+        {
+            let mut row = serde_json::json!({"role":msg.role,"content":msg.content});
+            if let Some(files) = msg.details.get("attachments") {
+                row["attachments"] = files.clone();
+            }
+            if let Some(stop) = msg
+                .details
+                .get("interruption")
+                .and_then(|v| v.get("message"))
+            {
+                row["interruption"] = stop.clone();
+            }
+            size += row.to_string().len();
+            if size > crate::process::MAX_REPLY {
+                return Err(io::Error::other(
+                    "This Chat history exceeds 8 MiB. Start a new Chat to continue.",
+                ));
+            }
+            history.push(row);
+        }
+        record.request.prompt = format!(
+            "Earlier messages from this Chat, in order:\n{}\n\n{}",
+            serde_json::to_string(&history)?,
+            record.request.prompt
+        );
+        Ok(())
+    }
+
+    pub fn session(&self, request: &TurnRequest, pin: Option<&str>) -> io::Result<Option<String>> {
+        match fs::read_to_string(self.session_path(request, pin)) {
+            Ok(id) => Ok(Some(id)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+    fn turn_path(&self, id: Uuid) -> PathBuf {
+        self.root.join("turns").join(format!("{id}.json"))
+    }
+    fn session_path(&self, request: &TurnRequest, pin: Option<&str>) -> PathBuf {
+        let mut hash = Sha256::new();
+        for value in [
+            pin.map_or(request.cwd.as_os_str().as_bytes(), str::as_bytes),
+            request.chat_id.as_bytes(),
+            request.harness.id().as_bytes(),
+        ] {
+            hash.update((value.len() as u64).to_be_bytes());
+            hash.update(value);
+        }
+        self.root
+            .join("sessions")
+            .join(format!("{:x}", hash.finalize()))
+    }
+}
+pub(crate) fn atomic(path: &Path, data: &[u8]) -> io::Result<()> {
+    let dir = path.parent().expect("store paths have a parent");
+    let mut temp = NamedTempFile::new_in(dir)?;
+    temp.write_all(data)?;
+    temp.as_file().sync_all()?;
+    temp.persist(path)?;
+    File::open(dir)?.sync_all()
+}

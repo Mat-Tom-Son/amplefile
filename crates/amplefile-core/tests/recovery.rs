@@ -1,0 +1,132 @@
+use amplefile_core::{
+    Registry, delete_entry, list_checkpoints, list_recently_deleted,
+    restore_deleted_file_checkpoint, restore_recently_deleted,
+};
+use std::{
+    fs, io,
+    os::unix::fs::{MetadataExt, PermissionsExt, symlink},
+    path::Path,
+};
+use tempfile::tempdir;
+
+#[test]
+fn verified_file_delete_restores_original_bytes_with_forward_restore_point() -> io::Result<()> {
+    let temp = tempdir()?;
+    let state = temp.path().join("state");
+    let root = temp.path().join("root");
+    fs::create_dir(&root)?;
+    let folder = Registry::connect(&state, &root)?;
+    let path = Path::new("notes.txt");
+    fs::write(root.join(path), b"recover me")?;
+    fs::set_permissions(root.join(path), fs::Permissions::from_mode(0o644))?;
+    let deleted = delete_entry(&state, &folder, path, "unit")?;
+    assert!(deleted.deleted);
+    assert_eq!(deleted.recovery["kind"], "history");
+    assert!(!root.join(path).exists());
+    fs::write(root.join(path), "arrived later")?;
+    let restored = restore_deleted_file_checkpoint(&state, &folder, &deleted.safety_checkpoint_id)?;
+    assert!(restored.previous_hash_sha256.is_some());
+    assert_eq!(fs::read(root.join(path))?, b"recover me");
+    assert!(
+        list_checkpoints(&state, &root)?
+            .iter()
+            .any(|cp| cp.checkpoint_id == restored.safety_checkpoint_id)
+    );
+    assert!(list_recently_deleted(&state)?.entries.is_empty());
+    Ok(())
+}
+
+#[test]
+fn uncovered_move_keeps_inode_attributes_children_and_symlink_collision_recovers() -> io::Result<()>
+{
+    let temp = tempdir()?;
+    let state = temp.path().join("state");
+    let root = temp.path().join("root");
+    fs::create_dir(&root)?;
+    let folder = Registry::connect(&state, &root)?;
+    let data = root.join("collection");
+    fs::create_dir(&data)?;
+    fs::create_dir(data.join(".pi"))?;
+    fs::write(data.join(".pi/document"), "kept")?;
+    let original = fs::metadata(&data)?;
+    let deleted = delete_entry(&state, &folder, Path::new("collection"), "test-receipt")?;
+    assert_eq!(deleted.recovery["kind"], "recently-deleted");
+    assert!(!data.exists());
+    let records = list_recently_deleted(&state)?;
+    assert_eq!(records.entries.len(), 1);
+    assert_eq!(records.entries[0]["receiptId"], "test-receipt");
+    assert_eq!(records.entries[0]["restorable"], "in-place");
+    fs::create_dir(&data)?;
+    let result = restore_recently_deleted(&state, records.entries[0]["id"].as_str().unwrap())?;
+    assert_eq!(result.restored["path"], "collection-2");
+    assert_eq!(result.restored["renamed"], true);
+    assert_eq!(
+        fs::metadata(root.join("collection-2"))?.ino(),
+        original.ino()
+    );
+    assert_eq!(fs::read(root.join("collection-2/.pi/document"))?, b"kept");
+    assert!(list_recently_deleted(&state)?.entries.is_empty());
+    let outside = temp.path().join("outside");
+    fs::write(&outside, "leave alone")?;
+    symlink(&outside, root.join("link"))?;
+    let d = delete_entry(&state, &folder, Path::new("link"), "test-link")?;
+    assert_eq!(d.recovery["uncovered"][0]["reason"], "symbolic_link");
+    restore_recently_deleted(&state, d.recovery["entryId"].as_str().unwrap())?;
+    assert_eq!(fs::read_link(root.join("link"))?, outside);
+    assert_eq!(fs::read(outside)?, b"leave alone");
+    Ok(())
+}
+
+#[test]
+fn registration_and_store_errors_leave_original_intact() -> io::Result<()> {
+    let temp = tempdir()?;
+    let state = temp.path().join("state");
+    let root = temp.path().join("root");
+    let child = root.join("folder/nested");
+    fs::create_dir_all(&child)?;
+    let folder = Registry::connect(&state, &root)?;
+    Registry::connect(&state, &child)?;
+    assert!(delete_entry(&state, &folder, Path::new("folder"), "test").is_err());
+    assert!(child.exists());
+    fs::create_dir(root.join("ordinary"))?;
+    fs::write(root.join("ordinary/user.data"), "all there")?;
+    fs::write(state.join("recently-deleted"), "blocked")?;
+    assert!(delete_entry(&state, &folder, Path::new("ordinary"), "test").is_err());
+    assert_eq!(fs::read(root.join("ordinary/user.data"))?, b"all there");
+    assert!(list_checkpoints(&state, &root)?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn automation_delta_and_copy_refuse_to_cross_a_new_owner() -> io::Result<()> {
+    use amplefile_core::{
+        checkpoint_changed_files, checkpoint_created_files, copy_from_connected_folder,
+        save_checkpoint,
+    };
+    let temp = tempdir()?;
+    let state = temp.path().join("state");
+    let source = temp.path().join("source");
+    let dest = temp.path().join("dest");
+    fs::create_dir_all(source.join("later"))?;
+    fs::create_dir(&dest)?;
+    let a = Registry::connect(&state, &source)?;
+    let b = Registry::connect(&state, &dest)?;
+    fs::write(source.join("old"), "one")?;
+    let before = save_checkpoint(&state, &a, None)?.checkpoint.checkpoint_id;
+    fs::write(source.join("old"), "two")?;
+    fs::write(source.join("later/new"), "new")?;
+    let after = save_checkpoint(&state, &a, None)?.checkpoint.checkpoint_id;
+    let changed = checkpoint_changed_files(&state, &a, &before, &after)?;
+    assert_eq!(changed, [Path::new("later/new"), Path::new("old")]);
+    assert_eq!(
+        checkpoint_created_files(&state, &a, &before, &after)?,
+        [Path::new("later/new")]
+    );
+    copy_from_connected_folder(&state, &a, &changed, &b, Path::new("inbox"))?;
+    assert_eq!(fs::read(dest.join("inbox/new"))?, b"new");
+    assert_eq!(fs::read(dest.join("inbox/old"))?, b"two");
+    Registry::connect(&state, &source.join("later"))?;
+    assert!(copy_from_connected_folder(&state, &a, &changed, &b, Path::new("refused")).is_err());
+    assert!(!dest.join("refused").exists());
+    Ok(())
+}

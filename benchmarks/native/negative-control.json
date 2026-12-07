@@ -1,0 +1,163 @@
+{
+  "build_id": "grader-negative-control",
+  "environment": {
+    "cpu": "AMD Ryzen 5 PRO 7540U w/ Radeon 740M Graphics",
+    "display": ":0",
+    "filesystem": "tmpfs",
+    "kernel": "Linux 7.3.6-200.fc44.x86_64 x86_64 GNU/Linux",
+    "os": "\"Fedora Linux 44 (Workstation Edition)\"",
+    "power_profile": "performance"
+  },
+  "identity": {
+    "cli": "/tmp/amplefile-rewrite-acceptance.rhVpICbX/wrong-context",
+    "cli_sha256": "68a4ee65f2e67e26cdcadbd75765663bfe54485c3464b43d55c80af5af06c937",
+    "desktop": "/opt/AmpleFile/amplefile-desktop",
+    "desktop_sha256": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+    "payload_sha256": "3ac6b9818c3018c73af076ddaa8855fb3894c327293d3f2c878b7245f6143b27",
+    "runner_source_sha256": "72a103b90c4c61bcb5622a5b7bcc069d16a19e8f28c6e6ebaf88ece544312fb9"
+  },
+  "max_ms": null,
+  "measured_runs": 20,
+  "median_ms": null,
+  "method": "Independent fresh empty profiles; no existing host for this profile; OS caches warm after two warmups. Timer spans external timeout wrapper launch through CLI output and exit. Oracle checks the exact empty-context JSON and cwd. Linux only.",
+  "min_ms": null,
+  "rounds": [
+    {
+      "correct": false,
+      "error": "Unexpected context JSON",
+      "exit_code": 0,
+      "ms": 2.581506
+    },
+    {
+      "correct": false,
+      "error": "Unexpected context JSON",
+      "exit_code": 0,
+      "ms": 3.899069
+    },
+    {
+      "correct": false,
+      "error": "Unexpected context JSON",
+      "exit_code": 0,
+      "ms": 3.808098
+    },
+    {
+      "correct": false,
+      "error": "Unexpected context JSON",
+      "exit_code": 0,
+      "ms": 3.9665359999999996
+    },
+    {
+      "correct": false,
+      "error": "Unexpected context JSON",
+      "exit_code": 0,
+      "ms": 3.18581
+    },
+    {
+      "correct": false,
+      "error": "Unexpected context JSON",
+      "exit_code": 0,
+      "ms": 3.113355
+    },
+    {
+      "correct": false,
+      "error": "Unexpected context JSON",
+      "exit_code": 0,
+      "ms": 2.623665
+    },
+    {
+      "correct": false,
+      "error": "Unexpected context JSON",
+      "exit_code": 0,
+      "ms": 2.85495
+    },
+    {
+      "correct": false,
+      "error": "Unexpected context JSON",
+      "exit_code": 0,
+      "ms": 3.059543
+    },
+    {
+      "correct": false,
+      "error": "Unexpected context JSON",
+      "exit_code": 0,
+      "ms": 2.5643939999999996
+    },
+    {
+      "correct": false,
+      "error": "Unexpected context JSON",
+      "exit_code": 0,
+      "ms": 2.7597199999999997
+    },
+    {
+      "correct": false,
+      "error": "Unexpected context JSON",
+      "exit_code": 0,
+      "ms": 4.740218
+    },
+    {
+      "correct": false,
+      "error": "Unexpected context JSON",
+      "exit_code": 0,
+      "ms": 2.741626
+    },
+    {
+      "correct": false,
+      "error": "Unexpected context JSON",
+      "exit_code": 0,
+      "ms": 5.1303410000000005
+    },
+    {
+      "correct": false,
+      "error": "Unexpected context JSON",
+      "exit_code": 0,
+      "ms": 3.631758
+    },
+    {
+      "correct": false,
+      "error": "Unexpected context JSON",
+      "exit_code": 0,
+      "ms": 2.693847
+    },
+    {
+      "correct": false,
+      "error": "Unexpected context JSON",
+      "exit_code": 0,
+      "ms": 3.13269
+    },
+    {
+      "correct": false,
+      "error": "Unexpected context JSON",
+      "exit_code": 0,
+      "ms": 2.870018
+    },
+    {
+      "correct": false,
+      "error": "Unexpected context JSON",
+      "exit_code": 0,
+      "ms": 3.1103989999999997
+    },
+    {
+      "correct": false,
+      "error": "Unexpected context JSON",
+      "exit_code": 0,
+      "ms": 2.900615
+    },
+    {
+      "correct": false,
+      "error": "Unexpected context JSON",
+      "exit_code": 0,
+      "ms": 2.860329
+    },
+    {
+      "correct": false,
+      "error": "Unexpected context JSON",
+      "exit_code": 0,
+      "ms": 3.191671
+    }
+  ],
+  "scenario": "CLI-01",
+  "schema": 1,
+  "timestamp_utc": "2026-12-07T06:30:16Z",
+  "valid": false,
+  "warmups": 2
+}

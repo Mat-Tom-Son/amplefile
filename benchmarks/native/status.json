@@ -1,0 +1,337 @@
+{
+  "snapshot": "2026-12-07",
+  "scorecard_sha256": "c4ddd8a578714baf2ffec8bdb0b91c54ce6373cfb8a62619912a2952b8f4897a",
+  "rust_speed_claims": 0,
+  "scenarios": [
+    {
+      "id": "UI-01",
+      "Linux": {
+        "reference": {
+          "status": "pending"
+        },
+        "rust": {
+          "status": "pending"
+        }
+      },
+      "macOS": {
+        "reference": {
+          "status": "pending"
+        },
+        "rust": {
+          "status": "pending"
+        }
+      }
+    },
+    {
+      "id": "UI-02",
+      "Linux": {
+        "reference": {
+          "status": "pending"
+        },
+        "rust": {
+          "status": "pending"
+        }
+      },
+      "macOS": {
+        "reference": {
+          "status": "pending"
+        },
+        "rust": {
+          "status": "pending"
+        }
+      }
+    },
+    {
+      "id": "RES-01",
+      "Linux": {
+        "reference": {
+          "status": "pending"
+        },
+        "rust": {
+          "status": "pending"
+        }
+      },
+      "macOS": {
+        "reference": {
+          "status": "pending"
+        },
+        "rust": {
+          "status": "pending"
+        }
+      }
+    },
+    {
+      "id": "UI-03",
+      "Linux": {
+        "reference": {
+          "status": "pending"
+        },
+        "rust": {
+          "status": "pending"
+        }
+      },
+      "macOS": {
+        "reference": {
+          "status": "pending"
+        },
+        "rust": {
+          "status": "pending"
+        }
+      }
+    },
+    {
+      "id": "ENG-01",
+      "Linux": {
+        "reference": {
+          "status": "pending"
+        },
+        "rust": {
+          "status": "pending"
+        }
+      },
+      "macOS": {
+        "reference": {
+          "status": "pending"
+        },
+        "rust": {
+          "status": "pending"
+        }
+      }
+    },
+    {
+      "id": "ENG-02",
+      "Linux": {
+        "reference": {
+          "status": "pending"
+        },
+        "rust": {
+          "status": "pending"
+        }
+      },
+      "macOS": {
+        "reference": {
+          "status": "pending"
+        },
+        "rust": {
+          "status": "pending"
+        }
+      }
+    },
+    {
+      "id": "FILES-01",
+      "Linux": {
+        "reference": {
+          "status": "pending"
+        },
+        "rust": {
+          "status": "pending"
+        }
+      },
+      "macOS": {
+        "reference": {
+          "status": "pending"
+        },
+        "rust": {
+          "status": "pending"
+        }
+      }
+    },
+    {
+      "id": "SEARCH-01",
+      "Linux": {
+        "reference": {
+          "status": "pending"
+        },
+        "rust": {
+          "status": "pending"
+        }
+      },
+      "macOS": {
+        "reference": {
+          "status": "pending"
+        },
+        "rust": {
+          "status": "pending"
+        }
+      }
+    },
+    {
+      "id": "AUTO-01",
+      "Linux": {
+        "reference": {
+          "status": "pending"
+        },
+        "rust": {
+          "status": "pending"
+        }
+      },
+      "macOS": {
+        "reference": {
+          "status": "pending"
+        },
+        "rust": {
+          "status": "pending"
+        }
+      }
+    },
+    {
+      "id": "UPGRADE-01",
+      "Linux": {
+        "reference": {
+          "status": "pending"
+        },
+        "rust": {
+          "status": "pending"
+        }
+      },
+      "macOS": {
+        "reference": {
+          "status": "pending"
+        },
+        "rust": {
+          "status": "pending"
+        }
+      }
+    },
+    {
+      "id": "CLI-01",
+      "Linux": {
+        "reference": {
+          "status": "timing pilot measured",
+          "evidence": [
+            "linux-baseline.json",
+            "linux-baseline-repeat.json"
+          ]
+        },
+        "rust": {
+          "status": "pending"
+        }
+      },
+      "macOS": {
+        "reference": {
+          "status": "pending"
+        },
+        "rust": {
+          "status": "pending"
+        }
+      }
+    },
+    {
+      "id": "CORE-01",
+      "Linux": {
+        "reference": {
+          "status": "tagged release behavior verified",
+          "evidence": [
+            "linux-behavior.json"
+          ]
+        },
+        "rust": {
+          "status": "pending"
+        }
+      },
+      "macOS": {
+        "reference": {
+          "status": "pending"
+        },
+        "rust": {
+          "status": "pending"
+        }
+      }
+    },
+    {
+      "id": "A11Y-01",
+      "Linux": {
+        "reference": {
+          "status": "pending"
+        },
+        "rust": {
+          "status": "pending"
+        }
+      },
+      "macOS": {
+        "reference": {
+          "status": "pending"
+        },
+        "rust": {
+          "status": "pending"
+        }
+      }
+    },
+    {
+      "id": "HARNESS-01",
+      "Linux": {
+        "reference": {
+          "status": "pending"
+        },
+        "rust": {
+          "status": "pending"
+        }
+      },
+      "macOS": {
+        "reference": {
+          "status": "pending"
+        },
+        "rust": {
+          "status": "pending"
+        }
+      }
+    },
+    {
+      "id": "NATIVE-01",
+      "Linux": {
+        "reference": {
+          "status": "pending"
+        },
+        "rust": {
+          "status": "pending"
+        }
+      },
+      "macOS": {
+        "reference": {
+          "status": "pending"
+        },
+        "rust": {
+          "status": "pending"
+        }
+      }
+    },
+    {
+      "id": "CLI-02",
+      "Linux": {
+        "reference": {
+          "status": "pending"
+        },
+        "rust": {
+          "status": "pending"
+        }
+      },
+      "macOS": {
+        "reference": {
+          "status": "pending"
+        },
+        "rust": {
+          "status": "pending"
+        }
+      }
+    },
+    {
+      "id": "PKG-01",
+      "Linux": {
+        "reference": {
+          "status": "pending"
+        },
+        "rust": {
+          "status": "pending"
+        }
+      },
+      "macOS": {
+        "reference": {
+          "status": "pending"
+        },
+        "rust": {
+          "status": "pending"
+        }
+      }
+    }
+  ]
+}

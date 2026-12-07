@@ -1,0 +1,602 @@
+//! A window can disappear while its Worker runs. One private Engine process
+//! per app profile owns turns; windows and the CLI only hold client handles.
+mod chat_edit;
+mod conversation;
+pub use chat_edit::ChatEdit;
+mod folder_act;
+pub use conversation::{ConversationAct, Selection};
+mod history;
+mod window;
+pub use history::{HistoryAct, Page};
+pub use window::WindowAction;
+mod wire;
+pub use folder_act::{FolderAct, folder_ref};
+mod ledger;
+mod management;
+use ledger::Ledger;
+pub use management::ManagementAct;
+pub use wire::{ReceiptError, Surface};
+
+use amplefile_engine::{Engine, TurnRecord, TurnRequest};
+use serde::de::DeserializeOwned;
+use sha2::{Digest, Sha256};
+use std::{
+    fs, io,
+    os::unix::{
+        fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt},
+        net::{UnixListener, UnixStream},
+        process::CommandExt,
+    },
+    path::{Path, PathBuf},
+    process::{Command as Process, Stdio},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    },
+    thread,
+    time::{Duration, Instant},
+};
+use uuid::Uuid;
+use wire::{Command, Request, Response};
+
+const IO_TIMEOUT: Duration = Duration::from_secs(15);
+
+fn private_directory(path: &Path) -> io::Result<()> {
+    match fs::DirBuilder::new().mode(0o700).create(path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(e),
+    }
+    let meta = fs::symlink_metadata(path)?;
+    if !meta.is_dir() || meta.uid() != unsafe { libc::geteuid() } || meta.mode() & 0o077 != 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!(
+                "Engine state needs a private directory owned by this user: {}",
+                path.display()
+            ),
+        ));
+    }
+    Ok(())
+}
+
+struct Endpoint {
+    state: PathBuf,
+    socket: PathBuf,
+}
+impl Endpoint {
+    fn for_root(root: &Path) -> io::Result<Self> {
+        let root = root.canonicalize()?;
+        let hash = format!("{:x}", Sha256::digest(root.as_os_str().as_encoded_bytes()));
+        // Unix socket paths are limited to 104 bytes on macOS. The app profile
+        // and the person's home directory can each be much longer than that.
+        let sockets = PathBuf::from(format!("/tmp/amplefile-rust-{}", unsafe {
+            libc::geteuid()
+        }));
+        Ok(Self {
+            state: root.join("native-host"),
+            socket: sockets.join(format!("{}.sock", &hash[..40])),
+        })
+    }
+    fn token(&self, name: &str) -> io::Result<String> {
+        let token = fs::read_to_string(self.state.join(name))?;
+        if token.len() != 64 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Invalid Engine session",
+            ));
+        }
+        Ok(token)
+    }
+}
+
+#[derive(Clone)]
+pub struct HostClient {
+    socket: PathBuf,
+    token: String,
+}
+impl HostClient {
+    /// Attach to a running interactive session. Read-only CLI commands need no session.
+    pub fn connect(root: &Path) -> io::Result<Self> {
+        Self::attach(root, "session")
+    }
+    pub fn connect_cli(root: &Path) -> io::Result<Self> {
+        Self::attach(root, "cli-session")
+    }
+    fn attach(root: &Path, name: &str) -> io::Result<Self> {
+        let endpoint = Endpoint::for_root(root)?;
+        let token = endpoint.token(name)?;
+        let client = Self {
+            socket: endpoint.socket,
+            token,
+        };
+        client.call::<()>(Command::Ping)?;
+        Ok(client)
+    }
+    /// Called by a desktop session; command-line writes only use connect.
+    pub fn launch(root: &Path) -> io::Result<Self> {
+        if let Ok(client) = Self::connect(root) {
+            return Ok(client);
+        }
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(root)?;
+        let binary = std::env::current_exe()?.with_file_name("amplefile-engine");
+        let mut child = Process::new(&binary)
+            .arg("--state-root")
+            .arg(root.canonicalize()?)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .spawn()
+            .map_err(|e| {
+                io::Error::new(
+                    e.kind(),
+                    format!("Could not start {}: {e}", binary.display()),
+                )
+            })?;
+        // Reap the child if this window is still alive when the app quits.
+        thread::spawn(move || {
+            let _ = child.wait();
+        });
+        let deadline = Instant::now() + Duration::from_secs(8);
+        loop {
+            match Self::connect(root) {
+                Ok(client) => return Ok(client),
+                Err(e) if Instant::now() >= deadline => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        format!("AmpleFile Engine did not become ready: {e}"),
+                    ));
+                }
+                Err(_) => thread::sleep(Duration::from_millis(25)),
+            }
+        }
+    }
+    fn call<T: DeserializeOwned>(&self, command: Command) -> io::Result<T> {
+        let mut stream = UnixStream::connect(&self.socket)?;
+        stream.set_read_timeout(Some(Duration::from_secs(120)))?;
+        stream.set_write_timeout(Some(IO_TIMEOUT))?;
+        wire::write(
+            &mut stream,
+            &Request {
+                version: wire::VERSION,
+                token: self.token.clone(),
+                command,
+            },
+        )?;
+        wire::read::<Response>(&mut stream)?.into_result()
+    }
+    pub fn model_catalog(&self, refresh: bool) -> io::Result<Vec<amplefile_engine::HarnessModels>> {
+        self.call(Command::Catalog { refresh })
+    }
+    pub fn resolve_model(
+        &self,
+        scope: Option<&str>,
+        chat: Option<&str>,
+    ) -> io::Result<amplefile_engine::ModelChoice> {
+        self.call(Command::ResolveModel {
+            scope: scope.map(str::to_owned),
+            chat: chat.map(str::to_owned),
+        })
+    }
+    pub fn choose_model(
+        &self,
+        scope: Option<&str>,
+        chat: Option<&str>,
+        choice: Option<amplefile_engine::ModelChoice>,
+    ) -> io::Result<()> {
+        self.call(Command::ChooseModel {
+            id: Uuid::new_v4(),
+            surface: Surface::MainWindow,
+            scope: scope.map(str::to_owned),
+            chat: chat.map(str::to_owned),
+            choice,
+        })
+    }
+    pub fn window_action(&self, action: WindowAction) -> io::Result<serde_json::Value> {
+        self.call(Command::WindowAction {
+            id: Uuid::new_v4(),
+            action,
+        })
+    }
+    pub fn answer_interaction(
+        &self,
+        turn: Uuid,
+        interaction: &str,
+        answers: &serde_json::Value,
+    ) -> io::Result<()> {
+        self.call(Command::AnswerInteraction {
+            turn,
+            interaction: interaction.to_owned(),
+            answers: answers.clone(),
+        })
+    }
+    pub fn start_agent(&self, request: TurnRequest) -> io::Result<TurnRecord> {
+        self.call(Command::StartAgent {
+            request,
+            surface: Surface::Popover,
+        })
+    }
+    pub fn list_agent(&self) -> io::Result<Vec<TurnRecord>> {
+        self.call(Command::ListAgent)
+    }
+    pub fn conversation(
+        &self,
+        id: Uuid,
+        folder: Option<&str>,
+        act: ConversationAct,
+        surface: Surface,
+    ) -> io::Result<serde_json::Value> {
+        self.call(Command::Conversation {
+            id,
+            selector: folder.map(str::to_owned),
+            act,
+            surface,
+        })
+    }
+    pub fn management(
+        &self,
+        id: Uuid,
+        act: ManagementAct,
+        surface: Surface,
+    ) -> io::Result<serde_json::Value> {
+        self.call(Command::Management { id, act, surface })
+    }
+    pub fn request_read(
+        &self,
+        receipt: Uuid,
+        cwd: &Path,
+        id: Option<&str>,
+    ) -> io::Result<serde_json::Value> {
+        self.call(Command::Requests {
+            id: receipt,
+            cwd: cwd.to_owned(),
+            target: id.map(str::to_owned),
+        })
+    }
+    pub fn active_tasks(&self, id: &str) -> io::Result<Vec<serde_json::Value>> {
+        self.call(Command::ActiveTasks {
+            folder_id: id.into(),
+        })
+    }
+    pub fn probe(
+        &self,
+        harness: amplefile_engine::Harness,
+    ) -> io::Result<amplefile_engine::HarnessStatus> {
+        self.call(Command::Probe { harness })
+    }
+    pub fn act(
+        &self,
+        id: Uuid,
+        selector: &str,
+        act: FolderAct,
+        surface: Surface,
+    ) -> io::Result<serde_json::Value> {
+        self.call(Command::FolderAct {
+            id,
+            selector: selector.to_owned(),
+            act,
+            surface,
+        })
+    }
+    pub fn start(&self, request: TurnRequest) -> io::Result<TurnRecord> {
+        self.start_from(request, Surface::MainWindow)
+    }
+    pub fn start_worker(&self, request: TurnRequest, expected_id: &str) -> io::Result<TurnRecord> {
+        self.call(Command::Start {
+            request,
+            surface: Surface::MainWindow,
+            expected: Some(expected_id.into()),
+        })
+    }
+    pub fn start_from(&self, request: TurnRequest, surface: Surface) -> io::Result<TurnRecord> {
+        self.call(Command::Start {
+            request,
+            surface,
+            expected: None,
+        })
+    }
+    pub fn register(
+        &self,
+        id: Uuid,
+        folder: &Path,
+        surface: Surface,
+    ) -> io::Result<serde_json::Value> {
+        self.call(Command::Register {
+            id,
+            folder: folder.to_owned(),
+            surface,
+        })
+    }
+    pub fn receipt(&self, id: Uuid, target: Uuid) -> io::Result<serde_json::Value> {
+        self.call(Command::Receipt { id, target })
+    }
+    pub fn stop_from(
+        &self,
+        id: Uuid,
+        receipt_id: Uuid,
+        surface: Surface,
+    ) -> io::Result<TurnRecord> {
+        self.call(Command::Stop {
+            id,
+            receipt_id,
+            surface,
+        })
+    }
+    pub fn get(&self, id: Uuid) -> io::Result<TurnRecord> {
+        self.call(Command::Get { id })
+    }
+    pub fn stop(&self, id: Uuid) -> io::Result<TurnRecord> {
+        self.stop_from(id, Uuid::new_v4(), Surface::MainWindow)
+    }
+    pub fn list(&self, chat_id: Option<&str>) -> io::Result<Vec<TurnRecord>> {
+        self.call(Command::List {
+            chat_id: chat_id.map(String::from),
+        })
+    }
+    pub fn shutdown(&self) -> io::Result<()> {
+        self.call(Command::Shutdown)
+    }
+}
+
+struct Server {
+    automations: amplefile_engine::Automations,
+    scheduler: management::Scheduler,
+    ledger: Mutex<Ledger>,
+    work_fence: std::sync::RwLock<()>,
+    engine: Engine,
+    root: PathBuf,
+    cli_token: String,
+    token: String,
+    quitting: AtomicBool,
+    peers: AtomicUsize,
+}
+impl Server {
+    fn dispatch(&self, request: Request) -> Response {
+        let cli_session = request.token == self.cli_token && request.command.available_to_cli();
+        if request.version != wire::VERSION || !(request.token == self.token || cli_session) {
+            return Response::from_result::<()>(Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "Invalid Engine session",
+            )));
+        }
+        if self.quitting.load(Ordering::Acquire) {
+            return Response::from_result::<()>(Err(io::Error::other(
+                "AmpleFile Engine is quitting",
+            )));
+        }
+        match request.command{
+            Command::WindowAction{id,action}=>self.perform(id,action.name(),Surface::MainWindow,||{
+                let mut value=self.window_action(id,action)?;value["receiptId"]=serde_json::json!(id);Ok(value)
+            }),
+            Command::StartAgent{request,surface}=>self.perform(request.id,"agent.send",surface,||self.engine.start_agent(request,surface.label(),None)),
+            Command::AnswerInteraction{turn,interaction,answers}=>Response::from_result(self.engine.answer_interaction(turn,&interaction,answers)),
+            Command::ListAgent=>Response::from_result(self.engine.list(None).map(|all|all.into_iter().filter(|r|r.is_agent).collect::<Vec<_>>())),
+            Command::Conversation{id,selector,act,surface}=>self.perform(id,act.name(selector.is_none()),surface,||{
+                let reg=amplefile_core::Registry::load(&self.root)?;
+                let folder=selector.as_deref().map(|s|reg.select(s)).transpose()?;
+                self.conversation(id,folder,act,surface)
+            }),
+            Command::Management{id,surface,act}=>self.perform(id,act.name(),surface,||self.management(id,surface,act)),
+            Command::Requests{id,cwd,target}=>self.perform(id,if target.is_some(){"requests.show"}else{"requests.list"},Surface::Cli,||self.request_read(&cwd,target.as_deref())),
+            Command::Catalog{refresh}=>Response::from_result(Ok(self.engine.model_catalog(refresh))),
+            Command::ResolveModel{scope,chat}=>Response::from_result(self.engine.resolve_model(scope.as_deref(),chat.as_deref())),
+            Command::ChooseModel{id,surface,scope,chat,choice}=>self.perform(id,"connected-folders.worker.model",surface,||self.engine.choose_model(scope.as_deref(),chat.as_deref(),choice)),
+            Command::ActiveTasks{folder_id}=>Response::from_result((|| {
+                let registry=amplefile_core::Registry::load(&self.root)?;
+                let folder=registry.select(&folder_id)?;
+                let tasks=self.engine.list(None)?.into_iter().filter(|r|r.connected_folder_id.as_deref()==Some(folder.id.as_str()) && !r.status.is_terminal()).map(|r|
+                    serde_json::json!({"id":r.request.id,"label":"Worker turn","status":"running","connectedFolderId":folder.id,"updatedAt":conversation::timestamp(r.started_at_ms)})).collect::<Vec<_>>();
+                Ok(tasks)
+            })()),
+            Command::Probe{harness}=>Response::from_result(Ok(self.engine.probe(harness))),
+            Command::FolderAct{id,selector,act,surface}=>self.perform(id,act.name(),surface,||self.folder_act(id,selector,act)),
+            Command::Ping=>Response::from_result(Ok(())),
+            Command::Get{id}=>Response::from_result(self.engine.get(id)),
+            Command::List{chat_id}=>Response::from_result(self.engine.list(chat_id.as_deref())),
+            Command::Stop{id,receipt_id,surface}=>self.perform(receipt_id,"chat.abort",surface,||self.engine.stop(id)),
+            Command::Start{request,surface,expected}=>self.perform(request.id,"chat.send",surface,||self.start(request,expected.as_deref(),surface,None)),
+            Command::Register{id,folder,surface}=>self.perform(id,"connected-folders.register",surface,||{
+                let _fence=self.work_fence.write().map_err(|_|io::Error::other("Active work reservation unavailable"))?;
+                let folder=amplefile_core::Registry::connect(&self.root,&folder)?;
+                Ok(serde_json::json!({"id":folder.id,"name":folder.name,"connectedFolderRoot":folder.root}))
+            }),
+            Command::Receipt{id,target}=>self.perform(id,"receipts.show",Surface::Cli,||{
+                Ok(self.ledger.lock().map_err(|_|io::Error::other("Receipt journal unavailable"))?.lookup(target))
+            }),
+            Command::Shutdown=>{
+                self.quitting.store(true,Ordering::Release);
+                Response::from_result(Ok(()))
+            }
+        }
+    }
+    fn perform<T: serde::Serialize>(
+        &self,
+        id: Uuid,
+        name: &str,
+        surface: Surface,
+        effect: impl FnOnce() -> io::Result<T>,
+    ) -> Response {
+        let journal = || {
+            self.ledger
+                .lock()
+                .map_err(|_| io::Error::other("Receipt journal unavailable"))
+        };
+        let result = (|| {
+            journal()?.begin(id, name, surface.label())?;
+            let result = effect();
+            let error = result.as_ref().err().map(|e| match e.kind() {
+                io::ErrorKind::AlreadyExists | io::ErrorKind::WouldBlock => "conflict",
+                io::ErrorKind::NotFound => "notFound",
+                io::ErrorKind::InvalidInput => "usage",
+                _ => "unavailable",
+            });
+            journal()?.end(id, name, surface.label(), error)?;
+            result
+        })();
+        let mut response = Response::from_result(result);
+        if let Response::Error { receipt_id, .. } = &mut response
+            && self.ledger.lock().is_ok_and(|ledger| ledger.contains(id))
+        {
+            *receipt_id = Some(id);
+        }
+        response
+    }
+    fn start(
+        &self,
+        mut request: TurnRequest,
+        expected: Option<&str>,
+        surface: Surface,
+        parent: Option<Uuid>,
+    ) -> io::Result<TurnRecord> {
+        let _admission = self
+            .work_fence
+            .read()
+            .map_err(|_| io::Error::other("Active work reservation unavailable"))?;
+        let path = request.cwd.canonicalize()?;
+        let reg = amplefile_core::Registry::load(&self.root)?;
+        let folder = reg
+            .folders()
+            .iter()
+            .find(|f| f.root == path)
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "Connect this folder before starting a Worker Chat",
+                )
+            })?;
+        if expected.is_some_and(|id| id != folder.id) {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "The selected Connected Folder has changed.",
+            ));
+        }
+        let identity = amplefile_core::read_identity(&path)?;
+        if identity.map(|manifest| manifest.id) != Some(folder.id.clone()) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "The Connected Folder identity has changed",
+            ));
+        }
+        request.cwd = path;
+        self.engine
+            .start_worker_from(request, &folder.id, surface.label(), parent)
+    }
+    fn handle(&self, mut stream: UnixStream) -> io::Result<()> {
+        stream.set_read_timeout(Some(IO_TIMEOUT))?;
+        stream.set_write_timeout(Some(IO_TIMEOUT))?;
+        let reply = match wire::read(&mut stream) {
+            Ok(request) => self.dispatch(request),
+            Err(e) => Response::from_result::<()>(Err(e)),
+        };
+        wire::write(stream, &reply)
+    }
+}
+
+fn publish_token(directory: &Path, name: &str) -> io::Result<String> {
+    use io::Write;
+    let token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+    let temporary = directory.join(format!("session-{}", Uuid::new_v4()));
+    let mut file = fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .mode(0o600)
+        .open(&temporary)?;
+    file.write_all(token.as_bytes())?;
+    file.sync_all()?;
+    fs::rename(&temporary, directory.join(name))?;
+    fs::File::open(directory)?.sync_all()?;
+    Ok(token)
+}
+pub fn serve(root: &Path) -> io::Result<()> {
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(root)?;
+    let endpoint = Endpoint::for_root(root)?;
+    private_directory(&endpoint.state)?;
+    private_directory(endpoint.socket.parent().unwrap())?;
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .mode(0o600)
+        .open(endpoint.state.join("owner.lock"))?;
+    match lock.try_lock() {
+        Ok(()) => {}
+        Err(fs::TryLockError::WouldBlock) => return Ok(()),
+        Err(fs::TryLockError::Error(e)) => return Err(e),
+    }
+    if let Ok(meta) = fs::symlink_metadata(&endpoint.socket) {
+        if !meta.file_type().is_socket() {
+            return Err(io::Error::other("Engine socket path is occupied"));
+        }
+        fs::remove_file(&endpoint.socket)?;
+    }
+    let listener = UnixListener::bind(&endpoint.socket)?;
+    fs::set_permissions(&endpoint.socket, fs::Permissions::from_mode(0o600))?;
+    let engine = Engine::open(root)?;
+    let automations = amplefile_engine::Automations::open(root, engine.clone())?;
+    let ledger = Ledger::open(&endpoint.state)?;
+    let token = publish_token(&endpoint.state, "session")?;
+    let cli_token = publish_token(&endpoint.state, "cli-session")?;
+    let server = Arc::new(Server {
+        automations,
+        scheduler: management::Scheduler::default(),
+        ledger: Mutex::new(ledger),
+        cli_token,
+        work_fence: std::sync::RwLock::default(),
+        engine,
+        root: root.canonicalize()?,
+        token,
+        quitting: AtomicBool::new(false),
+        peers: AtomicUsize::new(0),
+    });
+    let owner = Arc::clone(&server);
+    let scheduler = thread::Builder::new()
+        .name("amplefile-automations".into())
+        .spawn(move || owner.scheduler.run(&owner))?;
+    // Blocking accept lets an idle Engine sleep without a polling timer.
+    let accepted = loop {
+        match listener.accept() {
+            Ok((stream, _)) => {
+                if server.quitting.load(Ordering::Acquire) {
+                    break Ok(());
+                }
+                if server.peers.fetch_add(1, Ordering::AcqRel) >= 32 {
+                    server.peers.fetch_sub(1, Ordering::AcqRel);
+                    continue;
+                }
+                let owner = Arc::clone(&server);
+                let wake = endpoint.socket.clone();
+                thread::spawn(move || {
+                    let _ = owner.handle(stream);
+                    owner.peers.fetch_sub(1, Ordering::AcqRel);
+                    if owner.quitting.load(Ordering::Acquire) {
+                        let _ = UnixStream::connect(wake);
+                    }
+                });
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => break Err(e),
+        }
+    };
+    server.quitting.store(true, Ordering::Release);
+    drop(listener);
+    while server.peers.load(Ordering::Acquire) > 0 {
+        thread::sleep(Duration::from_millis(10));
+    }
+    server.scheduler.wake();
+    let _ = scheduler.join();
+    server.automations.shutdown();
+    server.engine.shutdown();
+    let _ = fs::remove_file(endpoint.state.join("session"));
+    let _ = fs::remove_file(endpoint.state.join("cli-session"));
+    let _ = fs::remove_file(endpoint.socket);
+    accepted
+}

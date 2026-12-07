@@ -1,0 +1,305 @@
+use super::*;
+use flate2::{Compression, read::DeflateDecoder, write::DeflateEncoder};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
+use serde_json::{Value, json};
+use std::{
+    collections::BTreeMap,
+    io::Write,
+    time::Duration,
+};
+
+#[path = "rank.rs"]
+mod rank;
+pub use rank::{RecallHit, RecallResult, smart_search};
+const SCHEMA: &str = include_str!("index_schema.sql");
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SmartSearchStatus {
+    pub enabled: bool,
+    pub mode: String,
+    pub ranking: String,
+    pub files: Option<usize>,
+    pub chunks: Option<usize>,
+    pub chat_messages: Option<usize>,
+    pub pending: Option<usize>,
+    pub last_sync_at: Option<String>,
+}
+
+fn preferences(root: &OwnedFd) -> io::Result<serde_json::Map<String, Value>> {
+    let Some(v) = optional(json_at::<Value>(root, "smart-search.json", 4 * 1024 * 1024))? else {
+        return Ok(Default::default());
+    };
+    if v["version"] == 2 {
+        return v["folders"]
+            .as_object()
+            .cloned()
+            .ok_or_else(|| invalid("Malformed Smart Search preferences."));
+    }
+    let mut rows = v
+        .as_object()
+        .cloned()
+        .ok_or_else(|| invalid("Malformed Smart Search preferences."))?;
+    rows.retain(|id, row| {
+        !(id != "amplefile-agent"
+            && row["mode"] == "on"
+            && row["pictures"] != false
+            && row["dirty"] == true)
+    });
+    Ok(rows)
+}
+fn mode(scope: &Scope) -> io::Result<String> {
+    let rows = preferences(scope._state_lease.as_ref().unwrap())?;
+    Ok(rows
+        .get(&scope.id)
+        .and_then(|v| v["mode"].as_str())
+        .filter(|s| matches!(*s, "on" | "paused"))
+        .unwrap_or("off")
+        .into())
+}
+pub fn set_smart_search_enabled(
+    state: &Path,
+    folder: &ConnectedFolder,
+    enabled: bool,
+) -> io::Result<SmartSearchStatus> {
+    let scope = Scope::new(state, folder, false)?;
+    let root = scope._state_lease.as_ref().unwrap();
+    // A separate file serializes the read/modify/replace of all folders' preferences.
+    let lock = fs::openat(
+        root,
+        "smart-search.lock",
+        fs::OFlags::CREATE
+            | fs::OFlags::RDWR
+            | fs::OFlags::CLOEXEC
+            | fs::OFlags::NOFOLLOW
+            | fs::OFlags::NONBLOCK,
+        fs::Mode::from_raw_mode(0o600),
+    )?;
+    if DiskType::from_raw_mode(fs::fstat(&lock)?.st_mode) != DiskType::RegularFile {
+        return Err(invalid("Invalid Smart Search lock."));
+    }
+    fs::flock(&lock, FlockOperation::LockExclusive)?;
+    let mut folders = preferences(root)?;
+    let row = folders
+        .entry(folder.id.clone())
+        .or_insert(json!({"pictures":true}));
+    let row = row
+        .as_object_mut()
+        .ok_or_else(|| invalid("Invalid Smart Search preference."))?;
+    row.insert("mode".into(), json!(if enabled { "on" } else { "off" }));
+    row.insert("dirty".into(), json!(true));
+    atomic_json(
+        root,
+        "smart-search.json",
+        &json!({"version":2,"folders":folders}),
+        true,
+    )?;
+    drop(lock);
+    status(&scope, state)
+}
+fn sql(e: rusqlite::Error) -> io::Error {
+    io::Error::other(e)
+}
+fn open_db(scope: &Scope, state: &Path, write: bool) -> io::Result<Option<Connection>> {
+    let Some(folder_state) = &scope.folder_state else {
+        return Ok(None);
+    };
+    let Some(dir) = optional(if write {
+        ensure_dir_at(folder_state, "index")
+    } else {
+        child_dir(folder_state, "index")
+    })?
+    else {
+        return Ok(None);
+    };
+    let path = state
+        .canonicalize()?
+        .join("state/connected-folders")
+        .join(state_key(&scope.path))
+        .join("index");
+    let dm = std::fs::symlink_metadata(&path)?;
+    let held = fs::fstat(&dir)?;
+    if dm.dev() != crate::portable::device(&held) || dm.ino() != held.st_ino {
+        return Err(invalid("The index directory changed."));
+    }
+    for n in [
+        "index.sqlite",
+        "index.sqlite-shm",
+        "index.sqlite-wal",
+        "index.sqlite-journal",
+    ] {
+        if let Some(st) =
+            optional(fs::statat(&dir, n, AtFlags::SYMLINK_NOFOLLOW).map_err(Into::into))?
+        {
+            if DiskType::from_raw_mode(st.st_mode) != DiskType::RegularFile || st.st_nlink != 1 {
+                return Err(invalid("The index must use private regular files."));
+            }
+        } else if n == "index.sqlite" && !write {
+            return Ok(None);
+        }
+    }
+    let flags = OpenFlags::SQLITE_OPEN_NO_MUTEX
+        | OpenFlags::SQLITE_OPEN_NOFOLLOW
+        | if write {
+            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE
+        } else {
+            OpenFlags::SQLITE_OPEN_READ_ONLY
+        };
+    let db = Connection::open_with_flags(path.join("index.sqlite"), flags).map_err(sql)?;
+    db.busy_timeout(Duration::from_secs(5)).map_err(sql)?;
+    db.execute_batch("PRAGMA trusted_schema=OFF;")
+        .map_err(sql)?;
+    let version: i64 = db
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .map_err(sql)?;
+    if version == 0 && write {
+        let count: i64 = db
+            .query_row("SELECT count(*) FROM sqlite_schema", [], |r| r.get(0))
+            .map_err(sql)?;
+        if count != 0 {
+            return Err(invalid(
+                "Unknown Smart Search index. Its data has been preserved.",
+            ));
+        }
+        let tx = db.unchecked_transaction().map_err(sql)?;
+        tx.execute_batch(SCHEMA).map_err(sql)?;
+        tx.commit().map_err(sql)?;
+    } else if version != 16 {
+        return Err(invalid(
+            "This version of the Smart Search index is not supported.",
+        ));
+    }
+    if write {
+        let triggers: i64 = db
+            .query_row(
+                "SELECT count(*) FROM sqlite_schema WHERE type IN ('trigger','view')",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(sql)?;
+        if triggers != 0 {
+            return Err(invalid("Unexpected objects in the Smart Search index."));
+        }
+    }
+    Ok(Some(db))
+}
+fn count(db: &Connection, q: &str) -> rusqlite::Result<usize> {
+    db.query_row(q, [], |r| Ok(r.get::<_,u32>(0)? as usize))
+}
+fn status(scope: &Scope, state: &Path) -> io::Result<SmartSearchStatus> {
+    let mode = mode(scope)?;
+    let mut result = SmartSearchStatus {
+        enabled: mode != "off",
+        mode,
+        ranking: "lexical".into(),
+        files: None,
+        chunks: None,
+        chat_messages: None,
+        pending: None,
+        last_sync_at: None,
+    };
+    if result.enabled
+        && let Some(db) = open_db(scope, state, false)?
+    {
+        result.files =
+            Some(count(&db, "SELECT count(*) FROM files WHERE status='indexed'").map_err(sql)?);
+        result.pending = Some(
+            count(
+                &db,
+                "SELECT count(*) FROM files WHERE status IN ('pending','unreadable')",
+            )
+            .map_err(sql)?,
+        );
+        result.chunks = Some(count(&db, "SELECT count(*) FROM chunks").map_err(sql)?);
+        result.chat_messages = Some(count(&db, "SELECT count(*) FROM chat_messages").map_err(sql)?);
+        result.last_sync_at = db
+            .query_row("SELECT value FROM meta WHERE key='lastSyncAt'", [], |r| {
+                r.get(0)
+            })
+            .optional()
+            .map_err(sql)?;
+    }
+    Ok(result)
+}
+pub fn smart_search_status(
+    state: &Path,
+    folder: &ConnectedFolder,
+) -> io::Result<SmartSearchStatus> {
+    status(&Scope::new(state, folder, false)?, state)
+}
+fn identity(m: &Metadata) -> String {
+    let stamp = |s: i64, ns: i64| i128::from(s) * 1_000_000_000 + i128::from(ns);
+    format!(
+        "{}:{}:{}:{}:{}",
+        m.dev(),
+        m.ino(),
+        m.len(),
+        stamp(m.mtime(), m.mtime_nsec()),
+        stamp(m.ctime(), m.ctime_nsec())
+    )
+}
+struct Policy<'a> {
+    scope: &'a Scope,
+    configured: Gitignore,
+}
+impl<'a> Policy<'a> {
+    fn new(scope: &'a Scope) -> io::Result<Self> {
+        let configured = match &scope.folder_state {
+            Some(dir) => configured_rules(dir, &scope.path)?,
+            None => Gitignore::empty(),
+        };
+        Ok(Self { scope, configured })
+    }
+    fn excluded(&self, path: &Path, is_dir: bool, git: &[Gitignore]) -> bool {
+        let full = self.scope.path.join(path);
+        let name = path.file_name().and_then(|v| v.to_str()).unwrap_or("");
+        always_hidden(name)
+            || excluded(name)
+            || name.contains('\\')
+            || office_lock(name)
+            || self.scope.contains(path).is_err()
+            || self.configured.matched(&full, is_dir).is_ignore()
+            || git
+                .iter()
+                .rev()
+                .map(|g| g.matched(&full, is_dir))
+                .find(|m| !m.is_none())
+                .is_some_and(|m| m.is_ignore())
+    }
+    fn child(&self, parent: &OwnedFd, name: &str) -> io::Result<OwnedFd> {
+        let dir = child_dir(parent, name)?;
+        self.scope.assert_own_dir(&dir)?;
+        if !crate::portable::same_mount(parent, &dir)?
+            || ["pyvenv.cfg", "CACHEDIR.TAG"]
+                .iter()
+                .any(|m| fs::statat(&dir, *m, AtFlags::SYMLINK_NOFOLLOW).is_ok())
+        {
+            return Err(invalid("Excluded directory."));
+        }
+        Ok(dir)
+    }
+    fn file(&self, path: &Path) -> io::Result<File> {
+        relative(path)?;
+        let mut rel = PathBuf::new();
+        let mut dir = rustix::io::dup(&self.scope.root)?;
+        let mut git = Vec::new();
+        for part in path.components() {
+            if let Some(rule) = read_gitignore(&dir, &self.scope.path.join(&rel))? {
+                git.push(rule)
+            }
+            rel.push(part.as_os_str());
+            let name = part.as_os_str().to_str().unwrap();
+            if self.excluded(&rel, rel != path, &git) {
+                break;
+            }
+            if rel == path {
+                return file_at(&dir, name);
+            }
+            dir = self.child(&dir, name)?;
+        }
+        Err(invalid("Excluded from Smart Search."))
+    }
+}
+#[path = "index_sync.rs"]
+mod sync;
+pub use sync::refresh_smart_search;

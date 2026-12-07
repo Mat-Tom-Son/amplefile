@@ -1,0 +1,413 @@
+use crate::{Harness, invalid};
+use chrono::SecondsFormat;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{collections::HashSet, io, path::Path};
+
+pub(crate) fn field<'a>(v: &'a Value, k: &str) -> io::Result<&'a str> {
+    v[k].as_str()
+        .filter(|s| !s.trim().is_empty())
+        .ok_or_else(|| invalid(format!("Missing Automation field {k}.")))
+}
+fn keys(v: &Value, allowed: &[&str]) -> io::Result<()> {
+    if v.as_object()
+        .is_none_or(|o| o.keys().any(|k| !allowed.contains(&k.as_str())))
+    {
+        return Err(invalid("Unknown Automation declaration field."));
+    }
+    Ok(())
+}
+pub(crate) fn folder_id(s: &str) -> bool {
+    s.strip_prefix("space-").is_some_and(|s| {
+        s.len() == 16
+            && s.bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    })
+}
+fn validate_folder(v: &Value, key: &str) -> io::Result<()> {
+    if !folder_id(field(v, key)?) {
+        return Err(invalid("A step must name a portable Connected Folder id."));
+    }
+    Ok(())
+}
+pub(crate) fn relative(s: &str, root: bool) -> io::Result<()> {
+    if root && s.is_empty() {
+        return Ok(());
+    }
+    if s.is_empty()
+        || s.len() > 4096
+        || Path::new(s).is_absolute()
+        || s.split('/').any(|p| {
+            p.is_empty()
+                || matches!(p, "." | ".." | ".amplefile" | ".pi" | ".work-fold")
+                || p.contains('\\')
+                || p.chars().any(char::is_control)
+        })
+    {
+        return Err(invalid(
+            "Choose an ordinary relative path in a Connected Folder.",
+        ));
+    }
+    Ok(())
+}
+fn number(v: &Value, k: &str, min: u64, max: u64) -> io::Result<u64> {
+    v[k].as_u64()
+        .filter(|v| *v >= min && *v <= max)
+        .ok_or_else(|| invalid(format!("Automation {k} must be between {min} and {max}.")))
+}
+fn extensions(v: &Value) -> io::Result<()> {
+    if v.as_array().is_none_or(|l| {
+        l.is_empty()
+            || l.len() > 256
+            || l.iter().any(|s| {
+                s.as_str().is_none_or(|s| {
+                    s.len() < 2
+                        || s.len() > 25
+                        || !s.starts_with('.')
+                        || !s.as_bytes()[1].is_ascii_alphanumeric()
+                        || !s[1..].bytes().all(|b| {
+                            b.is_ascii_lowercase() || b.is_ascii_digit() || b"._+-".contains(&b)
+                        })
+                })
+            })
+    }) {
+        return Err(invalid("Invalid file extension filter."));
+    }
+    Ok(())
+}
+fn tree(v: &Value, root: bool) -> io::Result<()> {
+    keys(v, &["kind", "path", "extensions", "recursive"])?;
+    if v["kind"] != "tree" || !v["recursive"].is_boolean() {
+        return Err(invalid("Invalid tree selector."));
+    }
+    let path = v["path"]
+        .as_str()
+        .ok_or_else(|| invalid("Invalid folder selector."))?;
+    relative(path, root)?;
+    if (path.is_empty() || path == ".") && v["recursive"] != false {
+        return Err(invalid("A top-level watch cannot be recursive."));
+    }
+    extensions(&v["extensions"])
+}
+pub(crate) fn placeholders(text: &str) -> io::Result<Vec<(&str, &str)>> {
+    let mut scan = text;
+    let mut refs = vec![];
+    while let Some(i) = scan.find("{{") {
+        scan = &scan[i..];
+        let j = scan
+            .find("}}")
+            .ok_or_else(|| invalid("Unclosed Automation placeholder."))?;
+        let word = scan[2..j].trim();
+        if !matches!(word, "trigger.summary" | "trigger.changedFiles")
+            && !(word.starts_with("steps.") && word.ends_with(".createdFiles"))
+        {
+            return Err(invalid("Unknown Automation message placeholder."));
+        }
+        refs.push((&scan[..j + 2], word));
+        scan = &scan[j + 2..];
+    }
+    Ok(refs)
+}
+pub(crate) fn normalize(mut v: Value) -> io::Result<Value> {
+    fn clean_definition(def: &mut Value) -> io::Result<()> {
+        fn clean_extensions(selector: &mut Value) -> io::Result<()> {
+            if let Some(ext) = selector.get_mut("extensions") {
+                let list = ext
+                    .as_array()
+                    .filter(|l| !l.is_empty() && l.len() <= 256)
+                    .ok_or_else(|| invalid("Choose between 1 and 256 extension filters."))?;
+                let mut names = std::collections::BTreeSet::new();
+                for s in list {
+                    let ext = s
+                        .as_str()
+                        .ok_or_else(|| invalid("Invalid extension."))?
+                        .trim()
+                        .to_ascii_lowercase();
+                    names.insert(if ext.starts_with('.') {
+                        ext
+                    } else {
+                        format!(".{ext}")
+                    });
+                }
+                *ext = json!(names);
+            }
+            Ok(())
+        }
+        if let Some(title) = def["title"].as_str() {
+            def["title"] = title.trim().into();
+        }
+        if let Some(w) = def["trigger"].get_mut("watch") {
+            clean_extensions(w)?
+        }
+        if let Some(steps) = def["steps"].as_array_mut() {
+            for s in steps {
+                if let Some(id) = s["id"].as_str() {
+                    s["id"] = id.trim().to_ascii_lowercase().into();
+                }
+                if let Some(from) = s.get_mut("from") {
+                    clean_extensions(from)?
+                }
+            }
+        }
+        Ok(())
+    }
+    if v["kind"] == "amplefile.automation-proposal" {
+        keys(
+            &v,
+            &[
+                "kind",
+                "name",
+                "version",
+                "automation",
+                "createdBy",
+                "createdAt",
+            ],
+        )?;
+        keys(&v["automation"], &["title", "trigger", "steps"])?;
+        v["createdAt"] = iso(field(&v, "createdAt")?)?.into();
+        let name = field(&v, "name")?.trim().to_owned();
+        if name.chars().count() > 120 {
+            return Err(invalid("Automation name exceeds 120 characters."));
+        }
+        v["name"] = name.into();
+        clean_definition(&mut v["automation"])?;
+        let id = format!("automation-{}", &digest(&v)?[..16]);
+        v = json!({"kind":"amplefile.automation","version":v["version"],"id":id,"createdAt":v["createdAt"],"createdBy":v["createdBy"],"title":v["automation"]["title"],"trigger":v["automation"]["trigger"],"steps":v["automation"]["steps"]});
+    }
+    keys(
+        &v,
+        &[
+            "kind",
+            "version",
+            "id",
+            "createdAt",
+            "createdBy",
+            "title",
+            "trigger",
+            "steps",
+        ],
+    )?;
+    if v["kind"] != "amplefile.automation"
+        || !matches!(
+            v["createdBy"].as_str(),
+            Some("human" | "assistant" | "codex" | "claude-code" | "other")
+        )
+    {
+        return Err(invalid("Invalid Automation declaration."));
+    }
+    let version = number(&v, "version", 1, 6)?;
+    clean_definition(&mut v)?;
+    if let Some(id) = v["id"].as_str() {
+        v["id"] = id.trim().to_ascii_lowercase().into();
+    }
+    if !field(&v, "id")?
+        .strip_prefix("automation-")
+        .is_some_and(|s| {
+            s.len() >= 8
+                && s.len() <= 155
+                && s.as_bytes()[0].is_ascii_alphanumeric()
+                && s.bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        })
+    {
+        return Err(invalid("Invalid Automation id."));
+    }
+    if field(&v, "title")?.chars().count() > 160 {
+        return Err(invalid("Automation title is too long."));
+    }
+    v["createdAt"] = iso(field(&v, "createdAt")?)?.into();
+    let tr = &mut v["trigger"];
+    match field(tr, "kind")? {
+        "manual" => keys(tr, &["kind"])?,
+        "interval" => {
+            keys(tr, &["kind", "intervalMinutes"])?;
+            number(tr, "intervalMinutes", 1, 527040)?;
+        }
+        "at" if version >= 2 => {
+            keys(tr, &["kind", "at", "ifMissed"])?;
+            tr["at"] = iso(field(tr, "at")?)?.into();
+            if !matches!(tr["ifMissed"].as_str(), Some("skip" | "run")) {
+                return Err(invalid("Invalid missed occurrence policy."));
+            }
+        }
+        "files-changed" if version >= 3 => {
+            keys(
+                tr,
+                &[
+                    "kind",
+                    "connectedFolder",
+                    "watch",
+                    "debounceSeconds",
+                    "cooldownMinutes",
+                    "ifMissed",
+                ],
+            )?;
+            validate_folder(tr, "connectedFolder")?;
+            tree(&tr["watch"], version >= 6)?;
+            number(tr, "debounceSeconds", 1, 3600)?;
+            number(tr, "cooldownMinutes", 0, 10080)?;
+            if tr.get("ifMissed").is_some()
+                && (version < 5 || !matches!(tr["ifMissed"].as_str(), Some("skip" | "run")))
+            {
+                return Err(invalid("Invalid missed folder changes policy."));
+            }
+        }
+        _ => return Err(invalid("Unsupported Automation trigger.")),
+    }
+    let mut seen = HashSet::new();
+    let mut prior_chat = HashSet::new();
+    let steps = v["steps"]
+        .as_array()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| invalid("An Automation needs at least one step."))?;
+    for step in steps {
+        let id = field(step, "id")?;
+        if id.len() > 64
+            || !id.as_bytes()[0].is_ascii_alphanumeric()
+            || !id
+                .bytes()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+            || !seen.insert(id)
+        {
+            return Err(invalid("Invalid or duplicate Automation step id."));
+        }
+        match field(step, "kind")? {
+            k @ ("chat" | "agent") => {
+                if k == "agent" && version < 4 {
+                    return Err(invalid("Agent steps need version 4."));
+                }
+                if k == "chat" {
+                    keys(step, &["id", "kind", "connectedFolder", "message", "model"])?;
+                    validate_folder(step, "connectedFolder")?;
+                } else {
+                    keys(step, &["id", "kind", "message", "model"])?;
+                }
+                let message = field(step, "message")?;
+                if message.len() > 4 * 1024 * 1024 {
+                    return Err(invalid("Automation message exceeds 4 MiB."));
+                }
+                if version >= 4 {
+                    for (_, name) in placeholders(message)? {
+                        if let Some(id) = name
+                            .strip_prefix("steps.")
+                            .and_then(|s| s.strip_suffix(".createdFiles"))
+                            && !prior_chat.contains(id)
+                        {
+                            return Err(invalid("A handoff needs an earlier Chat step."));
+                        }
+                    }
+                }
+                if let Some(m) = step.get("model") {
+                    keys(m, &["provider", "id"])?;
+                    field(m, "provider")?.parse::<Harness>()?;
+                    field(m, "id")?;
+                }
+                if k == "chat" {
+                    prior_chat.insert(id);
+                }
+            }
+            "files" => {
+                keys(
+                    step,
+                    &[
+                        "id",
+                        "kind",
+                        "fromConnectedFolder",
+                        "from",
+                        "toConnectedFolder",
+                        "to",
+                    ],
+                )?;
+                validate_folder(step, "fromConnectedFolder")?;
+                validate_folder(step, "toConnectedFolder")?;
+                if step["fromConnectedFolder"] == step["toConnectedFolder"] {
+                    return Err(invalid(
+                        "A files handoff needs two distinct Connected Folders.",
+                    ));
+                }
+                relative(
+                    step["to"]
+                        .as_str()
+                        .ok_or_else(|| invalid("Missing destination."))?,
+                    false,
+                )?;
+                let source = &step["from"];
+                match field(source, "kind")? {
+                    "paths" => {
+                        keys(source, &["kind", "paths"])?;
+                        let paths = source["paths"]
+                            .as_array()
+                            .filter(|p| !p.is_empty())
+                            .ok_or_else(|| invalid("Select paths to hand off."))?;
+                        for p in paths {
+                            relative(
+                                p.as_str().ok_or_else(|| invalid("Invalid source path."))?,
+                                false,
+                            )?;
+                        }
+                    }
+                    "tree" => tree(source, false)?,
+                    "step-created-files" => {
+                        keys(
+                            source,
+                            &["kind", "step", "extensions", "maxFiles", "maxTotalBytes"],
+                        )?;
+                        let prev = field(source, "step")?;
+                        if !prior_chat.contains(prev)
+                            || !steps.iter().any(|s| {
+                                s["id"] == prev
+                                    && s["connectedFolder"] == step["fromConnectedFolder"]
+                            })
+                        {
+                            return Err(invalid(
+                                "Created files must come from an earlier Chat in the source Connected Folder.",
+                            ));
+                        }
+                        number(source, "maxFiles", 1, 100000)?;
+                        number(source, "maxTotalBytes", 1, 64 * 1024 * 1024 * 1024)?;
+                        if let Some(ext) = source.get("extensions") {
+                            extensions(ext)?;
+                        }
+                    }
+                    _ => return Err(invalid("Unknown Automation file source.")),
+                }
+            }
+            _ => return Err(invalid("Unsupported Automation step.")),
+        }
+    }
+    Ok(v)
+}
+pub(crate) fn iso(s: &str) -> io::Result<String> {
+    Ok(chrono::DateTime::parse_from_rfc3339(s)
+        .map_err(|_| invalid("Expected an ISO timestamp with a UTC offset."))?
+        .to_utc()
+        .to_rfc3339_opts(SecondsFormat::Millis, true))
+}
+pub(crate) fn digest(v: &Value) -> io::Result<String> {
+    fn canonical(v: &Value) -> io::Result<String> {
+        Ok(match v {
+            Value::Object(o) => {
+                let mut pairs = o.iter().collect::<Vec<_>>();
+                pairs.sort_by_key(|(k, _)| k.to_ascii_lowercase());
+                let mut out = vec![];
+                for (k, value) in pairs {
+                    out.push(format!(
+                        "{}:{}",
+                        serde_json::to_string(k)?,
+                        canonical(value)?
+                    ));
+                }
+                format!("{{{}}}", out.join(","))
+            }
+            Value::Array(a) => format!(
+                "[{}]",
+                a.iter()
+                    .map(canonical)
+                    .collect::<io::Result<Vec<_>>>()?
+                    .join(",")
+            ),
+            _ => serde_json::to_string(v)?,
+        })
+    }
+    Ok(format!("{:x}", Sha256::digest(canonical(v)?.as_bytes())))
+}

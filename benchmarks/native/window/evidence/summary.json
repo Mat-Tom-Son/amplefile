@@ -1,0 +1,26 @@
+{
+  "ratioOfMedianSelectTimes": 9.006887006443293,
+  "reductionInMedianSelectTimePercent": 88.89738486466383,
+  "released": {
+    "maxSelectableMs": 1951.974151,
+    "medianSampledPssMiB": 697.43408203125,
+    "medianSampledRssMiB": 1338.736328125,
+    "medianSelectableMs": 1463.2535445,
+    "memorySamples": 6,
+    "minSelectableMs": 1165.720587,
+    "p95SelectableMsNearestRank": 1951.974151,
+    "sampledProcesses": 12,
+    "samples": 12
+  },
+  "rust": {
+    "maxSelectableMs": 183.093952,
+    "medianSampledPssMiB": 102.240234375,
+    "medianSampledRssMiB": 138.15234375,
+    "medianSelectableMs": 162.4594095,
+    "memorySamples": 6,
+    "minSelectableMs": 151.21395700000002,
+    "p95SelectableMsNearestRank": 183.093952,
+    "sampledProcesses": 2,
+    "samples": 12
+  }
+}

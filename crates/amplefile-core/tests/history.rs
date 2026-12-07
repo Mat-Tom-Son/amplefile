@@ -1,0 +1,189 @@
+use amplefile_core::{
+    Registry, list_checkpoints, list_file_versions, read_file_version, restore_file_version,
+    save_checkpoint,
+};
+use std::{
+    fs,
+    io::{self, Read},
+    os::unix::fs::symlink,
+    path::Path,
+};
+use tempfile::tempdir;
+
+#[test]
+fn save_and_restore_writes_release_objects_and_keeps_the_displaced_version() -> io::Result<()> {
+    let tmp = tempdir()?;
+    let root = tmp.path().join("Contents");
+    fs::create_dir(&root)?;
+    let state = tmp.path().join("state");
+    let folder = Registry::connect(&state, &root)?;
+    let path = Path::new("notes.md");
+    fs::write(root.join(path), "first")?;
+    let first = save_checkpoint(&state, &folder, Some("Before notes"))?;
+    assert!(first.created);
+    assert_eq!(first.checkpoint.file_count, 1);
+    assert!(!save_checkpoint(&state, &folder, Some("duplicate"))?.created);
+    let existing = list_file_versions(&state, &folder, path)?;
+    let first = &existing[0];
+    assert_eq!(first.checkpoint_label.as_deref(), Some("Before notes"));
+    let mut bytes = vec![];
+    read_file_version(&state, &folder, path, &first.hash_sha256)?.read_to_end(&mut bytes)?;
+    assert_eq!(bytes, b"first");
+    fs::write(root.join(path), "second")?;
+    let restored = restore_file_version(&state, &folder, path, &first.hash_sha256)?;
+    assert_eq!(fs::read(root.join(path))?, b"first");
+    let previous = restored.previous_hash_sha256.unwrap();
+    let versions = list_file_versions(&state, &folder, path)?;
+    assert!(
+        versions
+            .iter()
+            .any(|v| v.hash_sha256 == previous && v.checkpoint_id == restored.safety_checkpoint_id)
+    );
+    restore_file_version(&state, &folder, path, &previous)?;
+    assert_eq!(fs::read(root.join(path))?, b"second");
+    fs::remove_file(root.join(path))?;
+    let restored = restore_file_version(&state, &folder, path, &first.hash_sha256)?;
+    assert!(restored.previous_hash_sha256.is_none());
+    assert_eq!(fs::read(root.join(path))?, b"first");
+    assert!(
+        list_checkpoints(&state, &root)?
+            .iter()
+            .any(|c| c.checkpoint_id == restored.safety_checkpoint_id)
+    );
+    Ok(())
+}
+
+#[test]
+fn full_capture_respects_nested_generated_and_directory_ignore_but_keeps_ignored_files()
+-> io::Result<()> {
+    let tmp = tempdir()?;
+    let root = tmp.path().join("root");
+    fs::create_dir(&root)?;
+    let state = tmp.path().join("state");
+    let folder = Registry::connect(&state, &root)?;
+    for dir in ["child", "build", "node_modules", "myenv", ".pi", "visible"] {
+        fs::create_dir(root.join(dir))?;
+        fs::write(root.join(dir).join("notes"), "x")?;
+    }
+    fs::write(root.join("myenv/pyvenv.cfg"), "x")?;
+    fs::write(root.join(".gitignore"), "build/\n.env\n")?;
+    fs::write(root.join(".env"), "sample")?;
+    Registry::connect(&state, &root.join("child"))?;
+    let result = save_checkpoint(&state, &folder, None)?;
+    assert_eq!(result.checkpoint.file_count, 3);
+    for relative in [".gitignore", ".env", "visible/notes"] {
+        assert_eq!(
+            list_file_versions(&state, &folder, Path::new(relative))?.len(),
+            1
+        );
+    }
+    assert!(list_file_versions(&state, &folder, Path::new("build/notes"))?.is_empty());
+    assert!(list_file_versions(&state, &folder, Path::new("child/notes")).is_err());
+    Ok(())
+}
+
+#[test]
+fn corruption_unrecorded_versions_and_new_path_owners_prevent_restore() -> io::Result<()> {
+    let tmp = tempdir()?;
+    let root = tmp.path().join("root");
+    let state = tmp.path().join("state");
+    let child = root.join("child");
+    fs::create_dir_all(&child)?;
+    let folder = Registry::connect(&state, &root)?;
+    let path = Path::new("child/notes");
+    fs::write(root.join(path), "kept")?;
+    save_checkpoint(&state, &folder, None)?;
+    let first = list_file_versions(&state, &folder, path)?.remove(0);
+    let outside = tmp.path().join("mine");
+    fs::write(&outside, "untouched")?;
+    fs::rename(&child, root.join("old-child"))?;
+    symlink(tmp.path(), &child)?;
+    assert!(restore_file_version(&state, &folder, path, &first.hash_sha256).is_err());
+    assert!(!tmp.path().join("notes").exists());
+    fs::remove_file(&child)?;
+    fs::rename(root.join("old-child"), &child)?;
+    assert!(restore_file_version(&state, &folder, Path::new("other"), &first.hash_sha256).is_err());
+    let dir = fs::read_dir(state.join("state/connected-folders"))?
+        .next()
+        .unwrap()?
+        .path();
+    let object = dir
+        .join("history/objects")
+        .join(&first.hash_sha256[..2])
+        .join(&first.hash_sha256[2..]);
+    fs::write(&object, "bad!")?;
+    fs::write(root.join(path), "new")?;
+    assert!(restore_file_version(&state, &folder, path, &first.hash_sha256).is_err());
+    assert_eq!(fs::read(root.join(path))?, b"new");
+    fs::write(&object, "kept")?;
+    Registry::connect(&state, &child)?;
+    assert!(restore_file_version(&state, &folder, path, &first.hash_sha256).is_err());
+    assert_eq!(fs::read(root.join(path))?, b"new");
+    assert_eq!(fs::read(outside)?, b"untouched");
+    Ok(())
+}
+
+/// Optional differential test against an independently built, released app.
+/// Set AMPLEFILE_RELEASE_LOCAL_JS to its dist/desktop/src/local directory.
+#[test]
+#[ignore = "requires the compiled release oracle"]
+fn released_app_reads_native_records_and_restores_a_native_snapshot() -> io::Result<()> {
+    use amplefile_core::{ChatMessage, append_chat_message_pinned};
+    let modules = std::env::var_os("AMPLEFILE_RELEASE_LOCAL_JS")
+        .expect("provide the release's dist/desktop/src/local");
+    let temp = tempdir()?;
+    let root = temp.path().join("From Rust");
+    fs::create_dir(&root)?;
+    let state = temp.path().join("state");
+    let folder = Registry::connect(&state, &root)?;
+    let path = Path::new("notes.txt");
+    fs::write(root.join(path), "Saved from Rust")?;
+    let checkpoint = save_checkpoint(&state, &folder, None)?;
+    append_chat_message_pinned(
+        &root,
+        &folder.id,
+        "chat-rust",
+        &ChatMessage::turn("user-1".into(), "user", "Hello".into(), 10),
+    )?;
+    append_chat_message_pinned(
+        &root,
+        &folder.id,
+        "chat-rust",
+        &ChatMessage::turn(
+            "assistant-1".into(),
+            "assistant",
+            "Portable answer".into(),
+            20,
+        ),
+    )?;
+    fs::write(root.join(path), "Edited after Rust capture")?;
+    let output=std::process::Command::new("node").arg("--input-type=module").arg("-e").arg(r#"
+        import assert from 'node:assert/strict';
+        import { pathToFileURL } from 'node:url';
+        const [modules,root,id,checkpoint] = process.argv.slice(1);
+        const load = file => import(pathToFileURL(modules+'/'+file));
+        const {listConnectedFolders} = await load('connected-folder.js');
+        const {readConversation} = await load('agent/chat-store.js');
+        const {listFileVersions,restoreFileVersion,createConnectedFolderCheckpoint} = await load('history.js');
+        assert.equal((await listConnectedFolders()).find(f => f.id===id)?.connectedFolderRoot,root);
+        assert.deepEqual((await readConversation(root,'chat-rust')).map(m=>m.content),['Hello','Portable answer']);
+        const [version]=await listFileVersions(root,'notes.txt');
+        assert.equal(version.checkpointId,checkpoint);
+        await restoreFileVersion(root,'notes.txt',version.hashSha256);
+        await createConnectedFolderCheckpoint(root,{label:'Round trip'});
+    "#).arg(modules).arg(&root).arg(&folder.id).arg(checkpoint.checkpoint.checkpoint_id).env("AMPLEFILE_STATE_DIR",&state).env("HOME",temp.path()).output()?;
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(root.join(path))?, b"Saved from Rust");
+    let versions = list_file_versions(&state, &folder, path)?;
+    assert_eq!(versions.len(), 2);
+    assert!(
+        list_checkpoints(&state, &root)?
+            .iter()
+            .any(|cp| cp.label.as_deref() == Some("Round trip"))
+    );
+    Ok(())
+}

@@ -1,0 +1,627 @@
+//! Installed shell entry point for AmpleFile's read and act lanes.
+mod conversation;
+mod management;
+use amplefile_core::{ConnectedFolder, Registry};
+use amplefile_engine::Harness;
+use amplefile_host::{FolderAct, HostClient, Surface};
+use clap::{Args, CommandFactory, Parser, Subcommand};
+use conversation::Chat;
+use serde_json::{Value, json};
+use std::{
+    env, fs,
+    io::{self, Read, Write},
+    path::{Path, PathBuf},
+    process::ExitCode,
+};
+use uuid::Uuid;
+
+#[derive(Parser)]
+#[command(
+    name = "amplefile",
+    about = "Work with files, Connected Folders, and Worker Chats in AmpleFile."
+)]
+struct Cli {
+    /// Print the versioned JSON response.
+    #[arg(long, global = true)]
+    json: bool,
+    #[command(subcommand)]
+    command: Action,
+}
+#[derive(Subcommand)]
+enum Action {
+    Version,
+    #[command(subcommand)]
+    Automations(management::Automations),
+    #[command(subcommand)]
+    RecentlyDeleted(management::RecentlyDeleted),
+    Search {
+        #[command(flatten)]
+        scope: Scoped,
+        #[arg(long)]
+        query: String,
+        #[arg(long)]
+        path: Option<PathBuf>,
+        #[arg(long)]
+        cursor: Option<String>,
+        #[arg(long)]
+        limit: Option<usize>,
+        #[arg(long = "scope", default_value = "all", value_parser = ["all", "files", "chats"])]
+        scope_kind: String,
+    },
+    #[command(subcommand)]
+    History(History),
+    #[command(subcommand)]
+    Files(Files),
+    /// Show the Connected Folder that owns the current working directory.
+    Context(OptionalScope),
+    #[command(subcommand)]
+    ConnectedFolders(ConnectedFolders),
+    #[command(subcommand)]
+    Tasks(Tasks),
+    #[command(subcommand)]
+    Chats(Chats),
+    #[command(subcommand)]
+    Chat(Chat),
+    #[command(subcommand)]
+    Agent(Chat),
+    #[command(subcommand)]
+    Requests(Requests),
+    #[command(subcommand)]
+    Receipts(Receipts),
+    /// Ask a local AI coding harness about its connection.
+    #[command(subcommand)]
+    Harness(HarnessAction),
+}
+#[derive(Args)]
+struct OptionalScope {
+    #[arg(long)]
+    connected_folder: Option<String>,
+}
+#[derive(Args)]
+struct ReceiptId {
+    #[arg(long)]
+    request_id: Option<Uuid>,
+}
+impl ReceiptId {
+    fn get(self) -> Uuid {
+        self.request_id.unwrap_or_else(Uuid::new_v4)
+    }
+}
+#[derive(Args)]
+struct Scoped {
+    #[arg(long)]
+    connected_folder: String,
+    #[command(flatten)]
+    receipt: ReceiptId,
+}
+#[derive(Subcommand)]
+enum ConnectedFolders {
+    #[command(subcommand)]
+    Role(Role),
+    #[command(subcommand)]
+    Worker(Worker),
+    List(OptionalScope),
+    Register {
+        #[arg(long)]
+        path: PathBuf,
+        #[command(flatten)]
+        receipt: ReceiptId,
+    },
+}
+#[derive(Subcommand)]
+enum Role {
+    Show(Scoped),
+    Clear(Scoped),
+    Set {
+        #[command(flatten)]
+        scope: Scoped,
+        #[arg(long)]
+        purpose: Option<String>,
+        #[arg(long = "ask-for")]
+        ask_for: Option<Vec<String>>,
+        #[arg(long)]
+        produces: Option<Vec<String>>,
+        #[arg(long)]
+        accepts: Option<Vec<String>>,
+    },
+}
+#[derive(Args)]
+#[group(required = true, multiple = false)]
+struct InstructionInput {
+    #[arg(long)]
+    instructions: Option<String>,
+    #[arg(long)]
+    instructions_file: Option<PathBuf>,
+    #[arg(long)]
+    append: Option<String>,
+    #[arg(long)]
+    clear: bool,
+}
+#[derive(Subcommand)]
+enum Worker {
+    Instructions {
+        #[command(flatten)]
+        scope: Scoped,
+        #[command(flatten)]
+        input: InstructionInput,
+    },
+    Show(Scoped),
+    Model {
+        #[command(flatten)]
+        scope: Scoped,
+        #[arg(long)]
+        provider: Harness,
+        #[arg(long)]
+        model: String,
+    },
+}
+#[derive(Args)]
+struct Paging {
+    #[arg(long)]
+    limit: Option<usize>,
+    #[arg(long)]
+    cursor: Option<String>,
+}
+impl From<Paging> for amplefile_host::Page {
+    fn from(p: Paging) -> Self {
+        Self {
+            limit: p.limit,
+            cursor: p.cursor,
+        }
+    }
+}
+#[derive(Args)]
+struct FilePath {
+    #[command(flatten)]
+    scope: Scoped,
+    #[arg(long)]
+    path: PathBuf,
+}
+#[derive(Subcommand)]
+enum Files {
+    Delete(FilePath),
+    Rename {
+        #[command(flatten)]
+        selected: FilePath,
+        #[arg(long)]
+        name: String,
+    },
+    Create(FilePath),
+    Mkdir(FilePath),
+    Add {
+        #[command(flatten)]
+        scope: Scoped,
+        #[arg(long = "from", required = true)]
+        sources: Vec<PathBuf>,
+        #[arg(long, default_value = "")]
+        to: String,
+    },
+}
+#[derive(Subcommand)]
+enum History {
+    Restore {
+        #[command(flatten)]
+        scope: Scoped,
+        #[arg(long)]
+        checkpoint: String,
+    },
+    List {
+        #[command(flatten)]
+        scope: Scoped,
+        #[command(flatten)]
+        page: Paging,
+    },
+    Save {
+        #[command(flatten)]
+        scope: Scoped,
+        #[arg(long)]
+        label: Option<String>,
+    },
+    Versions {
+        #[command(flatten)]
+        scope: Scoped,
+        #[arg(long)]
+        path: PathBuf,
+        #[command(flatten)]
+        page: Paging,
+    },
+    RestoreFile {
+        #[command(flatten)]
+        scope: Scoped,
+        #[arg(long)]
+        path: PathBuf,
+        #[arg(long)]
+        version: String,
+    },
+}
+#[derive(Subcommand)]
+enum Tasks {
+    List(OptionalScope),
+}
+#[derive(Subcommand)]
+enum Chats {
+    List(Scoped),
+}
+#[derive(Subcommand)]
+enum Requests {
+    List(ReceiptId),
+    Show {
+        #[arg(long)]
+        request: String,
+        #[command(flatten)]
+        receipt: ReceiptId,
+    },
+}
+#[derive(Subcommand)]
+enum Receipts {
+    Show {
+        #[arg(long)]
+        id: Uuid,
+        #[command(flatten)]
+        receipt: ReceiptId,
+    },
+}
+#[derive(Subcommand)]
+enum HarnessAction {
+    Probe {
+        #[arg(long)]
+        harness: Harness,
+    },
+}
+fn invalid(s: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, s)
+}
+fn profile() -> io::Result<PathBuf> {
+    env::var_os("AMPLEFILE_CLI_STATE_DIR")
+        .filter(|p| !p.is_empty())
+        .map_or_else(amplefile_core::state_root, std::path::absolute)
+}
+fn client(root: &Path) -> io::Result<HostClient> {
+    HostClient::connect_cli(root).map_err(|e| match e.kind() {
+        io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused => io::Error::new(
+            io::ErrorKind::NotConnected,
+            "Open AmpleFile to use this command.",
+        ),
+        _ => e,
+    })
+}
+struct Output {
+    command: &'static str,
+    data: Value,
+    receipt: Option<Uuid>,
+}
+impl Output {
+    fn read(command: &'static str, data: Value) -> Self {
+        Self {
+            command,
+            data,
+            receipt: None,
+        }
+    }
+    fn act(command: &'static str, id: Uuid, data: Value) -> Self {
+        Self {
+            command,
+            data,
+            receipt: Some(id),
+        }
+    }
+    fn json(&self) -> Value {
+        let mut v = json!({"ok":true,"command":self.command,"data":self.data});
+        if let Some(id) = self.receipt {
+            v["receiptId"] = json!(id);
+        }
+        v
+    }
+}
+fn summary(reg: &Registry, f: &ConnectedFolder, active: bool, role: bool) -> io::Result<Value> {
+    let mut v = amplefile_host::folder_ref(f);
+    v["active"] = json!(active);
+    if let Some(p) = reg.parent(f) {
+        v["parentConnectedFolderId"] = json!(p.id);
+    }
+    if role && let Some(purpose) = amplefile_core::read_role_purpose(&f.root)? {
+        v["rolePurpose"] = json!(purpose);
+    }
+    Ok(v)
+}
+fn read(command: &'static str, root: &Path, scope: OptionalScope) -> io::Result<Output> {
+    let cwd = env::current_dir()?;
+    let reg = Registry::load(root)?;
+    let explicit = scope
+        .connected_folder
+        .as_deref()
+        .map(|s| reg.select(s))
+        .transpose()?;
+    let active = explicit.or_else(|| reg.context(&cwd));
+    let data = match command {
+        "context" => {
+            json!({"cwd":cwd,"connectedFolder":active.map(|f|summary(&reg,f,true,false)).transpose()?,"selectedPath":null,"activeSurface":null})
+        }
+        "tasks.list" => {
+            let tasks = match active {
+                Some(f) => match client(root) {
+                    Ok(host) => host.active_tasks(&f.id)?,
+                    Err(e) if e.kind() == io::ErrorKind::NotConnected => vec![],
+                    Err(e) => return Err(e),
+                },
+                None => vec![],
+            };
+            json!({"connectedFolderId":active.map(|f|&f.id),"total":tasks.len(),"tasks":tasks})
+        }
+        _ => {
+            let folders = reg
+                .folders()
+                .iter()
+                .filter(|f| explicit.is_none_or(|selected| selected.id == f.id))
+                .map(|f| summary(&reg, f, active.is_some_and(|sel| sel.id == f.id), true))
+                .collect::<io::Result<Vec<_>>>()?;
+            json!({"total":folders.len(),"connectedFolders":folders})
+        }
+    };
+    Ok(Output::read(command, data))
+}
+fn perform(root: &Path, scope: Scoped, act: FolderAct) -> io::Result<Output> {
+    let id = scope.receipt.get();
+    let name = act.name();
+    let data = client(root)?.act(id, &scope.connected_folder, act, Surface::Cli)?;
+    Ok(Output::act(name, id, data))
+}
+fn read_prompt(path: PathBuf) -> io::Result<String> {
+    let mut input: Box<dyn Read> = if path == Path::new("-") {
+        Box::new(io::stdin())
+    } else {
+        Box::new(fs::File::open(path)?)
+    };
+    let mut text = String::new();
+    input
+        .by_ref()
+        .take(1024 * 1024 + 1)
+        .read_to_string(&mut text)?;
+    if text.len() > 1024 * 1024 {
+        return Err(invalid("The message exceeds 1 MiB."));
+    }
+    Ok(text)
+}
+fn execute(cli: Action) -> io::Result<Output> {
+    let root = profile()?;
+    match cli {
+        Action::Version => Ok(Output::read(
+            "version",
+            json!({"name":"AmpleFile","version":env!("CARGO_PKG_VERSION"),"protocolVersion":1}),
+        )),
+        Action::Context(s) => read("context", &root, s),
+        Action::Automations(action) => management::automations(&root, action),
+        Action::RecentlyDeleted(action) => management::recently_deleted(&root, action),
+        Action::Search {
+            scope,
+            query,
+            path,
+            cursor,
+            limit,
+            scope_kind,
+        } => perform(
+            &root,
+            scope,
+            FolderAct::Search {
+                scope: scope_kind,
+                query,
+                path,
+                cursor,
+                limit,
+            },
+        ),
+        Action::Files(files) => {
+            let (scope, act) = match files {
+                Files::Delete(selected) => (
+                    selected.scope,
+                    FolderAct::Delete {
+                        path: selected.path,
+                    },
+                ),
+                Files::Rename { selected, name } => (
+                    selected.scope,
+                    FolderAct::Rename {
+                        path: selected.path,
+                        name,
+                    },
+                ),
+                Files::Create(f) => (
+                    f.scope,
+                    FolderAct::Create {
+                        path: f.path,
+                        directory: false,
+                    },
+                ),
+                Files::Mkdir(f) => (
+                    f.scope,
+                    FolderAct::Create {
+                        path: f.path,
+                        directory: true,
+                    },
+                ),
+                Files::Add { scope, sources, to } => (
+                    scope,
+                    FolderAct::Add {
+                        sources: sources
+                            .into_iter()
+                            .map(std::path::absolute)
+                            .collect::<io::Result<Vec<_>>>()?,
+                        to: to.into(),
+                    },
+                ),
+            };
+            perform(&root, scope, act)
+        }
+        Action::History(history) => {
+            use amplefile_host::HistoryAct;
+            let (scope, act) = match history {
+                History::Restore { scope, checkpoint } => (scope, HistoryAct::Restore(checkpoint)),
+                History::List { scope, page } => (scope, HistoryAct::List(page.into())),
+                History::Save { scope, label } => (scope, HistoryAct::Save(label)),
+                History::Versions { scope, path, page } => (
+                    scope,
+                    HistoryAct::Versions {
+                        path,
+                        page: page.into(),
+                    },
+                ),
+                History::RestoreFile {
+                    scope,
+                    path,
+                    version,
+                } => (scope, HistoryAct::RestoreFile { path, version }),
+            };
+            perform(&root, scope, FolderAct::History(act))
+        }
+        Action::ConnectedFolders(ConnectedFolders::Role(role)) => {
+            let (scope, act) = match role {
+                Role::Show(s) => (s, FolderAct::RoleShow),
+                Role::Clear(s) => (s, FolderAct::RoleClear),
+                Role::Set {
+                    scope,
+                    purpose,
+                    ask_for,
+                    produces,
+                    accepts,
+                } => (
+                    scope,
+                    FolderAct::RoleSet(amplefile_core::RoleFields {
+                        purpose,
+                        ask_for,
+                        produces,
+                        accepts,
+                    }),
+                ),
+            };
+            perform(&root, scope, act)
+        }
+        Action::ConnectedFolders(ConnectedFolders::Worker(worker)) => {
+            let (scope, act) = match worker {
+                Worker::Instructions { scope, input } => {
+                    let append = input.append.is_some();
+                    let text = if let Some(path) = input.instructions_file {
+                        read_prompt(path)?
+                    } else {
+                        input.append.or(input.instructions).unwrap_or_default()
+                    };
+                    (scope, FolderAct::WorkerInstructions { text, append })
+                }
+                Worker::Show(scope) => (scope, FolderAct::WorkerShow),
+                Worker::Model {
+                    scope,
+                    provider,
+                    model,
+                } => (scope, FolderAct::WorkerModel { provider, model }),
+            };
+            perform(&root, scope, act)
+        }
+        Action::Tasks(Tasks::List(s)) => read("tasks.list", &root, s),
+        Action::ConnectedFolders(ConnectedFolders::List(s)) => {
+            read("connected-folders.list", &root, s)
+        }
+        Action::ConnectedFolders(ConnectedFolders::Register { path, receipt }) => {
+            if !path.is_absolute() {
+                return Err(invalid("Provide an absolute folder path."));
+            }
+            let id = receipt.get();
+            let f = client(&root)?.register(id, &path, Surface::Cli)?;
+            Ok(Output::act(
+                "connected-folders.register",
+                id,
+                json!({"connectedFolder":f}),
+            ))
+        }
+        Action::Chats(Chats::List(s)) => perform(&root, s, FolderAct::Chats),
+        Action::Chat(chat) => conversation::execute(&root, chat, false),
+        Action::Agent(chat) => conversation::execute(&root, chat, true),
+        Action::Requests(action) => {
+            let (id, target, command) = match action {
+                Requests::List(receipt) => (receipt.get(), None, "requests.list"),
+                Requests::Show { request, receipt } => {
+                    (receipt.get(), Some(request), "requests.show")
+                }
+            };
+            Ok(Output::act(
+                command,
+                id,
+                client(&root)?.request_read(id, &env::current_dir()?, target.as_deref())?,
+            ))
+        }
+        Action::Receipts(Receipts::Show {
+            id: target,
+            receipt,
+        }) => {
+            let id = receipt.get();
+            Ok(Output::act(
+                "receipts.show",
+                id,
+                client(&root)?.receipt(id, target)?,
+            ))
+        }
+        Action::Harness(HarnessAction::Probe { harness }) => Ok(Output::read(
+            "harness.probe",
+            json!(client(&root)?.probe(harness)?),
+        )),
+    }
+}
+fn error_info(e: &io::Error) -> (&'static str, u8) {
+    match e.kind() {
+        io::ErrorKind::InvalidInput => ("usage", 2),
+        io::ErrorKind::NotFound => ("notFound", 3),
+        io::ErrorKind::PermissionDenied => ("permissionDenied", 4),
+        io::ErrorKind::AlreadyExists | io::ErrorKind::WouldBlock => ("conflict", 5),
+        io::ErrorKind::NotConnected | io::ErrorKind::ConnectionRefused => ("unavailable", 6),
+        io::ErrorKind::TimedOut => ("timeout", 7),
+        io::ErrorKind::InvalidData => ("protocolError", 8),
+        _ => ("failure", 1),
+    }
+}
+fn fail(e: io::Error, json_output: bool) -> ExitCode {
+    let (code, n) = error_info(&e);
+    if json_output {
+        let mut output = json!({"ok":false,"error":{"code":code,"message":e.to_string()}});
+        if let Some(receipt) = e
+            .get_ref()
+            .and_then(|err| err.downcast_ref::<amplefile_host::ReceiptError>())
+        {
+            output["receiptId"] = json!(receipt.receipt_id);
+        }
+        println!("{output}");
+    } else {
+        eprintln!("AmpleFile: {e}");
+    }
+    ExitCode::from(n)
+}
+fn main() -> ExitCode {
+    let args: Vec<_> = env::args_os().collect();
+    let json_output = args.iter().any(|a| a == "--json");
+    if args.len() == 1 {
+        let _ = Cli::command().print_help();
+        return ExitCode::SUCCESS;
+    }
+    let cli = match Cli::try_parse_from(args) {
+        Ok(v) => v,
+        Err(e) if e.exit_code() == 0 => {
+            let _ = e.print();
+            return ExitCode::SUCCESS;
+        }
+        Err(e) => return fail(invalid(&e.to_string()), json_output),
+    };
+    match execute(cli.command) {
+        Ok(out) => {
+            let line = if json_output {
+                out.json().to_string()
+            } else if out.command == "version" {
+                format!("AmpleFile {}", env!("CARGO_PKG_VERSION"))
+            } else {
+                serde_json::to_string_pretty(&out.data).unwrap_or_default()
+            };
+            match writeln!(io::stdout().lock(), "{line}") {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) if e.kind() == io::ErrorKind::BrokenPipe => ExitCode::SUCCESS,
+                Err(e) => fail(e, false),
+            }
+        }
+        Err(e) => fail(e, json_output),
+    }
+}

@@ -1,0 +1,28 @@
+use std::{env, path::PathBuf, process::ExitCode};
+fn main() -> ExitCode {
+    let mut args = env::args_os().skip(1);
+    let flag = args.next();
+    if flag.as_deref() == Some(std::ffi::OsStr::new("--harness-tools")) && args.len() == 0 {
+        return match amplefile_engine::serve_harness_tools() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => {
+                eprintln!("AmpleFile harness tools: {err}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    let (Some(flag), Some(root), None) = (flag, args.next(), args.next()) else {
+        eprintln!("Usage: amplefile-engine --state-root PATH");
+        return ExitCode::FAILURE;
+    };
+    if flag != "--state-root" {
+        return ExitCode::FAILURE;
+    }
+    match amplefile_host::serve(&PathBuf::from(root)) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("AmpleFile Engine: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}

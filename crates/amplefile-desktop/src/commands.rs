@@ -1,0 +1,274 @@
+use super::*;
+use gpui::{ClipboardItem, WeakEntity};
+use gpui_component::menu::{PopupMenu, PopupMenuItem};
+use std::{
+    ffi::OsString,
+    io,
+    path::Path,
+    process::{Command, Stdio},
+};
+
+actions!(
+    folder_actions,
+    [OpenInNewTab, OpenInNewWindow, Reveal, Terminal, CopyPath]
+);
+
+#[derive(Copy, Clone)]
+enum PlaceAction {
+    Open,
+    NewTab,
+    NewWindow,
+    Reveal,
+    Terminal,
+    CopyPath,
+}
+impl FileManager {
+    fn selected_path(&self) -> PathBuf {
+        self.cursor
+            .and_then(|i| self.entries.get(i))
+            .filter(|f| self.selected.contains(&f.path))
+            .map_or_else(|| self.path.clone(), |f| f.path.clone())
+    }
+    fn place_action(
+        &mut self,
+        action: PlaceAction,
+        path: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match action {
+            PlaceAction::Open => {
+                if path.is_dir() {
+                    self.go(path, window, cx)
+                } else {
+                    cx.open_with_system(&path)
+                }
+            }
+            PlaceAction::NewTab => {
+                if path.is_dir() {
+                    cx.emit(tabs::TabEvent::Open(path))
+                }
+            }
+            PlaceAction::NewWindow => {
+                if path.is_dir() {
+                    open_window(path, self.state.clone(), false, true, cx);
+                }
+            }
+            PlaceAction::Reveal => cx.reveal_path(&path),
+            PlaceAction::CopyPath => cx.write_to_clipboard(ClipboardItem::new_string(
+                path.to_string_lossy().into_owned(),
+            )),
+            PlaceAction::Terminal => {
+                let run = cx
+                    .background_executor()
+                    .spawn(async move { open_terminal(&path) });
+                cx.spawn(async move |this, cx| {
+                    if let Err(e) = run.await {
+                        let _ = this.update(cx, |this, cx| {
+                            this.error = Some(e.to_string());
+                            cx.notify()
+                        });
+                    }
+                })
+                .detach();
+            }
+        }
+    }
+    pub fn bind_places(&self, ui: gpui::Div, cx: &Context<Self>) -> gpui::Div {
+        ui.on_action(cx.listener(|this, _: &OpenInNewTab, w, cx| {
+            this.place_action(PlaceAction::NewTab, this.selected_path(), w, cx)
+        }))
+        .on_action(cx.listener(|this, _: &OpenInNewWindow, w, cx| {
+            this.place_action(PlaceAction::NewWindow, this.selected_path(), w, cx)
+        }))
+        .on_action(cx.listener(|this, _: &Reveal, w, cx| {
+            this.place_action(PlaceAction::Reveal, this.selected_path(), w, cx)
+        }))
+        .on_action(cx.listener(|this, _: &Terminal, w, cx| {
+            this.place_action(PlaceAction::Terminal, this.selected_path(), w, cx)
+        }))
+        .on_action(cx.listener(|this, _: &CopyPath, w, cx| {
+            this.place_action(PlaceAction::CopyPath, this.selected_path(), w, cx)
+        }))
+    }
+}
+
+pub fn place_menu(
+    mut menu: PopupMenu,
+    view: WeakEntity<FileManager>,
+    path: PathBuf,
+    folder: bool,
+) -> PopupMenu {
+    for (label, action) in [
+        ("Open", PlaceAction::Open),
+        ("Open in New Tab", PlaceAction::NewTab),
+        ("Open in New Window", PlaceAction::NewWindow),
+        (
+            if cfg!(target_os = "macos") {
+                "Show in Finder"
+            } else {
+                "Show in System File Manager"
+            },
+            PlaceAction::Reveal,
+        ),
+        ("Open Terminal Here", PlaceAction::Terminal),
+        ("Copy Path", PlaceAction::CopyPath),
+    ] {
+        if !folder
+            && matches!(
+                action,
+                PlaceAction::NewTab | PlaceAction::NewWindow | PlaceAction::Terminal
+            )
+        {
+            continue;
+        }
+        let view = view.clone();
+        let path = path.clone();
+        menu = menu.item(PopupMenuItem::new(label).on_click(move |_, w, cx| {
+            let _ = view.update(cx, |this, cx| {
+                this.place_action(action, path.clone(), w, cx)
+            });
+        }));
+    }
+    menu
+}
+pub fn entry_menu(
+    menu: PopupMenu,
+    view: WeakEntity<FileManager>,
+    path: PathBuf,
+    folder: bool,
+) -> PopupMenu {
+    let mut menu = place_menu(menu, view.clone(), path.clone(), folder).separator();
+    for (label, action) in [
+        ("Copy", 0),
+        ("Cut", 1),
+        ("Rename…", 2),
+        ("Move to Trash", 3),
+    ] {
+        let view = view.clone();
+        let target = path.clone();
+        menu = menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
+            let _ = view.update(cx, |this, cx| {
+                let selected = if this.selected.contains(&target) {
+                    this.selected.iter().cloned().collect()
+                } else {
+                    vec![target.clone()]
+                };
+                match action {
+                    0 | 1 => this.transfer(selected, action == 1, cx),
+                    2 => this.name(
+                        super::file_actions::NameAction::Rename(target.clone()),
+                        window,
+                        cx,
+                    ),
+                    _ => this.window_action(
+                        amplefile_host::WindowAction::Trash { paths: selected },
+                        window,
+                        cx,
+                    ),
+                }
+            });
+        }));
+    }
+    menu
+}
+fn open_terminal(folder: &Path) -> io::Result<()> {
+    if !folder.is_absolute() || !folder.symlink_metadata()?.is_dir() {
+        return Err(io::Error::other("Choose a folder to open in a terminal."));
+    }
+    let mut command;
+    #[cfg(target_os = "macos")]
+    {
+        let mut directory = folder.as_os_str().to_owned();
+        directory.push("/");
+        command = Command::new("/usr/bin/open");
+        command.args(["-b", "com.apple.Terminal"]).arg(directory);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let installed = |name: &std::ffi::OsStr| -> Option<PathBuf> {
+            use std::os::unix::fs::PermissionsExt;
+            let path = Path::new(name);
+            let candidates: Vec<_> = if path.is_absolute() {
+                vec![path.to_owned()]
+            } else {
+                env::split_paths(&env::var_os("PATH")?)
+                    .filter(|d| d.is_absolute())
+                    .map(|d| d.join(path))
+                    .collect()
+            };
+            candidates.into_iter().find(|p| {
+                p.metadata()
+                    .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+            })
+        };
+        let preferred = installed(OsString::from("xdg-terminal-exec").as_os_str()).filter(|exe| {
+            Command::new(exe)
+                .arg("--print-id")
+                .output()
+                .is_ok_and(|out| out.status.success() && !out.stdout.is_empty())
+        });
+        if let Some(exe) = preferred {
+            command = Command::new(exe);
+            let mut arg = OsString::from("--dir=");
+            arg.push(folder);
+            command.arg(arg);
+        } else {
+            let terminal = env::var_os("TERMINAL")
+                .into_iter()
+                .chain(
+                    [
+                        "ghostty",
+                        "foot",
+                        "kitty",
+                        "alacritty",
+                        "gnome-terminal",
+                        "kgx",
+                        "konsole",
+                        "xfce4-terminal",
+                        "mate-terminal",
+                        "xterm",
+                    ]
+                    .map(OsString::from),
+                )
+                .find_map(|program| installed(&program))
+                .ok_or_else(|| {
+                    io::Error::new(
+                        io::ErrorKind::NotFound,
+                        "AmpleFile couldn’t find an installed terminal.",
+                    )
+                })?;
+            command = Command::new(&terminal);
+            match terminal.file_name().and_then(|v| v.to_str()) {
+                Some("kitty") => {
+                    command.arg("--directory").arg(folder);
+                }
+                Some("konsole") => {
+                    command.arg("--workdir").arg(folder);
+                }
+                Some("alacritty") => {
+                    command.arg("--working-directory").arg(folder);
+                }
+                Some(
+                    "gnome-terminal" | "ghostty" | "foot" | "kgx" | "xfce4-terminal"
+                    | "mate-terminal",
+                ) => {
+                    let mut arg = OsString::from("--working-directory=");
+                    arg.push(folder);
+                    command.arg(arg);
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut child = command
+        .current_dir(folder)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}

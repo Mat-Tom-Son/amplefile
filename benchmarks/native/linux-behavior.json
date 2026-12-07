@@ -1,0 +1,20 @@
+{
+  "scenario": "CORE-01",
+  "build": "linux-0.4.1",
+  "source_commit": "a11465b3e98bf2ec4524cfdc59b821277d305e9b",
+  "smoke_script": "scripts/linux-installed-smoke.mjs",
+  "script_sha256": "101efb993470d0027930eeaee225432a38316bdbad7b34ead1da59a5f7caa6cd",
+  "rpm": "amplefile-desktop-0.4.1-1.x86_64",
+  "cli_helper_sha256": "861939e020e84b8ce2a847dcc99491ffb9b80f2ee59c655802dd160978b4076a",
+  "test": "X11 virtual display, private D-Bus, same disposable profile across both invocations, local scripted model peer and external fixture harness.",
+  "command_template": "node scripts/linux-installed-smoke.mjs --phase <seed|verify> --profile-root <retained-test-path> --expect-version 0.4.1 <launcher> /opt/AmpleFile/bin/amplefile",
+  "launcher": "#!/bin/sh\nexec /opt/AmpleFile/amplefile-desktop --ozone-platform=x11 \"$@\"",
+  "exit_codes": {
+    "seed": 0,
+    "verify": 0
+  },
+  "outcomes": {
+    "seed": "PASS installed Linux seed: sandboxed renderer, AmpleFile Engine turn through external Pi with local synthetic provider and Worker-inherited CLI, Folder identity, Chat, History, request, model choice and exact file bytes; profile retained",
+    "verify": "PASS installed Linux verify: sandboxed renderer, AmpleFile Engine turn through external Pi with local synthetic provider and Worker-inherited CLI, Folder identity, Chat, History, request, model choice and exact file bytes; profile retained"
+  }
+}

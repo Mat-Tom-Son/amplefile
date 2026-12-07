@@ -1,0 +1,277 @@
+use crate::{
+    folder::path_reserved,
+    portable::{atomic_json, child_dir, ensure_dir_at, invalid, json_at, optional, root_dir},
+    registry::{
+        ConnectedFolder, FolderIdentity, FolderLocation, MANIFEST, REGISTRY, Registry,
+        identity_from, registry_data, separated, usual_root,
+    },
+};
+use chrono::{DateTime, SecondsFormat, Utc};
+use rustix::fs::{self as unix, FlockOperation};
+use serde::Serialize;
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::{
+    fs, io,
+    os::{fd::OwnedFd, unix::fs::DirBuilderExt},
+    path::{Path, PathBuf},
+    time::SystemTime,
+};
+
+fn hash_prefix(prefix: &[u8], path: &Path) -> String {
+    use std::fmt::Write;
+    let digest = Sha256::new()
+        .chain_update(prefix)
+        .chain_update(path.as_os_str().as_encoded_bytes())
+        .finalize();
+    let mut hash = String::with_capacity(16);
+    for byte in &digest[..8] {
+        write!(&mut hash, "{byte:02x}").unwrap();
+    }
+    hash
+}
+
+pub(crate) fn state_key(root: &Path) -> String {
+    // The release's state-paths.ts preserves ASCII case in this basename.
+    let mut name = String::new();
+    let mut in_replacement = false;
+    for b in root.file_name().unwrap_or_default().as_encoded_bytes() {
+        if b.is_ascii_alphanumeric() || b"._-".contains(b) {
+            name.push(*b as char);
+            in_replacement = false;
+        } else if !in_replacement {
+            name.push('-');
+            in_replacement = true;
+        }
+    }
+    let name = name.trim_matches('-');
+    let name = if name.is_empty() {
+        "space"
+    } else {
+        &name[..name.len().min(40)]
+    };
+    format!("{name}-{}", hash_prefix(b"", root))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Relocation<'a> {
+    version: u8,
+    connected_folder_id: &'a str,
+    from_root: &'a Path,
+    to_root: &'a Path,
+}
+
+fn state_parent(state: &OwnedFd) -> io::Result<OwnedFd> {
+    child_dir(&child_dir(state, "state")?, "connected-folders")
+}
+
+fn relocate(state: &OwnedFd, from: &Path, to: &Path, id: &str) -> io::Result<()> {
+    let Some(parent) = optional(state_parent(state))? else {
+        return Ok(());
+    };
+    let old_key = state_key(from);
+    let new_key = state_key(to);
+    if old_key == new_key {
+        return Ok(());
+    }
+    let marker = Relocation {
+        version: 1,
+        connected_folder_id: id,
+        from_root: from,
+        to_root: to,
+    };
+    let old = optional(child_dir(&parent, &old_key))?;
+    let new = optional(child_dir(&parent, &new_key))?;
+    if let Some(dest) = new {
+        if old.is_none()
+            && optional(json_at::<Value>(&dest, "state-relocation.json", 8192))?
+                == Some(serde_json::to_value(&marker)?)
+        {
+            return Ok(());
+        }
+        return Err(invalid(
+            "The destination has unrelated Connected Folder state.",
+        ));
+    }
+    if let Some(source) = old {
+        atomic_json(&source, "state-relocation.json", &marker, true)?;
+        unix::renameat_with(
+            &parent,
+            old_key.as_str(),
+            &parent,
+            new_key.as_str(),
+            unix::RenameFlags::NOREPLACE,
+        )?;
+        unix::fsync(&parent)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn projected_path(path: &Path) -> io::Result<PathBuf> {
+    match fs::canonicalize(path) {
+        Ok(path) => Ok(path),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            let absolute = std::path::absolute(path)?;
+            let parent = absolute.parent().ok_or(e)?;
+            let leaf = absolute
+                .file_name()
+                .ok_or_else(|| invalid("Invalid application state directory."))?;
+            Ok(projected_path(parent)?.join(leaf))
+        }
+        Err(e) => Err(e),
+    }
+}
+
+impl Registry {
+    /// Explicitly register one ordinary directory. Reads never create identity.
+    pub fn connect(state: &Path, folder: &Path) -> io::Result<ConnectedFolder> {
+        if !fs::symlink_metadata(folder)?.is_dir() {
+            return Err(invalid("Choose a folder, not a link."));
+        }
+        let root = usual_root(&fs::canonicalize(folder)?);
+        let state = usual_root(&projected_path(state)?);
+        if root.parent().is_none()
+            || root.to_str().is_none()
+            || path_reserved(folder)
+            || path_reserved(&root)
+            || state.starts_with(&root)
+        {
+            return Err(invalid(
+                "Choose a content folder outside AmpleFile application data.",
+            ));
+        }
+        // Allow a linked descendant of a managed folder only if that managed
+        // ancestor is present in this registry.
+        if !state.exists() && root.starts_with(&state) {
+            return Err(invalid(
+                "Choose a folder outside AmpleFile application data.",
+            ));
+        }
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&state)?;
+        let state_dir = root_dir(&state)?;
+        unix::flock(&state_dir, FlockOperation::LockExclusive)?;
+        let (mut raw, data) = registry_data(&state)?;
+        let existing = data.connected_folders.iter().find(|f| f.root == root);
+        if !separated(&root, &state, &data.connected_folders)
+            && !existing.is_some_and(|f| f.location.storage == "managed")
+        {
+            return Err(invalid(
+                "Choose a folder outside AmpleFile application data.",
+            ));
+        }
+        if data.pending_removals.iter().any(|r| {
+            root == r.connected_folder_root
+                || (r.storage == "managed"
+                    && r.folder_disposition.as_deref() != Some("preserve")
+                    && root.starts_with(&r.connected_folder_root))
+        }) {
+            return Err(invalid("A Connected Folder removal is in progress."));
+        }
+        let dir = crate::portable::root_dir_no_link(&root)?;
+        let metadata = ensure_dir_at(&dir, ".amplefile")?;
+        let portable = optional(json_at::<Value>(&metadata, MANIFEST, 1024 * 1024))?
+            .map(identity_from)
+            .transpose()?;
+        if let Some(existing) = existing {
+            if let Some(identity) = portable {
+                if identity.id != existing.id {
+                    return Err(invalid("The portable and registered identities differ."));
+                }
+            } else {
+                publish_identity(&metadata, existing)?;
+            }
+            return Ok(existing.clone());
+        }
+        let now =
+            DateTime::<Utc>::from(SystemTime::now()).to_rfc3339_opts(SecondsFormat::Millis, true);
+        let id = portable.as_ref().map(|f| f.id.clone()).unwrap_or_else(|| {
+            format!(
+                "space-{}",
+                hash_prefix(b"AmpleFile:connected-folder-id:v1\0", &root)
+            )
+        });
+        let owner = data.connected_folders.iter().find(|f| f.id == id);
+        if let Some(prior) = owner {
+            if portable.is_none()
+                || data
+                    .pending_removals
+                    .iter()
+                    .any(|r| r.connected_folder_id == id)
+                || optional(fs::symlink_metadata(&prior.root))?.is_some()
+            {
+                return Err(invalid(
+                    "This Connected Folder identity is already registered to another folder.",
+                ));
+            }
+            relocate(&state_dir, &prior.root, &root, &id)?;
+        }
+        let provider_hint = root
+            .components()
+            .any(|c| {
+                ["google drive", "my drive", "shared drives", "drivefs"]
+                    .iter()
+                    .any(|s| c.as_os_str().to_string_lossy().eq_ignore_ascii_case(s))
+            })
+            .then(|| "google-drive".into());
+        let folder = ConnectedFolder {
+            id,
+            name: portable
+                .as_ref()
+                .map(|p| p.name.clone())
+                .unwrap_or_else(|| root.file_name().unwrap().to_string_lossy().into_owned()),
+            root,
+            location: FolderLocation {
+                kind: "local".into(),
+                storage: "linked".into(),
+                provider_hint,
+            },
+            created_at: portable
+                .as_ref()
+                .map(|p| p.created_at.clone())
+                .unwrap_or_else(|| now.clone()),
+            updated_at: now,
+        };
+        if portable.is_none() {
+            publish_identity(&metadata, &folder)?;
+        }
+        let record = serde_json::to_value(&folder)?;
+        let rows = raw["connectedFolders"]
+            .as_array_mut()
+            .ok_or_else(|| invalid("Invalid registry."))?;
+        if let Some(row) = rows.iter_mut().find(|f| f["id"] == folder.id) {
+            row.as_object_mut()
+                .unwrap()
+                .extend(record.as_object().unwrap().clone());
+        } else {
+            rows.push(record);
+        }
+        // If power is lost between these atomic publications, the deterministic
+        // retry adopts the intact portable identity and relocation marker.
+        atomic_json(&state_dir, REGISTRY, &raw, true)?;
+        Ok(folder)
+    }
+}
+
+fn publish_identity(dir: &OwnedFd, folder: &ConnectedFolder) -> io::Result<()> {
+    let identity = FolderIdentity {
+        version: 1,
+        id: folder.id.clone(),
+        name: folder.name.clone(),
+        created_at: folder.created_at.clone(),
+        updated_at: folder.updated_at.clone(),
+    };
+    match atomic_json(dir, MANIFEST, &identity, false) {
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+            let existing = identity_from(json_at(dir, MANIFEST, 1024 * 1024)?)?;
+            if existing.id != identity.id {
+                return Err(invalid("The folder identity changed during registration."));
+            }
+            Ok(())
+        }
+        result => result,
+    }
+}

@@ -1,0 +1,21 @@
+[package]
+name = "amplefile-engine"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[dependencies]
+rustix = {version="1",features=["fs"]}
+chrono = { version = "0.4", default-features=false, features=["std"] }
+amplefile-core = { path = "../amplefile-core" }
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+uuid = { version = "1", features = ["v4", "serde"] }
+sha2 = "0.10"
+
+[[test]]
+name = "harness_protocols"
+path = "tests/harness_protocols.rs"
+harness = false
