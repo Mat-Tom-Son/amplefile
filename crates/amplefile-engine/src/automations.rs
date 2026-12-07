@@ -23,6 +23,9 @@ use std::{
     time::Duration,
 };
 
+#[path = "automation_snapshot.rs"]
+mod saved_snapshot;
+
 fn stamp(ms: u64) -> String {
     DateTime::<Utc>::from_timestamp_millis(ms as i64)
         .unwrap_or(DateTime::UNIX_EPOCH)
@@ -84,6 +87,7 @@ struct Watch {
     working: bool,
     followup: bool,
     owed_followup: bool,
+    owed_catchup: Option<String>,
     suppressed: HashSet<String>,
 }
 struct State {
@@ -109,7 +113,7 @@ impl Automations {
         fs::DirBuilder::new()
             .mode(0o700)
             .recursive(true)
-            .create(root.join("automations"))?;
+            .create(root.join("automations/folder-snapshots"))?;
         let file: Value = match File::open(root.join("automations/automations.json")) {
             Ok(f) => serde_json::from_reader(f)?,
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
@@ -306,12 +310,6 @@ impl Automations {
         let mut state = lock(&self.inner.state);
         let mut next = state.file.clone();
         let row = record_mut(&mut next, id)?;
-        if state.active.values().any(|a| a.automation == id) {
-            return Err(io::Error::new(
-                io::ErrorKind::WouldBlock,
-                "Stop the running Automation before disabling it.",
-            ));
-        }
         row["health"] = "disabled".into();
         row["disabledAt"] = stamp(now()).into();
         let result = row.clone();
@@ -319,6 +317,17 @@ impl Automations {
         self.save(&next)?;
         state.file = next;
         state.watch.remove(id);
+        let mut tasks = Vec::new();
+        for active in state.active.values().filter(|a| a.automation == id) {
+            active.cancel.store(true, Ordering::Release);
+            if let Some(task) = active.turn {
+                tasks.push(task);
+            }
+        }
+        drop(state);
+        for task in tasks {
+            self.inner.engine.stop(task)?;
+        }
         Ok(result)
     }
     fn exact(&self, row: &Value) -> io::Result<()> {
@@ -371,6 +380,26 @@ impl Automations {
         self.exact(&row)?;
         let one_time = row["declaration"]["trigger"]["kind"] == "at"
             && matches!(cause["kind"].as_str(), Some("scheduled" | "resume"));
+        for watcher in state.file["automations"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|r| {
+                r["health"] == "enabled"
+                    && r["declaration"]["trigger"]["kind"] == "files-changed"
+                    && r["declaration"]["trigger"]["ifMissed"] == "run"
+            })
+        {
+            let id = field(&watcher["declaration"], "id")?;
+            let path = self
+                .inner
+                .root
+                .join("automations/folder-snapshots")
+                .join(format!("{id}.running"));
+            if !path.exists() {
+                store::atomic(&path, b"")?;
+            }
+        }
         let accepted=self.append(json!({"scope":"run","outcome":"accepted","automationId":id,"runId":run_id,"digest":row["digest"],"cause":cause,"title":row["declaration"]["title"]}))?;
         if one_time {
             let mut next = state.file.clone();
@@ -835,27 +864,11 @@ impl Automations {
                     return Ok(());
                 }
                 let w = st.watch.entry(id.into()).or_default();
-                let persisted = self
-                    .inner
-                    .root
-                    .join("native-engine-v1")
-                    .join(format!("watch-{id}.json"));
-                let resume = w.baseline.is_none() && trigger["ifMissed"] == "run";
-                if resume && let Ok(file) = File::open(&persisted) {
-                    let prev: Value = serde_json::from_reader(file)?;
-                    if prev["digest"] == row["digest"] {
-                        w.baseline = Some(serde_json::from_value(prev["files"].clone())?);
-                        w.last_run = prev["lastRun"].as_u64().unwrap_or(0);
-                        w.pending.extend(
-                            prev["pending"]
-                                .as_array()
-                                .into_iter()
-                                .flatten()
-                                .filter_map(Value::as_str)
-                                .map(str::to_owned),
-                        );
-                    }
-                }
+                let saved = saved_snapshot::Saved::new(&self.inner.root, id, trigger)?;
+                let keep = trigger["ifMissed"] == "run";
+                let first = w.baseline.is_none();
+                let restored = keep && first && saved.load(w);
+                let changed_baseline = w.baseline.as_ref() != Some(&current);
                 if let Some(prev) = &w.baseline {
                     let changes = automation_watch::changes(prev, &current, w.working);
                     let changes = changes
@@ -863,6 +876,9 @@ impl Automations {
                         .filter(|p| !w.suppressed.contains(&format!("{}/{}", folder.id, p)))
                         .collect::<Vec<_>>();
                     if !changes.is_empty() && !w.followup {
+                        if restored && w.owed_catchup.is_none() {
+                            w.owed_catchup = Some("closed".into());
+                        }
                         w.owed_followup |= w.working;
                         w.pending.extend(changes);
                         w.due = ms + trigger["debounceSeconds"].as_u64().unwrap_or(1) * 1000;
@@ -886,21 +902,16 @@ impl Automations {
                     if followed {
                         c["followUp"] = json!({"count":changed.len()})
                     }
-                    if resume {
-                        c["catchUp"] = json!({"reason":"restart","count":changed.len()})
+                    if let Some(reason) = w.owed_catchup.take() {
+                        c["catchUp"] = json!({"reason":reason,"count":changed.len()});
                     }
                     cause = Some(c);
                     w.owed_followup = false;
                     w.pending.clear();
                     w.last_run = ms;
                 }
-                if trigger["ifMissed"] == "run" {
-                    store::atomic(
-                        &persisted,
-                        &serde_json::to_vec(
-                            &json!({"digest":row["digest"],"files":w.baseline,"lastRun":w.last_run,"pending":w.pending}),
-                        )?,
-                    )?;
+                if keep && (first || changed_baseline || cause.is_some() || saved.dirty()) {
+                    saved.save(w, ms)?;
                 }
             }
             _ => return Err(invalid("Unsupported Automation trigger.")),
@@ -937,6 +948,44 @@ impl Automations {
         effect: impl FnOnce() -> io::Result<T>,
     ) -> io::Result<T> {
         self.while_folders_idle(&[folder.to_owned()], effect)
+    }
+    /// Keep registration removal, its busy check and watcher suspension under
+    /// one Automation admission lock. Call under the host's work fence.
+    pub fn with_folder_removal<T>(
+        &self,
+        id: &str,
+        effect: impl FnOnce() -> io::Result<T>,
+    ) -> io::Result<T> {
+        let mut st = lock(&self.inner.state);
+        if Self::busy_folder(&st, id) {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "An Automation is using this Connected Folder.",
+            ));
+        }
+        let outcome = effect()?;
+        let mut next = st.file.clone();
+        let mut missing = vec![];
+        for r in next["automations"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .filter(|r| r["health"] == "enabled" && referenced(&r["declaration"]).contains(id))
+        {
+            let automation = field(&r["declaration"], "id")?.to_owned();
+            r["health"] = "suspended".into();
+            r["suspension"] = json!({"at":stamp(now()),"missingConnectedFolderIds":[id],"reRegisteredConnectedFolderIds":[]});
+            self.append(json!({"scope":"automation","outcome":"suspended","automationId":automation,"digest":r["digest"]}))?;
+            missing.push(automation);
+        }
+        if !missing.is_empty() {
+            self.save(&next)?;
+            st.file = next;
+            for k in missing {
+                st.watch.remove(&k);
+            }
+        }
+        Ok(outcome)
     }
     pub fn while_folders_idle<T>(
         &self,

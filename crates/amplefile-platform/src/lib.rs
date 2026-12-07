@@ -42,6 +42,9 @@ pub struct Entry {
     ino: u64,
 }
 impl Entry {
+    pub fn identity(&self) -> (u64, u64) {
+        (self.dev, self.ino)
+    }
     pub fn open(path: &Path) -> io::Result<Self> {
         let name = path
             .file_name()
@@ -117,4 +120,79 @@ pub fn create(parent: &Path, name: &OsStr, folder: bool) -> io::Result<PathBuf> 
     }
     unix::fsync(&dir)?;
     Ok(path.join(name))
+}
+
+mod drives;
+pub use drives::{Drive, drives, eject_drive, mount_drive};
+
+/// Remove only the named Trash member and directories on the same mount. An
+/// open parent anchors each unlink, so a link in the tree never redirects it.
+fn remove_selected_tree(entry: &Entry) -> io::Result<()> {
+    fn same_mount(parent: &OwnedFd, child: &OwnedFd) -> io::Result<bool> {
+        #[cfg(target_os = "linux")]
+        {
+            let mount = |fd: &OwnedFd| -> io::Result<u64> {
+                let s = unix::statx(fd, "", AtFlags::EMPTY_PATH, unix::StatxFlags::MNT_ID)?;
+                if !unix::StatxFlags::from_bits_retain(s.stx_mask)
+                    .contains(unix::StatxFlags::MNT_ID)
+                {
+                    return Err(changed());
+                }
+                Ok(s.stx_mnt_id)
+            };
+            Ok(mount(parent)? == mount(child)?)
+        }
+        #[cfg(target_os = "macos")]
+        {
+            Ok(unix::fstat(parent)?.st_dev == unix::fstat(child)?.st_dev)
+        }
+    }
+    use std::os::unix::ffi::OsStrExt;
+    fn remove(
+        parent: &OwnedFd,
+        name: &OsStr,
+        expected: (u64, u64),
+        depth: usize,
+    ) -> io::Result<()> {
+        if depth > 512 {
+            return Err(io::Error::other(
+                "Trash item exceeds the directory depth limit.",
+            ));
+        }
+        let stat = || unix::statat(parent, name, AtFlags::SYMLINK_NOFOLLOW);
+        let first = stat()?;
+        let key = |s: &unix::Stat| (s.st_dev as u64, s.st_ino as u64);
+        if key(&first) != expected {
+            return Err(changed());
+        }
+        let mut flag = AtFlags::empty();
+        if unix::FileType::from_raw_mode(first.st_mode) == unix::FileType::Directory {
+            let dir = unix::openat(
+                parent,
+                name,
+                OFlags::NOFOLLOW | OFlags::DIRECTORY | OFlags::RDONLY | OFlags::CLOEXEC,
+                Mode::empty(),
+            )?;
+            if key(&unix::fstat(&dir)?) != expected || !same_mount(parent, &dir)? {
+                return Err(changed());
+            }
+            for child in unix::Dir::read_from(&dir)? {
+                let child = child?;
+                let name = child.file_name().to_bytes();
+                if name == b"." || name == b".." {
+                    continue;
+                }
+                let name = OsStr::from_bytes(name);
+                let info = unix::statat(&dir, name, AtFlags::SYMLINK_NOFOLLOW)?;
+                remove(&dir, name, key(&info), depth + 1)?;
+            }
+            flag = AtFlags::REMOVEDIR;
+        }
+        if key(&stat()?) != expected {
+            return Err(changed());
+        }
+        unix::unlinkat(parent, name, flag)?;
+        Ok(())
+    }
+    remove(&entry.parent, entry.name(), entry.identity(), 0)
 }

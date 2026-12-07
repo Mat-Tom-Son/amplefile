@@ -18,7 +18,16 @@ pub enum Selection {
 #[derive(Serialize, Deserialize)]
 pub enum ConversationAct {
     List,
+    Steer {
+        target: Uuid,
+        caller: Option<Uuid>,
+        text: String,
+    },
     Send {
+        #[serde(default)]
+        attachments: Vec<String>,
+        #[serde(default)]
+        caller_cwd: Option<std::path::PathBuf>,
         chat: Option<String>,
         prompt: String,
         harness: Option<Harness>,
@@ -67,6 +76,7 @@ impl ConversationAct {
                     "chats.list"
                 }
             }
+            Self::Steer { .. } => "chat.steer",
             Self::Send { .. } => {
                 if agent {
                     "agent.send"
@@ -281,7 +291,23 @@ impl Server {
             ConversationAct::List => {
                 json!({"conversations":if root.exists(){amplefile_core::list_chats(root)?}else{vec![]}})
             }
+            ConversationAct::Steer {
+                target,
+                caller,
+                text,
+            } => {
+                if let Some(caller) = caller {
+                    self.by_task(scope, caller)?;
+                    let detail = self.engine.request_for(caller, &target.to_string())?;
+                    if detail["record"]["owner"]["connectedFolderId"].as_str() != scope {
+                        return Err(absent("Task"));
+                    }
+                }
+                self.engine.steer(id, scope, target, &text)?
+            }
             ConversationAct::Send {
+                attachments,
+                caller_cwd,
                 chat,
                 prompt,
                 harness,
@@ -304,15 +330,24 @@ impl Server {
                 let request = TurnRequest {
                     id,
                     chat_id: chat,
-                    cwd: root.to_owned(),
+                    cwd: if agent {
+                        caller_cwd.unwrap_or_else(|| root.to_owned())
+                    } else {
+                        root.to_owned()
+                    },
                     harness,
                     prompt,
                     model,
                 };
                 let r = if agent {
-                    self.engine.start_agent(request, surface.label(), parent)?
+                    self.engine.start_agent_attached(
+                        request,
+                        surface.label(),
+                        parent,
+                        &attachments,
+                    )?
                 } else {
-                    self.start(request, scope, surface, parent)?
+                    self.start(request, scope, surface, parent, &attachments)?
                 };
                 sent(&r)
             }

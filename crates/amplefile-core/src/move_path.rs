@@ -1,0 +1,498 @@
+use super::*;
+#[cfg(target_os = "linux")]
+use std::os::fd::AsRawFd;
+use std::{
+    collections::BTreeMap,
+    ffi::{CString, OsString},
+};
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MovedPath {
+    pub source: PathBuf,
+    pub path: PathBuf,
+    pub original_removed: bool,
+    pub partly_removed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retained_original: Option<PathBuf>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+pub(in super::super) struct Transfer {
+    pub landed_stamp: Option<Vec<u8>>,
+    pub original_removed: bool,
+    pub partly_removed: bool,
+    pub retained: Option<String>,
+    pub note: Option<String>,
+}
+impl Transfer {
+    fn moved() -> Self {
+        Self {
+            landed_stamp: None,
+            original_removed: true,
+            partly_removed: false,
+            retained: None,
+            note: None,
+        }
+    }
+    fn kept(note: impl ToString) -> Self {
+        Self {
+            landed_stamp: None,
+            original_removed: false,
+            partly_removed: false,
+            retained: None,
+            note: Some(note.to_string()),
+        }
+    }
+}
+fn names(dir: &OwnedFd) -> io::Result<Vec<CString>> {
+    let mut result = Vec::new();
+    for entry in fs::Dir::read_from(dir)? {
+        let e = entry?;
+        let n = e.file_name();
+        if !matches!(n.to_bytes(), b"." | b"..") {
+            result.push(n.to_owned())
+        }
+    }
+    result.sort();
+    Ok(result)
+}
+fn attrs(dir: &OwnedFd, n: &CStr) -> io::Result<BTreeMap<OsString, Vec<u8>>> {
+    #[cfg(target_os = "linux")]
+    let base = PathBuf::from(format!("/proc/self/fd/{}", dir.as_raw_fd()));
+    #[cfg(target_os = "macos")]
+    let base = PathBuf::from(OsStr::from_bytes(fs::getpath(dir)?.as_bytes()));
+    let path = base.join(OsStr::from_bytes(n.to_bytes()));
+    let held = fs::statat(dir, n, AtFlags::SYMLINK_NOFOLLOW)?;
+    let path_matches = || {
+        std::fs::symlink_metadata(&path)
+            .is_ok_and(|m| m.dev() == crate::portable::device(&held) && m.ino() == held.st_ino)
+    };
+    if !path_matches() {
+        return Err(invalid("The metadata path changed during verification."));
+    }
+    let mut result = BTreeMap::new();
+    match xattr::list(&path) {
+        Err(e) if e.kind() == io::ErrorKind::Unsupported => {}
+        Err(e) => return Err(e),
+        Ok(names) => {
+            for n in names {
+                let val = xattr::get(&path, &n)?
+                    .ok_or_else(|| invalid("An extended attribute changed during transfer."))?;
+                result.insert(n, val);
+            }
+        }
+    }
+    if !path_matches() {
+        return Err(invalid("The metadata path changed during verification."));
+    }
+    Ok(result)
+}
+fn flags(dir: &OwnedFd, n: &CStr, s: &fs::Stat) -> io::Result<u64> {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = (dir, n);
+        Ok(u64::from(s.st_flags))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        if DiskType::from_raw_mode(s.st_mode) == DiskType::Symlink {
+            return Ok(0);
+        }
+        let f = fs::openat(
+            dir,
+            n,
+            OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK,
+            Mode::empty(),
+        )?;
+        match fs::ioctl_getflags(&f) {
+            Ok(bits) => Ok(u64::from(bits.bits())),
+            Err(rustix::io::Errno::NOTTY | rustix::io::Errno::OPNOTSUPP) => Ok(0),
+            Err(e) => Err(e.into()),
+        }
+    }
+}
+fn file_hash(dir: &OwnedFd, name: &CStr) -> io::Result<String> {
+    let mut f = File::from(fs::openat(
+        dir,
+        name,
+        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+        Mode::empty(),
+    )?);
+    let m = f.metadata()?;
+    if !m.is_file() {
+        return Err(invalid("The transfer source changed."));
+    }
+    let hash = sha(&mut f)?;
+    if !same(&m, &f.metadata()?) {
+        return Err(invalid("File changed during transfer."));
+    }
+    Ok(hash)
+}
+struct Pair<'a> {
+    src: &'a OwnedFd,
+    s: &'a CStr,
+    dst: &'a OwnedFd,
+    d: &'a CStr,
+}
+impl Pair<'_> {
+    fn verify(&self, depth: usize) -> io::Result<DiskType> {
+        if depth > 256 {
+            return Err(invalid(
+                "This tree is too deep to verify a cross-disk move.",
+            ));
+        }
+        let a = fs::statat(self.src, self.s, AtFlags::SYMLINK_NOFOLLOW)?;
+        let b = fs::statat(self.dst, self.d, AtFlags::SYMLINK_NOFOLLOW)?;
+        let ty = DiskType::from_raw_mode(a.st_mode);
+        if a.st_mode != b.st_mode
+            || a.st_uid != b.st_uid
+            || a.st_gid != b.st_gid
+            || a.st_mtime != b.st_mtime
+            || a.st_mtime_nsec != b.st_mtime_nsec
+            || (ty == DiskType::RegularFile
+                && (a.st_size != b.st_size || a.st_nlink != 1 || b.st_nlink != 1))
+        {
+            return Err(invalid(
+                "The copy does not preserve the source's ownership, permissions, modification time, or link identity.",
+            ));
+        }
+        let source_attrs = attrs(self.src, self.s)?;
+        let dest_attrs = attrs(self.dst, self.d)?;
+        if source_attrs
+            .iter()
+            .any(|(k, v)| dest_attrs.get(k) != Some(v))
+            || flags(self.src, self.s, &a)? & !flags(self.dst, self.d, &b)? != 0
+        {
+            return Err(invalid(
+                "The copy does not preserve every original attribute and flag.",
+            ));
+        }
+        match ty {
+            DiskType::RegularFile => {
+                if file_hash(self.src, self.s)? != file_hash(self.dst, self.d)? {
+                    return Err(invalid(
+                        "The original and the copy contain different bytes.",
+                    ));
+                }
+            }
+            DiskType::Symlink => {
+                if fs::readlinkat(self.src, self.s, Vec::new())?
+                    != fs::readlinkat(self.dst, self.d, Vec::new())?
+                {
+                    return Err(invalid("A symbolic link target changed."));
+                }
+            }
+            DiskType::Directory => {
+                let left = real_child(self.src, self.s)?;
+                let right = real_child(self.dst, self.d)?;
+                if !crate::portable::same_mount(self.src, &left)?
+                    || !crate::portable::same_mount(self.dst, &right)?
+                {
+                    return Err(invalid(
+                        "A nested mount prevents a complete cross-volume transfer.",
+                    ));
+                }
+                let children = names(&left)?;
+                if children != names(&right)? {
+                    return Err(invalid(
+                        "The source and destination have different children.",
+                    ));
+                }
+                for name in children {
+                    Pair {
+                        src: &left,
+                        s: &name,
+                        dst: &right,
+                        d: &name,
+                    }
+                    .verify(depth + 1)?;
+                }
+            }
+            _ => {
+                return Err(invalid(
+                    "The source contains an unsupported filesystem object.",
+                ));
+            }
+        }
+        Ok(ty)
+    }
+    fn remove_checked(&self, removed: &mut usize, depth: usize) -> io::Result<()> {
+        let st = fs::statat(self.src, self.s, AtFlags::SYMLINK_NOFOLLOW)?;
+        let ty = DiskType::from_raw_mode(st.st_mode);
+        if ty == DiskType::Directory {
+            if depth > 256 {
+                return Err(invalid("The tree changed while moving."));
+            }
+            let dir = real_child(self.src, self.s)?;
+            let right = real_child(self.dst, self.d)?;
+            if !crate::portable::same_mount(self.src, &dir)?
+                || !crate::portable::same_mount(self.dst, &right)?
+            {
+                return Err(invalid("A new mount prevented source removal."));
+            }
+            let left = names(&dir)?;
+            if left != names(&right)? {
+                return Err(invalid("The source or destination changed before removal."));
+            }
+            for n in left {
+                Pair {
+                    src: &dir,
+                    s: &n,
+                    dst: &right,
+                    d: &n,
+                }
+                .remove_checked(removed, depth + 1)?;
+            }
+        } else {
+            self.verify(depth)?;
+        }
+        let current = fs::statat(self.src, self.s, AtFlags::SYMLINK_NOFOLLOW)?;
+        if current.st_ino != st.st_ino
+            || current.st_dev != st.st_dev
+            || (ty != DiskType::Directory
+                && (current.st_ctime != st.st_ctime || current.st_ctime_nsec != st.st_ctime_nsec))
+        {
+            return Err(invalid("A changed source was preserved."));
+        }
+        fs::unlinkat(
+            self.src,
+            self.s,
+            if ty == DiskType::Directory {
+                AtFlags::REMOVEDIR
+            } else {
+                AtFlags::empty()
+            },
+        )?;
+        *removed += 1;
+        Ok(())
+    }
+}
+/// File manager and Recently Deleted share the same verified cross-volume fallback.
+pub(in super::super) fn move_checked(
+    src: &OwnedFd,
+    s: &CStr,
+    dst: &OwnedFd,
+    d: &CStr,
+    check: impl Fn() -> io::Result<()>,
+    check_locations: impl Fn() -> io::Result<()>,
+) -> io::Result<Transfer> {
+    check()?;
+    match fs::renameat_with(src, s, dst, d, RenameFlags::NOREPLACE) {
+        Ok(()) => {
+            fs::fsync(dst)?;
+            fs::fsync(src)?;
+            return Ok(Transfer::moved());
+        }
+        Err(rustix::io::Errno::XDEV) => {}
+        Err(e) => return Err(e.into()),
+    }
+    let original = fingerprint(src, s)?;
+    let outroot = fs::fstat(dst)?;
+    let policy = CopyPolicy {
+        source_owner: None,
+        allow_top_link: true,
+        omit_reserved: false,
+        preserve_whole_tree: true,
+        destination: (crate::portable::device(&outroot), outroot.st_ino),
+    };
+    let dest_stage = Stage::new(dst)?;
+    copy_tree(&policy, src, s, &dest_stage.dir, d, true)?;
+    Pair {
+        src,
+        s,
+        dst: &dest_stage.dir,
+        d,
+    }
+    .verify(0)?;
+    if fingerprint(src, s)? != original {
+        return Err(invalid("The source changed before publication."));
+    }
+    let destination_stamp = fingerprint(&dest_stage.dir, d)?;
+    let mut source_stage = Stage::new(src)?;
+    check()?;
+    fs::renameat_with(&dest_stage.dir, d, dst, d, RenameFlags::NOREPLACE)?;
+    if let Err(e) = fs::fsync(dst)
+        .map_err(io::Error::from)
+        .and_then(|_| check())
+    {
+        return Ok(Transfer::kept(e));
+    }
+    if let Err(e) = fs::renameat_with(src, s, &source_stage.dir, s, RenameFlags::NOREPLACE) {
+        return Ok(Transfer::kept(e));
+    }
+    source_stage.preserve = true;
+    let mut removed = 0;
+    let mut cross = || -> io::Result<()> {
+        if fingerprint(&source_stage.dir, s)? != original {
+            return Err(invalid("The source changed before removal."));
+        }
+        let pair = Pair {
+            src: &source_stage.dir,
+            s,
+            dst,
+            d,
+        };
+        pair.verify(0)?;
+        check_locations()?;
+        pair.remove_checked(&mut removed, 0)?;
+        Ok(())
+    };
+    let result = match cross() {
+        Ok(()) => Transfer {
+            landed_stamp: Some(destination_stamp),
+            ..Transfer::moved()
+        },
+        Err(e) => {
+            let mut result = Transfer::kept(e);
+            result.partly_removed = removed > 0;
+            if fs::renameat_with(&source_stage.dir, s, src, s, RenameFlags::NOREPLACE).is_err() {
+                result.retained = Some(source_stage.name.clone());
+                return Ok(result);
+            }
+            result
+        }
+    };
+    source_stage.preserve = false;
+    fs::fsync(src)?;
+    Ok(result)
+}
+struct Endpoint<'a> {
+    state: &'a Path,
+    written: &'a Path,
+    dir_path: PathBuf,
+    path: PathBuf,
+    dir: OwnedFd,
+    name: CString,
+    scope: Option<Scope>,
+    whole: bool,
+}
+impl<'a> Endpoint<'a> {
+    fn new(
+        state: &'a Path,
+        registry: &Registry,
+        written: &'a Path,
+        whole: bool,
+    ) -> io::Result<Self> {
+        if !written.is_absolute()
+            || path_reserved(written)
+            || written.components().any(|p| p == Component::ParentDir)
+        {
+            return Err(invalid("Choose an absolute content path."));
+        }
+        let parent = written
+            .parent()
+            .ok_or_else(|| invalid("A drive root cannot be moved."))?;
+        let dir_path = parent.canonicalize()?;
+        let name = written
+            .file_name()
+            .ok_or_else(|| invalid("Choose an item."))?;
+        let path = dir_path.join(name);
+        let owner = registry.context(&dir_path);
+        if let Some(written_owner) = registry
+            .folders()
+            .iter()
+            .filter(|f| written.starts_with(&f.root))
+            .max_by_key(|f| f.root.components().count())
+            && owner.is_none_or(|f| f.id != written_owner.id)
+        {
+            return Err(invalid(
+                "The item has different written and resolved Connected Folder ownership.",
+            ));
+        }
+        if registry
+            .folders()
+            .iter()
+            .any(|f| f.root == path || whole && f.root.starts_with(&path))
+        {
+            return Err(invalid(
+                "Disconnect the contained Connected Folder before moving it.",
+            ));
+        }
+        let scope = owner.map(|f| Scope::new(state, f, false)).transpose()?;
+        let dir = crate::portable::root_dir_no_link(&dir_path)?;
+        let name = CString::new(name.as_bytes()).map_err(io::Error::other)?;
+        Ok(Self {
+            state,
+            written,
+            dir_path,
+            path,
+            dir,
+            name,
+            scope,
+            whole,
+        })
+    }
+    fn check(&self) -> io::Result<()> {
+        let named = self.written.parent().unwrap().canonicalize()?;
+        let live = fs::fstat(crate::portable::root_dir_no_link(&named)?)?;
+        let held = fs::fstat(&self.dir)?;
+        if named != self.dir_path || held.st_dev != live.st_dev || held.st_ino != live.st_ino {
+            return Err(invalid("A transfer's parent folder changed."));
+        }
+        if let Some(scope) = &self.scope {
+            let rel = self
+                .path
+                .strip_prefix(&scope.path)
+                .map_err(io::Error::other)?;
+            check_parent(scope, &self.dir, rel, &scope.id)?;
+            scope.contains(rel)
+        } else {
+            crate::assert_plain_path(self.state, self.written, self.whole)
+        }
+    }
+}
+pub fn move_path(
+    state: &Path,
+    source: &Path,
+    target: &Path,
+    expected_device: u64,
+    expected_inode: u64,
+) -> io::Result<MovedPath> {
+    let lease = root_dir(state)?;
+    fs::flock(&lease, FlockOperation::LockShared)?;
+    let registry = Registry::load(state)?;
+    let source = Endpoint::new(state, &registry, source, true)?;
+    let target = Endpoint::new(state, &registry, target, false)?;
+    if target.path.starts_with(&source.path) {
+        return Err(invalid("Choose a destination outside the source."));
+    }
+    let check = || -> io::Result<()> {
+        source.check()?;
+        target.check()?;
+        let st = fs::statat(
+            &source.dir,
+            source.name.as_c_str(),
+            AtFlags::SYMLINK_NOFOLLOW,
+        )?;
+        if crate::portable::device(&st) != expected_device || st.st_ino != expected_inode {
+            return Err(invalid(
+                "A different filesystem item now occupies the source path.",
+            ));
+        }
+        Ok(())
+    };
+    let r = move_checked(
+        &source.dir,
+        &source.name,
+        &target.dir,
+        &target.name,
+        check,
+        || {
+            source.check()?;
+            target.check()
+        },
+    )?;
+    Ok(MovedPath {
+        source: source.path.clone(),
+        path: target.path,
+        original_removed: r.original_removed,
+        partly_removed: r.partly_removed,
+        retained_original: r.retained.map(|stage| {
+            source
+                .dir_path
+                .join(stage)
+                .join(source.path.file_name().unwrap())
+        }),
+        note: r.note,
+    })
+}

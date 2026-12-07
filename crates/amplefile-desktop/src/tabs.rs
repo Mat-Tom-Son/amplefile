@@ -23,6 +23,7 @@ pub fn bind(cx: &mut App) {
 pub enum TabEvent {
     Navigated,
     Open(PathBuf),
+    OpenRecent,
 }
 impl EventEmitter<TabEvent> for FileManager {}
 
@@ -36,8 +37,44 @@ struct SavedTabs {
 #[derive(Clone, Default, Serialize, Deserialize)]
 struct SavedTab {
     location: Vec<u8>,
-    back: Vec<Vec<u8>>,
-    forward: Vec<Vec<u8>>,
+    back: Vec<SavedPlace>,
+    forward: Vec<SavedPlace>,
+    #[serde(default)]
+    recents: bool,
+    #[serde(default)]
+    view: SavedView,
+}
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct SavedView {
+    panel: Option<bool>,
+    selected: Vec<Vec<u8>>,
+    offset: [f32; 2],
+    chat: Option<(String, String)>,
+    query: Option<String>,
+    history: bool,
+}
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+enum SavedPlace {
+    Folder(Vec<u8>),
+    Recents { recents: bool },
+}
+impl SavedPlace {
+    fn from_place(loc: &Location) -> Self {
+        match loc {
+            Location::Folder(p) => Self::Folder(p.as_os_str().as_bytes().to_vec()),
+            Location::Recents => Self::Recents { recents: true },
+        }
+    }
+    fn read(&self) -> Option<Location> {
+        match self {
+            Self::Folder(bytes) => {
+                let p = PathBuf::from(std::ffi::OsString::from_vec(bytes.clone()));
+                p.is_absolute().then_some(Location::Folder(p))
+            }
+            Self::Recents { recents } => recents.then_some(Location::Recents),
+        }
+    }
 }
 impl SavedTab {
     fn at(path: &std::path::Path) -> Self {
@@ -49,16 +86,38 @@ impl SavedTab {
     fn path(&self) -> PathBuf {
         PathBuf::from(std::ffi::OsString::from_vec(self.location.clone()))
     }
-    fn from_view(view: &FileManager) -> Self {
-        let history = |paths: &[PathBuf]| {
+    fn from_view(view: &FileManager, cx: &App) -> Self {
+        let history = |paths: &[Location]| {
             paths
                 .iter()
                 .skip(paths.len().saturating_sub(20))
-                .map(|p| p.as_os_str().as_bytes().to_vec())
+                .map(SavedPlace::from_place)
                 .collect()
         };
+        let offset = view.scroll.0.borrow().base_handle.offset();
+        let saved_view = view.restoring.clone().unwrap_or_else(|| SavedView {
+            panel: Some(view.panel),
+            selected: view
+                .selected
+                .iter()
+                .map(|p| p.as_os_str().as_bytes().to_vec())
+                .collect(),
+            offset: [offset.x.into(), offset.y.into()],
+            chat: view
+                .folder
+                .as_ref()
+                .filter(|_| view.chat.tab == chat::PanelTab::Chat && !view.chat.id.is_empty())
+                .map(|f| (f.id.clone(), view.chat.id.clone())),
+            query: view
+                .search
+                .open
+                .then(|| view.search.input.read(cx).value().to_string()),
+            history: view.chat.tab == chat::PanelTab::History,
+        });
         Self {
+            view: saved_view,
             location: view.path.as_os_str().as_bytes().to_vec(),
+            recents: view.recents,
             back: history(&view.direction),
             forward: history(&view.forward),
         }
@@ -88,18 +147,22 @@ pub struct FileTabs {
     active: usize,
     show_bar: bool,
     session: Option<PathBuf>,
+    mark_ready: bool,
+    #[cfg(target_os = "linux")]
+    menus: Entity<gpui_component::menu::AppMenuBar>,
     state: PathBuf,
 }
 impl FileTabs {
     pub fn new(
         path: PathBuf,
         state: PathBuf,
-        session: bool,
+        file: PathBuf,
         explicit: bool,
+        mark_ready: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let session = session.then(|| state.join("native-window/tabs.json"));
+        let session = Some(file);
         let saved = session
             .as_ref()
             .and_then(|p| {
@@ -121,28 +184,32 @@ impl FileTabs {
             tabs.push(Tab::from(SavedTab::at(&path)))
         }
         let active = saved.active.min(tabs.len() - 1);
-        if explicit && tabs[active].saved.path() != path {
+        if explicit && (tabs[active].saved.recents || tabs[active].saved.path() != path) {
             tabs[active] = Tab::from(SavedTab::at(&path));
         }
         let mut view = Self {
             tabs,
             active,
             show_bar: saved.show_bar,
+            mark_ready,
+            #[cfg(target_os = "linux")]
+            menus: gpui_component::menu::AppMenuBar::new(window, cx),
             session,
             state,
         };
         view.activate(active, window, cx);
         view
     }
-    fn save(&self, cx: &App) {
+    pub fn save(&self, cx: &App) {
         let Some(file) = &self.session else { return };
         let tabs = self
             .tabs
             .iter()
             .map(|tab| {
-                tab.view
-                    .as_ref()
-                    .map_or_else(|| tab.saved.clone(), |v| SavedTab::from_view(v.read(cx)))
+                tab.view.as_ref().map_or_else(
+                    || tab.saved.clone(),
+                    |v| SavedTab::from_view(v.read(cx), cx),
+                )
             })
             .collect();
         let saved = SavedTabs {
@@ -159,25 +226,23 @@ impl FileTabs {
         if index >= self.tabs.len() {
             return;
         }
-        let first = self.session.is_some() && self.tabs.iter().all(|tab| tab.view.is_none());
-        let changed = self.active != index;
+        let first = self.mark_ready && self.tabs.iter().all(|tab| tab.view.is_none());
+
         self.active = index;
         let tab = &mut self.tabs[index];
         if tab.view.is_none() {
             let saved = &tab.saved;
-            let paths = |bytes: &[Vec<u8>]| {
-                bytes
-                    .iter()
-                    .map(|s| PathBuf::from(std::ffi::OsString::from_vec(s.clone())))
-                    .filter(|p| p.is_absolute())
-                    .collect()
-            };
+            let paths = |saved: &[SavedPlace]| saved.iter().filter_map(SavedPlace::read).collect();
             let view = cx.new(|cx| {
                 let mut manager = FileManager::new(saved.path(), self.state.clone(), window, cx);
                 if first {
                     manager.ready_marker =
                         env::var_os("AMPLEFILE_BENCHMARK_READY_FILE").map(PathBuf::from);
                 }
+                if saved.recents {
+                    manager.show_location(Location::Recents, window, cx);
+                }
+                manager.restoring = Some(saved.view.clone());
                 manager.direction = paths(&saved.back);
                 manager.forward = paths(&saved.forward);
                 manager
@@ -189,17 +254,36 @@ impl FileTabs {
                         cx.notify()
                     }
                     TabEvent::Open(path) => this.open(path.clone(), window, cx),
+                    TabEvent::OpenRecent => this.open_recent(window, cx),
                 }),
             );
             tab.view = Some(view);
         }
         let view = tab.view.as_ref().expect("active tab has a view").read(cx);
-        if changed {
-            window.set_window_title(&format!("{} — AmpleFile", places::folder_name(&view.path)));
-        }
+        window.set_window_title(&format!("{} — AmpleFile", view.place_name()));
         view.focus.focus(window);
         self.save(cx);
         cx.notify();
+    }
+    pub fn front_folder(&self, cx: &App) -> Option<ConnectedFolder> {
+        self.tabs[self.active]
+            .view
+            .as_ref()
+            .and_then(|v| v.read(cx).folder.clone())
+    }
+    pub fn handed(&mut self, path: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(view) = &self.tabs[self.active].view {
+            view.update(cx, |v, cx| v.go(path, w, cx));
+        }
+    }
+    fn open_recent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.tabs.len() >= 64 {
+            return;
+        }
+        let mut saved = SavedTab::at(&self.tabs[self.active].path(cx));
+        saved.recents = true;
+        self.tabs.push(Tab::from(saved));
+        self.activate(self.tabs.len() - 1, window, cx)
     }
     fn open(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         if self.tabs.len() >= 64 {
@@ -210,6 +294,7 @@ impl FileTabs {
     }
     fn close(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if self.tabs.len() == 1 {
+            self.save(cx);
             window.remove_window();
             return;
         }
@@ -229,7 +314,15 @@ impl Render for FileTabs {
             .flex()
             .flex_col()
             .on_action(cx.listener(|this, _: &NewTab, w, cx| {
-                this.open(this.tabs[this.active].path(cx), w, cx)
+                if this.tabs[this.active]
+                    .view
+                    .as_ref()
+                    .is_some_and(|v| v.read(cx).recents)
+                {
+                    this.open_recent(w, cx)
+                } else {
+                    this.open(this.tabs[this.active].path(cx), w, cx)
+                }
             }))
             .on_action(cx.listener(|this, _: &CloseTab, w, cx| this.close(this.active, w, cx)))
             .on_action(cx.listener(|this, _: &NextTab, w, cx| {
@@ -243,6 +336,30 @@ impl Render for FileTabs {
                 this.save(cx);
                 cx.notify()
             }));
+        #[cfg(target_os = "linux")]
+        {
+            use gpui::Styled;
+            let badge = div()
+                .w(px(20.))
+                .h(px(14.))
+                .ml(px(4.))
+                .mr(px(6.))
+                .rounded(px(3.))
+                .bg(rgb(0xeec165))
+                .flex()
+                .justify_end()
+                .items_end()
+                .pr(px(2.))
+                .pb(px(2.))
+                .child(div().size(px(5.)).rounded_full().bg(rgb(0x376ec5)));
+            body = body.child(
+                gpui_component::TitleBar::new()
+                    .bg(rgb(0x23292a))
+                    .text_color(rgb(0xebeded))
+                    .child(badge)
+                    .child(self.menus.clone()),
+            );
+        }
         if self.show_bar || self.tabs.len() > 1 {
             let mut strip = div()
                 .id("folder-tab-strip")
@@ -275,7 +392,17 @@ impl Render for FileTabs {
                                 .pl(px(9.))
                                 .truncate()
                                 .cursor_pointer()
-                                .child(places::folder_name(&tab.path(cx)))
+                                .child(
+                                    if tab
+                                        .view
+                                        .as_ref()
+                                        .map_or(tab.saved.recents, |v| v.read(cx).recents)
+                                    {
+                                        "Recents".into()
+                                    } else {
+                                        places::folder_name(&tab.path(cx))
+                                    },
+                                )
                                 .on_click(
                                     cx.listener(move |this, _, w, cx| this.activate(i, w, cx)),
                                 ),
@@ -303,7 +430,15 @@ impl Render for FileTabs {
                         .px(px(6.))
                         .child(svg().path("plus").size(px(15.)))
                         .on_click(cx.listener(|this, _, w, cx| {
-                            this.open(this.tabs[this.active].path(cx), w, cx)
+                            if this.tabs[this.active]
+                                .view
+                                .as_ref()
+                                .is_some_and(|v| v.read(cx).recents)
+                            {
+                                this.open_recent(w, cx)
+                            } else {
+                                this.open(this.tabs[this.active].path(cx), w, cx)
+                            }
                         })),
                 ),
             );
@@ -317,5 +452,54 @@ impl Render for FileTabs {
                     .clone(),
             ),
         )
+    }
+}
+
+impl FileManager {
+    pub fn restore_tab(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(saved) = self.restoring.take() else {
+            return;
+        };
+        let wanted: BTreeSet<_> = saved
+            .selected
+            .into_iter()
+            .map(|b| PathBuf::from(std::ffi::OsString::from_vec(b)))
+            .collect();
+        self.selected = self
+            .entries
+            .iter()
+            .filter(|f| wanted.contains(&f.path))
+            .map(|f| f.path.clone())
+            .collect();
+        self.cursor = self
+            .entries
+            .iter()
+            .position(|f| self.selected.contains(&f.path));
+        self.anchor = self.cursor;
+        self.refresh_item_info(cx);
+        if let Some(panel) = saved.panel {
+            self.panel = panel;
+        }
+        if saved.offset.iter().all(|n| n.is_finite()) && saved.offset != [0., 0.] {
+            self.scroll
+                .0
+                .borrow()
+                .base_handle
+                .set_offset(gpui::point(px(saved.offset[0]), px(saved.offset[1])));
+        }
+        if let Some((id, chat)) = saved.chat
+            && self.folder.as_ref().is_some_and(|f| f.id == id)
+        {
+            self.open_chat(chat, w, cx);
+        } else if saved.history && self.folder.is_some() {
+            self.show_history(cx);
+        }
+        if let Some(q) = saved.query
+            && !self.recents
+        {
+            self.search.open = true;
+            self.search.input.update(cx, |s, cx| s.set_value(q, w, cx));
+            self.search_files(false, cx);
+        }
     }
 }

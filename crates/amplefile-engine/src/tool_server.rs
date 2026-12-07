@@ -18,6 +18,8 @@ pub(crate) struct ToolServer {
     root: PathBuf,
     task: Uuid,
     folder: Option<String>,
+    #[serde(default)]
+    chat: String,
 }
 impl ToolServer {
     pub fn for_turn(root: &Path, r: &TurnRecord) -> Option<Self> {
@@ -34,6 +36,7 @@ impl ToolServer {
             root: root.into(),
             task: r.request.id,
             folder: r.connected_folder_id.clone(),
+            chat: r.request.chat_id.clone(),
         })
     }
     pub fn context(&self) -> io::Result<String> {
@@ -52,6 +55,36 @@ impl ToolServer {
         let strings = json!({"type":"array","items":text});
         let tool = |name: &str, description: &str, properties: Value, required: &[&str]| json!({"name":name,"description":description,"inputSchema":{"type":"object","properties":properties,"additionalProperties":false,"required":required}});
         let mut list = vec![
+            tool(
+                "checklist",
+                "Save this request's ordered checklist. Send every item, or an empty list to clear it.",
+                json!({"items":{"type":"array","maxItems":200,"items":{"type":"object","properties":{"text":text,"status":{"enum":["todo","doing","done"]}},"required":["text","status"],"additionalProperties":false}}}),
+                &["items"],
+            ),
+            tool(
+                "job_start",
+                "Start a background shell command owned by this task. The job continues when the turn ends.",
+                json!({"command":text,"name":text,"cwd":text,"timeout":{"type":"integer","minimum":1},"wait":{"type":"integer","minimum":0,"maximum":600},"until":text,"interactive":{"type":"boolean"},"service":{"type":"boolean"}}),
+                &["command"],
+            ),
+            tool(
+                "job_output",
+                "Read the end of a background job's output or a page of lines. Omit job to list this Chat's jobs.",
+                json!({"job":text,"offset":{"type":"integer","minimum":1},"limit":{"type":"integer","minimum":1,"maximum":2000},"wait":{"type":"integer","minimum":0,"maximum":600},"until":text}),
+                &[],
+            ),
+            tool(
+                "job_input",
+                "Send input or EOF to a terminal job in this Chat.",
+                json!({"job":text,"text":{"type":"string"},"eof":{"type":"boolean"}}),
+                &["job", "text"],
+            ),
+            tool(
+                "job_stop",
+                "Stop the background job and drain its process group.",
+                json!({"job":text}),
+                &["job"],
+            ),
             tool(
                 "chat_ask",
                 "Ask a question on this task. A recorded answer continues the same request.",
@@ -85,6 +118,7 @@ impl ToolServer {
         ];
         if self.folder.is_some() {
             list.extend([
+                tool("worktree","Manage a detached Git working copy of this Connected Folder. Archiving keeps the copy's files.",json!({"action":{"enum":["list","create","archive","restore"]},"ref":text,"id":text}),&["action"]),
                 tool("folder_context","Read the identity and context of this Connected Folder.",json!({}),&[]),
                 tool("folder_search","Search names and file contents in this Connected Folder.",json!({"query":text,"path":text,"cursor":text,"limit":{"type":"integer","minimum":1,"maximum":250}}),&["query"]),
             ]);
@@ -123,6 +157,17 @@ impl ToolServer {
             "agent"
         };
         let mut args: Vec<String> = match name {
+            "checklist" => vec!["requests".into(), "checklist".into()],
+            "worktree" => vec!["worktrees".into(), "manage".into()],
+            "job_output" if data.get("job").is_none() => vec![
+                "jobs".into(),
+                "list".into(),
+                "--conversation".into(),
+                self.chat.clone(),
+            ],
+            tool if tool.starts_with("job_") => {
+                vec!["jobs".into(), tool.trim_start_matches("job_").into()]
+            }
             "folder_context" => vec!["context".into()],
             "folder_search" => vec!["search".into()],
             "connected_folders" => vec!["connected-folders".into(), "list".into()],
@@ -133,13 +178,29 @@ impl ToolServer {
         }
         if matches!(
             name,
-            "chat_ask" | "chat_children" | "chat_report" | "chat_handoff"
-        ) {
+            "chat_ask"
+                | "chat_children"
+                | "chat_report"
+                | "chat_handoff"
+                | "checklist"
+                | "worktree"
+                | "job_input"
+                | "job_start"
+        ) || name == "job_output" && data.get("job").is_some()
+        {
             args.extend(["--task".into(), self.task.to_string()]);
         }
         if matches!(
             name,
-            "chat_ask" | "chat_report" | "chat_handoff" | "chat_answer"
+            "chat_ask"
+                | "chat_report"
+                | "chat_handoff"
+                | "chat_answer"
+                | "checklist"
+                | "worktree"
+                | "job_input"
+                | "job_start"
+                | "job_stop"
         ) {
             let digest = Sha256::digest(serde_json::to_vec(&json!([self.task, id, name, data]))?);
             let mut bytes = [0; 16];
@@ -148,7 +209,14 @@ impl ToolServer {
             bytes[8] = bytes[8] & 63 | 0x80;
             args.extend(["--request-id".into(), Uuid::from_bytes(bytes).to_string()]);
         }
+        if name == "job_stop" {
+            args.extend(["--parent-task".into(), self.task.to_string()]);
+        }
         for (key, val) in data {
+            if name == "job_start" && matches!(key.as_str(), "wait" | "until") {
+                continue;
+            }
+
             let flag = match key.as_str() {
                 "options" => "option",
                 "files" => "file",
@@ -160,11 +228,30 @@ impl ToolServer {
                 args.push(format!("--{flag}={v}"));
             };
             match key.as_str() {
-                "data" => push(&mut args, &serde_json::to_string(val)?),
+                "interactive" | "service" | "eof" => {
+                    if val
+                        .as_bool()
+                        .ok_or_else(|| invalid("Expected true or false."))?
+                    {
+                        args.push(format!("--{flag}"));
+                    }
+                }
+                "wait" | "timeout" | "offset" => push(
+                    &mut args,
+                    &val.as_u64()
+                        .ok_or_else(|| invalid("Expected a nonnegative number."))?
+                        .to_string(),
+                ),
+                "text" if name == "job_input" => push(
+                    &mut args,
+                    val.as_str()
+                        .ok_or_else(|| invalid("Expected terminal input."))?,
+                ),
+                "items" | "data" => push(&mut args, &serde_json::to_string(val)?),
                 "limit" => {
                     let num = val
                         .as_u64()
-                        .filter(|n| (1..=250).contains(n))
+                        .filter(|n| (1..=if name == "job_output" { 2000 } else { 250 }).contains(n))
                         .ok_or_else(|| invalid("Invalid search limit."))?;
                     push(&mut args, &num.to_string())
                 }
@@ -214,6 +301,17 @@ impl ToolServer {
         let success = child.wait()?.success();
         let stdout = stdout?;
         let text = if stdout.is_empty() { stderr? } else { stdout };
+        if name == "job_start" && success {
+            let data: Value = serde_json::from_str(&text)?;
+            let job = data["data"]["job"]["jobId"]
+                .as_str()
+                .ok_or_else(|| invalid("The CLI did not return a job id."))?;
+            let mut follow = json!({"job":job,"wait":args["wait"].as_u64().unwrap_or(3)});
+            if let Some(pattern) = args.get("until") {
+                follow["until"] = pattern.clone();
+            }
+            return self.invoke("job_output", &follow, id);
+        }
         Ok(json!({"content":[{"type":"text","text":text}],"isError":!success}))
     }
 }

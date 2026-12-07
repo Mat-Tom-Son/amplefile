@@ -7,10 +7,18 @@
       "id": "UI-01",
       "Linux": {
         "reference": {
-          "status": "pending"
+          "status": "virtual-display 1,000-file pilot measured; formal workload pending",
+          "evidence": [
+            "window/evidence/raw.json",
+            "window/README.md"
+          ]
         },
         "rust": {
-          "status": "pending"
+          "status": "virtual-display 1,000-file pilot measured; formal workload pending",
+          "evidence": [
+            "window/evidence/raw.json",
+            "window/README.md"
+          ]
         }
       },
       "macOS": {
@@ -45,10 +53,18 @@
       "id": "RES-01",
       "Linux": {
         "reference": {
-          "status": "pending"
+          "status": "unindexed short idle pilot measured; indexed workload pending",
+          "evidence": [
+            "window/evidence/raw.json",
+            "window/README.md"
+          ]
         },
         "rust": {
-          "status": "pending"
+          "status": "unindexed short idle pilot measured; indexed workload pending",
+          "evidence": [
+            "window/evidence/raw.json",
+            "window/README.md"
+          ]
         }
       },
       "macOS": {
@@ -143,7 +159,12 @@
           "status": "pending"
         },
         "rust": {
-          "status": "pending"
+          "status": "rank quality measured on release corpus; complete indexing workload pending",
+          "evidence": [
+            "search/linux-lexical.json",
+            "search/linux-hybrid.json",
+            "search/README.md"
+          ]
         }
       },
       "macOS": {
@@ -204,7 +225,10 @@
           ]
         },
         "rust": {
-          "status": "pending"
+          "status": "timing pilot measured; 20 of 20 correct",
+          "evidence": [
+            "linux-rust-cli.json"
+          ]
         }
       },
       "macOS": {
@@ -226,7 +250,10 @@
           ]
         },
         "rust": {
-          "status": "pending"
+          "status": "external Worker, receipted file action, History and restart verified",
+          "evidence": [
+            "linux-rust-worker.json"
+          ]
         }
       },
       "macOS": {
@@ -264,7 +291,11 @@
           "status": "pending"
         },
         "rust": {
-          "status": "pending"
+          "status": "real Claude Code, Codex, Copilot and Pi local turns; Antigravity protocol handshake",
+          "evidence": [
+            "linux-rust-worker.json",
+            "linux-harnesses.json"
+          ]
         }
       },
       "macOS": {
@@ -302,7 +333,10 @@
           "status": "pending"
         },
         "rust": {
-          "status": "pending"
+          "status": "command discovery measured; effect parity incomplete",
+          "evidence": [
+            "linux-rust-command-inventory.json"
+          ]
         }
       },
       "macOS": {
@@ -321,7 +355,10 @@
           "status": "pending"
         },
         "rust": {
-          "status": "pending"
+          "status": "private native folder bundle booted; distribution and updates pending",
+          "evidence": [
+            "linux-rust-worker.json"
+          ]
         }
       },
       "macOS": {
@@ -333,5 +370,6 @@
         }
       }
     }
-  ]
+  ],
+  "claim_scope": "Formal speed gates remain open; each Linux pilot records the exact workload and observed result."
 }

@@ -13,6 +13,9 @@ use std::{
 
 #[derive(Serialize, Deserialize)]
 pub enum WindowAction {
+    DeleteTrashItems {
+        ids: Vec<String>,
+    },
     Create {
         parent: PathBuf,
         name: String,
@@ -49,6 +52,7 @@ impl WindowAction {
             Self::Paste { cut: false, .. } => "files.copy",
             Self::Trash { .. } => "files.trash",
             Self::ListTrash => "trash.list",
+            Self::DeleteTrashItems { .. } => "trash.delete-immediately",
             Self::PutBack { .. } => "trash.put-back",
         }
     }
@@ -240,15 +244,18 @@ impl Server {
                     amplefile_core::save_checkpoint(&self.root, reg.select(id)?, None)?;
                 }
                 let mut moved = Vec::new();
-                for e in entries {
+                for (e,source) in entries.into_iter().zip(&sources) {
                     let target = to.join(e.name());
                     self.window_scope(&reg, &target, false)?;
-                    match e.move_into(&to, e.name()) {
-                        Ok(path) => moved.push(path),
+                    let (dev,ino)=e.identity();
+                    match amplefile_core::move_path(&self.root,source,&target,dev,ino) {
+                        Ok(effect) if effect.original_removed => moved.push(effect.path),
+                        Ok(effect) => {
+                            let note=effect.note.as_deref().unwrap_or("The copy was saved and the original could not be fully removed.");
+                            return Ok(json!({"moved":moved,"partial":true,"failedPath":source,"error":note,"transfer":effect}));
+                        }
                         Err(error) if !moved.is_empty() => {
-                            return Ok(
-                                json!({"moved":moved,"partial":true,"failedPath":e.path,"error":error.to_string()}),
-                            );
+                            return Ok(json!({"moved":moved,"partial":true,"failedPath":source,"error":error.to_string()}));
                         }
                         Err(error) => return Err(error),
                     }
@@ -282,6 +289,9 @@ impl Server {
                     }
                     Ok(json!({"trashed":trashed,"recoveries":recovery,"partial":false}))
                 })
+            }
+            WindowAction::DeleteTrashItems { ids } => {
+                Ok(json!(system_trash::delete_selected(&ids)?))
             }
             WindowAction::PutBack { id } => {
                 let path = system_trash::put_back(&id, |path| {

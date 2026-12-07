@@ -130,3 +130,59 @@ fn automation_delta_and_copy_refuse_to_cross_a_new_owner() -> io::Result<()> {
     assert!(!dest.join("refused").exists());
     Ok(())
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn recovery_repairs_interrupted_records_and_roundtrips_directory_across_volumes() -> io::Result<()>
+{
+    use amplefile_core::{
+        Registry, delete_entry, list_recently_deleted, purge_expired_recently_deleted,
+        restore_recently_deleted, set_recently_deleted_retention,
+    };
+    use std::os::unix::fs::MetadataExt;
+    let tmp = tempfile::tempdir()?;
+    let mount = tempfile::Builder::new()
+        .prefix("amplefile-recovery-")
+        .tempdir_in("/dev/shm")?;
+    if fs::metadata(tmp.path())?.dev() == fs::metadata(mount.path())?.dev() {
+        return Ok(());
+    }
+    let root = mount.path().join("folder");
+    fs::create_dir(&root)?;
+    let state = tmp.path().join("state");
+    let folder = Registry::connect(&state, &root)?;
+    fs::create_dir(root.join("tree"))?;
+    fs::write(root.join("tree/item"), "recoverable")?;
+    let deletion = delete_entry(&state, &folder, Path::new("tree"), "receipt-1")?;
+    assert!(deletion.deleted);
+    let id = deletion.recovery["entryId"].as_str().unwrap();
+    let record = state
+        .join("recently-deleted/entries")
+        .join(id)
+        .join("manifest.json");
+    let mut data: serde_json::Value = serde_json::from_slice(&fs::read(&record)?)?;
+    data["complete"] = false.into();
+    data["sizeBytes"] = 0.into();
+    fs::write(&record, serde_json::to_vec(&data)?)?;
+    assert_eq!(list_recently_deleted(&state)?.entries.len(), 1);
+    let repaired: serde_json::Value = serde_json::from_slice(&fs::read(&record)?)?;
+    assert_eq!(repaired["complete"], true);
+    assert!(repaired["sizeBytes"].as_u64().unwrap() >= 11);
+    set_recently_deleted_retention(&state, 7)?;
+    assert_eq!(list_recently_deleted(&state)?.retention_days, 7);
+    assert!(
+        purge_expired_recently_deleted(&state, std::time::SystemTime::now())?
+            .purged
+            .is_empty()
+    );
+    restore_recently_deleted(&state, id)?;
+    assert_eq!(fs::read(root.join("tree/item"))?, b"recoverable");
+    assert!(list_recently_deleted(&state)?.entries.is_empty());
+    let del = delete_entry(&state, &folder, Path::new("tree"), "receipt-2")?;
+    let result = purge_expired_recently_deleted(
+        &state,
+        std::time::SystemTime::now() + std::time::Duration::from_secs(8 * 86400),
+    )?;
+    assert_eq!(result.purged, [del.recovery["entryId"].as_str().unwrap()]);
+    Ok(())
+}

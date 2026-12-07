@@ -39,8 +39,64 @@ impl Engine {
             },
         )
     }
+    pub fn stop_agent(&self, task: &str) -> io::Result<Value> {
+        let mut state = lock(&self.inner.state);
+        let mut graph = lock(&self.inner.graph);
+        let r = graph.show(task)?;
+        if r["record"]["owner"].get("connectedFolderId").is_some() || r["record"]["kind"] != "agent"
+        {
+            return Err(invalid("This task belongs to a Worker."));
+        }
+        let tasks = graph.stop_key(task)?;
+        self.inner.jobs.cancel_tasks(&tasks, "request");
+        for task in tasks {
+            if let Some(a) = state.active.get_mut(&task) {
+                a.asking = false;
+                a.cancelled.store(true, Ordering::Release);
+            }
+        }
+        Ok(serde_json::json!({"taskId":task,"requestId":r["record"]["requestId"],"stopped":true}))
+    }
     pub fn has_unsettled_work(&self, folder_id: &str) -> bool {
-        lock(&self.inner.graph).unsettled(folder_id)
+        lock(&self.inner.state)
+            .active
+            .values()
+            .any(|a| a.record.connected_folder_id.as_deref() == Some(folder_id))
+            || lock(&self.inner.graph).unsettled(folder_id)
+    }
+    pub(crate) fn set_checklist(
+        &self,
+        task: Uuid,
+        owner: Option<&str>,
+        items: Value,
+    ) -> io::Result<Value> {
+        let state = lock(&self.inner.state);
+        if state
+            .active
+            .get(&task)
+            .is_none_or(|t| t.cancelled.load(Ordering::Acquire))
+        {
+            return Err(invalid("The task is no longer running."));
+        }
+        lock(&self.inner.graph).checklist(task, owner, items)
+    }
+    pub(crate) fn job_delivery(
+        &self,
+        id: &str,
+        r: &Value,
+        task: Uuid,
+        owner: Option<&str>,
+    ) -> io::Result<()> {
+        let st = lock(&self.inner.state);
+        let t = st.active.get(&task).ok_or_else(missing)?;
+        if t.record.connected_folder_id.as_deref() != owner
+            || r["conversationId"] != t.record.request.chat_id
+        {
+            return Err(invalid("The job belongs to another Chat."));
+        }
+        let request = r["requestId"].as_str().ok_or_else(missing)?;
+        lock(&self.inner.graph).mark_read(request, id)?;
+        self.inner.jobs.delivered(id, task, "read")
     }
     pub fn requests(&self, folder_id: Option<&str>) -> io::Result<Vec<Value>> {
         Ok(lock(&self.inner.graph).list(folder_id))

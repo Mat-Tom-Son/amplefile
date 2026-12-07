@@ -14,12 +14,15 @@ fn kind(path: &Path) -> Option<&'static str> {
         "" | "txt" | "text" | "rst" | "adoc" | "asciidoc" | "org" | "tex" | "textile" | "wiki" => {
             Some("text")
         }
-        // Readers for formatted documents can later finish these without rebuilding the index.
+        // Additional binary or structured formats require a dedicated reader.
         "rtf" | "pdf" | "doc" | "docx" | "docm" | "dotx" | "dotm" | "xls" | "xlsx" | "xlsm"
         | "xltx" | "xltm" | "ppt" | "pptx" | "pptm" | "potx" | "potm" | "pages" | "numbers"
         | "key" | "eml" | "epub" | "odt" | "odp" | "ods" | "png" | "jpg" | "jpeg" | "heic"
-        | "heif" | "webp" | "gif" | "tiff" | "tif" | "bmp" | "html" | "htm" | "xml" | "csv"
-        | "tsv" => None,
+        | "heif" | "webp" | "gif" | "tiff" | "tif" | "bmp" | "html" | "htm" | "avif" | "xlsb"
+        | "rtfd" | "ico" | "psd" | "raw" | "dng" | "mp3" | "m4a" | "wav" | "aiff" | "flac"
+        | "mp4" | "mov" | "m4v" | "avi" | "mkv" | "zip" | "gz" | "tgz" | "bz2" | "xz" | "7z"
+        | "rar" | "dmg" | "iso" | "pkg" | "app" | "exe" | "dll" | "so" | "dylib" | "o" | "a"
+        | "class" | "jar" | "wasm" | "sqlite" | "db" | "ttf" | "otf" | "woff" | "woff2" => None,
         _ => Some("code"),
     }
 }
@@ -81,6 +84,17 @@ fn chunks(text: &str, chat: bool) -> (Vec<Chunk>, bool) {
     (result, false)
 }
 fn put_content(db: &Connection, sha: &str, kind: &str, text: &str, now: &str) -> io::Result<()> {
+    let (pieces, truncated) = chunks(text, kind == "chat");
+    put_pieces(db, sha, kind, &pieces, truncated, now)
+}
+fn put_pieces(
+    db: &Connection,
+    sha: &str,
+    kind: &str,
+    pieces: &[Chunk],
+    truncated: bool,
+    now: &str,
+) -> io::Result<()> {
     if db
         .query_row("SELECT 1 FROM contents WHERE sha256=?", [sha], |_| Ok(()))
         .optional()
@@ -89,7 +103,6 @@ fn put_content(db: &Connection, sha: &str, kind: &str, text: &str, now: &str) ->
     {
         return Ok(());
     }
-    let (pieces, truncated) = chunks(text, kind == "chat");
     // On a legacy interrupted write these chunks have no completed contents record.
     for table in [
         "chunk_text WHERE rowid",
@@ -133,6 +146,7 @@ struct Sync<'a, 's> {
     files: usize,
     complete: bool,
     chats_complete: bool,
+    pictures: bool,
 }
 impl Sync<'_, '_> {
     fn walk(
@@ -203,55 +217,159 @@ impl Sync<'_, '_> {
     fn file(&self, mut file: File, path: &str) -> io::Result<()> {
         let info = file.metadata()?;
         let id = identity(&info);
-        if self
+        let format = reader::format(Path::new(path));
+        let previous = self
             .db
             .query_row(
-                "SELECT 1 FROM files WHERE path=? AND identity=? AND status='indexed'",
+                "SELECT status,reader_version,reader_tries FROM files WHERE path=? AND identity=?",
                 params![path, id],
-                |_| Ok(()),
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, u32>(1)?,
+                        r.get::<_, u32>(2)?,
+                    ))
+                },
             )
             .optional()
-            .map_err(sql)?
-            .is_some()
-        {
+            .map_err(sql)?;
+        let mut tries = previous
+            .as_ref()
+            .map_or(0, |p| if p.1 == 6 { p.2 } else { 0 });
+        if previous.as_ref().is_some_and(|p| {
+            p.0 == "indexed"
+                || (p.1 == 6
+                    && matches!(
+                        p.0.as_str(),
+                        "unreadable" | "binary" | "too-large" | "unsupported"
+                    ))
+        }) {
             return Ok(());
         }
         let mut key = None;
-        let mut status = "pending";
-        if info.len() <= MAX_FILE
-            && let Some(kind) = kind(Path::new(path))
+        let mut status = "unsupported";
+        let mut reason = None;
+        let limit = match format {
+            Some("pdf") => reader::PDF_BYTES as u64,
+            Some(_) => reader::DOCUMENT_BYTES as u64,
+            None => MAX_FILE,
+        };
+        let kind = format
+            .map(|f| if f == "tiff" { "picture" } else { f })
+            .or_else(|| kind(Path::new(path)));
+        if let Some(kind) = kind
+            && (kind != "picture" || self.pictures)
         {
-            let mut bytes = Vec::with_capacity(info.len() as usize);
-            (&mut file).take(MAX_FILE + 1).read_to_end(&mut bytes)?;
-            if bytes.len() as u64 != info.len() || identity(&file.metadata()?) != id {
-                return Ok(());
-            }
-            if let Some(text) = search::decode_text(&bytes) {
+            if info.len() > limit {
+                status = "too-large"
+            } else {
+                let mut bytes = Vec::with_capacity(info.len() as usize);
+                (&mut file).take(limit + 1).read_to_end(&mut bytes)?;
+                if bytes.len() as u64 != info.len() || identity(&file.metadata()?) != id {
+                    return Ok(());
+                }
                 let digest = format!("{:x}", Sha256::digest(&bytes));
-                let legacy = self
+                let sha = match format {
+                    Some("pdf") => format!(
+                        "{digest}:pdf:{}",
+                        if self.pictures { "ocr5" } else { "text" }
+                    ),
+                    Some("picture") => format!("{digest}:picture:2"),
+                    Some("tiff") => format!("{digest}:tiff:3"),
+                    _ => {
+                        if self
+                            .db
+                            .query_row(
+                                "SELECT 1 FROM contents WHERE sha256=? AND kind=?",
+                                params![digest, kind],
+                                |_| Ok(()),
+                            )
+                            .optional()
+                            .map_err(sql)?
+                            .is_some()
+                        {
+                            digest
+                        } else {
+                            format!("{digest}:{kind}")
+                        }
+                    }
+                };
+                if self
                     .db
                     .query_row(
                         "SELECT 1 FROM contents WHERE sha256=? AND kind=?",
-                        params![digest, kind],
+                        params![sha, kind],
                         |_| Ok(()),
                     )
                     .optional()
                     .map_err(sql)?
-                    .is_some();
-                let sha = if legacy {
-                    digest
+                    .is_some()
+                {
+                    key = Some(sha);
+                    status = "indexed"
+                } else if let Some(format) = format {
+                    let report = reader::read(
+                        format,
+                        &bytes,
+                        self.pictures && matches!(format, "pdf" | "picture" | "tiff"),
+                    );
+                    use reader::Outcome::*;
+                    match report.outcome {
+                        Read => {
+                            let mut pieces = Vec::new();
+                            let mut cut = report.truncated;
+                            for p in report.passages {
+                                let (mut next, short) = chunks(&p.text, false);
+                                cut |= short;
+                                for chunk in &mut next {
+                                    chunk.location = p.location.clone()
+                                }
+                                let remain = MAX_CHUNKS - pieces.len();
+                                if next.len() > remain {
+                                    next.truncate(remain);
+                                    cut = true
+                                }
+                                pieces.extend(next);
+                                if cut && pieces.len() == MAX_CHUNKS {
+                                    break;
+                                }
+                            }
+                            put_pieces(self.db, &sha, kind, &pieces, cut, &self.now)?;
+                            key = Some(sha);
+                            status = "indexed";
+                        }
+                        TooLarge => status = "too-large",
+                        Unavailable => status = "pending",
+                        outcome => {
+                            tries += 1;
+                            key = Some(sha);
+                            reason = Some(match outcome {
+                                Locked => "locked",
+                                Damaged => "damaged",
+                                TimedOut => "timed-out",
+                                _ => "reader-ended",
+                            });
+                            status = if matches!(outcome, TimedOut | ReaderEnded) && tries < 2 {
+                                "pending"
+                            } else {
+                                "unreadable"
+                            };
+                        }
+                    }
+                } else if let Some(text) = search::decode_text(&bytes) {
+                    put_content(self.db, &sha, kind, &text, &self.now)?;
+                    key = Some(sha);
+                    status = "indexed"
                 } else {
-                    format!("{digest}:{kind}")
-                };
-                put_content(self.db, &sha, kind, &text, &self.now)?;
-                key = Some(sha);
-                status = "indexed"
-            } else {
-                status = "binary"
+                    status = "binary"
+                }
+                if identity(&file.metadata()?) != id {
+                    return Ok(());
+                }
             }
         }
         let ms = info.mtime() as f64 * 1000. + info.mtime_nsec() as f64 / 1e6;
-        self.db.execute("INSERT INTO files(path,size,mtime_ms,identity,sha256,status,indexed_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET size=excluded.size,mtime_ms=excluded.mtime_ms,identity=excluded.identity,sha256=excluded.sha256,status=excluded.status,indexed_at=excluded.indexed_at,in_progress=0,unfinished_reads=0,reason=NULL,reader_version=0,reader_tries=0",params![path,info.len() as i64,ms,id,key,status,self.now]).map_err(sql)?;
+        self.db.execute("INSERT INTO files(path,size,mtime_ms,identity,sha256,status,indexed_at,reason,reader_version,reader_tries) VALUES (?,?,?,?,?,?,?,?,6,?) ON CONFLICT(path) DO UPDATE SET size=excluded.size,mtime_ms=excluded.mtime_ms,identity=excluded.identity,sha256=excluded.sha256,status=excluded.status,indexed_at=excluded.indexed_at,in_progress=0,unfinished_reads=0,reason=excluded.reason,reader_version=excluded.reader_version,reader_tries=excluded.reader_tries",params![path,info.len() as i64,ms,id,key,status,self.now,reason,tries]).map_err(sql)?;
         Ok(())
     }
     fn chats(&mut self) -> io::Result<()> {
@@ -342,7 +460,28 @@ pub fn refresh_smart_search(
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(sql)?;
     tx.execute_batch("CREATE TEMP TABLE seen_files(path TEXT PRIMARY KEY); CREATE TEMP TABLE seen_chats(id TEXT PRIMARY KEY);").map_err(sql)?;
+    let pictures = preferences(scope._state_lease.as_ref().unwrap())?
+        .get(&scope.id)
+        .is_none_or(|v| v["pictures"] != false);
+    let picture_reading = if pictures { "yes" } else { "no" };
+    let previous = tx
+        .query_row(
+            "SELECT value FROM meta WHERE key='pictureReading'",
+            [],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(sql)?;
+    if previous.as_deref().unwrap_or("yes") != picture_reading {
+        tx.execute_batch("UPDATE files SET status='pending', reader_tries=0 WHERE lower(path) GLOB '*.pdf' OR lower(path) GLOB '*.jpg' OR lower(path) GLOB '*.jpeg' OR lower(path) GLOB '*.png' OR lower(path) GLOB '*.gif' OR lower(path) GLOB '*.tif' OR lower(path) GLOB '*.tiff' OR lower(path) GLOB '*.webp' OR lower(path) GLOB '*.bmp'").map_err(sql)?;
+    }
+    tx.execute(
+        "INSERT OR REPLACE INTO meta VALUES ('pictureReading',?)",
+        [picture_reading],
+    )
+    .map_err(sql)?;
     let mut sync = Sync {
+        pictures,
         db: &tx,
         policy: Policy::new(&scope)?,
         now: date(SystemTime::now()),
@@ -373,6 +512,7 @@ pub fn refresh_smart_search(
         )
         .map_err(sql)?;
     }
+    semantic::index_pending(&tx)?;
     if mode(&scope)? != "on" {
         return Err(invalid(
             "Smart Search stopped before this refresh finished.",

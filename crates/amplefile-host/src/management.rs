@@ -14,21 +14,85 @@ use uuid::Uuid;
 
 #[derive(Serialize, Deserialize)]
 pub enum ManagementAct {
+    CommandLineStatus,
+    InstallCommandLine {
+        targets: Vec<String>,
+    },
+    FolderAutomationSuggestions {
+        folder: String,
+    },
+    SetTemplateEnabled {
+        folder: String,
+        template: String,
+        enabled: bool,
+    },
+    SetAutomationEnabled {
+        id: String,
+        enabled: bool,
+    },
+    CreateFolder {
+        name: String,
+    },
+    SearchEverywhere {
+        query: String,
+        scope: String,
+        limit: Option<usize>,
+    },
     ListAutomations,
     AutomationModels,
-    ShowAutomation { id: String },
-    EnableAutomation { proposal: PathBuf },
-    DisableAutomation { id: String },
-    RunAutomation { id: String },
-    StopAutomation { id: String },
-    AutomationStatus { id: String, run: Option<String> },
-    AutomationReceipts { id: Option<String> },
+    ShowAutomation {
+        id: String,
+    },
+    EnableAutomation {
+        proposal: PathBuf,
+    },
+    DisableAutomation {
+        id: String,
+    },
+    RunAutomation {
+        id: String,
+    },
+    StopAutomation {
+        id: String,
+    },
+    AutomationStatus {
+        id: String,
+        run: Option<String>,
+    },
+    AutomationReceipts {
+        id: Option<String>,
+    },
     ListRecentlyDeleted,
-    RestoreRecentlyDeleted { id: String },
+    RestoreRecentlyDeleted {
+        id: String,
+    },
 }
 impl ManagementAct {
+    pub(crate) fn window_only(&self) -> bool {
+        matches!(
+            self,
+            Self::InstallCommandLine { .. }
+                | Self::CommandLineStatus
+                | Self::FolderAutomationSuggestions { .. }
+                | Self::SetTemplateEnabled { .. }
+                | Self::SetAutomationEnabled { .. }
+        )
+    }
     pub fn name(&self) -> &'static str {
         match self {
+            Self::CommandLineStatus => "command-line.status",
+            Self::InstallCommandLine { .. } => "command-line.install",
+            Self::FolderAutomationSuggestions { .. } => "automations.templates",
+            Self::SetTemplateEnabled { enabled, .. }
+            | Self::SetAutomationEnabled { enabled, .. } => {
+                if *enabled {
+                    "automations.enable"
+                } else {
+                    "automations.disable"
+                }
+            }
+            Self::CreateFolder { .. } => "connected-folders.create",
+            Self::SearchEverywhere { .. } => "search",
             Self::ListAutomations => "automations.list",
             Self::AutomationModels => "automations.models",
             Self::ShowAutomation { .. } => "automations.show",
@@ -89,6 +153,64 @@ impl Server {
         let s = surface.label();
         let service = &self.automations;
         match act {
+            ManagementAct::CommandLineStatus => crate::command_line::status(),
+            ManagementAct::InstallCommandLine { targets } => crate::command_line::install(&targets),
+            ManagementAct::FolderAutomationSuggestions { folder } => self.folder_templates(&folder),
+            ManagementAct::SetTemplateEnabled {
+                folder,
+                template,
+                enabled,
+            } => {
+                let result = self.set_template(receipt, s, &folder, &template, enabled)?;
+                self.scheduler.wake();
+                Ok(result)
+            }
+            ManagementAct::SetAutomationEnabled { id, enabled } => {
+                let result = if enabled {
+                    let saved = service.show(&id)?;
+                    service.enable(
+                        receipt,
+                        s,
+                        saved["declaration"].clone(),
+                        saved["digest"]
+                            .as_str()
+                            .ok_or_else(|| io::Error::other("Missing Automation digest."))?,
+                    )?
+                } else {
+                    service.disable(receipt, s, &id)?
+                };
+                self.scheduler.wake();
+                Ok(result)
+            }
+            ManagementAct::CreateFolder { name } => {
+                let _guard = self
+                    .work_fence
+                    .write()
+                    .map_err(|_| io::Error::other("Connected Folder registration unavailable."))?;
+                Ok(
+                    json!({"connectedFolder":crate::folder_ref(&amplefile_core::create_managed_folder(&self.root,&name)?)}),
+                )
+            }
+            ManagementAct::SearchEverywhere {
+                query,
+                scope,
+                limit,
+            } => {
+                if !matches!(scope.as_str(), "all" | "files" | "chats") {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "Choose files, chats or all.",
+                    ));
+                }
+                let options = amplefile_core::RecallOptions {
+                    limit: limit.unwrap_or(10).min(50),
+                    files: scope != "chats",
+                    chats: scope != "files",
+                    ..Default::default()
+                };
+                let ranked = amplefile_core::smart_search_everywhere(&self.root, &query, &options)?;
+                Ok(json!({"everywhere":true,"scope":scope,"query":query,"ranked":ranked}))
+            }
             ManagementAct::ListRecentlyDeleted => {
                 let items = amplefile_core::list_recently_deleted(&self.root)?;
                 Ok(
@@ -123,6 +245,12 @@ impl Server {
                             io::ErrorKind::WouldBlock,
                             "This Connected Folder has unfinished work.",
                         ));
+                    }
+                    if entry["kind"] == "connected-folder"
+                        && entry["reason"] == "connected-folders.delete"
+                    {
+                        let recovered = amplefile_core::restore_managed_folder(&self.root, &id)?;
+                        return Ok(json!({"entry":entry,"restored":recovered}));
                     }
                     Ok(json!(amplefile_core::restore_recently_deleted(
                         &self.root, &id

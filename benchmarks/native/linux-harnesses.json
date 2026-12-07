@@ -1,0 +1,20 @@
+{
+  "platform": "Fedora Linux x86_64",
+  "scenario": "HARNESS-01-local-loopback",
+  "source": "crates/amplefile-engine/examples/vendor_loopback.rs",
+  "driver_source_sha256": "ce924a522d4ab990f84f271bc3d2378de241f6eaa3ffd094c1786f8dc9c803a2",
+  "product": {
+    "amplefile": "968bf6b1db45a374000308a6ade14c46ea796a8fda98dfc11b7019be14b41f64",
+    "amplefile-engine": "a7a2a9fedc9bd6e13e64073323325c9b689e77814d67d22c09458d18feed2d85"
+  },
+  "observations": [
+    "PASS GitHub Copilot GitHub Copilot CLI 1.0.121. isolated real binary, scoped instructions and Role at the model, two replies in the same resumed session and saved outcomes",
+    "PASS Antigravity 1.5.25 isolated ACP handshake; Google sign-in and model are untested",
+    "PASS Claude Code 2.1.337 (Claude Code) isolated real binary, scoped instructions and Role at the model, two replies in the same resumed session and saved outcomes",
+    "PASS real Claude tool call reached the sibling Rust CLI and returned the pinned Connected Folder id to the model.",
+    "PASS Codex codex-cli 0.173.0-alpha.4.1 isolated real binary, scoped instructions and Role at the model, two replies in the same resumed session and saved outcomes"
+  ],
+  "real_cloud_model": false,
+  "Pi": "See linux-rust-worker.json for native GPUI to external Pi and return.",
+  "bundle": "linux-native-df3b258224be"
+}

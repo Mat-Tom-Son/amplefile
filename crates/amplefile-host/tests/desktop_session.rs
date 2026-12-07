@@ -200,3 +200,107 @@ fn put_back_keeps_the_selected_item_and_refuses_a_name_collision() -> io::Result
     assert!(session.child.wait()?.success());
     Ok(())
 }
+
+#[test]
+fn appearance_and_setup_share_the_native_session_and_keep_undo() -> io::Result<()> {
+    use amplefile_host::{AppearanceAct, ManagementAct};
+    let dir = tempfile::tempdir()?;
+    let profile = dir.path().join("profile");
+    let home = dir.path().join("home");
+    let folder = home.join("Test Folder");
+    fs::create_dir_all(&folder)?;
+    let (_session, window, cli) = start(&profile, &home, &home.join("xdg"))?;
+    let f = cli.register(Uuid::new_v4(), &folder, Surface::Cli)?;
+    let id = f["id"].as_str().unwrap();
+    let edit = |action| act(&cli, id, FolderAct::Appearance(action));
+    let set = edit(AppearanceAct::Apply {
+        proposal: None,
+        color: Some("#E45475".into()),
+        icon: Some("notebook".into()),
+        banner_image: None,
+    })?;
+    assert_eq!(set["applied"], true);
+    let appearance = amplefile_core::read_appearance(&profile, id)?;
+    assert_eq!(appearance["primary"]["referenceHex"], "#e45475");
+    assert_eq!(
+        set["appearanceRef"],
+        serde_json::json!(amplefile_core::appearance_ref(&appearance))
+    );
+    assert_eq!(
+        edit(AppearanceAct::Reset)?["priorAppearanceRef"],
+        set["appearanceRef"]
+    );
+    assert_eq!(
+        edit(AppearanceAct::Undo)?["restoredAppearanceRef"],
+        set["appearanceRef"]
+    );
+    let proposal = dir.path().join("proposal.json");
+    fs::write(&proposal,br#"{"kind":"amplefile.connected-folder-appearance","version":1,"name":"Wrong target","target":{"connectedFolderId":"different"},"customization":{"iconName":"star"}}"#)?;
+    assert!(
+        edit(AppearanceAct::Apply {
+            proposal: Some(proposal),
+            color: None,
+            icon: None,
+            banner_image: None
+        })
+        .is_err()
+    );
+    assert_eq!(amplefile_core::read_appearance(&profile, id)?, appearance);
+    assert_eq!(
+        cli.management(
+            Uuid::new_v4(),
+            ManagementAct::InstallCommandLine { targets: vec![] },
+            Surface::Cli
+        )
+        .unwrap_err()
+        .kind(),
+        io::ErrorKind::PermissionDenied
+    );
+    let choices = window.management(
+        Uuid::new_v4(),
+        ManagementAct::FolderAutomationSuggestions { folder: id.into() },
+        Surface::MainWindow,
+    )?;
+    assert_eq!(choices["suggestions"].as_array().unwrap().len(), 4);
+    assert!(
+        choices["suggestions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|s| s["enabled"] == false)
+    );
+    let chat = act(
+        &cli,
+        id,
+        FolderAct::ChatEdit(amplefile_host::ChatEdit::Create),
+    )?;
+    let chat = chat["conversation"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(
+        act(
+            &cli,
+            id,
+            FolderAct::ChatEdit(amplefile_host::ChatEdit::Rename {
+                chat: chat.clone(),
+                title: "Meeting notes".into()
+            })
+        )?["priorTitle"],
+        "New Chat"
+    );
+    assert!(
+        act(
+            &cli,
+            id,
+            FolderAct::ChatEdit(amplefile_host::ChatEdit::Archive(chat.clone()))
+        )?["conversation"]["archivedAt"]
+            .is_string()
+    );
+    assert!(
+        act(
+            &cli,
+            id,
+            FolderAct::ChatEdit(amplefile_host::ChatEdit::Resume(chat))
+        )?["conversation"]["archivedAt"]
+            .is_null()
+    );
+    Ok(())
+}

@@ -1,9 +1,11 @@
 //! The native host owns the Engine. Each accepted turn has an immutable identity
 //! and a machine-local result that can be read after the window or harness exits.
 
+mod attachments;
 mod automation_declaration;
 mod automation_watch;
 mod automations;
+pub use attachments::Attachment;
 pub use automations::Automations;
 mod catalog;
 mod choices;
@@ -14,7 +16,16 @@ mod probe;
 mod process;
 pub use probe::{HarnessReadiness, HarnessStatus};
 mod collaboration;
+mod copy_chat;
 mod interactions;
+mod job_output;
+mod jobs;
+mod operations;
+mod overview;
+mod steering;
+mod worktrees;
+pub use operations::EngineOperation;
+pub use worktrees::WorktreeAction;
 mod protocol;
 mod recorded_turn;
 pub use interactions::{Interaction, InteractionOption, InteractionQuestion, ToolActivity};
@@ -85,6 +96,14 @@ pub struct TurnRecord {
     pub is_agent: bool,
     #[serde(default)]
     pub tools: Vec<ToolActivity>,
+    #[serde(default)]
+    pub can_steer: bool,
+    #[serde(default)]
+    pub compaction: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<Attachment>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    attachment_inputs: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub interaction: Option<Interaction>,
 }
@@ -92,6 +111,7 @@ pub struct TurnRecord {
 impl TurnRecord {
     pub(crate) fn clear_interactions(&mut self) {
         self.interaction = None;
+        self.can_steer = false;
         for item in &mut self.tools {
             if item.status == "running" {
                 item.status = "interrupted".into();
@@ -125,6 +145,7 @@ struct ActiveTurn {
     record: TurnRecord,
     cancelled: Arc<AtomicBool>,
     asking: bool,
+    steer: Option<steering::Steer>,
     answer: Option<serde_json::Value>,
 }
 #[derive(Default)]
@@ -141,6 +162,8 @@ struct Inner {
     catalog: Mutex<Option<(std::time::Instant, Vec<HarnessModels>)>>,
     choice_writer: Mutex<()>,
     graph: Mutex<requests::Graph>,
+    jobs: jobs::Jobs,
+    worktrees: worktrees::Worktrees,
     programs: HashMap<Harness, PathBuf>,
 }
 
@@ -160,10 +183,15 @@ impl Engine {
         programs: HashMap<Harness, PathBuf>,
     ) -> io::Result<Self> {
         let store = store::Store::open(state_root.as_ref())?;
-        let graph = Mutex::new(requests::Graph::open(&store)?);
+        let mut graph = requests::Graph::open(&store)?;
+        let jobs = jobs::Jobs::open(&store, &mut graph)?;
+        let graph = Mutex::new(graph);
+        let worktrees = worktrees::Worktrees::new(&store.base);
         Ok(Self {
             inner: Arc::new(Inner {
                 graph,
+                jobs,
+                worktrees,
                 store,
                 state: Mutex::default(),
                 drained: Condvar::new(),
@@ -196,11 +224,22 @@ impl Engine {
 
     fn start_with_identity(
         &self,
-        mut request: TurnRequest,
+        request: TurnRequest,
         expected: Option<&str>,
         is_agent: bool,
         admission: Admission,
     ) -> io::Result<TurnRecord> {
+        self.start_with_attachments(request, expected, is_agent, admission, &[])
+    }
+    fn start_with_attachments(
+        &self,
+        mut request: TurnRequest,
+        expected: Option<&str>,
+        is_agent: bool,
+        admission: Admission,
+        inputs: &[String],
+    ) -> io::Result<TurnRecord> {
+        let attachment_base = request.cwd.clone();
         if is_agent {
             use std::os::unix::fs::DirBuilderExt;
             let directory = self.inner.store.base.join("management");
@@ -241,7 +280,9 @@ impl Engine {
                 request.cwd = fs::canonicalize(&request.cwd).unwrap_or(request.cwd);
             }
             return if previous.request == request
+                && previous.compaction == matches!(admission, Admission::Compact)
                 && previous.is_agent == is_agent
+                && previous.attachment_inputs == inputs
                 && expected.is_none_or(|id| previous.connected_folder_id.as_deref() == Some(id))
             {
                 Ok(previous)
@@ -292,8 +333,27 @@ impl Engine {
             request.harness,
             request.model.as_deref(),
         );
+        let attachments = attachments::classify(
+            self,
+            if is_agent {
+                &attachment_base
+            } else {
+                &request.cwd
+            },
+            connected_folder_id.as_deref(),
+            is_agent,
+            inputs,
+        )?;
+        let compaction = matches!(admission, Admission::Compact);
+        if compaction && session_id.is_none() {
+            return Err(invalid("This harness has no saved session for this Chat."));
+        }
         let mut record = TurnRecord {
+            compaction,
             tools: vec![],
+            can_steer: false,
+            attachments,
+            attachment_inputs: inputs.to_vec(),
             interaction: None,
             is_agent,
             request_id: None,
@@ -307,7 +367,7 @@ impl Engine {
             started_at_ms: now(),
             ended_at_ms: None,
         };
-        if is_agent || record.connected_folder_id.is_some() {
+        if !compaction && (is_agent || record.connected_folder_id.is_some()) {
             record.request_id = Some(lock(&self.inner.graph).begin(&record, &admission)?);
         }
         self.inner.store.admit(&record)?;
@@ -325,6 +385,7 @@ impl Engine {
             ActiveTurn {
                 record: record.clone(),
                 asking: false,
+                steer: None,
                 answer: None,
                 cancelled: cancelled.clone(),
             },
@@ -384,6 +445,7 @@ impl Engine {
     pub fn stop(&self, id: Uuid) -> io::Result<TurnRecord> {
         let mut state = lock(&self.inner.state);
         let tasks = lock(&self.inner.graph).stop(id)?;
+        self.inner.jobs.cancel_tasks(&tasks, "request");
         for task in tasks {
             if let Some(active) = state.active.get_mut(&task) {
                 active.asking = false;
@@ -400,6 +462,9 @@ impl Engine {
         for active in state.active.values() {
             active.cancelled.store(true, Ordering::Release);
         }
+        drop(state);
+        self.inner.jobs.close();
+        let state = lock(&self.inner.state);
         drop(
             self.inner
                 .drained
@@ -459,6 +524,11 @@ impl Engine {
         self.inner.drained.notify_all();
         drop(state);
         if follow {
+            self.follow(id);
+        }
+    }
+    fn follow(&self, id: Uuid) {
+        if !lock(&self.inner.state).shutting_down {
             let targets = lock(&self.inner.graph).delivery_targets(id);
             for target in targets {
                 let delivery = lock(&self.inner.graph).delivery(&target);
@@ -470,12 +540,16 @@ impl Engine {
                         prompt: batch.text.clone(),
                         ..template.request
                     };
-                    let _ = self.start_with_identity(
+                    if let Ok(wake) = self.start_with_identity(
                         request,
                         template.connected_folder_id.as_deref(),
                         template.is_agent,
                         Admission::Delivery(&batch),
-                    );
+                    ) {
+                        for job in &batch.jobs {
+                            let _ = self.inner.jobs.delivered(job, wake.request.id, "follow_up");
+                        }
+                    }
                 }
             }
         }

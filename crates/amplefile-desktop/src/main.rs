@@ -1,17 +1,27 @@
 mod agent;
 mod assets;
+mod attachments;
 mod chat;
 mod commands;
+mod customize;
+mod drives;
 mod file_actions;
+mod folder_panel;
+mod instance;
 mod interactions;
 mod item_info;
 mod models;
 mod places;
 mod preferences;
+mod preview;
+mod recents;
 mod search;
+mod settings;
+mod smart_search;
 mod tabs;
 mod trash;
 mod views;
+mod window_book;
 
 use amplefile_core::{ConnectedFolder, FileEntry, state_root};
 use gpui::{
@@ -29,6 +39,7 @@ use uuid::Uuid;
 
 use chat::ChatPanel;
 use places::{FolderSnapshot, Sort, ViewMode};
+use recents::Location;
 
 actions!(
     file_manager,
@@ -62,13 +73,19 @@ struct FileManager {
     state: PathBuf,
     path: PathBuf,
     folder: Option<ConnectedFolder>,
+    extras: folder_panel::FolderPanel,
     folders: Vec<ConnectedFolder>,
     entries: Vec<FileEntry>,
     selected: BTreeSet<PathBuf>,
     cursor: Option<usize>,
     anchor: Option<usize>,
-    direction: Vec<PathBuf>,
-    forward: Vec<PathBuf>,
+    direction: Vec<Location>,
+    forward: Vec<Location>,
+    recents: bool,
+    restoring: Option<tabs::SavedView>,
+    preview: Option<preview::Preview>,
+    thumbs: preview::Thumbnails,
+    drives: drives::Drives,
     scroll: UniformListScrollHandle,
     focus: FocusHandle,
     revision: u64,
@@ -84,8 +101,9 @@ struct FileManager {
     panel: bool,
     chat: ChatPanel,
     search: search::FileSearch,
+    smart: smart_search::SmartSearch,
     edits: file_actions::NameEditor,
-    drafts: HashMap<(String, String), String>,
+    drafts: HashMap<(String, String), attachments::Draft>,
     chat_for_folder: HashMap<String, String>,
 }
 
@@ -115,12 +133,18 @@ impl FileManager {
             state,
             path,
             folder: None,
+            extras: Default::default(),
             folders: Vec::new(),
             entries: Vec::new(),
             selected: BTreeSet::new(),
             cursor: None,
             anchor: None,
             direction: Vec::new(),
+            recents: false,
+            restoring: None,
+            preview: None,
+            thumbs: Default::default(),
+            drives: Default::default(),
             forward: Vec::new(),
             scroll: Default::default(),
             focus,
@@ -137,6 +161,7 @@ impl FileManager {
             panel: true,
             chat: ChatPanel::new(window, cx),
             search: search::FileSearch::new(window, cx),
+            smart: Default::default(),
             edits: file_actions::NameEditor::new(window, cx),
             drafts: HashMap::new(),
             chat_for_folder: HashMap::new(),
@@ -158,6 +183,11 @@ impl FileManager {
     }
 
     fn load(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self.refresh_drives(false, cx);
+        if self.recents {
+            self.read_recent(window, cx);
+            return;
+        }
         self.revision += 1;
         let ticket = self.revision;
         let (path, state, hidden) = (self.path.clone(), self.state.clone(), self.hidden);
@@ -187,7 +217,14 @@ impl FileManager {
                             this.chat.reset(window, cx);
                         }
                         this.folder = snapshot.folder;
+                        this.read_smart_search(cx);
                         this.folders = snapshot.folders;
+                        this.read_sidebar_chats(false, cx);
+                        this.read_templates(false, cx);
+                        let hint = format!("Work in {}", places::folder_name(&this.path));
+                        this.chat
+                            .input
+                            .update(cx, |s, cx| s.set_placeholder(hint, window, cx));
                         this.entries = snapshot.entries;
                         this.mode = snapshot.view.mode;
                         this.sort = snapshot.view.sort;
@@ -208,6 +245,12 @@ impl FileManager {
                             .iter()
                             .position(|entry| this.selected.contains(&entry.path));
                         this.anchor = this.cursor;
+                        this.restore_tab(window, cx);
+                        if let Some((f, id)) = this.extras.pending.take()
+                            && this.folder.as_ref().is_some_and(|folder| folder.id == f)
+                        {
+                            this.open_chat(id, window, cx);
+                        }
                         if let Some(folder) = &this.folder
                             && this.chat.id.is_empty()
                         {
@@ -235,17 +278,25 @@ impl FileManager {
     }
 
     fn go(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        if self.path == path {
+        if self.path == path && !self.recents {
             return;
         }
-        self.direction.push(self.path.clone());
+        self.direction.push(self.location());
         self.forward.clear();
-        self.show_path(path, window, cx);
+        self.show_location(Location::Folder(path), window, cx);
     }
     fn show_path(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.preview = None;
         self.search.close(window, cx);
         self.stash_draft(cx);
-        window.set_window_title(&format!("{} — AmpleFile", places::folder_name(&path)));
+        window.set_window_title(&format!(
+            "{} — AmpleFile",
+            if self.recents {
+                "Recents".into()
+            } else {
+                places::folder_name(&path)
+            }
+        ));
         self.operation_notice = None;
         self.path = path;
         self.edits.action = None;
@@ -282,7 +333,7 @@ impl FileManager {
         .detach();
     }
     fn connect(&mut self, window: &Window, cx: &mut Context<Self>) {
-        if self.folder.is_some() || self.loading {
+        if self.recents || self.folder.is_some() || self.loading {
             return;
         }
         let (path, state, revision) = (self.path.clone(), self.state.clone(), self.revision);
@@ -392,14 +443,14 @@ impl FileManager {
     }
     fn history_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(path) = self.direction.pop() {
-            self.forward.push(self.path.clone());
-            self.show_path(path, window, cx)
+            self.forward.push(self.location());
+            self.show_location(path, window, cx)
         }
     }
     fn history_forward(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(path) = self.forward.pop() {
-            self.direction.push(self.path.clone());
-            self.show_path(path, window, cx)
+            self.direction.push(self.location());
+            self.show_location(path, window, cx)
         }
     }
 }
@@ -423,45 +474,22 @@ fn standard_folders() -> Vec<(PathBuf, String, &'static str)> {
     places.push((home.clone(), places::folder_name(&home), "home"));
     places
 }
-fn initial_path() -> Result<PathBuf, String> {
-    let mut args = env::args_os().skip(1);
-    let path = args
-        .next()
+fn initial_paths() -> Result<Vec<PathBuf>, String> {
+    env::args_os()
+        .skip(1)
         .map(PathBuf::from)
-        .or_else(|| env::var_os("HOME").map(PathBuf::from))
-        .ok_or("No home folder is available.")?;
-    if args.next().is_some() {
-        return Err("Usage: amplefile-desktop [folder]".into());
-    }
-    let path = std::fs::canonicalize(&path).map_err(|err| format!("{}: {err}", path.display()))?;
-    if !path.is_dir() {
-        return Err(format!("{} is not a folder.", path.display()));
-    }
-    Ok(path)
+        .map(|p| {
+            let path = std::fs::canonicalize(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+            if path.is_dir() {
+                Ok(path)
+            } else {
+                Err(format!("{} is not a folder.", p.display()))
+            }
+        })
+        .collect()
 }
-
-fn open_window(path: PathBuf, state: PathBuf, session: bool, explicit: bool, cx: &mut App) {
-    let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
-    let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(bounds)),
-        window_min_size: Some(size(px(740.), px(420.))),
-        titlebar: Some(TitlebarOptions {
-            title: Some("AmpleFile".into()),
-            ..Default::default()
-        }),
-        app_id: Some("com.amplefile.desktop.rust-development".into()),
-        ..Default::default()
-    };
-    if let Err(e) = cx.open_window(options, move |window, cx| {
-        let view = cx.new(|cx| tabs::FileTabs::new(path, state, session, explicit, window, cx));
-        cx.new(|cx| Root::new(view, window, cx))
-    }) {
-        eprintln!("AmpleFile could not open its window: {e}")
-    }
-}
-
 fn main() {
-    let path = initial_path().unwrap_or_else(|e| {
+    let paths = initial_paths().unwrap_or_else(|e| {
         eprintln!("{e}");
         std::process::exit(2)
     });
@@ -469,11 +497,21 @@ fn main() {
         eprintln!("AmpleFile could not locate its profile: {e}");
         std::process::exit(1)
     });
+    let Some((server, requests)) = instance::enter(&state, &paths).unwrap_or_else(|e| {
+        eprintln!("Could not reach the AmpleFile window: {e}");
+        std::process::exit(1)
+    }) else {
+        return;
+    };
+    let home = env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| "/".into());
     Application::new()
         .with_assets(assets::Assets)
         .run(move |cx| {
             gpui_component::init(cx);
             tabs::bind(cx);
+            preview::bind(cx);
             file_actions::bind(cx);
             gpui_component::Theme::change(gpui_component::ThemeMode::Dark, None, cx);
             let cmd = if cfg!(target_os = "macos") {
@@ -502,11 +540,13 @@ fn main() {
                 KeyBinding::new(&format!("{cmd}-a"), SelectAll, Some("Files")),
                 KeyBinding::new(&format!("{cmd}-shift-."), ShowHidden, None),
                 KeyBinding::new(&format!("{cmd}-l"), FocusChat, None),
+                KeyBinding::new(&format!("{cmd}-,"), settings::OpenSettings, None),
             ]);
             cx.set_menus(vec![
                 Menu {
                     name: "AmpleFile".into(),
                     items: vec![
+                        MenuItem::action("Settings…", settings::OpenSettings),
                         MenuItem::action("AmpleFile Agent", agent::OpenAgent),
                         MenuItem::action("Quit AmpleFile", Quit),
                     ],
@@ -554,20 +594,52 @@ fn main() {
                         MenuItem::action("Show or Hide Panel", TogglePanel),
                     ],
                 },
+                Menu {
+                    name: "Help".into(),
+                    items: vec![
+                        MenuItem::action("Keyboard Shortcuts", settings::ShowShortcuts),
+                        MenuItem::action("About AmpleFile", settings::AboutAmpleFile),
+                    ],
+                },
             ]);
+            let settings_state = state.clone();
+            cx.on_action(move |_: &settings::OpenSettings, cx| {
+                settings::open(
+                    settings_state.clone(),
+                    window_book::front_folder(cx),
+                    settings::Page::Models,
+                    cx,
+                )
+            });
+            let shortcuts_state = state.clone();
+            cx.on_action(move |_: &settings::ShowShortcuts, cx| {
+                settings::open(
+                    shortcuts_state.clone(),
+                    window_book::front_folder(cx),
+                    settings::Page::Shortcuts,
+                    cx,
+                )
+            });
+            let about_state = state.clone();
+            cx.on_action(move |_: &settings::AboutAmpleFile, cx| {
+                settings::open(
+                    about_state.clone(),
+                    window_book::front_folder(cx),
+                    settings::Page::About,
+                    cx,
+                )
+            });
             let trash_state = state.clone();
             cx.on_action(move |_: &file_actions::OpenTrash, cx| {
                 trash::open(trash_state.clone(), cx)
             });
             let agent_state = state.clone();
             cx.on_action(move |_: &agent::OpenAgent, cx| agent::open(agent_state.clone(), cx));
-            let new_state = state.clone();
-            let new_path = path.clone();
-            cx.on_action(move |_: &NewWindow, cx| {
-                open_window(new_path.clone(), new_state.clone(), false, true, cx)
-            });
+            let new_path = home.clone();
+            cx.on_action(move |_: &NewWindow, cx| window_book::new(new_path.clone(), cx));
             let quit_state = state.clone();
             cx.on_action(move |_: &Quit, cx| {
+                window_book::before_quit(cx);
                 let root = quit_state.clone();
                 cx.spawn(async move |cx| {
                     let task = cx.background_executor().spawn(async move {
@@ -580,13 +652,17 @@ fn main() {
                 })
                 .detach()
             });
-            cx.on_window_closed(|cx| {
-                if cx.windows().is_empty() {
-                    cx.quit();
+            cx.on_window_closed(window_book::closed).detach();
+            window_book::start(state, paths, home, cx);
+            cx.spawn(async move |cx| {
+                let _server = server;
+                while let Ok(paths) = requests.recv().await {
+                    if cx.update(|cx| window_book::receive(paths, cx)).is_err() {
+                        break;
+                    }
                 }
             })
             .detach();
-            open_window(path, state, true, env::args_os().nth(1).is_some(), cx);
             cx.activate(true);
         })
 }

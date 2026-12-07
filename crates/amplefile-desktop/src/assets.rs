@@ -19,6 +19,7 @@ impl AssetSource for Assets {
             "folder" => include_bytes!("../assets/folder.svg"),
             "forward" => include_bytes!("../assets/forward.svg"),
             "grid" => include_bytes!("../assets/grid.svg"),
+            "history" => include_bytes!("../assets/history.svg"),
             "home" => include_bytes!("../assets/home.svg"),
             "list" => include_bytes!("../assets/list.svg"),
             "panel" => include_bytes!("../assets/panel.svg"),

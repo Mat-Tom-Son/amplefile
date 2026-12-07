@@ -15,14 +15,34 @@ pub struct Page {
 #[derive(Serialize, Deserialize)]
 pub enum HistoryAct {
     List(Page),
+    Read {
+        path: PathBuf,
+        checkpoint: String,
+        offset: Option<u64>,
+        length: Option<usize>,
+        expected_sha256: Option<String>,
+    },
+    Diff {
+        path: PathBuf,
+        from: String,
+        to: Option<String>,
+    },
     Restore(String),
     Save(Option<String>),
-    Versions { path: PathBuf, page: Page },
-    RestoreFile { path: PathBuf, version: String },
+    Versions {
+        path: PathBuf,
+        page: Page,
+    },
+    RestoreFile {
+        path: PathBuf,
+        version: String,
+    },
 }
 impl HistoryAct {
     pub fn name(&self) -> &'static str {
         match self {
+            Self::Read { .. } => "history.read",
+            Self::Diff { .. } => "history.diff",
             Self::Restore(_) => "history.restore",
             Self::List(_) => "history.list",
             Self::Save(_) => "history.save",
@@ -83,6 +103,8 @@ impl Server {
     }
     pub(crate) fn history(&self, f: &ConnectedFolder, act: HistoryAct) -> io::Result<Value> {
         match act {
+            HistoryAct::Read{path,checkpoint,offset,length,expected_sha256}=>Ok(json!({"review":amplefile_core::read_history_file(&self.root,f,&path,&checkpoint,amplefile_core::HistoryRange{offset,length,expected_sha256:expected_sha256.as_deref()})?})),
+            HistoryAct::Diff{path,from,to}=>Ok(json!({"comparison":amplefile_core::compare_history_file(&self.root,f,&path,&from,to.as_deref())?})),
             HistoryAct::Restore(id)=>self.with_settled(f,||{
                 let r=amplefile_core::restore_checkpoint(&self.root,f,&id)?;
                 Ok(json!({"restored":r.restored,"checkpointId":r.checkpoint_id,"safetyCheckpointId":r.safety_checkpoint_id,

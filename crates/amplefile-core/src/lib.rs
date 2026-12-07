@@ -27,8 +27,8 @@ pub use checkpoint::{
 pub use size::{FolderSize, measure_folder_size};
 
 pub use checkpoint::{
-    AddedFiles, CreatedEntry, RenamedEntry, add_files, copy_from_connected_folder, copy_to_plain,
-    create_entry, rename_entry,
+    AddedFiles, CreatedEntry, RenamedEntry, MovedPath, move_path, add_files, copy_from_connected_folder, copy_to_plain,
+    create_entry, move_entry, rename_entry,
 };
 
 pub use checkpoint::{
@@ -43,15 +43,28 @@ pub use registry::assert_plain_path;
 pub use checkpoint::{checkpoint_changed_files, checkpoint_created_files};
 
 pub use checkpoint::{
-    DeletedEntry, RecentlyDeletedListing, RestoredEntry, delete_entry, list_recently_deleted,
+    DeletedEntry, RecentlyDeletedListing, RetentionPurge, purge_expired_recently_deleted, set_recently_deleted_retention, RestoredEntry, delete_entry, list_recently_deleted,
     restore_deleted_file_checkpoint, restore_recently_deleted,
 };
 
 pub use checkpoint::{RestoredCheckpoint, restore_checkpoint};
 
-pub use checkpoint::{RecallHit, RecallResult, SmartSearchStatus,smart_search,smart_search_status,set_smart_search_enabled,refresh_smart_search};
+pub use checkpoint::{AcrossRecallResult, RecallGroup, smart_search_everywhere, RecallOptions,smart_search_scoped,RecallHit, RecallResult, SmartSearchStatus,smart_search,smart_search_status,set_smart_search_enabled,refresh_smart_search};
 
 mod role;
 mod instructions;
 pub use role::{Role, RoleFields, read_role, change_role};
 pub use instructions::{worker_instructions, set_worker_instructions};
+
+pub use checkpoint::list_recents;
+
+mod registrations;
+pub use registrations::{create_managed_folder,disconnect_linked_folder,unregister_folder,rename_connected_folder,recover_folder_edits};
+
+pub use checkpoint::{HistoryRange,checkpoint_skipped_reasons,compare_history_file,read_history_file};
+
+mod managed_recovery;
+pub use managed_recovery::{delete_managed_folder,restore_managed_folder};
+
+mod appearance;
+pub use appearance::{read_appearance,update_appearance,normalize_appearance,appearance_ref,accent};

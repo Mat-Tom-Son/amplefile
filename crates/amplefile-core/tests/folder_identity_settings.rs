@@ -60,3 +60,49 @@ fn instructions_follow_identity_and_append_a_line_at_most_once() -> io::Result<(
     );
     Ok(())
 }
+
+#[test]
+fn managed_removal_and_restore_keep_identity_chat_history_and_new_occupants() -> io::Result<()> {
+    use amplefile_core::{
+        create_managed_folder, delete_managed_folder, list_checkpoints, list_recently_deleted,
+        rename_connected_folder, restore_managed_folder, save_checkpoint, unregister_folder,
+    };
+    let dir = tempfile::tempdir()?;
+    let state = dir.path();
+    let original = create_managed_folder(state, "Daily Notes")?;
+    assert_eq!(original.root.file_name().unwrap(), "daily-notes");
+    let f = rename_connected_folder(state, &original, "Daybook")?;
+    assert_eq!(f.root, original.root);
+    fs::write(f.root.join("note"), "keep")?;
+    let child_path = f.root.join("nested");
+    fs::create_dir(&child_path)?;
+    let child = Registry::connect(state, &child_path)?;
+    assert!(delete_managed_folder(state, &f, "test").is_err());
+    unregister_folder(state, &child)?;
+    assert!(child_path.is_dir());
+    let cp = save_checkpoint(state, &f, Some("Before removal"))?;
+    let receipt = delete_managed_folder(state, &f, "test")?;
+    let entry = receipt["recentlyDeleted"]["entryId"].as_str().unwrap();
+    assert!(!f.root.exists());
+    assert!(Registry::load(state)?.select(&f.id).is_err());
+    assert_eq!(
+        list_recently_deleted(state)?.entries[0]["restorable"],
+        "in-place"
+    );
+    fs::create_dir(&f.root)?;
+    fs::write(f.root.join("other"), "new")?;
+    let restored = restore_managed_folder(state, entry)?;
+    assert_eq!(restored["renamed"], true);
+    let reg = Registry::load(state)?;
+    let actual = reg.select(&f.id)?;
+    assert_eq!(actual.name, "Daybook");
+    assert_eq!(fs::read(actual.root.join("note"))?, b"keep");
+    assert_eq!(fs::read(f.root.join("other"))?, b"new");
+    assert!(
+        list_checkpoints(state, &actual.root)?
+            .iter()
+            .any(|c| c.checkpoint_id == cp.checkpoint.checkpoint_id)
+    );
+    assert!(list_recently_deleted(state)?.entries.is_empty());
+    Ok(())
+}

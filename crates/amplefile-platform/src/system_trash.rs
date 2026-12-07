@@ -2,9 +2,7 @@ use crate::Entry;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
-    env,
-    ffi::OsStr,
-    fs, io,
+    env, fs, io,
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
 };
@@ -43,6 +41,7 @@ mod linux {
     use super::*;
     use chrono::Local;
     use percent_encoding::{AsciiSet, CONTROLS, percent_encode};
+    use std::ffi::OsStr;
     use std::{
         io::Write,
         os::unix::{
@@ -210,22 +209,64 @@ mod linux {
         };
         Ok((info, data, view))
     }
-    pub fn list() -> io::Result<Vec<TrashItem>> {
-        let all = trash::os_limited::list().map_err(io::Error::other)?;
-        let mut entries = Vec::new();
-        for i in all {
-            match found(&i) {
-                Ok((_, _, row)) => entries.push(row),
+    pub(super) fn records() -> io::Result<Vec<Record>> {
+        use std::collections::HashMap;
+        let mut slots = HashMap::new();
+        for item in trash::os_limited::list().map_err(io::Error::other)? {
+            match found(&item) {
+                Ok((info, path, row)) => {
+                    slots.insert(
+                        path.clone(),
+                        Record {
+                            path,
+                            info: Some(info),
+                            row,
+                        },
+                    );
+                }
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {}
                 Err(e) => return Err(e),
             }
         }
-        entries.sort_by(|a, b| {
-            b.deleted_at
-                .cmp(&a.deleted_at)
-                .then_with(|| a.id.cmp(&b.id))
-        });
-        Ok(entries)
+        let mut bins = trash::os_limited::trash_folders().map_err(io::Error::other)?;
+        bins.insert(data_home()?.join("Trash"));
+        for bin in bins {
+            if !fs::symlink_metadata(&bin)
+                .is_ok_and(|m| m.is_dir() && m.uid() == rustix::process::getuid().as_raw())
+            {
+                continue;
+            }
+            let files = bin.join("files");
+            if !fs::symlink_metadata(&files).is_ok_and(|m| m.is_dir()) {
+                continue;
+            }
+            for item in fs::read_dir(&files)? {
+                let item = item?;
+                let path = item.path();
+                if slots.contains_key(&path) {
+                    continue;
+                }
+                let metadata = fs::symlink_metadata(&path)?;
+                let name = item.file_name().to_string_lossy().into_owned();
+                let row = TrashItem {
+                    id: identifier(&path, &metadata),
+                    name,
+                    original_path: None,
+                    deleted_at: None,
+                    size_bytes: metadata.is_file().then_some(metadata.len()),
+                    directory: metadata.is_dir(),
+                };
+                slots.insert(
+                    path.clone(),
+                    Record {
+                        path,
+                        info: None,
+                        row,
+                    },
+                );
+            }
+        }
+        Ok(slots.into_values().collect())
     }
     pub fn put_back(id: &str, check: impl Fn(&Path) -> io::Result<()>) -> io::Result<PathBuf> {
         for item in trash::os_limited::list().map_err(io::Error::other)? {
@@ -263,14 +304,16 @@ mod linux {
     }
 }
 #[cfg(target_os = "linux")]
-pub use linux::{list, put, put_back};
+use linux::records;
+#[cfg(target_os = "linux")]
+pub use linux::{put, put_back};
 #[cfg(target_os = "macos")]
 pub fn put(entry: &Entry) -> io::Result<()> {
     entry.check()?;
     trash::delete(&entry.path).map_err(io::Error::other)
 }
 #[cfg(target_os = "macos")]
-pub fn list() -> io::Result<Vec<TrashItem>> {
+fn records() -> io::Result<Vec<Record>> {
     let root = PathBuf::from(env::var_os("HOME").ok_or_else(conflict)?).join(".Trash");
     let mut roots = vec![root];
     if let Ok(volumes) = fs::read_dir("/Volumes") {
@@ -295,13 +338,21 @@ pub fn list() -> io::Result<Vec<TrashItem>> {
             let row = row?;
             let path = row.path();
             let meta = fs::symlink_metadata(&path)?;
-            result.push(TrashItem {
+            if row.file_name() == ".DS_Store" {
+                continue;
+            }
+            let item = TrashItem {
                 id: identifier(&path, &meta),
                 name: row.file_name().to_string_lossy().into_owned(),
                 original_path: None,
                 deleted_at: None,
                 size_bytes: meta.is_file().then_some(meta.len()),
                 directory: meta.is_dir(),
+            };
+            result.push(Record {
+                path,
+                info: None,
+                row: item,
             });
         }
     }
@@ -313,4 +364,76 @@ pub fn put_back(_: &str, _: impl Fn(&Path) -> io::Result<()>) -> io::Result<Path
         io::ErrorKind::Unsupported,
         "Use Finder to put back this item.",
     ))
+}
+
+struct Record {
+    path: PathBuf,
+    info: Option<PathBuf>,
+    row: TrashItem,
+}
+pub fn list() -> io::Result<Vec<TrashItem>> {
+    let mut items = records()?.into_iter().map(|r| r.row).collect::<Vec<_>>();
+    items.sort_by(|a, b| {
+        b.deleted_at
+            .cmp(&a.deleted_at)
+            .then_with(|| a.name.cmp(&b.name))
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    Ok(items)
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PurgeResult {
+    pub removed: Vec<String>,
+    pub failed: Vec<(String, String)>,
+    pub not_found: Vec<String>,
+}
+
+pub fn delete_selected(ids: &[String]) -> io::Result<PurgeResult> {
+    use std::collections::HashMap;
+    let mut slots = records()?
+        .into_iter()
+        .map(|s| (s.row.id.clone(), s))
+        .collect::<HashMap<_, _>>();
+    let mut result = PurgeResult {
+        removed: vec![],
+        failed: vec![],
+        not_found: vec![],
+    };
+    for id in ids {
+        let Some(slot) = slots.remove(id) else {
+            result.not_found.push(id.clone());
+            continue;
+        };
+        let effect = (|| -> io::Result<()> {
+            let entry = Entry::open(&slot.path)?;
+            let current = identifier(&slot.path, &fs::symlink_metadata(&slot.path)?);
+            let key = if let Some(info) = &slot.info {
+                format!(
+                    "{}.{}",
+                    identifier(info, &fs::symlink_metadata(info)?),
+                    current
+                )
+            } else {
+                current
+            };
+            if &key != id {
+                return Err(conflict());
+            }
+            entry.check()?;
+            super::remove_selected_tree(&entry)?;
+            if let Some(info) = &slot.info
+                && let Ok(meta) = fs::symlink_metadata(info)
+                && id.starts_with(&format!("{}.", identifier(info, &meta)))
+            {
+                fs::remove_file(info)?;
+            }
+            Ok(())
+        })();
+        match effect {
+            Ok(()) => result.removed.push(id.clone()),
+            Err(e) => result.failed.push((id.clone(), e.to_string())),
+        }
+    }
+    Ok(result)
 }

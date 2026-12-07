@@ -1,71 +1,200 @@
 //! Rust-owned isolated sentence encoder. Only the independently distributed,
 //! digest-pinned Granite GGUF is accepted. One bounded JSON request per line.
-use llama_cpp_2::{context::{LlamaContext,params::LlamaContextParams},llama_backend::LlamaBackend,llama_batch::LlamaBatch,model::{LlamaModel,params::LlamaModelParams}};
-use std::{fs::File,io::{self,BufRead,Read,Write},num::NonZeroU32,path::Path};
-use serde::{Deserialize,Serialize};
-use sha2::{Digest,Sha256};
+use llama_cpp_2::{
+    context::{LlamaContext, params::LlamaContextParams},
+    llama_backend::LlamaBackend,
+    llama_batch::LlamaBatch,
+    model::{LlamaModel, params::LlamaModelParams},
+};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{
+    fs::File,
+    io::{self, BufRead, Read, Write},
+    num::NonZeroU32,
+    path::Path,
+};
 #[derive(Deserialize)]
-struct ModelSpec{sha256:String,bytes:u64,dimension:usize}
+struct ModelSpec {
+    sha256: String,
+    bytes: u64,
+    dimension: usize,
+}
 #[derive(Deserialize)]
-struct Sample{text:String,vector:Vec<f32>}
+struct Sample {
+    text: String,
+    vector: Vec<f32>,
+}
 #[derive(Deserialize)]
-#[serde(rename_all="camelCase")]
-struct Calibration{ranking_count:usize,texts:Vec<String>,self_test:Vec<Sample>}
+#[serde(rename_all = "camelCase")]
+struct Calibration {
+    ranking_count: usize,
+    texts: Vec<String>,
+    self_test: Vec<Sample>,
+}
 #[derive(Deserialize)]
-struct Request{text:String,#[serde(default)] query:bool}
+struct Request {
+    text: String,
+    #[serde(default)]
+    query: bool,
+}
 #[derive(Serialize)]
-struct Response{vector:Vec<f32>,baseline:Option<[(f32,f32);2]>}
-type Result<T>=std::result::Result<T,Box<dyn std::error::Error>>;
-fn vector(model:&LlamaModel,ctx:&mut LlamaContext,input:&str)->Result<Vec<f32>>{
-    let text=input.chars().take(8000).collect::<String>();let vocab=model.vocab();
-    let mut tokens=vocab.tokenize(text.as_bytes(),true,false);
-    if tokens.len()>510{let last=*tokens.last().unwrap();tokens.truncate(509);tokens.push(last);}
-    if tokens.is_empty(){return Err("empty embedding input".into())}
-    let mut batch=LlamaBatch::new(512,1);batch.add_sequence(&tokens,0,true)?;
-    ctx.encode(&mut batch)?;
-    let mut values=ctx.embeddings_seq_ith(0)?.to_vec();
-    let length=values.iter().map(|v|f64::from(*v).powi(2)).sum::<f64>().sqrt();
-    if values.len()!=384 || !length.is_finite() || length==0.{return Err("invalid model output".into())}
-    for x in &mut values{*x=(f64::from(*x)/length) as f32}Ok(values)
+struct Response {
+    vector: Vec<f32>,
+    baseline: Option<[(f32, f32); 2]>,
 }
-fn baseline(query:&[f32],references:&[Vec<f32>])->(f32,f32){
-    let scores:Vec<f64>=references.iter().map(|v|query.iter().zip(v).map(|(a,b)|f64::from(*a)*f64::from(*b)).sum()).collect();
-    let mean=scores.iter().sum::<f64>()/scores.len() as f64;
-    let sd=(scores.iter().map(|v|(v-mean).powi(2)).sum::<f64>()/scores.len() as f64).sqrt();
-    (mean as f32,sd.max(0.02) as f32)
-}
-fn run(model_path:&Path)->Result<()>{
-    let spec:ModelSpec=serde_json::from_str(include_str!("../../../../src/shared/index-embedding-model.json"))?;
-    let mut file=File::open(model_path)?;
-    if file.metadata()?.len()!=spec.bytes{return Err("model file has the wrong length".into())}
-    let mut hash=Sha256::new();io::copy(&mut file,&mut hash)?;
-    if format!("{:x}",hash.finalize())!=spec.sha256{return Err("model checksum mismatch".into())}
-    let mut backend=LlamaBackend::init()?;backend.void_logs();
-    let model=LlamaModel::load_from_file(&backend,model_path,&LlamaModelParams::default().with_n_gpu_layers(0))?;
-    if model.n_embd_out() as usize!=spec.dimension{return Err("model dimension mismatch".into())}
-    let params=LlamaContextParams::default().with_n_ctx(NonZeroU32::new(512)).with_n_batch(512).with_n_ubatch(512).with_embeddings(true).with_n_threads(2).with_n_threads_batch(2);
-    let mut ctx=model.new_context(&backend,params)?;
-    let calibration:Calibration=serde_json::from_str(include_str!("../embedding_calibration.json"))?;
-    for s in &calibration.self_test{
-        let v=vector(&model,&mut ctx,&s.text)?;
-        let cos=v.iter().zip(&s.vector).map(|(a,b)|f64::from(*a)*f64::from(*b)).sum::<f64>()/s.vector.iter().map(|v|f64::from(*v).powi(2)).sum::<f64>().sqrt();
-        if cos<=0.999{return Err(format!("Granite reference cosine {cos:.6} is below its 0.999 minimum").into())}
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+fn vector(model: &LlamaModel, ctx: &mut LlamaContext, input: &str) -> Result<Vec<f32>> {
+    let text = input.chars().take(8000).collect::<String>();
+    let vocab = model.vocab();
+    let mut tokens = vocab.tokenize(text.as_bytes(), true, false);
+    if tokens.len() > 510 {
+        let last = *tokens.last().unwrap();
+        tokens.truncate(509);
+        tokens.push(last);
     }
-    let mut refs=Vec::new();
-    let mut input=io::stdin().lock();let mut out=io::stdout().lock();
-    loop{
-        let mut line=String::new();
-        if (&mut input).take(65537).read_line(&mut line)?==0{break}
-        if line.len()>65536{return Err("oversized input".into())}
-        let r:Request=serde_json::from_str(&line)?;
-        let v=vector(&model,&mut ctx,&r.text)?;
-        let calibration=if r.query{
-            if refs.is_empty(){for t in &calibration.texts{refs.push(vector(&model,&mut ctx,t)?);}}
-            Some([baseline(&v,&refs[..calibration.ranking_count]),baseline(&v,&refs)])
-        }else{None};
-        serde_json::to_writer(&mut out,&Response{vector:v,baseline:calibration})?;out.write_all(b"\n")?;out.flush()?;
-    }Ok(())
+    if tokens.is_empty() {
+        return Err("empty embedding input".into());
+    }
+    let mut batch = LlamaBatch::new(512, 1);
+    batch.add_sequence(&tokens, 0, true)?;
+    ctx.encode(&mut batch)?;
+    let mut values = ctx.embeddings_seq_ith(0)?.to_vec();
+    let length = values
+        .iter()
+        .map(|v| f64::from(*v).powi(2))
+        .sum::<f64>()
+        .sqrt();
+    if values.len() != 384 || !length.is_finite() || length == 0. {
+        return Err("invalid model output".into());
+    }
+    for x in &mut values {
+        *x = (f64::from(*x) / length) as f32
+    }
+    Ok(values)
 }
-fn main(){
-    let path=std::env::args_os().nth(1).unwrap_or_default();if let Err(e)=run(Path::new(&path)){eprintln!("{e}");std::process::exit(1)}
+fn baseline(query: &[f32], references: &[Vec<f32>]) -> (f32, f32) {
+    let scores: Vec<f64> = references
+        .iter()
+        .map(|v| {
+            query
+                .iter()
+                .zip(v)
+                .map(|(a, b)| f64::from(*a) * f64::from(*b))
+                .sum()
+        })
+        .collect();
+    let mean = scores.iter().sum::<f64>() / scores.len() as f64;
+    let sd = (scores.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / scores.len() as f64).sqrt();
+    (mean as f32, sd.max(0.02) as f32)
+}
+fn run(model_path: &Path) -> Result<()> {
+    let spec: ModelSpec = serde_json::from_str(include_str!(
+        "../../../../src/shared/index-embedding-model.json"
+    ))?;
+    let mut file = File::open(model_path)?;
+    if file.metadata()?.len() != spec.bytes {
+        return Err("model file has the wrong length".into());
+    }
+    let mut hash = Sha256::new();
+    io::copy(&mut file, &mut hash)?;
+    if format!("{:x}", hash.finalize()) != spec.sha256 {
+        return Err("model checksum mismatch".into());
+    }
+    let mut backend = LlamaBackend::init()?;
+    backend.void_logs();
+    use std::os::fd::AsRawFd;
+    #[cfg(target_os = "linux")]
+    let fd_path = std::path::PathBuf::from(format!("/proc/self/fd/{}", file.as_raw_fd()));
+    #[cfg(target_os = "macos")]
+    let fd_path = std::path::PathBuf::from(format!("/dev/fd/{}", file.as_raw_fd()));
+    let model = LlamaModel::load_from_file(
+        &backend,
+        &fd_path,
+        &LlamaModelParams::default().with_n_gpu_layers(0),
+    )?;
+    if model.n_embd_out() as usize != spec.dimension {
+        return Err("model dimension mismatch".into());
+    }
+    let params = LlamaContextParams::default()
+        .with_n_ctx(NonZeroU32::new(512))
+        .with_n_batch(512)
+        .with_n_ubatch(512)
+        .with_embeddings(true)
+        .with_n_threads(2)
+        .with_n_threads_batch(2);
+    let mut ctx = model.new_context(&backend, params)?;
+    let calibration: Calibration =
+        serde_json::from_str(include_str!("../embedding_calibration.json"))?;
+    for s in &calibration.self_test {
+        let v = vector(&model, &mut ctx, &s.text)?;
+        let cos = v
+            .iter()
+            .zip(&s.vector)
+            .map(|(a, b)| f64::from(*a) * f64::from(*b))
+            .sum::<f64>()
+            / s.vector
+                .iter()
+                .map(|v| f64::from(*v).powi(2))
+                .sum::<f64>()
+                .sqrt();
+        if cos <= 0.999 {
+            return Err(
+                format!("Granite reference cosine {cos:.6} is below its 0.999 minimum").into(),
+            );
+        }
+    }
+    let mut refs = Vec::new();
+    let (requests, incoming) = std::sync::mpsc::sync_channel(1);
+    std::thread::spawn(move || {
+        let mut input = io::stdin().lock();
+        loop {
+            let mut line = String::new();
+            if !matches!((&mut input).take(65537).read_line(&mut line),Ok(n)if n>0&&n<=65536) {
+                break;
+            }
+            if requests.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    let mut out = io::stdout().lock();
+    // Reclaim model and inference memory between sessions.
+    while let Ok(line) = incoming.recv_timeout(std::time::Duration::from_secs(60)) {
+        if line.len() > 65536 {
+            return Err("oversized input".into());
+        }
+        let r: Request = serde_json::from_str(&line)?;
+        let v = vector(&model, &mut ctx, &r.text)?;
+        let calibration = if r.query {
+            if refs.is_empty() {
+                for t in &calibration.texts {
+                    refs.push(vector(&model, &mut ctx, t)?);
+                }
+            }
+            Some([
+                baseline(&v, &refs[..calibration.ranking_count]),
+                baseline(&v, &refs),
+            ])
+        } else {
+            None
+        };
+        serde_json::to_writer(
+            &mut out,
+            &Response {
+                vector: v,
+                baseline: calibration,
+            },
+        )?;
+        out.write_all(b"\n")?;
+        out.flush()?;
+    }
+    Ok(())
+}
+fn main() {
+    let path = std::env::args_os().nth(1).unwrap_or_default();
+    if let Err(e) = run(Path::new(&path)) {
+        eprintln!("{e}");
+        std::process::exit(1)
+    }
 }

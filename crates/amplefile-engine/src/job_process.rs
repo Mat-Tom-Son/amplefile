@@ -1,0 +1,281 @@
+//! One supervisor owns the group leader until all native signals have been
+//! issued. Terminal jobs use a real PTY so stdin, output and line discipline
+//! survive the turn that launched the job.
+use super::{Engine, Value, job_output, lock, now, stamp, store};
+use rustix::process::{Pid, WaitIdOptions, waitid};
+use serde_json::json;
+use std::{
+    fs::File,
+    io::{self, Read},
+    os::{
+        fd::{AsRawFd, FromRawFd, OwnedFd},
+        unix::{net::UnixStream, process::CommandExt},
+    },
+    path::Path,
+    process::{Command, ExitStatus, Stdio},
+    time::{Duration, Instant},
+};
+
+struct Group {
+    child: std::process::Child,
+    reaped: bool,
+}
+impl Group {
+    fn signal(&self, signum: i32) {
+        if !self.reaped {
+            unsafe {
+                libc::kill(-(self.child.id() as i32), signum);
+            }
+        }
+    }
+}
+impl Drop for Group {
+    fn drop(&mut self) {
+        if !self.reaped {
+            self.signal(libc::SIGKILL);
+            let _ = self.child.wait();
+        }
+    }
+}
+pub(super) fn signal_name(signal: i32) -> String {
+    match signal {
+        libc::SIGTERM => "SIGTERM",
+        libc::SIGKILL => "SIGKILL",
+        libc::SIGINT => "SIGINT",
+        libc::SIGHUP => "SIGHUP",
+        libc::SIGPIPE => "SIGPIPE",
+        libc::SIGSEGV => "SIGSEGV",
+        _ => return format!("SIG{signal}"),
+    }
+    .to_owned()
+}
+fn fingerprint(pid: i32) -> Option<String> {
+    let output = Command::new("/bin/ps")
+        .args(["-p", &pid.to_string(), "-o", "lstart="])
+        .env("LC_ALL", "C")
+        .output()
+        .ok()?;
+    let text = String::from_utf8(output.stdout).ok()?.trim().to_owned();
+    (!text.is_empty() && output.status.success()).then_some(text)
+}
+pub(super) fn recover(r: &Value) {
+    // Never act on a bare PID: the command may have been replaced by another
+    // user's process since the record was written.
+    let Some(pid) = r["pid"]
+        .as_i64()
+        .and_then(|v| i32::try_from(v).ok())
+        .filter(|v| *v > 1)
+    else {
+        return;
+    };
+    if let Some(expected) = r["processStartedAt"].as_str()
+        && fingerprint(pid).as_deref() == Some(expected)
+        && unsafe { libc::getpgid(pid) } == pid
+    {
+        unsafe {
+            libc::kill(-pid, libc::SIGKILL);
+        }
+    }
+}
+fn channels(command: &mut Command, pty: bool) -> io::Result<(File, Option<File>)> {
+    if pty {
+        let mut master = -1;
+        let mut slave = -1;
+        if unsafe {
+            libc::openpty(
+                &mut master,
+                &mut slave,
+                std::ptr::null_mut(),
+                std::ptr::null(),
+                std::ptr::null(),
+            )
+        } != 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        let read = unsafe { File::from_raw_fd(master) };
+        let child = unsafe { File::from_raw_fd(slave) };
+        rustix::io::fcntl_setfd(&read, rustix::io::FdFlags::CLOEXEC)?;
+        rustix::io::fcntl_setfd(&child, rustix::io::FdFlags::CLOEXEC)?;
+        command
+            .stdin(child.try_clone()?)
+            .stdout(child.try_clone()?)
+            .stderr(child);
+        unsafe {
+            command.pre_exec(|| {
+                if libc::setsid() < 0 || libc::ioctl(0, libc::TIOCSCTTY as _, 0) < 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        let write = read.try_clone()?;
+        Ok((read, Some(write)))
+    } else {
+        let (read, write) = UnixStream::pair()?;
+        let child = File::from(OwnedFd::from(write));
+        command
+            .stdin(Stdio::null())
+            .stdout(child.try_clone()?)
+            .stderr(child)
+            .process_group(0);
+        Ok((File::from(OwnedFd::from(read)), None))
+    }
+}
+pub(super) fn run(e: &Engine, r: &Value) -> io::Result<(ExitStatus, Value)> {
+    let jobs = &e.inner.jobs;
+    let id = r["jobId"].as_str().unwrap();
+    let dir = jobs.dir.join(id);
+    let cwd = Path::new(r["cwd"].as_str().unwrap());
+    let mut cmd = Command::new(if Path::new("/bin/bash").is_file() {
+        "/bin/bash"
+    } else {
+        "/bin/sh"
+    });
+    let source = r["command"].as_str().unwrap();
+    if source.len() < 64 * 1024 {
+        cmd.args(["-c", source]);
+    } else {
+        let file = dir.join("command.sh");
+        store::atomic(&file, source.as_bytes())?;
+        cmd.arg(file);
+    }
+    cmd.current_dir(cwd)
+        .env("AMPLEFILE_JOB_ID", id)
+        .env("AMPLEFILE_CLI_STATE_DIR", &e.inner.store.base);
+    let (mut pipe, input) = channels(&mut cmd, r["interactive"] == true)?;
+    rustix::fs::fcntl_setfl(
+        &pipe,
+        rustix::fs::fcntl_getfl(&pipe)? | rustix::fs::OFlags::NONBLOCK,
+    )?;
+    #[cfg(target_os = "linux")]
+    {
+        let parent = std::process::id() as i32;
+        unsafe {
+            cmd.pre_exec(move || {
+                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) < 0
+                    || libc::getppid() != parent
+                {
+                    return Err(io::Error::other("The job owner exited."));
+                }
+                Ok(())
+            });
+        }
+    }
+    let mut writer = job_output::Writer::new(&dir)?;
+    let mut st = lock(&jobs.state);
+    if st.live.get(id).is_none_or(|l| l.stop.is_some()) {
+        return Err(io::Error::new(
+            io::ErrorKind::Interrupted,
+            "The job was stopped before its command ran.",
+        ));
+    }
+    let mut proc = Group {
+        child: cmd.spawn()?,
+        reaped: false,
+    };
+    drop(cmd);
+    let pid = proc.child.id() as i32;
+    let start = Instant::now();
+    let mut running = r.clone();
+    running["state"] = "running".into();
+    running["pid"] = json!(pid);
+    running["processStartedAt"] = json!(fingerprint(pid));
+    let at = stamp(now());
+    running["startedAt"] = json!(at);
+    running["updatedAt"] = json!(at);
+    jobs.save(&mut st, &running)?;
+    st.live.get_mut(id).unwrap().input = input;
+    drop(st);
+    let mut terminated = false;
+    let mut read_buf = [0; 16384];
+    let mut serving_tail = String::new();
+    let serving =
+        regex::Regex::new(r"https?://(?:localhost|127\.0\.0\.1|\[::1\]):[0-9]{1,5}").unwrap();
+    loop {
+        let mut dirty = false;
+        for _ in 0..32 {
+            match pipe.read(&mut read_buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    writer.write(&read_buf[..n])?;
+                    dirty = true;
+                    if running["serving"].is_null() {
+                        serving_tail.push_str(&String::from_utf8_lossy(&read_buf[..n]));
+                        if let Some(m) = serving.find(&serving_tail) {
+                            running["serving"] = m.as_str().into();
+                        }
+                        let cut = serving_tail
+                            .floor_char_boundary(serving_tail.len().saturating_sub(256));
+                        serving_tail.drain(..cut);
+                    }
+                }
+                Err(err)
+                    if err.kind() == io::ErrorKind::WouldBlock
+                        || err.raw_os_error() == Some(libc::EIO) =>
+                {
+                    break;
+                }
+                Err(err) => return Err(err),
+            }
+        }
+        let mut st = lock(&jobs.state);
+        let live = st.live.get_mut(id).unwrap();
+        if r["timeoutSeconds"]
+            .as_u64()
+            .is_some_and(|v| start.elapsed() >= Duration::from_secs(v))
+        {
+            live.stop.get_or_insert(("timeout", Instant::now()));
+        }
+        if let Some((_, since)) = live.stop {
+            if !terminated {
+                proc.signal(libc::SIGTERM);
+                terminated = true;
+            } else if since.elapsed() >= Duration::from_secs(5) {
+                proc.signal(libc::SIGKILL);
+            }
+        }
+        if dirty {
+            running["output"] = writer.counters();
+            st.records.insert(id.into(), running.clone());
+            jobs.signal(&mut st);
+        }
+        drop(st);
+        if waitid(
+            rustix::process::WaitId::Pid(Pid::from_raw(pid).unwrap()),
+            WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT,
+        )?
+        .is_some()
+        {
+            // A retained group leader keeps the group id unavailable for reuse.
+            proc.signal(libc::SIGKILL);
+            let status = proc.child.wait()?;
+            proc.reaped = true;
+            loop {
+                match pipe.read(&mut read_buf) {
+                    Ok(0) => break,
+                    Ok(n) => writer.write(&read_buf[..n])?,
+                    Err(err)
+                        if err.kind() == io::ErrorKind::WouldBlock
+                            || err.raw_os_error() == Some(libc::EIO) =>
+                    {
+                        break;
+                    }
+                    Err(err) => return Err(err),
+                }
+            }
+            return Ok((status, writer.counters()));
+        }
+        let mut poll = libc::pollfd {
+            fd: pipe.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        unsafe {
+            libc::poll(&mut poll, 1, 100);
+        }
+        if poll.revents & libc::POLLHUP != 0 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}

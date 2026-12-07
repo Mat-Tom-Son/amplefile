@@ -215,7 +215,7 @@ fn real_child(dir: &OwnedFd, name: &CStr) -> io::Result<OwnedFd> {
         Mode::empty(),
     )?)
 }
-fn clear_stage(dir: &OwnedFd) -> io::Result<()> {
+pub(super) fn clear_stage(dir: &OwnedFd) -> io::Result<()> {
     fs::fchmod(dir, Mode::from_raw_mode(0o700))?;
     for entry in fs::Dir::read_from(dir)? {
         let entry = entry?;
@@ -271,6 +271,7 @@ struct CopyPolicy<'a> {
     source_owner: Option<&'a Scope>,
     allow_top_link: bool,
     omit_reserved: bool,
+    preserve_whole_tree: bool,
     destination: (u64, u64),
 }
 
@@ -287,6 +288,23 @@ fn copy_tree(
         DiskType::Symlink if !top || policy.allow_top_link => {
             let target = fs::readlinkat(source, src, Vec::new())?;
             fs::symlinkat(target.as_c_str(), dest, name)?;
+            if policy.preserve_whole_tree {
+                fs::utimensat(
+                    dest,
+                    name,
+                    &fs::Timestamps {
+                        last_access: fs::Timespec {
+                            tv_sec: info.st_atime,
+                            tv_nsec: info.st_atime_nsec as _,
+                        },
+                        last_modification: fs::Timespec {
+                            tv_sec: info.st_mtime,
+                            tv_nsec: info.st_mtime_nsec as _,
+                        },
+                    },
+                    AtFlags::SYMLINK_NOFOLLOW,
+                )?;
+            }
         }
         DiskType::RegularFile => {
             let mut input = File::from(fs::openat(
@@ -319,6 +337,11 @@ fn copy_tree(
                 return Err(invalid("A folder cannot be copied into itself."));
             }
             let input = real_child(source, src)?;
+            if !crate::portable::same_mount(source, &input)? {
+                return Err(invalid(
+                    "A mounted subtree cannot be copied as part of this operation.",
+                ));
+            }
             if let Some(scope) = policy.source_owner {
                 scope.assert_own_dir(&input)?;
             }
@@ -334,13 +357,15 @@ fn copy_tree(
                 if matches!(child.to_bytes(), b"." | b"..") {
                     continue;
                 }
-                if child.to_str().is_ok_and(|s| {
-                    if policy.omit_reserved {
-                        path_reserved(Path::new(s))
-                    } else {
-                        folded(s) == ".amplefile"
-                    }
-                }) {
+                if !policy.preserve_whole_tree
+                    && child.to_str().is_ok_and(|s| {
+                        if policy.omit_reserved {
+                            path_reserved(Path::new(s))
+                        } else {
+                            folded(s) == ".amplefile"
+                        }
+                    })
+                {
                     continue;
                 }
                 copy_tree(policy, &input, child, &output, child, false)?;
@@ -359,7 +384,11 @@ fn copy_tree(
 // A published item is withdrawn only if the entire copy still has the same
 // identities and times recorded before publication. Never erase later edits.
 pub(super) fn fingerprint(parent: &OwnedFd, name: &CStr) -> io::Result<Vec<u8>> {
-    fn walk(dir: &OwnedFd, name: &CStr, top: bool, hash: &mut Sha256) -> io::Result<()> {
+    fn walk(dir: &OwnedFd, name: &CStr, depth: usize, hash: &mut Sha256) -> io::Result<()> {
+        if depth > 256 {
+            return Err(invalid("This tree is too deep to verify."));
+        }
+        let top = depth == 0;
         let s = fs::statat(dir, name, AtFlags::SYMLINK_NOFOLLOW)?;
         for v in [
             s.st_dev as i128,
@@ -377,6 +406,11 @@ pub(super) fn fingerprint(parent: &OwnedFd, name: &CStr) -> io::Result<Vec<u8>> 
         }
         if DiskType::from_raw_mode(s.st_mode) == DiskType::Directory {
             let child = real_child(dir, name)?;
+            if !crate::portable::same_mount(dir, &child)? {
+                return Err(invalid(
+                    "A mounted subtree cannot be changed by this operation.",
+                ));
+            }
             let mut names = Vec::new();
             for e in fs::Dir::read_from(&child)? {
                 let e = e?;
@@ -387,13 +421,13 @@ pub(super) fn fingerprint(parent: &OwnedFd, name: &CStr) -> io::Result<Vec<u8>> 
             names.sort();
             for entry in names {
                 hash.update(entry.as_bytes_with_nul());
-                walk(&child, &entry, false, hash)?;
+                walk(&child, &entry, depth + 1, hash)?;
             }
         }
         Ok(())
     }
     let mut hash = Sha256::new();
-    walk(parent, name, true, &mut hash)?;
+    walk(parent, name, 0, &mut hash)?;
     Ok(hash.finalize().to_vec())
 }
 
@@ -620,6 +654,7 @@ fn copy_batch<T>(
         source_owner: sources.owner,
         allow_top_link: plain,
         omit_reserved: plain,
+        preserve_whole_tree: false,
         destination: (crate::portable::device(&pinned), pinned.st_ino),
     };
     let mut stage = Stage::new(parent)?;
@@ -744,15 +779,47 @@ pub fn rename_entry(
     new_name: &str,
 ) -> io::Result<RenamedEntry> {
     safe_name(new_name)?;
+    let to = path
+        .parent()
+        .unwrap_or_else(|| Path::new(""))
+        .join(new_name);
+    relocate(state, folder, path, &to, true)
+}
+/// Same-folder moves preserve the original filesystem entry and carry a targeted
+/// inverse. The host holds its active-work fence from admission through effect.
+pub fn move_entry(
+    state: &Path,
+    folder: &ConnectedFolder,
+    path: &Path,
+    to_dir: &Path,
+) -> io::Result<RenamedEntry> {
+    if !to_dir.as_os_str().is_empty() {
+        relative(to_dir)?;
+    }
+    let name = path
+        .file_name()
+        .ok_or_else(|| invalid("Choose a file or folder to move."))?;
+    relocate(state, folder, path, &to_dir.join(name), false)
+}
+fn relocate(
+    state: &Path,
+    folder: &ConnectedFolder,
+    path: &Path,
+    to: &Path,
+    rename: bool,
+) -> io::Result<RenamedEntry> {
     let scope = Scope::new(state, folder, true)?;
     let source = relative(path)?;
     let (dir, prior_name) = scope.parent(path)?;
-    let to = path.parent().unwrap().join(new_name);
-    scope.contains(&to)?;
+    let (destination, new_name) = scope.parent(to)?;
+    if to.starts_with(path) {
+        return Err(invalid("Choose a different destination outside the item."));
+    }
+    scope.contains(to)?;
     if scope
         .nested
         .iter()
-        .any(|p| p.starts_with(path) || p.starts_with(&to))
+        .any(|p| p.starts_with(path) || p.starts_with(to))
     {
         return Err(invalid("This item contains a registered Connected Folder."));
     }
@@ -767,47 +834,73 @@ pub fn rename_entry(
         }
         _ => return Err(invalid("Choose a file or folder to rename.")),
     };
-    if exists(&dir, new_name)? {
+    if exists(&destination, &new_name)? {
         return Err(io::Error::new(
             io::ErrorKind::AlreadyExists,
             "That name already exists.",
         ));
     }
-    let to_text = path_text(&to)?;
+    let to_text = path_text(to)?;
     let cp = persist(
         &scope,
         &history,
         Capture::default(),
         Plan {
             kind: "targeted",
-            reason: "pre_rename",
-            label: Some(&format!("Before renaming {source}")),
+            reason: if rename { "pre_rename" } else { "pre_move" },
+            label: Some(&format!(
+                "Before {} {source}",
+                if rename { "renaming" } else { "moving" }
+            )),
             roots: vec![],
             delete: vec![],
             moves: vec![serde_json::json!({"fromPath":to_text,"toPath":source})],
         },
     )?;
     let id = cp.checkpoint.checkpoint_id;
-    let action = || -> io::Result<()> {
+    let old = std::ffi::CString::new(prior_name.as_str()).map_err(io::Error::other)?;
+    let new = std::ffi::CString::new(new_name.as_str()).map_err(io::Error::other)?;
+    let locations = || {
         check_parent(&scope, &dir, path, &folder.id)?;
-        let current = fs::statat(&dir, prior_name.as_str(), AtFlags::SYMLINK_NOFOLLOW)?;
-        if current.st_dev != before.st_dev || current.st_ino != before.st_ino {
-            return Err(invalid("The source changed before renaming."));
-        }
-        fs::renameat_with(
-            &dir,
-            prior_name.as_str(),
-            &dir,
-            new_name,
-            RenameFlags::NOREPLACE,
-        )?;
-        Ok(())
+        check_parent(&scope, &destination, to, &folder.id)
     };
-    if let Err(error) = action() {
-        discard_checkpoint(&history, &id)?;
-        return Err(error);
+    let action = move_checked(
+        &dir,
+        &old,
+        &destination,
+        &new,
+        || {
+            locations()?;
+            let current = fs::statat(&dir, old.as_c_str(), AtFlags::SYMLINK_NOFOLLOW)?;
+            if current.st_dev != before.st_dev || current.st_ino != before.st_ino {
+                return Err(invalid("The source changed before moving."));
+            }
+            Ok(())
+        },
+        locations,
+    );
+    match action {
+        Ok(t) if t.original_removed => {}
+        Ok(t) => {
+            return Err(io::Error::other(format!(
+                "The destination copy was preserved. The original {}. {}",
+                if t.partly_removed {
+                    "was partly removed"
+                } else {
+                    "was retained"
+                },
+                t.note.unwrap_or_default()
+            )));
+        }
+        Err(e) => {
+            if !exists(&destination, &new_name)? {
+                discard_checkpoint(&history, &id)?;
+            }
+            return Err(e);
+        }
     }
     fs::fsync(&dir)?;
+    fs::fsync(&destination)?;
     Ok(RenamedEntry {
         from_path: source.into(),
         path: to_text.into(),
@@ -816,3 +909,8 @@ pub fn rename_entry(
         safety_checkpoint_id: id,
     })
 }
+
+#[path = "move_path.rs"]
+mod transfer;
+pub(super) use transfer::move_checked;
+pub use transfer::{MovedPath, move_path};

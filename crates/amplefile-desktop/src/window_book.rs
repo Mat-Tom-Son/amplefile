@@ -1,0 +1,262 @@
+use super::*;
+use gpui::{AnyWindowHandle, Global, WeakEntity, point};
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+struct SavedWindow {
+    id: String,
+    bounds: Option<[f32; 4]>,
+    maximized: bool,
+}
+impl SavedWindow {
+    fn from_window(id: &str, w: &Window) -> Self {
+        let kind = w.window_bounds();
+        let b = kind.get_bounds();
+        Self {
+            id: id.into(),
+            bounds: Some([
+                b.origin.x.into(),
+                b.origin.y.into(),
+                b.size.width.into(),
+                b.size.height.into(),
+            ]),
+            maximized: matches!(kind, WindowBounds::Maximized(_)),
+        }
+    }
+    fn bounds(&self, cx: &App) -> WindowBounds {
+        let centered = Bounds::centered(None, size(px(1280.), px(800.)), cx);
+        let bounds = self
+            .bounds
+            .filter(|v| v.iter().all(|n| n.is_finite()) && v[2] >= 400. && v[3] >= 300.)
+            .map(|v| Bounds::new(point(px(v[0]), px(v[1])), size(px(v[2]), px(v[3]))))
+            .filter(|b| cx.displays().iter().any(|d| d.bounds().intersects(b)))
+            .unwrap_or(centered);
+        if self.maximized {
+            WindowBounds::Maximized(bounds)
+        } else {
+            WindowBounds::Windowed(bounds)
+        }
+    }
+}
+#[derive(Clone, Default, Serialize, Deserialize)]
+struct Saved {
+    windows: Vec<SavedWindow>,
+    front: String,
+}
+struct Active {
+    handle: AnyWindowHandle,
+    tabs: WeakEntity<tabs::FileTabs>,
+}
+pub struct Book {
+    state: PathBuf,
+    saved: Saved,
+    active: HashMap<String, Active>,
+    restoring: bool,
+    pub quitting: bool,
+}
+impl Global for Book {}
+impl Book {
+    fn save(&self) {
+        if !self.restoring
+            && !self.quitting
+            && let Err(e) =
+                preferences::write(&self.state.join("native-window/windows.json"), &self.saved)
+        {
+            eprintln!("Could not save AmpleFile windows: {e}")
+        }
+    }
+}
+pub fn start(state: PathBuf, paths: Vec<PathBuf>, home: PathBuf, cx: &mut App) {
+    let mut saved = preferences::read::<Saved>(&state.join("native-window/windows.json"))
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    let mut seen = BTreeSet::new();
+    saved.windows.retain(|w| {
+        (w.id == "primary" || Uuid::parse_str(&w.id).is_ok()) && seen.insert(w.id.clone())
+    });
+    if saved.windows.is_empty() {
+        saved.windows.push(SavedWindow {
+            id: "primary".into(),
+            ..Default::default()
+        })
+    }
+    let front = saved.front.clone();
+    saved.windows.sort_by_key(|w| w.id == front);
+    let windows = saved.windows.clone();
+    cx.set_global(Book {
+        state: state.clone(),
+        saved,
+        active: HashMap::new(),
+        restoring: true,
+        quitting: false,
+    });
+    let n = windows.len();
+    for (index, s) in windows.into_iter().enumerate() {
+        let path = (index + 1 == n).then(|| paths.first()).flatten().cloned();
+        let explicit = path.is_some();
+        open(
+            path.unwrap_or_else(|| home.clone()),
+            s,
+            explicit,
+            index + 1 == n,
+            cx,
+        );
+    }
+    cx.global_mut::<Book>().restoring = false;
+    cx.global::<Book>().save();
+    for path in paths.into_iter().skip(1) {
+        new(path, cx);
+    }
+}
+pub fn new(path: PathBuf, cx: &mut App) {
+    let s = SavedWindow {
+        id: Uuid::new_v4().to_string(),
+        ..Default::default()
+    };
+    open(path, s, true, false, cx);
+}
+fn open(path: PathBuf, s: SavedWindow, explicit: bool, mark_ready: bool, cx: &mut App) {
+    let state = cx.global::<Book>().state.clone();
+    let options = WindowOptions {
+        window_bounds: Some(s.bounds(cx)),
+        #[cfg(target_os = "linux")]
+        window_decorations: Some(gpui::WindowDecorations::Client),
+        window_min_size: Some(size(px(740.), px(420.))),
+        titlebar: Some(TitlebarOptions {
+            title: Some("AmpleFile".into()),
+            ..Default::default()
+        }),
+        app_id: Some("com.amplefile.desktop.rust-development".into()),
+        ..Default::default()
+    };
+    let id = s.id.clone();
+    let options_id = id.clone();
+    let result = cx.open_window(options, move |w, cx| {
+        let session_file = state.join("native-window").join(if id == "primary" {
+            "tabs.json".into()
+        } else {
+            format!("tabs-{id}.json")
+        });
+        let view = cx
+            .new(|cx| tabs::FileTabs::new(path, state, session_file, explicit, mark_ready, w, cx));
+        let book = cx.global_mut::<Book>();
+        book.active.insert(
+            id.clone(),
+            Active {
+                handle: w.window_handle(),
+                tabs: view.downgrade(),
+            },
+        );
+        if !book.saved.windows.iter().any(|s| s.id == id) {
+            book.saved.windows.push(SavedWindow::from_window(&id, w));
+        }
+        book.saved.front = id.clone();
+        view.update(cx, |_, cx| {
+            let iid = id.clone();
+            cx.observe_window_activation(w, move |_, w, cx| {
+                if w.is_window_active() {
+                    let book = cx.global_mut::<Book>();
+                    book.saved.front = iid.clone();
+                    book.save();
+                }
+            })
+            .detach();
+            cx.observe_window_bounds(w, move |_, w, cx| {
+                let book = cx.global_mut::<Book>();
+                if let Some(saved) = book.saved.windows.iter_mut().find(|f| f.id == id) {
+                    *saved = SavedWindow::from_window(&id, w);
+                    book.save()
+                }
+            })
+            .detach();
+        });
+        cx.new(|cx| Root::new(view, w, cx))
+    });
+    match result {
+        Ok(_) => cx.global::<Book>().save(),
+        Err(e) => eprintln!("Could not restore AmpleFile window {options_id}: {e}"),
+    }
+}
+pub fn closed(cx: &mut App) {
+    let live = cx.windows();
+    let Some(book) = cx.try_global::<Book>() else {
+        return;
+    };
+    if book.quitting {
+        return;
+    }
+    let book = cx.global_mut::<Book>();
+    let previous = book.saved.front.clone();
+    book.active.retain(|_, a| live.contains(&a.handle));
+    if book.active.is_empty() {
+        book.saved.windows.retain(|w| w.id == previous)
+    } else {
+        book.saved
+            .windows
+            .retain(|w| book.active.contains_key(&w.id));
+        if !book.active.contains_key(&previous)
+            && let Some(w) = book.saved.windows.last()
+        {
+            book.saved.front = w.id.clone();
+        }
+    }
+    book.save();
+    if live.is_empty() {
+        cx.quit()
+    }
+}
+pub fn receive(paths: Vec<PathBuf>, cx: &mut App) {
+    let mut paths = paths.into_iter();
+    let front = cx
+        .try_global::<Book>()
+        .and_then(|b| b.active.get(&b.saved.front))
+        .map(|a| (a.handle, a.tabs.clone()));
+    if let Some((handle, tabs)) = front {
+        let path = paths.next();
+        let _ = handle.update(cx, |_, w, cx| {
+            w.activate_window();
+            if let Some(path) = path {
+                let _ = tabs.update(cx, |tabs, cx| tabs.handed(path, w, cx));
+            }
+        });
+    } else {
+        new(
+            paths.next().unwrap_or_else(|| {
+                env::var_os("HOME")
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| "/".into())
+            }),
+            cx,
+        )
+    }
+    for path in paths {
+        new(path, cx)
+    }
+}
+
+pub fn before_quit(cx: &mut App) {
+    let handles = cx
+        .global::<Book>()
+        .active
+        .values()
+        .map(|v| v.tabs.clone())
+        .collect::<Vec<_>>();
+    for weak in handles {
+        if let Some(tabs) = weak.upgrade() {
+            tabs.read(cx).save(cx);
+        }
+    }
+    cx.global::<Book>().save();
+    cx.global_mut::<Book>().quitting = true;
+}
+
+pub fn front_folder(cx: &App) -> Option<ConnectedFolder> {
+    let b = cx.try_global::<Book>()?;
+    b.active
+        .get(&b.saved.front)?
+        .tabs
+        .upgrade()?
+        .read(cx)
+        .front_folder(cx)
+}

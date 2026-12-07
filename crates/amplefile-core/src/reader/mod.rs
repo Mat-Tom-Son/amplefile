@@ -1,0 +1,145 @@
+//! Only opaque bytes and the requested reader mode cross into the helper.
+mod contract;
+pub(crate) use contract::{DOCUMENT_BYTES, Outcome, PDF_BYTES, Report};
+use std::{
+    io::{Read, Write},
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    time::{Duration, Instant},
+};
+pub(crate) fn format(path: &Path) -> Option<&'static str> {
+    match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+        "docx" | "docm" | "dotm" | "dotx" => Some("docx"),
+        "xlsx" | "xlsm" | "xltx" | "xltm" => Some("xlsx"),
+        "pptx" | "pptm" | "potx" | "potm" => Some("pptx"),
+        "pdf" => Some("pdf"),
+        "png" | "jpeg" | "jpg" | "gif" | "bmp" | "webp" => Some("picture"),
+        "tiff" | "tif" => Some("tiff"),
+        _ => None,
+    }
+}
+fn worker() -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os("AMPLEFILE_DOCUMENT_READER") {
+        let p = PathBuf::from(p);
+        return p.is_absolute().then_some(p);
+    }
+    Some(
+        std::env::current_exe()
+            .ok()?
+            .parent()?
+            .join("amplefile-document-reader"),
+    )
+}
+fn batch(
+    binary: &Path,
+    format: &str,
+    bytes: &[u8],
+    pictures: bool,
+    start: u32,
+    ocr_remaining: usize,
+) -> Report {
+    let mut command = Command::new(binary);
+    command
+        .current_dir("/")
+        .env_clear()
+        .env("OMP_NUM_THREADS", "1")
+        .env("OMP_THREAD_LIMIT", "1")
+        .env("RAYON_NUM_THREADS", "1")
+        .arg(format)
+        .arg(if pictures { "pictures" } else { "text" })
+        .arg(start.to_string())
+        .arg(ocr_remaining.to_string())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let Ok(mut child) = command.spawn() else {
+        return Report::outcome(Outcome::Unavailable);
+    };
+    let mut input = child.stdin.take().unwrap();
+    let output = child.stdout.take().unwrap();
+    let deadline = Instant::now()
+        + Duration::from_secs(if matches!(format, "docx" | "pptx" | "xlsx") {
+            10
+        } else {
+            60
+        });
+    std::thread::scope(|threads| {
+        let writer = threads.spawn(move || input.write_all(bytes));
+        let reader = threads.spawn(move || {
+            let mut response = Vec::new();
+            output
+                .take((contract::MAX_TEXT * 3 + 1) as u64)
+                .read_to_end(&mut response)
+                .ok()?;
+            Some(response)
+        });
+        let outcome = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    break if status.success() {
+                        Outcome::Read
+                    } else {
+                        Outcome::ReaderEnded
+                    };
+                }
+                Ok(None) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(10))
+                }
+                result => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break if result.is_err() {
+                        Outcome::ReaderEnded
+                    } else {
+                        Outcome::TimedOut
+                    };
+                }
+            }
+        };
+        let wrote = writer.join().ok().is_some_and(|r| r.is_ok());
+        let response = reader.join().ok().flatten();
+        if outcome != Outcome::Read {
+            return Report::outcome(outcome);
+        }
+        if wrote
+            && let Some(data) = response
+            && data.len() <= contract::MAX_TEXT * 3
+            && let Ok(report) = serde_json::from_slice::<Report>(&data)
+            && report.passages.len() <= 2000
+            && report.recognized <= 8
+        {
+            return report;
+        }
+        Report::outcome(Outcome::ReaderEnded)
+    })
+}
+pub(crate) fn read(format: &str, bytes: &[u8], pictures: bool) -> Report {
+    let Some(binary) = worker() else {
+        return Report::outcome(Outcome::Unavailable);
+    };
+    let mut result = Report::outcome(Outcome::Read);
+    let mut offset = 1;
+    let mut budget = 300;
+    let mut total = 0;
+    loop {
+        let report = batch(&binary, format, bytes, pictures, offset, budget);
+        if report.outcome != Outcome::Read {
+            return report;
+        }
+        budget = budget.saturating_sub(report.recognized);
+        result.truncated |= report.truncated;
+        for p in report.passages {
+            total += p.text.len();
+            if total > contract::MAX_TEXT || result.passages.len() >= 2000 {
+                result.truncated = true;
+                return result;
+            }
+            result.passages.push(p);
+        }
+        match report.next_page {
+            Some(next) if format == "pdf" && next > offset && next <= 500 => offset = next,
+            None => return result,
+            _ => return Report::outcome(Outcome::ReaderEnded),
+        }
+    }
+}

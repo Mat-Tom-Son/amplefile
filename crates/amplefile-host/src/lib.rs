@@ -1,7 +1,9 @@
 //! A window can disappear while its Worker runs. One private Engine process
 //! per app profile owns turns; windows and the CLI only hold client handles.
+mod appearance;
 mod chat_edit;
 mod conversation;
+pub use appearance::AppearanceAct;
 pub use chat_edit::ChatEdit;
 mod folder_act;
 pub use conversation::{ConversationAct, Selection};
@@ -11,8 +13,10 @@ pub use history::{HistoryAct, Page};
 pub use window::WindowAction;
 mod wire;
 pub use folder_act::{FolderAct, folder_ref};
+mod command_line;
 mod ledger;
 mod management;
+mod templates;
 use ledger::Ledger;
 pub use management::ManagementAct;
 pub use wire::{ReceiptError, Surface};
@@ -215,7 +219,15 @@ impl HostClient {
         })
     }
     pub fn start_agent(&self, request: TurnRequest) -> io::Result<TurnRecord> {
+        self.start_agent_attached(request, vec![])
+    }
+    pub fn start_agent_attached(
+        &self,
+        request: TurnRequest,
+        attachments: Vec<String>,
+    ) -> io::Result<TurnRecord> {
         self.call(Command::StartAgent {
+            attachments,
             request,
             surface: Surface::Popover,
         })
@@ -235,6 +247,18 @@ impl HostClient {
             selector: folder.map(str::to_owned),
             act,
             surface,
+        })
+    }
+    pub fn engine_operation(
+        &self,
+        id: Uuid,
+        selector: Option<&str>,
+        op: amplefile_engine::EngineOperation,
+    ) -> io::Result<serde_json::Value> {
+        self.call(Command::EngineOperation {
+            id,
+            selector: selector.map(str::to_owned),
+            op,
         })
     }
     pub fn management(
@@ -286,7 +310,16 @@ impl HostClient {
         self.start_from(request, Surface::MainWindow)
     }
     pub fn start_worker(&self, request: TurnRequest, expected_id: &str) -> io::Result<TurnRecord> {
+        self.start_worker_attached(request, expected_id, vec![])
+    }
+    pub fn start_worker_attached(
+        &self,
+        request: TurnRequest,
+        expected_id: &str,
+        attachments: Vec<String>,
+    ) -> io::Result<TurnRecord> {
         self.call(Command::Start {
+            attachments,
             request,
             surface: Surface::MainWindow,
             expected: Some(expected_id.into()),
@@ -294,6 +327,7 @@ impl HostClient {
     }
     pub fn start_from(&self, request: TurnRequest, surface: Surface) -> io::Result<TurnRecord> {
         self.call(Command::Start {
+            attachments: vec![],
             request,
             surface,
             expected: None,
@@ -343,6 +377,7 @@ impl HostClient {
 }
 
 struct Server {
+    appearance_slots: Mutex<std::collections::HashMap<String, appearance::Slot>>,
     automations: amplefile_engine::Automations,
     scheduler: management::Scheduler,
     ledger: Mutex<Ledger>,
@@ -372,7 +407,7 @@ impl Server {
             Command::WindowAction{id,action}=>self.perform(id,action.name(),Surface::MainWindow,||{
                 let mut value=self.window_action(id,action)?;value["receiptId"]=serde_json::json!(id);Ok(value)
             }),
-            Command::StartAgent{request,surface}=>self.perform(request.id,"agent.send",surface,||self.engine.start_agent(request,surface.label(),None)),
+            Command::StartAgent{request,surface,attachments}=>self.perform(request.id,"agent.send",surface,||self.engine.start_agent_attached(request,surface.label(),None,&attachments)),
             Command::AnswerInteraction{turn,interaction,answers}=>Response::from_result(self.engine.answer_interaction(turn,&interaction,answers)),
             Command::ListAgent=>Response::from_result(self.engine.list(None).map(|all|all.into_iter().filter(|r|r.is_agent).collect::<Vec<_>>())),
             Command::Conversation{id,selector,act,surface}=>self.perform(id,act.name(selector.is_none()),surface,||{
@@ -394,11 +429,26 @@ impl Server {
             })()),
             Command::Probe{harness}=>Response::from_result(Ok(self.engine.probe(harness))),
             Command::FolderAct{id,selector,act,surface}=>self.perform(id,act.name(),surface,||self.folder_act(id,selector,act)),
+            Command::EngineOperation{id,selector,op}=>self.perform(id,op.name(),Surface::Cli,||{
+                let reg=amplefile_core::Registry::load(&self.root)?;
+                let owner=selector.as_deref().map(|selector|reg.select(selector)).transpose()?;
+                let owner=owner.map(|f|f.id.as_str());
+                if let Some(removed)=self.engine.removed_folder(owner,&op)? {
+                    let _guard=self.work_fence.write().map_err(|_|io::Error::other("Connected Folder reservation unavailable."))?;
+                    let folder=reg.select(&removed)?;
+                    self.automations.with_folder_removal(&removed,||{
+                        self.assert_settled(folder)?;
+                        self.engine.operate(id,owner,op)
+                    })
+                } else {
+                    self.engine.operate(id,owner,op)
+                }
+            }),
             Command::Ping=>Response::from_result(Ok(())),
             Command::Get{id}=>Response::from_result(self.engine.get(id)),
             Command::List{chat_id}=>Response::from_result(self.engine.list(chat_id.as_deref())),
             Command::Stop{id,receipt_id,surface}=>self.perform(receipt_id,"chat.abort",surface,||self.engine.stop(id)),
-            Command::Start{request,surface,expected}=>self.perform(request.id,"chat.send",surface,||self.start(request,expected.as_deref(),surface,None)),
+            Command::Start{request,surface,expected,attachments}=>self.perform(request.id,"chat.send",surface,||self.start(request,expected.as_deref(),surface,None,&attachments)),
             Command::Register{id,folder,surface}=>self.perform(id,"connected-folders.register",surface,||{
                 let _fence=self.work_fence.write().map_err(|_|io::Error::other("Active work reservation unavailable"))?;
                 let folder=amplefile_core::Registry::connect(&self.root,&folder)?;
@@ -427,14 +477,15 @@ impl Server {
         };
         let result = (|| {
             journal()?.begin(id, name, surface.label())?;
-            let result = effect();
+            let result =
+                effect().and_then(|data| serde_json::to_value(data).map_err(io::Error::other));
             let error = result.as_ref().err().map(|e| match e.kind() {
                 io::ErrorKind::AlreadyExists | io::ErrorKind::WouldBlock => "conflict",
                 io::ErrorKind::NotFound => "notFound",
                 io::ErrorKind::InvalidInput => "usage",
                 _ => "unavailable",
             });
-            journal()?.end(id, name, surface.label(), error)?;
+            journal()?.end(id, name, surface.label(), error, result.as_ref().ok())?;
             result
         })();
         let mut response = Response::from_result(result);
@@ -451,6 +502,7 @@ impl Server {
         expected: Option<&str>,
         surface: Surface,
         parent: Option<Uuid>,
+        attachments: &[String],
     ) -> io::Result<TurnRecord> {
         let _admission = self
             .work_fence
@@ -483,7 +535,7 @@ impl Server {
         }
         request.cwd = path;
         self.engine
-            .start_worker_from(request, &folder.id, surface.label(), parent)
+            .start_worker_attached(request, &folder.id, surface.label(), parent, attachments)
     }
     fn handle(&self, mut stream: UnixStream) -> io::Result<()> {
         stream.set_read_timeout(Some(IO_TIMEOUT))?;
@@ -540,12 +592,15 @@ pub fn serve(root: &Path) -> io::Result<()> {
     }
     let listener = UnixListener::bind(&endpoint.socket)?;
     fs::set_permissions(&endpoint.socket, fs::Permissions::from_mode(0o600))?;
+    amplefile_core::recover_folder_edits(root)?;
     let engine = Engine::open(root)?;
     let automations = amplefile_engine::Automations::open(root, engine.clone())?;
-    let ledger = Ledger::open(&endpoint.state)?;
+    let mut ledger = Ledger::open(&endpoint.state)?;
+    ledger.import_release(root)?;
     let token = publish_token(&endpoint.state, "session")?;
     let cli_token = publish_token(&endpoint.state, "cli-session")?;
     let server = Arc::new(Server {
+        appearance_slots: Default::default(),
         automations,
         scheduler: management::Scheduler::default(),
         ledger: Mutex::new(ledger),

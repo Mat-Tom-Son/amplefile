@@ -143,7 +143,7 @@ pub use restore::{RestoredCheckpoint, restore_checkpoint};
 #[path = "recovery.rs"]
 mod recovery;
 pub use recovery::{
-    DeletedEntry, RecentlyDeletedListing, RestoredEntry, delete_entry, list_recently_deleted,
+    DeletedEntry, RecentlyDeletedListing, RetentionPurge, purge_expired_recently_deleted, set_recently_deleted_retention, RestoredEntry, delete_entry, list_recently_deleted,
     restore_deleted_file_checkpoint, restore_recently_deleted,
 };
 
@@ -151,8 +151,8 @@ pub use recovery::{
 mod entries;
 pub use entries::safe_name as check_entry_name;
 pub use entries::{
-    AddedFiles, CreatedEntry, RenamedEntry, add_files, copy_from_connected_folder, copy_to_plain,
-    create_entry, rename_entry,
+    AddedFiles, CreatedEntry, RenamedEntry, MovedPath, move_path, add_files, copy_from_connected_folder, copy_to_plain,
+    create_entry, move_entry, rename_entry,
 };
 
 struct Scope {
@@ -1004,4 +1004,10 @@ fn checkpoint_delta(
 
 #[path="smart_search.rs"]
 mod smart_search;
-pub use smart_search::{RecallHit, RecallResult, SmartSearchStatus,smart_search,smart_search_status,set_smart_search_enabled,refresh_smart_search};
+pub use smart_search::{AcrossRecallResult, RecallGroup, smart_search_everywhere, RecallOptions,smart_search_scoped,RecallHit, RecallResult, SmartSearchStatus,smart_search,smart_search_status,set_smart_search_enabled,refresh_smart_search};
+
+#[path="recents.rs"] mod recents;
+pub use recents::list_recents;
+
+#[path="review.rs"] mod review;
+pub use review::{HistoryRange,checkpoint_skipped_reasons,compare_history_file,read_history_file};

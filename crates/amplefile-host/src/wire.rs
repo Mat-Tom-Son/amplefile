@@ -18,6 +18,11 @@ pub struct Request {
 #[serde(tag = "method", content = "params", rename_all = "snake_case")]
 pub enum Command {
     Ping,
+    EngineOperation {
+        id: Uuid,
+        selector: Option<String>,
+        op: amplefile_engine::EngineOperation,
+    },
     Management {
         id: Uuid,
         surface: Surface,
@@ -39,6 +44,8 @@ pub enum Command {
         action: crate::WindowAction,
     },
     StartAgent {
+        #[serde(default)]
+        attachments: Vec<String>,
         request: TurnRequest,
         surface: Surface,
     },
@@ -75,6 +82,8 @@ pub enum Command {
         surface: Surface,
     },
     Start {
+        #[serde(default)]
+        attachments: Vec<String>,
         expected: Option<String>,
         request: TurnRequest,
         surface: Surface,
@@ -103,12 +112,28 @@ pub enum Command {
 }
 impl Command {
     pub fn available_to_cli(&self) -> bool {
+        if let Self::Management { act, .. } = self
+            && act.window_only()
+        {
+            return false;
+        }
+        if matches!(
+            self,
+            Self::FolderAct {
+                act: crate::FolderAct::SmartSearchSet(_) | crate::FolderAct::SmartSearchRefresh,
+                ..
+            }
+        ) {
+            return false;
+        }
         matches!(
             self,
-            Self::Management {
-                surface: Surface::Cli,
-                ..
-            } | Self::Ping
+            Self::EngineOperation { .. }
+                | Self::Management {
+                    surface: Surface::Cli,
+                    ..
+                }
+                | Self::Ping
                 | Self::Probe { .. }
                 | Self::ActiveTasks { .. }
                 | Self::Receipt { .. }

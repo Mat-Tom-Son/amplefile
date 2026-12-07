@@ -118,6 +118,9 @@ impl Store {
     }
 
     pub fn deliver(&self, record: &TurnRecord, settled: bool) -> io::Result<()> {
+        if record.compaction {
+            return Ok(());
+        }
         use amplefile_core::{ChatMessage, append_chat_message_pinned};
         let pin = record.connected_folder_id.as_deref();
         if !record.is_agent && pin.is_none() {
@@ -142,6 +145,22 @@ impl Store {
                     .unwrap_or_else(|| request.id.to_string())
                     .into(),
             );
+            if role == "user" && !record.attachments.is_empty() {
+                message.details.insert(
+                    "attachments".into(),
+                    serde_json::json!(
+                        record
+                            .attachments
+                            .iter()
+                            .map(|a| if record.is_agent {
+                                a.reference()
+                            } else {
+                                a.portable()
+                            })
+                            .collect::<Vec<_>>()
+                    ),
+                );
+            }
             if let Some(pin) = pin {
                 append_chat_message_pinned(&request.cwd, pin, &request.chat_id, &message)
             } else {
@@ -177,7 +196,8 @@ impl Store {
                 .get_or_insert_with(|| format!("The Chat transcript could not be saved: {error}"));
             self.save(record)?;
         }
-        if record.status == TurnStatus::Succeeded
+        if !record.compaction
+            && record.status == TurnStatus::Succeeded
             && let Some(id) = &record.session_id
         {
             let path = self.session_path(&record.request, record.connected_folder_id.as_deref());
@@ -267,7 +287,7 @@ impl Store {
     fn turn_path(&self, id: Uuid) -> PathBuf {
         self.root.join("turns").join(format!("{id}.json"))
     }
-    fn session_path(&self, request: &TurnRequest, pin: Option<&str>) -> PathBuf {
+    pub(crate) fn session_path(&self, request: &TurnRequest, pin: Option<&str>) -> PathBuf {
         let mut hash = Sha256::new();
         for value in [
             pin.map_or(request.cwd.as_os_str().as_bytes(), str::as_bytes),

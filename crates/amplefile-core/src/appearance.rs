@@ -1,0 +1,246 @@
+//! Read and atomically update the released, machine-local appearance format.
+//! Only the closed customization fields pass from proposals into the window.
+use crate::{portable::*, registry::valid_id};
+use rustix::fs::{self, FlockOperation};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{io, os::fd::OwnedFd, path::Path};
+fn hex(v: &Value) -> Option<String> {
+    let s = v.as_str()?.trim().to_ascii_lowercase();
+    (s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit()))
+        .then_some(s)
+}
+pub fn accent(color: &str) -> io::Result<Value> {
+    let h = hex(&json!(color)).ok_or_else(|| invalid("Use a six-digit hex color."))?;
+    let linear = |i| {
+        let n = u8::from_str_radix(&h[i..i + 2], 16).unwrap() as f64 / 255.;
+        if n <= 0.04045 {
+            n / 12.92
+        } else {
+            ((n + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let (r, g, b) = (linear(1), linear(3), linear(5));
+    let l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b).cbrt();
+    let m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b).cbrt();
+    let s = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b).cbrt();
+    let a = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
+    let b = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+    let c = a.hypot(b);
+    let hue = if c < 0.000001 {
+        0.
+    } else {
+        b.atan2(a).to_degrees().rem_euclid(360.)
+    };
+    let rounded = |v: f64, precision: f64| {
+        let n = (v * precision).round() / precision;
+        if n.fract() == 0. {
+            json!(n as i64)
+        } else {
+            json!(n)
+        }
+    };
+    Ok(json!({"schema":2,"hue":rounded(hue,10000.),"chroma":rounded(c,1000000.),"referenceHex":h}))
+}
+pub fn normalize_appearance(v: &Value, upgrade: bool) -> Value {
+    let mut result = json!({});
+    for (key, old) in [("primary", "color"), ("secondary", "color2")] {
+        let a = &v[key];
+        if a["schema"] == 2
+            && a["hue"].is_number()
+            && a["chroma"].is_number()
+            && let Some(h) = hex(&a["referenceHex"])
+        {
+            result["schema"] = 2.into();
+            result[key] = accent(&h).unwrap();
+        } else if let Some(h) = hex(&v[old]) {
+            if upgrade {
+                result["schema"] = 2.into();
+                result[key] = accent(&h).unwrap();
+            } else {
+                if old == "color" {
+                    result["schema"] = 1.into();
+                }
+                result[old] = json!(h);
+            }
+        }
+    }
+    if let Some(icon) = v["iconName"]
+        .as_str()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| {
+            !s.is_empty()
+                && s.len() <= 64
+                && s.bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        })
+    {
+        result["iconName"] = json!(icon);
+    }
+    for (key, valid) in [
+        (
+            "bannerName",
+            &[
+                "none",
+                "classic",
+                "mist",
+                "horizon",
+                "aurora",
+                "halftone",
+                "blueprint",
+                "pinstripe",
+                "ribbon",
+                "bold",
+            ][..],
+        ),
+        ("bannerImagePosition", &["top", "center", "bottom"]),
+        ("bannerPreset", &["tide", "ember", "fold", "dusk"]),
+        ("bannerLayout", &["card", "compact", "band", "cover"]),
+        ("bannerIconStyle", &["none", "plain", "square", "circle"]),
+        ("bannerTitleFill", &["frosted", "solid", "accent", "none"]),
+    ] {
+        if let Some(s) = v[key].as_str().filter(|s| valid.contains(s)) {
+            result[key] = json!(s);
+        }
+    }
+    if let Some(image) = v.get("bannerImage") {
+        if image.is_null() {
+            result["bannerImage"] = Value::Null;
+        } else if let Some(url) = image.as_str().filter(|s| {
+            s.len() <= 700000
+                && ["png", "jpeg", "webp", "gif", "bmp"].iter().any(|t| {
+                    s.get(..format!("data:image/{t};base64,").len())
+                        .is_some_and(|head| {
+                            head.eq_ignore_ascii_case(&format!("data:image/{t};base64,"))
+                        })
+                })
+        }) {
+            result["bannerImage"] = json!(url);
+        }
+    }
+    let fr = &v["bannerFraming"];
+    if let (Some(x), Some(y), Some(z)) = (fr["x"].as_f64(), fr["y"].as_f64(), fr["zoom"].as_f64())
+        && (0. ..=100.).contains(&x)
+        && (0. ..=100.).contains(&y)
+        && (1. ..=2.).contains(&z)
+    {
+        result["bannerFraming"] = json!({"x":fr["x"],"y":fr["y"],"zoom":fr["zoom"]});
+    }
+    if !result
+        .as_object()
+        .unwrap()
+        .iter()
+        .any(|(k, v)| k != "schema" && !v.is_null())
+    {
+        return Value::Null;
+    }
+    result
+}
+fn loaded(dir: &OwnedFd) -> io::Result<Value> {
+    let mut first = None;
+    for name in ["appearance.json", "appearance.json.bak"] {
+        match optional(json_at::<Value>(dir, name, 64 * 1024 * 1024)) {
+            Ok(Some(state)) if state["version"].as_u64().is_some_and(|n| n > 2) => {
+                return Err(invalid("This appearance file requires a newer AmpleFile."));
+            }
+            Ok(Some(state)) if state["customizations"].is_object() => return Ok(state),
+            Ok(None) => {}
+            Ok(Some(_)) => {
+                first.get_or_insert_with(|| invalid("Invalid appearance file."));
+            }
+            Err(e) => {
+                first.get_or_insert(e);
+            }
+        }
+    }
+    if let Some(e) = first {
+        return Err(e);
+    }
+    Ok(json!({"version":2,"revision":0,"customizations":{}}))
+}
+pub fn read_appearance(state: &Path, id: &str) -> io::Result<Value> {
+    let dir = root_dir_no_link(state)?;
+    Ok(normalize_appearance(
+        &loaded(&dir)?["customizations"][id],
+        false,
+    ))
+}
+/// The caller computes both the next value and its receipt while holding the
+/// same lock as the subsequent save, so a stale undo cannot replace an edit.
+pub fn update_appearance<T>(
+    state: &Path,
+    id: &str,
+    edit: impl FnOnce(&Value) -> io::Result<(Value, T)>,
+) -> io::Result<T> {
+    if !valid_id(id) {
+        return Err(invalid("Invalid Connected Folder identity."));
+    }
+    let dir = root_dir_no_link(state)?;
+    fs::flock(&dir, FlockOperation::LockExclusive)?;
+    let mut state = loaded(&dir)?;
+    let current = normalize_appearance(&state["customizations"][id], false);
+    let (next, out) = edit(&current)?;
+    if next == current {
+        return Ok(out);
+    }
+    atomic_json(&dir, "appearance.json.bak", &state, true)?;
+    let revision = state["revision"]
+        .as_u64()
+        .unwrap_or(0)
+        .checked_add(1)
+        .ok_or_else(|| invalid("Appearance revision overflow."))?;
+    state["version"] = 2.into();
+    state["revision"] = json!(revision);
+    let map = state["customizations"].as_object_mut().unwrap();
+    if next.is_null() {
+        map.remove(id);
+    } else {
+        map.insert(id.to_owned(), next);
+    }
+    atomic_json(&dir, "appearance.json", &state, true)?;
+    Ok(out)
+}
+pub fn appearance_ref(v: &Value) -> Option<String> {
+    if v.is_null() {
+        return None;
+    }
+    fn ordered(v: &Value, keys: &[&str]) -> String {
+        let mut fields = vec![];
+        for &k in keys {
+            if let Some(item) = v.get(k) {
+                let value = match k {
+                    "primary" | "secondary" => {
+                        ordered(item, &["schema", "hue", "chroma", "referenceHex"])
+                    }
+                    "bannerFraming" => ordered(item, &["x", "y", "zoom"]),
+                    _ => item.to_string(),
+                };
+                fields.push(format!("{}:{value}", json!(k)));
+            }
+        }
+        format!("{{{}}}", fields.join(","))
+    }
+    let bytes = ordered(
+        v,
+        &[
+            "schema",
+            "primary",
+            "color",
+            "secondary",
+            "color2",
+            "iconName",
+            "bannerName",
+            "bannerImage",
+            "bannerImagePosition",
+            "bannerPreset",
+            "bannerFraming",
+            "bannerLayout",
+            "bannerIconStyle",
+            "bannerTitleFill",
+        ],
+    );
+    Some(format!(
+        "sha256:{:.16}",
+        format!("{:x}", Sha256::digest(bytes))
+    ))
+}

@@ -187,3 +187,64 @@ fn released_app_reads_native_records_and_restores_a_native_snapshot() -> io::Res
     );
     Ok(())
 }
+
+#[test]
+fn review_is_bound_to_the_checkpoint_path_and_produces_paginated_utf8_and_a_bounded_diff()
+-> io::Result<()> {
+    use amplefile_core::{
+        HistoryRange, compare_history_file, move_entry, read_history_file, restore_checkpoint,
+    };
+    let temp = tempdir()?;
+    let root = temp.path().join("folder");
+    fs::create_dir(&root)?;
+    let state = temp.path().join("state");
+    let f = Registry::connect(&state, &root)?;
+    let p = Path::new("plans.txt");
+    fs::write(root.join(p), "A💾 changes\nline two\n")?;
+    let first = save_checkpoint(&state, &f, None)?.checkpoint.checkpoint_id;
+    let result = read_history_file(
+        &state,
+        &f,
+        p,
+        &first,
+        HistoryRange {
+            offset: Some(0),
+            length: Some(4),
+            expected_sha256: None,
+        },
+    )?;
+    assert_eq!(result["range"]["text"], "A");
+    assert_eq!(result["range"]["nextOffsetBytes"], 1);
+    assert!(
+        read_history_file(
+            &state,
+            &f,
+            p,
+            &first,
+            HistoryRange {
+                offset: Some(2),
+                length: None,
+                expected_sha256: None
+            }
+        )
+        .is_err()
+    );
+    fs::write(root.join(p), "A💾 changes\nline three\n")?;
+    let diff = compare_history_file(&state, &f, p, &first, None)?;
+    assert_eq!(diff["change"], "modified");
+    assert!(
+        diff["diff"]["text"]
+            .as_str()
+            .unwrap()
+            .contains("@@ -1,2 +1,2 @@\n A💾 changes\n-line two\n+line three\n")
+    );
+    fs::create_dir(root.join("dest"))?;
+    let m = move_entry(&state, &f, p, Path::new("dest"))?;
+    assert!(root.join("dest/plans.txt").is_file());
+    restore_checkpoint(&state, &f, &m.safety_checkpoint_id)?;
+    assert_eq!(
+        fs::read_to_string(root.join(p))?,
+        "A💾 changes\nline three\n"
+    );
+    Ok(())
+}

@@ -2,15 +2,18 @@ use super::*;
 use flate2::{Compression, read::DeflateDecoder, write::DeflateEncoder};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde_json::{Value, json};
-use std::{
-    collections::BTreeMap,
-    io::Write,
-    time::Duration,
-};
+use std::{collections::BTreeMap, io::Write, time::Duration};
 
 #[path = "rank.rs"]
 mod rank;
-pub use rank::{RecallHit, RecallResult, smart_search};
+#[path = "reader/mod.rs"]
+mod reader;
+#[path = "semantic.rs"]
+mod semantic;
+pub use rank::{
+    AcrossRecallResult, RecallGroup, RecallHit, RecallOptions, RecallResult, smart_search,
+    smart_search_everywhere, smart_search_scoped,
+};
 const SCHEMA: &str = include_str!("index_schema.sql");
 
 #[derive(Clone, Debug, Serialize)]
@@ -184,7 +187,7 @@ fn open_db(scope: &Scope, state: &Path, write: bool) -> io::Result<Option<Connec
     Ok(Some(db))
 }
 fn count(db: &Connection, q: &str) -> rusqlite::Result<usize> {
-    db.query_row(q, [], |r| Ok(r.get::<_,u32>(0)? as usize))
+    db.query_row(q, [], |r| Ok(r.get::<_, u32>(0)? as usize))
 }
 fn status(scope: &Scope, state: &Path) -> io::Result<SmartSearchStatus> {
     let mode = mode(scope)?;
@@ -212,6 +215,17 @@ fn status(scope: &Scope, state: &Path) -> io::Result<SmartSearchStatus> {
         );
         result.chunks = Some(count(&db, "SELECT count(*) FROM chunks").map_err(sql)?);
         result.chat_messages = Some(count(&db, "SELECT count(*) FROM chat_messages").map_err(sql)?);
+        if semantic::ready()
+            && db
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM vectors WHERE embedder=? AND length(encoded)=390)",
+                    [semantic::ID],
+                    |r| r.get::<_, bool>(0),
+                )
+                .map_err(sql)?
+        {
+            result.ranking = "hybrid".into()
+        }
         result.last_sync_at = db
             .query_row("SELECT value FROM meta WHERE key='lastSyncAt'", [], |r| {
                 r.get(0)

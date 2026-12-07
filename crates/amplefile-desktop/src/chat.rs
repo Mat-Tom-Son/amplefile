@@ -21,6 +21,7 @@ pub struct ChatPanel {
     pub turns: Vec<TurnRecord>,
     pub models: ModelPicker,
     pub form: Option<crate::interactions::AnswerForm>,
+    pub refs: crate::attachments::References,
     pub scroll: gpui::ScrollHandle,
     pub busy: bool,
     pub tab: PanelTab,
@@ -46,6 +47,7 @@ impl ChatPanel {
             turns: vec![],
             models: ModelPicker::new(window, cx),
             form: None,
+            refs: Default::default(),
             scroll: Default::default(),
             busy: false,
             tab: PanelTab::Info,
@@ -64,6 +66,7 @@ impl ChatPanel {
         self.busy = false;
         self.models.reset();
         self.form = None;
+        self.refs = Default::default();
         self.tab = PanelTab::Info;
         self.history.clear();
         self.input
@@ -82,11 +85,17 @@ impl FileManager {
         if let Some((_, scope)) = self.chat_context() {
             let key = (scope.clone(), self.chat.id.clone());
             let value = self.chat.input.read(cx).value().to_string();
-            if value.is_empty() {
+            if value.is_empty() && self.chat.refs.items.is_empty() {
                 self.drafts.remove(&key);
             } else {
                 self.chat_for_folder.insert(scope, self.chat.id.clone());
-                self.drafts.insert(key, value);
+                self.drafts.insert(
+                    key,
+                    crate::attachments::Draft {
+                        text: value,
+                        items: self.chat.refs.items.clone(),
+                    },
+                );
             }
         }
     }
@@ -118,8 +127,10 @@ impl FileManager {
             .get(&(folder_id.clone(), id.clone()))
             .cloned()
             .unwrap_or_default();
+        self.chat.refs = Default::default();
+        self.chat.refs.items = value.items;
         self.chat.input.update(cx, |state, cx| {
-            state.set_value(value, window, cx);
+            state.set_value(value.text, window, cx);
             state.focus(window, cx)
         });
         let state = self.state.clone();
@@ -195,6 +206,8 @@ impl FileManager {
         }
         let chat_id = self.chat.id.clone();
         let message = prompt.clone();
+        let references = self.chat.refs.items.clone();
+        let send_refs = references.clone();
         let key = (scope.clone(), self.chat.id.clone());
         let generation = self.chat.generation;
         let state = self.state.clone();
@@ -215,9 +228,9 @@ impl FileManager {
             };
             Ok::<_, io::Error>((
                 if agent {
-                    client.start_agent(request)?
+                    client.start_agent_attached(request, send_refs)?
                 } else {
-                    client.start_worker(request, &scope)?
+                    client.start_worker_attached(request, &scope, send_refs)?
                 },
                 choice,
             ))
@@ -225,7 +238,12 @@ impl FileManager {
         cx.spawn_in(window, async move |this, window| {
             let result = work.await;
             let _ = this.update_in(window, |this, window, cx| {
-                if result.is_ok() && this.drafts.get(&key).is_some_and(|s| s.trim() == prompt) {
+                if result.is_ok()
+                    && this
+                        .drafts
+                        .get(&key)
+                        .is_some_and(|s| s.text.trim() == prompt && s.items == references)
+                {
                     this.drafts.remove(&key);
                 }
                 if this.chat.generation != generation {
@@ -234,6 +252,7 @@ impl FileManager {
                 this.chat.busy = false;
                 match result {
                     Ok((turn, choice)) => {
+                        self::clear_sent_references(&mut this.chat.refs.items, &references);
                         this.chat.models.selected = Some(choice);
                         this.chat.scroll.scroll_to_bottom();
                         if this.chat.input.read(cx).value().trim() == prompt {
@@ -297,22 +316,20 @@ impl FileManager {
                             let done = turn.status.is_terminal();
                             if let Some(current) =
                                 this.chat.turns.iter_mut().find(|t| t.request.id == id)
-                            {
-                                if current.reply != turn.reply
+                                && (current.reply != turn.reply
                                     || current.status != turn.status
                                     || current.error != turn.error
                                     || current.tools != turn.tools
-                                    || current.interaction != turn.interaction
-                                {
-                                    let at_bottom = this.chat.scroll.max_offset().height
-                                        + this.chat.scroll.offset().y
-                                        < px(20.);
-                                    *current = turn;
-                                    if at_bottom {
-                                        this.chat.scroll.scroll_to_bottom();
-                                    }
-                                    cx.notify();
+                                    || current.interaction != turn.interaction)
+                            {
+                                let at_bottom = this.chat.scroll.max_offset().height
+                                    + this.chat.scroll.offset().y
+                                    < px(20.);
+                                *current = turn;
+                                if at_bottom {
+                                    this.chat.scroll.scroll_to_bottom();
                                 }
+                                cx.notify();
                             }
                             if done {
                                 this.refresh_chat_list(cx);
@@ -395,4 +412,8 @@ impl FileManager {
         .detach();
         cx.notify()
     }
+}
+
+fn clear_sent_references(items: &mut Vec<String>, sent: &[String]) {
+    items.retain(|p| !sent.contains(p));
 }

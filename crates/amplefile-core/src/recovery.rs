@@ -1,8 +1,11 @@
-use super::entries::{Stage, check_parent, discard_checkpoint};
+use super::entries::{Stage, check_parent, discard_checkpoint, move_checked};
 use super::*;
 use rustix::fs::{Mode, RenameFlags};
 use serde_json::{Value, json};
-use std::time::{Duration, Instant};
+use std::{
+    ffi::CString,
+    time::{Duration, Instant},
+};
 use xattr::FileExt;
 
 #[derive(Debug, Serialize)]
@@ -86,6 +89,42 @@ fn entry_manifest(dir: &OwnedFd, id: &str) -> io::Result<Value> {
     }
     Ok(manifest)
 }
+// A crash may land the atomic payload move before the completed manifest.
+fn read_entry(dir: &OwnedFd, id: &str, repair: bool) -> io::Result<Value> {
+    let mut m = entry_manifest(dir, id)?;
+    let payload = child_dir(dir, "payload")?;
+    let name = value_text(&m["payload"], "name")?;
+    fs::statat(&payload, name, AtFlags::SYMLINK_NOFOLLOW)?;
+    if !crate::portable::same_mount(dir, &payload)? {
+        return Err(invalid("The recovery payload is on a different mount."));
+    }
+    let state = optional(child_dir(dir, "state"))?;
+    if (state.is_some() && m["kind"] != "connected-folder")
+        || (state.is_none() && m["stateDir"] == true)
+    {
+        return Err(invalid(
+            "The carried Connected Folder state does not match its recovery record.",
+        ));
+    }
+    let mut changed = false;
+    if m["complete"] == false {
+        let (bytes, partial) = tree_size(&payload, name);
+        m["complete"] = json!(true);
+        m["sizeBytes"] = json!(bytes);
+        if partial {
+            m["sizeApproximate"] = json!(true)
+        }
+        changed = true
+    }
+    if state.is_some() && m["stateDir"] != true {
+        m["stateDir"] = json!(true);
+        changed = true
+    }
+    if changed && repair {
+        atomic_json(dir, "manifest.json", &m, true)?;
+    }
+    Ok(m)
+}
 fn view(manifest: &Value, registry: &Registry) -> Value {
     let mut data = manifest.clone();
     let row = data.as_object_mut().unwrap();
@@ -99,11 +138,20 @@ fn view(manifest: &Value, registry: &Registry) -> Value {
             .cloned()
             .unwrap_or_else(|| manifest["payload"]["name"].clone()),
     );
-    let ready = manifest["reason"] == "files.delete"
-        && registry
-            .select(manifest["connectedFolderId"].as_str().unwrap_or(""))
-            .is_ok()
-        && relative(Path::new(manifest["originalPath"].as_str().unwrap_or(""))).is_ok();
+    let registered = registry
+        .folders()
+        .iter()
+        .any(|f| f.id == manifest["connectedFolderId"]);
+    let ready = (manifest["reason"] == "connected-folders.delete"
+        && manifest["kind"] == "connected-folder"
+        && manifest["complete"] == true
+        && manifest["held"].is_null()
+        && !registered)
+        || manifest["reason"] == "files.delete"
+            && registry
+                .select(manifest["connectedFolderId"].as_str().unwrap_or(""))
+                .is_ok()
+            && relative(Path::new(manifest["originalPath"].as_str().unwrap_or(""))).is_ok();
     row.insert(
         "restorable".into(),
         json!(if ready { "in-place" } else { "blocked" }),
@@ -128,7 +176,7 @@ pub fn list_recently_deleted(state: &Path) -> io::Result<RecentlyDeletedListing>
     else {
         return Ok(result);
     };
-    fs::flock(&store, FlockOperation::LockShared)?;
+    fs::flock(&store, FlockOperation::LockExclusive)?;
     result.retention_days = retention(&store)?;
     let Some(entries) = optional(child_dir(&store, "entries"))? else {
         return Ok(result);
@@ -142,13 +190,7 @@ pub fn list_recently_deleted(state: &Path) -> io::Result<RecentlyDeletedListing>
                 return Err(invalid("Unrecognized entry name."));
             }
             let dir = child_dir(&entries, &id)?;
-            let m = entry_manifest(&dir, &id)?;
-            let payload = child_dir(&dir, "payload")?;
-            fs::statat(
-                &payload,
-                value_text(&m["payload"], "name")?,
-                AtFlags::SYMLINK_NOFOLLOW,
-            )?;
+            let m = read_entry(&dir, &id, true)?;
             Ok(view(&m, &registry))
         };
         match read() {
@@ -273,25 +315,34 @@ fn keep_in_recently_deleted(
         (now + chrono::Duration::days(days as i64)).to_rfc3339_opts(SecondsFormat::Millis, true);
     let uncovered = json!([{"path":src.path,"reason":reason}]);
     let mut manifest = json!({"version":1,"id":id,"kind":src.kind,"reason":"files.delete","connectedFolderId":folder.id,"connectedFolderName":folder.name,"originalPath":src.path,"sizeBytes":0,"deletedAt":now.to_rfc3339_opts(SecondsFormat::Millis,true),"restoreBy":restore_by,"receiptId":receipt,"payload":{"kind":"tree","name":src.name},"complete":false,"uncovered":uncovered});
-    let move_item = || -> io::Result<()> {
+    let name = CString::new(src.name).map_err(io::Error::other)?;
+    let transfer = (|| {
         atomic_json(&dir, "manifest.json", &manifest, false)?;
-        src.pin()?;
-        // Never fall back from an atomic move to erasing a cross-volume source.
-        fs::renameat_with(
+        move_checked(
             src.parent,
-            src.name,
+            &name,
             &payload,
-            src.name,
-            RenameFlags::NOREPLACE,
-        )?;
-        Ok(())
+            &name,
+            || src.pin(),
+            || check_parent(src.scope, src.parent, src.path, &folder.id),
+        )
+    })();
+    let transfer = match transfer {
+        Ok(result) => result,
+        Err(error) => {
+            // A landed payload and its manifest always stay together, including
+            // when a filesystem fails a post-rename directory sync.
+            if matches!(
+                fs::statat(&payload, name.as_c_str(), AtFlags::SYMLINK_NOFOLLOW),
+                Err(rustix::io::Errno::NOENT)
+            ) {
+                let _ = fs::unlinkat(&dir, "manifest.json", AtFlags::empty());
+                let _ = fs::unlinkat(&dir, "payload", AtFlags::REMOVEDIR);
+                let _ = fs::unlinkat(&entries, id.as_str(), AtFlags::REMOVEDIR);
+            }
+            return Err(error);
+        }
     };
-    if let Err(e) = move_item() {
-        let _ = fs::unlinkat(&dir, "manifest.json", AtFlags::empty());
-        let _ = fs::unlinkat(&dir, "payload", AtFlags::REMOVEDIR);
-        let _ = fs::unlinkat(&entries, id.as_str(), AtFlags::REMOVEDIR);
-        return Err(e);
-    }
     fs::fsync(&payload)?;
     fs::fsync(src.parent)?;
     let (size, partial) = tree_size(&payload, src.name);
@@ -301,7 +352,25 @@ fn keep_in_recently_deleted(
     }
     manifest["complete"] = json!(true);
     atomic_json(&dir, "manifest.json", &manifest, true)?;
-    Ok(json!({"kind":"recently-deleted","entryId":id,"restoreBy":restore_by,"uncovered":uncovered}))
+    let mut recovery = json!({"kind":"recently-deleted","entryId":id,"restoreBy":restore_by,"uncovered":uncovered});
+    if !transfer.original_removed {
+        recovery["sourceRemoval"] = json!(if transfer.partly_removed {
+            "partial"
+        } else {
+            "kept"
+        });
+        recovery["note"] = json!(transfer.note);
+        if let Some(r) = transfer.retained {
+            recovery["retainedOriginal"] = json!(
+                folder
+                    .root
+                    .join(src.path.parent().unwrap())
+                    .join(r)
+                    .join(src.name)
+            );
+        }
+    }
+    Ok(recovery)
 }
 
 pub fn delete_entry(
@@ -459,7 +528,7 @@ pub fn delete_entry(
         json!({"kind":"history"})
     };
     Ok(DeletedEntry {
-        deleted: true,
+        deleted: recovery.get("sourceRemoval").is_none(),
         path: text.into(),
         kind: kind.into(),
         safety_checkpoint_id: id,
@@ -562,20 +631,37 @@ pub fn restore_recently_deleted(state: &Path, id: &str) -> io::Result<RestoredEn
         },
     )?;
     let id_cp = cp.checkpoint.checkpoint_id;
-    let apply = || -> io::Result<()> {
-        check_parent(&scope, &parent, &final_path, &folder.id)?;
-        fs::renameat_with(
-            &payload,
-            leaf,
-            &parent,
-            chosen.as_str(),
-            RenameFlags::NOREPLACE,
-        )?;
-        Ok(())
+    let leaf = CString::new(leaf).map_err(io::Error::other)?;
+    let target = CString::new(chosen.as_str()).map_err(io::Error::other)?;
+    let pinned = fs::statat(&payload, leaf.as_c_str(), AtFlags::SYMLINK_NOFOLLOW)?;
+    let verify = || check_parent(&scope, &parent, &final_path, &folder.id);
+    let transfer = move_checked(
+        &payload,
+        &leaf,
+        &parent,
+        &target,
+        || {
+            verify()?;
+            let now = fs::statat(&payload, leaf.as_c_str(), AtFlags::SYMLINK_NOFOLLOW)?;
+            if now.st_dev != pinned.st_dev || now.st_ino != pinned.st_ino {
+                return Err(invalid("The recovery payload changed."));
+            }
+            Ok(())
+        },
+        verify,
+    );
+    let transfer = match transfer {
+        Ok(t) => t,
+        Err(e) => {
+            discard_checkpoint(&history, &id_cp)?;
+            return Err(e);
+        }
     };
-    if let Err(error) = apply() {
-        discard_checkpoint(&history, &id_cp)?;
-        return Err(error);
+    if !transfer.original_removed {
+        return Ok(RestoredEntry {
+            entry: view(&m, &registry),
+            restored: json!({"kind":m["kind"],"connectedFolder":{"id":folder.id,"name":folder.name},"path":final_path,"safetyCheckpointId":id_cp,"recoveryRetained":true,"partlyRemoved":transfer.partly_removed,"note":transfer.note}),
+        });
     }
     fs::fsync(&parent)?;
     fs::fsync(&payload)?;
@@ -587,4 +673,152 @@ pub fn restore_recently_deleted(state: &Path, id: &str) -> io::Result<RestoredEn
         entry: view(&m, &registry),
         restored: json!({"kind":m["kind"],"connectedFolder":{"id":folder.id,"name":folder.name},"path":final_path,"renamed":chosen!=name,"safetyCheckpointId":id_cp}),
     })
+}
+
+/// Changing retention updates existing deadlines from the original deletion date.
+pub fn set_recently_deleted_retention(state: &Path, days: u64) -> io::Result<()> {
+    if !(1..=365).contains(&days) {
+        return Err(invalid("Choose between 1 and 365 days."));
+    }
+    let root = root_dir(state)?;
+    let store = ensure_dir_at(&root, "recently-deleted")?;
+    fs::flock(&store, FlockOperation::LockExclusive)?;
+    let mut settings: Value = optional(json_at(&store, "settings.json", 1024 * 1024))?
+        .unwrap_or_else(|| json!({"version":1,"retentionDays":30,"lastPurgeAt":null}));
+    if settings["version"] != 1 {
+        return Err(invalid("Invalid retention settings."));
+    }
+    settings["retentionDays"] = json!(days);
+    atomic_json(&store, "settings.json", &settings, true)?;
+    if let Some(entries) = optional(child_dir(&store, "entries"))? {
+        for id in filenames(&entries)?.into_iter().filter(|v| valid_id(v)) {
+            let Ok(dir) = child_dir(&entries, &id) else {
+                continue;
+            };
+            let Ok(mut m) = read_entry(&dir, &id, false) else {
+                continue;
+            };
+            let Ok(start) = DateTime::parse_from_rfc3339(value_text(&m, "deletedAt")?) else {
+                continue;
+            };
+            let end = start
+                .checked_add_signed(chrono::Duration::days(days as i64))
+                .ok_or_else(|| invalid("Invalid recovery timestamp."))?;
+            m["restoreBy"] = json!(end.to_utc().to_rfc3339_opts(SecondsFormat::Millis, true));
+            atomic_json(&dir, "manifest.json", &m, true)?;
+        }
+    }
+    Ok(())
+}
+#[derive(Debug, Default, Serialize)]
+pub struct RetentionPurge {
+    pub purged: Vec<String>,
+    pub held: Vec<String>,
+    pub failed: Vec<Value>,
+}
+/// Only recognized, complete entries with an expired deadline can be erased.
+/// Unreadable, mounted, unknown or already held records remain available.
+pub fn purge_expired_recently_deleted(state: &Path, now: SystemTime) -> io::Result<RetentionPurge> {
+    let mut out = RetentionPurge::default();
+    let Some(store) = optional(root_dir(state).and_then(|r| child_dir(&r, "recently-deleted")))?
+    else {
+        return Ok(out);
+    };
+    fs::flock(&store, FlockOperation::LockExclusive)?;
+    let now = DateTime::<Utc>::from(now);
+    if let Some(entries) = optional(child_dir(&store, "entries"))? {
+        if !crate::portable::same_mount(&store, &entries)? {
+            return Err(invalid("The retention store changed mounts."));
+        }
+        for id in filenames(&entries)?.into_iter().filter(|v| valid_id(v)) {
+            let attempt = || -> io::Result<Option<bool>> {
+                let dir = child_dir(&entries, &id)?;
+                if !crate::portable::same_mount(&entries, &dir)? {
+                    return Ok(Some(false));
+                }
+                let mut m = read_entry(&dir, &id, true)?;
+                if !m["held"].is_null() {
+                    return Ok(Some(false));
+                }
+                let deleted = DateTime::parse_from_rfc3339(value_text(&m, "deletedAt")?)
+                    .map_err(io::Error::other)?;
+                let until = DateTime::parse_from_rfc3339(value_text(&m, "restoreBy")?)
+                    .map_err(io::Error::other)?;
+                if until <= deleted {
+                    return Err(invalid("Invalid recovery deadline."));
+                }
+                if until > now {
+                    return Ok(None);
+                }
+                let names = filenames(&dir)?;
+                if names.iter().any(|n| {
+                    !matches!(
+                        n.as_str(),
+                        "." | ".." | "manifest.json" | "payload" | "state"
+                    )
+                }) {
+                    return Err(invalid("This entry contains unrecognized records."));
+                }
+                let name = CString::new(id.as_str()).unwrap();
+                let pin = match entries::fingerprint(&entries, &name) {
+                    Ok(v) => v,
+                    Err(_) => {
+                        m["held"] = json!({"reason":"unreadable","noticedAt":now.to_rfc3339_opts(SecondsFormat::Millis,true)});
+                        atomic_json(&dir, "manifest.json", &m, true)?;
+                        return Ok(Some(false));
+                    }
+                };
+                let stage = Stage::new(&entries)?;
+                fs::renameat_with(
+                    &entries,
+                    id.as_str(),
+                    &stage.dir,
+                    id.as_str(),
+                    RenameFlags::NOREPLACE,
+                )?;
+                // On a failed recheck restore the intact record, never erase it.
+                let mut stage = stage;
+                stage.preserve = true;
+                if !matches!(entries::fingerprint(&stage.dir, &name), Ok(actual) if actual == pin) {
+                    fs::renameat_with(
+                        &stage.dir,
+                        id.as_str(),
+                        &entries,
+                        id.as_str(),
+                        RenameFlags::NOREPLACE,
+                    )?;
+                    stage.preserve = false;
+                    return Err(invalid(
+                        "The recovery entry changed during retention cleanup.",
+                    ));
+                }
+                // Removal returns its error; Stage's best-effort cleanup is never the outcome.
+                if let Err(e) = entries::clear_stage(&dir) {
+                    let _ = fs::renameat_with(
+                        &stage.dir,
+                        id.as_str(),
+                        &entries,
+                        id.as_str(),
+                        RenameFlags::NOREPLACE,
+                    );
+                    return Err(e);
+                }
+                fs::unlinkat(&stage.dir, id.as_str(), AtFlags::REMOVEDIR)?;
+                stage.preserve = false;
+                fs::fsync(&entries)?;
+                Ok(Some(true))
+            };
+            match attempt() {
+                Ok(Some(true)) => out.purged.push(id),
+                Ok(Some(false)) => out.held.push(id),
+                Ok(None) => {}
+                Err(e) => out.failed.push(json!({"id":id,"error":e.to_string()})),
+            }
+        }
+    }
+    let mut settings: Value = optional(json_at(&store, "settings.json", 1024 * 1024))?
+        .unwrap_or_else(|| json!({"version":1,"retentionDays":30}));
+    settings["lastPurgeAt"] = json!(now.to_rfc3339_opts(SecondsFormat::Millis, true));
+    atomic_json(&store, "settings.json", &settings, true)?;
+    Ok(out)
 }

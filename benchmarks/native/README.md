@@ -1,6 +1,6 @@
 # AmpleFile rewrite benchmarks
 
-The [scorecard](scorecard.json) defines the proposed outcomes and performance targets for native GPUI and the Rust Engine. The production reference builds are macOS 0.4.0 and Linux 0.4.1. The initial kit contains one executable Linux timing probe. The other entries are specifications for independent graders. They need runnable drivers and both platform baselines before they can award a candidate a pass.
+The [scorecard](scorecard.json) defines the proposed outcomes and performance targets for native GPUI and the Rust Engine. The production reference builds are macOS 0.4.0 and Linux 0.4.1. The kit includes a CLI timing probe, a released-command inventory, and a [paired Linux window pilot](window/README.md). The [qualification ledger](status.json) links measured workloads and tracks formal gates on each platform.
 
 ## Reproduce the Linux pilot
 

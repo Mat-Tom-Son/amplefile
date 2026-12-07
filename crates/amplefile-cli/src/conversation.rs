@@ -54,6 +54,12 @@ impl Prompt {
 #[derive(Subcommand)]
 pub enum Chat {
     Create(Scope),
+    Compact {
+        #[command(flatten)]
+        scope: Scope,
+        #[arg(long)]
+        conversation: String,
+    },
     Rename {
         #[command(flatten)]
         scope: Scope,
@@ -83,7 +89,19 @@ pub enum Chat {
         conversation: String,
     },
     List(Scope),
+    Steer {
+        #[command(flatten)]
+        scope: Scope,
+        #[arg(long)]
+        target_task: Uuid,
+        #[arg(long)]
+        task: Option<Uuid>,
+        #[command(flatten)]
+        prompt: Prompt,
+    },
     Send {
+        #[arg(long = "attach")]
+        attachments: Vec<String>,
         #[command(flatten)]
         scope: Scope,
         #[arg(long, required_unless_present = "new", conflicts_with = "new")]
@@ -205,6 +223,22 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
         super::perform(root, scope, amplefile_host::FolderAct::ChatEdit(edit))
     };
     let (scope, act) = match chat {
+        Chat::Compact {
+            scope,
+            conversation,
+        } => {
+            check_scope(agent, scope.connected_folder.as_deref())?;
+            if agent {
+                return Err(invalid("Choose a Worker Chat to compact."));
+            }
+            let id = scope.receipt.get();
+            let op = amplefile_engine::EngineOperation::Compact {
+                conversation,
+                instructions: None,
+            };
+            let data = client(root)?.engine_operation(id, scope.connected_folder.as_deref(), op)?;
+            return Ok(Output::act("chat.compact", id, data));
+        }
         Chat::Create(scope) => return edit(scope, amplefile_host::ChatEdit::Create),
         Chat::Rename {
             scope,
@@ -254,7 +288,21 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
                 Duration::from_secs(timeout),
             );
         }
+        Chat::Steer {
+            scope,
+            target_task,
+            task,
+            prompt,
+        } => (
+            scope,
+            ConversationAct::Steer {
+                target: target_task,
+                caller: task,
+                text: prompt.read()?,
+            },
+        ),
         Chat::Send {
+            attachments,
             scope,
             conversation,
             prompt,
@@ -265,6 +313,8 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
         } => (
             scope,
             ConversationAct::Send {
+                attachments,
+                caller_cwd: Some(std::env::current_dir()?),
                 chat: conversation,
                 prompt: prompt.read()?,
                 harness,

@@ -18,7 +18,7 @@ use std::{
     time::SystemTime,
 };
 
-fn hash_prefix(prefix: &[u8], path: &Path) -> String {
+pub(crate) fn hash_prefix(prefix: &[u8], path: &Path) -> String {
     use std::fmt::Write;
     let digest = Sha256::new()
         .chain_update(prefix)
@@ -154,6 +154,7 @@ impl Registry {
             .create(&state)?;
         let state_dir = root_dir(&state)?;
         unix::flock(&state_dir, FlockOperation::LockExclusive)?;
+        crate::managed_recovery::recover(&state,&state_dir)?;
         let (mut raw, data) = registry_data(&state)?;
         let existing = data.connected_folders.iter().find(|f| f.root == root);
         if !separated(&root, &state, &data.connected_folders)
@@ -256,7 +257,7 @@ impl Registry {
     }
 }
 
-fn publish_identity(dir: &OwnedFd, folder: &ConnectedFolder) -> io::Result<()> {
+pub(crate) fn publish_identity(dir: &OwnedFd, folder: &ConnectedFolder) -> io::Result<()> {
     let identity = FolderIdentity {
         version: 1,
         id: folder.id.clone(),

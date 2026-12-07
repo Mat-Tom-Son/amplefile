@@ -1,0 +1,263 @@
+use super::*;
+use std::{
+    io::{BufRead, BufWriter},
+    process::{Child, ChildStdin, Command, Stdio},
+    sync::{Mutex, OnceLock, mpsc},
+    time::Instant,
+};
+pub(super) const ID: &str = "llama-granite-embedding-107m-multilingual-q8_0";
+#[derive(Clone, Deserialize)]
+pub(super) struct Embedding {
+    pub vector: Vec<f32>,
+    pub baseline: Option<[(f32, f32); 2]>,
+}
+struct Worker {
+    child: Child,
+    input: BufWriter<ChildStdin>,
+    output: mpsc::Receiver<io::Result<Embedding>>,
+}
+impl Drop for Worker {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+impl Worker {
+    fn start() -> io::Result<Self> {
+        let parent = std::env::current_exe()?.parent().unwrap().to_owned();
+        let executable = std::env::var_os("AMPLEFILE_INDEX_WORKER")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| parent.join("amplefile-index-worker"));
+        let name = "granite-embedding-107m-multilingual-Q8_0.gguf";
+        let model = std::env::var_os("AMPLEFILE_INDEX_MODEL")
+            .map(PathBuf::from)
+            .or_else(|| {
+                [
+                    parent.join("index-model").join(name),
+                    parent.join("../Resources/index-model").join(name),
+                    parent.join("../share/amplefile/index-model").join(name),
+                ]
+                .into_iter()
+                .find(|p| p.is_file())
+            })
+            .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+        if !executable.is_absolute() || !model.is_absolute() {
+            return Err(invalid(
+                "The index worker and model require absolute paths.",
+            ));
+        }
+        let mut child = Command::new(executable)
+            .arg(model)
+            .env_clear()
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let input = BufWriter::new(child.stdin.take().unwrap());
+        let mut pipe = BufReader::new(child.stdout.take().unwrap());
+        let (tx, output) = mpsc::sync_channel(1);
+        std::thread::spawn(move || {
+            loop {
+                let mut line = String::new();
+                let read = (&mut pipe).take(64 * 1024 + 1).read_line(&mut line);
+                if !matches!(read,Ok(n) if n>0 && n<=64*1024) {
+                    break;
+                }
+                let value = serde_json::from_str(&line).map_err(io::Error::other);
+                if tx.send(value).is_err() {
+                    break;
+                }
+            }
+        });
+        Ok(Self {
+            child,
+            input,
+            output,
+        })
+    }
+    fn get(&mut self, text: &str, query: bool) -> io::Result<Embedding> {
+        serde_json::to_writer(
+            &mut self.input,
+            &json!({"text":text.chars().take(8000).collect::<String>(),"query":query}),
+        )?;
+        self.input.write_all(b"\n")?;
+        self.input.flush()?;
+        let value = self
+            .output
+            .recv_timeout(Duration::from_secs(if query { 8 } else { 30 }))
+            .map_err(io::Error::other)??;
+        if value.vector.len() != 384
+            || !value.vector.iter().all(|v| v.is_finite())
+            || (query && value.baseline.is_none())
+        {
+            return Err(invalid("Invalid embedding worker response."));
+        }
+        Ok(value)
+    }
+}
+#[derive(Default)]
+struct Service {
+    worker: Option<Worker>,
+    retry_after: Option<Instant>,
+}
+static READY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub(super) fn ready() -> bool {
+    READY.load(std::sync::atomic::Ordering::Relaxed)
+}
+pub(super) fn embed(text: &str, query: bool) -> Option<Embedding> {
+    static LAST_QUERY: OnceLock<Mutex<Option<(String, Embedding)>>> = OnceLock::new();
+    let cache = LAST_QUERY.get_or_init(Default::default);
+    if query
+        && let Some((key, v)) = &*cache.lock().ok()?
+        && key == text
+    {
+        return Some(v.clone());
+    }
+    static SERVICE: OnceLock<Mutex<Service>> = OnceLock::new();
+    let service = SERVICE.get_or_init(Default::default);
+    let mut service = if query {
+        service.try_lock().ok()?
+    } else {
+        service.lock().ok()?
+    };
+    if service.retry_after.is_some_and(|t| Instant::now() < t) {
+        return None;
+    }
+    if service
+        .worker
+        .as_mut()
+        .is_some_and(|w| matches!(w.child.try_wait(), Ok(Some(_))))
+    {
+        service.worker = None
+    }
+    if service.worker.is_none() {
+        service.worker = Worker::start().ok()
+    }
+    if let Some(w) = &mut service.worker
+        && let Ok(v) = w.get(text, query)
+    {
+        READY.store(true, std::sync::atomic::Ordering::Relaxed);
+        if query {
+            *cache.lock().ok()? = Some((text.to_owned(), v.clone()))
+        }
+        return Some(v);
+    }
+    READY.store(false, std::sync::atomic::Ordering::Relaxed);
+    service.worker = None;
+    service.retry_after = Some(Instant::now() + Duration::from_secs(30));
+    None
+}
+pub(super) fn encode(values: &[f32]) -> Vec<u8> {
+    let scale = values.iter().map(|v| v.abs()).fold(0f32, f32::max) / 127.;
+    let mut bytes = Vec::with_capacity(6 + values.len());
+    bytes.extend_from_slice(&scale.to_le_bytes());
+    bytes.extend_from_slice(&(values.len() as u16).to_le_bytes());
+    bytes.extend(values.iter().map(|v| {
+        ((f64::from(*v) / f64::from(scale) + 0.5)
+            .floor()
+            .clamp(-127., 127.) as i8) as u8
+    }));
+    bytes
+}
+pub(super) struct Candidate {
+    pub id: i64,
+    pub score: f32,
+    pub strength: bool,
+    pub weight: f64,
+}
+pub(super) fn candidates(
+    db: &Connection,
+    query: &str,
+    scope: &str,
+    arguments: &[rusqlite::types::Value],
+) -> io::Result<Option<Vec<Candidate>>> {
+    let known: bool = db
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM vectors WHERE embedder=? AND length(encoded)=390)",
+            [ID],
+            |r| r.get(0),
+        )
+        .map_err(sql)?;
+    if !known {
+        return Ok(None);
+    }
+    let Some(input) = embed(query, true) else {
+        return Ok(None);
+    };
+    let [order, strong] = input.baseline.unwrap();
+    let mut params = vec![rusqlite::types::Value::Text(ID.into())];
+    params.extend_from_slice(arguments);
+    let mut q = db
+        .prepare(&format!(
+            "SELECT chunk_id,encoded FROM vectors WHERE embedder=? AND length(encoded)=390 {scope}"
+        ))
+        .map_err(sql)?;
+    let mut rows = q.query(rusqlite::params_from_iter(params)).map_err(sql)?;
+    let mut best = Vec::new();
+    while let Some(row) = rows.next().map_err(sql)? {
+        let bytes = row
+            .get_ref(1)
+            .map_err(sql)?
+            .as_blob()
+            .map_err(io::Error::other)?;
+        let dim = u16::from_le_bytes([bytes[4], bytes[5]]) as usize;
+        if dim != input.vector.len() {
+            continue;
+        }
+        let scale = f32::from_le_bytes(bytes[..4].try_into().unwrap());
+        let score = (input
+            .vector
+            .iter()
+            .zip(&bytes[6..])
+            .map(|(v, b)| f64::from(*v) * f64::from(*b as i8))
+            .sum::<f64>()
+            * f64::from(scale)) as f32;
+        if !score.is_finite() || score < 0.4 {
+            continue;
+        }
+        let strength = (((score - strong.0) / strong.1) * 10.).round() / 10. >= 3.5;
+        let weight =
+            0.1 + 0.9 * f64::from((((score - order.0) / order.1 - 1.) / 3.5).clamp(0., 1.));
+        best.push(Candidate {
+            id: row.get(0).map_err(sql)?,
+            score,
+            strength,
+            weight,
+        });
+        if best.len() >= 400 {
+            best.sort_by(|a, b| b.score.total_cmp(&a.score));
+            best.truncate(200)
+        }
+    }
+    best.sort_by(|a, b| b.score.total_cmp(&a.score));
+    best.truncate(200);
+    Ok(Some(best))
+}
+pub(super) fn index_pending(db: &Connection) -> io::Result<()> {
+    let mut q=db.prepare("SELECT c.id,c.body FROM chunks c JOIN contents s ON s.sha256=c.sha256 WHERE c.ordinal<400 AND length(c.body)<=131072 AND s.kind IN ('text','markdown','docx','pptx','pdf','document','picture','chat') AND NOT EXISTS(SELECT 1 FROM vectors v WHERE v.chunk_id=c.id AND v.embedder=?) ORDER BY c.id LIMIT 400").map_err(sql)?;
+    let mut rows = q.query([ID]).map_err(sql)?;
+    let mut updated = false;
+    while let Some(r) = rows.next().map_err(sql)? {
+        let bytes = r
+            .get_ref(1)
+            .map_err(sql)?
+            .as_blob()
+            .map_err(io::Error::other)?;
+        let body = rank::inflate(bytes)?;
+        let Some(e) = embed(&body, false) else { break };
+        db.execute(
+            "INSERT INTO vectors(chunk_id,embedder,encoded) VALUES(?,?,?)",
+            params![r.get::<_, i64>(0).map_err(sql)?, ID, encode(&e.vector)],
+        )
+        .map_err(sql)?;
+        updated = true;
+    }
+    if updated {
+        db.execute(
+            "INSERT OR REPLACE INTO meta(key,value) VALUES('vectorsToken',?)",
+            [uuid::Uuid::new_v4().to_string()],
+        )
+        .map_err(sql)?;
+    }
+    Ok(())
+}

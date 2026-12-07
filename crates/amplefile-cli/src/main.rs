@@ -1,5 +1,6 @@
 //! Installed shell entry point for AmpleFile's read and act lanes.
 mod conversation;
+mod engine_operations;
 mod management;
 use amplefile_core::{ConnectedFolder, Registry};
 use amplefile_engine::Harness;
@@ -18,6 +19,7 @@ use uuid::Uuid;
 #[derive(Parser)]
 #[command(
     name = "amplefile",
+    disable_help_subcommand = true,
     about = "Work with files, Connected Folders, and Worker Chats in AmpleFile."
 )]
 struct Cli {
@@ -29,14 +31,34 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Action {
+    #[command(subcommand)]
+    Jobs(engine_operations::Jobs),
+    #[command(subcommand)]
+    Worktrees(engine_operations::Worktrees),
+    /// Show help for the command or its optional topic.
+    Help {
+        topic: Vec<String>,
+    },
+    /// Print the Skill for shell-capable AI coding harnesses.
+    Skill,
     Version,
     #[command(subcommand)]
     Automations(management::Automations),
     #[command(subcommand)]
     RecentlyDeleted(management::RecentlyDeleted),
     Search {
+        #[arg(
+            long,
+            required_unless_present = "everywhere",
+            conflicts_with = "everywhere"
+        )]
+        connected_folder: Option<String>,
         #[command(flatten)]
-        scope: Scoped,
+        receipt: ReceiptId,
+        #[arg(long)]
+        ranked: bool,
+        #[arg(long,requires="ranked",conflicts_with_all=["path","cursor"])]
+        everywhere: bool,
         #[arg(long)]
         query: String,
         #[arg(long)]
@@ -97,6 +119,22 @@ struct Scoped {
 #[derive(Subcommand)]
 enum ConnectedFolders {
     #[command(subcommand)]
+    Appearance(Appearance),
+    Create {
+        #[arg(long)]
+        name: String,
+        #[command(flatten)]
+        receipt: ReceiptId,
+    },
+    Rename {
+        #[command(flatten)]
+        scope: Scoped,
+        #[arg(long)]
+        name: String,
+    },
+    Unregister(Scoped),
+    Delete(Scoped),
+    #[command(subcommand)]
     Role(Role),
     #[command(subcommand)]
     Worker(Worker),
@@ -107,6 +145,23 @@ enum ConnectedFolders {
         #[command(flatten)]
         receipt: ReceiptId,
     },
+}
+#[derive(Subcommand)]
+enum Appearance {
+    Apply {
+        #[command(flatten)]
+        scope: Scoped,
+        #[arg(long,conflicts_with_all=["color","icon","banner_image"])]
+        proposal: Option<PathBuf>,
+        #[arg(long)]
+        color: Option<String>,
+        #[arg(long)]
+        icon: Option<String>,
+        #[arg(long)]
+        banner_image: Option<PathBuf>,
+    },
+    Reset(Scoped),
+    Undo(Scoped),
 }
 #[derive(Subcommand)]
 enum Role {
@@ -179,6 +234,12 @@ struct FilePath {
 }
 #[derive(Subcommand)]
 enum Files {
+    Move {
+        #[command(flatten)]
+        selected: FilePath,
+        #[arg(long, default_value = "")]
+        to: PathBuf,
+    },
     Delete(FilePath),
     Rename {
         #[command(flatten)]
@@ -199,6 +260,26 @@ enum Files {
 }
 #[derive(Subcommand)]
 enum History {
+    Read {
+        #[command(flatten)]
+        selected: FilePath,
+        #[arg(long)]
+        checkpoint: String,
+        #[arg(long)]
+        offset_bytes: Option<u64>,
+        #[arg(long)]
+        length_bytes: Option<usize>,
+        #[arg(long)]
+        expected_sha256: Option<String>,
+    },
+    Diff {
+        #[command(flatten)]
+        selected: FilePath,
+        #[arg(long)]
+        from_checkpoint: String,
+        #[arg(long)]
+        to_checkpoint: Option<String>,
+    },
     Restore {
         #[command(flatten)]
         scope: Scoped,
@@ -244,6 +325,7 @@ enum Chats {
 }
 #[derive(Subcommand)]
 enum Requests {
+    Checklist(engine_operations::Checklist),
     List(ReceiptId),
     Show {
         #[arg(long)]
@@ -385,6 +467,26 @@ fn read_prompt(path: PathBuf) -> io::Result<String> {
 fn execute(cli: Action) -> io::Result<Output> {
     let root = profile()?;
     match cli {
+        Action::Jobs(jobs) => engine_operations::jobs(&root, jobs),
+        Action::Worktrees(trees) => engine_operations::worktrees(&root, trees),
+        Action::Help { topic } => {
+            let mut command = Cli::command();
+            command.build();
+            let mut selected = &command;
+            for part in &topic {
+                selected = selected
+                    .find_subcommand(part)
+                    .ok_or_else(|| invalid("Unknown help topic."))?;
+            }
+            Ok(Output::read(
+                "help",
+                json!({"product":"AmpleFile","protocolVersion":1,"topic":(!topic.is_empty()).then(||topic.join(" ")),"text":selected.clone().render_long_help().to_string()}),
+            ))
+        }
+        Action::Skill => Ok(Output::read(
+            "skill",
+            json!({"text":include_str!("outside-agent.md")}),
+        )),
         Action::Version => Ok(Output::read(
             "version",
             json!({"name":"AmpleFile","version":env!("CARGO_PKG_VERSION"),"protocolVersion":1}),
@@ -393,25 +495,57 @@ fn execute(cli: Action) -> io::Result<Output> {
         Action::Automations(action) => management::automations(&root, action),
         Action::RecentlyDeleted(action) => management::recently_deleted(&root, action),
         Action::Search {
-            scope,
+            connected_folder,
+            receipt,
+            ranked,
+            everywhere,
             query,
             path,
             cursor,
             limit,
             scope_kind,
-        } => perform(
-            &root,
-            scope,
-            FolderAct::Search {
-                scope: scope_kind,
-                query,
-                path,
-                cursor,
-                limit,
-            },
-        ),
+        } => {
+            if everywhere {
+                let id = receipt.get();
+                let data = client(&root)?.management(
+                    id,
+                    amplefile_host::ManagementAct::SearchEverywhere {
+                        query,
+                        scope: scope_kind,
+                        limit,
+                    },
+                    Surface::Cli,
+                )?;
+                Ok(Output::act("search", id, data))
+            } else {
+                let scope = Scoped {
+                    connected_folder: connected_folder
+                        .ok_or_else(|| invalid("Provide --connected-folder."))?,
+                    receipt,
+                };
+                perform(
+                    &root,
+                    scope,
+                    FolderAct::Search {
+                        scope: scope_kind,
+                        ranked,
+                        query,
+                        path,
+                        cursor,
+                        limit,
+                    },
+                )
+            }
+        }
         Action::Files(files) => {
             let (scope, act) = match files {
+                Files::Move { selected, to } => (
+                    selected.scope,
+                    FolderAct::Move {
+                        path: selected.path,
+                        to,
+                    },
+                ),
                 Files::Delete(selected) => (
                     selected.scope,
                     FolderAct::Delete {
@@ -455,6 +589,34 @@ fn execute(cli: Action) -> io::Result<Output> {
         Action::History(history) => {
             use amplefile_host::HistoryAct;
             let (scope, act) = match history {
+                History::Read {
+                    selected,
+                    checkpoint,
+                    offset_bytes,
+                    length_bytes,
+                    expected_sha256,
+                } => (
+                    selected.scope,
+                    HistoryAct::Read {
+                        path: selected.path,
+                        checkpoint,
+                        offset: offset_bytes,
+                        length: length_bytes,
+                        expected_sha256,
+                    },
+                ),
+                History::Diff {
+                    selected,
+                    from_checkpoint,
+                    to_checkpoint,
+                } => (
+                    selected.scope,
+                    HistoryAct::Diff {
+                        path: selected.path,
+                        from: from_checkpoint,
+                        to: to_checkpoint,
+                    },
+                ),
                 History::Restore { scope, checkpoint } => (scope, HistoryAct::Restore(checkpoint)),
                 History::List { scope, page } => (scope, HistoryAct::List(page.into())),
                 History::Save { scope, label } => (scope, HistoryAct::Save(label)),
@@ -472,6 +634,47 @@ fn execute(cli: Action) -> io::Result<Output> {
                 } => (scope, HistoryAct::RestoreFile { path, version }),
             };
             perform(&root, scope, FolderAct::History(act))
+        }
+        Action::ConnectedFolders(ConnectedFolders::Rename { scope, name }) => {
+            perform(&root, scope, FolderAct::RenameFolder(name))
+        }
+        Action::ConnectedFolders(ConnectedFolders::Delete(scope)) => {
+            perform(&root, scope, FolderAct::DeleteFolder)
+        }
+        Action::ConnectedFolders(ConnectedFolders::Unregister(scope)) => {
+            perform(&root, scope, FolderAct::UnregisterFolder)
+        }
+        Action::ConnectedFolders(ConnectedFolders::Create { name, receipt }) => {
+            let id = receipt.get();
+            let data = client(&root)?.management(
+                id,
+                amplefile_host::ManagementAct::CreateFolder { name },
+                Surface::Cli,
+            )?;
+            Ok(Output::act("connected-folders.create", id, data))
+        }
+        Action::ConnectedFolders(ConnectedFolders::Appearance(action)) => {
+            use amplefile_host::AppearanceAct;
+            let (scope, act) = match action {
+                Appearance::Apply {
+                    scope,
+                    proposal,
+                    color,
+                    icon,
+                    banner_image,
+                } => (
+                    scope,
+                    AppearanceAct::Apply {
+                        proposal: proposal.map(std::path::absolute).transpose()?,
+                        color,
+                        icon,
+                        banner_image: banner_image.map(std::path::absolute).transpose()?,
+                    },
+                ),
+                Appearance::Reset(s) => (s, AppearanceAct::Reset),
+                Appearance::Undo(s) => (s, AppearanceAct::Undo),
+            };
+            perform(&root, scope, FolderAct::Appearance(act))
         }
         Action::ConnectedFolders(ConnectedFolders::Role(role)) => {
             let (scope, act) = match role {
@@ -536,6 +739,7 @@ fn execute(cli: Action) -> io::Result<Output> {
         Action::Agent(chat) => conversation::execute(&root, chat, true),
         Action::Requests(action) => {
             let (id, target, command) = match action {
+                Requests::Checklist(args) => return engine_operations::checklist(&root, args),
                 Requests::List(receipt) => (receipt.get(), None, "requests.list"),
                 Requests::Show { request, receipt } => {
                     (receipt.get(), Some(request), "requests.show")
@@ -611,6 +815,12 @@ fn main() -> ExitCode {
         Ok(out) => {
             let line = if json_output {
                 out.json().to_string()
+            } else if matches!(out.command, "skill" | "help") {
+                out.data["text"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .trim_end()
+                    .to_owned()
             } else if out.command == "version" {
                 format!("AmpleFile {}", env!("CARGO_PKG_VERSION"))
             } else {

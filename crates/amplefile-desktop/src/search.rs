@@ -4,11 +4,16 @@ use gpui_component::input::{InputEvent, InputState};
 use std::time::Duration;
 
 actions!(folder_search, [FindFiles, CloseSearch]);
+#[derive(Clone)]
+pub enum HitTarget {
+    File(PathBuf),
+    Folder(PathBuf),
+    Chat(String),
+}
 pub struct Hit {
-    pub path: PathBuf,
+    pub target: HitTarget,
     pub title: String,
     pub detail: String,
-    pub directory: bool,
 }
 pub struct FileSearch {
     pub input: Entity<InputState>,
@@ -17,6 +22,7 @@ pub struct FileSearch {
     pub stopped: bool,
     pub partial: bool,
     pub hits: Vec<Hit>,
+    pub ranked: Vec<Hit>,
     pub error: Option<String>,
     pub cursor: Option<String>,
     generation: u64,
@@ -37,6 +43,7 @@ impl FileSearch {
             stopped: false,
             partial: false,
             hits: vec![],
+            ranked: vec![],
             error: None,
             cursor: None,
             generation: 0,
@@ -48,6 +55,7 @@ impl FileSearch {
         self.running = false;
         self.stopped = false;
         self.hits.clear();
+        self.ranked.clear();
         self.cursor = None;
         self.error = None;
         self.input.update(cx, |s, cx| s.set_value("", w, cx));
@@ -55,12 +63,23 @@ impl FileSearch {
 }
 impl FileManager {
     pub fn toggle_search(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.recents {
+            return;
+        }
         if self.search.open {
             self.search.close(w, cx);
             self.focus.focus(w)
         } else {
             self.search.open = true;
-            self.search.input.update(cx, |s, cx| s.focus(w, cx));
+            let hint = if self.folder.is_some() {
+                "Search Files and Chats"
+            } else {
+                "Search Names and File Text"
+            };
+            self.search.input.update(cx, |s, cx| {
+                s.set_placeholder(hint, w, cx);
+                s.focus(w, cx)
+            });
         }
         cx.notify()
     }
@@ -69,6 +88,7 @@ impl FileManager {
         if !resume {
             self.search.generation += 1;
             self.search.hits.clear();
+            self.search.ranked.clear();
             self.search.cursor = None;
             self.search.partial = false;
         }
@@ -89,6 +109,12 @@ impl FileManager {
             .as_ref()
             .map(|f| f.root.clone())
             .unwrap_or_else(|| path.clone());
+        if !resume
+            && self.smart.status.as_ref().is_some_and(|s| s.enabled)
+            && let Some(folder) = &folder
+        {
+            self.rank_search(folder.clone(), query.clone(), generation, cx);
+        }
         cx.spawn(async move |this, cx| {
             if !resume {
                 cx.background_executor()
@@ -124,7 +150,9 @@ impl FileManager {
                     .background_executor()
                     .spawn(async move {
                         if let Some(f) = folder {
-                            amplefile_core::search_files(&state, &f, &query, &options)
+                            amplefile_core::search_connected_folder(
+                                &state, &f, &query, &options, true, true,
+                            )
                         } else {
                             amplefile_core::search_standard_folder(&state, &path, &query, &options)
                         }
@@ -157,16 +185,93 @@ impl FileManager {
         self.search.cursor = page.next_cursor;
         self.search.partial = self.search.cursor.is_none() && !page.coverage.complete;
         self.search.hits.extend(page.names.into_iter().map(|m| Hit {
-            path: root.join(&m.path),
+            target: if m.kind == "folder" {
+                HitTarget::Folder(root.join(&m.path))
+            } else {
+                HitTarget::File(root.join(&m.path))
+            },
             title: m.name,
             detail: m.path,
-            directory: m.kind == "folder",
         }));
         self.search.hits.extend(page.files.into_iter().map(|m| Hit {
-            path: root.join(&m.path),
+            target: HitTarget::File(root.join(&m.path)),
             title: format!("{} · {}", m.path, m.line),
             detail: m.preview,
-            directory: false,
         }));
+        self.search.hits.extend(page.chats.into_iter().map(|m| Hit {
+            target: HitTarget::Chat(m.conversation_id),
+            title: m.title,
+            detail: format!("Chat · {}", m.preview),
+        }));
+    }
+    fn rank_search(
+        &mut self,
+        folder: ConnectedFolder,
+        query: String,
+        generation: u64,
+        cx: &mut Context<Self>,
+    ) {
+        let state = self.state.clone();
+        let current = self.path.clone();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(180))
+                .await;
+            if !this
+                .read_with(cx, |this, _| {
+                    this.search.open && this.search.generation == generation && !this.search.stopped
+                })
+                .unwrap_or(false)
+            {
+                return;
+            }
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    let results = amplefile_core::smart_search(&state, &folder, &query, 10)?;
+                    Ok::<_, std::io::Error>(
+                        results
+                            .hits
+                            .into_iter()
+                            .filter_map(|h| {
+                                let (title, target) = if let Some(id) = h.conversation_id {
+                                    (
+                                        h.title.unwrap_or_else(|| "Chat".into()),
+                                        HitTarget::Chat(id),
+                                    )
+                                } else {
+                                    let path = h.path?;
+                                    let absolute = folder.root.join(&path);
+                                    if !absolute.starts_with(&current) {
+                                        return None;
+                                    }
+                                    (path, HitTarget::File(absolute))
+                                };
+                                let category = if h.strength == "strong" {
+                                    "Best Match"
+                                } else {
+                                    "Related"
+                                };
+                                Some(Hit {
+                                    title,
+                                    target,
+                                    detail: format!("{category} · {}", h.excerpt),
+                                })
+                            })
+                            .collect(),
+                    )
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.search.generation == generation && !this.search.stopped {
+                    match result {
+                        Ok(hits) => this.search.ranked = hits,
+                        Err(e) => this.search.error = Some(e.to_string()),
+                    }
+                    cx.notify()
+                }
+            });
+        })
+        .detach()
     }
 }

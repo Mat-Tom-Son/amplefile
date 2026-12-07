@@ -31,6 +31,8 @@ pub(crate) struct Wire {
     turn: Option<(Engine, Uuid)>,
     pending: Option<crate::interactions::Pending>,
     session: Option<String>,
+    steering: Option<crate::steering::Steering>,
+    external_turn: Option<String>,
 }
 impl Wire {
     pub(crate) fn launch(
@@ -85,6 +87,8 @@ impl Wire {
             turn: None,
             pending: None,
             session: None,
+            steering: None,
+            external_turn: None,
         };
         std::thread::Builder::new()
             .name("harness-stdin".into())
@@ -142,19 +146,51 @@ impl Wire {
     pub fn close_input(&mut self) {
         self.input.take();
     }
+    pub fn steering(&mut self, harness: Harness, session: &str, turn_id: &str) -> io::Result<()> {
+        if let Some((engine, id)) = &self.turn {
+            engine.update(*id, false, |r| r.can_steer = true)?;
+        }
+        self.external_turn = Some(turn_id.into());
+        self.steering = Some(crate::steering::Steering::new(harness, session, turn_id));
+        Ok(())
+    }
     pub fn set_cancel(&mut self, command: Value) {
         self.cancel = Some(command);
     }
     pub fn next(&mut self, deadline: Option<Instant>) -> io::Result<Value> {
         loop {
             if self.cancelled.load(Ordering::Acquire) {
-                if let Some(value) = self.cancel.take() {
-                    let _ = self.send(value);
+                if let Some(value) = self.cancel.take()
+                    && self.send(value).is_ok()
+                {
+                    let until = Instant::now() + Duration::from_millis(400);
+                    while let Ok(Ok(v)) = self
+                        .output
+                        .recv_timeout(until.saturating_duration_since(Instant::now()))
+                    {
+                        if v["method"] == "turn/completed"
+                            || v["type"] == "result"
+                            || v["type"] == "agent_settled"
+                            || v["result"]["stopReason"] == "cancelled"
+                            || Instant::now() >= until
+                        {
+                            break;
+                        }
+                    }
                 }
                 return Err(io::Error::new(
                     io::ErrorKind::Interrupted,
                     "The turn was stopped.",
                 ));
+            }
+            if self.steering.as_ref().is_some_and(|s| s.idle())
+                && let Some((engine, id)) = &self.turn
+                && let Some(req) = engine.take_steer(*id)
+            {
+                let mut steering = self.steering.take().unwrap();
+                let res = steering.launch(self, req);
+                self.steering = Some(steering);
+                res?;
             }
             if self.pending.is_some()
                 && let Some((engine, turn)) = &self.turn
@@ -170,6 +206,7 @@ impl Wire {
                 ));
             }
             match self.output.recv_timeout(Duration::from_millis(25)) {
+                Ok(Ok(v)) if self.steering.as_mut().is_some_and(|s| s.resolve(&v)) => continue,
                 Ok(result) => return result,
                 Err(mpsc::RecvTimeoutError::Timeout) => continue,
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
@@ -212,6 +249,13 @@ impl Wire {
             && ["threadId", "sessionId"]
                 .iter()
                 .any(|k| value["params"][k].as_str().is_some_and(|s| s != own))
+        {
+            return Ok(false);
+        }
+        if let Some(turn) = &self.external_turn
+            && value["params"]["turnId"]
+                .as_str()
+                .is_some_and(|s| s != turn)
         {
             return Ok(false);
         }
@@ -390,13 +434,32 @@ pub(crate) fn run(
         ));
     }
     let mut prepared = record.clone();
-    engine.inner.store.prepare_prompt(&mut prepared)?;
+    if !prepared.compaction {
+        engine.inner.store.prepare_prompt(&mut prepared)?;
+    } else if prepared.connected_folder_id.is_some()
+        && engine.inner.store.folder_id(&prepared.request.cwd)? != prepared.connected_folder_id
+    {
+        return Err(crate::invalid(
+            "The Connected Folder moved before compaction.",
+        ));
+    }
     let standing = standing_instructions(&engine.inner.store.base, &prepared)?;
     if let Some(request_id) = &prepared.request_id {
         prepared.request.prompt = format!(
             "<amplefile_context>\nYour current task id is {}. Your request id is {request_id}. Your Chat id is {}. Use these explicit ids for reports, questions and handoffs. Use a new UUID for each CLI act.\n</amplefile_context>\n\n{}",
             prepared.request.id, prepared.request.chat_id, prepared.request.prompt
         );
+        if let Some(items) = engine
+            .request(request_id)?
+            .pointer("/record/checklist/items")
+            .filter(|v| v.is_array())
+        {
+            prepared.request.prompt = format!(
+                "Current request checklist:\n{}\n\n{}",
+                serde_json::to_string(items)?,
+                prepared.request.prompt
+            );
+        }
         if matches!(
             prepared.request.harness,
             Harness::Antigravity | Harness::Copilot
@@ -404,6 +467,10 @@ pub(crate) fn run(
             // ACP has no system-role prompt block. Label the host context separately.
             prepared.request.prompt = format!("{standing}\n\n{}", prepared.request.prompt);
         }
+    }
+    let (refs, pictures) = crate::attachments::context(engine, &prepared)?;
+    if !refs.is_empty() {
+        prepared.request.prompt = format!("{refs}\n\n{}", prepared.request.prompt);
     }
     let record = &prepared;
     let mut sink = Sink {
@@ -545,12 +612,16 @@ pub(crate) fn run(
     let mut wire = Wire::launch_command(command, &args, &request.cwd, cancel.clone())?;
     wire.turn = Some((engine.clone(), request.id));
     let result = match request.harness {
-        Harness::Codex => protocol::codex(&mut wire, &mut sink, record, &standing),
-        Harness::ClaudeCode => protocol::claude(&mut wire, &mut sink, record),
-        Harness::Pi => protocol::pi(&mut wire, &mut sink, record),
-        Harness::Antigravity | Harness::Copilot => {
-            protocol::acp(&mut wire, &mut sink, record, tool_server.as_ref())
-        }
+        Harness::Codex => protocol::codex(&mut wire, &mut sink, record, &standing, &pictures),
+        Harness::ClaudeCode => protocol::claude(&mut wire, &mut sink, record, &pictures),
+        Harness::Pi => protocol::pi(&mut wire, &mut sink, record, &pictures),
+        Harness::Antigravity | Harness::Copilot => protocol::acp(
+            &mut wire,
+            &mut sink,
+            record,
+            tool_server.as_ref(),
+            &pictures,
+        ),
     };
     drop(instruction_file);
     result

@@ -1,0 +1,257 @@
+//! The installed CLI and the harness tool server use these same task-scoped verbs.
+use super::{Output, ReceiptId, client, invalid, read_prompt};
+use amplefile_engine::{EngineOperation as Op, WorktreeAction};
+use clap::{Args, Subcommand, ValueEnum};
+use std::{
+    io,
+    path::{Path, PathBuf},
+};
+use uuid::Uuid;
+#[derive(Args)]
+pub struct Scope {
+    #[arg(long)]
+    connected_folder: Option<String>,
+    #[command(flatten)]
+    receipt: ReceiptId,
+}
+#[derive(Args)]
+pub struct JobId {
+    #[command(flatten)]
+    scope: Scope,
+    #[arg(long)]
+    job: String,
+}
+#[derive(Subcommand)]
+pub enum Jobs {
+    Start {
+        #[command(flatten)]
+        scope: Scope,
+        #[arg(long)]
+        task: Uuid,
+        #[arg(
+            long,
+            required_unless_present = "command_file",
+            conflicts_with = "command_file"
+        )]
+        command: Option<String>,
+        #[arg(long)]
+        command_file: Option<PathBuf>,
+        #[arg(long)]
+        name: Option<String>,
+        #[arg(long)]
+        cwd: Option<PathBuf>,
+        #[arg(long)]
+        timeout: Option<u64>,
+        #[arg(long)]
+        interactive: bool,
+        #[arg(long)]
+        service: bool,
+    },
+    List {
+        #[command(flatten)]
+        scope: Scope,
+        #[arg(long)]
+        conversation: Option<String>,
+        #[arg(long)]
+        running: bool,
+    },
+    Show(JobId),
+    Output {
+        #[command(flatten)]
+        job: JobId,
+        #[arg(long)]
+        offset: Option<u64>,
+        #[arg(long)]
+        limit: Option<u64>,
+        #[arg(long)]
+        wait: Option<u64>,
+        #[arg(long)]
+        until: Option<String>,
+        #[arg(long)]
+        task: Option<Uuid>,
+    },
+    Stop {
+        #[command(flatten)]
+        job: JobId,
+        #[arg(long)]
+        parent_task: Option<Uuid>,
+    },
+    Input {
+        #[command(flatten)]
+        job: JobId,
+        #[arg(long)]
+        task: Uuid,
+        #[arg(long)]
+        text: String,
+        #[arg(long)]
+        eof: bool,
+    },
+}
+#[derive(ValueEnum, Clone)]
+pub enum CopyAction {
+    List,
+    Create,
+    Archive,
+    Restore,
+}
+#[derive(Subcommand)]
+pub enum Worktrees {
+    Manage {
+        #[command(flatten)]
+        scope: Scope,
+        #[arg(long)]
+        task: Uuid,
+        #[arg(long)]
+        action: CopyAction,
+        #[arg(long)]
+        id: Option<String>,
+        #[arg(long = "ref")]
+        revision: Option<String>,
+    },
+}
+#[derive(Args)]
+pub struct Checklist {
+    #[command(flatten)]
+    scope: Scope,
+    #[arg(long)]
+    task: Uuid,
+    #[arg(long)]
+    items: String,
+}
+fn run(root: &Path, scope: Scope, op: Op) -> io::Result<Output> {
+    let id = scope.receipt.get();
+    let name = op.name();
+    let data = client(root)?.engine_operation(id, scope.connected_folder.as_deref(), op)?;
+    Ok(Output::act(name, id, data))
+}
+pub fn checklist(root: &Path, value: Checklist) -> io::Result<Output> {
+    run(
+        root,
+        value.scope,
+        Op::Checklist {
+            task: value.task,
+            items: serde_json::from_str(&value.items)?,
+        },
+    )
+}
+pub fn jobs(root: &Path, action: Jobs) -> io::Result<Output> {
+    let (scope, op) = match action {
+        Jobs::Start {
+            scope,
+            task,
+            command,
+            command_file,
+            name,
+            cwd,
+            timeout,
+            interactive,
+            service,
+        } => {
+            let command = match command {
+                Some(c) => c,
+                None => {
+                    read_prompt(command_file.ok_or_else(|| invalid("Provide the job command."))?)?
+                }
+            };
+            (
+                scope,
+                Op::JobStart {
+                    task,
+                    command,
+                    name,
+                    cwd,
+                    timeout,
+                    interactive,
+                    service,
+                },
+            )
+        }
+        Jobs::List {
+            scope,
+            conversation,
+            running,
+        } => (
+            scope,
+            Op::Jobs {
+                conversation,
+                running,
+            },
+        ),
+        Jobs::Show(id) => (id.scope, Op::JobShow { job: id.job }),
+        Jobs::Output {
+            job,
+            offset,
+            limit,
+            wait,
+            until,
+            task,
+        } => (
+            job.scope,
+            Op::JobOutput {
+                job: job.job,
+                offset,
+                limit,
+                wait,
+                until,
+                task,
+            },
+        ),
+        Jobs::Stop {
+            job: id,
+            parent_task,
+        } => (
+            id.scope,
+            Op::JobStop {
+                job: id.job,
+                parent: parent_task,
+            },
+        ),
+        Jobs::Input {
+            job,
+            task,
+            text,
+            eof,
+        } => (
+            job.scope,
+            Op::JobInput {
+                task,
+                job: job.job,
+                text,
+                eof,
+            },
+        ),
+    };
+    run(root, scope, op)
+}
+pub fn worktrees(root: &Path, group: Worktrees) -> io::Result<Output> {
+    let Worktrees::Manage {
+        scope,
+        task,
+        action,
+        id,
+        revision,
+    } = group;
+    let action = match action {
+        CopyAction::Create => WorktreeAction::Create,
+        CopyAction::List => WorktreeAction::List,
+        CopyAction::Archive => WorktreeAction::Archive,
+        CopyAction::Restore => WorktreeAction::Restore,
+    };
+    if id.is_some() != matches!(action, WorktreeAction::Archive | WorktreeAction::Restore)
+        || (revision.is_some() && action != WorktreeAction::Create)
+    {
+        return Err(invalid(
+            "Use --id for archive or restore and --ref for create.",
+        ));
+    }
+    run(
+        root,
+        scope,
+        Op::Worktree {
+            task,
+            action,
+            id,
+            revision,
+        },
+    )
+}

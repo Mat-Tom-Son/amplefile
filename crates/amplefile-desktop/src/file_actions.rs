@@ -86,7 +86,7 @@ struct Transfer {
 impl Global for Transfer {}
 impl FileManager {
     pub fn name(&mut self, action: NameAction, w: &mut Window, cx: &mut Context<Self>) {
-        if self.edits.busy {
+        if self.edits.busy || (self.recents && matches!(action, NameAction::Create { .. })) {
             return;
         }
         let text = match &action {
@@ -205,6 +205,9 @@ impl FileManager {
         cx.notify()
     }
     pub fn paste(&mut self, w: &Window, cx: &mut Context<Self>) {
+        if self.recents {
+            return;
+        }
         let Some(clip) = cx.read_from_clipboard() else {
             return;
         };

@@ -11,9 +11,20 @@ use uuid::Uuid;
 
 #[derive(Serialize, Deserialize)]
 pub enum FolderAct {
+    Appearance(crate::AppearanceAct),
+    RenameFolder(String),
+    UnregisterFolder,
+    DeleteFolder,
+    Move {
+        path: std::path::PathBuf,
+        to: std::path::PathBuf,
+    },
     SmartSearchSet(bool),
     SmartSearchRefresh,
-    RankedSearch{query:String,limit:usize},
+    RankedSearch {
+        query: String,
+        limit: usize,
+    },
     ChatEdit(crate::ChatEdit),
     Chats,
     Delete {
@@ -25,6 +36,8 @@ pub enum FolderAct {
     },
     Search {
         scope: String,
+        #[serde(default)]
+        ranked: bool,
         query: String,
         path: Option<std::path::PathBuf>,
         cursor: Option<String>,
@@ -64,9 +77,14 @@ impl FolderAct {
             }
             Self::Add { .. } => "files.add",
             Self::History(act) => act.name(),
+            Self::RenameFolder(_) => "connected-folders.rename",
+            Self::Appearance(act) => act.name(),
+            Self::DeleteFolder => "connected-folders.delete",
+            Self::UnregisterFolder => "connected-folders.unregister",
+            Self::Move { .. } => "files.move",
             Self::SmartSearchSet(_) => "smart-search.set",
             Self::SmartSearchRefresh => "smart-search.refresh",
-            Self::RankedSearch{..} => "search",
+            Self::RankedSearch { .. } => "search",
             Self::ChatEdit(edit) => edit.name(),
             Self::RoleShow => "connected-folders.role.show",
             Self::RoleSet(_) => "connected-folders.role.set",
@@ -107,9 +125,46 @@ impl Server {
                 json!(amplefile_core::add_files(&self.root, f, &sources, &to)?)
             }
             FolderAct::History(act) => self.history(f, act)?,
-            FolderAct::SmartSearchSet(enabled)=> json!(amplefile_core::set_smart_search_enabled(&self.root,f,enabled)?),
-            FolderAct::SmartSearchRefresh=>json!(amplefile_core::refresh_smart_search(&self.root,f)?),
-            FolderAct::RankedSearch{query,limit}=>json!(amplefile_core::smart_search(&self.root,f,&query,limit)?),
+            FolderAct::Move { path, to } => self.with_settled(f, || {
+                Ok(json!(amplefile_core::move_entry(
+                    &self.root, f, &path, &to
+                )?))
+            })?,
+            FolderAct::RenameFolder(name) => {
+                let renamed = amplefile_core::rename_connected_folder(&self.root, f, &name)?;
+                return Ok(json!({"connectedFolder":folder_ref(&renamed),"priorName":f.name}));
+            }
+            FolderAct::Appearance(act) => self.appearance(f, act)?,
+            FolderAct::DeleteFolder => {
+                let _fence = self
+                    .work_fence
+                    .write()
+                    .map_err(|_| io::Error::other("Connected Folder reservation unavailable."))?;
+                self.automations.with_folder_removal(&f.id, || {
+                    self.assert_settled(f)?;
+                    amplefile_core::delete_managed_folder(&self.root, f, &id.to_string())
+                })?
+            }
+            FolderAct::UnregisterFolder => {
+                let _fence = self
+                    .work_fence
+                    .write()
+                    .map_err(|_| io::Error::other("Connected Folder reservation unavailable."))?;
+                self.automations.with_folder_removal(&f.id, || {
+                    self.assert_settled(f)?;
+                    amplefile_core::unregister_folder(&self.root, f)?;
+                    Ok(json!({"removed":true,"cleanupPending":false,"storage":f.location.storage}))
+                })?
+            }
+            FolderAct::SmartSearchSet(enabled) => json!(amplefile_core::set_smart_search_enabled(
+                &self.root, f, enabled
+            )?),
+            FolderAct::SmartSearchRefresh => {
+                json!(amplefile_core::refresh_smart_search(&self.root, f)?)
+            }
+            FolderAct::RankedSearch { query, limit } => {
+                json!(amplefile_core::smart_search(&self.root, f, &query, limit)?)
+            }
             FolderAct::ChatEdit(edit) => self.edit_chat(id, f, edit)?,
             FolderAct::RoleShow => json!({"role":amplefile_core::read_role(root)}),
             FolderAct::RoleSet(fields) => amplefile_core::change_role(f, Some(fields))?,
@@ -141,6 +196,7 @@ impl Server {
             }
             FolderAct::Search {
                 scope,
+                ranked,
                 query,
                 path,
                 cursor,
@@ -166,6 +222,18 @@ impl Server {
                 let mut value = json!(amplefile_core::search_connected_folder(
                     &self.root, f, &query, &options, files, chats
                 )?);
+                if ranked && options.cursor.is_none() {
+                    let recall = amplefile_core::RecallOptions {
+                        limit: limit.unwrap_or(10).min(50),
+                        path: options.path,
+                        files,
+                        chats,
+                        ..Default::default()
+                    };
+                    value["ranked"] = json!(amplefile_core::smart_search_scoped(
+                        &self.root, f, &query, &recall
+                    )?);
+                }
                 value["scope"] = scope.into();
                 value
             }

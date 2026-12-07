@@ -36,6 +36,7 @@ pub fn codex(
     sink: &mut Sink<'_>,
     record: &TurnRecord,
     standing: &str,
+    pictures: &[crate::attachments::Picture],
 ) -> io::Result<()> {
     codex_init(wire)?;
     let mut params = json!({"cwd":record.request.cwd});
@@ -54,8 +55,51 @@ pub fn codex(
     let thread_id = field(&thread["thread"], "id")?;
     sink.session(thread_id)?;
     wire.session(thread_id);
+    if record.compaction {
+        let request = wire.request("thread/compact/start", json!({"threadId":thread_id}))?;
+        let mut ack = false;
+        let mut boundary = false;
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            let event = wire.next((!ack).then_some(deadline))?;
+            if event["id"].as_u64() == Some(request) && event.get("method").is_none() {
+                process::result(&event)?;
+                ack = true;
+                if boundary {
+                    return Ok(());
+                }
+                continue;
+            }
+            if event["params"]["threadId"] != thread_id {
+                continue;
+            }
+            if event["method"] == "thread/compacted"
+                || (event["method"] == "item/completed"
+                    && event["params"]["item"]["type"] == "contextCompaction")
+            {
+                boundary = true;
+                if ack {
+                    return Ok(());
+                }
+            }
+            if event["method"] == "turn/completed"
+                && event["params"]["turn"]["status"] != "completed"
+            {
+                return Err(fail(
+                    &event["params"]["turn"]["error"]["message"],
+                    "Codex could not compact the Chat.",
+                ));
+            }
+        }
+    }
     let mut turn =
         json!({"threadId":thread_id,"input":[{"type":"text","text":record.request.prompt}]});
+    for p in pictures {
+        turn["input"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"type":"image","url":format!("data:{};base64,{}",p.media,p.data)}));
+    }
     if let Some(effort) = &record.thinking {
         turn["effort"] = json!(effort);
     }
@@ -81,6 +125,7 @@ pub fn codex(
             pending.push(event);
         }
     };
+    wire.steering(crate::Harness::Codex, thread_id, &turn_id)?;
     wire.set_cancel(json!({"id":99999,"method":"turn/interrupt","params":{"threadId":thread_id,"turnId":turn_id}}));
     let mut pending = pending.into_iter();
     let mut messages = CodexMessages::default();
@@ -206,11 +251,40 @@ impl CodexMessages {
     }
 }
 
-pub fn claude(wire: &mut Wire, sink: &mut Sink<'_>, record: &TurnRecord) -> io::Result<()> {
-    wire.send(json!({"type":"user","message":{"role":"user","content":record.request.prompt},"parent_tool_use_id":null}))?;
+pub fn claude(
+    wire: &mut Wire,
+    sink: &mut Sink<'_>,
+    record: &TurnRecord,
+    pictures: &[crate::attachments::Picture],
+) -> io::Result<()> {
+    let content = if pictures.is_empty() {
+        json!(record.request.prompt)
+    } else {
+        let mut parts = vec![json!({"type":"text","text":record.request.prompt})];
+        parts.extend(pictures.iter().map(|p|json!({"type":"image","source":{"type":"base64","media_type":p.media,"data":p.data}})));
+        json!(parts)
+    };
+    wire.set_cancel(json!({"type":"control_request","request_id":"amplefile-stop","request":{"subtype":"interrupt"}}));
+    wire.send(json!({"type":"user","message":{"role":"user","content":content},"parent_tool_use_id":null}))?;
     let mut saw_output = false;
+    let mut compacted = false;
     loop {
         let message = wire.next(None)?;
+        if record.compaction {
+            if message["type"] == "system" && message["subtype"] == "compact_boundary" {
+                compacted = true;
+            }
+            if message["type"] == "result" {
+                return if compacted && message["is_error"] != true {
+                    Ok(())
+                } else {
+                    Err(io::Error::other(
+                        "Claude did not confirm the compaction boundary.",
+                    ))
+                };
+            }
+            continue;
+        }
         if matches!(message["type"].as_str(), Some("assistant" | "user"))
             && message["parent_tool_use_id"].is_null()
         {
@@ -301,6 +375,7 @@ pub fn acp(
     sink: &mut Sink<'_>,
     record: &TurnRecord,
     tools: Option<&crate::tool_server::ToolServer>,
+    pictures: &[crate::attachments::Picture],
 ) -> io::Result<()> {
     let info = acp_init(wire)?;
     let servers = tools
@@ -356,9 +431,17 @@ pub fn acp(
             json!({"sessionId":session,"configId":field(option,"id")?,"value":level}),
         )?;
     }
+    let mut blocks = vec![json!({"type":"text","text":record.request.prompt})];
+    if info["agentCapabilities"]["promptCapabilities"]["image"] == true {
+        blocks.extend(
+            pictures
+                .iter()
+                .map(|p| json!({"type":"image","mimeType":p.media,"data":p.data})),
+        );
+    }
     let id = wire.request(
         "session/prompt",
-        json!({"sessionId":session,"prompt":[{"type":"text","text":record.request.prompt}]}),
+        json!({"sessionId":session,"prompt":blocks}),
     )?;
     wire.set_cancel(
         json!({"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":session}}),
@@ -402,9 +485,49 @@ pub fn acp(
         }
     }
 }
-pub fn pi(wire: &mut Wire, sink: &mut Sink<'_>, record: &TurnRecord) -> io::Result<()> {
-    wire.send(json!({"id":"start","type":"prompt","message":record.request.prompt}))?;
+pub fn pi(
+    wire: &mut Wire,
+    sink: &mut Sink<'_>,
+    record: &TurnRecord,
+    pictures: &[crate::attachments::Picture],
+) -> io::Result<()> {
+    if record.compaction {
+        let extra = record
+            .request
+            .prompt
+            .strip_prefix("/compact")
+            .unwrap_or("")
+            .trim();
+        let mut cmd = json!({"type":"compact","id":"compact"});
+        if !extra.is_empty() {
+            cmd["customInstructions"] = extra.into();
+        }
+        wire.send(cmd)?;
+        wire.set_cancel(json!({"type":"abort","id":"stop"}));
+        loop {
+            let v = wire.next(None)?;
+            if v["type"] == "response" && v["id"] == "compact" {
+                return if v["success"] == true {
+                    Ok(())
+                } else {
+                    Err(fail(&v["error"], "Pi could not compact the Chat."))
+                };
+            }
+        }
+    }
+    let mut call = json!({"id":"start","type":"prompt","message":record.request.prompt});
+    if !pictures.is_empty() {
+        call["images"] = json!(
+            pictures
+                .iter()
+                .map(|p| json!({"type":"image","mimeType":p.media,"data":p.data}))
+                .collect::<Vec<_>>()
+        );
+    }
+    wire.send(call)?;
+    wire.steering(crate::Harness::Pi, "", "")?;
     wire.set_cancel(json!({"id":"stop","type":"abort"}));
+    let mut last_error = None;
     loop {
         let event = wire.next(None)?;
         match event["type"].as_str() {
@@ -423,7 +546,7 @@ pub fn pi(wire: &mut Wire, sink: &mut Sink<'_>, record: &TurnRecord) -> io::Resu
                     && (event["message"]["stopReason"] == "error"
                         || event["message"]["stopReason"] == "aborted") =>
             {
-                return Err(fail(
+                last_error = Some(fail(
                     &event["message"]["errorMessage"],
                     "Pi did not complete the turn.",
                 ));
@@ -434,8 +557,11 @@ pub fn pi(wire: &mut Wire, sink: &mut Sink<'_>, record: &TurnRecord) -> io::Resu
                     .and_then(|list| list.iter().rev().find(|m| m["role"] == "assistant"))
                 {
                     if last["stopReason"] == "error" || last["stopReason"] == "aborted" {
-                        return Err(fail(&last["errorMessage"], "Pi did not complete the turn."));
+                        last_error =
+                            Some(fail(&last["errorMessage"], "Pi did not complete the turn."));
+                        continue;
                     }
+                    last_error = None;
                     if let Some(parts) = last["content"].as_array() {
                         let text = parts
                             .iter()
@@ -448,7 +574,15 @@ pub fn pi(wire: &mut Wire, sink: &mut Sink<'_>, record: &TurnRecord) -> io::Resu
                         }
                     }
                 }
-                return Ok(());
+            }
+            Some("agent_settled") => {
+                if event["aborted"] == true {
+                    return Err(io::Error::new(
+                        io::ErrorKind::Interrupted,
+                        "Pi aborted its run.",
+                    ));
+                }
+                return last_error.map_or(Ok(()), Err);
             }
             Some("tool_execution_start" | "tool_execution_end") => sink.tool(
                 event["toolCallId"].as_str().unwrap_or(""),

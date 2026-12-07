@@ -169,13 +169,38 @@ fn safety(scope: &Scope, history: &OwnedFd, cp: &Checkpoint) -> io::Result<Affec
     })
 }
 
-fn scoped_move(scope: &Scope, from: &str, to: &str) -> io::Result<()> {
+fn scoped_move(scope: &Scope, from: &str, to: &str) -> io::Result<Option<Vec<u8>>> {
     let (a, old) = scope.parent(Path::new(from))?;
     let (b, new) = scope.parent(Path::new(to))?;
-    check_parent(scope, &a, Path::new(from), &scope.id)?;
-    check_parent(scope, &b, Path::new(to), &scope.id)?;
-    fs::renameat_with(&a, old.as_str(), &b, new.as_str(), RenameFlags::NOREPLACE)?;
-    Ok(())
+    let locations = || {
+        check_parent(scope, &a, Path::new(from), &scope.id)?;
+        check_parent(scope, &b, Path::new(to), &scope.id)
+    };
+    let first = fs::statat(&a, old.as_str(), AtFlags::SYMLINK_NOFOLLOW)?;
+    let old = CString::new(old).map_err(io::Error::other)?;
+    let new = CString::new(new).map_err(io::Error::other)?;
+    let result = entries::move_checked(
+        &a,
+        &old,
+        &b,
+        &new,
+        || {
+            locations()?;
+            let seen = fs::statat(&a, old.as_c_str(), AtFlags::SYMLINK_NOFOLLOW)?;
+            if (seen.st_dev, seen.st_ino) != (first.st_dev, first.st_ino) {
+                return Err(invalid("The source changed before restore."));
+            }
+            Ok(())
+        },
+        locations,
+    )?;
+    if !result.original_removed {
+        return Err(io::Error::other(format!(
+            "The copy is in place. A complete source removal could not be verified. {}",
+            result.note.unwrap_or_default()
+        )));
+    }
+    Ok(result.landed_stamp)
 }
 
 enum Effect {
@@ -295,13 +320,13 @@ impl Changes<'_> {
             return Err(invalid("An item changed before its move."));
         }
         self.mkdirs(Path::new(to).parent().unwrap())?;
-        scoped_move(self.scope, from, to)?;
+        let expected = scoped_move(self.scope, from, to)?.unwrap_or_else(|| stamp.to_vec());
         self.effects.push(Effect::Moved {
             from: from.into(),
             to: to.into(),
-            stamp: stamp.to_vec(),
+            stamp: expected.clone(),
         });
-        if current_stamp(self.scope, to)? != stamp {
+        if current_stamp(self.scope, to)? != expected {
             return Err(invalid("An item changed during its move."));
         }
         let (a, _) = self.scope.parent(Path::new(from))?;
@@ -489,16 +514,44 @@ pub fn restore_checkpoint(
             ));
         }
     }
-    let current: BTreeMap<_, _> = affected
+    let mut current: BTreeMap<_, _> = affected
         .capture
         .files
         .iter()
         .map(|f| (f.path.clone(), f.hash_sha256.clone()))
         .collect();
+    // A case-insensitive volume can spell a saved file differently now. If
+    // the saved spelling still opens the same inode, both names refer to the
+    // one entry. An actual extra hardlink on a case-sensitive disk stays distinct.
+    let mut aliases = HashSet::new();
+    if full {
+        let mut by_name: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for name in current.keys() {
+            by_name.entry(folded(name)).or_default().push(name.clone());
+        }
+        let physical = |path: &str| -> Option<(u64, u64)> {
+            let (dir, n) = scope.parent(Path::new(path)).ok()?;
+            let s = fs::statat(&dir, n.as_str(), AtFlags::SYMLINK_NOFOLLOW).ok()?;
+            Some((crate::portable::device(&s), s.st_ino))
+        };
+        for f in &cp.files {
+            if !current.contains_key(&f.path)
+                && let Some(candidates) = by_name.get(&folded(&f.path))
+                && let Some(saved) = physical(&f.path)
+                && let Some(name) = candidates.iter().find(|p| physical(p) == Some(saved))
+            {
+                aliases.insert(name.clone());
+                current.insert(f.path.clone(), current[name].clone());
+            }
+        }
+    }
     let mut deletes = cp.delete_on_restore.clone();
     if full {
         for p in current.keys() {
-            if !files.contains(p.as_str()) && !cp.skipped_files.iter().any(|s| covers(&s.path, p)) {
+            if !aliases.contains(p)
+                && !files.contains(p.as_str())
+                && !cp.skipped_files.iter().any(|s| covers(&s.path, p))
+            {
                 check_ownership(&scope, p, true)?;
                 stamps.insert(p.clone(), current_stamp(&scope, p)?);
                 deletes.push(p.clone());
@@ -591,12 +644,12 @@ pub fn restore_checkpoint(
                 {
                     return Err(invalid("An original changed while restore was publishing."));
                 }
-                if let Some(expected) = current.get(path) {
-                    if sha(&mut file_at(&changes.stage.dir, slot)?)? != *expected {
-                        return Err(invalid(
-                            "The safety checkpoint and the original no longer agree.",
-                        ));
-                    }
+                if let Some(expected) = current.get(path)
+                    && sha(&mut file_at(&changes.stage.dir, slot)?)? != *expected
+                {
+                    return Err(invalid(
+                        "The safety checkpoint and the original no longer agree.",
+                    ));
                 }
             }
         }

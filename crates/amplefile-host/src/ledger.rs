@@ -28,6 +28,8 @@ struct Entry {
     surface: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     error_code: Option<String>,
+    #[serde(default, flatten)]
+    fields: serde_json::Map<String, Value>,
 }
 #[derive(Default)]
 struct History {
@@ -96,15 +98,88 @@ impl Ledger {
         }
         Ok(())
     }
+    /// Import the release's retained act IDs without changing the source profile.
+    /// Its rotated generation can begin with a terminal row whose admission aged out.
+    pub fn import_release(&mut self, state: &Path) -> io::Result<()> {
+        let directory = state.join("cli/receipts");
+        for name in [
+            "act.1.jsonl",
+            "act.jsonl",
+            "act-reads.1.jsonl",
+            "act-reads.jsonl",
+        ] {
+            let file = match OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_NOFOLLOW)
+                .open(directory.join(name))
+            {
+                Ok(f) => f,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(e),
+            };
+            let mut reader = BufReader::new(file);
+            let mut line = String::new();
+            loop {
+                line.clear();
+                if reader.read_line(&mut line)? == 0 || !line.ends_with('\n') {
+                    break;
+                }
+                let v: Value = serde_json::from_str(&line)?;
+                let Some(id) = v["requestId"].as_str().and_then(|v| v.parse::<Uuid>().ok()) else {
+                    continue;
+                };
+                let mut e = Entry {
+                    v: 3,
+                    at: v["at"]
+                        .as_str()
+                        .ok_or_else(|| io::Error::other("Invalid receipt date."))?
+                        .into(),
+                    request_id: id,
+                    command: v["command"]
+                        .as_str()
+                        .ok_or_else(|| io::Error::other("Invalid receipt command."))?
+                        .into(),
+                    outcome: v["outcome"].as_str().unwrap_or_default().into(),
+                    surface: v["surface"].as_str().unwrap_or("cli").into(),
+                    error_code: v["errorCode"].as_str().map(str::to_owned),
+                    fields: Default::default(),
+                };
+                for key in [
+                    "connectedFolderId",
+                    "conversationId",
+                    "taskId",
+                    "checkpointId",
+                    "parentTaskId",
+                    "undoRef",
+                ] {
+                    if let Some(value) = v.get(key) {
+                        e.fields.insert(key.into(), value.clone());
+                    }
+                }
+                let h = self.history.entry(id).or_default();
+                match e.outcome.as_str() {
+                    "accepted" if h.accepted.is_none() => h.accepted = Some(e),
+                    "ok" | "error" if h.settled.is_none() => h.settled = Some(e),
+                    "rejected" if h.rejected.is_none() => h.rejected = Some(e),
+                    _ => {}
+                }
+            }
+        }
+        Ok(())
+    }
     pub fn begin(&mut self, id: Uuid, name: &str, surface: &str) -> io::Result<()> {
-        if self.history.get(&id).is_some_and(|h| h.accepted.is_some()) {
-            self.append(id, name, surface, "rejected", Some("conflict"))?;
+        if self
+            .history
+            .get(&id)
+            .is_some_and(|h| h.accepted.is_some() || h.settled.is_some())
+        {
+            self.append(id, name, surface, "rejected", Some("conflict"), None)?;
             return Err(io::Error::new(
                 io::ErrorKind::AlreadyExists,
                 "This request id has already been accepted; look up its receipt",
             ));
         }
-        self.append(id, name, surface, "accepted", None)?;
+        self.append(id, name, surface, "accepted", None, None)?;
         self.active.insert(id);
         Ok(())
     }
@@ -114,6 +189,7 @@ impl Ledger {
         name: &str,
         surface: &str,
         error: Option<&str>,
+        output: Option<&Value>,
     ) -> io::Result<()> {
         self.active.remove(&id);
         self.append(
@@ -122,6 +198,7 @@ impl Ledger {
             surface,
             if error.is_some() { "error" } else { "ok" },
             error,
+            output,
         )
     }
     fn append(
@@ -131,6 +208,7 @@ impl Ledger {
         surface: &str,
         outcome: &str,
         error: Option<&str>,
+        output: Option<&Value>,
     ) -> io::Result<()> {
         if !self.writable {
             return Err(io::Error::other("The receipt journal needs recovery"));
@@ -143,6 +221,9 @@ impl Ledger {
             outcome: outcome.into(),
             surface: surface.into(),
             error_code: error.map(String::from),
+            fields: output
+                .map(|data| receipt_fields(name, data))
+                .unwrap_or_default(),
         };
         let mut bytes = serde_json::to_vec(&e)?;
         bytes.push(b'\n');
@@ -170,6 +251,83 @@ impl Ledger {
             "summary":match status{"ok"=>"The action succeeded.","error"=>"The action failed.","accepted"=>"Accepted; the final outcome is unconfirmed.","rejected"=>"The action was rejected.",_=>"No receipt was found."}})
     }
 }
+fn receipt_fields(name: &str, data: &Value) -> serde_json::Map<String, Value> {
+    let mut fields = serde_json::Map::new();
+    let text = |paths: &[&str]| {
+        paths
+            .iter()
+            .find_map(|p| data.pointer(p)?.as_str())
+            .filter(|v| !v.is_empty())
+    };
+    let checkpoint = text(&[
+        "/safetyCheckpointId",
+        "/restored/safetyCheckpointId",
+        "/checkpointId",
+        "/checkpoint/checkpointId",
+    ]);
+    for (field, value) in [
+        (
+            "connectedFolderId",
+            text(&["/connectedFolder/id", "/connectedFolderId"]),
+        ),
+        (
+            "conversationId",
+            text(&[
+                "/conversationId",
+                "/conversation/id",
+                "/request/chat_id",
+                "/request/chatId",
+            ]),
+        ),
+        ("checkpointId", checkpoint),
+        ("taskId", text(&["/taskId", "/task/taskId", "/request/id"])),
+    ] {
+        if let Some(value) = value {
+            fields.insert(field.into(), json!(value));
+        }
+    }
+    let reference = match name {
+        "chat.rename" => text(&["/priorTitle"]).map(|v| ("chat-title", v.to_owned())),
+        "connected-folders.rename" => {
+            text(&["/priorName"]).map(|v| ("connected-folder-name", v.to_owned()))
+        }
+        "connected-folders.unregister" => text(&["/connectedFolder/connectedFolderRoot"])
+            .map(|v| ("connected-folder-root", v.to_owned())),
+        "connected-folders.delete" => {
+            text(&["/recentlyDeleted/entryId"]).map(|v| ("recently-deleted-entry", v.to_owned()))
+        }
+        "files.delete" if data["recovery"]["kind"] == "recently-deleted" => {
+            text(&["/recovery/entryId"]).map(|v| ("recently-deleted-entry", v.to_owned()))
+        }
+        "connected-folders.role.set" | "connected-folders.role.clear" => {
+            let mut previous = data["previousRole"].clone();
+            let value = if let Some(obj) = previous.as_object_mut() {
+                obj.remove("version");
+                obj.remove("updatedAt");
+                previous.to_string()
+            } else {
+                "none".into()
+            };
+            Some(("role", value))
+        }
+        "chat.snooze" | "chat.archive" | "chat.resume" => {
+            let v = if data["priorLifecycle"]["archivedAt"].is_string() {
+                "archived".into()
+            } else if let Some(t) = text(&["/priorLifecycle/snoozedUntil"]) {
+                format!("snoozed:{t}")
+            } else {
+                "active".into()
+            };
+            Some(("chat-lifecycle", v))
+        }
+        _ => text(&["/safetyCheckpointId", "/restored/safetyCheckpointId"])
+            .map(|v| ("safety-checkpoint", v.to_owned())),
+    };
+    if let Some((kind, value)) = reference {
+        fields.insert("undoRef".into(), json!({"kind":kind,"value":value}));
+    }
+    fields
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -179,7 +337,7 @@ mod tests {
         let id = Uuid::new_v4();
         let mut ledger = Ledger::open(tmp.path())?;
         ledger.begin(id, "chat.send", "cli")?;
-        ledger.end(id, "chat.send", "cli", None)?;
+        ledger.end(id, "chat.send", "cli", None, None)?;
         drop(ledger);
         let mut ledger = Ledger::open(tmp.path())?;
         assert_eq!(

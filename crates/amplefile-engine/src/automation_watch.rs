@@ -19,6 +19,38 @@ pub(crate) struct Metadata {
     ino: u64,
     pub size: u64,
     mtime: (i64, i64),
+    ctime: (i64, i64),
+}
+impl Metadata {
+    pub fn encoded(&self) -> String {
+        let ns = |(s, n): (i64, i64)| i128::from(s) * 1_000_000_000 + i128::from(n);
+        format!(
+            "{}:{}:{}:{}:{}",
+            self.dev,
+            self.ino,
+            self.size,
+            ns(self.mtime),
+            ns(self.ctime)
+        )
+    }
+    pub fn parse(s: &str) -> Option<Self> {
+        let [dev, ino, size, mtime, ctime]: [&str; 5] =
+            s.split(':').collect::<Vec<_>>().try_into().ok()?;
+        let ns = |v: &str| {
+            let v = v.parse::<i128>().ok()?;
+            Some((
+                v.div_euclid(1_000_000_000).try_into().ok()?,
+                v.rem_euclid(1_000_000_000) as i64,
+            ))
+        };
+        Some(Self {
+            dev: dev.parse().ok()?,
+            ino: ino.parse().ok()?,
+            size: size.parse().ok()?,
+            mtime: ns(mtime)?,
+            ctime: ns(ctime)?,
+        })
+    }
 }
 pub(crate) type Snapshot = BTreeMap<String, Metadata>;
 pub(crate) fn matches_ext(path: &str, ext: &Value) -> bool {
@@ -75,7 +107,10 @@ pub(crate) fn snapshot(
                 .file_name()
                 .to_str()
                 .map_err(|_| invalid("An Automation cannot represent a filename."))?;
-            if matches!(name, "." | ".." | ".amplefile" | ".pi") {
+            if matches!(name, "." | ".." | ".amplefile" | ".pi")
+                || name.starts_with("~$")
+                || (offset.as_os_str().is_empty() && name.starts_with('.'))
+            {
                 continue;
             }
             visits += 1;
@@ -96,6 +131,11 @@ pub(crate) fn snapshot(
             };
             let key = dest.to_str().ok_or_else(|| invalid("Invalid filename."))?;
             match FileType::from_raw_mode(stat.st_mode) {
+                FileType::Symlink
+                    if offset.as_os_str().is_empty() && selector["recursive"] != true =>
+                {
+                    continue;
+                }
                 FileType::Symlink => {
                     return Err(invalid(
                         "An Automation selector encountered a symbolic link.",
@@ -114,6 +154,7 @@ pub(crate) fn snapshot(
                             ino: stat.st_ino as u64,
                             size: stat.st_size as u64,
                             mtime: (stat.st_mtime as i64, stat.st_mtime_nsec as i64),
+                            ctime: (stat.st_ctime as i64, stat.st_ctime_nsec as i64),
                         },
                     );
                     if out.len() > 50000 {

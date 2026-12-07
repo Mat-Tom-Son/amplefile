@@ -39,3 +39,32 @@ The window starts the Engine for that profile. The CLI reads context even when t
 Use the [native scorecard](../benchmarks/native/scorecard.json) for the fixed workloads, required outcomes, statistical thresholds and release identities. The [measurement guide](../benchmarks/native/README.md) and retained release receipts describe what was actually measured. An adapter's deterministic protocol test and its connection probe answer separate questions. A live turn with a specific vendor needs its own evidence.
 
 The parity target includes ordinary and Connected Folder file operations, system Trash and Recently Deleted, tabs and windows, accessibility, search and previews, Chat and AmpleFile Agent turns, questions and delegation, Automations, History, packaging, and upgrading existing data. The embedded browser and its actions are the explicit scope cut. A passing slice is evidence for the behaviors exercised by that slice. The release switch requires the remaining cases in the scorecard to pass on the supported operating systems.
+
+## Linux acceptance evidence
+
+| Workload | Released Linux app | Native build | Evidence |
+| --- | ---: | ---: | --- |
+| Launch, select the first of 1,000 files and display its name and size | 1,463.3 ms | 162.5 ms | [12 paired launches and rendered selections](../benchmarks/native/window/README.md) |
+| Whole-family memory, short idle sample with indexing off | 697.4 MiB PSS | 102.2 MiB PSS | [Six samples, raw process data](../benchmarks/native/window/evidence/raw.json) |
+| Start the CLI in an empty profile and return the correct context | 615.25 ms | 3.13 ms | [Released run](../benchmarks/native/linux-baseline.json), [repeat](../benchmarks/native/linux-baseline-repeat.json), [native run](../benchmarks/native/linux-rust-cli.json) |
+
+The timing results are medians from this Fedora machine. The window pilot used Xvfb and software Vulkan. Physical display scrolling, indexed idle memory, accessibility, and Apple-silicon behavior have separate workloads. The [qualification ledger](../benchmarks/native/status.json) tracks evidence and open gates. The [command inventory](../benchmarks/native/linux-rust-command-inventory.json) compares help discovery with the released command union. Its count measures available command paths. Each command still needs its own output, effect, refusal, and recovery checks.
+
+The Rust workspace tests use disposable profiles. To run the complete suite and the independent History reader against an installed release checkout:
+
+```sh
+cargo test --locked --workspace
+AMPLEFILE_RELEASE_LOCAL_JS=/path/to/release/dist/desktop/src/local \
+  cargo test --locked -p amplefile-core --test history released_app_reads -- --ignored
+```
+
+On Linux the native acceptance driver starts the real GPUI window and its Engine on X11, gives an independently installed Pi a local scripted model, lets the Worker create a file through the installed native CLI, quits, and reopens the same private profile. Pass the directory holding the three optimized binaries, the external Pi executable, and a new JSON receipt path:
+
+```sh
+cargo build --release --locked --workspace
+cargo build --locked -p amplefile-host --example native_smoke
+xvfb-run -a -s '-screen 0 1280x800x24' \
+  target/debug/examples/native_smoke target/release /path/to/pi /tmp/native-smoke.json
+```
+
+The separate `vendor_loopback` Engine example exercises real installed provider executables against scripted local model peers. Pass `--product-bin /absolute/path/to/target/release` to include Claude Code's call through the native MCP server and CLI. Its output identifies which vendors actually ran.

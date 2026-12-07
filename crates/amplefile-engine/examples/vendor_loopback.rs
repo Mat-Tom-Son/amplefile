@@ -219,8 +219,7 @@ fn serve(mut stream: TcpStream, count: &AtomicUsize) -> io::Result<()> {
         .filter(|m| m["role"] == "user")
         .filter_map(|m| m["content"].as_array())
         .flatten()
-        .filter(|b| b["type"] == "tool_result")
-        .last();
+        .rfind(|b| b["type"] == "tool_result");
     let expected = fs::read_to_string("/tmp/mcp-folder-id").unwrap_or_default();
     let result_ok = tool_result.is_some_and(|b| {
         let content = b["content"].to_string();

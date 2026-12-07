@@ -66,9 +66,7 @@ pub(crate) fn parse_line(line: &[u8]) -> Option<ChatMessage> {
         return None;
     }
     if message.kind.as_deref() == Some("conversation_lifecycle") {
-        let Some(patch) = message.details.get("lifecycle").and_then(Value::as_object) else {
-            return None;
-        };
+        let patch = message.details.get("lifecycle").and_then(Value::as_object)?;
         if patch.is_empty()
             || patch.iter().any(|(key, val)| match key.as_str() {
                 "archived" => !val.is_boolean(),

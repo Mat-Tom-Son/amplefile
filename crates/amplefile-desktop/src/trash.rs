@@ -59,6 +59,7 @@ impl Render for TrashView {
             .bg(rgb(0x202024))
             .text_color(rgb(0xf1f1f3))
             .text_size(px(13.))
+            .on_action(|_: &crate::tabs::CloseTab, w, _| w.remove_window())
             .on_action(cx.listener(|this, _: &Refresh, _, cx| this.update(None, cx)))
             .child(
                 div()

@@ -66,7 +66,7 @@ fn ranking_terms(db: &Connection, query: &str, total: usize) -> io::Result<Vec<T
             .query_row(
                 "SELECT count(*) FROM (SELECT 1 FROM chunk_text WHERE chunk_text MATCH ? LIMIT ?)",
                 params![format!("\"{word}\""), threshold as i64],
-                |r| Ok(r.get::<_,u32>(0)? as usize),
+                |r| Ok(r.get::<_, u32>(0)? as usize),
             )
             .map_err(sql)?;
         let n = word.chars().count();
@@ -170,7 +170,7 @@ fn recency(now: f64, at: f64) -> f64 {
         1.
     }
 }
-fn inflate(bytes: &[u8]) -> io::Result<String> {
+pub(super) fn inflate(bytes: &[u8]) -> io::Result<String> {
     if bytes.len() > 128 * 1024 {
         return Err(invalid("Invalid Smart Search excerpt."));
     }
@@ -242,6 +242,50 @@ pub fn smart_search(
     query: &str,
     limit: usize,
 ) -> io::Result<RecallResult> {
+    smart_search_scoped(
+        state,
+        folder,
+        query,
+        &RecallOptions {
+            limit,
+            ..Default::default()
+        },
+    )
+}
+#[derive(Clone, Debug)]
+pub struct RecallOptions {
+    pub limit: usize,
+    pub path: Option<PathBuf>,
+    pub files: bool,
+    pub chats: bool,
+    pub exact: bool,
+}
+impl Default for RecallOptions {
+    fn default() -> Self {
+        Self {
+            limit: 10,
+            path: None,
+            files: true,
+            chats: true,
+            exact: false,
+        }
+    }
+}
+pub fn smart_search_scoped(
+    state: &Path,
+    folder: &ConnectedFolder,
+    query: &str,
+    options: &RecallOptions,
+) -> io::Result<RecallResult> {
+    let path = options
+        .path
+        .as_ref()
+        .map(|p| relative(p))
+        .transpose()?
+        .unwrap_or("");
+    if !options.files && (!options.chats || !path.is_empty()) {
+        return Err(invalid("Choose files or Chats to search."));
+    }
     let query = query.trim();
     if query.is_empty() || query.len() > 16 * 1024 {
         return Err(invalid("Enter a search query of up to 16 KiB."));
@@ -283,16 +327,84 @@ pub fn smart_search(
         && st.pending == Some(0);
     result.coverage = json!({"state":if words_complete{"words-only"}else{"partial"},"complete":false,"wordsComplete":words_complete,"files":files,"chatMessages":st.chat_messages,"chunks":{"total":st.chunks,"embedded":0},"embedder":"none","ranking":"lexical","lexicalOnlyReason":"embedder-unavailable","lastSyncAt":st.last_sync_at,"running":false,"walk":walk,"staleHits":0});
     let terms = ranking_terms(&tx, query, st.chunks.unwrap_or(0))?;
-    let expression = terms
-        .iter()
-        .map(|t| format!("\"{}\"", t.word))
+    let literal = query
+        .split_whitespace()
         .collect::<Vec<_>>()
-        .join(" OR ");
-    let ids: Vec<i64> = if expression.is_empty() {
-        vec![]
+        .join(" ")
+        .to_lowercase();
+    let expression = if options.exact {
+        format!("\"{}\"", literal.replace('"', "\"\""))
     } else {
-        tx.prepare("SELECT rowid FROM chunk_text WHERE chunk_text MATCH ? ORDER BY bm25(chunk_text) LIMIT 200").map_err(sql)?.query_map([expression],|r|r.get(0)).map_err(sql)?.collect::<Result<_,_>>().map_err(sql)?
+        terms
+            .iter()
+            .map(|t| format!("\"{}\"", t.word))
+            .collect::<Vec<_>>()
+            .join(" OR ")
     };
+    let mut sources = Vec::new();
+    let mut arguments = Vec::new();
+    if options.files {
+        let mut f = "SELECT sha256 FROM files WHERE status='indexed'".to_owned();
+        if !path.is_empty() {
+            f.push_str(" AND (path=? OR instr(path,?)=1)");
+            arguments.push(rusqlite::types::Value::Text(path.into()));
+            arguments.push(format!("{path}/").into());
+        }
+        sources.push(f);
+    }
+    if options.chats && path.is_empty() {
+        sources.push("SELECT sha256 FROM chat_messages".into())
+    }
+    let scope_clause = |column: &str| {
+        if options.files && options.chats && path.is_empty() {
+            String::new()
+        } else {
+            format!(
+                " AND {column} IN (SELECT id FROM chunks WHERE sha256 IN ({}))",
+                sources.join(" UNION ALL ")
+            )
+        }
+    };
+    type Ranks = (Option<usize>, Option<(usize, semantic::Candidate)>);
+    let mut ids: BTreeMap<i64, Ranks> = BTreeMap::new();
+    if !expression.is_empty() {
+        let mut params = vec![rusqlite::types::Value::Text(expression)];
+        params.extend_from_slice(&arguments);
+        let mut stmt=tx.prepare(&format!("SELECT rowid FROM chunk_text WHERE chunk_text MATCH ? {} ORDER BY bm25(chunk_text) LIMIT 200",scope_clause("rowid"))).map_err(sql)?;
+        for (rank, id) in stmt
+            .query_map(rusqlite::params_from_iter(params), |r| r.get(0))
+            .map_err(sql)?
+            .enumerate()
+        {
+            ids.insert(id.map_err(sql)?, (Some(rank), None));
+        }
+    }
+    if !options.exact
+        && let Some(candidates) =
+            semantic::candidates(&tx, query, &scope_clause("chunk_id"), &arguments)?
+    {
+        for (rank, c) in candidates.into_iter().enumerate() {
+            let id = c.id;
+            ids.entry(id).or_default().1 = Some((rank, c));
+        }
+        let embedded=count(&tx,"SELECT count(*) FROM vectors WHERE embedder='llama-granite-embedding-107m-multilingual-q8_0' AND length(encoded)=390").map_err(sql)?;
+        let total=count(&tx,"SELECT count(*) FROM chunks c JOIN contents ct ON ct.sha256=c.sha256 WHERE ct.kind IN ('text','markdown','docx','pptx','pdf','document','picture','chat') AND c.ordinal<400").map_err(sql)?;
+        result.coverage["ranking"] = json!("hybrid");
+        result.coverage["embedder"] = json!(semantic::ID);
+        result.coverage["chunks"]["embedded"] = json!(embedded);
+        result.coverage["chunks"]["embeddable"] = json!(total);
+        if words_complete && total == embedded {
+            result.coverage["state"] = json!("complete");
+            result.coverage["complete"] = json!(true)
+        } else {
+            result.coverage["state"] = json!("partial")
+        }
+        result
+            .coverage
+            .as_object_mut()
+            .unwrap()
+            .remove("lexicalOnlyReason");
+    }
     let policy = Policy::new(&scope)?;
     let mut best = BTreeMap::new();
     let now = SystemTime::now()
@@ -303,9 +415,9 @@ pub fn smart_search(
     let mut chunk = tx
         .prepare("SELECT sha256,location,body FROM chunks WHERE id=? AND length(body)<=131072")
         .map_err(sql)?;
-    let mut files=tx.prepare("SELECT path,identity,mtime_ms,indexed_at FROM files WHERE sha256=? AND status='indexed' ORDER BY path LIMIT 8").map_err(sql)?;
+    let mut files=tx.prepare("SELECT path,identity,mtime_ms,indexed_at FROM files WHERE sha256=? AND status='indexed' AND (?='' OR path=? OR instr(path,?)=1) ORDER BY path LIMIT 8").map_err(sql)?;
     let mut chats=tx.prepare("SELECT m.conversation_id,m.message_id,c.title,m.role,m.created_at,c.identity FROM chat_messages m JOIN conversations c USING(conversation_id) WHERE m.sha256=?").map_err(sql)?;
-    for (rank, id) in ids.into_iter().enumerate() {
+    for (id, (lexical, semantic)) in ids {
         let Some((key, location, bytes)) = chunk
             .query_row([id], |r| {
                 Ok((
@@ -324,7 +436,32 @@ pub fn smart_search(
             continue;
         }
         let body = inflate(&bytes)?;
-        let (weight, strong) = evidence(&terms, &body, rank);
+        if options.exact
+            && !body
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .to_lowercase()
+                .contains(&literal)
+        {
+            continue;
+        }
+        let mut score = 0.;
+        let mut strong = options.exact;
+        let mut reasons = Vec::new();
+        let mut cosine = None;
+        if let Some(rank) = lexical {
+            let (weight, s) = evidence(&terms, &body, rank);
+            score += weight / (61 + rank) as f64;
+            strong |= s;
+            reasons.push("lexical")
+        }
+        if let Some((rank, c)) = semantic {
+            score += c.weight / (61 + rank) as f64;
+            strong |= c.strength;
+            reasons.push("semantic");
+            cosine = Some(c.score)
+        }
         let base = RecallHit {
             source: "file",
             path: None,
@@ -336,18 +473,22 @@ pub fn smart_search(
             created_at: None,
             excerpt: excerpt(&body, &terms),
             location: serde_json::from_str(&location).unwrap_or(json!({})),
-            score: weight / (61 + rank) as f64,
-            reasons: vec!["lexical"],
+            score,
+            reasons,
             strength: if strong { "strong" } else { "weak" },
             sha256: sha.into(),
             fresh: true,
             indexed_at: None,
             modified_at: None,
-            cosine: None,
+            cosine,
         };
         let mut matches = Vec::new();
-        let mut rows = files.query([&key]).map_err(sql)?;
-        while let Some(row) = rows.next().map_err(sql)? {
+        let mut rows = files
+            .query(params![key, path, path, format!("{path}/")])
+            .map_err(sql)?;
+        while options.files
+            && let Some(row) = rows.next().map_err(sql)?
+        {
             let path: String = row.get(0).map_err(sql)?;
             if let Ok(file) = policy.file(Path::new(&path))
                 && let Ok(meta) = file.metadata()
@@ -380,7 +521,10 @@ pub fn smart_search(
             keep(&mut best, format!("file:{key}"), hit);
         }
         let mut rows = chats.query([&key]).map_err(sql)?;
-        while let Some(row) = rows.next().map_err(sql)? {
+        while options.chats
+            && path.is_empty()
+            && let Some(row) = rows.next().map_err(sql)?
+        {
             let id: String = row.get(0).map_err(sql)?;
             let m: String = row.get(1).map_err(sql)?;
             if !chat_fresh(&scope, &id, &m, &key, row.get(5).map_err(sql)?).unwrap_or(false) {
@@ -409,7 +553,139 @@ pub fn smart_search(
     }
     result.hits = best.into_values().collect();
     result.hits.sort_by(better);
-    result.hits.truncate(limit.clamp(1, 50));
+    trim_hits(&mut result.hits, options.limit);
     result.coverage["staleHits"] = json!(result.hits.iter().filter(|h| !h.fresh).count());
+    Ok(result)
+}
+
+fn trim_hits(hits: &mut Vec<RecallHit>, limit: usize) {
+    let mut weak = 0;
+    hits.retain(|h| {
+        if h.strength == "weak" && h.reasons == ["semantic"] {
+            weak += 1;
+            weak <= 4
+        } else {
+            true
+        }
+    });
+    hits.truncate(limit.clamp(1, 50));
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AcrossRecallResult {
+    pub query: String,
+    pub groups: Vec<RecallGroup>,
+    pub not_indexed: Vec<Value>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub disabled_folders: Vec<Value>,
+    pub failed: Vec<Value>,
+    pub searched: usize,
+    pub without_hits: usize,
+    pub left_out: Value,
+    pub coverage: Value,
+}
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecallGroup {
+    pub connected_folder: Value,
+    pub hits: Vec<RecallHit>,
+    pub coverage: Value,
+}
+pub fn smart_search_everywhere(
+    state: &Path,
+    query: &str,
+    options: &RecallOptions,
+) -> io::Result<AcrossRecallResult> {
+    if query.trim().is_empty() || query.len() > 16384 {
+        return Err(invalid("Enter a search query of up to 16 KiB."));
+    }
+    if options.path.is_some() || (!options.files && !options.chats) {
+        return Err(invalid(
+            "Everywhere searches all enabled folders. Choose files or Chats.",
+        ));
+    }
+    let registry = Registry::load(state)?;
+    let mut working_copies = state.canonicalize()?.into_os_string();
+    working_copies.push("-working-copies");
+    let working_copies = PathBuf::from(working_copies);
+    let (copies, folders): (Vec<_>, Vec<_>) = registry
+        .folders()
+        .iter()
+        .partition(|f| f.root.starts_with(&working_copies));
+    let beyond = folders.len().saturating_sub(200);
+    let mut result = AcrossRecallResult {
+        query: query.trim().into(),
+        groups: vec![],
+        not_indexed: vec![],
+        disabled_folders: vec![],
+        failed: vec![],
+        searched: 0,
+        without_hits: 0,
+        left_out: json!({"workingCopies":copies.len(),"beyondLimit":beyond}),
+        coverage: Value::Null,
+    };
+    let mut references = BTreeMap::new();
+    let mut merged = Vec::new();
+    let (mut answered, mut complete, mut lexical, mut hybrid, mut stale) = (0, 0, 0, 0, 0);
+    let mut files: BTreeMap<String, u64> = BTreeMap::new();
+    for folder in folders.into_iter().take(200) {
+        result.searched += 1;
+        let mut reference =
+            json!({"id":folder.id,"name":folder.name,"connectedFolderRoot":folder.root});
+        if let Ok(Some(role)) = crate::read_role_purpose(&folder.root) {
+            reference["rolePurpose"] = json!(role)
+        }
+        let Ok(r) = smart_search_scoped(state, folder, query, options) else {
+            result.failed.push(reference);
+            continue;
+        };
+        if r.coverage.get("disabledReason").is_some() {
+            result.disabled_folders.push(reference);
+            continue;
+        }
+        if r.coverage["state"] == "not-indexed" {
+            result.not_indexed.push(reference);
+            continue;
+        }
+        answered += 1;
+        complete += usize::from(r.coverage["complete"] == true);
+        lexical += usize::from(r.coverage["state"] == "words-only");
+        hybrid += usize::from(r.coverage["ranking"] == "hybrid");
+        stale += r.coverage["staleHits"].as_u64().unwrap_or(0);
+        for (k, n) in r.coverage["files"].as_object().into_iter().flatten() {
+            *files.entry(k.clone()).or_default() += n.as_u64().unwrap_or(0)
+        }
+        result.without_hits += usize::from(r.hits.is_empty());
+        references.insert(folder.id.clone(), (reference, r.coverage));
+        for h in r.hits {
+            merged.push((folder.id.clone(), h))
+        }
+    }
+    merged.sort_by(|a, b| better(&a.1, &b.1));
+    let mut weak = 0;
+    merged.retain(|(_, h)| {
+        if h.strength == "weak" && h.reasons == ["semantic"] {
+            weak += 1;
+            weak <= 4
+        } else {
+            true
+        }
+    });
+    let mut by_id: BTreeMap<String, usize> = BTreeMap::new();
+    for (id, h) in merged.into_iter().take(options.limit.clamp(1, 50)) {
+        let i = *by_id.entry(id.clone()).or_insert_with(|| {
+            let i = result.groups.len();
+            let (r, c) = references.remove(&id).unwrap();
+            result.groups.push(RecallGroup {
+                connected_folder: r,
+                hits: vec![],
+                coverage: c,
+            });
+            i
+        });
+        result.groups[i].hits.push(h);
+    }
+    result.coverage = json!({"complete":complete==result.searched&&beyond==0,"folders":{"complete":complete,"wordsOnly":lexical,"partial":answered-complete-lexical,"notIndexed":result.not_indexed.len(),"disabled":result.disabled_folders.len(),"failed":result.failed.len()},"files":files,"ranking":if hybrid==0{"lexical"}else if hybrid==answered{"hybrid"}else{"mixed"},"staleHits":stale,"running":false});
     Ok(result)
 }

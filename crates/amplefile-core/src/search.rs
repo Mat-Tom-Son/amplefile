@@ -277,14 +277,14 @@ fn decode(data: &[u8], encoding: Encoding, end: bool) -> Option<(String, usize)>
                     u16::from_be_bytes([pair[0], pair[1]])
                 }
             };
-            if end && data.len() % 2 != 0 {
+            if end && !data.len().is_multiple_of(2) {
                 return None;
             }
             let mut n = data.len() & !1;
             if n >= 2 && !end && (0xd800..=0xdbff).contains(&unit(&data[n - 2..n])) {
                 n -= 2
             }
-            let units = data[..n].chunks_exact(2).map(unit);
+            let units = data[..n].as_chunks::<2>().0.iter().map(|p| unit(p));
             let text = char::decode_utf16(units)
                 .collect::<Result<String, _>>()
                 .ok()?;
@@ -836,12 +836,11 @@ fn search_chats(
         && page.coverage.scanned_bytes < options.max_scanned_bytes
     {
         count += 1;
-        let Some(id) = cursor
-            .current
-            .as_ref()
-            .map(|c| c.id.clone())
-            .or(next_chat(&logs, cursor.after.as_deref())?)
-        else {
+        let next = match &cursor.current {
+            Some(c) => Some(c.id.clone()),
+            None => next_chat(&logs, cursor.after.as_deref())?,
+        };
+        let Some(id) = next else {
             cursor.done = true;
             break;
         };
@@ -951,10 +950,12 @@ fn search_chats(
     Ok(())
 }
 
-pub(super) fn decode_text(bytes:&[u8]) -> Option<String> {
-    let mut sample=Sample::default();
+pub(super) fn decode_text(bytes: &[u8]) -> Option<String> {
+    let mut sample = Sample::default();
     sample.count(&bytes[..bytes.len().min(8192)]);
-    let (text,_) = decode(bytes,sample.encoding()?,true)?;
-    if text.contains('\0') {return None}
+    let (text, _) = decode(bytes, sample.encoding()?, true)?;
+    if text.contains('\0') {
+        return None;
+    }
     Some(text.trim_start_matches('\u{feff}').to_owned())
 }

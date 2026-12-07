@@ -51,7 +51,7 @@ impl FileManager {
             }
             PlaceAction::NewWindow => {
                 if path.is_dir() {
-                    open_window(path, self.state.clone(), false, true, cx);
+                    crate::window_book::new(path, cx);
                 }
             }
             PlaceAction::Reveal => cx.reveal_path(&path),
@@ -85,7 +85,9 @@ impl FileManager {
             this.place_action(PlaceAction::Reveal, this.selected_path(), w, cx)
         }))
         .on_action(cx.listener(|this, _: &Terminal, w, cx| {
-            this.place_action(PlaceAction::Terminal, this.selected_path(), w, cx)
+            if !this.recents {
+                this.place_action(PlaceAction::Terminal, this.selected_path(), w, cx)
+            }
         }))
         .on_action(cx.listener(|this, _: &CopyPath, w, cx| {
             this.place_action(PlaceAction::CopyPath, this.selected_path(), w, cx)

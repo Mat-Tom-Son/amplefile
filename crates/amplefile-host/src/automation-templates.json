@@ -1,0 +1,211 @@
+[
+  {
+    "id": "organize-new-files",
+    "title": "Organize New Files",
+    "description": "When files land at the top of this folder, the Worker moves each into the folder where it belongs.",
+    "declaration": {
+      "kind": "amplefile.automation",
+      "version": 6,
+      "id": "automation-ready-organize-new-files-space-0000000000000000",
+      "title": "Organize New Files",
+      "trigger": {
+        "kind": "files-changed",
+        "connectedFolder": "space-0000000000000000",
+        "watch": {
+          "kind": "tree",
+          "path": "",
+          "recursive": false,
+          "extensions": [
+            ".csv",
+            ".dmg",
+            ".doc",
+            ".docx",
+            ".eml",
+            ".epub",
+            ".gif",
+            ".heic",
+            ".html",
+            ".ics",
+            ".jpeg",
+            ".jpg",
+            ".json",
+            ".key",
+            ".m4a",
+            ".md",
+            ".mov",
+            ".mp3",
+            ".mp4",
+            ".numbers",
+            ".pages",
+            ".pdf",
+            ".pkg",
+            ".png",
+            ".ppt",
+            ".pptx",
+            ".rtf",
+            ".svg",
+            ".tiff",
+            ".txt",
+            ".vcf",
+            ".wav",
+            ".webp",
+            ".xls",
+            ".xlsx",
+            ".zip"
+          ]
+        },
+        "debounceSeconds": 30,
+        "cooldownMinutes": 5,
+        "ifMissed": "run"
+      },
+      "steps": [
+        {
+          "id": "worker",
+          "kind": "chat",
+          "connectedFolder": "space-0000000000000000",
+          "message": "New files came into this folder:\n{{trigger.changedFiles}}\n\nMove each one into the subfolder where it belongs. Use the folders that are already here, and make a new folder only when several files clearly belong together. If you aren't sure where a file goes, leave it where it is. Don't rename, change, or delete any file. When you're done, report what you moved and where."
+        }
+      ],
+      "createdBy": "human",
+      "createdAt": "1970-01-01T00:00:00.000Z"
+    }
+  },
+  {
+    "id": "name-new-files",
+    "title": "Give New Files Clear Names",
+    "description": "When files with unclear names land here, such as IMG_1234 or document (3), the Worker renames them for what they are.",
+    "declaration": {
+      "kind": "amplefile.automation",
+      "version": 6,
+      "id": "automation-ready-name-new-files-space-0000000000000000",
+      "title": "Give New Files Clear Names",
+      "trigger": {
+        "kind": "files-changed",
+        "connectedFolder": "space-0000000000000000",
+        "watch": {
+          "kind": "tree",
+          "path": "",
+          "recursive": false,
+          "extensions": [
+            ".csv",
+            ".dmg",
+            ".doc",
+            ".docx",
+            ".eml",
+            ".epub",
+            ".gif",
+            ".heic",
+            ".html",
+            ".ics",
+            ".jpeg",
+            ".jpg",
+            ".json",
+            ".key",
+            ".m4a",
+            ".md",
+            ".mov",
+            ".mp3",
+            ".mp4",
+            ".numbers",
+            ".pages",
+            ".pdf",
+            ".pkg",
+            ".png",
+            ".ppt",
+            ".pptx",
+            ".rtf",
+            ".svg",
+            ".tiff",
+            ".txt",
+            ".vcf",
+            ".wav",
+            ".webp",
+            ".xls",
+            ".xlsx",
+            ".zip"
+          ]
+        },
+        "debounceSeconds": 30,
+        "cooldownMinutes": 5,
+        "ifMissed": "run"
+      },
+      "steps": [
+        {
+          "id": "worker",
+          "kind": "chat",
+          "connectedFolder": "space-0000000000000000",
+          "message": "New files came into this folder:\n{{trigger.changedFiles}}\n\nIf any of them has a name that doesn't say what it is, such as IMG_1234.jpg or document (3).pdf, look at it and rename it to a short, clear name. Keep the extension, and keep names that are already clear. Don't move, change, or delete any file. When you're done, report what you renamed."
+        }
+      ],
+      "createdBy": "human",
+      "createdAt": "1970-01-01T00:00:00.000Z"
+    }
+  },
+  {
+    "id": "screenshots",
+    "title": "Keep Screenshots Together",
+    "description": "When a screenshot lands at the top of this folder, the Worker moves it into a Screenshots folder.",
+    "declaration": {
+      "kind": "amplefile.automation",
+      "version": 6,
+      "id": "automation-ready-screenshots-space-0000000000000000",
+      "title": "Keep Screenshots Together",
+      "trigger": {
+        "kind": "files-changed",
+        "connectedFolder": "space-0000000000000000",
+        "watch": {
+          "kind": "tree",
+          "path": "",
+          "recursive": false,
+          "extensions": [
+            ".gif",
+            ".heic",
+            ".jpeg",
+            ".jpg",
+            ".png",
+            ".tiff",
+            ".webp"
+          ]
+        },
+        "debounceSeconds": 10,
+        "cooldownMinutes": 1,
+        "ifMissed": "run"
+      },
+      "steps": [
+        {
+          "id": "worker",
+          "kind": "chat",
+          "connectedFolder": "space-0000000000000000",
+          "message": "New pictures came into this folder:\n{{trigger.changedFiles}}\n\nMove the ones that are screenshots into a folder named Screenshots at the top of this folder, making it if it isn't there. Leave other pictures where they are. Don't rename, change, or delete any file. When you're done, report what you moved."
+        }
+      ],
+      "createdBy": "human",
+      "createdAt": "1970-01-01T00:00:00.000Z"
+    }
+  },
+  {
+    "id": "weekly-tidy",
+    "title": "Weekly Tidy-Up",
+    "description": "Once a week the Worker files loose files and gathers duplicates and empty folders, without deleting anything.",
+    "declaration": {
+      "kind": "amplefile.automation",
+      "version": 6,
+      "id": "automation-ready-weekly-tidy-space-0000000000000000",
+      "title": "Weekly Tidy-Up",
+      "trigger": {
+        "kind": "interval",
+        "intervalMinutes": 10080
+      },
+      "steps": [
+        {
+          "id": "worker",
+          "kind": "chat",
+          "connectedFolder": "space-0000000000000000",
+          "message": "Tidy up this folder. Move loose files at the top into the subfolders where they belong, using the folders that are already here. If two files are exact duplicates, move the extra copy into a folder named Duplicates. Tell me about empty folders but leave them. Don't rename, change, or delete any file. When you're done, report what you moved."
+        }
+      ],
+      "createdBy": "human",
+      "createdAt": "1970-01-01T00:00:00.000Z"
+    }
+  }
+]

@@ -1,0 +1,65 @@
+//! A one-request helper. No filesystem path or account data is part of its protocol.
+#[path = "../reader/contract.rs"]
+mod contract;
+#[path = "../reader/ocr.rs"]
+mod ocr;
+#[path = "../reader/office.rs"]
+mod office;
+#[path = "../reader/pages.rs"]
+mod pages;
+#[path = "../reader/sandbox.rs"]
+mod sandbox;
+use contract::{Outcome, Report};
+use std::io::{self, Read};
+
+fn run() -> io::Result<Report> {
+    let mut args = std::env::args().skip(1);
+    let format = args.next().unwrap_or_default();
+    let pictures = args.next().as_deref() == Some("pictures");
+    let start = args
+        .next()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(1u32)
+        .clamp(1, 500);
+    let remaining = args
+        .next()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(300usize)
+        .min(300);
+    let mut ocr = if pictures { ocr::Ocr::open() } else { None };
+    sandbox::enter()?;
+    if format == "probe" {
+        if std::fs::File::open("/dev/null").is_ok()
+            || std::net::TcpListener::bind(("127.0.0.1", 0)).is_ok()
+        {
+            return Err(io::Error::other("Reader isolation failed."));
+        }
+        return Ok(Report::outcome(Outcome::Read));
+    }
+    let limit = if format == "pdf" {
+        contract::PDF_BYTES
+    } else {
+        contract::DOCUMENT_BYTES
+    };
+    let mut bytes = Vec::new();
+    io::stdin()
+        .lock()
+        .take(limit as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > limit {
+        return Ok(Report::outcome(Outcome::TooLarge));
+    }
+    let result = match format.as_str() {
+        "docx" | "xlsx" | "pptx" => office::read(&bytes, &format),
+        "pdf" => pages::pdf(bytes, start, pictures, remaining, ocr.as_mut()),
+        "picture" | "tiff" => pages::picture(&bytes, format == "tiff", ocr.as_mut()),
+        _ => Err(Outcome::Unavailable),
+    };
+    Ok(result.unwrap_or_else(Report::outcome))
+}
+fn main() {
+    match run() {
+        Ok(report) if serde_json::to_writer(std::io::stdout().lock(), &report).is_ok() => {}
+        _ => std::process::exit(1),
+    }
+}

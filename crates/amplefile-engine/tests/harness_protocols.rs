@@ -28,12 +28,44 @@ fn human(event: Value) -> Value {
 }
 fn peer(mode: &str) {
     let mut session = String::new();
+    let mut held_turn = String::new();
     loop {
         let mut line = String::new();
         if io::stdin().read_line(&mut line).unwrap() == 0 {
             break;
         }
-        let v: Value = serde_json::from_str(&line).unwrap();
+        let mut v: Value = serde_json::from_str(&line).unwrap();
+        let p = match mode {
+            "claude" => &v["message"]["content"],
+            "pi" => &v["message"],
+            "codex" => &v["params"]["input"],
+            _ => &v["params"]["prompt"],
+        };
+        let text = p
+            .as_str()
+            .or_else(|| p.get(0)?.get("text")?.as_str())
+            .unwrap_or("")
+            .to_owned();
+        if text.ends_with("verify attachment") {
+            assert!(text.contains("explicit-picture.png"));
+            let (data, prefix) = match mode {
+                "claude" => (p[1]["source"]["data"].as_str().unwrap(), "iVBOR"),
+                "codex" => (p[1]["url"].as_str().unwrap(), "data:image/png;base64,iVBOR"),
+                "pi" => (v["images"][0]["data"].as_str().unwrap(), "iVBOR"),
+                _ => (p[1]["data"].as_str().unwrap(), "iVBOR"),
+            };
+            assert!(data.starts_with(prefix));
+            if mode == "claude" {
+                v["message"]["content"] = json!(text.to_owned());
+            }
+        }
+        if text.ends_with("verify Agent references") {
+            assert!(
+                text.contains("explicit-agent-attachment-body")
+                    && text.contains("https://example.test/fixture")
+            );
+        }
+
         let id = &v["id"];
         let params = &v["params"];
         if mode == "claude" && v["type"] == "control_request" {
@@ -49,6 +81,22 @@ fn peer(mode: &str) {
         if mode == "pi" && v["type"] == "get_available_models" {
             emit(
                 json!({"type":"response","id":"models","success":true,"data":{"models":[{"provider":"fixture","id":"small","name":"Small"}]}}),
+            );
+            continue;
+        }
+        if mode == "claude"
+            && v["type"] == "user"
+            && v["message"]["content"]
+                .as_str()
+                .is_some_and(|s| s.starts_with("/compact"))
+        {
+            emit(json!({"type":"system","subtype":"compact_boundary"}));
+            emit(json!({"type":"result","subtype":"success","is_error":false}));
+            continue;
+        }
+        if mode == "pi" && v["type"] == "compact" {
+            emit(
+                json!({"type":"response","id":id,"command":"compact","success":true,"data":{"summary":"shorter context"}}),
             );
             continue;
         }
@@ -89,7 +137,28 @@ fn peer(mode: &str) {
             );
             return;
         }
+        if mode == "pi" && v["type"] == "steer" {
+            assert_eq!(v["message"], "Use the new instructions");
+            emit(
+                json!({"type":"response","id":id,"command":"steer","success":true,"data":{"disposition":"queued"}}),
+            );
+            emit(
+                json!({"type":"agent_end","messages":[{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":"followed the steer"}]}]}),
+            );
+            emit(json!({"type":"agent_settled"}));
+            return;
+        }
         if mode == "pi" && v["type"] == "prompt" {
+            if v["message"]
+                .as_str()
+                .is_some_and(|s| s.ends_with("wait to steer"))
+            {
+                emit(
+                    json!({"type":"response","command":"prompt","id":"start","success":true,"data":{"disposition":"started"}}),
+                );
+                continue;
+            }
+
             if v["message"].as_str().unwrap().ends_with("interactive") {
                 let a = human(
                     json!({"id":"pi-q","type":"extension_ui_request","method":"confirm","title":"Continue?"}),
@@ -109,6 +178,7 @@ fn peer(mode: &str) {
             emit(
                 json!({"type":"agent_end","messages":[{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":"Hello"}]}]}),
             );
+            emit(json!({"type":"agent_settled"}));
             return;
         }
         match v["method"].as_str() {
@@ -117,7 +187,7 @@ fn peer(mode: &str) {
                 if mode == "codex" {
                     json!({"userAgent":"test"})
                 } else {
-                    json!({"protocolVersion":1,"agentCapabilities":{"loadSession":true}})
+                    json!({"protocolVersion":1,"agentCapabilities":{"loadSession":true,"promptCapabilities":{"image":true}}})
                 },
             ),
             Some("initialized") => {}
@@ -133,6 +203,26 @@ fn peer(mode: &str) {
             Some("thread/resume") => {
                 session = params["threadId"].as_str().unwrap().into();
                 response(id, json!({"thread":{"id":session}}));
+            }
+            Some("thread/compact/start") => {
+                note(
+                    "item/completed",
+                    json!({"threadId":session,"turnId":"compact","item":{"type":"contextCompaction","id":"boundary"}}),
+                );
+                response(id, json!({}));
+            }
+            Some("turn/steer") => {
+                assert_eq!(held_turn, params["expectedTurnId"].as_str().unwrap());
+                assert_eq!(params["input"][0]["text"], "Use the new instructions");
+                response(id, json!({"turnId":held_turn}));
+                note(
+                    "item/completed",
+                    json!({"threadId":session,"turnId":held_turn,"item":{"type":"agentMessage","id":"a","text":"followed the steer"}}),
+                );
+                note(
+                    "turn/completed",
+                    json!({"threadId":session,"turn":{"id":held_turn,"status":"completed"}}),
+                );
             }
             Some("turn/start") => {
                 let turn = Uuid::new_v4().to_string();
@@ -177,8 +267,19 @@ fn peer(mode: &str) {
                         json!({"threadId":session,"turnId":turn,"item":{"type":"commandExecution","id":"action","status":"completed"}}),
                     );
                 }
+                if prompt.starts_with("finish on signal") {
+                    let deadline = Instant::now() + Duration::from_secs(5);
+                    while !Path::new("finish-turn").exists() {
+                        assert!(Instant::now() < deadline, "Missing release signal");
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                }
                 if prompt == "make a meeting note" {
                     fs::write("meeting.txt", b"fixture meeting note").unwrap();
+                }
+                if prompt == "wait to steer" {
+                    held_turn = turn;
+                    continue;
                 }
                 if prompt == "wait" {
                     continue;
@@ -473,6 +574,10 @@ fn main() {
         _ => {
             suite();
             collaboration_suite();
+            automatic_delivery_suite();
+            background_jobs_suite();
+            working_copy_suite();
+            attachments_suite();
             automation_suite();
         }
     }
@@ -722,6 +827,493 @@ fn collaboration_suite() {
     );
 }
 
+fn automatic_delivery_suite() {
+    let temp = tempfile::tempdir().unwrap();
+    let state = temp.path().join("state");
+    let docs = temp.path().join("docs");
+    let notes = temp.path().join("notes");
+    fs::create_dir(&docs).unwrap();
+    fs::create_dir(&notes).unwrap();
+    let owner = amplefile_core::Registry::connect(&state, &docs).unwrap();
+    let target = amplefile_core::Registry::connect(&state, &notes).unwrap();
+    let paths = HashMap::from([(Harness::Codex, env::current_exe().unwrap())]);
+    let engine = Engine::open_with_programs(&state, paths.clone()).unwrap();
+    engine
+        .choose_model(
+            None,
+            None,
+            Some(amplefile_engine::ModelChoice {
+                id: Harness::Codex,
+                model: "fast".into(),
+                thinking: None,
+            }),
+        )
+        .unwrap();
+    let parent = engine
+        .start_worker(
+            request(&docs, Harness::Codex, "finish on signal"),
+            &owner.id,
+        )
+        .unwrap();
+    wait(&engine, parent.request.id, |r| r.reply == "Hel");
+    let child = engine
+        .handoff(
+            Uuid::new_v4(),
+            Some(&owner.id),
+            parent.request.id,
+            &target.id,
+            None,
+            "finish on signal: private-worker-material",
+        )
+        .unwrap();
+    wait(&engine, child.request.id, |r| r.reply == "Hel");
+    engine
+        .report(
+            Uuid::new_v4(),
+            Some(&target.id),
+            child.request.id,
+            json!({"summary":"A selected deliverable","outcome":"succeeded"}),
+        )
+        .unwrap();
+    fs::write(docs.join("finish-turn"), "").unwrap();
+    wait(&engine, parent.request.id, |r| r.status.is_terminal());
+    fs::write(notes.join("finish-turn"), "").unwrap();
+    wait(&engine, child.request.id, |r| r.status.is_terminal());
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let follow = loop {
+        let graph = engine.request(parent.request_id.as_ref().unwrap()).unwrap();
+        let turns = graph["record"]["turns"].as_array().unwrap();
+        if turns.len() == 2 {
+            assert_eq!(
+                graph["record"]["deliveredChildTaskIds"],
+                json!([child.request.id])
+            );
+            break turns[1]["taskId"].as_str().unwrap().parse().unwrap();
+        }
+        assert!(
+            Instant::now() < deadline,
+            "No parent continuation: {graph:?}"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let wake = wait(&engine, follow, |r| r.status.is_terminal());
+    assert_eq!(wake.status, TurnStatus::Succeeded);
+    assert!(wake.request.prompt.contains("A selected deliverable"));
+    assert!(!wake.request.prompt.contains("private-worker-material"));
+    engine.shutdown();
+    drop(engine);
+    let restarted = Engine::open_with_programs(&state, paths).unwrap();
+    assert_eq!(restarted.list(None).unwrap().len(), 3);
+    assert_eq!(
+        restarted
+            .request(parent.request_id.as_ref().unwrap())
+            .unwrap()["record"]["continuationCount"],
+        1
+    );
+    println!(
+        "PASS one parent follow-up per settled child batch, release-only content and no redispatch on restart."
+    );
+}
+
+fn background_jobs_suite() {
+    use amplefile_engine::EngineOperation as Op;
+    let tmp = tempfile::tempdir().unwrap();
+    let state = tmp.path().join("state");
+    let cwd = tmp.path().join("files");
+    fs::create_dir(&cwd).unwrap();
+    let folder = amplefile_core::Registry::connect(&state, &cwd).unwrap();
+    let programs = HashMap::from([(Harness::Codex, env::current_exe().unwrap())]);
+    let e = Engine::open_with_programs(&state, programs.clone()).unwrap();
+    let owner = Some(folder.id.as_str());
+    let turn = e
+        .start_worker(
+            request(&cwd, Harness::Codex, "finish on signal"),
+            &folder.id,
+        )
+        .unwrap();
+    let task = turn.request.id;
+    wait(&e, task, |r| r.reply == "Hel");
+    let op=Op::JobStart{task,command:"test -t 0 || exit 1; printf 'ready for answer\n'; read -r reply; printf 'got %s\n' \"$reply\"; printf done > made-by-job.txt".into(),name:Some("Interactive fixture".into()),cwd:None,timeout:Some(8),interactive:true,service:false};
+    let receipt = Uuid::new_v4();
+    let first = e.operate(receipt, owner, op.clone()).unwrap();
+    let job = first["job"]["jobId"].as_str().unwrap().to_owned();
+    assert_eq!(e.operate(receipt, owner, op).unwrap()["job"]["jobId"], job);
+    assert!(
+        e.operate(
+            Uuid::new_v4(),
+            Some("unknown"),
+            Op::JobShow { job: job.clone() }
+        )
+        .is_err()
+    );
+    let output = |pattern: Option<&str>, read: Option<Uuid>| Op::JobOutput {
+        job: job.clone(),
+        offset: None,
+        limit: None,
+        wait: Some(6),
+        until: pattern.map(str::to_owned),
+        task: read,
+    };
+    let ready = e
+        .operate(
+            Uuid::new_v4(),
+            owner,
+            output(Some("ready for answer"), None),
+        )
+        .unwrap();
+    assert!(
+        ready["output"]["content"]
+            .as_str()
+            .unwrap()
+            .contains("ready for answer"),
+        "{ready}"
+    );
+    e.operate(
+        Uuid::new_v4(),
+        owner,
+        Op::JobInput {
+            task,
+            job: job.clone(),
+            text: "testing\n".into(),
+            eof: false,
+        },
+    )
+    .unwrap();
+    let done = e
+        .operate(Uuid::new_v4(), owner, output(None, Some(task)))
+        .unwrap();
+    assert_eq!(done["job"]["exitCode"], 0, "{done}");
+    assert_eq!(done["job"]["history"]["status"], "captured", "{done}");
+    assert_eq!(done["job"]["delivery"]["by"], "read");
+    assert!(
+        done["output"]["content"]
+            .as_str()
+            .unwrap()
+            .contains("got testing")
+    );
+    let check = e
+        .operate(
+            Uuid::new_v4(),
+            owner,
+            Op::Checklist {
+                task,
+                items: json!([{"text":"Inspect job output","status":"done"}]),
+            },
+        )
+        .unwrap();
+    assert_eq!(check["items"][0]["status"], "done");
+    let start = Op::JobStart {
+        task,
+        command: "while test ! -e finish-job; do sleep 0.02; done; printf 'background result\n'"
+            .into(),
+        name: None,
+        cwd: None,
+        timeout: Some(8),
+        interactive: false,
+        service: false,
+    };
+    let job2 = e.operate(Uuid::new_v4(), owner, start).unwrap()["job"]["jobId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    fs::write(cwd.join("finish-turn"), "").unwrap();
+    wait(&e, task, |r| r.status.is_terminal());
+    assert!(e.has_unsettled_work(&folder.id));
+    fs::write(cwd.join("finish-job"), "").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let wake = loop {
+        let list = e.list(None).unwrap();
+        if let Some(r) = list
+            .iter()
+            .find(|r| r.request.id != task && r.status.is_terminal())
+        {
+            break r.clone();
+        }
+        assert!(
+            Instant::now() < deadline,
+            "Missing job continuation {:?}",
+            e.request(&task.to_string())
+        );
+        std::thread::sleep(Duration::from_millis(15));
+    };
+    assert!(wake.request.prompt.contains("background result"));
+    let delivered = e
+        .operate(Uuid::new_v4(), owner, Op::JobShow { job: job2 })
+        .unwrap();
+    assert_eq!(delivered["job"]["delivery"]["by"], "follow_up");
+    let holding = e
+        .start_worker(request(&cwd, Harness::Codex, "wait"), &folder.id)
+        .unwrap();
+    wait(&e, holding.request.id, |r| r.reply == "Hel");
+    let running = e
+        .operate(
+            Uuid::new_v4(),
+            owner,
+            Op::JobStart {
+                task: holding.request.id,
+                command: "printf 'started\n'; sleep 300".into(),
+                name: None,
+                cwd: None,
+                timeout: None,
+                interactive: false,
+                service: false,
+            },
+        )
+        .unwrap();
+    let job3 = running["job"]["jobId"].as_str().unwrap().to_owned();
+    e.operate(
+        Uuid::new_v4(),
+        owner,
+        Op::JobOutput {
+            job: job3.clone(),
+            offset: None,
+            limit: None,
+            wait: Some(3),
+            until: Some("started".into()),
+            task: None,
+        },
+    )
+    .unwrap();
+    e.stop(holding.request.id).unwrap();
+    let stopped = e
+        .operate(
+            Uuid::new_v4(),
+            owner,
+            Op::JobOutput {
+                job: job3,
+                offset: None,
+                limit: None,
+                wait: Some(6),
+                until: None,
+                task: None,
+            },
+        )
+        .unwrap();
+    assert_eq!(stopped["job"]["state"], "stopped");
+    assert_eq!(stopped["job"]["stoppedBy"], "request");
+    e.shutdown();
+    drop(e);
+    let fresh = Engine::open_with_programs(&state, programs).unwrap();
+    assert_eq!(fresh.list(None).unwrap().len(), 3);
+    println!(
+        "PASS real PTY input, bounded scoped job reads, immutable admission, History, request Stop and exactly one background-job wake."
+    );
+}
+
+fn working_copy_suite() {
+    use amplefile_engine::{EngineOperation, WorktreeAction as Action};
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("profile");
+    let repo = tmp.path().join("source");
+    fs::create_dir(&repo).unwrap();
+    let git = |args: &[&str]| {
+        let result = std::process::Command::new("git")
+            .args(args)
+            .current_dir(&repo)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+    };
+    git(&["init", "-q"]);
+    let source = amplefile_core::Registry::connect(&root, &repo).unwrap();
+    fs::write(repo.join("note.txt"), "committed").unwrap();
+    git(&["add", "."]);
+    git(&[
+        "-c",
+        "user.name=AmpleFile Test",
+        "-c",
+        "user.email=fixture@localhost",
+        "commit",
+        "-qm",
+        "Fixture",
+    ]);
+    fs::write(repo.join("note.txt"), "uncommitted").unwrap();
+    let e = Engine::open_with_programs(
+        &root,
+        HashMap::from([(Harness::Codex, env::current_exe().unwrap())]),
+    )
+    .unwrap();
+    let parent = e
+        .start_worker(request(&repo, Harness::Codex, "wait"), &source.id)
+        .unwrap();
+    wait(&e, parent.request.id, |r| r.reply == "Hel");
+    let op = |action, id: Option<&str>| EngineOperation::Worktree {
+        task: parent.request.id,
+        action,
+        id: id.map(str::to_owned),
+        revision: None,
+    };
+    let receipt = Uuid::new_v4();
+    let own = Some(source.id.as_str());
+    let created = e.operate(receipt, own, op(Action::Create, None)).unwrap()["worktree"].clone();
+    let id = created["id"].as_str().unwrap();
+    let pin = created["connectedFolderId"].as_str().unwrap();
+    assert_ne!(pin, source.id);
+    assert_eq!(
+        e.operate(receipt, own, op(Action::Create, None)).unwrap()["worktree"],
+        created
+    );
+    let copy = Path::new(created["path"].as_str().unwrap());
+    assert_eq!(
+        fs::read_to_string(copy.join("note.txt")).unwrap(),
+        "committed"
+    );
+    assert_eq!(
+        amplefile_core::read_identity(copy).unwrap().unwrap().id,
+        pin
+    );
+    let child = e
+        .start_worker(request(copy, Harness::Codex, "wait"), pin)
+        .unwrap();
+    wait(&e, child.request.id, |r| r.reply == "Hel");
+    assert!(
+        e.operate(Uuid::new_v4(), own, op(Action::Archive, Some(id)))
+            .is_err()
+    );
+    e.stop(child.request.id).unwrap();
+    wait(&e, child.request.id, |r| r.status.is_terminal());
+    fs::write(copy.join("private.txt"), "preserved").unwrap();
+    e.operate(Uuid::new_v4(), own, op(Action::Archive, Some(id)))
+        .unwrap();
+    assert!(
+        amplefile_core::Registry::load(&root)
+            .unwrap()
+            .select(pin)
+            .is_err()
+    );
+    assert_eq!(
+        fs::read_to_string(copy.join("private.txt")).unwrap(),
+        "preserved"
+    );
+    e.operate(Uuid::new_v4(), own, op(Action::Restore, Some(id)))
+        .unwrap();
+    assert_eq!(
+        amplefile_core::Registry::load(&root)
+            .unwrap()
+            .select(pin)
+            .unwrap()
+            .root,
+        copy
+    );
+    assert_eq!(
+        fs::read_to_string(repo.join("note.txt")).unwrap(),
+        "uncommitted"
+    );
+    e.shutdown();
+    println!(
+        "PASS real detached Git worktree with distinct portable identity, committed files only, busy archive refusal, retained changes and same-id restore."
+    );
+}
+
+fn attachments_suite() {
+    let t = tempfile::tempdir().unwrap();
+    let st = t.path().join("state");
+    let cwd = t.path().join("folder");
+    fs::create_dir(&cwd).unwrap();
+    let f = amplefile_core::Registry::connect(&st, &cwd).unwrap();
+    let programs = Harness::ALL
+        .into_iter()
+        .map(|h| (h, env::current_exe().unwrap()))
+        .collect();
+    let e = Engine::open_with_programs(&st, programs).unwrap();
+    let name = "explicit-picture.png";
+    let path = cwd.join(name);
+    image::RgbImage::new(2, 2).save(&path).unwrap();
+    let evil = cwd.join("link.png");
+    std::os::unix::fs::symlink(&path, &evil).unwrap();
+    assert!(
+        e.start_worker_attached(
+            request(&cwd, Harness::Codex, "invalid"),
+            &f.id,
+            "cli",
+            None,
+            &["link.png".into()]
+        )
+        .is_err()
+    );
+    for h in Harness::ALL {
+        let req = request(&cwd, h, "verify attachment");
+        let t = e
+            .start_worker_attached(req.clone(), &f.id, "cli", None, &[name.into()])
+            .unwrap();
+        let r = wait(&e, t.request.id, |r| r.status.is_terminal());
+        assert_eq!(r.status, TurnStatus::Succeeded, "{r:?}");
+        assert_eq!(r.attachments[0].target, name);
+        let chat = amplefile_core::read_chat(&cwd, &t.request.chat_id).unwrap();
+        assert_eq!(chat[0].details["attachments"][0]["sourcePath"], name);
+        assert!(!e.start_worker(req, &f.id).is_ok());
+    }
+    for h in [Harness::Codex, Harness::Pi] {
+        let mut turn = request(&cwd, h, "wait to steer");
+        turn.chat_id = format!("steer-{}", h.id());
+        let live = e.start_worker(turn, &f.id).unwrap();
+        wait(&e, live.request.id, |r| r.can_steer);
+        assert!(
+            e.steer(Uuid::new_v4(), Some("other"), live.request.id, "invalid")
+                .is_err()
+        );
+        let ack = e
+            .steer(
+                Uuid::new_v4(),
+                Some(&f.id),
+                live.request.id,
+                "Use the new instructions",
+            )
+            .unwrap();
+        assert_eq!(ack["accepted"], true);
+        let done = wait(&e, live.request.id, |r| r.status.is_terminal());
+        assert_eq!(done.reply, "followed the steer");
+        assert!(!done.can_steer);
+        let messages = amplefile_core::read_chat(&cwd, &done.request.chat_id).unwrap();
+        assert!(
+            messages
+                .iter()
+                .any(|m| m.content == "Use the new instructions")
+        );
+    }
+    println!(
+        "PASS Codex and Pi live steering, scoped acknowledgement, same turn identity and portable history."
+    );
+    for h in [Harness::ClaudeCode, Harness::Codex, Harness::Pi] {
+        let chat = format!("chat-{}", h.id());
+        let before = amplefile_core::read_chat(&cwd, &chat).unwrap();
+        let task = e.compact(Uuid::new_v4(), Some(&f.id), &chat, None).unwrap();
+        let done = wait(&e, task.request.id, |r| r.status.is_terminal());
+        assert_eq!(done.status, TurnStatus::Succeeded, "{done:?}");
+        assert!(done.compaction);
+        assert_eq!(
+            amplefile_core::read_chat(&cwd, &chat).unwrap().len(),
+            before.len()
+        );
+    }
+    println!(
+        "PASS vendor-confirmed silent compaction in Codex, Claude and Pi fixtures with portable transcript retained."
+    );
+    let prompt = request(&cwd, Harness::Codex, "verify Agent references");
+    fs::write(cwd.join("agent.txt"), "explicit-agent-attachment-body").unwrap();
+    let t = e
+        .start_agent_attached(
+            prompt,
+            "popover",
+            None,
+            &["agent.txt".into(), "https://example.test/fixture".into()],
+        )
+        .unwrap();
+    let r = wait(&e, t.request.id, |r| r.status.is_terminal());
+    assert_eq!(r.status, TurnStatus::Succeeded);
+    assert_eq!(
+        r.attachments[0].target,
+        cwd.join("agent.txt").to_string_lossy()
+    );
+    assert_eq!(r.attachments[1].kind, "url");
+    println!(
+        "PASS all five vendor wire formats for explicitly attached images, portable Worker paths, machine-local Agent references, symlink refusal and replay identity."
+    );
+}
 fn automation_suite() {
     let temp = tempfile::tempdir().unwrap();
     let dir = env::var_os("AMPLEFILE_TEST_AUTOMATIONS").map(std::path::PathBuf::from);
@@ -815,13 +1407,29 @@ fn automation_suite() {
     let mut watch = decl.clone();
     watch["id"] = "automation-watch123".into();
     watch["trigger"] = json!({"kind":"files-changed","connectedFolder":a.id,"watch":{"kind":"tree","path":"","recursive":false,"extensions":[".md"]},"debounceSeconds":1,"cooldownMinutes":0});
+    watch["trigger"]["ifMissed"] = "run".into();
     watch["steps"] =
         json!([{"kind":"agent","id":"notify","message":"Files: {{trigger.changedFiles}}."}]);
     let wd = amplefile_engine::Automations::declaration(watch.clone()).unwrap();
-    svc.enable(Uuid::new_v4(), "cli", watch, wd["digest"].as_str().unwrap())
-        .unwrap();
+    svc.enable(
+        Uuid::new_v4(),
+        "cli",
+        watch.clone(),
+        wd["digest"].as_str().unwrap(),
+    )
+    .unwrap();
     assert!(svc.has_active_triggers());
     svc.tick().unwrap();
+    let snapshot = state.join("automations/folder-snapshots/automation-watch123.json");
+    let original = fs::read(&snapshot).unwrap();
+    let captured: Value = serde_json::from_slice(&original).unwrap();
+    assert_eq!(captured["kind"], "amplefile.automation-folder-snapshot");
+    let unchanged = fs::metadata(&snapshot).unwrap().modified().unwrap();
+    svc.tick().unwrap();
+    assert_eq!(
+        fs::metadata(&snapshot).unwrap().modified().unwrap(),
+        unchanged
+    );
     fs::write(one.join("ignored.bin"), "ignored").unwrap();
     svc.tick().unwrap();
     fs::write(one.join("inbox.md"), "watched").unwrap();
@@ -844,6 +1452,53 @@ fn automation_suite() {
     svc.disable(Uuid::new_v4(), "cli", "automation-watch123")
         .unwrap();
     assert!(!svc.has_active_triggers());
+    // The enabled setting may be restored from the released store. A snapshot taken
+    // before turn-off contains an ordinary metadata map from the same selector.
+    fs::write(one.join("while-away.md"), "catch up").unwrap();
+    svc.enable(
+        Uuid::new_v4(),
+        "cli",
+        watch.clone(),
+        wd["digest"].as_str().unwrap(),
+    )
+    .unwrap();
+    svc.tick().unwrap();
+    std::thread::sleep(Duration::from_millis(1050));
+    svc.tick().unwrap();
+    let catch_up = svc
+        .receipts(Some("automation-watch123"))
+        .unwrap()
+        .into_iter()
+        .find(|r| {
+            r["scope"] == "run" && r["outcome"] == "accepted" && !r["cause"]["catchUp"].is_null()
+        })
+        .unwrap();
+    assert_eq!(catch_up["cause"]["changedPaths"], json!(["while-away.md"]));
+    assert_eq!(
+        settled(&svc, catch_up["runId"].as_str().unwrap())["outcome"],
+        "succeeded"
+    );
+    // Simulate a crash before the post-run observer could save and clear the marker.
+    assert!(snapshot.with_extension("running").exists());
+    svc.disable(Uuid::new_v4(), "cli", "automation-watch123")
+        .unwrap();
+    fs::write(
+        one.join("interrupted-output.md"),
+        "placed by the interrupted run",
+    )
+    .unwrap();
+    svc.enable(Uuid::new_v4(), "cli", watch, wd["digest"].as_str().unwrap())
+        .unwrap();
+    svc.tick().unwrap();
+    assert!(!snapshot.with_extension("running").exists());
+    let saved: Value = serde_json::from_slice(&fs::read(&snapshot).unwrap()).unwrap();
+    assert!(saved["owed"].is_null());
+    assert!(saved["snapshot"]["entries"]["interrupted-output.md"].is_string());
+    svc.disable(Uuid::new_v4(), "cli", "automation-watch123")
+        .unwrap();
+    println!(
+        "PASS released folder-snapshot format, catch-up after turn-off, idle ticks without a disk write, and suppression of interrupted run output."
+    );
     let mut once = decl.clone();
     once["id"] = "automation-onetime1".into();
     once["trigger"] = json!({"kind":"at","at":"2020-01-01T00:00:00.000Z","ifMissed":"run"});

@@ -89,10 +89,12 @@ struct Changes {
 pub(crate) struct Delivery {
     pub request: String,
     pub tasks: Vec<String>,
+    pub jobs: Vec<String>,
     pub text: String,
     pub template: Uuid,
 }
 pub(crate) enum Admission<'a> {
+    Compact,
     Delivery(&'a Delivery),
     Root {
         surface: &'a str,
@@ -314,6 +316,7 @@ impl Graph {
         let turn = json!({"taskId":task,"acceptedAt":at,"role":"origin","state":"running","settledAt":null,"messageId":null,"error":null});
         let mut c = Changes::default();
         let rid = match admission {
+            Admission::Compact => return Err(invalid("Compaction has a separate kernel task.")),
             Admission::Root { parent, surface } => {
                 if !matches!(
                     *surface,
@@ -360,7 +363,7 @@ impl Graph {
                     owner["connectedFolderId"] = json!(f);
                 }
                 store::atomic(&self.owners.join(&rid), b"")?;
-                c.records.push(json!({"schema":"amplefile.request.v1","requestId":rid,"kind":if record.is_agent{"agent"}else if *surface=="cli"{"cli"}else{"connected-folder"},"rootId":root,"parentRequestId":parent_id,"parentTaskId":parent,"depth":depth,"owner":owner,"surface":surface,"createdAt":at,"updatedAt":at,"settledAt":null,"deadline":null,"state":"working","turns":[turn],"childRequestIds":[],"questionIds":[],"results":[],"usage":{"turns":0,"inputTokens":0,"outputTokens":0,"amountUsdComplete":true},"continuationCount":0,"deliveredChildTaskIds":[],"continuationState":null,"stopRequestedAt":null,"limitHit":null,"reconciledAt":null,"remote":null,"assignment":record.request.prompt,"content":record.request.prompt,"attachments":[],"actions":[],"continuedFromTaskId":null}));
+                c.records.push(json!({"schema":"amplefile.request.v1","requestId":rid,"kind":if record.is_agent{"agent"}else if *surface=="cli"{"cli"}else{"connected-folder"},"rootId":root,"parentRequestId":parent_id,"parentTaskId":parent,"depth":depth,"owner":owner,"surface":surface,"createdAt":at,"updatedAt":at,"settledAt":null,"deadline":null,"state":"working","turns":[turn],"childRequestIds":[],"questionIds":[],"results":[],"usage":{"turns":0,"inputTokens":0,"outputTokens":0,"amountUsdComplete":true},"continuationCount":0,"deliveredChildTaskIds":[],"continuationState":null,"stopRequestedAt":null,"limitHit":null,"reconciledAt":null,"remote":null,"assignment":record.request.prompt,"content":record.request.prompt,"attachments":record.attachments.iter().map(|a|a.reference()).collect::<Vec<_>>(),"actions":[],"continuedFromTaskId":null}));
                 rid
             }
             Admission::Delivery(batch) => {
@@ -372,11 +375,19 @@ impl Graph {
                 let eligible = self
                     .delivery(&batch.request)?
                     .ok_or_else(|| invalid("This child result was already delivered."))?;
-                if eligible.tasks != batch.tasks {
+                if eligible.tasks != batch.tasks || eligible.jobs != batch.jobs {
                     return Err(invalid("The child results changed."));
                 }
                 for task in &batch.tasks {
                     push(&mut r, "deliveredChildTaskIds", json!(task))?;
+                }
+                if !batch.jobs.is_empty() {
+                    if r["deliveredJobIds"].is_null() {
+                        r["deliveredJobIds"] = json!([]);
+                    }
+                    for job in &batch.jobs {
+                        push(&mut r, "deliveredJobIds", json!(job))?;
+                    }
                 }
                 let mut turn = turn;
                 turn["role"] = "continuation".into();
@@ -538,6 +549,121 @@ impl Graph {
         self.refresh(&rid)?;
         Ok(result)
     }
+    pub fn job(&mut self, job: &Value, recovered: bool) -> io::Result<()> {
+        let rid = string(job, "requestId")?;
+        let Some(mut r) = self.records.get(&rid).cloned() else {
+            return Ok(());
+        };
+        let id = string(job, "jobId")?;
+        if r["jobs"].is_null() {
+            r["jobs"] = json!([]);
+        }
+        let jobs = r["jobs"]
+            .as_array_mut()
+            .ok_or_else(|| invalid("Invalid request jobs."))?;
+        let state = match job["state"].as_str() {
+            Some("accepted" | "running") => "running",
+            Some(v) => v,
+            None => return Err(invalid("Invalid job state.")),
+        };
+        let mut row = json!({"jobId":id,"taskId":job["taskId"],"name":job["name"],"state":state,"startedAt":job["createdAt"],"settledAt":job["settledAt"],"exitCode":job["exitCode"]});
+        if job["service"] == true {
+            row["service"] = true.into();
+        }
+        let identical = if let Some(existing) = jobs.iter_mut().find(|j| j["jobId"] == id) {
+            let same = *existing == row;
+            *existing = row;
+            same
+        } else {
+            jobs.push(row);
+            false
+        };
+        // Reopening never launches model work left by an old process.
+        let mark =
+            recovered && state != "running" && !rows(&r, "deliveredJobIds").any(|v| v == &id);
+        if mark {
+            if r["deliveredJobIds"].is_null() {
+                r["deliveredJobIds"] = json!([]);
+            }
+            push(&mut r, "deliveredJobIds", json!(id))?;
+        }
+        if !identical || mark {
+            r["updatedAt"] = json!(stamp(now()));
+            self.commit(Changes {
+                records: vec![r],
+                ..Default::default()
+            })?;
+            self.refresh(&rid)?;
+        }
+        Ok(())
+    }
+    pub fn mark_read(&mut self, rid: &str, job: &str) -> io::Result<()> {
+        let mut r = self.records.get(rid).cloned().ok_or_else(missing)?;
+        if rows(&r, "deliveredJobIds").any(|v| v == job) {
+            return Ok(());
+        }
+        if r["deliveredJobIds"].is_null() {
+            r["deliveredJobIds"] = json!([]);
+        }
+        push(&mut r, "deliveredJobIds", json!(job))?;
+        self.commit(Changes {
+            records: vec![r],
+            ..Default::default()
+        })
+    }
+    pub fn checklist(
+        &mut self,
+        task: Uuid,
+        owner: Option<&str>,
+        items: Value,
+    ) -> io::Result<Value> {
+        let mut r = self.own(task, owner)?;
+        let mut clean = vec![];
+        for item in items
+            .as_array()
+            .filter(|a| a.len() <= 200)
+            .ok_or_else(|| invalid("A checklist has at most 200 items."))?
+        {
+            let text = item["text"]
+                .as_str()
+                .filter(|s| s.len() <= 2048)
+                .ok_or_else(|| invalid("A checklist item must fit in 2 KiB."))?
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            if text.is_empty()
+                || !matches!(item["status"].as_str(), Some("todo" | "doing" | "done"))
+                || item.as_object().is_none_or(|o| o.len() != 2)
+            {
+                return Err(invalid("Invalid checklist item."));
+            }
+            clean.push(json!({"text":text,"status":item["status"]}));
+        }
+        let at = stamp(now());
+        let value = if clean.is_empty() {
+            Value::Null
+        } else {
+            json!({"taskId":task,"items":clean,"updatedAt":at})
+        };
+        if value.is_null() {
+            r.as_object_mut().unwrap().remove("checklist");
+        } else {
+            r["checklist"] = value.clone();
+        }
+        r["updatedAt"] = json!(at);
+        self.commit(Changes {
+            records: vec![r],
+            ..Default::default()
+        })?;
+        Ok(value)
+    }
+    pub fn open_questions(&self) -> BTreeMap<String, Value> {
+        self.questions
+            .iter()
+            .filter(|(_, q)| q["state"] == "open")
+            .map(|(id, q)| (id.clone(), q.clone()))
+            .collect()
+    }
     pub fn delivery_targets(&self, task: Uuid) -> Vec<String> {
         let Some(r) = self
             .tasks
@@ -614,7 +740,27 @@ impl Graph {
                 break;
             }
         }
-        if tasks.is_empty() {
+        let mut jobs = Vec::new();
+        for job in rows(r, "jobs").filter(|job| {
+            job["state"] != "running"
+                && !rows(r, "deliveredJobIds").any(|seen| seen == &job["jobId"])
+        }) {
+            let jid = string(job, "jobId")?;
+            if !crate::jobs::valid_id(&jid) {
+                return Err(invalid("Invalid job id in request record."));
+            }
+            // Output remains in the owning machine-local job store. Only this task's
+            // own end-of-output reaches a continuation in its own Chat.
+            let files = self.base.parent().unwrap().join("jobs").join(&jid);
+            let counts = serde_json::json!({"bytes":0,"lines":0,"droppedBytes":0,"droppedLines":0});
+            let output = crate::job_output::read(&files, &counts, None, Some(100))?;
+            releases.push(json!({"job":job,"output":output["content"].as_str().unwrap_or("").chars().take(8192).collect::<String>()}));
+            jobs.push(jid);
+            if jobs.len() >= 16 {
+                break;
+            }
+        }
+        if tasks.is_empty() && jobs.is_empty() {
             return Ok(None);
         }
         let settings = self.base.join("settings.json");
@@ -629,12 +775,13 @@ impl Graph {
             .and_then(|t| t["taskId"].as_str()?.parse::<Uuid>().ok())
             .ok_or_else(missing)?;
         let text = format!(
-            "The following child tasks settled or asked you a question. Use the selected results and questions to continue your assignment.\n{}",
+            "The following delegated tasks or background jobs settled or need an answer. Use the selected results and questions to continue your assignment.\n{}",
             serde_json::to_string(&releases)?
         );
         Ok(Some(Delivery {
             request: id.into(),
             tasks,
+            jobs,
             text,
             template,
         }))
@@ -646,15 +793,20 @@ impl Graph {
                     r["state"].as_str(),
                     Some("waiting" | "working" | "handed_off")
                 ) || r["continuationState"] == "pending"
+                    || rows(r, "jobs").any(|j| j["state"] == "running")
                     || rows(r, "turns")
                         .any(|t| matches!(t["state"].as_str(), Some("accepted" | "running")))
                     || rows(r, "jobs").any(|j| j["state"] == "running"))
         })
     }
     pub fn stop(&mut self, task: Uuid) -> io::Result<Vec<Uuid>> {
-        let Some(rid) = self.tasks.get(&task.to_string()).cloned() else {
+        if !self.tasks.contains_key(&task.to_string()) {
             return Ok(vec![task]);
-        };
+        }
+        self.stop_key(&task.to_string())
+    }
+    pub fn stop_key(&mut self, key: &str) -> io::Result<Vec<Uuid>> {
+        let rid = self.tasks.get(key).cloned().ok_or_else(missing)?;
         let mut queue = vec![rid.clone()];
         let mut seen = HashSet::new();
         let at = stamp(now());
@@ -680,6 +832,11 @@ impl Graph {
             r["updatedAt"] = json!(at);
             r["settledAt"] = json!(at);
             r["state"] = "stopped".into();
+            tasks.extend(
+                rows(&r, "jobs")
+                    .filter(|j| j["state"] == "running")
+                    .filter_map(|j| j["taskId"].as_str()?.parse::<Uuid>().ok()),
+            );
             tasks.extend(
                 rows(&r, "turns")
                     .filter(|t| matches!(t["state"].as_str(), Some("accepted" | "running")))
