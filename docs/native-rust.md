@@ -33,6 +33,7 @@ The window starts the Engine for that profile. The CLI reads context even when t
 | `amplefile-engine` | Harness discovery, wire protocols, session continuity, turn persistence and cancellation |
 | `amplefile-host` | Per-profile Engine lifetime, private IPC, act receipts and shared domain entry points |
 | `amplefile-cli` | Terminal arguments and the public JSON projection |
+| `amplefile-computer` | Native accessibility, screen sharing and per-turn input on supported OS backends |
 | `amplefile-platform` | OS Trash, Linux file-manager associations and the native file chooser portal |
 
 ## Qualification
@@ -82,13 +83,14 @@ The three application binaries run independently of Electron, Chromium, Node and
 
 ```sh
 cargo build --release --locked --workspace
+cargo build --release --locked --manifest-path native/linux-wayland/Cargo.toml --target-dir target --bin amplefile-wayland
 cargo build --release --locked -p amplefile-core --features document-reader --bin amplefile-document-reader
 cargo build --release --locked -p amplefile-core --features llama-cpp-2 --bin amplefile-index-worker
-cargo build --release --locked -p amplefile-host --example local_candidate --example local_rpm
+cargo build --release --locked -p amplefile-host --example local_candidate --example local_rpm --example local_linux_package
 target/release/examples/local_candidate target/release /opt/AmpleFile/resources/index-model out/native
 ```
 
-The last command prints the immutable bundle directory. Launch its `amplefile-desktop` with an ordinary directory argument. To build a local Fedora RPM, pass that bundle directory and an output directory to `target/release/examples/local_rpm`. The development package installs to `/opt/amplefile-native-local`, supplies `/usr/bin/amplefile-native`, and has its own desktop identity and profile. The native preview has been run from the extracted RPM on Fedora. [RPM verification](../benchmarks/native/linux-rpm.json)
+The last command prints the immutable bundle directory. Launch its `amplefile-desktop` with an ordinary directory argument. To build a local Fedora RPM, pass that bundle directory and an output directory to `target/release/examples/local_rpm`. The development package installs to `/opt/amplefile-native-local`, supplies `/usr/bin/amplefile-native`, and has its own desktop identity and profile. Two native preview revisions have been installed and upgraded with Fedora RPM in an isolated package root. The upgraded desktop completed a file-writing Worker turn and reopened the released profile. Supply a higher positive revision after the output directory to build an RPM upgrade. [RPM verification](../benchmarks/native/linux-rpm.json)
 
 The same released Linux profile has completed an actual release → Rust → release journey including Worker and task recovery. Lexical and hybrid search have separate accuracy and timing receipts on the released evaluation corpus. [Profile qualification](../benchmarks/native/profile/README.md) · [Smart Search](../benchmarks/native/search/README.md) · [Native screenshot](../benchmarks/native/window/reference/native.png)
 
@@ -99,3 +101,14 @@ The Linux CLI comparison checks 66 released read, refusal and mutation responses
 Edit → Undo File Change and Redo File Change use Ctrl+Z and Ctrl+Shift+Z on Linux and the corresponding Command shortcuts on Mac. Each file window remembers up to 50 changes in each direction across its tabs. The interactive host retains one-use inverse tokens. The installed CLI has no access to them. Undo and Redo identify the original folders and files even after the person navigates elsewhere.
 
 Connected Folder changes use targeted History or Recently Deleted. An ordinary file can be renamed or moved back to its original location. On Linux the host can take a new item to the system Trash and put the exact item back on Redo. A newer file occupying the original place stays in place. The window reports partial moves and retains a reverse action for the portion that succeeded. An item that Replace sent to the system Trash is recovered through Trash. A full History restore can be undone while the captured file set and contents still match the result of that restore.
+
+
+### Hardware scrolling and tab switching
+
+A private Sway/Xwayland session rendered on the Radeon 740M. Two runs per app sent 2,400 wheel inputs in total and verified 80 tab switches against the selected filename and its Info pixels. The released and native median intervals between visible filename changes were 16.64 and 16.65 ms. Their p95 intervals were 21.48 and 19.06 ms. Median tab switching took 238.98 and 18.24 ms. Native used more GPU graphics-engine time during scrolling. Xvfb software rendering showed a separate native wheel-latency regression. [Hardware evidence](../benchmarks/native/window/frames/hardware/summary.json) · [Wheel measurements](../benchmarks/native/window/wheel)
+
+### External coding harnesses and pictures
+
+The Engine gives each accepted harness turn a scoped connection to its product tools. A Worker can ask for a picture, add a verified Chat image to its Connected Folder, and show the resulting file. The direct OpenAI and Google image providers use machine-local OS credential storage. AI Providers manages the keys and AI Models holds the machine-wide image model choice. The installed CLI has no credential-management verbs. [Harness inventories](../benchmarks/native/engine/linux-harness-tools.json) · [Pi tool invocation](../benchmarks/native/engine/linux-pi-mcp.json) · [Picture round trip](../benchmarks/native/accessibility/picture-roundtrip.json)
+
+The private RPM upgrade and AppImage continuation have their own reproducible paths. The platform package checks and Apple-silicon build instructions live with their evidence. [Native package verification](../benchmarks/native/packages/README.md)

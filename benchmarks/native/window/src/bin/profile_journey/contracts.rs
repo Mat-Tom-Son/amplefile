@@ -41,8 +41,10 @@ pub(super) fn probe(app: &App, args: &[&str]) -> Result<(Value, Value)> {
     let mut fields = BTreeMap::new();
     schema(&data["data"], "data", &mut fields);
     let mut envelope = BTreeMap::new();
-    for (key,value) in data.as_object().ok_or("Invalid CLI reply")? {
-        if key != "data" { schema(value,key,&mut envelope); }
+    for (key, value) in data.as_object().ok_or("Invalid CLI reply")? {
+        if key != "data" {
+            schema(value, key, &mut envelope);
+        }
     }
     Ok((
         json!({"stream":if out.stdout.is_empty() {"stderr"}else{"stdout"},"envelope":envelope,"ok":data["ok"],"command":data["command"],"exitCode":out.status.code(),"errorCode":data["error"]["code"],"fields":fields}),

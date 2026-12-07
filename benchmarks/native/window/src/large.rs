@@ -5,7 +5,7 @@ use std::io::Write;
 
 const TAIL: &str = "ZZZ END OF FOLDER.txt";
 
-fn directory(scratch: &Path, count: usize) -> Result<PathBuf> {
+pub(super) fn directory(scratch: &Path, count: usize) -> Result<PathBuf> {
     let folder = fixture(scratch)?;
     for i in 1001..count {
         fs::File::create(folder.join(format!("Item-{i:04}.txt")))?;
@@ -13,7 +13,7 @@ fn directory(scratch: &Path, count: usize) -> Result<PathBuf> {
     fs::write(folder.join(TAIL), b"Last row of this fixture.")?;
     Ok(folder)
 }
-fn png(id: u32, destination: &Path) -> Result<()> {
+pub(super) fn png(id: u32, destination: &Path) -> Result<()> {
     let status = Command::new("import")
         .args(["-window", &id.to_string()])
         .arg(destination)
@@ -23,12 +23,15 @@ fn png(id: u32, destination: &Path) -> Result<()> {
     }
     Ok(())
 }
-fn visible_text(image: &Path) -> Result<String> {
+pub(super) fn visible_text(image: &Path) -> Result<String> {
+    visible_text_in(image, "225x663+268+113")
+}
+pub(super) fn visible_text_in(image: &Path, geometry: &str) -> Result<String> {
     let cropped = Command::new("convert")
         .arg(image)
         .args([
             "-crop",
-            "225x663+268+113",
+            geometry,
             "+repage",
             "-resize",
             "250%",
@@ -43,6 +46,31 @@ fn visible_text(image: &Path) -> Result<String> {
     if !cropped.status.success() {
         return Err("Cannot prepare filename pixels for OCR".into());
     }
+    recognize(&cropped.stdout)
+}
+pub(super) fn visible_filename_ink(image: &Path, geometry: &str) -> Result<String> {
+    let pixels = Command::new("convert")
+        .arg(image)
+        .args([
+            "-crop",
+            geometry,
+            "+repage",
+            "-resize",
+            "300%",
+            "-colorspace",
+            "Gray",
+            "-threshold",
+            "60%",
+            "-negate",
+            "png:-",
+        ])
+        .output()?;
+    if !pixels.status.success() {
+        return Err("Could not isolate the filename pixels".into());
+    }
+    recognize(&pixels.stdout)
+}
+fn recognize(png: &[u8]) -> Result<String> {
     let helper = env::var_os("AMPLEFILE_BENCH_DOCUMENT_READER")
         .ok_or("Provide the OCR helper through AMPLEFILE_BENCH_DOCUMENT_READER")?;
     let mut child = Command::new(helper)
@@ -50,7 +78,7 @@ fn visible_text(image: &Path) -> Result<String> {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()?;
-    child.stdin.take().unwrap().write_all(&cropped.stdout)?;
+    child.stdin.take().unwrap().write_all(png)?;
     let result = child.wait_with_output()?;
     let report: Value = serde_json::from_slice(&result.stdout)?;
     if !result.status.success() || report["outcome"] != "read" {
@@ -92,6 +120,11 @@ impl Trial<'_> {
         )?;
         let select_ms = start.elapsed().as_secs_f64() * 1000.;
         let memory = memory::sample(run.child.id(), &run.tag)?;
+        let gpu = || {
+            env::var_os("AMPLEFILE_PILOT_XWAYLAND_PID")
+                .map(|_| memory::gpu_activity(run.child.id(), &run.tag))
+        };
+        let gpu_before = gpu();
         let mut wheel_ms = vec![];
         for _ in 0..12 {
             sleep(Duration::from_millis(220));
@@ -111,6 +144,7 @@ impl Trial<'_> {
             )?;
             wheel_ms.push(input.elapsed().as_secs_f64() * 1000.);
         }
+        let gpu_after = gpu();
         sleep(Duration::from_millis(250));
         let after_wheel = out.join(format!("{label}-wheel.png"));
         png(id, &after_wheel)?;
@@ -126,7 +160,7 @@ impl Trial<'_> {
         Ok(
             json!({"rowsMs":ready_ms,"selectedMs":select_ms,"wheelMs":wheel_ms,
             "endKeyReachedLast":reached,"wheelFilenameColumnOCR":wheel_text,"endFilenameColumnOCR":end_text,
-            "wheelScreenshotSha256":sha(&after_wheel)?,"endScreenshotSha256":sha(&at_end)?,"memoryAtSelection":memory}),
+            "wheelScreenshotSha256":sha(&after_wheel)?,"endScreenshotSha256":sha(&at_end)?,"memoryAtSelection":memory,"gpuBefore":gpu_before,"gpuAfter":gpu_after}),
         )
     }
 }
@@ -138,7 +172,12 @@ pub(super) fn measure(release: &Path, rust: &Path, out: &Path, pairs: usize) -> 
     let temp = TempDir::new()?;
     let mut raw = json!({"version":1,"manager":manager,"display":"1440x900 at 24-bit; each client 1280x800", "pollMs":8,"wheelClicksPerTrial":12,
         "candidateBinarySha256":sha(rust)?,"candidateEngineSha256":sha(&rust.with_file_name("amplefile-engine"))?,"releaseBinarySha256":sha(release)?,"releaseAsarSha256":sha(&release.with_file_name("resources").join("app.asar"))?,"trials":[]});
-    let oracle: Value = serde_json::from_str(include_str!("../oracles/masks.json"))?;
+    let bytes = match env::var_os("AMPLEFILE_WINDOW_ORACLE_FILE") {
+        Some(file) => fs::read(file)?,
+        None => include_bytes!("../oracles/masks.json").to_vec(),
+    };
+    raw["oracleSha256"] = format!("{:x}", Sha256::digest(&bytes)).into();
+    let oracle: Value = serde_json::from_slice(&bytes)?;
     for count in [10_000, 100_000] {
         let folder = directory(&temp.path().join(count.to_string()), count)?;
         for pair in 0..pairs {

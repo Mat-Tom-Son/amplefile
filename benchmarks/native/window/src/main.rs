@@ -1,7 +1,12 @@
+mod appearance;
 mod display;
+mod file_undo;
+mod frames;
 mod large;
 mod memory;
+mod qualification;
 mod summary;
+mod wheel;
 use display::{Display, Layout};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -91,6 +96,13 @@ fn launch(
             cmd.env(k, v);
         }
     }
+    if label == "wheel-diagnostic" {
+        for knob in ["AMPLEFILE_DIAGNOSTIC_WHEEL", "MESA_VK_WSI_PRESENT_MODE"] {
+            if let Some(v) = env::var_os(knob) {
+                cmd.env(knob, v);
+            }
+        }
+    }
     cmd.env("HOME", &home)
         .env("XDG_RUNTIME_DIR", scratch.join("run"))
         .env("PATH", "/usr/local/bin:/usr/bin:/bin")
@@ -103,6 +115,8 @@ fn launch(
         .env("XDG_CONFIG_HOME", home.join(".config"))
         .env("XDG_SESSION_TYPE", "x11")
         .env("AMPLEFILE_WINDOW_TRIAL", &tag)
+        .env("AMPLEFILE_CLI_STATE_DIR", &state)
+        .env("AMPLEFILE_DISABLE_LOGIN_SHELL_ENV", "1")
         .env("AMPLEFILE_DESKTOP_STATE_DIR", &state)
         .env("AMPLEFILE_STATE_DIR", &state)
         .env("TZ", "UTC");
@@ -173,8 +187,18 @@ struct Trial<'a> {
 }
 impl Trial<'_> {
     fn run(&self, warmup: bool, with_memory: bool, evidence: &Path) -> Result<Value> {
+        self.run_checked(warmup, with_memory, evidence, false)
+    }
+    fn run_checked(
+        &self,
+        warmup: bool,
+        with_memory: bool,
+        evidence: &Path,
+        qualify: bool,
+    ) -> Result<Value> {
         let d = self.display;
         let start = Instant::now();
+        let readiness = qualify.then(|| qualification::readiness(self, start));
         let mut process = launch(
             self.binary,
             self.released,
@@ -203,19 +227,21 @@ impl Trial<'_> {
                 .inspect_err(|_| diagnostic(id, process.child.id(), evidence))?;
         }
         d.prepare(id)?;
-        let mut tour_click = Instant::now();
-        // On first use the Linux release has an overlay. Only the untimed
-        // warmup may dismiss it. A returning profile must work without this.
+        let tour_start = Instant::now();
+        let mut dismissed = false;
         wait(
             || {
-                if d.rows(id, self.layout)? {
-                    return Ok(true);
+                if warmup && self.released && !dismissed {
+                    if d.release_tour(id)? {
+                        d.click(id, 688, 461)?;
+                        dismissed = true;
+                        return Ok(false);
+                    }
+                    if tour_start.elapsed() < Duration::from_secs(2) {
+                        return Ok(false);
+                    }
                 }
-                if warmup && self.released && tour_click.elapsed() > Duration::from_millis(300) {
-                    d.click(id, 688, 461)?;
-                    tour_click = Instant::now()
-                }
-                Ok(false)
+                d.rows(id, self.layout)
             },
             "visible file rows",
         )
@@ -266,6 +292,19 @@ impl Trial<'_> {
             || d.selected(id, self.layout),
             "keyboard selection returns to the target",
         )?;
+        let mut verification = if qualify {
+            qualification::check(self, id, start)?
+        } else {
+            Value::Null
+        };
+        if let Some(thread) = readiness {
+            verification["newInteractiveSessionTokenMs"] = json!(
+                thread
+                    .join()
+                    .map_err(|_| "Session watcher panicked")?
+                    .ok_or("No fresh interactive session token")?
+            );
+        }
         xd(&["key", "Down"])?;
         wait(
             || Ok(!d.selected(id, self.layout)?),
@@ -280,7 +319,7 @@ impl Trial<'_> {
         // window. End only this isolated family before the next process-cold trial.
         let quit_exited = process.child.try_wait()?.is_some();
         Ok(
-            json!({"quitExited":quit_exited,"rowsMs":rows_ms,"selectableMs":select_ms,"memory":samples}),
+            json!({"quitExited":quit_exited,"rowsMs":rows_ms,"selectableMs":select_ms,"memory":samples,"verification":verification}),
         )
     }
 }
@@ -298,10 +337,127 @@ fn sha(path: &Path) -> Result<String> {
     }
     Ok(format!("{:x}", h.finalize()))
 }
+fn require_virtual_display() -> Result<()> {
+    let display_name = env::var("DISPLAY")?;
+    let number = display_name
+        .strip_prefix(':')
+        .and_then(|n| n.split('.').next())
+        .filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        .ok_or("Use an isolated local Xvfb display")?;
+    let exact = format!(":{number}");
+    let xvfb = fs::read_dir("/proc")?.flatten().any(|entry| {
+        let p = entry.path();
+        if !fs::read_to_string(p.join("comm")).is_ok_and(|n| n.trim() == "Xvfb") {
+            return false;
+        }
+        fs::read(p.join("cmdline"))
+            .is_ok_and(|v| v.split(|&b| b == 0).any(|a| a == exact.as_bytes()))
+    });
+    if !xvfb {
+        let pid = env::var("AMPLEFILE_PILOT_XWAYLAND_PID")
+            .ok()
+            .and_then(|v| v.parse::<u32>().ok())
+            .ok_or("Use the private Xvfb or GPU wrapper")?;
+        let process = PathBuf::from(format!("/proc/{pid}"));
+        let authorization = env::var_os("XAUTHORITY")
+            .map(PathBuf::from)
+            .ok_or("Missing private X server authority")?;
+        let root = authorization
+            .parent()
+            .ok_or("Missing private X server directory")?;
+        let args = fs::read(process.join("cmdline"))?;
+        let argv = args.split(|&b| b == 0).collect::<Vec<_>>();
+        if fs::read_to_string(process.join("comm"))?.trim() != "Xwayland"
+            || !root.file_name().is_some_and(|n| {
+                n.to_string_lossy()
+                    .starts_with("amplefile-hardware-window-")
+            })
+            || !argv.contains(&exact.as_bytes())
+            || !argv
+                .windows(2)
+                .any(|v| v[0] == b"-auth" && v[1] == authorization.as_os_str().as_encoded_bytes())
+        {
+            return Err("The selected display does not belong to the private GPU wrapper".into());
+        }
+    }
+    Ok(())
+}
 fn main() -> Result<()> {
     let mut a: Vec<_> = env::args_os().skip(1).collect();
+    if a.len() == 1 && a[0] == "--private-gpu-info" {
+        require_virtual_display()?;
+        println!("{}", Display::open()?.hardware_surface()?);
+        return Ok(());
+    }
+    if a.len() == 3 && (a[0] == "--capture-native-layout" || a[0] == "--capture-release-layout") {
+        let release = a[0] == "--capture-release-layout";
+        require_virtual_display()?;
+        let display = Display::open()?;
+        display
+            .manager()?
+            .ok_or("Start the pilot with its private window manager")?;
+        let scratch = TempDir::new()?;
+        let folder = fixture(scratch.path())?;
+        profile(scratch.path(), &folder)?;
+        let run = launch(
+            Path::new(&a[1]),
+            release,
+            scratch.path(),
+            &folder,
+            "mask-calibration",
+        )?;
+        let mut id = None;
+        wait(
+            || {
+                id = display.window(Some(run.child.id()))?;
+                Ok(id.is_some())
+            },
+            "native client",
+        )?;
+        let id = id.unwrap();
+        wait(|| display.painted(id), "native paint")?;
+        display.prepare(id)?;
+        // This is an untimed calibration. Both applications must populate
+        // the rows before the single first-run dismissal and selection.
+        sleep(Duration::from_secs(2));
+        if release {
+            display.click(id, 688, 461)?;
+            sleep(Duration::from_millis(800));
+        }
+        let dest = Path::new(&a[2]);
+        if dest.exists() {
+            return Err("Choose a new calibration screenshot".into());
+        }
+        let mut inspected = false;
+        for _ in 0..3 {
+            display.click(id, 350, if release { 140 } else { 128 })?;
+            sleep(Duration::from_millis(750));
+            large::png(id, dest)?;
+            if env::var_os("AMPLEFILE_BENCH_DOCUMENT_READER").is_none() {
+                inspected = true;
+                break;
+            }
+            let info = large::visible_text_in(dest, "280x240+985+86")?.to_lowercase();
+            if info.contains("item-0001") {
+                inspected = true;
+                break;
+            }
+            sleep(Duration::from_millis(350));
+        }
+        if !inspected {
+            return Err("The selected filename was missing from the calibrated Info pixels".into());
+        }
+        xd(&["key", "ctrl+q"])?;
+        return Ok(());
+    }
+    let frames = a.first().is_some_and(|arg| arg == "--frames");
     let large = a.first().is_some_and(|v| v == "--large-folders");
-    if large {
+    let appearance = a.first().is_some_and(|v| v == "--appearance");
+    let burst_undo = a.first().is_some_and(|v| v == "--file-undo-burst");
+    let undo = burst_undo || a.first().is_some_and(|v| v == "--file-undo");
+    let stages = a.first().is_some_and(|v| v == "--wheel-events");
+    let qualify = a.first().is_some_and(|v| v == "--qualify-launch");
+    if frames || large || appearance || stages || undo || qualify {
         a.remove(0);
     }
     if a.len() == 2 && a[0] == "--read-large-frames" {
@@ -309,6 +465,11 @@ fn main() -> Result<()> {
             "{}",
             serde_json::to_string_pretty(&large::recheck(Path::new(&a[1]))?)?
         );
+        return Ok(());
+    }
+    if a.len() == 2 && a[0] == "--summarize-frames" {
+        let raw: Value = serde_json::from_slice(&fs::read(&a[1])?)?;
+        println!("{}", serde_json::to_string_pretty(&summary::frames(&raw)?)?);
         return Ok(());
     }
     if a.len() == 2 && a[0] == "--summarize" {
@@ -327,35 +488,51 @@ fn main() -> Result<()> {
     if out.join("raw.json").exists() {
         return Err("Choose a new evidence directory to preserve previous trials.".into());
     }
-    let display_name = env::var("DISPLAY")?;
-    let number = display_name
-        .strip_prefix(':')
-        .and_then(|n| n.split('.').next())
-        .filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
-        .ok_or("Use an isolated local Xvfb display")?;
-    let exact = format!(":{number}");
-    let xvfb = fs::read_dir("/proc")?.flatten().any(|entry| {
-        let p = entry.path();
-        if !fs::read_to_string(p.join("comm")).is_ok_and(|n| n.trim() == "Xvfb") {
-            return false;
-        }
-        fs::read(p.join("cmdline"))
-            .is_ok_and(|v| v.split(|&b| b == 0).any(|a| a == exact.as_bytes()))
-    });
-    if !xvfb {
-        return Err("Use xvfb-run on a dedicated virtual display.".into());
+    require_virtual_display()?;
+    if undo {
+        return file_undo::measure(&rust, &out, burst_undo);
+    }
+    if appearance {
+        return appearance::measure(&rust, &out);
+    }
+    if frames {
+        return frames::measure(&release, &rust, &out, pairs);
+    }
+    if stages {
+        return wheel::measure(&rust, &out, pairs);
     }
     if large {
         return large::measure(&release, &rust, &out, pairs);
     }
     let temp = TempDir::new()?;
     let fixture = fixture(temp.path())?;
+    if qualify {
+        fs::rename(
+            fixture.join("Item-1000.txt"),
+            fixture.join("ZZZ END OF FOLDER.txt"),
+        )?;
+    }
     let d = Display::open()?;
-    let oracle: Value = serde_json::from_str(include_str!("../oracles/masks.json"))?;
+    let masks = match env::var_os("AMPLEFILE_WINDOW_ORACLE_FILE") {
+        Some(path) => fs::read(path)?,
+        None => include_bytes!("../oracles/masks.json").to_vec(),
+    };
+    let oracle: Value = serde_json::from_slice(&masks)?;
     let mut report = json!({"schemaVersion":1,"releaseBinarySha256":sha(&release)?,"releaseAsarSha256":sha(&release.parent().unwrap().join("resources/app.asar"))?,"candidateBinarySha256":sha(&rust)?,"candidateEngineSha256":sha(&rust.with_file_name("amplefile-engine"))?,"display":"Xvfb 1440x900x24, both app windows 1280x800","fixture":{"entries":1000,"target":"Item-0001.txt","sizeBytes":4321},"kernel":fs::read_to_string("/proc/sys/kernel/osrelease")?.trim(),"cpu":fs::read_to_string("/proc/cpuinfo")?.lines().find(|l|l.starts_with("model name")).unwrap_or("unknown"),"trials":[]});
     report["windowManager"] = json!(d.manager()?);
-    for pair in 0..pairs {
-        for released in [pair % 2 == 0, pair % 2 != 0] {
+    report["oracleSha256"] = format!("{:x}", Sha256::digest(&masks)).into();
+    if env::var_os("AMPLEFILE_PILOT_XWAYLAND_PID").is_some() {
+        report["surface"] = d.hardware_surface()?;
+    }
+    let order = if qualify {
+        qualification::order(pairs)
+    } else {
+        (0..pairs).map(|i| i % 2 == 0).collect()
+    };
+    report["qualifiedLaunchProtocol"] = json!(qualify);
+    report["releaseFirstOrder"] = json!(order);
+    for (pair, &first) in order.iter().enumerate() {
+        for released in [first, !first] {
             let label = if released { "released" } else { "rust" };
             eprintln!("Pair {} {label}", pair + 1);
             let scratch = temp.path().join(format!("{pair}-{label}"));
@@ -377,7 +554,7 @@ fn main() -> Result<()> {
             let load = fs::read_to_string("/proc/loadavg")?.trim().to_owned();
             let result = (|| -> Result<Value> {
                 trial.run(true, false, &evidence)?;
-                trial.run(false, pair == 0, &evidence)
+                trial.run_checked(false, pair == 0 && !qualify, &evidence, qualify)
             })();
             let mut sample = match result {
                 Ok(v) => v,

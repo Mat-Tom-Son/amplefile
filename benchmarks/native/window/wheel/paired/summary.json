@@ -1,0 +1,74 @@
+{
+  "startedUtc": "Mon Dec  7 09:07:00 UTC 2026",
+  "endedUtc": "Mon Dec  7 09:09:04 UTC 2026",
+  "loadBefore": "2.88 7.47 8.44 3/1410 886774",
+  "loadAfter": "3.50 6.13 7.82 1/1412 894058",
+  "design": "Three balanced pairs per fixture size on one private Openbox Xvfb. Same filename masks, threshold, warmup, frozen binaries and compositor. Each launch includes 12 wheel detents and final End input. Apps fixed at 1280\u00d7800. Timing is from real XTEST initiation to observable changed filename ink at 8ms polling. Other team builds and measurements were held during the entire run.",
+  "rawSha256": "65498b215047af775545bab9986b3c5c873117c4b3cb4759a2853f70666c0cfb",
+  "samples": [
+    {
+      "entries": 10000,
+      "app": "released",
+      "trials": 3,
+      "wheelInputs": 36,
+      "endCorrect": 3,
+      "wheelMedianMs": 16.543,
+      "wheelP95Ms": 24.75,
+      "rowsMedianMs": 1246.872,
+      "selectionMedianMs": 1394.424,
+      "perSessionWheelMedianMs": [
+        16.598,
+        16.56,
+        16.475
+      ]
+    },
+    {
+      "entries": 10000,
+      "app": "rust",
+      "trials": 3,
+      "wheelInputs": 36,
+      "endCorrect": 3,
+      "wheelMedianMs": 28.154,
+      "wheelP95Ms": 38.69,
+      "rowsMedianMs": 136.484,
+      "selectionMedianMs": 165.762,
+      "perSessionWheelMedianMs": [
+        26.741,
+        33.648,
+        28.694
+      ]
+    },
+    {
+      "entries": 100000,
+      "app": "released",
+      "trials": 3,
+      "wheelInputs": 36,
+      "endCorrect": 3,
+      "wheelMedianMs": 12.723,
+      "wheelP95Ms": 32.93,
+      "rowsMedianMs": 2633.699,
+      "selectionMedianMs": 2780.952,
+      "perSessionWheelMedianMs": [
+        12.739,
+        12.643,
+        12.571
+      ]
+    },
+    {
+      "entries": 100000,
+      "app": "rust",
+      "trials": 3,
+      "wheelInputs": 36,
+      "endCorrect": 3,
+      "wheelMedianMs": 25.568,
+      "wheelP95Ms": 36.804,
+      "rowsMedianMs": 474.449,
+      "selectionMedianMs": 515.495,
+      "perSessionWheelMedianMs": [
+        26.338,
+        25.475,
+        24.362
+      ]
+    }
+  ]
+}

@@ -19,6 +19,10 @@ pub use window::WindowAction;
 mod wire;
 pub use folder_act::{FolderAct, folder_ref};
 mod command_line;
+mod computer_control;
+pub mod folder_setup;
+mod pictures;
+pub use computer_control::ComputerControlAction;
 mod ledger;
 mod management;
 mod receipt_journal;
@@ -113,6 +117,19 @@ impl HostClient {
     pub fn connect_cli(root: &Path) -> io::Result<Self> {
         Self::attach(root, "cli-session")
     }
+    /// A vendor's MCP process may call tools for its one live turn.
+    pub fn for_harness(root: &Path, token: &str) -> io::Result<Self> {
+        if token.len() != 64 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "Invalid harness session",
+            ));
+        }
+        Ok(Self {
+            socket: Endpoint::for_root(root)?.socket,
+            token: token.to_owned(),
+        })
+    }
     fn attach(root: &Path, name: &str) -> io::Result<Self> {
         let endpoint = Endpoint::for_root(root)?;
         let token = endpoint.token(name)?;
@@ -204,6 +221,9 @@ impl HostClient {
         request: amplefile_engine::SetupRequest,
     ) -> io::Result<Option<amplefile_engine::SetupState>> {
         self.call(Command::HarnessSetup { harness, request })
+    }
+    pub fn continuation_settings(&self) -> io::Result<serde_json::Value> {
+        self.call(Command::ContinuationSettings)
     }
     pub fn model_catalog(&self, refresh: bool) -> io::Result<Vec<amplefile_engine::HarnessModels>> {
         self.call(Command::Catalog { refresh })
@@ -322,6 +342,20 @@ impl HostClient {
             id,
             selector: selector.map(str::to_owned),
             op,
+        })
+    }
+    pub fn harness_tool(
+        &self,
+        task: Uuid,
+        id: Uuid,
+        name: String,
+        arguments: serde_json::Value,
+    ) -> io::Result<serde_json::Value> {
+        self.call(Command::HarnessTool {
+            task,
+            id,
+            name,
+            arguments,
         })
     }
     pub fn management(
@@ -468,7 +502,12 @@ struct Server {
 impl Server {
     fn dispatch(&self, request: Request) -> Response {
         let cli_session = request.token == self.cli_token && request.command.available_to_cli();
-        if request.version != wire::VERSION || !(request.token == self.token || cli_session) {
+        let harness_session = matches!(&request.command,
+            Command::HarnessTool { task, .. } if self.engine.authorize_harness_token(*task, &request.token)
+        );
+        if request.version != wire::VERSION
+            || !(request.token == self.token || cli_session || harness_session)
+        {
             return Response::from_result::<()>(Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 "Invalid Engine session",
@@ -503,12 +542,39 @@ impl Server {
                 }
                 Ok(data)
             }),
+            Command::HarnessTool {id, task, name, arguments} => {
+                if name.is_empty() || name.len()>96 || !name.bytes().all(|b|b.is_ascii_lowercase() || b.is_ascii_digit() || b==b'_') {
+                    return Response::from_result::<()>(Err(io::Error::new(io::ErrorKind::InvalidInput, "Unknown harness tool.")));
+                }
+                self.perform_for(id, &format!("harness.{name}"), Surface::System, Some(task), ||self.engine.harness_tool(task,id,name,arguments))
+            }
             Command::Management{id,surface,act}=>self.perform(id,act.name(),surface,||self.management(id,surface,act)),
             Command::Requests{id,cwd,target}=>self.perform(id,if target.is_some(){"requests.show"}else{"requests.list"},Surface::Cli,||self.request_read(&cwd,target.as_deref())),
             Command::HarnessUpdates{refresh} => Response::from_result(Ok(self.engine.harness_updates(refresh))),
             Command::HarnessSetupStates => Response::from_result(Ok(amplefile_engine::Harness::ALL.into_iter().filter_map(|h| self.engine.setup_state(h).map(|s|(h,s))).collect::<Vec<_>>())),
             Command::HarnessSetup{harness,request} => Response::from_result(self.engine.setup(harness,request)),
             Command::Catalog{refresh}=>Response::from_result(Ok(self.engine.model_catalog(refresh))),
+            Command::ComputerControl{id,action}=>match action {
+                ComputerControlAction::RequestPermissions=>self.perform(id,"computer-control.request-permissions",Surface::MainWindow,||self.computer_control(action)),
+                ComputerControlAction::StartSharing=>self.perform(id,"computer-control.start-sharing",Surface::MainWindow,||self.computer_control(action)),
+                ComputerControlAction::StopSharing=>self.perform(id,"computer-control.stop-sharing",Surface::MainWindow,||self.computer_control(action)),
+                ComputerControlAction::TakeOver{task}=>self.perform_for(id,"computer-control.take-over",Surface::MainWindow,Some(task),||self.computer_control(action)),
+                _=>Response::from_result(self.computer_control(action))
+            },
+            Command::ContinuationSettings=>Response::from_result(self.engine.continuation_settings()),
+            Command::ImageSettings=>Response::from_result(self.engine.image_settings()),
+            Command::SetImageProviderKey{provider,key}=>Response::from_result(self.engine.set_image_provider_key(&provider,key.as_deref())),
+            Command::SetImageModel{model}=>Response::from_result(self.engine.set_image_model(model)),
+            Command::AddGeneratedImage{id,folder,picture}=>self.perform(id,"files.add-generated-image",Surface::MainWindow,||{
+                let _guard=self.work_fence.read().map_err(|_|io::Error::other("Connected Folder reservation unavailable"))?;
+                let registry=amplefile_core::Registry::load(&self.root)?;
+                let placed=amplefile_engine::add_generated_image(&self.root, registry.select(&folder)?, &picture)?;
+                Ok(serde_json::json!({"receiptId":id,"result":placed}))
+            }),
+            Command::GeneratedImagePlacement{folder,picture}=>Response::from_result((||{
+                let registry=amplefile_core::Registry::load(&self.root)?;
+                amplefile_engine::generated_image_placement(&self.root,registry.select(&folder)?,&picture)
+            })()),
             Command::PersonQuestions{folder,chat} => Response::from_result(Ok(self.engine.open_person_questions(folder.as_deref(), &chat))),
             Command::SavedModel{scope,chat}=>Response::from_result(self.engine.saved_model(scope.as_deref(),chat.as_deref())),
             Command::ResolveModel{scope,chat}=>Response::from_result(self.engine.resolve_model(scope.as_deref(),chat.as_deref())),
@@ -530,7 +596,8 @@ impl Server {
             Command::Start{request,surface,expected,attachments}=>self.perform(request.id,"chat.send",surface,||self.start(request,expected.as_deref(),surface,None,&attachments)),
             Command::Register{id,folder,surface}=>self.perform(id,"connected-folders.register",surface,||{
                 let _fence=self.work_fence.write().map_err(|_|io::Error::other("Active work reservation unavailable"))?;
-                let folder=amplefile_core::Registry::connect(&self.root,&folder)?;
+                let (folder,new_identity)=amplefile_core::Registry::connect_with_identity(&self.root,&folder)?;
+                if new_identity && matches!(surface, Surface::MainWindow) {folder_setup::offer(&self.root,&folder.id)?;}
                 Ok(serde_json::json!({"id":folder.id,"name":folder.name,"connectedFolderRoot":folder.root}))
             }),
             Command::Receipt{id,target}=>self.perform(id,"receipts.show",Surface::Cli,||{

@@ -1,17 +1,34 @@
 //! The native host owns the Engine. Each accepted turn has an immutable identity
 //! and a machine-local result that can be read after the window or harness exits.
 
+use std::os::unix::fs::DirBuilderExt;
 mod attachments;
 mod automation_declaration;
+mod automation_message;
 mod automation_watch;
 mod automations;
+pub mod limits;
 pub use attachments::Attachment;
 pub use automations::Automations;
 mod catalog;
 mod choices;
 pub use catalog::{HarnessModels, ModelInfo, Reasoning};
 pub use choices::{ModelChoice, ModelChoices, SavedChoice};
+mod chat_tools;
+mod child_tools;
+mod generated_image;
 mod harness;
+mod harness_tool;
+mod image_key_migration;
+mod image_keyring;
+mod image_provider;
+mod recall;
+mod thread_tools;
+pub use generated_image::{
+    ChatToolImage, PicturePlacement, add_generated_image, generated_image_path,
+    generated_image_placement, read_generated_image,
+};
+pub use image_provider::ImageModelChoice;
 mod installed;
 mod probe;
 mod process;
@@ -36,11 +53,12 @@ mod retention;
 pub use interactions::{Interaction, InteractionOption, InteractionQuestion, ToolActivity};
 mod requests;
 mod store;
+mod tool_catalog;
 mod tool_server;
 mod turn_journal;
 mod usage;
 use requests::Admission;
-pub use tool_server::serve_harness_tools;
+pub use tool_server::serve_harness_tools_with;
 pub use usage::TurnUsage;
 
 pub use harness::Harness;
@@ -118,6 +136,8 @@ pub struct TurnRecord {
     pub can_steer: bool,
     #[serde(default)]
     pub compaction: bool,
+    #[serde(default)]
+    pub(crate) picture_child: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attachments: Vec<Attachment>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -160,6 +180,7 @@ fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 struct ActiveTurn {
+    harness_token: String,
     record: TurnRecord,
     cancelled: Arc<AtomicBool>,
     asking: bool,
@@ -178,6 +199,8 @@ struct State {
     unsaved: HashMap<Uuid, TurnRecord>,
 }
 struct Inner {
+    image_settings_lock: Mutex<()>,
+    computer: amplefile_computer::ComputerControl,
     store: store::Store,
     state: Mutex<State>,
     drained: Condvar,
@@ -227,12 +250,24 @@ impl Engine {
             ));
         }
         let store = store::Store::open(state_root.as_ref())?;
+        let guides = store.base.join("guides");
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&guides)?;
+        let setup = include_bytes!("../resources/guides/set-up-connected-folder.md");
+        let guide = guides.join("set-up-connected-folder.md");
+        if std::fs::read(&guide).ok().as_deref() != Some(setup.as_slice()) {
+            store::atomic(&guide, setup)?;
+        }
         let mut graph = requests::Graph::open(&store, provider_budget_usd)?;
         let jobs = jobs::Jobs::open(&store, &mut graph)?;
         let graph = Mutex::new(graph);
         let worktrees = worktrees::Worktrees::new(&store.base);
         Ok(Self {
             inner: Arc::new(Inner {
+                image_settings_lock: Mutex::new(()),
+                computer: amplefile_computer::ComputerControl::for_profile(&store.base),
                 graph,
                 jobs,
                 worktrees,
@@ -254,6 +289,7 @@ impl Engine {
             None,
             false,
             Admission::Root {
+                picture: false,
                 surface: "main-window",
                 parent: None,
             },
@@ -300,10 +336,10 @@ impl Engine {
         }
         if !amplefile_core::valid_chat_id(&request.chat_id)
             || request.prompt.trim().is_empty()
-            || request.prompt.len() > 1024 * 1024
+            || request.prompt.len() > limits::RESOLVED_MESSAGE_BYTES
         {
             return Err(invalid(
-                "A turn needs a Chat id and a message of up to 1 MiB.",
+                "A turn needs a Chat id and a message of up to 8 MiB.",
             ));
         }
         let mut state = lock(&self.inner.state);
@@ -412,7 +448,9 @@ impl Engine {
             return Err(invalid("This harness has no saved session for this Chat."));
         }
         let (actor, parent_agent_task) = match &admission {
-            Admission::Root { surface, parent } => (
+            Admission::Root {
+                surface, parent, ..
+            } => (
                 match *surface {
                     "cli" => "cli",
                     "system" => "system",
@@ -425,6 +463,7 @@ impl Engine {
             _ => ("system", None),
         };
         let mut record = TurnRecord {
+            picture_child: matches!(admission, Admission::Root { picture: true, .. }),
             actor_kind: Some(actor.into()),
             parent_agent_task,
             user_message_persisted: false,
@@ -467,6 +506,7 @@ impl Engine {
         state.active.insert(
             record.request.id,
             ActiveTurn {
+                harness_token: format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple()),
                 record: record.clone(),
                 asking: false,
                 steer: None,
@@ -543,11 +583,15 @@ impl Engine {
     }
 
     /// Stop requests interruption; the record stays running until the harness drains.
+    pub fn computer_controls(&self) -> &amplefile_computer::ComputerControl {
+        &self.inner.computer
+    }
     pub fn stop(&self, id: Uuid) -> io::Result<TurnRecord> {
         let mut state = lock(&self.inner.state);
         let tasks = lock(&self.inner.graph).stop(id)?;
         self.inner.jobs.cancel_tasks(&tasks, "request");
         for task in tasks {
+            self.inner.computer.close(&task.to_string());
             if let Some(active) = state.active.get_mut(&task) {
                 active.asking = false;
                 active.cancelled.store(true, Ordering::Release);
@@ -565,6 +609,9 @@ impl Engine {
         }
         self.inner.drained.notify_all();
         for active in state.active.values() {
+            self.inner
+                .computer
+                .close(&active.record.request.id.to_string());
             active.cancelled.store(true, Ordering::Release);
         }
         let turns = std::mem::take(&mut state.turns);
@@ -607,6 +654,7 @@ impl Engine {
         let Some(mut active) = state.active.remove(&id) else {
             return;
         };
+        self.inner.computer.close(&id.to_string());
         active.record.status = if active.asking {
             TurnStatus::Succeeded
         } else if active.cancelled.load(Ordering::Acquire) {

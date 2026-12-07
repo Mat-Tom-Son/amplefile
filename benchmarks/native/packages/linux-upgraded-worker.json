@@ -1,0 +1,51 @@
+{
+  "scenario": "native-worker-restart",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "passed": true,
+  "binary_sha256": {
+    "amplefile-desktop": "5682337f0ba79345fd8ebf9aad47692d040b19194e2701e4a48abf5180d9a560",
+    "amplefile-engine": "3b007de0da762fc7a9128c035fbf2392e28bc05dbac9787156e74e1d108809db",
+    "amplefile": "c71e4f4816f8a9392c02a05f7edd2f7a1aa39288eef41378e65984b1444a8a17"
+  },
+  "measured_at": "2026-12-07T09:29:23.018942140+00:00",
+  "build_directory": "/home/mat/Documents/Dev/amplefile-rust-rebuild/out/native/upgrade-root.CJ6bKibt/opt/amplefile-native-local",
+  "harness": "/home/mat/Documents/Dev/amplefile-rust-rebuild/out/native/package-qual-profile/state/engine/tools/pi/lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js",
+  "model": "scripted loopback HTTP",
+  "model_requests": 2,
+  "turnUsage": {
+    "provider": "pi",
+    "modelId": "amplefile-local/local",
+    "inputTokens": 32,
+    "outputTokens": 8,
+    "amountUsd": 0.0
+  },
+  "first_frame": {
+    "folder": "/dev/shm/.tmpVS5yUS/Test Folder",
+    "count": 1,
+    "first": "keep.txt"
+  },
+  "restart_frame": {
+    "folder": "/dev/shm/.tmpVS5yUS/Test Folder",
+    "count": 3,
+    "first": "keep.txt"
+  },
+  "checks": [
+    "desktop renders real folder",
+    "host started by window",
+    "portable identity",
+    "externally installed Pi executes scoped Rust CLI",
+    "exact reply",
+    "replay refused",
+    "rotated token",
+    "same message after restart",
+    "two portable messages",
+    "receipt survived",
+    "no model redispatch",
+    "original bytes unchanged",
+    "saved Worker model",
+    "portable file import",
+    "Worker file creation with safety checkpoint",
+    "History and request survived restart"
+  ]
+}

@@ -176,21 +176,27 @@ fn picture(key: &Fingerprint, page: u32, side: u32) -> io::Result<Arc<Image>> {
             );
             pixels.encode_png().map_err(invalid)?
         } else {
-            let mut reader = image::ImageReader::new(Cursor::new(source)).with_guessed_format()?;
-            let mut limits = image::Limits::default();
-            limits.max_alloc = Some(160 << 20);
-            limits.max_image_width = Some(16384);
-            limits.max_image_height = Some(16384);
-            reader.limits(limits);
-            let picture = reader.decode().map_err(invalid)?.thumbnail(side, side);
-            let mut bytes = Cursor::new(vec![]);
-            picture
-                .write_to(&mut bytes, image::ImageFormat::Png)
-                .map_err(invalid)?;
-            bytes.into_inner()
+            return raster_thumbnail(source, side);
         }
     };
     Ok(Arc::new(Image::from_bytes(ImageFormat::Png, png)))
+}
+pub(super) fn raster_thumbnail(source: Vec<u8>, side: u32) -> io::Result<Arc<Image>> {
+    let mut reader = image::ImageReader::new(Cursor::new(source)).with_guessed_format()?;
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(160 << 20);
+    limits.max_image_width = Some(16384);
+    limits.max_image_height = Some(16384);
+    reader.limits(limits);
+    let picture = reader.decode().map_err(invalid)?.thumbnail(side, side);
+    let mut bytes = Cursor::new(vec![]);
+    picture
+        .write_to(&mut bytes, image::ImageFormat::Png)
+        .map_err(invalid)?;
+    Ok(Arc::new(Image::from_bytes(
+        ImageFormat::Png,
+        bytes.into_inner(),
+    )))
 }
 fn load(key: &Fingerprint, page: u32) -> io::Result<Body> {
     let ext = ext(&key.path);

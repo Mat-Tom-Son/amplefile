@@ -1,0 +1,5 @@
+# File Undo and Redo
+
+The external Linux pilot ran the optimized desktop and Engine from the local integrated candidate at commit `e484b91f` in private Xvfb and Openbox. It seeded 1,000 ordinary files in a disposable Connected Folder, created a folder through File → New Folder, renamed it with F2, and checked the directory after each Ctrl+Z and Ctrl+Shift+Z. In a sibling tab, it undid and redid the earlier creation. After a separate writer placed a new file inside the folder, Undo preserved its exact bytes. The screenshots and binary hashes belong to that run. Host integration tests separately exercise stale entries, replacement, multiple mounts, partial batches, symlinks and Recently Deleted.
+
+Build the release `amplefile-window-pilot` from `benchmarks/native/window`, then run its `run-with-window-manager.sh --file-undo <released-desktop> <candidate-desktop> <new-output-directory> 1`. The test uses the candidate for this journey. Set `AMPLEFILE_PILOT_OPENBOX` to the Openbox executable if it is outside PATH.

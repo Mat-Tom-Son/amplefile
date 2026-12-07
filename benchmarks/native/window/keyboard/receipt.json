@@ -1,0 +1,22 @@
+{
+  "result": "passed",
+  "firstRow": {
+    "folder": "ThinkPad-Desktop",
+    "count": 11,
+    "first": "appearance"
+  },
+  "workerAndAgent": true,
+  "liveQuestion": true,
+  "closeLastWindowDuringTurn": true,
+  "recents": true,
+  "settings": true,
+  "settingsKeyboardAndSearch": true,
+  "goToRelativeFolderAndAbsoluteFile": true,
+  "managedConnectedFolderFromKeyboard": true,
+  "restoredTwoWindows": true,
+  "imageAndPdfPixels": true,
+  "createAndRename": true,
+  "tabs": true,
+  "copyCutPasteTrashPutBack": true,
+  "build": "local optimized desktop before the Providers and Computer Control settings changes"
+}

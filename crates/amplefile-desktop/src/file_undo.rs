@@ -36,6 +36,10 @@ fn push(stack: &mut VecDeque<Change>, change: Change) {
     stack.push_back(change);
 }
 impl Stacks {
+    pub fn idle(&self) -> bool {
+        self.pending == 0 && !self.reversing
+    }
+
     pub fn begin(&mut self) -> bool {
         if self.reversing {
             return false;

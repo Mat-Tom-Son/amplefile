@@ -15,6 +15,7 @@ pub struct Layout {
     pub row: i16,
     masks: Vec<Mask>,
 }
+#[derive(Clone)]
 struct Mask {
     x: i16,
     y: i16,
@@ -68,6 +69,21 @@ impl Display {
         let name = c.intern_atom(false, b"_NET_WM_NAME")?.reply()?.atom;
         let pid = c.intern_atom(false, b"_NET_WM_PID")?.reply()?.atom;
         Ok(Self { c, root, name, pid })
+    }
+    pub fn hardware_surface(&self) -> Result<Value> {
+        let geometry = self.c.get_geometry(self.root)?.reply()?;
+        let dri3 = self.c.query_extension(b"DRI3")?.reply()?.present;
+        let xtest = self.c.query_extension(b"XTEST")?.reply()?.present;
+        if !dri3 || !xtest || (geometry.width, geometry.height) != (1440, 900) {
+            return Err(format!(
+                "Unqualified private Xwayland output: DRI3={dri3} XTEST={xtest} {}x{}",
+                geometry.width, geometry.height
+            )
+            .into());
+        }
+        Ok(
+            json!({"backend":"Xwayland","width":geometry.width,"height":geometry.height,"depth":geometry.depth,"DRI3":dri3,"XTEST":xtest}),
+        )
     }
     pub fn manager(&self) -> Result<Option<String>> {
         let property = self
@@ -140,6 +156,14 @@ impl Display {
         }
         Ok(None)
     }
+    pub fn pixel(&self, id: Window, x: i16, y: i16) -> Result<u32> {
+        let img = self
+            .c
+            .get_image(ImageFormat::Z_PIXMAP, id, x, y, 1, 1, u32::MAX)?
+            .reply()?;
+        let p = img.data.get(..3).ok_or("X11 RGB pixel unavailable")?;
+        Ok(u32::from(p[2]) << 16 | u32::from(p[1]) << 8 | u32::from(p[0]))
+    }
     pub fn painted(&self, id: Window) -> Result<bool> {
         // A mapped window can still have only X's black backing store. Avoid
         // reconfiguring its swapchain before the application has presented.
@@ -201,17 +225,12 @@ impl Display {
     pub fn row_pixels(&self, id: Window, layout: &Layout) -> Result<Vec<u8>> {
         // Restrict differences to ink inside the filename column, away from
         // the pointer, selection (first row), toolbar, clock and scrollbar.
+        self.ink(id, 270, layout.row + 70, 98, 108)
+    }
+    pub fn ink(&self, id: Window, x: i16, y: i16, w: u16, h: u16) -> Result<Vec<u8>> {
         let image = self
             .c
-            .get_image(
-                ImageFormat::Z_PIXMAP,
-                id,
-                270,
-                layout.row + 70,
-                98,
-                108,
-                u32::MAX,
-            )?
+            .get_image(ImageFormat::Z_PIXMAP, id, x, y, w, h, u32::MAX)?
             .reply()?;
         Ok(image
             .data
@@ -223,6 +242,9 @@ impl Display {
         self.c
             .warp_pointer(x11rb::NONE, id, 0, 0, 0, 0, 475, 420)?
             .check()?;
+        self.wheel_over_list()
+    }
+    pub fn wheel_over_list(&self) -> Result<()> {
         for event in [BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT] {
             self.c.xtest_fake_input(event, 5, 0, self.root, 0, 0, 0)?;
         }
@@ -250,8 +272,84 @@ impl Display {
         }
         Ok(common > 6 && common * 100 >= union * 97)
     }
+    pub fn release_tour(&self, id: Window) -> Result<bool> {
+        // The first-run dialog's gray Skip and blue Start Tour buttons must both
+        // be painted, including the white Start Tour label. Only warmups call this.
+        let img = self
+            .c
+            .get_image(ImageFormat::Z_PIXMAP, id, 668, 448, 131, 29, u32::MAX)?
+            .reply()?;
+        if img.data.len() != 131 * 29 * 4 {
+            return Ok(false);
+        }
+        let rgb = |x: usize, y: usize| {
+            let i = (y * 131 + x) * 4;
+            [img.data[i + 2], img.data[i + 1], img.data[i]]
+        };
+        let near = |actual: [u8; 3], expected: [u8; 3]| {
+            actual
+                .into_iter()
+                .zip(expected)
+                .all(|(a, b)| a.abs_diff(b) < 9)
+        };
+        let label = (8..21)
+            .flat_map(|y| (58..123).map(move |x| (x, y)))
+            .filter(|&(x, y)| rgb(x, y).into_iter().all(|c| c > 210))
+            .count();
+        let skip = (3..25)
+            .flat_map(|y| (3..36).map(move |x| (x, y)))
+            .filter(|&(x, y)| {
+                let [r, _, b] = rgb(x, y);
+                b > 160 && b.saturating_sub(r) > 75
+            })
+            .count();
+        Ok(skip > 30
+            && near(rgb(52, 4), [10, 100, 214])
+            && near(rgb(122, 21), [10, 100, 214])
+            && label > 15)
+    }
     pub fn rows(&self, id: Window, layout: &Layout) -> Result<bool> {
         self.matches(id, &layout.masks[0])
+    }
+    pub fn tab_offset(&self, id: Window, layout: &Layout) -> Result<Option<i16>> {
+        let mut mask = layout.masks[0].clone();
+        let y = mask.y;
+        for shift in 0..=78 {
+            mask.y = y + shift;
+            if self.matches(id, &mask)? {
+                return Ok(Some(shift));
+            }
+        }
+        Ok(None)
+    }
+    pub fn keys(&self, symbols: &[u32]) -> Result<Vec<u8>> {
+        let setup = self.c.setup();
+        let map = self
+            .c
+            .get_keyboard_mapping(setup.min_keycode, setup.max_keycode - setup.min_keycode + 1)?
+            .reply()?;
+        symbols
+            .iter()
+            .map(|s| {
+                map.keysyms
+                    .chunks(map.keysyms_per_keycode as usize)
+                    .position(|keys| keys.contains(s))
+                    .map(|i| setup.min_keycode + i as u8)
+                    .ok_or_else(|| format!("Keysym {s} unavailable").into())
+            })
+            .collect()
+    }
+    pub fn chord(&self, keys: &[u8]) -> Result<()> {
+        for &code in keys {
+            self.c
+                .xtest_fake_input(KEY_PRESS_EVENT, code, 0, self.root, 0, 0, 0)?;
+        }
+        for &code in keys.iter().rev() {
+            self.c
+                .xtest_fake_input(KEY_RELEASE_EVENT, code, 0, self.root, 0, 0, 0)?;
+        }
+        self.c.flush()?;
+        Ok(())
     }
     pub fn selected(&self, id: Window, layout: &Layout) -> Result<bool> {
         for mask in &layout.masks[1..] {

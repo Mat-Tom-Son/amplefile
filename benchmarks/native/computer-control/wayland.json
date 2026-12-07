@@ -1,0 +1,19 @@
+{
+  "checks": [
+    "no grant before the person starts sharing",
+    "real GTK portal dialog accepted inside disposable GNOME",
+    "input and capture from selected monitor",
+    "another accepted turn could not observe this root",
+    "actual pointer click, typed text and Ctrl+S persisted expected bytes",
+    "old observation rejected",
+    "takeover closed the native session and revoked its turn"
+  ],
+  "frame": {
+    "height": 720,
+    "width": 1280
+  },
+  "session": "GNOME Wayland with PipeWire, portal and libei",
+  "privateDriverSha256": "497ded4d568739c7dc6b7c6d1a6dad1d61478bfa6ff5aef46611ddcb7648a62e",
+  "helperSha256": "264cf2163d93baab9bf44812a3f0d013b7e9c3c27784b792c92a4307ce0cd244",
+  "containerImageId": "975f67c96feac21d75dfb09a4d3a943687f46236b480fbfc852ff41fe4a38ac7"
+}

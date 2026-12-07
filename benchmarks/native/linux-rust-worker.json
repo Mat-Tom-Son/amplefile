@@ -4,22 +4,29 @@
   "architecture": "x86_64",
   "passed": true,
   "binary_sha256": {
-    "amplefile-desktop": "d7766dae81ca6184ea054bfc9c77d7917706327c1b9c8372cbdb002757fc160d",
-    "amplefile-engine": "8ddfbd05e15027bc03ee30dd2fd102a0aacac526e11ab8cb941cd1bb64545bbc",
-    "amplefile": "fccc9c639cb9e531b5bb45e96c80758660fe4a6a48d292cf8b309724e721251d"
+    "amplefile-desktop": "aec0658ff459b01e5d0ba80b7031f9c0859d3467b5296fd4727a1a28cf77f993",
+    "amplefile-engine": "81b693a71158f502f7c73a9dd37890b1cfa63203e4a3eb2938c98d3104ffa002",
+    "amplefile": "f7814a53854cb5d39d268a1f0967361a410db110aa9b5b4e23d8df236858c5cd"
   },
-  "measured_at": "2026-12-07T08:08:07.076013616+00:00",
-  "build_directory": "/home/mat/Documents/Dev/amplefile-rust-rebuild/out/native/rpm-extract.hsrIvm/opt/amplefile-native-local",
+  "measured_at": "2026-12-07T08:41:39.647571960+00:00",
+  "build_directory": "/home/mat/Documents/Dev/amplefile-rust-rebuild/out/native/prequal-extracted.p1oEHL/opt/amplefile-native-local",
   "harness": "/home/mat/Documents/Dev/amplefile-rust-rebuild/out/native/profile-cross-version/state/engine/tools/pi/lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js",
   "model": "scripted loopback HTTP",
   "model_requests": 2,
+  "turnUsage": {
+    "provider": "pi",
+    "modelId": "amplefile-local/local",
+    "inputTokens": 32,
+    "outputTokens": 8,
+    "amountUsd": 0.0
+  },
   "first_frame": {
-    "folder": "/tmp/.tmphtdWKb/Test Folder",
+    "folder": "/home/mat/Documents/Dev/amplefile-rust-rebuild/target/build-tmp/.tmpiKCspz/Test Folder",
     "count": 1,
     "first": "keep.txt"
   },
   "restart_frame": {
-    "folder": "/tmp/.tmphtdWKb/Test Folder",
+    "folder": "/home/mat/Documents/Dev/amplefile-rust-rebuild/target/build-tmp/.tmpiKCspz/Test Folder",
     "count": 3,
     "first": "keep.txt"
   },

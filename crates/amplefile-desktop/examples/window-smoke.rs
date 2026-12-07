@@ -6,12 +6,21 @@ mod archives;
 #[path = "support/atspi.rs"]
 mod atspi;
 #[cfg(target_os = "linux")]
+#[path = "support/clipboard.rs"]
+mod clipboard;
+#[cfg(target_os = "linux")]
 #[path = "window-smoke/long_chat.rs"]
 mod long_chat;
+#[path = "support/picture_fixture.rs"]
+mod picture_fixture;
+#[path = "window-smoke/pictures.rs"]
+mod pictures;
 #[path = "window-smoke/questions.rs"]
 mod questions;
 #[path = "window-smoke/reference.rs"]
 mod reference;
+#[path = "window-smoke/setup.rs"]
+mod setup;
 #[cfg(target_os = "linux")]
 #[path = "window-smoke/tray.rs"]
 mod tray;
@@ -474,7 +483,7 @@ fn scenario(evidence: &Path) -> Result<()> {
     capture(&settings, evidence, "settings-models.png")?;
     // Tab order follows the Settings sidebar. Enter opens Command Line.
     xd(&[
-        "key", "--delay", "70", "Tab", "Tab", "Tab", "Tab", "Tab", "Return",
+        "key", "--delay", "70", "Tab", "Tab", "Tab", "Tab", "Tab", "Tab", "Tab", "Return",
     ])?;
     thread::sleep(Duration::from_millis(200));
     capture(&settings, evidence, "settings-command-line.png")?;
@@ -491,7 +500,7 @@ fn scenario(evidence: &Path) -> Result<()> {
     )?;
     capture(&settings, evidence, "settings-installed.png")?;
     // Keyboard focus stays on the chosen page when a setup button is clicked.
-    xd(&["key", "--delay", "70", "shift+Tab", "shift+Tab", "Return"])?;
+    click_label(&settings, evidence, &["Search"], Some(74))?;
     thread::sleep(Duration::from_millis(350));
     capture(&settings, evidence, "settings-search.png")?;
     xd(&[
@@ -520,18 +529,10 @@ fn scenario(evidence: &Path) -> Result<()> {
         || amplefile_core::smart_search_master_enabled(&profile).is_ok_and(|v| v),
         "turning on Smart Search in Settings",
     )?;
-    xd(&["key", "--delay", "70", "shift+Tab", "shift+Tab", "Return"])?;
-    thread::sleep(Duration::from_millis(100));
+    click_label(&settings, evidence, &["Appearance"], Some(75))?;
+    thread::sleep(Duration::from_millis(180));
     capture(&settings, evidence, "appearance-settings.png")?;
-    xd(&[
-        "mousemove",
-        "--window",
-        &settings,
-        "371",
-        "72",
-        "click",
-        "1",
-    ])?;
+    click_label(&settings, evidence, &["Light"], None)?;
     let mode = |expected: &str| {
         fs::read(profile.join("native-window/appearance.json"))
             .ok()
@@ -539,21 +540,13 @@ fn scenario(evidence: &Path) -> Result<()> {
             .is_some_and(|v| v["mode"] == expected)
     };
     wait_until(
-        || mode("Light") && sample_color(&id, 810, 753, [255, 255, 255]),
+        || mode("light") && sample_color(&id, 810, 753, [255, 255, 255]),
         "Light settings applied to the file window",
     )?;
     capture(&settings, evidence, "light-settings.png")?;
-    xd(&[
-        "mousemove",
-        "--window",
-        &settings,
-        "432",
-        "72",
-        "click",
-        "1",
-    ])?;
+    click_label(&settings, evidence, &["Dark"], None)?;
     wait_until(
-        || mode("Dark") && sample_color(&id, 810, 753, [32, 32, 36]),
+        || mode("dark") && sample_color(&id, 810, 753, [32, 32, 36]),
         "Dark settings restored",
     )?;
     xd(&["key", "ctrl+w"])?;
@@ -615,11 +608,26 @@ fn scenario(evidence: &Path) -> Result<()> {
         || xd(&["getwindowname", &id]).is_ok_and(|t| t == "ThinkPad-Desktop — AmpleFile"),
         "Go to a file in another folder",
     )?;
-    // Rename exposes the actual selection without writing any file.
+    // The title changes before the asynchronous directory listing is painted.
+    // Wait for the selected file's row on screen before sending Rename.
+    let selected = || {
+        if capture(&id, evidence, "goto-row.png").is_err() {
+            return false;
+        }
+        image::open(evidence.join("goto-row.png")).is_ok_and(|img| {
+            let pix = img.to_rgb8();
+            (108..360).any(|y| pix.get_pixel(415, y).0 == [54, 91, 130])
+        })
+    };
+    wait_until(selected, "the file row painted after Go to Folder").inspect_err(|_| {
+        let _ = capture(&id, evidence, "goto-selection-failed.png");
+    })?;
+    capture(&id, evidence, "goto-selected.png")?;
     xd(&["key", "Return"])?;
     thread::sleep(Duration::from_millis(150));
     #[cfg(target_os = "linux")]
     {
+        capture(&id, evidence, "goto-rename.png")?;
         let selection = long_chat::Clipboard::open()?;
         xd(&["key", "ctrl+a", "ctrl+c"])?;
         wait_until(
@@ -1049,7 +1057,17 @@ fn main() -> Result<()> {
             mode.as_deref() == Some(OsStr::new("--questions-accessible-display")),
         );
     }
+    if mode.as_deref() == Some(OsStr::new("--setup-display")) {
+        return setup::scenario(&PathBuf::from(args.next().ok_or("Missing setup evidence")?));
+    }
+    let setup = mode.as_deref() == Some(OsStr::new("--setup"));
     let accessible = mode.as_deref() == Some(OsStr::new("--questions-accessible"));
+    if mode.as_deref() == Some(OsStr::new("--pictures-display")) {
+        return pictures::scenario(&PathBuf::from(
+            args.next().ok_or("Missing picture evidence")?,
+        ));
+    }
+    let pictures = mode.as_deref() == Some(OsStr::new("--pictures"));
     let questions = accessible || mode.as_deref() == Some(OsStr::new("--questions"));
     let long_chat = mode.as_deref() == Some(OsStr::new("--long-chat"));
     let watch = mode.as_deref() == Some(OsStr::new("--watch"));
@@ -1135,7 +1153,11 @@ fn main() -> Result<()> {
     }
     virtual_display
         .arg(env::current_exe()?)
-        .arg(if accessible {
+        .arg(if setup {
+            "--setup-display"
+        } else if pictures {
+            "--pictures-display"
+        } else if accessible {
             "--questions-accessible-display"
         } else if questions {
             "--questions-display"

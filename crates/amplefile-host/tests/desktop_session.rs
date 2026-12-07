@@ -58,6 +58,12 @@ fn new_session_keeps_receipts_and_reversible_file_effects() -> io::Result<()> {
     let folder = home.join("My files");
     let data = home.join("xdg-data");
     fs::create_dir_all(&folder)?;
+    fs::create_dir_all(state.join("requests"))?;
+    let prior = serde_json::json!({"version":1,"lastPurgeAt":chrono::Utc::now().to_rfc3339(),"continuationsEnabled":true});
+    fs::write(
+        state.join("requests/settings.json"),
+        serde_json::to_vec(&prior)?,
+    )?;
     let (mut session, window, cli) = start(&state, &home, &data)?;
     // The CLI token is also the one shell-capable Workers can use. Setup
     // and credentials belong exclusively to the interactive desktop session.
@@ -65,6 +71,39 @@ fn new_session_keeps_receipts_and_reversible_file_effects() -> io::Result<()> {
     assert!(window.harness_updates(false)?.is_empty());
     for result in [
         cli.harness_updates(true).map(|_| ()),
+        cli.image_settings().map(|_| ()),
+        cli.continuation_settings().map(|_| ()),
+        cli.management(
+            Uuid::new_v4(),
+            amplefile_host::ManagementAct::SetContinuations { enabled: false },
+            Surface::Cli,
+        )
+        .map(|_| ()),
+        cli.set_image_model(None),
+        cli.set_image_provider_key("openai".into(), Some("unused-test-value".into())),
+        cli.computer_control(amplefile_host::ComputerControlAction::Status)
+            .map(|_| ()),
+        cli.add_generated_image("example", "example").map(|_| ()),
+        cli.generated_image_placement("example", "example")
+            .map(|_| ()),
+        cli.harness_tool(
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            "folder_context".into(),
+            serde_json::json!({}),
+        )
+        .map(|_| ()),
+        HostClient::for_harness(&state, &"a".repeat(64))?
+            .harness_setup_states()
+            .map(|_| ()),
+        HostClient::for_harness(&state, &"b".repeat(64))?
+            .harness_tool(
+                Uuid::new_v4(),
+                Uuid::new_v4(),
+                "folder_context".into(),
+                serde_json::json!({}),
+            )
+            .map(|_| ()),
         cli.harness_setup_states().map(|_| ()),
         cli.harness_setup(
             amplefile_engine::Harness::Codex,
@@ -81,6 +120,31 @@ fn new_session_keeps_receipts_and_reversible_file_effects() -> io::Result<()> {
         .map(|_| ()),
     ] {
         assert_eq!(result.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+    }
+    let settings = state.join("requests/settings.json");
+    let before: Value = serde_json::from_slice(&fs::read(&settings)?)?;
+    assert_eq!(
+        window.continuation_settings()?["continuationsEnabled"],
+        true
+    );
+    for enabled in [false, true] {
+        let id = Uuid::new_v4();
+        window.management(
+            id,
+            amplefile_host::ManagementAct::SetContinuations { enabled },
+            Surface::MainWindow,
+        )?;
+        assert_eq!(
+            window.continuation_settings()?["continuationsEnabled"],
+            enabled
+        );
+        let stored: Value = serde_json::from_slice(&fs::read(&settings)?)?;
+        assert_eq!(stored["lastPurgeAt"], before["lastPurgeAt"]);
+        assert_eq!(stored["version"], 1);
+        assert_eq!(
+            window.receipt(Uuid::new_v4(), id)?["receipt"]["command"],
+            "requests.continuations"
+        );
     }
     let receipt = Uuid::new_v4();
     let registration = cli.register(receipt, &folder, Surface::Cli)?;

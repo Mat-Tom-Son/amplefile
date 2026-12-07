@@ -1,20 +1,20 @@
 {
   "architecture": "x86_64",
   "binarySha256": {
-    "amplefile": "b3dbecb43d666cbf93983959de3161fb4182bd1f828f1bf9291691256f21d9a1",
-    "amplefile-engine": "e9c14a200f6a968b6c8fbb9b5ea0cf6dcf24684c12a27e3cc07b395071a6358c",
+    "amplefile": "e05a961ff2e6691e98b37364ba38164a578e60ac48914626b03b520baaab8dc5",
+    "amplefile-engine": "865a2ff317c56c6d8d620d525ebec501b6880b69be4d2b308dfddaf0cd7dcddd",
     "antigravity": "f3eb9b40b736feb411c086e41f2bb314af91470c60d4fe1973125482f983e449",
     "claudeAgent": "e102f5752019657477a0f39f9c8eed2bab7bf99e6adbbe4be10f939a8990e282",
     "codex": "d4ecbfd77bf580de8e10c5c6f1044939e85f239338cb47b865bfae282d664dcc",
     "copilot": "34f49acaeb1d75073f66448562075a042d7d2f39da09766f3740d2b58f8c6834",
-    "qualification_binary": "8f4e62ba9b449aa36945feff4cfa38072e097f93d71defc5176909b08ff3e1db"
+    "qualification_binary": "92ed616346fe268a7739d15d4d19d72c60251f1f05126cc4e2c2d99fc030c5c7"
   },
   "isolation": "empty home, cleared credential environment, separate PID, mount and network namespaces, loopback-only scripted HTTP provider",
-  "measuredAt": "2026-12-07T08:35:56.078832683+00:00",
+  "measuredAt": "2026-12-07T08:55:56.424334348+00:00",
   "observations": [
     "PASS isolated empty HOME and clear credential environment.",
     "PASS GitHub Copilot GitHub Copilot CLI 1.0.121. isolated real binary, scoped instructions and Role at the model, two replies in the same resumed session and saved outcomes",
-    "PASS real GitHub Copilot Stop while the local provider stream was open, drained in 173 ms, 27 bytes retained.",
+    "PASS real GitHub Copilot Stop while the local provider stream was open, drained in 175 ms, 27 bytes retained.",
     "PASS real Antigravity started sign-in, validated its vendor page and cancelled in a clean profile without exchanging credentials.",
     "PASS Antigravity 1.5.25 isolated ACP handshake; successful signed-in Google inference is untested",
     "PASS Claude Code turn 1: 16 input, 4 output tokens, USD Some(0.000108).",
@@ -23,14 +23,14 @@
     "PASS real Claude tool call reached the sibling Rust CLI and returned the pinned Connected Folder id to the model.",
     "PASS real Claude Code confirmed native context compaction in the resumed Chat.",
     "PASS real Claude Code steering was acknowledged midstream, reached the model and settled the original turn with the ordered transcript.",
-    "PASS real Claude Code Stop while the local provider stream was open, drained in 192 ms, 27 bytes retained.",
+    "PASS real Claude Code Stop while the local provider stream was open, drained in 193 ms, 27 bytes retained.",
     "PASS real Codex started sign-in, validated its vendor page and cancelled in a clean profile without exchanging credentials.",
     "PASS Codex turn 1: 16 input, 4 output tokens, USD None.",
     "PASS Codex turn 2: 16 input, 4 output tokens, USD None.",
     "PASS Codex codex-cli 0.173.0-alpha.4.1 isolated real binary, scoped instructions and Role at the model, two replies in the same resumed session and saved outcomes",
     "PASS real Codex confirmed native context compaction in the resumed Chat.",
     "PASS real Codex steering was acknowledged midstream, reached the model and settled the original turn with the ordered transcript.",
-    "PASS real Codex Stop while the local provider stream was open, drained in 215 ms, 27 bytes retained."
+    "PASS real Codex Stop while the local provider stream was open, drained in 193 ms, 27 bytes retained."
   ],
   "passed": true,
   "platform": "linux",

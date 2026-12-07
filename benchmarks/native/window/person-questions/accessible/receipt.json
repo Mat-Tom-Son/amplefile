@@ -1,0 +1,33 @@
+{
+  "binarySha256": {
+    "amplefile": "315f75d594cb71b7de1334a247d6f9e5ff7fb721665929b96a0e74d681cb7e08",
+    "amplefile-desktop": "617b95021623b29d5d36104f3ef65ee00185b1565b20ff8c755d21b45851b65b",
+    "amplefile-engine": "3a16770a07233d089f4603f0b524725a66a4914fd2379b82fe08f8da27cdfd8e",
+    "examples/window-smoke": "3d24a3f50ae1dff894bb6ae7bd7105e0146570ef13caecd6bf61df07c820d536"
+  },
+  "display": "Xvfb, 1280×800 native clients, lavapipe, private test profiles",
+  "journeys": [
+    {
+      "assertions": {
+        "atspiFocusedTextInput": true,
+        "exactlyOneContinuation": true,
+        "otherScopesEmpty": true,
+        "queuedDuringActiveTurn": true,
+        "removedFromBothWindows": true,
+        "twoWindows": true,
+        "userAnswer": "Amber with indigo details"
+      },
+      "exampleArgs": [
+        "--questions-accessible"
+      ],
+      "name": "Free-text question through AT-SPI",
+      "screenshot": {
+        "file": "durable-question-2.png",
+        "sha256": "11d2b47cda59eeeb9ee661664abf46ac443e8cf4c72745acbff69083fcc48d53"
+      }
+    }
+  ],
+  "kernel": "7.3.6-200.fc44.x86_64",
+  "observedAtUnix": 1796634385,
+  "schemaVersion": 1
+}

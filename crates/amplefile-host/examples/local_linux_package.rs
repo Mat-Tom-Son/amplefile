@@ -24,6 +24,7 @@ fn deb(stage: &Path, work: &Path, artifact: &Path, id: &str) -> Result<()> {
         "amplefile",
         "amplefile-document-reader",
         "amplefile-index-worker",
+        "amplefile-wayland",
     ] {
         scan.arg("-e").arg(stage.join("opt").join(NAME).join(name));
     }
@@ -129,7 +130,7 @@ fn main() -> Result<()> {
         );
     };
     let bundle = bundle.canonicalize()?;
-    let files = Bundle::read(&bundle)?;
+    let files = Bundle::read(&bundle, "linux-x86_64")?;
     fs::create_dir_all(out)?;
     let out = out.canonicalize()?;
     let work = tempfile::Builder::new()

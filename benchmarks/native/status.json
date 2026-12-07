@@ -63,15 +63,18 @@
       "id": "RES-01",
       "Linux": {
         "reference": {
-          "status": "ten-minute indexed idle with a ready Worker and an open file window measured. Repetitions and two-window workload pending",
+          "status": "Two ten-minute release sessions with an indexed Connected Folder and a prior Worker Chat. The second session returned a fresh hybrid result after idle.",
           "evidence": [
-            "idle/linux-release.json"
+            "idle/linux-release.json",
+            "idle/linux-release-reopened.json"
           ]
         },
         "rust": {
-          "status": "ten-minute indexed idle exposed an embedding helper residency regression. Idle release under verification",
+          "status": "Ten-minute indexed run with model released at idle. One open window, fresh second hybrid query and same Chat verified. More independent trials and two-window case remain open.",
           "evidence": [
-            "idle/linux-before-idle-release.json"
+            "idle/linux-before-idle-release.json",
+            "idle/linux-native.json",
+            "idle/README.md"
           ]
         }
       },
@@ -91,7 +94,11 @@
           "status": "pending"
         },
         "rust": {
-          "status": "pending"
+          "status": "2,000-message native Chat verified selectable at both ends; tab and scrolling frame distributions remain open.",
+          "evidence": [
+            "window/journeys/receipt.json",
+            "window/README.md"
+          ]
         }
       },
       "macOS": {
@@ -107,10 +114,24 @@
       "id": "ENG-01",
       "Linux": {
         "reference": {
-          "status": "pending"
+          "status": "Four desktop process sessions and 34 successful real Pi turns, 30 warm. Verified actual Pi agent_start, first text delta and agent_end against CLI, screen pixels, durable answer, exact file and receipts. Short post-open CPU regression documented; formal independent-launch confidence remains open.",
+          "evidence": [
+            "engine/README.md",
+            "engine/linux-release-engine.json",
+            "engine/linux-release-engine-repeat.json",
+            "engine/linux-release-pi-wire.json",
+            "engine/linux-release-pi-admission.json"
+          ]
         },
         "rust": {
-          "status": "pending"
+          "status": "Four desktop process sessions and 34 successful real Pi turns, 30 warm. Verified actual Pi agent_start, first text delta and agent_end against CLI, screen pixels, durable answer, exact file and receipts. Short post-open CPU regression documented; formal independent-launch confidence remains open.",
+          "evidence": [
+            "engine/README.md",
+            "engine/linux-rust-engine.json",
+            "engine/linux-rust-engine-repeat.json",
+            "engine/linux-rust-pi-wire.json",
+            "engine/linux-rust-pi-admission.json"
+          ]
         }
       },
       "macOS": {
@@ -126,10 +147,20 @@
       "id": "ENG-02",
       "Linux": {
         "reference": {
-          "status": "pending"
+          "status": "Real CLI exit around accepted work, duplicate submission, switching folders, closing last window, killing real external Pi, failure recovery, pending question on restart and duplicate answer verified. Stop fenced the file until drain.",
+          "evidence": [
+            "engine/README.md",
+            "engine/linux-release-recovery.json",
+            "engine/linux-release-engine.json"
+          ]
         },
         "rust": {
-          "status": "pending"
+          "status": "Real CLI exit around accepted work, duplicate submission, switching folders, closing last window, killing real external Pi, failure recovery, pending question on restart and duplicate answer verified. Stop fenced the file until drain.",
+          "evidence": [
+            "engine/README.md",
+            "engine/linux-rust-recovery.json",
+            "engine/linux-rust-engine.json"
+          ]
         }
       },
       "macOS": {
@@ -151,7 +182,8 @@
           "status": "History with released object format, guarded cross-device moves and restart recovery exercised on Linux; full file-operation matrix remains open",
           "evidence": [
             "../../crates/amplefile-core/tests/history.rs",
-            "../../crates/amplefile-core/tests/transfer.rs"
+            "../../crates/amplefile-core/tests/transfer.rs",
+            "file-undo/raw.json"
           ]
         }
       },
@@ -201,10 +233,19 @@
       "id": "AUTO-01",
       "Linux": {
         "reference": {
-          "status": "pending"
+          "status": "An actual watched burst produced one run and one bounded follow-up; Worker-placed files did not self-trigger. Stop and restart preserved exactly three admissions. Single scheduler-phase observation.",
+          "evidence": [
+            "engine/README.md",
+            "engine/linux-release-automations.json"
+          ]
         },
         "rust": {
-          "status": "pending"
+          "status": "The optimized desktop and a diagnostic build both passed the real watched burst, bounded follow-up with excluded Worker files and stopped third run. Restart retained exactly three admissions. Scheduler timing is phase-dependent.",
+          "evidence": [
+            "engine/README.md",
+            "engine/linux-rust-automations.json",
+            "engine/linux-rust-automations-pilot.json"
+          ]
         }
       },
       "macOS": {
@@ -307,10 +348,10 @@
           "status": "pending"
         },
         "rust": {
-          "status": "real AT-SPI file selection, inspector, earlier file version restore, undo and opening Search verified",
+          "status": "Real AT-SPI file focus, metadata, file version restore and undo, Search, Settings text size, preset application and undo, and AI Models control verified.",
           "evidence": [
-            "accessibility/README.md",
-            "accessibility/linux.json"
+            "accessibility/linux.json",
+            "accessibility/README.md"
           ]
         }
       },
@@ -374,11 +415,20 @@
       "id": "CLI-02",
       "Linux": {
         "reference": {
-          "status": "pending"
+          "status": "All 66 reference cases exercised through the installed Fedora CLI.",
+          "evidence": [
+            "contracts/released-reads.json",
+            "contracts/released-effects.json",
+            "contracts/released-chats.json"
+          ]
         },
         "rust": {
-          "status": "command discovery measured; effect parity incomplete",
+          "status": "66 matching CLI contracts including 25 read/refusal, 26 file/Automation and 15 Chat lifecycle cases. Additional command effects and recovery paths remain open.",
           "evidence": [
+            "contracts/reads.json",
+            "contracts/effects.json",
+            "contracts/chats.json",
+            "contracts/README.md",
             "linux-rust-command-inventory.json"
           ]
         }
@@ -399,10 +449,13 @@
           "status": "pending"
         },
         "rust": {
-          "status": "Fedora local RPM verified by digest, manifest comparison, extraction, real Worker turn and reopening; upgrades and public packaging remain open",
+          "status": "A Fedora RPM was installed and upgraded in an isolated RPM root. Verified digests and all installed payload bytes, a real Worker turn and restart, an existing released profile, and release readback. Public updater and signing remain open.",
           "evidence": [
-            "linux-rust-worker.json",
-            "linux-rpm.json"
+            "linux-rpm.json",
+            "packages/linux-before-upgrade.json",
+            "packages/linux-upgraded-profile.json",
+            "packages/linux-upgraded-worker.json",
+            "packages/linux-release-readback.json"
           ]
         }
       },

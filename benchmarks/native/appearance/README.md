@@ -1,0 +1,7 @@
+# Application appearance
+
+The Rust window pilot operates two real GPUI file windows and their Settings window on a disposable Xvfb/Openbox display. Four synthetic files make the alternating table-row backgrounds measurable. It clicks the Paper preset, changes to Light, undoes both changes, and chooses Neutral. It reads two distant RGB pixels from each foreground file window to verify that both sibling windows repaint. It checks the persisted v2 record after each Settings click, measures the spacing between painted stripes and records the full client screenshots with SHA-256. The run measured 26 logical pixels per Standard row and 22 per Compact row at 1× scale. The receipt contains the exact tested desktop executable hash.
+
+Build the window pilot as documented in the [native window benchmark](../window/README.md). Add `--appearance` ahead of its usual four arguments when invoking `run-with-window-manager.sh`, with the released executable, Rust executable, a new evidence directory and 1. This Linux check uses external X11 pointer and keyboard events and requires no provider.
+
+The desktop Appearance tests read both Chromium string encodings from a real Electron 43.9.1 database containing synthetic preferences, verify no existing bytes changed, and cover version migration, preset limits and unknown future versions. The core accent test compares 60 palette, mode and accent combinations against the released implementation.

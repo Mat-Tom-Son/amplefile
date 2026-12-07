@@ -1,0 +1,70 @@
+--- a/src/gpui.rs
++++ b/src/gpui.rs
+@@ -309,3 +309,5 @@
+     /// Further information about the driver, as reported by Vulkan.
+     pub driver_info: String,
+ }
++
++#[allow(missing_docs)] pub mod frame_probe;
+--- /dev/null
++++ b/src/frame_probe.rs
+@@ -0,0 +1,14 @@
++
++use std::{cell::{Cell,RefCell},fs::File,io::{BufWriter,Write},time::{SystemTime,UNIX_EPOCH}};
++thread_local!{static LAST:Cell<u128>=const{Cell::new(0)};static OUT:RefCell<Option<BufWriter<File>>>=RefCell::new(None);}
++fn now()->u128{SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_micros()}
++pub fn begin(){LAST.set(now());mark("input");}
++pub fn mark(stage:&str){
++    if LAST.get()==0{return;} let t=now();
++    if t-LAST.get()>100_000{LAST.set(0);return;}
++    OUT.with_borrow_mut(|f|{
++        if f.is_none(){*f=Some(BufWriter::new(File::create(std::path::PathBuf::from(std::env::var_os("HOME").unwrap()).join("frame-observation.log")).unwrap()));}
++        let out=f.as_mut().unwrap();writeln!(out,"{t} {} {stage}",LAST.get()).unwrap();
++        if stage=="gpu_done"{out.flush().unwrap();}
++    })
++}
+--- a/src/platform/linux/x11/client.rs
++++ b/src/platform/linux/x11/client.rs
+@@ -1140,6 +1140,7 @@
+                                 ScrollDirection::Left => Point::new(SCROLL_LINES, 0.0),
+                                 ScrollDirection::Right => Point::new(-SCROLL_LINES, 0.0),
+                             };
++                            crate::frame_probe::begin();
+                             window.handle_input(PlatformInput::ScrollWheel(
+                                 make_scroll_wheel_event(position, scroll_delta, modifiers),
+                             ));
+--- a/src/platform/blade/blade_renderer.rs
++++ b/src/platform/blade/blade_renderer.rs
+@@ -641,6 +641,7 @@
+     }
+-
++
+     pub fn draw(&mut self, scene: &Scene) {
++        crate::frame_probe::mark("gpu_entry");
+         self.command_encoder.start();
+         self.atlas.before_frame(&mut self.command_encoder);
+-
++
+@@ -906,8 +907,10 @@
+         }
+         drop(pass);
+-
++
++        crate::frame_probe::mark("encoded");
+         self.command_encoder.present(frame);
+         let sync_point = self.gpu.submit(&mut self.command_encoder);
++        crate::frame_probe::mark("gpu_submitted");
+-
++
+         profiling::scope!("finish");
+         self.instance_belt.flush(&sync_point);
+@@ -915,6 +918,7 @@
+-
++
+         self.wait_for_gpu();
+         self.last_sync_point = Some(sync_point);
++        crate::frame_probe::mark("gpu_done");
+     }
+ }
+-
++

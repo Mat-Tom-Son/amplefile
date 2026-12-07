@@ -1,0 +1,146 @@
+//! Assemble and ad-hoc sign a local Apple-silicon GPUI app with its own bundle identity.
+#[path = "package/mac_identity.rs"]
+mod mac_identity;
+#[path = "package/payload.rs"]
+mod payload;
+use mac_identity::engine_cdhash;
+use payload::{Bundle, Result, checked, put};
+use serde_json::json;
+use sha2::{Digest, Sha256};
+use std::{
+    env, fs, io,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+const MAIN: &str = "AmpleFile Rust Development.app";
+const ICON: &[u8] = include_bytes!("../../../desktop/assets/icon.icns");
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+const EXECUTABLES: [&str; 5] = [
+    "amplefile-desktop",
+    "amplefile-engine",
+    "amplefile",
+    "amplefile-document-reader",
+    "amplefile-index-worker",
+];
+
+fn sign(file: &Path, id: Option<&str>) -> Result<()> {
+    let mut cmd = Command::new("/usr/bin/codesign");
+    cmd.args(["--force", "--sign", "-", "--timestamp=none"]);
+    if let Some(id) = id {
+        cmd.args(["--identifier", id]);
+    }
+    checked(cmd.arg(file))?;
+    checked(
+        Command::new("/usr/bin/codesign")
+            .args(["--verify", "--strict"])
+            .arg(file),
+    )
+}
+fn plist(contents: &Path, text: &str) -> Result<()> {
+    let path = contents.join("Info.plist");
+    put(&path, text.replace("@VERSION@", VERSION).as_bytes())?;
+    checked(Command::new("/usr/bin/plutil").arg("-lint").arg(path))
+}
+fn arm64(exe: &Path) -> Result<()> {
+    let out = Command::new("/usr/bin/lipo")
+        .arg("-archs")
+        .arg(exe)
+        .output()?;
+    if !out.status.success() || std::str::from_utf8(&out.stdout)?.trim() != "arm64" {
+        return Err(format!("Expected an arm64 executable at {}", exe.display()).into());
+    }
+    Ok(())
+}
+fn main() -> Result<()> {
+    let args: Vec<_> = env::args_os().skip(1).map(PathBuf::from).collect();
+    let [bundle, out] = args.as_slice() else {
+        return Err("Usage: local_macos NATIVE_BUNDLE OUTPUT_DIRECTORY".into());
+    };
+    if !cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        return Err("Assemble this candidate on an Apple-silicon Mac.".into());
+    }
+    let bundle = bundle.canonicalize()?;
+    let payload = Bundle::read(&bundle, "macos-aarch64")?;
+    fs::create_dir_all(out)?;
+    let destination = out.join(format!("macos-{}", payload.id));
+    if destination.try_exists()? {
+        return Err("This macOS candidate already exists.".into());
+    }
+    let build = tempfile::tempdir_in(out)?;
+    let app = build.path().join(MAIN);
+    let contents = app.join("Contents");
+    let bin = contents.join("MacOS");
+    let resources = contents.join("Resources");
+    let package = build.path().join("verified");
+    payload.copy_to(&bundle, &package)?;
+    fs::create_dir_all(&bin)?;
+    for exe in EXECUTABLES {
+        let source = package.join(exe);
+        arm64(&source)?;
+        fs::rename(source, bin.join(exe))?;
+        if exe == "amplefile-engine" {
+            // The helper was compiled for this already-signed Engine.
+            checked(
+                Command::new("/usr/bin/codesign")
+                    .args(["--verify", "--strict"])
+                    .arg(bin.join(exe)),
+            )?;
+        } else if exe != "amplefile-desktop" {
+            sign(&bin.join(exe), None)?;
+        }
+    }
+    let helper = resources.join("computer-helper/AmpleFile Computer.app");
+    let inside = helper.join("Contents");
+    let bridge = inside.join("MacOS/bridge");
+    fs::create_dir_all(bridge.parent().unwrap())?;
+    let source = package.join("amplefile-computer-mac");
+    arm64(&source)?;
+    fs::rename(source, &bridge)?;
+    put(&inside.join("Resources/icon.icns"), ICON)?;
+    put(
+        &inside.join("Resources/LICENSE"),
+        include_bytes!("../../../native/computer-control/LICENSE"),
+    )?;
+    put(
+        &inside.join("Resources/source.json"),
+        &serde_json::to_vec_pretty(&json!({
+            "schema":"amplefile.computer-helper-source.v2","protocolVersion":7,"target":"arm64-apple-macosx14.0","implementation":"rust","engineCdhash":engine_cdhash(&bin.join("amplefile-engine"))?
+        }))?,
+    )?;
+    plist(
+        &inside,
+        include_str!("../../../packaging/native/macos-computer-info.plist"),
+    )?;
+    sign(&helper, Some("com.amplefile.desktop.computer"))?;
+    let mut sha = Sha256::new();
+    io::copy(&mut fs::File::open(bridge)?, &mut sha)?;
+    put(
+        &resources.join("computer-helper/manifest.json"),
+        &serde_json::to_vec_pretty(&json!({"binarySha256":format!("{:x}",sha.finalize())}))?,
+    )?;
+    fs::rename(package.join("index-model"), resources.join("index-model"))?;
+    fs::rename(
+        package.join("manifest.json"),
+        resources.join("input-manifest.json"),
+    )?;
+    fs::remove_dir(package)?;
+    put(&resources.join("icon.icns"), ICON)?;
+    put(
+        &resources.join("LICENSE"),
+        include_bytes!("../../../LICENSE"),
+    )?;
+    plist(
+        &contents,
+        include_str!("../../../packaging/native/macos-info.plist"),
+    )?;
+    sign(&app, Some(payload::ID))?;
+    checked(
+        Command::new("/usr/bin/codesign")
+            .args(["--verify", "--deep", "--strict"])
+            .arg(&app),
+    )?;
+    fs::rename(build.path(), &destination)?;
+    println!("{}", destination.join(MAIN).canonicalize()?.display());
+    Ok(())
+}

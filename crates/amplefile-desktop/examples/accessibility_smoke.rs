@@ -5,6 +5,12 @@
 #[path = "support/atspi.rs"]
 mod atspi;
 #[cfg(target_os = "linux")]
+#[path = "support/clipboard.rs"]
+mod clipboard;
+#[cfg(target_os = "linux")]
+#[path = "support/picture_fixture.rs"]
+mod picture_fixture;
+#[cfg(target_os = "linux")]
 use atspi::wait_for;
 #[cfg(target_os = "linux")]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -27,6 +33,66 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .status();
             let _ = self.0.kill();
             let _ = self.0.wait();
+        }
+    }
+    fn assert_input_value(value: &str) -> Result<()> {
+        let clip = clipboard::Clipboard::open()?;
+        if !Command::new("xdotool")
+            .args(["key", "ctrl+a", "ctrl+c"])
+            .status()?
+            .success()
+        {
+            return Err("Copy from the focused native input failed".into());
+        }
+        let until = Instant::now() + Duration::from_secs(4);
+        loop {
+            if clip.text()? == value {
+                return Ok(());
+            }
+            if Instant::now() >= until {
+                return Err(format!("The focused native field did not contain {value:?}").into());
+            }
+            sleep(Duration::from_millis(30));
+        }
+    }
+    fn focus_input(bus: &Connection, name: &str) -> Result<()> {
+        let node = wait_for(bus, name)?;
+        let component = Proxy::new(
+            bus,
+            node.bus.as_str(),
+            node.path.as_str(),
+            "org.a11y.atspi.Component",
+        )?;
+        let start = Instant::now();
+        loop {
+            match component.call::<_, _, bool>("GrabFocus", &()) {
+                Ok(true) => {
+                    let accessible = Proxy::new(
+                        bus,
+                        node.bus.as_str(),
+                        node.path.as_str(),
+                        "org.a11y.atspi.Accessible",
+                    )?;
+                    loop {
+                        let bits: Vec<u32> = accessible.call("GetState", &())?;
+                        if bits.first().is_some_and(|b| b & (1 << 12) != 0) {
+                            return Ok(());
+                        }
+                        if start.elapsed() > Duration::from_secs(3) {
+                            return Err(format!("AT-SPI accepted focus for {name} but the field did not acquire focus (state {bits:?})").into());
+                        }
+                        sleep(Duration::from_millis(20));
+                    }
+                }
+                Err(zbus::Error::MethodError(code, _, _))
+                    if code.as_str() == "org.freedesktop.DBus.Error.UnknownInterface"
+                        && start.elapsed() < Duration::from_secs(3) =>
+                {
+                    sleep(Duration::from_millis(25))
+                }
+                Ok(false) => return Err(format!("The real {name} refused focus").into()),
+                Err(error) => return Err(error.into()),
+            }
         }
     }
     fn activate(bus: &Connection, name: &str) -> Result<()> {
@@ -121,6 +187,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     fs::write(&selected_path, &latest)?;
     amplefile_core::save_checkpoint(&state, &registered, Some("Current saved version"))?;
     fs::write(folder.join("Other note.txt"), b"before")?;
+    let picture_bytes = picture_fixture::seed(&state, &folder)?;
     let session = Connection::session()?;
     let status = Proxy::new(&session, "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Status")?;
     status.set_property("IsEnabled", true)?;
@@ -201,7 +268,42 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     activate(&bus, "Undo Restore")?;
     expect_bytes(&selected_path, &latest)?;
     activate(&bus, "Search")?;
-    let _field = wait_for(&bus, "Search files")?;
+    focus_input(&bus, "Search files")?;
+    if !Command::new("xdotool")
+        .args(["type", "--clearmodifiers", "Other note"])
+        .status()?
+        .success()
+    {
+        return Err("Search typing failed".into());
+    }
+    assert_input_value("Other note")?;
+    focus_input(&bus, "Message this Worker")?;
+    if !Command::new("xdotool")
+        .args(["type", "--clearmodifiers", "A draft from the screen reader"])
+        .status()?
+        .success()
+    {
+        return Err("Worker draft typing failed".into());
+    }
+    assert_input_value("A draft from the screen reader")?;
+    focus_input(&bus, "Search files")?;
+    assert_input_value("Other note")?;
+    focus_input(&bus, "Message this Worker")?;
+    assert_input_value("A draft from the screen reader")?;
+    wait_for(&bus, "Send")?;
+    activate(&bus, "Search")?;
+    activate(&bus, picture_fixture::TITLE)?;
+    wait_for(&bus, "Open Verified fixture.png")?;
+    let picture_name = "Verified fixture.png";
+    let picture_file = folder.join(picture_name);
+    if picture_file.exists() {
+        return Err("Merely opening a Chat placed its picture".into());
+    }
+    activate(&bus, "Add to Folder, Verified fixture.png")?;
+    expect_bytes(&picture_file, &picture_bytes)?;
+    activate(&bus, "Show in Files, Verified fixture.png")?;
+    activate(&bus, "Info")?;
+    wait_for(&bus, &format!("{picture_name}, {} B", picture_bytes.len()))?;
     activate(&bus, "Settings")?;
     activate(&bus, "Text Size, Comfortable")?;
     let appearance_file = state.join("native-window/appearance.json");
@@ -231,7 +333,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut hasher = <sha2::Sha256 as sha2::Digest>::new();
     std::io::copy(&mut fs::File::open(&exe)?, &mut hasher)?;
     let digest = format!("{:x}", sha2::Digest::finalize(hasher));
-    let data = serde_json::json!({"scenario":"A11Y-01 Linux AT-SPI","desktopSha256":digest,"fileRole":"list item","atspiRole":role,"checks":["enumerated real file in screen reader tree","focused named file via AT-SPI Component","read selected file size in Info","restored one saved file version through its accessible History control","activated Undo Restore and verified exact original bytes","activated Search via AT-SPI Action","observed named native search input","changed and persisted text size through the Settings window","applied the Paper preset, undid the palette, and retained the selected text size","opened AI Models and read the model search control"]});
+    let data = serde_json::json!({"scenario":"A11Y-01 Linux AT-SPI","desktopSha256":digest,"fileRole":"list item","atspiRole":role,"checks":["enumerated real file in screen reader tree","focused named file via AT-SPI Component","read selected file size in Info","restored one saved file version through its accessible History control","activated Undo Restore and verified exact original bytes","activated Search via AT-SPI Action","focused the named Search field via AT-SPI and typed a search","focused the Worker composer, typed a draft and observed its Send action","saved a verified generated picture in its Connected Folder through Add to Folder and compared the exact PNG bytes","activated Show in Files and verified its selected file size","changed and persisted text size through the Settings window","applied the Paper preset, undid the palette, and retained the selected text size","opened AI Models and read the model search control"]});
     serde_json::to_writer_pretty(
         fs::OpenOptions::new()
             .write(true)

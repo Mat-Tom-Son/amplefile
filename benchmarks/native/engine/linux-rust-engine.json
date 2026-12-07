@@ -1,0 +1,470 @@
+{
+  "cliSha256": "e05a961ff2e6691e98b37364ba38164a578e60ac48914626b03b520baaab8dc5",
+  "commands": [
+    {
+      "command": "chat.send",
+      "elapsedMs": 1222.7270429999999
+    },
+    {
+      "command": "chat.result",
+      "elapsedMs": 1653.90251
+    },
+    {
+      "command": "receipts.show",
+      "elapsedMs": 362.277622
+    },
+    {
+      "command": "chat.send",
+      "elapsedMs": 43.839558000000004
+    },
+    {
+      "command": "chat.result",
+      "elapsedMs": 1553.227183
+    },
+    {
+      "command": "receipts.show",
+      "elapsedMs": 5.88655
+    },
+    {
+      "command": "chat.send",
+      "elapsedMs": 38.276246
+    },
+    {
+      "command": "chat.result",
+      "elapsedMs": 1659.970281
+    },
+    {
+      "command": "receipts.show",
+      "elapsedMs": 6.641229999999999
+    },
+    {
+      "command": "chat.send",
+      "elapsedMs": 28.749292999999998
+    },
+    {
+      "command": "chat.result",
+      "elapsedMs": 1534.38139
+    },
+    {
+      "command": "receipts.show",
+      "elapsedMs": 6.644537
+    },
+    {
+      "command": "chat.send",
+      "elapsedMs": 31.136917999999998
+    },
+    {
+      "command": "chat.result",
+      "elapsedMs": 1314.316309
+    },
+    {
+      "command": "receipts.show",
+      "elapsedMs": 5.556458999999999
+    },
+    {
+      "command": "chat.send",
+      "elapsedMs": 30.635213
+    },
+    {
+      "command": "chat.result",
+      "elapsedMs": 1291.70575
+    },
+    {
+      "command": "receipts.show",
+      "elapsedMs": 6.842258999999999
+    },
+    {
+      "command": "chat.send",
+      "elapsedMs": 30.381296
+    },
+    {
+      "command": "chat.abort",
+      "elapsedMs": 16.28328
+    },
+    {
+      "command": "chat.status",
+      "elapsedMs": 11.53412
+    },
+    {
+      "command": "files.delete",
+      "elapsedMs": 230.479033
+    }
+  ],
+  "cpu": {
+    "active": {
+      "cpuMs": 12830.0,
+      "processes": {
+        "803952.30539764": {
+          "firstObservedMs": 24.060608000000002,
+          "firstTicks": 498,
+          "lastObservedMs": 16310.682843999999,
+          "lastTicks": 1213,
+          "name": "amplefile-deskt"
+        },
+        "804070.30539785": {
+          "firstObservedMs": 24.084062,
+          "firstTicks": 2,
+          "lastObservedMs": 16310.706279000002,
+          "lastTicks": 52,
+          "name": "amplefile-engin"
+        },
+        "804824.30540240": {
+          "firstObservedMs": 145.013744,
+          "firstTicks": 0,
+          "lastObservedMs": 530.70202,
+          "lastTicks": 59,
+          "name": "MainThread"
+        },
+        "804879.30540301": {
+          "firstObservedMs": 657.0520439999999,
+          "firstTicks": 0,
+          "lastObservedMs": 1036.123617,
+          "lastTicks": 46,
+          "name": "node"
+        },
+        "804933.30540362": {
+          "firstObservedMs": 1292.7489130000001,
+          "firstTicks": 0,
+          "lastObservedMs": 2401.702796,
+          "lastTicks": 73,
+          "name": "MainThread"
+        },
+        "805398.30540675": {
+          "firstObservedMs": 4517.3494390000005,
+          "firstTicks": 0,
+          "lastObservedMs": 5622.917038,
+          "lastTicks": 79,
+          "name": "MainThread"
+        },
+        "806170.30540929": {
+          "firstObservedMs": 6984.186225,
+          "firstTicks": 0,
+          "lastObservedMs": 8371.92784,
+          "lastTicks": 72,
+          "name": "MainThread"
+        },
+        "806466.30541178": {
+          "firstObservedMs": 9451.522701,
+          "firstTicks": 0,
+          "lastObservedMs": 10511.826221,
+          "lastTicks": 67,
+          "name": "MainThread"
+        },
+        "806616.30541419": {
+          "firstObservedMs": 11913.352232,
+          "firstTicks": 0,
+          "lastObservedMs": 12866.890201,
+          "lastTicks": 63,
+          "name": "MainThread"
+        },
+        "806933.30541637": {
+          "firstObservedMs": 14038.264095,
+          "firstTicks": 0,
+          "lastObservedMs": 14990.849832,
+          "lastTicks": 59,
+          "name": "MainThread"
+        }
+      },
+      "samples": 135,
+      "ticksPerSecond": 100,
+      "wallMs": 16310.710717
+    },
+    "idle": {
+      "cpuMs": 260.0,
+      "processes": {
+        "803952.30539764": {
+          "firstObservedMs": 38.422521,
+          "firstTicks": 472,
+          "lastObservedMs": 1746.6691309999999,
+          "lastTicks": 498,
+          "name": "amplefile-deskt"
+        },
+        "804070.30539785": {
+          "firstObservedMs": 38.488025,
+          "firstTicks": 2,
+          "lastObservedMs": 1746.638653,
+          "lastTicks": 2,
+          "name": "amplefile-engin"
+        }
+      },
+      "samples": 15,
+      "ticksPerSecond": 100,
+      "wallMs": 1746.671175
+    },
+    "scope": "tagged application process tree, external harness included; 100ms sampling excludes short-lived processes that exit between samples"
+  },
+  "desktopSha256": "1436ba5bcd4f45674bbaf8329f2bddf6db6cf952c36478d0a15708470edcbe5c",
+  "externalHarness": "release-installed Pi; synthetic loopback model; one real file write per successful turn",
+  "sampleRate": "right-pane X11 ink every 12 ms plus capture and reading the portable log; OCR calibration after settlement",
+  "samples": [
+    {
+      "backgroundModelRequests": 0,
+      "beginMs": 4733.241665,
+      "cliAcknowledgedMs": 5958.223483000001,
+      "cold": true,
+      "fileObservedMs": 6637.8054950000005,
+      "firstModelRequestMinusSendMs": 1789.1029230000004,
+      "firstPaintMinusEmitMs": 184.17521699999998,
+      "firstPaintMs": 6907.418288,
+      "modelEvents": [
+        [
+          "modelRequest1",
+          6522.344588
+        ],
+        [
+          "toolCallEmitted",
+          6602.668488
+        ],
+        [
+          "modelRequest2",
+          6642.993771
+        ],
+        [
+          "firstTextEmitted",
+          6723.243071
+        ],
+        [
+          "lastModelEvent",
+          7203.490864
+        ]
+      ],
+      "modelRounds": 2,
+      "peerServiceMs": 640.8209930000003,
+      "portableMinusLastEventMs": 101.34451699999954,
+      "portableReplyMs": 7304.835381,
+      "portableUserMs": 5951.721946000001,
+      "sample": 0,
+      "sampledFrames": 227,
+      "waitReturnedMs": 7612.141672
+    },
+    {
+      "backgroundModelRequests": 0,
+      "beginMs": 9054.533994,
+      "cliAcknowledgedMs": 9102.664679,
+      "cold": false,
+      "fileObservedMs": 9868.824933999998,
+      "firstModelRequestMinusSendMs": 702.5961110000007,
+      "firstPaintMinusEmitMs": 132.39810899999975,
+      "firstPaintMs": 10083.690638,
+      "modelEvents": [
+        [
+          "modelRequest1",
+          9757.130105
+        ],
+        [
+          "toolCallEmitted",
+          9837.45098
+        ],
+        [
+          "modelRequest2",
+          9871.012922
+        ],
+        [
+          "firstTextEmitted",
+          9951.292529
+        ],
+        [
+          "lastModelEvent",
+          10431.538829000001
+        ]
+      ],
+      "modelRounds": 2,
+      "peerServiceMs": 640.8467820000005,
+      "portableMinusLastEventMs": 86.24387399999978,
+      "portableReplyMs": 10517.782703,
+      "portableUserMs": 9093.072544,
+      "sample": 1,
+      "sampledFrames": 142,
+      "waitReturnedMs": 10655.902912
+    },
+    {
+      "backgroundModelRequests": 0,
+      "beginMs": 11603.849176000002,
+      "cliAcknowledgedMs": 11644.396767,
+      "cold": false,
+      "fileObservedMs": 12559.670713,
+      "firstModelRequestMinusSendMs": 832.3542089999992,
+      "firstPaintMinusEmitMs": 149.9955910000008,
+      "firstPaintMs": 12801.414298,
+      "modelEvents": [
+        [
+          "modelRequest1",
+          12436.203385
+        ],
+        [
+          "toolCallEmitted",
+          12516.510483999999
+        ],
+        [
+          "modelRequest2",
+          12571.158166
+        ],
+        [
+          "firstTextEmitted",
+          12651.418706999999
+        ],
+        [
+          "lastModelEvent",
+          13131.69843
+        ]
+      ],
+      "modelRounds": 2,
+      "peerServiceMs": 640.847362999999,
+      "portableMinusLastEventMs": 104.72711399999935,
+      "portableReplyMs": 13236.425544,
+      "portableUserMs": 11637.61379,
+      "sample": 2,
+      "sampledFrames": 150,
+      "waitReturnedMs": 13304.375103
+    },
+    {
+      "backgroundModelRequests": 0,
+      "beginMs": 14103.782267,
+      "cliAcknowledgedMs": 14134.735008,
+      "cold": false,
+      "fileObservedMs": 14766.242131,
+      "firstModelRequestMinusSendMs": 558.9020609999989,
+      "firstPaintMinusEmitMs": 74.13142399999924,
+      "firstPaintMs": 14921.181958,
+      "modelEvents": [
+        [
+          "modelRequest1",
+          14662.684328
+        ],
+        [
+          "toolCallEmitted",
+          14742.965969
+        ],
+        [
+          "modelRequest2",
+          14766.842762
+        ],
+        [
+          "firstTextEmitted",
+          14847.050534
+        ],
+        [
+          "lastModelEvent",
+          15327.240868
+        ]
+      ],
+      "modelRounds": 2,
+      "peerServiceMs": 640.679747000002,
+      "portableMinusLastEventMs": 100.04449999999815,
+      "portableReplyMs": 15427.285367999999,
+      "portableUserMs": 14136.803322,
+      "sample": 3,
+      "sampledFrames": 151,
+      "waitReturnedMs": 15669.124503000001
+    },
+    {
+      "backgroundModelRequests": 0,
+      "beginMs": 16504.565262,
+      "cliAcknowledgedMs": 16537.890068,
+      "cold": false,
+      "fileObservedMs": 17098.56198,
+      "firstModelRequestMinusSendMs": 485.1003469999996,
+      "firstPaintMinusEmitMs": 142.27499899999748,
+      "firstPaintMs": 17319.510153,
+      "modelEvents": [
+        [
+          "modelRequest1",
+          16989.665609
+        ],
+        [
+          "toolCallEmitted",
+          17069.959122
+        ],
+        [
+          "modelRequest2",
+          17097.001994
+        ],
+        [
+          "firstTextEmitted",
+          17177.235154
+        ],
+        [
+          "lastModelEvent",
+          17657.49529
+        ]
+      ],
+      "modelRounds": 2,
+      "peerServiceMs": 640.7868090000011,
+      "portableMinusLastEventMs": 90.28693400000338,
+      "portableReplyMs": 17747.782224000002,
+      "portableUserMs": 16538.398596,
+      "sample": 4,
+      "sampledFrames": 134,
+      "waitReturnedMs": 17852.217228
+    },
+    {
+      "backgroundModelRequests": 0,
+      "beginMs": 18686.032537,
+      "cliAcknowledgedMs": 18720.391771,
+      "cold": false,
+      "fileObservedMs": 19242.615984,
+      "firstModelRequestMinusSendMs": 450.4335850000025,
+      "firstPaintMinusEmitMs": 201.9526079999996,
+      "firstPaintMs": 19531.012361999998,
+      "modelEvents": [
+        [
+          "modelRequest1",
+          19136.466122
+        ],
+        [
+          "toolCallEmitted",
+          19216.759325000003
+        ],
+        [
+          "modelRequest2",
+          19248.718109999998
+        ],
+        [
+          "firstTextEmitted",
+          19329.059753999998
+        ],
+        [
+          "lastModelEvent",
+          19809.339988
+        ]
+      ],
+      "modelRounds": 2,
+      "peerServiceMs": 640.9150810000028,
+      "portableMinusLastEventMs": 97.61023800000112,
+      "portableReplyMs": 19906.950226,
+      "portableUserMs": 18722.514366,
+      "sample": 5,
+      "sampledFrames": 129,
+      "waitReturnedMs": 20012.119792
+    }
+  ],
+  "scenarios": [
+    "ENG-01",
+    "ENG-02"
+  ],
+  "stop": {
+    "ackMs": 16.285052999999607,
+    "deleteReceipt": true,
+    "fileBusyCode": "conflict",
+    "fileUnblockedObservedMs": 22070.721122,
+    "modelEvents": [
+      [
+        "modelRequest1",
+        21528.322685
+      ],
+      [
+        "firstTextEmitted",
+        21528.414226999997
+      ]
+    ],
+    "receipt": true,
+    "settledObservedMs": 21828.702268,
+    "state": "aborted",
+    "stopReturnedMs": 21553.862909,
+    "stopSentMs": 21537.577856,
+    "waitExit": 5,
+    "waitState": null
+  },
+  "variant": "native",
+  "warmSamples": 5
+}

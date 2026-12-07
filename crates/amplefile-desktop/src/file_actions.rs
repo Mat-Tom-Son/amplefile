@@ -159,47 +159,27 @@ impl FileManager {
         self.window_action(action, w, cx)
     }
     fn reverse_file_change(&mut self, redo: bool, window: &Window, cx: &mut Context<Self>) {
-        if self.edits.busy {
-            return;
-        }
         let Some(jobs) = self.edits.jobs.clone() else {
             return;
         };
-        let change = match jobs.update(cx, |j, _| j.undo.take(redo)) {
-            Ok(v) => v,
-            Err(e) => {
-                self.operation_notice = Some(e);
-                cx.notify();
-                return;
-            }
-        };
-        let Some(token) = change.token else {
-            return;
-        };
-        let state = self.state.clone();
         self.error = None;
-        self.edits.busy = true;
-        let work = cx.background_executor().spawn(async move {
-            HostClient::launch(&state)?.window_action(WindowAction::ReverseFileChange { token })
-        });
+        let work = jobs.update(cx, |jobs, cx| jobs.reverse(redo, cx));
         cx.spawn_in(window, async move |view, w| {
             let outcome = work.await;
-            let _ = jobs.update(w, |j, _| j.undo.reversed(redo, outcome.as_ref().ok()));
             let _ = view.update_in(w, |v, w, cx| {
-                v.edits.busy = false;
                 v.load(w, cx);
                 match outcome {
-                    Ok(vv) if vv["error"].is_string() => {
-                        v.error = vv["error"].as_str().map(str::to_owned)
+                    Ok(result) if result["error"].is_string() => {
+                        v.error = result["error"].as_str().map(str::to_owned)
                     }
-                    Ok(_) => {
+                    Ok(result) => {
                         v.operation_notice = Some(format!(
                             "{} {}",
                             if redo { "Redid" } else { "Undid" },
-                            change.label
+                            result["performedLabel"].as_str().unwrap_or("file change")
                         ))
                     }
-                    Err(e) => v.error = Some(e.to_string()),
+                    Err(e) => v.operation_notice = Some(e.to_string()),
                 }
                 cx.notify();
             });
@@ -243,7 +223,10 @@ impl FileManager {
         cx.spawn_in(window, async move |this, w| {
             let result = work.await;
             if let Some(j) = jobs {
-                let _ = j.update(w, |j, _| j.undo.finish(result.as_ref().ok()));
+                let _ = j.update(w, |j, cx| {
+                    j.undo.finish(result.as_ref().ok());
+                    j.next_reversal(cx)
+                });
             }
             let _ = this.update_in(w, |this, window, cx| {
                 this.edits.busy = false;

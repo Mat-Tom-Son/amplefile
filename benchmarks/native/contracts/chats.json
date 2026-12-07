@@ -1,0 +1,28 @@
+{
+  "compatible": true,
+  "failed": [],
+  "failedCount": 0,
+  "nativeCliSha256": "7c18e3ad983615acdbee0df257be7701d500ba300c19eba35f74075a932811bc",
+  "nativeEvidenceSha256": "5feff9a80ecfb6bb3154bc1782d91fba7b0fdd50038dcd6b04eba58f146463f1",
+  "passed": [
+    "abort-idle",
+    "archive-archived",
+    "chat-archive",
+    "chat-copy",
+    "chat-create",
+    "chat-rename",
+    "chat-result",
+    "chat-snooze",
+    "chat-status",
+    "chats-list",
+    "register",
+    "resume-active",
+    "resume-archived",
+    "resume-snoozed",
+    "unregister"
+  ],
+  "passedCount": 15,
+  "releaseEvidenceSha256": "da2b049e95576a8d7dc01ca14f87aed69637460952d0eb7d350ae836aabd467b",
+  "releasedCliSha256": "4b5a394780538508df733e8dc83711ee9d946cc8f74e6b337094f40a93aba7f3",
+  "scenario": "CLI-02 Chat lifecycle and independent copy"
+}

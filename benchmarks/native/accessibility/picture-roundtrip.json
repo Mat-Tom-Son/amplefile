@@ -1,0 +1,21 @@
+{
+  "scenario": "A11Y-01 Linux AT-SPI",
+  "desktopSha256": "af875ec9453d19d41fb0a314831431b2fc18bbce9fa40cfbf915c7dab1f11b33",
+  "fileRole": "list item",
+  "atspiRole": 32,
+  "checks": [
+    "enumerated real file in screen reader tree",
+    "focused named file via AT-SPI Component",
+    "read selected file size in Info",
+    "restored one saved file version through its accessible History control",
+    "activated Undo Restore and verified exact original bytes",
+    "activated Search via AT-SPI Action",
+    "focused the named Search field via AT-SPI and typed a search",
+    "focused the Worker composer, typed a draft and observed its Send action",
+    "saved a verified generated picture in its Connected Folder through Add to Folder and compared the exact PNG bytes",
+    "activated Show in Files and verified its selected file size",
+    "changed and persisted text size through the Settings window",
+    "applied the Paper preset, undid the palette, and retained the selected text size",
+    "opened AI Models and read the model search control"
+  ]
+}

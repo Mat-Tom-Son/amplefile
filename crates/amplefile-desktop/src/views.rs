@@ -159,7 +159,7 @@ fn section(label: &'static str) -> Div {
         .text_color(rgb(MUTED))
         .child(label)
 }
-fn caption(text: impl Into<SharedString>) -> Div {
+pub(super) fn caption(text: impl Into<SharedString>) -> Div {
     div()
         .text_size(px(crate::appearance::text_size() - 1.))
         .text_color(rgb(MUTED))
@@ -226,8 +226,17 @@ impl FileManager {
             .when(!connected, |d| d.child(icon(glyph_name, 17., BLUE)))
             .child(div().min_w_0().truncate().child(label))
             .on_click(cx.listener(move |this, _, w, cx| this.go(path.clone(), w, cx)));
+        let context = self
+            .folders
+            .iter()
+            .find(|f| connected && f.root == target)
+            .cloned();
         crate::transfers::destination(place, drop_target, cx).context_menu(move |menu, _, _| {
-            super::commands::place_menu(menu, view.clone(), target.clone(), true)
+            crate::folder_setup::menu(
+                super::commands::place_menu(menu, view.clone(), target.clone(), true),
+                view.clone(),
+                context.clone(),
+            )
         })
     }
     fn sidebar(&self, window: &Window, cx: &Context<Self>) -> Div {
@@ -495,6 +504,7 @@ impl FileManager {
                     ),
                 );
         }
+        let organize = self.folder.clone();
         let target = self.path.clone();
         let view = cx.weak_entity();
         let focus = self.focus.clone();
@@ -537,7 +547,7 @@ impl FileManager {
                     .truncate()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_size(px(15.))
-                    .child(folder_name(&self.path)),
+                    .child(self.place_name()),
             )
             .child(
                 row()
@@ -569,11 +579,15 @@ impl FileManager {
                     .label("⋯")
                     .tooltip("Actions")
                     .dropdown_menu(move |menu, _, _| {
-                        super::commands::place_menu(
-                            menu.action_context(focus.clone()),
+                        crate::folder_setup::menu(
+                            super::commands::place_menu(
+                                menu.action_context(focus.clone()),
+                                view.clone(),
+                                target.clone(),
+                                true,
+                            ),
                             view.clone(),
-                            target.clone(),
-                            true,
+                            organize.clone(),
                         )
                         .separator()
                         .menu("New Folder…", Box::new(super::file_actions::NewFolder))
@@ -972,7 +986,9 @@ impl FileManager {
             div()
                 .flex_1()
                 .min_w_0()
-                .child(Input::new(&self.search.input).w_full()),
+                .relative()
+                .child(Input::new(&self.search.input).w_full())
+                .children(self.accessibility.search_input_bounds(cx)),
         );
         if self.search.running {
             controls = controls.child(text_button("search-stop", "Stop").on_click(cx.listener(
@@ -1542,9 +1558,14 @@ impl FileManager {
         let Some(line) = self.chat.transcript.line(index) else {
             return wrap.into_any_element();
         };
+        let mut pictures = Vec::<amplefile_engine::ChatToolImage>::new();
         let text = match line {
             Line::Portable(i) => {
                 let m = &self.chat.messages[i];
+                pictures.extend(
+                    crate::chat_pictures::portable(m)
+                        .filter_map(|item| serde_json::from_value(item.clone()).ok()),
+                );
                 (m.id.clone(), m.role == "user", m.content.clone())
             }
             Line::Prompt(i) => {
@@ -1573,6 +1594,11 @@ impl FileManager {
             }
             Line::Tool(i, j) => {
                 let tool = &self.chat.turns[i].tools[j];
+                if let Some(picture) = tool.image.clone() {
+                    return wrap
+                        .child(self.chat_picture(&tool.id, picture, cx))
+                        .into_any_element();
+                }
                 return wrap
                     .child(caption(format!("{} · {}", tool.name, tool.status)))
                     .into_any_element();
@@ -1626,13 +1652,18 @@ impl FileManager {
                     .on_mouse_down(gpui::MouseButton::Left, move |_, w, _| focus.focus(w)),
                 )
                 .child(
-                    TextView::markdown(gpui::SharedString::from(id), content, window, cx)
+                    TextView::markdown(gpui::SharedString::from(id.clone()), content, window, cx)
                         .style(markdown_style)
                         .font_family(style::reading_family())
                         .text_size(px(style::reading_size()))
                         .line_height(px(style::reading_leading()))
                         .selectable(true),
                 ),
+        )
+        .children(
+            pictures
+                .into_iter()
+                .map(|image| self.chat_picture(&id, image, cx)),
         )
         .into_any_element()
     }
@@ -1818,7 +1849,16 @@ impl FileManager {
             return view.child(self.agent_overview(cx));
         }
         match tab {
-            PanelTab::Info => view = view.child(self.info(cx)).child(div().flex_1()),
+            PanelTab::Info => {
+                if self.extras.setup_offer && self.folder.is_some() && !self.agent {
+                    view=view.child(column().mx(px(12.)).mt(px(12.)).p(px(12.)).gap(px(8.)).rounded(px(8.)).bg(rgb(CONTROL))
+                        .child("Set Up This Folder")
+                        .child(caption("Your Worker can look this folder over, organize it, and give it a look that fits."))
+                        .child(row().gap(px(8.)).child(text_button("setup-worker","Set Up for Me").on_click(cx.listener(|v,_,w,cx|v.answer_setup(true,w,cx))))
+                        .child(text_button("dismiss-worker-setup","No Thanks").on_click(cx.listener(|v,_,w,cx|v.answer_setup(false,w,cx))))));
+                }
+                view = view.child(self.info(cx)).child(div().flex_1());
+            }
             PanelTab::Chat => {
                 view = view.child(self.transcript(window, cx));
                 if let Some(cards) = self.question_cards(cx) {
@@ -1973,14 +2013,16 @@ impl FileManager {
                             .p(px(3.))
                             .child(self.attachment_menu(cx))
                             .child(
-                                Input::new(&self.chat.input)
+                                div()
+                                    .relative()
                                     .w(px((if self.agent {
                                         f32::from(window.viewport_size().width)
                                     } else {
                                         self.panel_width(window)
                                     } - 115.)
                                         .max(80.)))
-                                    .appearance(false),
+                                    .child(Input::new(&self.chat.input).w_full().appearance(false))
+                                    .children(self.accessibility.composer_bounds(cx)),
                             )
                             .child(
                                 button(

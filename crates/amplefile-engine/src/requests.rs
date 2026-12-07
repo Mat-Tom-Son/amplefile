@@ -97,6 +97,7 @@ pub(crate) enum Admission<'a> {
     Compact,
     Delivery(&'a Delivery),
     Root {
+        picture: bool,
         surface: &'a str,
         parent: Option<Uuid>,
     },
@@ -295,6 +296,24 @@ impl Graph {
             json!({"record":r,"questions":rows(r,"questionIds").filter_map(|k|self.questions.get(k.as_str()?)).collect::<Vec<_>>(),"results":results}),
         )
     }
+    pub fn direct_children(&self, task: Uuid, scope: Option<&str>) -> io::Result<Value> {
+        let id = self.tasks.get(&task.to_string()).ok_or_else(missing)?;
+        let parent = self
+            .records
+            .get(id)
+            .filter(|r| r["owner"]["connectedFolderId"].as_str() == scope)
+            .ok_or_else(missing)?;
+        let mut children = vec![];
+        for child in rows(parent, "childRequestIds") {
+            let node = self
+                .records
+                .get(child.as_str().ok_or_else(missing)?)
+                .filter(|n| n["parentRequestId"].as_str() == Some(id.as_str()))
+                .ok_or_else(missing)?;
+            children.push(json!({"taskId":rows(node,"turns").last().map(|v|&v["taskId"]),"requestId":node["requestId"],"conversationId":node["owner"]["conversationId"],"connectedFolderId":node["owner"]["connectedFolderId"],"state":node["state"],"resultAvailable":rows(node,"results").next().is_some()}));
+        }
+        Ok(json!({"children":children}))
+    }
     pub fn show_for(&self, caller: Uuid, requested: &str) -> io::Result<Value> {
         let caller = self.tasks.get(&caller.to_string()).ok_or_else(missing)?;
         let id = self
@@ -404,7 +423,9 @@ impl Graph {
         let mut c = Changes::default();
         let rid = match admission {
             Admission::Compact => return Err(invalid("Compaction has a separate kernel task.")),
-            Admission::Root { parent, surface } => {
+            Admission::Root {
+                parent, surface, ..
+            } => {
                 if !matches!(
                     *surface,
                     "cli" | "popover" | "main-window" | "renderer" | "system"
@@ -451,7 +472,8 @@ impl Graph {
                     owner["connectedFolderId"] = json!(f);
                 }
                 store::atomic(&self.owners.join(&rid), b"")?;
-                c.records.push(json!({"schema":"amplefile.request.v1","requestId":rid,"kind":if record.is_agent{"agent"}else if *surface=="cli"{"cli"}else{"connected-folder"},"rootId":root,"parentRequestId":parent_id,"parentTaskId":parent,"depth":depth,"owner":owner,"surface":surface,"createdAt":at,"updatedAt":at,"settledAt":null,"deadline":null,"state":"working","turns":[turn],"childRequestIds":[],"questionIds":[],"results":[],"usage":{"turns":0,"inputTokens":0,"outputTokens":0,"amountUsdComplete":true},"continuationCount":0,"deliveredChildTaskIds":[],"continuationState":null,"stopRequestedAt":null,"limitHit":null,"reconciledAt":null,"remote":null,"assignment":record.request.prompt,"content":record.request.prompt,"attachments":record.attachments.iter().map(|a|a.reference()).collect::<Vec<_>>(),"actions":[],"continuedFromTaskId":null}));
+                let projection = crate::limits::request_projection(&record.request.prompt);
+                c.records.push(json!({"schema":"amplefile.request.v1","requestId":rid,"kind":if record.is_agent{"agent"}else if *surface=="cli"{"cli"}else{"connected-folder"},"rootId":root,"parentRequestId":parent_id,"parentTaskId":parent,"depth":depth,"owner":owner,"surface":surface,"createdAt":at,"updatedAt":at,"settledAt":null,"deadline":null,"state":"working","turns":[turn],"childRequestIds":[],"questionIds":[],"results":[],"usage":{"turns":0,"inputTokens":0,"outputTokens":0,"amountUsdComplete":true},"continuationCount":0,"deliveredChildTaskIds":[],"continuationState":null,"stopRequestedAt":null,"limitHit":null,"reconciledAt":null,"remote":null,"assignment":projection,"content":projection,"attachments":record.attachments.iter().map(|a|a.reference()).collect::<Vec<_>>(),"actions":[],"continuedFromTaskId":null}));
                 rid
             }
             Admission::Delivery(batch) => {
@@ -606,7 +628,7 @@ impl Graph {
             return Err(invalid("This task has no such respondent."));
         }
         if text.trim().is_empty()
-            || text.len() > 4 * 1024 * 1024
+            || text.len() > crate::limits::QUESTION_BYTES
             || options.len() > 64
             || options
                 .iter()
@@ -657,8 +679,8 @@ impl Graph {
             )
             || envelope["summary"]
                 .as_str()
-                .is_none_or(|v| v.trim().is_empty() || v.len() > 4 * 1024 * 1024)
-            || serde_json::to_vec(&envelope["data"])?.len() > 16 * 1024 * 1024
+                .is_none_or(|v| v.trim().is_empty() || v.len() > crate::limits::SUMMARY_BYTES)
+            || serde_json::to_vec(&envelope["data"])?.len() > crate::limits::RESULT_DATA_BYTES
         {
             return Err(invalid(
                 "Invalid result envelope or its payload exceeds the result limits in Settings → Automations → Limits.",

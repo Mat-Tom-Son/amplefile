@@ -270,6 +270,30 @@ fn serve(mut stream: TcpStream, count: &AtomicUsize) -> io::Result<()> {
     let mut bytes = vec![0; size];
     reader.read_exact(&mut bytes)?;
     let body: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+    if let Ok(h) = fs::read_to_string("/tmp/current-harness")
+        && let Some(tools) = body["tools"].as_array()
+    {
+        let mut names = std::collections::BTreeSet::new();
+        for t in tools {
+            if let Some(n) = t["name"]
+                .as_str()
+                .or_else(|| t["function"]["name"].as_str())
+                .filter(|s| s.contains("amplefile"))
+            {
+                names.insert(n.to_string());
+                if let Some(members) = t["tools"].as_array() {
+                    for m in members {
+                        if let Some(member) = m["name"].as_str() {
+                            names.insert(format!("{n}.{member}"));
+                        }
+                    }
+                }
+            }
+        }
+        if !names.is_empty() {
+            fs::write(format!("/tmp/offered-{}", h), serde_json::to_vec(&names)?)?;
+        }
+    }
     let model = body["model"].as_str().unwrap_or("fixture");
     let received = String::from_utf8_lossy(&bytes);
     let asks_for_tool = received.contains("amplefile-loopback-tool-gate");
@@ -534,6 +558,7 @@ fn run() -> io::Result<()> {
             passed += 1;
             continue;
         }
+        fs::write("/tmp/current-harness", h.id())?;
         let mut previous_session = None;
         let mut first_cost = None;
         for index in 0..2 {
@@ -544,7 +569,10 @@ fn run() -> io::Result<()> {
                     chat_id: format!("chat-{}", h.id()),
                     cwd: cwd.path().into(),
                     harness: h,
-                    prompt: if index == 1 && with_tools && h == Harness::ClaudeCode {
+                    prompt: if index == 1
+                        && with_tools
+                        && matches!(h, Harness::ClaudeCode | Harness::Copilot)
+                    {
                         "amplefile-loopback-tool-gate: use the AmpleFile tool for this folder."
                     } else {
                         "Return the fixture reply."
@@ -566,7 +594,7 @@ fn run() -> io::Result<()> {
                 if let Some(pending) = &r.interaction
                     && index == 1
                     && with_tools
-                    && h == Harness::ClaudeCode
+                    && matches!(h, Harness::ClaudeCode | Harness::Copilot)
                 {
                     // The isolated acceptance fixture acts as the person choosing this one read.
                     if !pending
@@ -580,7 +608,20 @@ fn run() -> io::Result<()> {
                     }
                     let mut answers = serde_json::Map::new();
                     for q in &pending.questions {
-                        answers.insert(q.id.clone(), json!("allow"));
+                        let allow = q
+                            .options
+                            .iter()
+                            .find(|v| {
+                                v.id == "allow"
+                                    || v.id == "allow_once"
+                                    || v.label.to_lowercase().contains("allow once")
+                            })
+                            .ok_or_else(|| {
+                                io::Error::other(
+                                    "Fixture could not identify a one-time read permission.",
+                                )
+                            })?;
+                        answers.insert(q.id.clone(), json!(allow.id));
                     }
                     let _ = engine.answer_interaction(
                         r.request.id,
@@ -661,9 +702,19 @@ fn run() -> io::Result<()> {
                                 .next()
                                 .unwrap_or_default()
                         );
-                        if with_tools && h == Harness::ClaudeCode {
+                        if with_tools {
+                            let names = fs::read_to_string(format!("/tmp/offered-{}", h.id()))
+                                .unwrap_or_else(|_| "[]".into());
                             println!(
-                                "PASS real Claude tool call reached the sibling Rust CLI and returned the pinned Connected Folder id to the model."
+                                "OBSERVED {} advertised product tools at the private model peer: {}",
+                                h.label(),
+                                names
+                            );
+                        }
+                        if with_tools && matches!(h, Harness::ClaudeCode | Harness::Copilot) {
+                            println!(
+                                "PASS real {} tool call reached the sibling Rust CLI and returned the pinned Connected Folder id to the model.",
+                                h.label()
                             );
                         }
                         passed += 1;

@@ -30,8 +30,16 @@ fn main() -> Result<()> {
     let root =
         PathBuf::from(args.next().ok_or("Provide a frozen build directory")?).canonicalize()?;
     let out = PathBuf::from(args.next().ok_or("Provide an empty receipt directory")?);
+    let focused = match args.next().as_deref() {
+        None => None,
+        Some(flag) if flag == "--questions-only" => Some("--questions"),
+        Some(flag) if flag == "--accessible-question-only" => Some("--questions-accessible"),
+        Some(flag) if flag == "--setup-only" => Some("--setup"),
+        Some(flag) if flag == "--pictures-only" => Some("--pictures"),
+        Some(_) => return Err("Choose a known journey".into()),
+    };
     if args.next().is_some() {
-        return Err("Usage: record_journeys BUILD_DIRECTORY RECEIPT_DIRECTORY".into());
+        return Err("Too many journey arguments".into());
     }
     fs::create_dir_all(&out)?;
     if fs::read_dir(&out)?.next().is_some() {
@@ -40,6 +48,11 @@ fn main() -> Result<()> {
     let before = hashes(&root)?;
     let mut results = vec![];
     let scenarios = [
+        (
+            "Set Up for Me and Organize",
+            Some("--setup"),
+            Some("after-setup.png"),
+        ),
         (
             "File manager and harness interaction",
             None,
@@ -65,8 +78,26 @@ fn main() -> Result<()> {
             Some("--long-chat"),
             Some("long-chat-latest.png"),
         ),
+        (
+            "Durable question in two Worker windows",
+            Some("--questions"),
+            Some("durable-question-2.png"),
+        ),
+        (
+            "Free-text question through AT-SPI",
+            Some("--questions-accessible"),
+            Some("durable-question-2.png"),
+        ),
+        (
+            "Verified generated pictures",
+            Some("--pictures"),
+            Some("generated-pictures.png"),
+        ),
     ];
     for (name, mode, screenshot) in scenarios {
+        if focused.is_some() && mode != focused {
+            continue;
+        }
         eprintln!("Running {name}");
         let output = Command::new(root.join("examples/window-smoke"))
             .args(mode)
@@ -110,12 +141,17 @@ fn main() -> Result<()> {
             fs::copy(scratch.join(file), out.join(file))?;
             row["screenshot"] = json!({"file":file,"sha256":sha(&out.join(file))?});
         }
+        if mode == Some("--questions") {
+            let file = "after-answer-other-window.png";
+            fs::copy(scratch.join(file), out.join(file))?;
+            row["afterAnswerScreenshot"] = json!({"file":file,"sha256":sha(&out.join(file))?});
+        }
         results.push(row);
     }
     if before != hashes(&root)? {
         return Err("The binary bundle changed during the journeys.".into());
     }
-    let receipt = json!({"schemaVersion":1,"observedAtUnix":SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),"kernel":fs::read_to_string("/proc/sys/kernel/osrelease")?.trim(),"display":"Xvfb, 1280×800, lavapipe, private test profiles","binarySha256":before,"journeys":results});
+    let receipt = json!({"schemaVersion":1,"observedAtUnix":SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),"kernel":fs::read_to_string("/proc/sys/kernel/osrelease")?.trim(),"display":"Xvfb, 1280×800 native clients, lavapipe, private test profiles","binarySha256":before,"journeys":results});
     fs::write(
         out.join("receipt.json"),
         serde_json::to_vec_pretty(&receipt)?,

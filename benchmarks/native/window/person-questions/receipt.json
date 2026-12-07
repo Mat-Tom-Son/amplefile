@@ -1,0 +1,36 @@
+{
+  "binarySha256": {
+    "amplefile": "315f75d594cb71b7de1334a247d6f9e5ff7fb721665929b96a0e74d681cb7e08",
+    "amplefile-desktop": "9973dd0f7245bdff4325e8578e1b9f02c7cf79d75e83a81811a9a90fe377e615",
+    "amplefile-engine": "f119b8dc49dc17b252aa2af8be102970c8c7098f41a82bd19be07fbeac9ce0a4",
+    "examples/window-smoke": "859e800a1dddb392cd0837fbeec2ce3569a1b0864a0c10ea2880ba9953a355db"
+  },
+  "display": "Xvfb, 1280×800 native clients, lavapipe, private test profiles",
+  "journeys": [
+    {
+      "afterAnswerScreenshot": {
+        "file": "after-answer-other-window.png",
+        "sha256": "bd039d45647bb89d62a5ce26de33b34f2ceac051aef997d17529ce45a0464a63"
+      },
+      "assertions": {
+        "exactlyOneContinuation": true,
+        "otherScopesEmpty": true,
+        "queuedDuringActiveTurn": true,
+        "removedFromBothWindows": true,
+        "twoWindows": true,
+        "userSelected": "Choose Amber"
+      },
+      "exampleArgs": [
+        "--questions"
+      ],
+      "name": "Durable question in two Worker windows",
+      "screenshot": {
+        "file": "durable-question-2.png",
+        "sha256": "48e3df9c0125b21204d6fcdc64457ad39a75980c6279be7530bee948108e6d3c"
+      }
+    }
+  ],
+  "kernel": "7.3.6-200.fc44.x86_64",
+  "observedAtUnix": 1796634009,
+  "schemaVersion": 1
+}

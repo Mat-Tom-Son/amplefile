@@ -39,6 +39,9 @@ enum Target {
     UndoRestore(crate::history_panel::Restore),
     MoreHistory,
     QuestionOption(String, String),
+    OpenPicture(String),
+    FolderPicture(String, bool),
+    FolderSetup(bool),
     QuestionInput(String),
     AnswerQuestion(String),
     Composer,
@@ -155,8 +158,17 @@ impl Accessibility {
         .detach();
         Self(shared)
     }
+    pub fn is_listening(&self) -> bool {
+        self.0.borrow().listening
+    }
     pub fn row_bounds(&self, path: &Path, cx: &Context<FileManager>) -> Option<gpui::AnyElement> {
         self.control_bounds(|| Target::File(path.to_owned()), cx)
+    }
+    pub fn search_input_bounds(&self, cx: &Context<FileManager>) -> Option<gpui::AnyElement> {
+        self.control_bounds(|| Target::Find, cx)
+    }
+    pub fn composer_bounds(&self, cx: &Context<FileManager>) -> Option<gpui::AnyElement> {
+        self.control_bounds(|| Target::Composer, cx)
     }
     pub fn question_input_bounds(
         &self,
@@ -299,6 +311,31 @@ impl Contents<'_> {
         node.set_value(label.into());
         parent.push_child(key);
         self.rows.push((key, node));
+    }
+    fn picture(
+        &mut self,
+        parent: &mut Node,
+        v: &FileManager,
+        image: &amplefile_engine::ChatToolImage,
+    ) {
+        self.button(
+            parent,
+            format!("Open {}", image.name),
+            Target::OpenPicture(image.id.clone()),
+        );
+        if !v.agent && v.folder.is_some() {
+            let show = v.chat.pictures.placed(&image.id);
+            let verb = if show {
+                "Show in Files"
+            } else {
+                "Add to Folder"
+            };
+            self.button(
+                parent,
+                format!("{verb}, {}", image.name),
+                Target::FolderPicture(image.id.clone(), show),
+            );
+        }
     }
     fn input(
         &mut self,
@@ -457,6 +494,10 @@ fn build(
         }
         match v.chat.tab {
             chat::PanelTab::Info => {
+                if v.extras.setup_offer && !v.agent && v.folder.is_some() {
+                    t.button(&mut root, "Set Up for Me", Target::FolderSetup(true));
+                    t.button(&mut root, "No Thanks", Target::FolderSetup(false));
+                }
                 let content = v
                     .cursor
                     .and_then(|i| v.entries.get(i))
@@ -517,6 +558,7 @@ fn build(
                         t.button(&mut root, "Send Answer", Target::AnswerQuestion(id.clone()));
                     }
                 }
+                let mut image_ids = std::collections::HashSet::new();
                 for m in v
                     .chat
                     .transcript
@@ -527,7 +569,25 @@ fn build(
                         &mut root,
                         ("message", &m.id),
                         format!("{}: {}", m.role, m.content),
-                    )
+                    );
+                    for image in crate::chat_pictures::portable(m).filter_map(|raw| {
+                        serde_json::from_value::<amplefile_engine::ChatToolImage>(raw.clone()).ok()
+                    }) {
+                        if v.chat.pictures.ready(&image.id) && image_ids.insert(image.id.clone()) {
+                            t.picture(&mut root, v, &image);
+                        }
+                    }
+                }
+                for image in v
+                    .chat
+                    .turns
+                    .iter()
+                    .flat_map(|turn| turn.tools.iter())
+                    .filter_map(|tool| tool.image.as_ref())
+                {
+                    if v.chat.pictures.ready(&image.id) && image_ids.insert(image.id.clone()) {
+                        t.picture(&mut root, v, image);
+                    }
                 }
             }
         }
@@ -635,6 +695,9 @@ fn act(
             v.chat.history_limit += 20;
             cx.notify();
         }
+        Target::FolderPicture(id, reveal) => v.folder_picture(id, reveal, w, cx),
+        Target::FolderSetup(send) => v.answer_setup(send, w, cx),
+        Target::OpenPicture(id) => v.open_chat_picture(id, cx),
         Target::QuestionOption(id, answer) => v.answer_person_question(&id, answer, cx),
         Target::AnswerQuestion(id) => {
             if let Some(input) = v.chat.questions.inputs.get(&id) {

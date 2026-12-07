@@ -1,0 +1,166 @@
+{
+  "candidateBinarySha256": "1436ba5bcd4f45674bbaf8329f2bddf6db6cf952c36478d0a15708470edcbe5c",
+  "candidateEngineSha256": "865a2ff317c56c6d8d620d525ebec501b6880b69be4d2b308dfddaf0cd7dcddd",
+  "display": "1440x900 at 24-bit; each client 1280x800",
+  "manager": "Openbox",
+  "oracleSha256": "f3d5bd19e1011600cb109bc77765865dcb9358d5acc49b0d93bfad886104c713",
+  "pollMs": 8,
+  "releaseAsarSha256": "3ac6b9818c3018c73af076ddaa8855fb3894c327293d3f2c878b7245f6143b27",
+  "releaseBinarySha256": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+  "trials": [
+    {
+      "app": "released",
+      "entries": 10000,
+      "error": "Timeout at visible file rows",
+      "loadavg": "3.14 17.56 24.49 5/1510 971917",
+      "pair": 1
+    },
+    {
+      "app": "rust",
+      "endFilenameColumnOCR": "Item-9976.txt\nItem-9977.txt\nItem-9978.txt\nItem-9979.txt\nItem-9980.txt\nItem-9981.txt\nItem-9982.txt\nItem-9983.txt\nItem-9984.txt\nItem-9985.txt\nItem-9986.txt\nItem-9987.txt\nItem-9988.txt\nItem-9989.txt\nItem-9990.txt\nItem-9991.txt\nItem-9992.txt\nItem-9993.txt\nItem-9994.txt\nItem-9995.txt\nItem-9996.txt\nItem-9997.txt\nItem-9998.txt\nItem-9999.txt\nZZZENDOFFOLDER Dt =\n",
+      "endKeyReachedLast": true,
+      "endScreenshotSha256": "6db79c60039e694269bfbd84c4544657e740f39ad8ff84a2b1e445f7503a13a1",
+      "entries": 10000,
+      "gpuAfter": [
+        {
+          "client": {
+            "drm-client-id": "3556",
+            "drm-driver": "amdgpu",
+            "drm-engine-gfx": "241386519 ns",
+            "drm-pdev": "0000:c3:00.0"
+          },
+          "pid": 972952,
+          "process": "amplefile-deskt"
+        }
+      ],
+      "gpuBefore": [
+        {
+          "client": {
+            "drm-client-id": "3556",
+            "drm-driver": "amdgpu",
+            "drm-engine-gfx": "9148203 ns",
+            "drm-pdev": "0000:c3:00.0"
+          },
+          "pid": 972952,
+          "process": "amplefile-deskt"
+        }
+      ],
+      "loadavg": "2.66 16.29 23.89 4/1491 972847",
+      "memoryAtSelection": {
+        "processes": [
+          {
+            "name": "amplefile-deskt",
+            "pid": 972952,
+            "pssKiB": 60393,
+            "rssKiB": 79836
+          },
+          {
+            "name": "amplefile-engin",
+            "pid": 972976,
+            "pssKiB": 9392,
+            "rssKiB": 11940
+          }
+        ],
+        "pssKiB": 69785,
+        "rssKiB": 91776
+      },
+      "pair": 1,
+      "rowsMs": 128.011607,
+      "selectedMs": 153.874675,
+      "wheelFilenameColumnOCR": "eM-VUS0.TXT\nItem-0057.txt\nItem-0058.txt\nItem-0059.txt\nItem-0060.txt\nItem-0061.txt\n\nItem-0062.txt\nItem-0063.txt\nItem-0064.txt\nItem-0065.txt\nItem-0066.txt\nItem-0067.txt\nItem-0068.txt\nItem-0069.txt\nItem-0070.txt\nItem-0071.txt\n\nItem-0072.txt\n\nItem-0073.txt\nItem-0074.txt\nItem-0075.txt\nItem-0076.txt\nItem-0077.txt\n\nItem-0078.txt\nItem-0079.txt\nItem-0080.txt\nHam.N081 tt\n",
+      "wheelMs": [
+        37.570208,
+        19.193989000000002,
+        8.851196,
+        17.273505,
+        8.633576,
+        17.044794,
+        17.502325,
+        25.521786000000002,
+        8.620130999999999,
+        17.075271,
+        17.423537,
+        25.597729
+      ],
+      "wheelScreenshotSha256": "283ef060d599f9445fa4e0c971bb7e7ddc81c30b2aa7c3512045a66d8cec8990"
+    },
+    {
+      "app": "released",
+      "entries": 100000,
+      "error": "Timeout at visible file rows",
+      "loadavg": "2.76 16.09 23.78 4/1500 973496",
+      "pair": 1
+    },
+    {
+      "app": "rust",
+      "endFilenameColumnOCR": "Item-99976.txt\nItem-99977.txt\nItem-99978.txt\nItem-99979.txt\nItem-99980.txt\nItem-99981.txt\nItem-99982.txt\nItem-99983.txt\nItem-99984.txt\nItem-99985.txt\nItem-99986.txt\nItem-99987.txt\nItem-99988.txt\nItem-99989.txt\nItem-99990.txt\nItem-99991.txt\nItem-99992.txt\nItem-99993.txt\nItem-99994. txt\nItem-99995.txt\nItem-99996.txt\nItem-99997.txt\nItem-99998.txt\nItem-99999.txt\n‘ZZZENDOFFOLDER Dt =\n",
+      "endKeyReachedLast": true,
+      "endScreenshotSha256": "73b87a61dfa1e2cb90df7c700b9debe1167c8e96e46747725a8a292b3aa2cfba",
+      "entries": 100000,
+      "gpuAfter": [
+        {
+          "client": {
+            "drm-client-id": "3570",
+            "drm-driver": "amdgpu",
+            "drm-engine-gfx": "274050027 ns",
+            "drm-pdev": "0000:c3:00.0"
+          },
+          "pid": 976993,
+          "process": "amplefile-deskt"
+        }
+      ],
+      "gpuBefore": [
+        {
+          "client": {
+            "drm-client-id": "3570",
+            "drm-driver": "amdgpu",
+            "drm-engine-gfx": "36198991 ns",
+            "drm-pdev": "0000:c3:00.0"
+          },
+          "pid": 976993,
+          "process": "amplefile-deskt"
+        }
+      ],
+      "loadavg": "5.26 15.45 23.32 7/1504 976872",
+      "memoryAtSelection": {
+        "processes": [
+          {
+            "name": "amplefile-deskt",
+            "pid": 976993,
+            "pssKiB": 85011,
+            "rssKiB": 104496
+          },
+          {
+            "name": "amplefile-engin",
+            "pid": 977018,
+            "pssKiB": 9487,
+            "rssKiB": 11968
+          }
+        ],
+        "pssKiB": 94498,
+        "rssKiB": 116464
+      },
+      "pair": 1,
+      "rowsMs": 507.09065200000003,
+      "selectedMs": 524.8141830000001,
+      "wheelFilenameColumnOCR": "eM-VUS0.TXT\nItem-0057.txt\nItem-0058.txt\nItem-0059.txt\nItem-0060.txt\nItem-0061.txt\n\nItem-0062.txt\nItem-0063.txt\nItem-0064.txt\nItem-0065.txt\nItem-0066.txt\nItem-0067.txt\nItem-0068.txt\nItem-0069.txt\nItem-0070.txt\nItem-0071.txt\n\nItem-0072.txt\n\nItem-0073.txt\nItem-0074.txt\nItem-0075.txt\nItem-0076.txt\nItem-0077.txt\n\nItem-0078.txt\nItem-0079.txt\nItem-0080.txt\nHam.N081 tt\n",
+      "wheelMs": [
+        26.472896,
+        17.512463999999998,
+        25.89079,
+        37.130861,
+        18.362313,
+        26.824576999999998,
+        26.313566,
+        18.383303,
+        26.167862,
+        17.624055,
+        26.147543,
+        8.828733999999999
+      ],
+      "wheelScreenshotSha256": "ca6159401caedb32888777d42a4bf59588fac239f8a04870dd6017f458a01e70"
+    }
+  ],
+  "version": 1,
+  "wheelClicksPerTrial": 12
+}

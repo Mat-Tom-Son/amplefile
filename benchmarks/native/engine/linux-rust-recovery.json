@@ -1,0 +1,98 @@
+{
+  "callerExitAndLastWindow": {
+    "closeObservedMs": 4636.588189,
+    "closeSentMs": 4575.234885999999,
+    "initialCliStillRunningAtAcceptedJournal": true,
+    "inlineUserOccurrences": 1,
+    "modelTurns": 1,
+    "originalReceiptState": "ok",
+    "replayAccepted": false,
+    "settledObservedMs": 4916.92166,
+    "switchedToVerifiedHome": true
+  },
+  "cliSha256": "e05a961ff2e6691e98b37364ba38164a578e60ac48914626b03b520baaab8dc5",
+  "commands": [
+    {
+      "command": "receipts.show",
+      "elapsedMs": 6.624910000000001
+    },
+    {
+      "command": "chat.status",
+      "elapsedMs": 24.850374000000002
+    },
+    {
+      "command": "chat.status",
+      "elapsedMs": 9.390756
+    },
+    {
+      "command": "chat.result",
+      "elapsedMs": 270.931404
+    },
+    {
+      "command": "chat.result",
+      "elapsedMs": 22.613464999999998
+    },
+    {
+      "command": "chat.send",
+      "elapsedMs": 70.06459
+    },
+    {
+      "command": "chat.status",
+      "elapsedMs": 8.354185
+    },
+    {
+      "command": "chat.status",
+      "elapsedMs": 17.724382000000002
+    },
+    {
+      "command": "chat.send",
+      "elapsedMs": 1267.582444
+    },
+    {
+      "command": "chat.ask",
+      "elapsedMs": 22.485603
+    },
+    {
+      "command": "requests.show",
+      "elapsedMs": 6.714117000000001
+    },
+    {
+      "command": "requests.show",
+      "elapsedMs": 5.855863
+    },
+    {
+      "command": "chat.answer",
+      "elapsedMs": 26.66478
+    },
+    {
+      "command": "chat.result",
+      "elapsedMs": 1281.302658
+    },
+    {
+      "command": "requests.show",
+      "elapsedMs": 6.3690880000000005
+    }
+  ],
+  "desktopSha256": "1436ba5bcd4f45674bbaf8329f2bddf6db6cf952c36478d0a15708470edcbe5c",
+  "externalHarnessCrash": {
+    "failureLatencyMs": 292.98279099999945,
+    "failureObservedMs": 6295.569117,
+    "killedMs": 6002.586326000001,
+    "modelTurnsIncludingRestart": 1,
+    "processName": "pi",
+    "state": "failed",
+    "waitExit": 1
+  },
+  "question": {
+    "askedMs": 8471.073288,
+    "continuationTaskId": "2e62fa53-6bc0-4927-9693-719f19bacc2a",
+    "fileVerified": true,
+    "modelRoundsAfterAnswer": 2,
+    "secondAnswerAccepted": false,
+    "settled": "succeeded",
+    "visibleAfterRestart": true,
+    "waitState": null
+  },
+  "scenario": "ENG-02",
+  "variant": "native"
+}

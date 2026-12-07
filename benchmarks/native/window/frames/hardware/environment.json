@@ -1,0 +1,48 @@
+{
+  "scope": "Headless 1440\u00d7900 Sway output at requested 60Hz; rootful hardware-accelerated Xwayland; Openbox; 1280\u00d7800 clients. Physical AMD render node only. No physical monitor, keyboard, mouse, keyring or user session sockets exposed.",
+  "extensions": {
+    "DRI3": true,
+    "XTEST": true,
+    "backend": "Xwayland",
+    "depth": 24,
+    "height": 900,
+    "width": 1440
+  },
+  "compositor": [
+    "GL renderer: AMD Radeon 740M Graphics (radeonsi, phoenix, ACO, DRM 3.64, 7.3.6-200.fc44.x86_64)",
+    "Using DRM node /dev/dri/renderD128"
+  ],
+  "glx": [
+    "Device: AMD Radeon 740M Graphics (radeonsi, phoenix, ACO, DRM 3.64, 7.3.6-200.fc44.x86_64) (0x15bf)",
+    "Version: 26.2.8",
+    "Accelerated: yes",
+    "OpenGL renderer string: AMD Radeon 740M Graphics (radeonsi, phoenix, ACO, DRM 3.64, 7.3.6-200.fc44.x86_64)"
+  ],
+  "containerImage": "localhost/amplefile-wlroots-acceptance",
+  "containerImageId": "707074d88a87eb452fecc039335c8762b636a6c536b0f6281a3f088061b13f79",
+  "glxSha256": "67a274a77cb08689f739558468aeff46db6e81a503363a35aa7ea126558bd85f",
+  "candidateEngineSha256": "865a2ff317c56c6d8d620d525ebec501b6880b69be4d2b308dfddaf0cd7dcddd",
+  "maskSha256": "f3d5bd19e1011600cb109bc77765865dcb9358d5acc49b0d93bfad886104c713",
+  "calibration": {
+    "released.png": "b768fee93e86e846d6413f30adcf4677ad3f30d61b0abf283e3f5c77fb94e0fd",
+    "native.png": "45e1e478c769e1e2c47953c4b73269daa076d05c7ce7d33a3b8adb00779f05f6"
+  },
+  "benchmarkSourceSha256": {
+    "run-with-private-gpu.sh": "35c76ce0e58ffafcbd68f53f5bb911e3fc6cbe35e9d50dd8c1e99c1f6faee14f",
+    "src/display.rs": "1c3fa03ac1574759b50c71eeda9da0747770acddae5e4d5dcf6f3a41d87895e9",
+    "src/frames.rs": "f0fe2a1deb54c4d4bc11413c88799e4a31e2ce0002ec05f71f937822e4c2e8ce",
+    "src/large.rs": "99e531bdb051ba47d0e008740d50d441ccb03b7731113c172c1befad053ed546",
+    "src/main.rs": "a742360bb049b88f4f8a13db1bac2dbeb47f6851a175f55c261161bff47e0d65",
+    "src/memory.rs": "d2f9ee6677ed019145ebe144da22328d2e6af252955480ec4e163db56a288b9d",
+    "src/summary.rs": "0f3a25c4f81000e3e601a68c8f7cdb18692e5648a862065522433eb5dba46c6c"
+  },
+  "finalBenchmarkSourceSha256": {
+    "run-with-private-gpu.sh": "35c76ce0e58ffafcbd68f53f5bb911e3fc6cbe35e9d50dd8c1e99c1f6faee14f",
+    "src/display.rs": "22e8905a39b4d701af9696124c9783a7884deff43c82f9f33b7515c0fe93137c",
+    "src/frames.rs": "f0fe2a1deb54c4d4bc11413c88799e4a31e2ce0002ec05f71f937822e4c2e8ce",
+    "src/large.rs": "99e531bdb051ba47d0e008740d50d441ccb03b7731113c172c1befad053ed546",
+    "src/main.rs": "e42bed3abe3811ae07ff6e7eb3b8f18d84b68fb0b0eb8321f8e0cf3fdc649739",
+    "src/memory.rs": "d2f9ee6677ed019145ebe144da22328d2e6af252955480ec4e163db56a288b9d",
+    "src/summary.rs": "0f3a25c4f81000e3e601a68c8f7cdb18692e5648a862065522433eb5dba46c6c"
+  }
+}

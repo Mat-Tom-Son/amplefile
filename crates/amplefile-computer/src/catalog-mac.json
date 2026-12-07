@@ -1,0 +1,331 @@
+[
+  {
+    "name": "find_roots",
+    "description": "Find a bounded, ranked set of controllable UI roots (windows, menus, sheets) with @r refs, geometry and focus state. Call it first: observe_ui needs an @r ref from here.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "Ranked app or title text",
+          "maxLength": 256
+        },
+        "app": {
+          "type": "string",
+          "description": "Exact normalized app name",
+          "maxLength": 256
+        },
+        "bundleId": {
+          "type": "string",
+          "description": "Exact bundle id"
+        },
+        "pid": {
+          "type": "number",
+          "description": "Exact process id"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "window",
+            "menu",
+            "sheet",
+            "popover",
+            "dialog"
+          ],
+          "description": "Exact type of accessible window."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "observe_ui",
+    "description": "Observe an exact accessible macOS window and return a bounded semantic outline with a stateId.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "root": {
+          "type": "string",
+          "description": "Exact @r ref issued by find_roots"
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "fused",
+            "semantic"
+          ],
+          "description": "Observation mode, default fused"
+        }
+      },
+      "required": [
+        "root"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "search_ui",
+    "description": "Return a bounded, ranked search of the observed outline, for targets the compact observe_ui output does not show. At least one of text, role or capability is required; refine a broad search rather than paging through matches.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "Human-readable text or label",
+          "maxLength": 256
+        },
+        "role": {
+          "type": "string",
+          "description": "Exact normalized role, e.g. button",
+          "maxLength": 128
+        },
+        "capability": {
+          "type": "string",
+          "description": "Exact capability, e.g. press",
+          "maxLength": 128
+        },
+        "stateId": {
+          "type": "string",
+          "description": "Required state id owning every @e ref used by this operation"
+        }
+      },
+      "required": [
+        "stateId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "expand_ui",
+    "description": "Unfold bounded local outline context for one @e ref, instead of dumping unrelated parts of the window.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "type": "string"
+        },
+        "depth": {
+          "type": "number",
+          "description": "Subtree depth, default 3",
+          "minimum": 1,
+          "maximum": 8
+        },
+        "stateId": {
+          "type": "string",
+          "description": "Required state id owning every @e ref used by this operation"
+        }
+      },
+      "required": [
+        "ref",
+        "stateId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "inspect_ui",
+    "description": "Inspect one exact outline ref: its fields, geometry, capabilities and annotations.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "type": "string"
+        },
+        "stateId": {
+          "type": "string",
+          "description": "Required state id owning every @e ref used by this operation"
+        }
+      },
+      "required": [
+        "ref",
+        "stateId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "act_ui",
+    "description": "Perform one or more precisely targeted, checked actions and return the successor state. Pass dependent click and type steps together, and use expect for an observable completion. After clicking an editable region, omit ref from typeText or keypress so input follows the focus the click established.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "stateId": {
+          "type": "string",
+          "description": "Required state id owning every @e ref used by this operation"
+        },
+        "expect": {
+          "type": "object",
+          "properties": {
+            "ref": {
+              "type": "string",
+              "description": "Specific @e ref to test",
+              "maxLength": 128
+            },
+            "scopeRef": {
+              "type": "string",
+              "description": "Restrict matching to this @e subtree",
+              "maxLength": 128
+            },
+            "text": {
+              "type": "string",
+              "description": "Text that must match",
+              "maxLength": 512
+            },
+            "role": {
+              "type": "string",
+              "description": "Exact normalized role",
+              "maxLength": 128
+            },
+            "value": {
+              "type": "string",
+              "description": "Exact normalized value; normally pair with ref"
+            },
+            "until": {
+              "type": "string",
+              "enum": [
+                "present",
+                "absent"
+              ],
+              "description": "Desired condition, default present"
+            },
+            "timeoutMs": {
+              "type": "number",
+              "description": "Maximum wait, default 10000ms",
+              "minimum": 100,
+              "maximum": 60000
+            }
+          }
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "const": "press"
+                  },
+                  "ref": {
+                    "type": "string",
+                    "description": "Actionable outline ref"
+                  }
+                },
+                "required": [
+                  "action",
+                  "ref"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "const": "setText"
+                  },
+                  "ref": {
+                    "type": "string",
+                    "description": "Editable outline ref"
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action",
+                  "ref",
+                  "text"
+                ]
+              }
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 20
+        }
+      },
+      "required": [
+        "stateId",
+        "actions"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "read_text",
+    "description": "Read a fixed-size page of text from an @e UI ref (with its stateId) or an @o ref for the rest of a truncated result (no stateId needed).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "type": "string"
+        },
+        "offset": {
+          "type": "number",
+          "minimum": 0
+        },
+        "stateId": {
+          "type": "string",
+          "description": "Required state id owning every @e ref used by this operation"
+        }
+      },
+      "required": [
+        "ref"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "wait_for",
+    "description": "Wait for one scoped UI condition and return the successor state. Use it after an asynchronous change instead of observing repeatedly.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "type": "string",
+          "description": "Specific @e ref to test",
+          "maxLength": 128
+        },
+        "scopeRef": {
+          "type": "string",
+          "description": "Restrict matching to this @e subtree",
+          "maxLength": 128
+        },
+        "text": {
+          "type": "string",
+          "description": "Text that must match",
+          "maxLength": 512
+        },
+        "role": {
+          "type": "string",
+          "description": "Exact normalized role",
+          "maxLength": 128
+        },
+        "value": {
+          "type": "string",
+          "description": "Exact normalized value; normally pair with ref"
+        },
+        "until": {
+          "type": "string",
+          "enum": [
+            "present",
+            "absent"
+          ],
+          "description": "Desired condition, default present"
+        },
+        "timeoutMs": {
+          "type": "number",
+          "description": "Maximum wait, default 10000ms",
+          "minimum": 100,
+          "maximum": 60000
+        },
+        "stateId": {
+          "type": "string",
+          "description": "Required state id owning every @e ref used by this operation"
+        }
+      },
+      "required": [
+        "stateId"
+      ],
+      "additionalProperties": false
+    }
+  }
+]

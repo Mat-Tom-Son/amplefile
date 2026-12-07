@@ -17,7 +17,10 @@ impl FileManager {
         if self.recents {
             "Recents".into()
         } else {
-            places::folder_name(&self.path)
+            self.folder
+                .as_ref()
+                .filter(|f| f.root == self.path)
+                .map_or_else(|| places::folder_name(&self.path), |f| f.name.clone())
         }
     }
     pub fn go_recent(&mut self, w: &mut Window, cx: &mut Context<Self>) {

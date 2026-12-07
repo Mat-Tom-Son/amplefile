@@ -1,0 +1,40 @@
+{
+  "backend": {
+    "accessibility": true,
+    "platform": "linux",
+    "screenRecording": true,
+    "sessionType": "x11",
+    "supportedOS": true,
+    "waylandPortal": {
+      "available": false,
+      "interactiveUseEnabled": false,
+      "probed": false,
+      "readOnlyProbe": true,
+      "reason": "not_wayland"
+    }
+  },
+  "checks": [
+    "exact GTK window owned by fixture PID",
+    "cross-turn references rejected",
+    "secure field unreadable",
+    "set actual text through AT-SPI",
+    "read bounded text page",
+    "button activation changed GTK label",
+    "scoped wait observed result",
+    "X11 PNG returned",
+    "takeover disallows further calls",
+    "closed turn cannot recreate session"
+  ],
+  "toolCalls": [
+    "find_roots",
+    "observe_ui",
+    "search_ui",
+    "inspect_ui",
+    "expand_ui",
+    "act_ui",
+    "read_text",
+    "wait_for"
+  ],
+  "privateDriverSha256": "d6acba4bc67350ea838b2a6bb2894e462ebad425b07450a3ad2879310e5bffb6",
+  "fixtureSha256": "2d3f5f31f8ae0dafabc5234c0f6296acc67f2fb6451c30aa17c68de39199266e"
+}

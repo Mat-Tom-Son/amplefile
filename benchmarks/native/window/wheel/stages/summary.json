@@ -1,0 +1,50 @@
+{
+  "scope": "Diagnostic 10,000-entry selection, 1280\u00d7800 private Xvfb and Openbox, Vulkan lavapipe. Sixteen real XTEST detents in each separate launch. Buffered developer-only timestamps share CLOCK_REALTIME with the external pixel poll. Diagnostic test source and fonts precede the qualified candidate. Runs were sequential with normal developer machine load.",
+  "rows": [
+    {
+      "mode": "toolkit",
+      "rawSha256": "8325c3394ca60804c60e6c893897899f8a5ac2de60bd1dfbd6878b927c797049",
+      "msMedian": {
+        "inputDispatch": 0.162,
+        "inputToRoot": 5.302,
+        "rootToRowLayout": 1.455,
+        "rowLayoutToGPU": 2.622,
+        "encode": 0.252,
+        "submitAndPresent": 7.576,
+        "submitToInk": 2.361,
+        "inputToInk": 19.837
+      },
+      "samples": 16
+    },
+    {
+      "mode": "detent",
+      "rawSha256": "4a6748c5be442801c1d908684b56baec781155368890e1a76c13deaf69fdfd35",
+      "msMedian": {
+        "inputDispatch": 0.15,
+        "inputToRoot": 6.017,
+        "rootToRowLayout": 1.369,
+        "rowLayoutToGPU": 2.601,
+        "encode": 0.236,
+        "submitAndPresent": 7.399,
+        "submitToInk": 1.966,
+        "inputToInk": 20.228
+      },
+      "samples": 16
+    },
+    {
+      "mode": "detent-immediate",
+      "rawSha256": "4db17cd10e6abff88d1b960c5b04d6fe3825de9cda88daf38f222eca0d3d61b4",
+      "msMedian": {
+        "inputDispatch": 4.087,
+        "inputToRoot": 5.075,
+        "rootToRowLayout": 2.09,
+        "rowLayoutToGPU": 4.592,
+        "encode": 0.305,
+        "submitAndPresent": 12.627,
+        "submitToInk": 2.953,
+        "inputToInk": 31.142
+      },
+      "samples": 16
+    }
+  ]
+}

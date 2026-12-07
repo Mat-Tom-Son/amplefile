@@ -451,17 +451,10 @@ impl Render for FileTabs {
                                 .pl(px(9.))
                                 .truncate()
                                 .cursor_pointer()
-                                .child(
-                                    if tab
-                                        .view
-                                        .as_ref()
-                                        .map_or(tab.saved.recents, |v| v.read(cx).recents)
-                                    {
-                                        "Recents".into()
-                                    } else {
-                                        places::folder_name(&tab.path(cx))
-                                    },
-                                )
+                                .child(tab.view.as_ref().map_or_else(
+                                    || places::folder_name(&tab.path(cx)),
+                                    |v| v.read(cx).place_name(),
+                                ))
                                 .on_click(
                                     cx.listener(move |this, _, w, cx| this.activate(i, w, cx)),
                                 ),

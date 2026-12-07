@@ -1,0 +1,1325 @@
+{
+  "checks": {
+    "add": {
+      "command": "files.add",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.checkpointId": [
+          "string"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ],
+        "data.copied": [
+          "array"
+        ],
+        "data.copied[]": [
+          "string"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "automation-delete": {
+      "command": "automations.delete",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.automationId": [
+          "string"
+        ],
+        "data.deleted": [
+          "boolean"
+        ],
+        "data.digest": [
+          "string"
+        ],
+        "data.finalHealth": [
+          "string"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "automation-disable": {
+      "command": "automations.disable",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.automationId": [
+          "string"
+        ],
+        "data.digest": [
+          "string"
+        ],
+        "data.disabled": [
+          "boolean"
+        ],
+        "data.stoppedRunId": [
+          "null"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "automation-enable": {
+      "command": "automations.enable",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.alreadyEnabled": [
+          "boolean"
+        ],
+        "data.automationId": [
+          "string"
+        ],
+        "data.declarationDigest": [
+          "string"
+        ],
+        "data.enabledAt": [
+          "string"
+        ],
+        "data.health": [
+          "string"
+        ],
+        "data.referencedConnectedFolderIds": [
+          "array"
+        ],
+        "data.referencedConnectedFolderIds[]": [
+          "string"
+        ],
+        "data.stoppedRunId": [
+          "null"
+        ],
+        "data.title": [
+          "string"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "automation-enable-again": {
+      "command": "automations.enable",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.alreadyEnabled": [
+          "boolean"
+        ],
+        "data.automationId": [
+          "string"
+        ],
+        "data.declarationDigest": [
+          "string"
+        ],
+        "data.enabledAt": [
+          "string"
+        ],
+        "data.health": [
+          "string"
+        ],
+        "data.referencedConnectedFolderIds": [
+          "array"
+        ],
+        "data.referencedConnectedFolderIds[]": [
+          "string"
+        ],
+        "data.stoppedRunId": [
+          "null"
+        ],
+        "data.title": [
+          "string"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "automation-list": {
+      "command": "automations.list",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.automations": [
+          "array"
+        ],
+        "data.automations[]": [
+          "object"
+        ],
+        "data.automations[].automationId": [
+          "string"
+        ],
+        "data.automations[].digest": [
+          "string"
+        ],
+        "data.automations[].enabledAt": [
+          "string"
+        ],
+        "data.automations[].health": [
+          "string"
+        ],
+        "data.automations[].referencedConnectedFolderIds": [
+          "array"
+        ],
+        "data.automations[].referencedConnectedFolderIds[]": [
+          "string"
+        ],
+        "data.automations[].stepCount": [
+          "number"
+        ],
+        "data.automations[].title": [
+          "string"
+        ],
+        "data.automations[].trigger": [
+          "object"
+        ],
+        "data.automations[].trigger.kind": [
+          "string"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "automation-receipts": {
+      "command": "automations.receipts",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.damagedLineCount": [
+          "number"
+        ],
+        "data.receipts": [
+          "array"
+        ],
+        "data.receipts[]": [
+          "object"
+        ],
+        "data.receipts[].at": [
+          "string"
+        ],
+        "data.receipts[].automationId": [
+          "string"
+        ],
+        "data.receipts[].cause": [
+          "object"
+        ],
+        "data.receipts[].cause.kind": [
+          "string"
+        ],
+        "data.receipts[].cause.requestId": [
+          "string"
+        ],
+        "data.receipts[].copiedPaths": [
+          "array"
+        ],
+        "data.receipts[].copiedPaths[]": [
+          "string"
+        ],
+        "data.receipts[].digest": [
+          "string"
+        ],
+        "data.receipts[].fileCount": [
+          "number"
+        ],
+        "data.receipts[].fromConnectedFolderId": [
+          "string"
+        ],
+        "data.receipts[].hopId": [
+          "string"
+        ],
+        "data.receipts[].hopKind": [
+          "string"
+        ],
+        "data.receipts[].outcome": [
+          "string"
+        ],
+        "data.receipts[].requestId": [
+          "string"
+        ],
+        "data.receipts[].restorePointId": [
+          "string"
+        ],
+        "data.receipts[].runId": [
+          "string"
+        ],
+        "data.receipts[].scope": [
+          "string"
+        ],
+        "data.receipts[].sourcePaths": [
+          "array"
+        ],
+        "data.receipts[].sourcePaths[]": [
+          "string"
+        ],
+        "data.receipts[].surface": [
+          "string"
+        ],
+        "data.receipts[].title": [
+          "string"
+        ],
+        "data.receipts[].toConnectedFolderId": [
+          "string"
+        ],
+        "data.receipts[].totalBytes": [
+          "number"
+        ],
+        "data.truncated": [
+          "boolean"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "automation-run": {
+      "command": "automations.run",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.automationId": [
+          "string"
+        ],
+        "data.run": [
+          "object"
+        ],
+        "data.run.runId": [
+          "string"
+        ],
+        "data.run.state": [
+          "string"
+        ],
+        "data.title": [
+          "string"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "automation-show": {
+      "command": "automations.show",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.automation": [
+          "object"
+        ],
+        "data.automation.automationId": [
+          "string"
+        ],
+        "data.automation.digest": [
+          "string"
+        ],
+        "data.automation.enabledAt": [
+          "string"
+        ],
+        "data.automation.grants": [
+          "array"
+        ],
+        "data.automation.grants[]": [
+          "object"
+        ],
+        "data.automation.grants[].digest": [
+          "string"
+        ],
+        "data.automation.grants[].enabledAt": [
+          "string"
+        ],
+        "data.automation.grants[].requestId": [
+          "string"
+        ],
+        "data.automation.grants[].surface": [
+          "string"
+        ],
+        "data.automation.health": [
+          "string"
+        ],
+        "data.automation.referencedConnectedFolderIds": [
+          "array"
+        ],
+        "data.automation.referencedConnectedFolderIds[]": [
+          "string"
+        ],
+        "data.automation.stepCount": [
+          "number"
+        ],
+        "data.automation.steps": [
+          "array"
+        ],
+        "data.automation.steps[]": [
+          "object"
+        ],
+        "data.automation.steps[].fromConnectedFolderId": [
+          "string"
+        ],
+        "data.automation.steps[].fromConnectedFolderName": [
+          "string"
+        ],
+        "data.automation.steps[].id": [
+          "string"
+        ],
+        "data.automation.steps[].kind": [
+          "string"
+        ],
+        "data.automation.steps[].source": [
+          "object"
+        ],
+        "data.automation.steps[].source.kind": [
+          "string"
+        ],
+        "data.automation.steps[].source.paths": [
+          "array"
+        ],
+        "data.automation.steps[].source.paths[]": [
+          "string"
+        ],
+        "data.automation.steps[].to": [
+          "string"
+        ],
+        "data.automation.steps[].toConnectedFolderId": [
+          "string"
+        ],
+        "data.automation.steps[].toConnectedFolderName": [
+          "string"
+        ],
+        "data.automation.title": [
+          "string"
+        ],
+        "data.automation.trigger": [
+          "object"
+        ],
+        "data.automation.trigger.kind": [
+          "string"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "automation-status": {
+      "command": "automations.status",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.automationId": [
+          "string"
+        ],
+        "data.run": [
+          "object"
+        ],
+        "data.run.finishedAt": [
+          "string"
+        ],
+        "data.run.outcome": [
+          "string"
+        ],
+        "data.run.runId": [
+          "string"
+        ],
+        "data.run.startedAt": [
+          "string"
+        ],
+        "data.run.state": [
+          "string"
+        ],
+        "data.title": [
+          "string"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "automation-stop-idle": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": "conflict",
+      "exitCode": 5,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "automation-wait": {
+      "command": "automations.status",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.automationId": [
+          "string"
+        ],
+        "data.run": [
+          "object"
+        ],
+        "data.run.finishedAt": [
+          "string"
+        ],
+        "data.run.outcome": [
+          "string"
+        ],
+        "data.run.runId": [
+          "string"
+        ],
+        "data.run.startedAt": [
+          "string"
+        ],
+        "data.run.state": [
+          "string"
+        ],
+        "data.title": [
+          "string"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "create": {
+      "command": "files.create",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ],
+        "data.created": [
+          "boolean"
+        ],
+        "data.kind": [
+          "string"
+        ],
+        "data.path": [
+          "string"
+        ],
+        "data.safetyCheckpointId": [
+          "string"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "delete": {
+      "command": "files.delete",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ],
+        "data.deleted": [
+          "boolean"
+        ],
+        "data.kind": [
+          "string"
+        ],
+        "data.path": [
+          "string"
+        ],
+        "data.recovery": [
+          "object"
+        ],
+        "data.recovery.kind": [
+          "string"
+        ],
+        "data.safetyCheckpointId": [
+          "string"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "history-save": {
+      "command": "history.save",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.checkpoint": [
+          "object"
+        ],
+        "data.checkpoint.checkpointId": [
+          "string"
+        ],
+        "data.checkpoint.createdAt": [
+          "string"
+        ],
+        "data.checkpoint.fileCount": [
+          "number"
+        ],
+        "data.checkpoint.label": [
+          "string"
+        ],
+        "data.checkpoint.reason": [
+          "string"
+        ],
+        "data.checkpoint.scope": [
+          "string"
+        ],
+        "data.checkpoint.skippedFileCount": [
+          "number"
+        ],
+        "data.checkpoint.totalBytes": [
+          "number"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ],
+        "data.created": [
+          "boolean"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "instructions-set": {
+      "command": "connected-folders.worker.instructions",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ],
+        "data.instructions": [
+          "string"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "mkdir": {
+      "command": "files.mkdir",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ],
+        "data.created": [
+          "boolean"
+        ],
+        "data.kind": [
+          "string"
+        ],
+        "data.path": [
+          "string"
+        ],
+        "data.safetyCheckpointId": [
+          "string"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "move": {
+      "command": "files.move",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ],
+        "data.fromPath": [
+          "string"
+        ],
+        "data.kind": [
+          "string"
+        ],
+        "data.path": [
+          "string"
+        ],
+        "data.safetyCheckpointId": [
+          "string"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "receipt": {
+      "command": "receipts.show",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.acceptedAt": [
+          "string"
+        ],
+        "data.command": [
+          "string"
+        ],
+        "data.decideBy": [
+          "null"
+        ],
+        "data.journalSince": [
+          "null"
+        ],
+        "data.receipt": [
+          "object"
+        ],
+        "data.receipt.at": [
+          "string"
+        ],
+        "data.receipt.command": [
+          "string"
+        ],
+        "data.receipt.connectedFolderId": [
+          "string"
+        ],
+        "data.receipt.outcome": [
+          "string"
+        ],
+        "data.receipt.requestId": [
+          "string"
+        ],
+        "data.receipt.surface": [
+          "string"
+        ],
+        "data.receipt.undoRef": [
+          "object"
+        ],
+        "data.receipt.undoRef.kind": [
+          "string"
+        ],
+        "data.receipt.undoRef.value": [
+          "string"
+        ],
+        "data.requestId": [
+          "string"
+        ],
+        "data.running": [
+          "boolean"
+        ],
+        "data.settledAt": [
+          "string"
+        ],
+        "data.state": [
+          "string"
+        ],
+        "data.summary": [
+          "string"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "refuse-replay": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": "conflict",
+      "exitCode": 5,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "register": {
+      "command": "connected-folders.register",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "register-second": {
+      "command": "connected-folders.register",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "rename": {
+      "command": "files.rename",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ],
+        "data.fromPath": [
+          "string"
+        ],
+        "data.kind": [
+          "string"
+        ],
+        "data.path": [
+          "string"
+        ],
+        "data.priorName": [
+          "string"
+        ],
+        "data.safetyCheckpointId": [
+          "string"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "role-set": {
+      "command": "connected-folders.role.set",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.changed": [
+          "boolean"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ],
+        "data.previousRole": [
+          "null"
+        ],
+        "data.role": [
+          "object"
+        ],
+        "data.role.purpose": [
+          "string"
+        ],
+        "data.role.updatedAt": [
+          "string"
+        ],
+        "data.role.version": [
+          "number"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "unregister": {
+      "command": "connected-folders.unregister",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.cleanupPending": [
+          "boolean"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ],
+        "data.removed": [
+          "boolean"
+        ],
+        "data.storage": [
+          "string"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "unregister-second": {
+      "command": "connected-folders.unregister",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.cleanupPending": [
+          "boolean"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ],
+        "data.removed": [
+          "boolean"
+        ],
+        "data.storage": [
+          "string"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    }
+  },
+  "cliSha256": "707d5d54569ee1a2db6ff8b804f6ac9440edb3170fd6ac5636fcc3a0858227ce",
+  "scenario": "CLI-02 released and native file and Automation effects",
+  "variant": "native"
+}

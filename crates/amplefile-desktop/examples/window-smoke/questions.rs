@@ -3,7 +3,7 @@ use amplefile_engine::{Harness, TurnRequest};
 use amplefile_host::{ConversationAct, HostClient, Surface};
 use std::os::unix::ffi::OsStrExt;
 
-struct Manager(Option<Child>);
+pub(super) struct Manager(Option<Child>);
 impl Drop for Manager {
     fn drop(&mut self) {
         if let Some(wm) = self.0.as_mut() {
@@ -12,7 +12,7 @@ impl Drop for Manager {
         }
     }
 }
-fn private_manager(evidence: &Path) -> Result<Manager> {
+pub(super) fn private_manager(evidence: &Path) -> Result<Manager> {
     let display = env::var("DISPLAY")?;
     let display = display.split('.').next().unwrap_or("");
     if !display

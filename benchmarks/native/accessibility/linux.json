@@ -1,6 +1,6 @@
 {
   "scenario": "A11Y-01 Linux AT-SPI",
-  "desktopSha256": "47ad1785fb1b1e728d6ddd6dcc44251924a6acf25f2c0b2dfe04b63b37b16ffe",
+  "desktopSha256": "22ed3f335db7cbdac4121030660da12b7b7984ebe4cb5d7afabba41c4d81a854",
   "fileRole": "list item",
   "atspiRole": 32,
   "checks": [
@@ -10,6 +10,9 @@
     "restored one saved file version through its accessible History control",
     "activated Undo Restore and verified exact original bytes",
     "activated Search via AT-SPI Action",
-    "observed named native search input"
+    "observed named native search input",
+    "changed and persisted text size through the Settings window",
+    "applied the Paper preset, undid the palette, and retained the selected text size",
+    "opened AI Models and read the model search control"
   ]
 }

@@ -1,0 +1,69 @@
+{
+  "compatible": false,
+  "failed": [
+    {
+      "case": "automation-delete",
+      "differences": [
+        "fields.data.recovery",
+        "fields.data.recovery.kind",
+        "fields.data.recovery.receiptId"
+      ]
+    },
+    {
+      "case": "automation-receipts",
+      "differences": [
+        "fields.data.receipts[].cause.surface",
+        "fields.data.receipts[].detail"
+      ]
+    },
+    {
+      "case": "history-save",
+      "differences": [
+        "fields.data.checkpoint.skippedFileCount"
+      ]
+    },
+    {
+      "case": "move",
+      "differences": [
+        "fields.data.priorName"
+      ]
+    },
+    {
+      "case": "receipt",
+      "differences": [
+        "fields.data.receipt.checkpointId",
+        "fields.data.receipt.v"
+      ]
+    }
+  ],
+  "failedCount": 5,
+  "nativeCliSha256": "4d6e9fbec2b88611b377ad7de53282cabeac9a733c60130e581f9bcccde595d0",
+  "nativeEvidenceSha256": "b29af7fac4b51b80bc23f371f2e76f3b4f82db15c2238b7e450564074e33f994",
+  "passed": [
+    "add",
+    "automation-disable",
+    "automation-enable",
+    "automation-enable-again",
+    "automation-list",
+    "automation-run",
+    "automation-show",
+    "automation-status",
+    "automation-stop-idle",
+    "automation-wait",
+    "create",
+    "delete",
+    "instructions-set",
+    "mkdir",
+    "refuse-replay",
+    "register",
+    "register-second",
+    "rename",
+    "role-set",
+    "unregister",
+    "unregister-second"
+  ],
+  "passedCount": 21,
+  "releaseEvidenceSha256": "978d361379e451cb9a687ef919c5feb7fca739e306068aa44474feb00b37893f",
+  "releasedCliSha256": "4b5a394780538508df733e8dc83711ee9d946cc8f74e6b337094f40a93aba7f3",
+  "scenario": "CLI-02 released and native file and Automation effects"
+}

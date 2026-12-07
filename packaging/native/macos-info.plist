@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>com.amplefile.desktop.rust-development</string>
+<key>CFBundleExecutable</key><string>amplefile-desktop</string>
+<key>CFBundleName</key><string>AmpleFile Rust Development</string>
+<key>CFBundleDisplayName</key><string>AmpleFile Rust Development</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleIconFile</key><string>icon.icns</string>
+<key>CFBundleVersion</key><string>@VERSION@</string>
+<key>CFBundleShortVersionString</key><string>@VERSION@</string>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSDesktopFolderUsageDescription</key><string>AmpleFile shows your Desktop in its file manager.</string>
+<key>NSDocumentsFolderUsageDescription</key><string>AmpleFile shows your Documents in its file manager.</string>
+<key>NSDownloadsFolderUsageDescription</key><string>AmpleFile shows your Downloads in its file manager.</string>
+<key>NSRemovableVolumesUsageDescription</key><string>AmpleFile shows files on drives you open in its file manager.</string>
+<key>NSNetworkVolumesUsageDescription</key><string>AmpleFile shows files on network drives you open in its file manager.</string>
+<key>CFBundleDocumentTypes</key><array><dict>
+<key>CFBundleTypeName</key><string>Folder</string>
+<key>CFBundleTypeRole</key><string>Viewer</string>
+<key>LSHandlerRank</key><string>Alternate</string>
+<key>LSItemContentTypes</key><array><string>public.folder</string></array>
+</dict></array>
+</dict></plist>

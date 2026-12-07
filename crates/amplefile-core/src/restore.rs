@@ -455,6 +455,23 @@ pub struct CheckpointGuard {
     roots: BTreeMap<String, Option<Vec<u8>>>,
 }
 impl CheckpointGuard {
+    /// Exact path evidence from a targeted restore. Full-folder checkpoints
+    /// do not authorize rebinding a previously observed filesystem identity.
+    pub fn observed(&self, relative: &Path) -> Option<Option<&[u8]>> {
+        self.roots.get(relative.to_str()?).map(|s| s.as_deref())
+    }
+    pub fn present_roots(&self) -> impl Iterator<Item = (&Path, &[u8])> {
+        self.roots
+            .iter()
+            .filter_map(|(p, stamp)| Some((Path::new(p), stamp.as_deref()?)))
+    }
+    pub fn replace_exact(&mut self, relative: &Path, before: &[u8], after: &[u8]) {
+        if let Some(Some(pin)) = relative.to_str().and_then(|p| self.roots.get_mut(p))
+            && pin.as_slice() == before
+        {
+            *pin = after.to_vec();
+        }
+    }
     pub fn carry_result(&mut self, actual: &Self) {
         if self.folder_root == actual.folder_root {
             for (path, stamp) in &actual.roots {

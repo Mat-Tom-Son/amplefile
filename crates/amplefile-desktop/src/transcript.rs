@@ -22,6 +22,7 @@ pub struct Transcript {
     pub list: ListState,
     portable: Vec<usize>,
     persisted: HashSet<String>,
+    pictures: HashSet<String>,
     tail: Vec<Line>,
     follow: Rc<Cell<bool>>,
 }
@@ -39,6 +40,7 @@ impl Transcript {
             compact_scroll: Default::default(),
             portable: vec![],
             persisted: HashSet::new(),
+            pictures: HashSet::new(),
             tail: vec![],
         }
     }
@@ -48,6 +50,11 @@ impl Transcript {
             .enumerate()
             .filter(|(_, m)| matches!(m.role.as_str(), "user" | "assistant"))
             .map(|(i, _)| i)
+            .collect();
+        self.pictures = messages
+            .iter()
+            .flat_map(crate::chat_pictures::portable)
+            .filter_map(|img| img.get("id")?.as_str().map(str::to_owned))
             .collect();
         self.persisted = messages.iter().map(|m| m.id.clone()).collect();
         self.tail.clear();
@@ -79,20 +86,24 @@ impl Transcript {
                 self.tail.push(Line::Working(i));
             }
         }
-        for (i, t) in turns
-            .iter()
-            .enumerate()
-            .filter(|(_, t)| !t.status.is_terminal())
-        {
-            let limit = if crate::appearance::current_step_only() {
+        for (i, t) in turns.iter().enumerate() {
+            let active = !t.status.is_terminal();
+            let count = if crate::appearance::current_step_only() {
                 1
             } else {
                 8
             };
-            for j in t.tools.len().saturating_sub(limit)..t.tools.len() {
-                self.tail.push(Line::Tool(i, j));
+            let visible_from = t.tools.len().saturating_sub(count);
+            for (j, tool) in t.tools.iter().enumerate() {
+                if let Some(image) = &tool.image {
+                    if !self.pictures.contains(&image.id) {
+                        self.tail.push(Line::Tool(i, j));
+                    }
+                } else if active && j >= visible_from {
+                    self.tail.push(Line::Tool(i, j));
+                }
             }
-            question |= t.interaction.is_some();
+            question |= active && t.interaction.is_some();
         }
         if question {
             self.tail.push(Line::Question);

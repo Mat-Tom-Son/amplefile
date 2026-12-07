@@ -282,7 +282,7 @@ pub(crate) fn normalize(mut v: Value) -> io::Result<Value> {
                     keys(step, &["id", "kind", "message", "model"])?;
                 }
                 let message = field(step, "message")?;
-                if message.len() > 4 * 1024 * 1024 {
+                if message.len() > crate::limits::DECLARED_MESSAGE_BYTES {
                     return Err(invalid("Automation message exceeds 4 MiB."));
                 }
                 if version >= 4 {

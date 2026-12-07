@@ -1,10 +1,14 @@
 //! Read a real installed-smoke profile in both applications, then verify Rust
 //! writes at the released CLI. Requires a disposable profile seeded by the
 //! Linux release's scripts/linux-installed-smoke.mjs.
+#[path = "profile_journey/contracts.rs"]
+mod contracts;
+#[path = "profile_journey/engine.rs"]
+mod engine;
 #[path = "profile_journey/idle.rs"]
 mod idle;
-#[path="profile_journey/contracts.rs"] mod contracts;
-#[path="profile_journey/mutations.rs"] mod mutations;
+#[path = "profile_journey/mutations.rs"]
+mod mutations;
 #[path = "profile_journey/worker.rs"]
 mod worker;
 use serde_json::{Value, json};
@@ -85,6 +89,7 @@ impl App {
             "LC_ALL",
             "LD_LIBRARY_PATH",
             "VK_DRIVER_FILES",
+            "FUSERMOUNT_PROG",
             "XDG_RUNTIME_DIR",
             "DBUS_SESSION_BUS_ADDRESS",
         ] {
@@ -109,7 +114,7 @@ impl App {
         let token = self.root.join(if self.release {
             "state/cli/act-token.json"
         } else {
-            "state/native-host/session"
+            "state/native-host/cli-session"
         });
         let previous = fs::read(&token).ok();
         let tag = format!("{}-{}", self.root.display(), std::process::id());
@@ -142,8 +147,10 @@ impl App {
         let output = self.command(&self.cli).args(args).arg("--json").output()?;
         let reply: Value = serde_json::from_slice(&output.stdout).map_err(|e| {
             format!(
-                "{}: {e} {}",
+                "{} ({}): {e}, stdout {} bytes, stderr {}",
                 args[0],
+                output.status,
+                output.stdout.len(),
                 String::from_utf8_lossy(&output.stderr)
             )
         })?;
@@ -158,6 +165,9 @@ impl App {
     }
 }
 fn main() -> Result<()> {
+    if engine::vendor_entry()? {
+        return Ok(());
+    }
     let a = env::args_os()
         .skip(1)
         .map(PathBuf::from)
@@ -167,16 +177,45 @@ fn main() -> Result<()> {
             "Usage: profile_journey native|native-read|release|native-turn|release-turn DESKTOP CLI SEEDED_PROFILE NEW_RECEIPT".into(),
         );
     };
-    let mutate=matches!(mode.to_str(),Some("release-mutate"|"native-mutate"));
-    let contract=matches!(mode.to_str(),Some("release-contract"|"native-contract"));
-    let idle = matches!(mode.to_str(), Some("release-idle" | "native-idle"));
+    let mcp = mode == Path::new("native-harness-tools");
+    let reuse_probe = mode == Path::new("pi-reuse");
+    let recovery_score = matches!(mode.to_str(), Some("release-recovery" | "native-recovery"));
+    let auto_score = matches!(mode.to_str(), Some("release-auto" | "native-auto"));
+    let engine_score = matches!(mode.to_str(), Some("release-engine" | "native-engine"));
+    let chats = matches!(mode.to_str(), Some("release-chats" | "native-chats"));
+    let mutate = matches!(mode.to_str(), Some("release-mutate" | "native-mutate"));
+    let contract = matches!(mode.to_str(), Some("release-contract" | "native-contract"));
+    let two_windows = matches!(mode.to_str(), Some("release-idle-two" | "native-idle-two"));
+    let idle = two_windows || matches!(mode.to_str(), Some("release-idle" | "native-idle"));
     let release = matches!(
         mode.to_str(),
-        Some("release" | "release-turn" | "release-idle" | "release-contract" | "release-mutate")
+        Some(
+            "release-recovery"
+                | "release-auto"
+                | "release-chats"
+                | "release-engine"
+                | "release"
+                | "release-turn"
+                | "release-idle"
+                | "release-idle-two"
+                | "release-contract"
+                | "release-mutate"
+        )
     );
     let turn = mode == Path::new("native-turn") || mode == Path::new("release-turn");
     ensure(
-        mutate || contract || idle || release || turn || mode == Path::new("native") || mode == Path::new("native-read"),
+        mcp || reuse_probe
+            || recovery_score
+            || auto_score
+            || engine_score
+            || chats
+            || mutate
+            || contract
+            || idle
+            || release
+            || turn
+            || mode == Path::new("native")
+            || mode == Path::new("native-read"),
         "Choose native or release.",
     )?;
     ensure(!output.exists(), "Choose a new receipt.")?;
@@ -188,11 +227,27 @@ fn main() -> Result<()> {
     )?;
     let mut app = App {
         root: root.clone(),
-        cli: cli.canonicalize()?,
+        // Some packaged formats select the CLI from its symlink name.
+        cli: std::path::absolute(cli)?,
         desktop: desktop.canonicalize()?,
         release,
         observations: vec![],
     };
+    if mcp {
+        return engine::qualify_tools(&mut app, &seed, output);
+    }
+    if reuse_probe {
+        return engine::reuse(&app, output);
+    }
+    if recovery_score {
+        return engine::recovery(&mut app, &seed, output);
+    }
+    if auto_score {
+        return engine::automation(&mut app, &seed, output);
+    }
+    if engine_score {
+        return engine::run(&mut app, &seed, output);
+    }
     let peer = if turn && !release {
         Some(worker::Provider::start(&root, string(&seed, "nonce")?)?)
     } else {
@@ -202,10 +257,17 @@ fn main() -> Result<()> {
         idle::enable(&root, string(&seed, "connectedFolderId")?)?;
     }
     let _window = app.open()?;
-    if mutate {return mutations::run(&app,output);}
-    if contract {return contracts::run(&app,&seed,output);}
+    if chats {
+        return mutations::chats(&app, output);
+    }
+    if mutate {
+        return mutations::run(&app, output);
+    }
+    if contract {
+        return contracts::run(&app, &seed, output);
+    }
     if idle {
-        return idle::run(&mut app, &_window, &seed, output);
+        return idle::run(&mut app, &_window, &seed, output, two_windows);
     }
     if turn {
         let checks = worker::check(&mut app, &seed)?;

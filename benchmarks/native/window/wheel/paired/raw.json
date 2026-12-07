@@ -1,0 +1,860 @@
+{
+  "candidateBinarySha256": "1436ba5bcd4f45674bbaf8329f2bddf6db6cf952c36478d0a15708470edcbe5c",
+  "candidateEngineSha256": "865a2ff317c56c6d8d620d525ebec501b6880b69be4d2b308dfddaf0cd7dcddd",
+  "display": "1440x900 at 24-bit; each client 1280x800",
+  "manager": "Openbox",
+  "oracleSha256": "20eba048414922920548fe4e4f30c5c76ed203c5d6d4460cceb1b458ccc1dac7",
+  "pollMs": 8,
+  "releaseAsarSha256": "3ac6b9818c3018c73af076ddaa8855fb3894c327293d3f2c878b7245f6143b27",
+  "releaseBinarySha256": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+  "trials": [
+    {
+      "app": "released",
+      "endFilenameColumnOCR": "Item-9977.txt\nItem-9978.txt\nItem-9979.txt\nItem-9980.txt\nItem-9981.txt\nItem-9982.txt\nItem-9983.txt\nItem-9984.txt\nItem-9985.txt\nItem-9986.txt\nItem-9987.txt\nItem-9988.txt\nItem-9989.txt\nItem-9990.txt\nItem-9991.txt\nItem-9992.txt\nItem-9993.txt\nItem-9994.txt\nItem-9995.txt\nItem-9996.txt\nItem-9997.txt\nItem-9998.txt\nItem-9999.txt\nZZZ END OF FOLDER.txt\n",
+      "endKeyReachedLast": true,
+      "endScreenshotSha256": "f1f822bf7d15f01916e450e9572d702cf863c09a83e7d1d513b18d428668206c",
+      "entries": 10000,
+      "loadavg": "2.88 7.47 8.44 1/1410 886869",
+      "memoryAtSelection": {
+        "processes": [
+          {
+            "name": "amplefile-deskt",
+            "pid": 887150,
+            "pssKiB": 157044,
+            "rssKiB": 246128
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 887153,
+            "pssKiB": 13224,
+            "rssKiB": 60652
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 887154,
+            "pssKiB": 11344,
+            "rssKiB": 61352
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 887156,
+            "pssKiB": 4355,
+            "rssKiB": 15212
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 887184,
+            "pssKiB": 69997,
+            "rssKiB": 151384
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 887186,
+            "pssKiB": 25568,
+            "rssKiB": 83668
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 887274,
+            "pssKiB": 96826,
+            "rssKiB": 166880
+          },
+          {
+            "name": "node-MainThread",
+            "pid": 887335,
+            "pssKiB": 288516,
+            "rssKiB": 313672
+          },
+          {
+            "name": "udevadm",
+            "pid": 887346,
+            "pssKiB": 3610,
+            "rssKiB": 9248
+          },
+          {
+            "name": "findmnt",
+            "pid": 887347,
+            "pssKiB": 600,
+            "rssKiB": 3448
+          }
+        ],
+        "pssKiB": 671084,
+        "rssKiB": 1111644
+      },
+      "pair": 1,
+      "rowsMs": 1335.879545,
+      "selectedMs": 1474.995066,
+      "wheelFilenameColumnOCR": "Item-0056.txt\nItem-0057.txt\nItem-0058.txt\nItem-0059.txt\nItem-0060.txt\nItem-0061.txt\nItem-0062.txt\nItem-0063.txt\nItem-0064.txt\nItem-0065.txt\nItem-0066.txt\nItem-0067.txt\nItem-0068.txt\nItem-0069.txt\nItem-0070.txt\nItem-0071.txt\nItem-0072.txt\nItem-0073.txt\nItem-0074.txt\nItem-0075.txt\nItem-0076.txt\nItem-0077.txt\nItem-0078.txt\nItem-0079.txt\nItem-0080.txt\n",
+      "wheelMs": [
+        24.736178000000002,
+        8.361194000000001,
+        16.642197,
+        24.749743000000002,
+        16.613483,
+        8.456393,
+        16.541487,
+        8.434420999999999,
+        16.814692,
+        8.345414,
+        16.780577,
+        16.582614999999997
+      ],
+      "wheelScreenshotSha256": "442dce30c0e256c97ceb54196df65af1f19f934701bee46792daeb58434385c5"
+    },
+    {
+      "app": "rust",
+      "endFilenameColumnOCR": "Item-9976.txt\nItem-9977.txt\nItem-9978.txt\nItem-9979.txt\nItem-9980.txt\nItem-9981.txt\nItem-9982.txt\nItem-9983.txt\nItem-9984.txt\nItem-9985.txt\nItem-9986.txt\nItem-9987.txt\nItem-9988.txt\nItem-9989.txt\nItem-9990.txt\nItem-9991.txt\nItem-9992.txt\nItem-9993.txt\nItem-9994.txt\nItem-9995.txt\nItem-9996.txt\nItem-9997.txt\nItem-9998.txt\nItem-9999.txt\n‘ZZZENDOFFOLDER Dt =\n",
+      "endKeyReachedLast": true,
+      "endScreenshotSha256": "3655184988395140645355efe237adf07d8a022a16be9ef1134f28f5514dc0e4",
+      "entries": 10000,
+      "loadavg": "2.82 7.23 8.35 3/1412 887620",
+      "memoryAtSelection": {
+        "processes": [
+          {
+            "name": "amplefile-deskt",
+            "pid": 887714,
+            "pssKiB": 121118,
+            "rssKiB": 146060
+          },
+          {
+            "name": "amplefile-engin",
+            "pid": 887762,
+            "pssKiB": 10980,
+            "rssKiB": 13532
+          }
+        ],
+        "pssKiB": 132098,
+        "rssKiB": 159592
+      },
+      "pair": 1,
+      "rowsMs": 156.254372,
+      "selectedMs": 185.428611,
+      "wheelFilenameColumnOCR": "eM-VUS0.TXT\nItem-0057.txt\nItem-0058.txt\nItem-0059.txt\nItem-0060.txt\nItem-0061.txt\n\nItem-0062.txt\nItem-0063.txt\nItem-0064.txt\nItem-0065.txt\nItem-0066.txt\nItem-0067.txt\nItem-0068.txt\nItem-0069.txt\nItem-0070.txt\nItem-0071.txt\n\nItem-0072.txt\n\nItem-0073.txt\nItem-0074.txt\nItem-0075.txt\nItem-0076.txt\nItem-0077.txt\n\nItem-0078.txt\nItem-0079.txt\nItem-0080.txt\nHam_N081 tt\n",
+      "wheelMs": [
+        27.315831,
+        36.404634,
+        38.720672,
+        25.760254,
+        26.16685,
+        25.929343,
+        24.923029,
+        36.857046,
+        35.816717999999995,
+        27.800403000000003,
+        19.652541999999997,
+        19.308804
+      ],
+      "wheelScreenshotSha256": "6fba70bf82c70fb7c649b4bb8ff9199db312a5c943f9bcf194d5af0bf762d77f"
+    },
+    {
+      "app": "rust",
+      "endFilenameColumnOCR": "Item-9976.txt\nItem-9977.txt\nItem-9978.txt\nItem-9979.txt\nItem-9980.txt\nItem-9981.txt\nItem-9982.txt\nItem-9983.txt\nItem-9984.txt\nItem-9985.txt\nItem-9986.txt\nItem-9987.txt\nItem-9988.txt\nItem-9989.txt\nItem-9990.txt\nItem-9991.txt\nItem-9992.txt\nItem-9993.txt\nItem-9994.txt\nItem-9995.txt\nItem-9996.txt\nItem-9997.txt\nItem-9998.txt\nItem-9999.txt\n‘ZZZENDOFFOLDER Dt =\n",
+      "endKeyReachedLast": true,
+      "endScreenshotSha256": "3655184988395140645355efe237adf07d8a022a16be9ef1134f28f5514dc0e4",
+      "entries": 10000,
+      "loadavg": "2.83 7.16 8.32 1/1411 887907",
+      "memoryAtSelection": {
+        "processes": [
+          {
+            "name": "amplefile-deskt",
+            "pid": 887980,
+            "pssKiB": 121072,
+            "rssKiB": 145920
+          },
+          {
+            "name": "amplefile-engin",
+            "pid": 888027,
+            "pssKiB": 11001,
+            "rssKiB": 13548
+          }
+        ],
+        "pssKiB": 132073,
+        "rssKiB": 159468
+      },
+      "pair": 2,
+      "rowsMs": 128.585947,
+      "selectedMs": 154.051917,
+      "wheelFilenameColumnOCR": "eM-VUS0.TXT\nItem-0057.txt\nItem-0058.txt\nItem-0059.txt\nItem-0060.txt\nItem-0061.txt\n\nItem-0062.txt\nItem-0063.txt\nItem-0064.txt\nItem-0065.txt\nItem-0066.txt\nItem-0067.txt\nItem-0068.txt\nItem-0069.txt\nItem-0070.txt\nItem-0071.txt\n\nItem-0072.txt\n\nItem-0073.txt\nItem-0074.txt\nItem-0075.txt\nItem-0076.txt\nItem-0077.txt\n\nItem-0078.txt\nItem-0079.txt\nItem-0080.txt\nHam_N081 tt\n",
+      "wheelMs": [
+        28.508526,
+        25.778928999999998,
+        16.537008999999998,
+        26.932069,
+        35.450008,
+        38.690105,
+        33.306294,
+        35.794556,
+        35.87622,
+        34.71735,
+        33.988989,
+        22.203121
+      ],
+      "wheelScreenshotSha256": "6fba70bf82c70fb7c649b4bb8ff9199db312a5c943f9bcf194d5af0bf762d77f"
+    },
+    {
+      "app": "released",
+      "endFilenameColumnOCR": "Item-9977.txt\nItem-9978.txt\nItem-9979.txt\nItem-9980.txt\nItem-9981.txt\nItem-9982.txt\nItem-9983.txt\nItem-9984.txt\nItem-9985.txt\nItem-9986.txt\nItem-9987.txt\nItem-9988.txt\nItem-9989.txt\nItem-9990.txt\nItem-9991.txt\nItem-9992.txt\nItem-9993.txt\nItem-9994.txt\nItem-9995.txt\nItem-9996.txt\nItem-9997.txt\nItem-9998.txt\nItem-9999.txt\nZZZ END OF FOLDER.txt\n",
+      "endKeyReachedLast": true,
+      "endScreenshotSha256": "f1f822bf7d15f01916e450e9572d702cf863c09a83e7d1d513b18d428668206c",
+      "entries": 10000,
+      "loadavg": "2.69 7.06 8.28 1/1411 888143",
+      "memoryAtSelection": {
+        "processes": [
+          {
+            "name": "amplefile-deskt",
+            "pid": 888990,
+            "pssKiB": 157291,
+            "rssKiB": 246008
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 888993,
+            "pssKiB": 13495,
+            "rssKiB": 61056
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 888994,
+            "pssKiB": 11405,
+            "rssKiB": 61284
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 888996,
+            "pssKiB": 4314,
+            "rssKiB": 14992
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 889023,
+            "pssKiB": 69659,
+            "rssKiB": 150296
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 889025,
+            "pssKiB": 26260,
+            "rssKiB": 84216
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 889098,
+            "pssKiB": 96389,
+            "rssKiB": 165960
+          },
+          {
+            "name": "node-MainThread",
+            "pid": 889156,
+            "pssKiB": 286553,
+            "rssKiB": 305224
+          },
+          {
+            "name": "udevadm",
+            "pid": 889165,
+            "pssKiB": 3608,
+            "rssKiB": 9272
+          },
+          {
+            "name": "findmnt",
+            "pid": 889166,
+            "pssKiB": 603,
+            "rssKiB": 3456
+          }
+        ],
+        "pssKiB": 669577,
+        "rssKiB": 1101764
+      },
+      "pair": 2,
+      "rowsMs": 1150.209049,
+      "selectedMs": 1281.1344179999999,
+      "wheelFilenameColumnOCR": "Item-0056.txt\nItem-0057.txt\nItem-0058.txt\nItem-0059.txt\nItem-0060.txt\nItem-0061.txt\nItem-0062.txt\nItem-0063.txt\nItem-0064.txt\nItem-0065.txt\nItem-0066.txt\nItem-0067.txt\nItem-0068.txt\nItem-0069.txt\nItem-0070.txt\nItem-0071.txt\nItem-0072.txt\nItem-0073.txt\nItem-0074.txt\nItem-0075.txt\nItem-0076.txt\nItem-0077.txt\nItem-0078.txt\nItem-0079.txt\nItem-0080.txt\n",
+      "wheelMs": [
+        24.749101999999997,
+        8.349232,
+        16.517772,
+        8.461032,
+        16.601751,
+        8.463927,
+        16.765208,
+        8.313975,
+        16.707779,
+        8.391821,
+        16.634342,
+        16.937452
+      ],
+      "wheelScreenshotSha256": "442dce30c0e256c97ceb54196df65af1f19f934701bee46792daeb58434385c5"
+    },
+    {
+      "app": "released",
+      "endFilenameColumnOCR": "Item-9977.txt\nItem-9978.txt\nItem-9979.txt\nItem-9980.txt\nItem-9981.txt\nItem-9982.txt\nItem-9983.txt\nItem-9984.txt\nItem-9985.txt\nItem-9986.txt\nItem-9987.txt\nItem-9988.txt\nItem-9989.txt\nItem-9990.txt\nItem-9991.txt\nItem-9992.txt\nItem-9993.txt\nItem-9994.txt\nItem-9995.txt\nItem-9996.txt\nItem-9997.txt\nItem-9998.txt\nItem-9999.txt\nZZZ END OF FOLDER.txt\n",
+      "endKeyReachedLast": true,
+      "endScreenshotSha256": "f1f822bf7d15f01916e450e9572d702cf863c09a83e7d1d513b18d428668206c",
+      "entries": 10000,
+      "loadavg": "2.68 6.84 8.19 1/1424 889522",
+      "memoryAtSelection": {
+        "processes": [
+          {
+            "name": "amplefile-deskt",
+            "pid": 890023,
+            "pssKiB": 156636,
+            "rssKiB": 245996
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 890026,
+            "pssKiB": 13266,
+            "rssKiB": 61296
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 890027,
+            "pssKiB": 11372,
+            "rssKiB": 61708
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 890029,
+            "pssKiB": 4374,
+            "rssKiB": 15284
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 890078,
+            "pssKiB": 69663,
+            "rssKiB": 151476
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 890081,
+            "pssKiB": 25882,
+            "rssKiB": 83784
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 890152,
+            "pssKiB": 97921,
+            "rssKiB": 167328
+          },
+          {
+            "name": "node-MainThread",
+            "pid": 890208,
+            "pssKiB": 295157,
+            "rssKiB": 313920
+          },
+          {
+            "name": "udevadm",
+            "pid": 890234,
+            "pssKiB": 3594,
+            "rssKiB": 9268
+          },
+          {
+            "name": "findmnt",
+            "pid": 890235,
+            "pssKiB": 535,
+            "rssKiB": 3516
+          }
+        ],
+        "pssKiB": 678400,
+        "rssKiB": 1113576
+      },
+      "pair": 3,
+      "rowsMs": 1246.871674,
+      "selectedMs": 1394.424442,
+      "wheelFilenameColumnOCR": "Item-0056.txt\nItem-0057.txt\nItem-0058.txt\nItem-0059.txt\nItem-0060.txt\nItem-0061.txt\nItem-0062.txt\nItem-0063.txt\nItem-0064.txt\nItem-0065.txt\nItem-0066.txt\nItem-0067.txt\nItem-0068.txt\nItem-0069.txt\nItem-0070.txt\nItem-0071.txt\nItem-0072.txt\nItem-0073.txt\nItem-0074.txt\nItem-0075.txt\nItem-0076.txt\nItem-0077.txt\nItem-0078.txt\nItem-0079.txt\nItem-0080.txt\n",
+      "wheelMs": [
+        24.79091,
+        16.620536,
+        8.404165,
+        16.505148000000002,
+        8.402181,
+        16.544313000000002,
+        8.362657,
+        16.444555,
+        16.798800999999997,
+        8.569656,
+        8.561931,
+        16.730933
+      ],
+      "wheelScreenshotSha256": "442dce30c0e256c97ceb54196df65af1f19f934701bee46792daeb58434385c5"
+    },
+    {
+      "app": "rust",
+      "endFilenameColumnOCR": "Item-9976.txt\nItem-9977.txt\nItem-9978.txt\nItem-9979.txt\nItem-9980.txt\nItem-9981.txt\nItem-9982.txt\nItem-9983.txt\nItem-9984.txt\nItem-9985.txt\nItem-9986.txt\nItem-9987.txt\nItem-9988.txt\nItem-9989.txt\nItem-9990.txt\nItem-9991.txt\nItem-9992.txt\nItem-9993.txt\nItem-9994.txt\nItem-9995.txt\nItem-9996.txt\nItem-9997.txt\nItem-9998.txt\nItem-9999.txt\n‘ZZZENDOFFOLDER Dt =\n",
+      "endKeyReachedLast": true,
+      "endScreenshotSha256": "83d0bd8e1c94ea7be85714e3e14a015faf9ff38bd8958e83e46de89636be8dd8",
+      "entries": 10000,
+      "loadavg": "2.42 6.65 8.11 3/1423 890473",
+      "memoryAtSelection": {
+        "processes": [
+          {
+            "name": "amplefile-deskt",
+            "pid": 890567,
+            "pssKiB": 121251,
+            "rssKiB": 146136
+          },
+          {
+            "name": "amplefile-engin",
+            "pid": 890616,
+            "pssKiB": 10914,
+            "rssKiB": 13208
+          }
+        ],
+        "pssKiB": 132165,
+        "rssKiB": 159344
+      },
+      "pair": 3,
+      "rowsMs": 136.483729,
+      "selectedMs": 165.76244400000002,
+      "wheelFilenameColumnOCR": "eM-VUS0.TXT\nItem-0057.txt\nItem-0058.txt\nItem-0059.txt\nItem-0060.txt\nItem-0061.txt\n\nItem-0062.txt\nItem-0063.txt\nItem-0064.txt\nItem-0065.txt\nItem-0066.txt\nItem-0067.txt\nItem-0068.txt\nItem-0069.txt\nItem-0070.txt\nItem-0071.txt\n\nItem-0072.txt\n\nItem-0073.txt\nItem-0074.txt\nItem-0075.txt\nItem-0076.txt\nItem-0077.txt\n\nItem-0078.txt\nItem-0079.txt\nItem-0080.txt\nHam_N081 tt\n",
+      "wheelMs": [
+        37.158994,
+        27.300663,
+        17.262233,
+        26.224728,
+        30.086445,
+        19.017697,
+        19.767027,
+        22.095648,
+        36.358648,
+        35.476458,
+        35.529908,
+        36.450421
+      ],
+      "wheelScreenshotSha256": "2da55b6322ed10028918f3d121b30cdb8f9df6c3675cb31fb7769d7ad961cef1"
+    },
+    {
+      "app": "released",
+      "endFilenameColumnOCR": "Item-99977.txt\nItem-99978.txt\nItem-99979.txt\nItem-99980.txt\nItem-99981 .txt\nItem-99982.txt\nItem-99983.txt\nItem-99984.txt\nItem-99985.txt\nItem-99986.txt\nItem-99987.txt\nItem-99988.txt\nItem-99989.txt\nItem-99990.txt\nItem-99991.txt\nItem-99992.txt\nItem-99993.txt\nItem-99994.txt\nItem-99995.txt\nItem-99996.txt\nItem-99997.txt\nItem-99998.txt\nItem-99999.txt\nZZZ END OF FOLDER.txt\n",
+      "endKeyReachedLast": true,
+      "endScreenshotSha256": "651579e05dc08d4b86d7a21cb7410f2f363041860a0278f9416b192170edd641",
+      "entries": 100000,
+      "loadavg": "3.27 6.76 8.14 1/1424 890703",
+      "memoryAtSelection": {
+        "processes": [
+          {
+            "name": "amplefile-deskt",
+            "pid": 891039,
+            "pssKiB": 274066,
+            "rssKiB": 387024
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 891042,
+            "pssKiB": 13322,
+            "rssKiB": 61536
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 891043,
+            "pssKiB": 11497,
+            "rssKiB": 61492
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 891045,
+            "pssKiB": 4379,
+            "rssKiB": 15032
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 891070,
+            "pssKiB": 69142,
+            "rssKiB": 150196
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 891073,
+            "pssKiB": 25612,
+            "rssKiB": 83568
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 891146,
+            "pssKiB": 129462,
+            "rssKiB": 199100
+          },
+          {
+            "name": "node-MainThread",
+            "pid": 891240,
+            "pssKiB": 378135,
+            "rssKiB": 409772
+          },
+          {
+            "name": "udevadm",
+            "pid": 891250,
+            "pssKiB": 3627,
+            "rssKiB": 9288
+          },
+          {
+            "name": "findmnt",
+            "pid": 891251,
+            "pssKiB": 552,
+            "rssKiB": 3308
+          },
+          {
+            "name": "node-MainThread",
+            "pid": 891258,
+            "pssKiB": 27729,
+            "rssKiB": 54348
+          }
+        ],
+        "pssKiB": 937523,
+        "rssKiB": 1434664
+      },
+      "pair": 1,
+      "rowsMs": 2262.65613,
+      "selectedMs": 2394.599325,
+      "wheelFilenameColumnOCR": "Item-0056.txt\nItem-0057.txt\nItem-0058.txt\nItem-0059.txt\nItem-0060.txt\nItem-0061.txt\nItem-0062.txt\nItem-0063.txt\nItem-0064.txt\nItem-0065.txt\nItem-0066.txt\nItem-0067.txt\nItem-0068.txt\nItem-0069.txt\nItem-0070.txt\nItem-0071.txt\nItem-0072.txt\nItem-0073.txt\nItem-0074.txt\nItem-0075.txt\nItem-0076.txt\nItem-0077.txt\nItem-0078.txt\nItem-0079.txt\nItem-0080.txt\n",
+      "wheelMs": [
+        24.810406999999998,
+        8.427849,
+        8.352638,
+        16.997104,
+        8.415626000000001,
+        16.654519999999998,
+        8.833452000000001,
+        16.677844,
+        16.665640999999997,
+        8.352397,
+        16.645112,
+        8.462575
+      ],
+      "wheelScreenshotSha256": "514753cf645f0545c96565ec2ad16733ef9f6e9e2530075723611bfa91217c83"
+    },
+    {
+      "app": "rust",
+      "endFilenameColumnOCR": "Item-99976.txt\nItem-99977.txt\nItem-99978.txt\nItem-99979.txt\nItem-99980.txt\nItem-99981.txt\nItem-99982.txt\nItem-99983.txt\nItem-99984.txt\nItem-99985.txt\nItem-99986.txt\nItem-99987.txt\nItem-99988.txt\nItem-99989.txt\nItem-99990.txt\nItem-99991.txt\nItem-99992.txt\nItem-99993.txt\nItem-99994. txt\nItem-99995.txt\nItem-99996.txt\nItem-99997.txt\nItem-99998.txt\nItem-99999.txt\nZZZENDOFFOLDER Dt =\n",
+      "endKeyReachedLast": true,
+      "endScreenshotSha256": "62918a6810368baedb1841a00c1690d11ff64b474fe2fab7cdf854f251e4660d",
+      "entries": 100000,
+      "loadavg": "3.13 6.56 8.05 1/1413 891472",
+      "memoryAtSelection": {
+        "processes": [
+          {
+            "name": "amplefile-deskt",
+            "pid": 891566,
+            "pssKiB": 144547,
+            "rssKiB": 169604
+          },
+          {
+            "name": "amplefile-engin",
+            "pid": 891614,
+            "pssKiB": 11010,
+            "rssKiB": 13312
+          }
+        ],
+        "pssKiB": 155557,
+        "rssKiB": 182916
+      },
+      "pair": 1,
+      "rowsMs": 474.449467,
+      "selectedMs": 523.952138,
+      "wheelFilenameColumnOCR": "eM-VUS0.TXT\nItem-0057.txt\nItem-0058.txt\nItem-0059.txt\nItem-0060.txt\nItem-0061.txt\n\nItem-0062.txt\nItem-0063.txt\nItem-0064.txt\nItem-0065.txt\nItem-0066.txt\nItem-0067.txt\nItem-0068.txt\nItem-0069.txt\nItem-0070.txt\nItem-0071.txt\n\nItem-0072.txt\n\nItem-0073.txt\nItem-0074.txt\nItem-0075.txt\nItem-0076.txt\nItem-0077.txt\n\nItem-0078.txt\nItem-0079.txt\nItem-0080.txt\nHam_N081 tt\n",
+      "wheelMs": [
+        21.684425,
+        33.203611,
+        17.213321999999998,
+        25.373126,
+        39.661763,
+        27.359383,
+        26.060309,
+        27.304299,
+        17.766081999999997,
+        26.615003,
+        29.213653,
+        20.807826000000002
+      ],
+      "wheelScreenshotSha256": "f085a9a174a6b059cabd16c8e944348ce2ae657ea574a2079ac5642d69045e25"
+    },
+    {
+      "app": "rust",
+      "endFilenameColumnOCR": "Item-99976.txt\nItem-99977.txt\nItem-99978.txt\nItem-99979.txt\nItem-99980.txt\nItem-99981.txt\nItem-99982.txt\nItem-99983.txt\nItem-99984.txt\nItem-99985.txt\nItem-99986.txt\nItem-99987.txt\nItem-99988.txt\nItem-99989.txt\nItem-99990.txt\nItem-99991.txt\nItem-99992.txt\nItem-99993.txt\nItem-99994. txt\nItem-99995.txt\nItem-99996.txt\nItem-99997.txt\nItem-99998.txt\nItem-99999.txt\nZZZENDOFFOLDER Dt =\n",
+      "endKeyReachedLast": true,
+      "endScreenshotSha256": "62918a6810368baedb1841a00c1690d11ff64b474fe2fab7cdf854f251e4660d",
+      "entries": 100000,
+      "loadavg": "4.08 6.70 8.08 1/1415 891744",
+      "memoryAtSelection": {
+        "processes": [
+          {
+            "name": "amplefile-deskt",
+            "pid": 891817,
+            "pssKiB": 144486,
+            "rssKiB": 169320
+          },
+          {
+            "name": "amplefile-engin",
+            "pid": 891866,
+            "pssKiB": 10935,
+            "rssKiB": 13300
+          }
+        ],
+        "pssKiB": 155421,
+        "rssKiB": 182620
+      },
+      "pair": 2,
+      "rowsMs": 371.219052,
+      "selectedMs": 401.396278,
+      "wheelFilenameColumnOCR": "eM-VUS0.TXT\nItem-0057.txt\nItem-0058.txt\nItem-0059.txt\nItem-0060.txt\nItem-0061.txt\n\nItem-0062.txt\nItem-0063.txt\nItem-0064.txt\nItem-0065.txt\nItem-0066.txt\nItem-0067.txt\nItem-0068.txt\nItem-0069.txt\nItem-0070.txt\nItem-0071.txt\n\nItem-0072.txt\n\nItem-0073.txt\nItem-0074.txt\nItem-0075.txt\nItem-0076.txt\nItem-0077.txt\n\nItem-0078.txt\nItem-0079.txt\nItem-0080.txt\nHam_N081 tt\n",
+      "wheelMs": [
+        26.184342,
+        25.282474999999998,
+        34.122659999999996,
+        17.962892,
+        18.912367999999997,
+        16.798310999999998,
+        27.55425,
+        25.666939,
+        27.336640999999997,
+        30.212292,
+        17.72807,
+        17.387439
+      ],
+      "wheelScreenshotSha256": "f085a9a174a6b059cabd16c8e944348ce2ae657ea574a2079ac5642d69045e25"
+    },
+    {
+      "app": "released",
+      "endFilenameColumnOCR": "Item-99977.txt\nItem-99978.txt\nItem-99979.txt\nItem-99980.txt\nItem-99981 .txt\nItem-99982.txt\nItem-99983.txt\nItem-99984.txt\nItem-99985.txt\nItem-99986.txt\nItem-99987.txt\nItem-99988.txt\nItem-99989.txt\nItem-99990.txt\nItem-99991.txt\nItem-99992.txt\nItem-99993.txt\nItem-99994.txt\nItem-99995.txt\nItem-99996.txt\nItem-99997.txt\nItem-99998.txt\nItem-99999.txt\nZZZ END OF FOLDER.txt\n",
+      "endKeyReachedLast": true,
+      "endScreenshotSha256": "651579e05dc08d4b86d7a21cb7410f2f363041860a0278f9416b192170edd641",
+      "entries": 100000,
+      "loadavg": "3.75 6.58 8.04 1/1415 891963",
+      "memoryAtSelection": {
+        "processes": [
+          {
+            "name": "amplefile-deskt",
+            "pid": 892351,
+            "pssKiB": 355544,
+            "rssKiB": 444304
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 892354,
+            "pssKiB": 13212,
+            "rssKiB": 61516
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 892355,
+            "pssKiB": 11331,
+            "rssKiB": 61836
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 892357,
+            "pssKiB": 4355,
+            "rssKiB": 15116
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 892398,
+            "pssKiB": 69545,
+            "rssKiB": 151292
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 892403,
+            "pssKiB": 25803,
+            "rssKiB": 84160
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 892480,
+            "pssKiB": 154959,
+            "rssKiB": 225004
+          },
+          {
+            "name": "node-MainThread",
+            "pid": 892560,
+            "pssKiB": 377761,
+            "rssKiB": 409472
+          },
+          {
+            "name": "udevadm",
+            "pid": 892569,
+            "pssKiB": 3624,
+            "rssKiB": 9292
+          },
+          {
+            "name": "findmnt",
+            "pid": 892570,
+            "pssKiB": 604,
+            "rssKiB": 3592
+          },
+          {
+            "name": "node-MainThread",
+            "pid": 892594,
+            "pssKiB": 27756,
+            "rssKiB": 54504
+          }
+        ],
+        "pssKiB": 1044494,
+        "rssKiB": 1520088
+      },
+      "pair": 2,
+      "rowsMs": 2656.647494,
+      "selectedMs": 2968.1011630000003,
+      "wheelFilenameColumnOCR": "Item-0056.txt\nItem-0057.txt\nItem-0058.txt\nItem-0059.txt\nItem-0060.txt\nItem-0061.txt\nItem-0062.txt\nItem-0063.txt\nItem-0064.txt\nItem-0065.txt\nItem-0066.txt\nItem-0067.txt\nItem-0068.txt\nItem-0069.txt\nItem-0070.txt\nItem-0071.txt\nItem-0072.txt\nItem-0073.txt\nItem-0074.txt\nItem-0075.txt\nItem-0076.txt\nItem-0077.txt\nItem-0078.txt\nItem-0079.txt\nItem-0080.txt\n",
+      "wheelMs": [
+        8.627445,
+        98.77897800000001,
+        32.929966,
+        8.395859,
+        16.658447,
+        8.420175,
+        16.78261,
+        8.48167,
+        16.759076,
+        8.559577,
+        16.746362,
+        8.467463
+      ],
+      "wheelScreenshotSha256": "514753cf645f0545c96565ec2ad16733ef9f6e9e2530075723611bfa91217c83"
+    },
+    {
+      "app": "released",
+      "endFilenameColumnOCR": "Item-99977.txt\nItem-99978.txt\nItem-99979.txt\nItem-99980.txt\nItem-99981 .txt\nItem-99982.txt\nItem-99983.txt\nItem-99984.txt\nItem-99985.txt\nItem-99986.txt\nItem-99987.txt\nItem-99988.txt\nItem-99989.txt\nItem-99990.txt\nItem-99991.txt\nItem-99992.txt\nItem-99993.txt\nItem-99994.txt\nItem-99995.txt\nItem-99996.txt\nItem-99997.txt\nItem-99998.txt\nItem-99999.txt\nZZZ END OF FOLDER.txt\n",
+      "endKeyReachedLast": true,
+      "endScreenshotSha256": "651579e05dc08d4b86d7a21cb7410f2f363041860a0278f9416b192170edd641",
+      "entries": 100000,
+      "loadavg": "3.92 6.42 7.95 3/1416 892850",
+      "memoryAtSelection": {
+        "processes": [
+          {
+            "name": "amplefile-deskt",
+            "pid": 893356,
+            "pssKiB": 295856,
+            "rssKiB": 386160
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 893359,
+            "pssKiB": 13600,
+            "rssKiB": 61328
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 893360,
+            "pssKiB": 11389,
+            "rssKiB": 61496
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 893362,
+            "pssKiB": 4333,
+            "rssKiB": 14928
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 893408,
+            "pssKiB": 69667,
+            "rssKiB": 150892
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 893410,
+            "pssKiB": 25628,
+            "rssKiB": 83948
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 893483,
+            "pssKiB": 129347,
+            "rssKiB": 199916
+          },
+          {
+            "name": "node-MainThread",
+            "pid": 893540,
+            "pssKiB": 377692,
+            "rssKiB": 409340
+          },
+          {
+            "name": "udevadm",
+            "pid": 893576,
+            "pssKiB": 3627,
+            "rssKiB": 9280
+          },
+          {
+            "name": "findmnt",
+            "pid": 893577,
+            "pssKiB": 543,
+            "rssKiB": 3380
+          },
+          {
+            "name": "node-MainThread",
+            "pid": 893601,
+            "pssKiB": 27730,
+            "rssKiB": 54352
+          }
+        ],
+        "pssKiB": 959412,
+        "rssKiB": 1435020
+      },
+      "pair": 3,
+      "rowsMs": 2633.6991909999997,
+      "selectedMs": 2780.952395,
+      "wheelFilenameColumnOCR": "Item-0056.txt\nItem-0057.txt\nItem-0058.txt\nItem-0059.txt\nItem-0060.txt\nItem-0061.txt\nItem-0062.txt\nItem-0063.txt\nItem-0064.txt\nItem-0065.txt\nItem-0066.txt\nItem-0067.txt\nItem-0068.txt\nItem-0069.txt\nItem-0070.txt\nItem-0071.txt\nItem-0072.txt\nItem-0073.txt\nItem-0074.txt\nItem-0075.txt\nItem-0076.txt\nItem-0077.txt\nItem-0078.txt\nItem-0079.txt\nItem-0080.txt\n",
+      "wheelMs": [
+        16.616137,
+        8.529850999999999,
+        16.658237,
+        8.370802,
+        17.325391999999997,
+        8.345454,
+        16.733799,
+        8.432027,
+        16.61215,
+        8.431086,
+        16.781509,
+        8.4971
+      ],
+      "wheelScreenshotSha256": "514753cf645f0545c96565ec2ad16733ef9f6e9e2530075723611bfa91217c83"
+    },
+    {
+      "app": "rust",
+      "endFilenameColumnOCR": "Item-99976.txt\nItem-99977.txt\nItem-99978.txt\nItem-99979.txt\nItem-99980.txt\nItem-99981.txt\nItem-99982.txt\nItem-99983.txt\nItem-99984.txt\nItem-99985.txt\nItem-99986.txt\nItem-99987.txt\nItem-99988.txt\nItem-99989.txt\nItem-99990.txt\nItem-99991.txt\nItem-99992.txt\nItem-99993.txt\nItem-99994. txt\nItem-99995.txt\nItem-99996.txt\nItem-99997.txt\nItem-99998.txt\nItem-99999.txt\nZZZENDOFFOLDER Dt =\n",
+      "endKeyReachedLast": true,
+      "endScreenshotSha256": "cea5884d8264bd32518934cd6e39bd34b5aabf0d6e94ffc817db51a03046259f",
+      "entries": 100000,
+      "loadavg": "3.69 6.25 7.87 2/1417 893781",
+      "memoryAtSelection": {
+        "processes": [
+          {
+            "name": "amplefile-deskt",
+            "pid": 893875,
+            "pssKiB": 144544,
+            "rssKiB": 169424
+          },
+          {
+            "name": "amplefile-engin",
+            "pid": 893923,
+            "pssKiB": 10918,
+            "rssKiB": 13220
+          }
+        ],
+        "pssKiB": 155462,
+        "rssKiB": 182644
+      },
+      "pair": 3,
+      "rowsMs": 489.729641,
+      "selectedMs": 515.4947239999999,
+      "wheelFilenameColumnOCR": "eM-VUS0.TXT\nItem-0057.txt\nItem-0058.txt\nItem-0059.txt\nItem-0060.txt\nItem-0061.txt\n\nItem-0062.txt\nItem-0063.txt\nItem-0064.txt\nItem-0065.txt\nItem-0066.txt\nItem-0067.txt\nItem-0068.txt\nItem-0069.txt\nItem-0070.txt\nItem-0071.txt\n\nItem-0072.txt\n\nItem-0073.txt\nItem-0074.txt\nItem-0075.txt\nItem-0076.txt\nItem-0077.txt\n\nItem-0078.txt\nItem-0079.txt\nItem-0080.txt\nHam_N081 tt\n",
+      "wheelMs": [
+        23.25466,
+        33.548189,
+        36.803976,
+        25.817111999999998,
+        27.945005,
+        25.469627000000003,
+        20.890881,
+        18.780621,
+        20.854774,
+        22.599887,
+        32.939975000000004,
+        18.497919000000003
+      ],
+      "wheelScreenshotSha256": "b6996e91b08d9db84f97671fd5b4519038f06dd0f6b538db15c415da6298f715"
+    }
+  ],
+  "version": 1,
+  "wheelClicksPerTrial": 12
+}

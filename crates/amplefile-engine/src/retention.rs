@@ -51,25 +51,41 @@ pub(super) fn remove(path: &Path, dir: bool) -> io::Result<()> {
         v => v,
     }
 }
+fn read_settings(path: &Path) -> io::Result<Value> {
+    let settings: Value = match File::open(path) {
+        Ok(f) => serde_json::from_reader(f)?,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            json!({"version":1,"lastPurgeAt":null,"continuationsEnabled":true})
+        }
+        Err(e) => return Err(e),
+    };
+    if settings["version"] != 1 || !settings["continuationsEnabled"].is_boolean() {
+        return Err(invalid("Invalid request retention settings."));
+    }
+    Ok(settings)
+}
 impl Engine {
+    pub fn continuation_settings(&self) -> io::Result<Value> {
+        let settings = read_settings(&self.inner.store.base.join("requests/settings.json"))?;
+        Ok(json!({"continuationsEnabled":settings["continuationsEnabled"]}))
+    }
+    pub fn set_continuations(&self, enabled: bool) -> io::Result<Value> {
+        let _actor = lock(&self.inner.state);
+        let path = self.inner.store.base.join("requests/settings.json");
+        let mut settings = read_settings(&path)?;
+        settings["continuationsEnabled"] = json!(enabled);
+        store::atomic(&path, &serde_json::to_vec(&settings)?)?;
+        Ok(json!({"continuationsEnabled":enabled}))
+    }
     pub fn purge_if_due(&self) -> io::Result<Value> {
         let _actor = lock(&self.inner.state);
         let path = self.inner.store.base.join("requests/settings.json");
-        let mut settings: Value = match File::open(&path) {
-            Ok(f) => serde_json::from_reader(f)?,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                json!({"version":1,"lastPurgeAt":null,"continuationsEnabled":true})
-            }
-            Err(e) => return Err(e),
-        };
-        if settings["version"] != 1 || !settings["continuationsEnabled"].is_boolean() {
-            return Err(invalid("Invalid request retention settings."));
-        }
+        let mut settings = read_settings(&path)?;
         let ms = now();
         if time(&settings["lastPurgeAt"]).is_some_and(|t| ms.saturating_sub(t) < DAY) {
             return Ok(json!({"due":false}));
         }
-        let cutoff = ms.saturating_sub(30 * DAY);
+        let cutoff = ms.saturating_sub(crate::limits::REQUEST_RETENTION_DAYS * DAY);
         let requests = lock(&self.inner.graph).purge(cutoff)?;
         let jobs = self.inner.jobs.purge(cutoff)?;
         settings["lastPurgeAt"] = json!(stamp(ms));

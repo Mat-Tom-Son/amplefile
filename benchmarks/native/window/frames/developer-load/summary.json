@@ -1,0 +1,29 @@
+{
+  "sampleCondition": "One Linux Xvfb paired session, 1280\u00d7800 clients, software Vulkan; development compilation overlapped. 600 real scroll inputs over 10 seconds, 2-ms external pixel poll for filename changes. Twenty switches verified both exact original scrolled rows and Inspector selection.",
+  "trials": [
+    {
+      "app": "released",
+      "wheelInputs": 600,
+      "observableFilenameFrames": 469,
+      "medianVisibleChangeIntervalMs": 17.83,
+      "p95VisibleChangeIntervalMs": 37.59,
+      "gapsOver25ms": 122,
+      "tabSwitches": 20,
+      "medianTabSwitchMs": 465.36,
+      "p95TabSwitchMs": 713.03,
+      "longestExternalPollMs": 27.82
+    },
+    {
+      "app": "rust",
+      "wheelInputs": 600,
+      "observableFilenameFrames": 167,
+      "medianVisibleChangeIntervalMs": 54.21,
+      "p95VisibleChangeIntervalMs": 91.67,
+      "gapsOver25ms": 166,
+      "tabSwitches": 20,
+      "medianTabSwitchMs": 77.16,
+      "p95TabSwitchMs": 113.03,
+      "longestExternalPollMs": 33.32
+    }
+  ]
+}

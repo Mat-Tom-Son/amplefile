@@ -3,7 +3,7 @@
 //! new act. Folder, Chat and History work uses the same domain services as CLI.
 use crate::{
     Engine, Harness, ModelChoice, TurnRequest, TurnStatus, Uuid,
-    automation_declaration::{digest, field, normalize, placeholders},
+    automation_declaration::{digest, field, normalize},
     automation_watch::{self, Snapshot},
     invalid, lock, now, store,
 };
@@ -491,7 +491,7 @@ impl Automations {
             return Err(invalid("This run id belongs to another Automation."));
         }
         if state.quitting
-            || state.active.len() >= 64
+            || state.active.len() >= crate::limits::RUNNING_AUTOMATIONS
             || state.active.values().any(|a| a.automation == id)
         {
             return Err(io::Error::new(
@@ -669,35 +669,20 @@ impl Automations {
                     self.inner.engine.resolve_model(Some(scope), Some(&chat))?
                 };
                 let mut prompt = field(s, "message")?.to_owned();
-                let declared = self.show(field(ctx, "automationId")?)?["declaration"]["version"]
-                    .as_u64()
-                    .unwrap_or(1);
-                if declared >= 4 {
-                    let template = prompt.clone();
-                    for (literal, name) in placeholders(&template)? {
-                        let value = match name {
-                            "trigger.summary" => ctx["cause"]["kind"]
-                                .as_str()
-                                .unwrap_or("run-now")
-                                .to_owned(),
-                            "trigger.changedFiles" => ctx["cause"]["changedPaths"]
-                                .as_array()
-                                .into_iter()
-                                .flatten()
-                                .filter_map(Value::as_str)
-                                .collect::<Vec<_>>()
-                                .join("\n"),
-                            value => created
-                                .get(
-                                    value
-                                        .trim_start_matches("steps.")
-                                        .trim_end_matches(".createdFiles"),
-                                )
-                                .ok_or_else(|| invalid("No created-files evidence for this Chat."))?
-                                .join("\n"),
-                        };
-                        prompt = prompt.replace(literal, &value);
+                let definition = self.show(field(ctx, "automationId")?)?;
+                let declaration = &definition["declaration"];
+                if declaration["version"].as_u64().unwrap_or(1) >= 4 {
+                    let (resolved, values) = crate::automation_message::resolve(
+                        &prompt,
+                        declaration,
+                        &ctx["cause"],
+                        created,
+                    )?;
+                    if !values.is_empty() {
+                        hop["messageBytes"] = json!(resolved.len());
+                        hop["placeholders"] = json!(values);
                     }
+                    prompt = resolved;
                 }
                 let before = folder
                     .as_ref()
@@ -927,7 +912,7 @@ impl Automations {
             "interval" | "at" => {
                 let mut state = lock(&self.inner.state);
                 if state.quitting
-                    || state.active.len() >= 64
+                    || state.active.len() >= crate::limits::RUNNING_AUTOMATIONS
                     || state.active.values().any(|a| a.automation == id)
                 {
                     return Ok(());
@@ -1042,7 +1027,7 @@ impl Automations {
                 {
                     let changed = w.pending.iter().cloned().collect::<Vec<_>>();
                     let sum = digest(&json!(w.baseline))?;
-                    let mut c = json!({"kind":"files-changed","connectedFolderId":folder.id,"snapshotDigest":sum,"changedCount":changed.len(),"changedPaths":changed.iter().take(256).collect::<Vec<_>>()});
+                    let mut c = json!({"kind":"files-changed","connectedFolderId":folder.id,"snapshotDigest":sum,"changedCount":changed.len(),"changedPaths":changed.iter().take(crate::limits::PLACEHOLDER_ITEMS).collect::<Vec<_>>()});
                     if followed {
                         c["followUp"] = json!({"count":changed.len()})
                     }

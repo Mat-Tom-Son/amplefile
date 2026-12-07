@@ -361,7 +361,9 @@ pub fn empty_reviewed(token: &str) -> io::Result<PurgeResult> {
         return Err(conflict());
     }
     let ids = rows.iter().map(|r| r.row.id.clone()).collect::<Vec<_>>();
-    let mut result = delete_records(rows, &ids)?;
+    let result = delete_records(rows, &ids)?;
+    #[cfg(target_os = "linux")]
+    let mut result = result;
     #[cfg(target_os = "linux")]
     for (path, id) in strays {
         match linux_records::remove_stray(&path, &id) {

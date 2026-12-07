@@ -1,0 +1,504 @@
+{
+  "cliSha256": "707d5d54569ee1a2db6ff8b804f6ac9440edb3170fd6ac5636fcc3a0858227ce",
+  "commands": [
+    {
+      "command": "automations.enable",
+      "elapsedMs": 28.08868
+    },
+    {
+      "command": "automations.receipts",
+      "elapsedMs": 24.612377000000002
+    },
+    {
+      "command": "automations.stop",
+      "elapsedMs": 20.178311
+    },
+    {
+      "command": "automations.receipts",
+      "elapsedMs": 15.880051
+    },
+    {
+      "command": "automations.disable",
+      "elapsedMs": 11.607206999999999
+    }
+  ],
+  "desktopSha256": "117e636ce7ca51ba63b2c5512d59fbd9f2a9f40089cc9dc727c189fe006bc3f2",
+  "fixture": "isolated release-seeded profile, actual installed Pi and controlled local model, serial desktop process restart",
+  "observations": {
+    "acceptedAfterRestart": 3,
+    "acceptedBeforeStop": 2,
+    "afterRestartReceipts": [
+      {
+        "at": "2026-12-07T08:52:02.898Z",
+        "automationId": "automation-watch-dancal",
+        "cause": {
+          "changedCount": 1,
+          "changedPaths": [
+            "watch-DAncal/stop.txt"
+          ],
+          "connectedFolderId": "space-b73111d21beae5a9",
+          "kind": "files-changed",
+          "snapshotDigest": "a999eab0a39bdf245abfa4824e79d9de62eb787896ac058561fb06128392ecf5"
+        },
+        "detail": "The turn was stopped.",
+        "digest": "d8d7a6390c182d620e2d9e63841ec5579b9051ec7dba6f7b914a27fe7d99123b",
+        "outcome": "stopped",
+        "runId": "run-07e4d987-8345-d532-9f93-79790db93e64",
+        "scope": "run",
+        "title": "Observe arrivals"
+      },
+      {
+        "at": "2026-12-07T08:52:02.896Z",
+        "automationId": "automation-watch-dancal",
+        "conversationId": "bad44f28-ff11-4a71-990f-57d6a906dba2",
+        "detail": "The turn was stopped.",
+        "digest": "d8d7a6390c182d620e2d9e63841ec5579b9051ec7dba6f7b914a27fe7d99123b",
+        "hopId": "work",
+        "hopKind": "chat",
+        "outcome": "stopped",
+        "runId": "run-07e4d987-8345-d532-9f93-79790db93e64",
+        "scope": "hop",
+        "taskId": "6c7ca01f-3c9e-4a42-8f1c-431feeb4e778"
+      },
+      {
+        "at": "2026-12-07T08:52:02.090Z",
+        "automationId": "automation-watch-dancal",
+        "digest": "d8d7a6390c182d620e2d9e63841ec5579b9051ec7dba6f7b914a27fe7d99123b",
+        "hopId": "work",
+        "hopKind": "chat",
+        "outcome": "accepted",
+        "runId": "run-07e4d987-8345-d532-9f93-79790db93e64",
+        "scope": "hop"
+      },
+      {
+        "at": "2026-12-07T08:52:02.088Z",
+        "automationId": "automation-watch-dancal",
+        "cause": {
+          "changedCount": 1,
+          "changedPaths": [
+            "watch-DAncal/stop.txt"
+          ],
+          "connectedFolderId": "space-b73111d21beae5a9",
+          "kind": "files-changed",
+          "snapshotDigest": "a999eab0a39bdf245abfa4824e79d9de62eb787896ac058561fb06128392ecf5"
+        },
+        "digest": "d8d7a6390c182d620e2d9e63841ec5579b9051ec7dba6f7b914a27fe7d99123b",
+        "outcome": "accepted",
+        "runId": "run-07e4d987-8345-d532-9f93-79790db93e64",
+        "scope": "run",
+        "title": "Observe arrivals"
+      },
+      {
+        "at": "2026-12-07T08:51:51.330Z",
+        "automationId": "automation-watch-dancal",
+        "cause": {
+          "changedCount": 1,
+          "changedPaths": [
+            "watch-DAncal/during-first.txt"
+          ],
+          "connectedFolderId": "space-b73111d21beae5a9",
+          "followUp": {
+            "count": 1
+          },
+          "kind": "files-changed",
+          "snapshotDigest": "87e72156bbe8608452441ba268994a222c40cd0b720a03af0c2bb52548f17d03"
+        },
+        "digest": "d8d7a6390c182d620e2d9e63841ec5579b9051ec7dba6f7b914a27fe7d99123b",
+        "outcome": "succeeded",
+        "runId": "run-424f6e75-0b68-eb1a-185f-e7acf6196268",
+        "scope": "run",
+        "title": "Observe arrivals"
+      },
+      {
+        "at": "2026-12-07T08:51:51.328Z",
+        "automationId": "automation-watch-dancal",
+        "connectedFolderId": "space-b73111d21beae5a9",
+        "conversationId": "f2133567-6127-4839-94bb-0260f9466d8a",
+        "digest": "d8d7a6390c182d620e2d9e63841ec5579b9051ec7dba6f7b914a27fe7d99123b",
+        "hopId": "work",
+        "hopKind": "chat",
+        "outcome": "succeeded",
+        "runId": "run-424f6e75-0b68-eb1a-185f-e7acf6196268",
+        "scope": "hop",
+        "taskId": "fb17e3c7-24bc-4e0c-8257-e92fbcfcd9d6"
+      },
+      {
+        "at": "2026-12-07T08:51:50.072Z",
+        "automationId": "automation-watch-dancal",
+        "digest": "d8d7a6390c182d620e2d9e63841ec5579b9051ec7dba6f7b914a27fe7d99123b",
+        "hopId": "work",
+        "hopKind": "chat",
+        "outcome": "accepted",
+        "runId": "run-424f6e75-0b68-eb1a-185f-e7acf6196268",
+        "scope": "hop"
+      },
+      {
+        "at": "2026-12-07T08:51:50.068Z",
+        "automationId": "automation-watch-dancal",
+        "cause": {
+          "changedCount": 1,
+          "changedPaths": [
+            "watch-DAncal/during-first.txt"
+          ],
+          "connectedFolderId": "space-b73111d21beae5a9",
+          "followUp": {
+            "count": 1
+          },
+          "kind": "files-changed",
+          "snapshotDigest": "87e72156bbe8608452441ba268994a222c40cd0b720a03af0c2bb52548f17d03"
+        },
+        "digest": "d8d7a6390c182d620e2d9e63841ec5579b9051ec7dba6f7b914a27fe7d99123b",
+        "outcome": "accepted",
+        "runId": "run-424f6e75-0b68-eb1a-185f-e7acf6196268",
+        "scope": "run",
+        "title": "Observe arrivals"
+      },
+      {
+        "at": "2026-12-07T08:51:46.393Z",
+        "automationId": "automation-watch-dancal",
+        "cause": {
+          "changedCount": 3,
+          "changedPaths": [
+            "watch-DAncal/arrival-a.txt",
+            "watch-DAncal/arrival-b.txt",
+            "watch-DAncal/arrival-c.txt"
+          ],
+          "connectedFolderId": "space-b73111d21beae5a9",
+          "kind": "files-changed",
+          "snapshotDigest": "a2197102c929375d070cdf4b03f52b4418021492fb87fc649483ebb31e363f45"
+        },
+        "digest": "d8d7a6390c182d620e2d9e63841ec5579b9051ec7dba6f7b914a27fe7d99123b",
+        "outcome": "succeeded",
+        "runId": "run-fd4c3a0c-7737-049d-aadc-a6d7065cd513",
+        "scope": "run",
+        "title": "Observe arrivals"
+      },
+      {
+        "at": "2026-12-07T08:51:46.391Z",
+        "automationId": "automation-watch-dancal",
+        "connectedFolderId": "space-b73111d21beae5a9",
+        "conversationId": "5d232e01-5648-4645-8f76-b5a86dff9044",
+        "digest": "d8d7a6390c182d620e2d9e63841ec5579b9051ec7dba6f7b914a27fe7d99123b",
+        "hopId": "work",
+        "hopKind": "chat",
+        "outcome": "succeeded",
+        "runId": "run-fd4c3a0c-7737-049d-aadc-a6d7065cd513",
+        "scope": "hop",
+        "taskId": "ca306503-cd32-4df0-8b99-18954494088c"
+      },
+      {
+        "at": "2026-12-07T08:51:44.063Z",
+        "automationId": "automation-watch-dancal",
+        "digest": "d8d7a6390c182d620e2d9e63841ec5579b9051ec7dba6f7b914a27fe7d99123b",
+        "hopId": "work",
+        "hopKind": "chat",
+        "outcome": "accepted",
+        "runId": "run-fd4c3a0c-7737-049d-aadc-a6d7065cd513",
+        "scope": "hop"
+      },
+      {
+        "at": "2026-12-07T08:51:44.060Z",
+        "automationId": "automation-watch-dancal",
+        "cause": {
+          "changedCount": 3,
+          "changedPaths": [
+            "watch-DAncal/arrival-a.txt",
+            "watch-DAncal/arrival-b.txt",
+            "watch-DAncal/arrival-c.txt"
+          ],
+          "connectedFolderId": "space-b73111d21beae5a9",
+          "kind": "files-changed",
+          "snapshotDigest": "a2197102c929375d070cdf4b03f52b4418021492fb87fc649483ebb31e363f45"
+        },
+        "digest": "d8d7a6390c182d620e2d9e63841ec5579b9051ec7dba6f7b914a27fe7d99123b",
+        "outcome": "accepted",
+        "runId": "run-fd4c3a0c-7737-049d-aadc-a6d7065cd513",
+        "scope": "run",
+        "title": "Observe arrivals"
+      },
+      {
+        "at": "2026-12-07T08:51:38.035Z",
+        "automationId": "automation-watch-dancal",
+        "digest": "d8d7a6390c182d620e2d9e63841ec5579b9051ec7dba6f7b914a27fe7d99123b",
+        "outcome": "enabled",
+        "requestId": "e913de3b-9909-4874-a64a-b34125bb839c",
+        "scope": "automation",
+        "surface": "cli",
+        "title": "Observe arrivals"
+      }
+    ],
+    "arrivalDuringRunMs": 7872.581409,
+    "bothSettledMs": 13613.569709,
+    "burstMs": 3331.719904,
+    "causes": [
+      {
+        "changedCount": 3,
+        "changedPaths": [
+          "watch-DAncal/arrival-a.txt",
+          "watch-DAncal/arrival-b.txt",
+          "watch-DAncal/arrival-c.txt"
+        ],
+        "connectedFolderId": "space-b73111d21beae5a9",
+        "kind": "files-changed",
+        "snapshotDigest": "a2197102c929375d070cdf4b03f52b4418021492fb87fc649483ebb31e363f45"
+      },
+      {
+        "changedCount": 1,
+        "changedPaths": [
+          "watch-DAncal/during-first.txt"
+        ],
+        "connectedFolderId": "space-b73111d21beae5a9",
+        "followUp": {
+          "count": 1
+        },
+        "kind": "files-changed",
+        "snapshotDigest": "87e72156bbe8608452441ba268994a222c40cd0b720a03af0c2bb52548f17d03"
+      }
+    ],
+    "cpu": {
+      "cpuMs": 2520.0,
+      "processes": {
+        "798084.30533709": {
+          "firstObservedMs": 18.605119,
+          "firstTicks": 31,
+          "lastObservedMs": 20329.350734,
+          "lastTicks": 39,
+          "name": "amplefile-deskt"
+        },
+        "798187.30533734": {
+          "firstObservedMs": 18.627461,
+          "firstTicks": 3,
+          "lastObservedMs": 20329.377555,
+          "lastTicks": 23,
+          "name": "amplefile-engin"
+        },
+        "799048.30534344": {
+          "firstObservedMs": 6101.150790000001,
+          "firstTicks": 0,
+          "lastObservedMs": 6464.744659,
+          "lastTicks": 54,
+          "name": "MainThread"
+        },
+        "799270.30534399": {
+          "firstObservedMs": 6697.986021000001,
+          "firstTicks": 0,
+          "lastObservedMs": 6940.879370000001,
+          "lastTicks": 50,
+          "name": "MainThread"
+        },
+        "799340.30534448": {
+          "firstObservedMs": 7182.470859,
+          "firstTicks": 0,
+          "lastObservedMs": 8129.520254999999,
+          "lastTicks": 67,
+          "name": "MainThread"
+        },
+        "799945.30534955": {
+          "firstObservedMs": 12178.800405,
+          "firstTicks": 0,
+          "lastObservedMs": 13135.413773,
+          "lastTicks": 53,
+          "name": "MainThread"
+        }
+      },
+      "samples": 174,
+      "ticksPerSecond": 100,
+      "wallMs": 20329.380571
+    },
+    "firstAcceptedObservedMs": 6339.306162,
+    "firstAdmitLatencyMs": 3007.586258,
+    "followupAcceptedObservedMs": 12415.126614,
+    "modelRounds": 4,
+    "peerErrors": [],
+    "preStopReceipts": [
+      {
+        "at": "2026-12-07T08:51:51.330Z",
+        "automationId": "automation-watch-dancal",
+        "cause": {
+          "changedCount": 1,
+          "changedPaths": [
+            "watch-DAncal/during-first.txt"
+          ],
+          "connectedFolderId": "space-b73111d21beae5a9",
+          "followUp": {
+            "count": 1
+          },
+          "kind": "files-changed",
+          "snapshotDigest": "87e72156bbe8608452441ba268994a222c40cd0b720a03af0c2bb52548f17d03"
+        },
+        "digest": "d8d7a6390c182d620e2d9e63841ec5579b9051ec7dba6f7b914a27fe7d99123b",
+        "outcome": "succeeded",
+        "runId": "run-424f6e75-0b68-eb1a-185f-e7acf6196268",
+        "scope": "run",
+        "title": "Observe arrivals"
+      },
+      {
+        "at": "2026-12-07T08:51:51.328Z",
+        "automationId": "automation-watch-dancal",
+        "connectedFolderId": "space-b73111d21beae5a9",
+        "conversationId": "f2133567-6127-4839-94bb-0260f9466d8a",
+        "digest": "d8d7a6390c182d620e2d9e63841ec5579b9051ec7dba6f7b914a27fe7d99123b",
+        "hopId": "work",
+        "hopKind": "chat",
+        "outcome": "succeeded",
+        "runId": "run-424f6e75-0b68-eb1a-185f-e7acf6196268",
+        "scope": "hop",
+        "taskId": "fb17e3c7-24bc-4e0c-8257-e92fbcfcd9d6"
+      },
+      {
+        "at": "2026-12-07T08:51:50.072Z",
+        "automationId": "automation-watch-dancal",
+        "digest": "d8d7a6390c182d620e2d9e63841ec5579b9051ec7dba6f7b914a27fe7d99123b",
+        "hopId": "work",
+        "hopKind": "chat",
+        "outcome": "accepted",
+        "runId": "run-424f6e75-0b68-eb1a-185f-e7acf6196268",
+        "scope": "hop"
+      },
+      {
+        "at": "2026-12-07T08:51:50.068Z",
+        "automationId": "automation-watch-dancal",
+        "cause": {
+          "changedCount": 1,
+          "changedPaths": [
+            "watch-DAncal/during-first.txt"
+          ],
+          "connectedFolderId": "space-b73111d21beae5a9",
+          "followUp": {
+            "count": 1
+          },
+          "kind": "files-changed",
+          "snapshotDigest": "87e72156bbe8608452441ba268994a222c40cd0b720a03af0c2bb52548f17d03"
+        },
+        "digest": "d8d7a6390c182d620e2d9e63841ec5579b9051ec7dba6f7b914a27fe7d99123b",
+        "outcome": "accepted",
+        "runId": "run-424f6e75-0b68-eb1a-185f-e7acf6196268",
+        "scope": "run",
+        "title": "Observe arrivals"
+      },
+      {
+        "at": "2026-12-07T08:51:46.393Z",
+        "automationId": "automation-watch-dancal",
+        "cause": {
+          "changedCount": 3,
+          "changedPaths": [
+            "watch-DAncal/arrival-a.txt",
+            "watch-DAncal/arrival-b.txt",
+            "watch-DAncal/arrival-c.txt"
+          ],
+          "connectedFolderId": "space-b73111d21beae5a9",
+          "kind": "files-changed",
+          "snapshotDigest": "a2197102c929375d070cdf4b03f52b4418021492fb87fc649483ebb31e363f45"
+        },
+        "digest": "d8d7a6390c182d620e2d9e63841ec5579b9051ec7dba6f7b914a27fe7d99123b",
+        "outcome": "succeeded",
+        "runId": "run-fd4c3a0c-7737-049d-aadc-a6d7065cd513",
+        "scope": "run",
+        "title": "Observe arrivals"
+      },
+      {
+        "at": "2026-12-07T08:51:46.391Z",
+        "automationId": "automation-watch-dancal",
+        "connectedFolderId": "space-b73111d21beae5a9",
+        "conversationId": "5d232e01-5648-4645-8f76-b5a86dff9044",
+        "digest": "d8d7a6390c182d620e2d9e63841ec5579b9051ec7dba6f7b914a27fe7d99123b",
+        "hopId": "work",
+        "hopKind": "chat",
+        "outcome": "succeeded",
+        "runId": "run-fd4c3a0c-7737-049d-aadc-a6d7065cd513",
+        "scope": "hop",
+        "taskId": "ca306503-cd32-4df0-8b99-18954494088c"
+      },
+      {
+        "at": "2026-12-07T08:51:44.063Z",
+        "automationId": "automation-watch-dancal",
+        "digest": "d8d7a6390c182d620e2d9e63841ec5579b9051ec7dba6f7b914a27fe7d99123b",
+        "hopId": "work",
+        "hopKind": "chat",
+        "outcome": "accepted",
+        "runId": "run-fd4c3a0c-7737-049d-aadc-a6d7065cd513",
+        "scope": "hop"
+      },
+      {
+        "at": "2026-12-07T08:51:44.060Z",
+        "automationId": "automation-watch-dancal",
+        "cause": {
+          "changedCount": 3,
+          "changedPaths": [
+            "watch-DAncal/arrival-a.txt",
+            "watch-DAncal/arrival-b.txt",
+            "watch-DAncal/arrival-c.txt"
+          ],
+          "connectedFolderId": "space-b73111d21beae5a9",
+          "kind": "files-changed",
+          "snapshotDigest": "a2197102c929375d070cdf4b03f52b4418021492fb87fc649483ebb31e363f45"
+        },
+        "digest": "d8d7a6390c182d620e2d9e63841ec5579b9051ec7dba6f7b914a27fe7d99123b",
+        "outcome": "accepted",
+        "runId": "run-fd4c3a0c-7737-049d-aadc-a6d7065cd513",
+        "scope": "run",
+        "title": "Observe arrivals"
+      },
+      {
+        "at": "2026-12-07T08:51:38.035Z",
+        "automationId": "automation-watch-dancal",
+        "digest": "d8d7a6390c182d620e2d9e63841ec5579b9051ec7dba6f7b914a27fe7d99123b",
+        "outcome": "enabled",
+        "requestId": "e913de3b-9909-4874-a64a-b34125bb839c",
+        "scope": "automation",
+        "surface": "cli",
+        "title": "Observe arrivals"
+      }
+    ],
+    "quiescentObservedMs": 20613.637408,
+    "stopDrainMs": 242.76381599999877,
+    "stopDrainedObservedMs": 25190.560501,
+    "stopReceipt": true,
+    "stopSentMs": 24947.796685,
+    "verifiedWorkerWrites": 2,
+    "workerModelEvents": [
+      [
+        "modelRequest1",
+        7869.8142210000005
+      ],
+      [
+        "toolCallEmitted",
+        7950.119667
+      ],
+      [
+        "modelRequest2",
+        7980.973631999999
+      ],
+      [
+        "firstTextEmitted",
+        8061.182545999999
+      ],
+      [
+        "lastModelEvent",
+        8541.398489000001
+      ],
+      [
+        "modelRequest3",
+        12803.822642
+      ],
+      [
+        "toolCallEmitted",
+        12884.127116
+      ],
+      [
+        "modelRequest4",
+        12913.446442999999
+      ],
+      [
+        "firstTextEmitted",
+        12994.670248
+      ],
+      [
+        "lastModelEvent",
+        13474.883485
+      ]
+    ]
+  },
+  "scenario": "AUTO-01",
+  "variant": "native"
+}

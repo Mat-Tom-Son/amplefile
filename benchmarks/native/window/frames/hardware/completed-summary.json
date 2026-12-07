@@ -1,0 +1,53 @@
+{
+  "apps": [
+    {
+      "app": "released",
+      "sessions": [
+        {
+          "gpuGraphicsMs": 595.049287,
+          "loadavg": "10.24 33.28 30.21 1/1485 956354",
+          "longestObserverPollMs": 5.597453,
+          "pair": 1,
+          "tabSwitches": 20,
+          "visibleChanges": 616,
+          "wheelInputs": 600
+        }
+      ],
+      "tabSwitchMs": {
+        "median": 187.74105350000002,
+        "p95": 258.877074
+      },
+      "visibleChanges": 616,
+      "visibleIntervalMs": {
+        "fractionOver25Ms": 0.0032520325203252032,
+        "median": 16.27705900000001,
+        "p95": 18.771984999999404
+      }
+    },
+    {
+      "app": "rust",
+      "sessions": [
+        {
+          "gpuGraphicsMs": 860.054242,
+          "loadavg": "8.22 30.59 29.41 1/1472 957615",
+          "longestObserverPollMs": 5.80335,
+          "pair": 1,
+          "tabSwitches": 20,
+          "visibleChanges": 598,
+          "wheelInputs": 600
+        }
+      ],
+      "tabSwitchMs": {
+        "median": 16.859786,
+        "p95": 21.401622
+      },
+      "visibleChanges": 598,
+      "visibleIntervalMs": {
+        "fractionOver25Ms": 0.0,
+        "median": 16.612810999999965,
+        "p95": 18.879415999999765
+      }
+    }
+  ],
+  "metric": "Time between observable changes in the filename crop and shortcut-to-restored filename and Info pixels"
+}

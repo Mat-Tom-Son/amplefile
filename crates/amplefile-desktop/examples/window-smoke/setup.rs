@@ -1,0 +1,136 @@
+use super::*;
+use amplefile_host::{HostClient, Surface};
+use std::os::unix::ffi::OsStrExt;
+pub fn scenario(evidence: &Path) -> Result<()> {
+    let _wm = super::questions::private_manager(evidence)?;
+    let exe = env::current_exe()?;
+    let desktop = exe
+        .parent()
+        .and_then(Path::parent)
+        .unwrap()
+        .join("amplefile-desktop");
+    let home = evidence.join("home");
+    let state = evidence.join("profile");
+    let bin = evidence.join("bin");
+    let folder = evidence.join("Setup Workshop");
+    for dir in [&home, &bin, &folder] {
+        fs::create_dir(dir)?;
+    }
+    symlink(&exe, bin.join("claude"))?;
+    fs::write(folder.join("Anchor.txt"), b"Ordinary folder")?;
+    let prefs = state.join("native-window");
+    fs::create_dir_all(&prefs)?;
+    let second = Uuid::new_v4().to_string();
+    let wins =
+        ["primary", &second].map(|id| json!({"id":id,"bounds":[0,0,1280,800],"maximized":false}));
+    fs::write(
+        prefs.join("windows.json"),
+        json!({"windows":wins,"front":"primary"}).to_string(),
+    )?;
+    let tab = json!({"version":1,"active":0,"show_bar":false,"tabs":[{"location":folder.as_os_str().as_bytes(),"back":[],"forward":[],"recents":false,"view":{"panel":true,"selected":[],"offset":[0.,0.],"chat":null,"query":null,"history":false}}]});
+    for file in ["tabs.json".into(), format!("tabs-{second}.json")] {
+        fs::write(prefs.join(file), tab.to_string())?;
+    }
+    let app = Command::new(&desktop)
+        .env("HOME", &home)
+        .env("XDG_DATA_HOME", home.join(".local/share"))
+        .env("XDG_CONFIG_HOME", home.join(".config"))
+        .env("XDG_CACHE_HOME", home.join(".cache"))
+        .env("AMPLEFILE_DESKTOP_STATE_DIR", &state)
+        .env(
+            "PATH",
+            env::join_paths([bin.as_path(), Path::new("/usr/bin"), Path::new("/bin")])?,
+        )
+        .stderr(fs::File::create(evidence.join("window.log"))?)
+        .spawn()?;
+    let _app = WindowProcess(app, state.clone());
+    let mut windows = Vec::new();
+    wait_until(
+        || {
+            windows = xd(&["search", "--onlyvisible", "--name", "^Setup Workshop"])
+                .unwrap_or_default()
+                .lines()
+                .map(str::to_owned)
+                .collect();
+            windows.len() == 2
+        },
+        "two restored file manager windows",
+    )?;
+    let first = &windows[0];
+    let second = &windows[1];
+    xd(&["windowactivate", first])?;
+    click_label(first, evidence, &["Connect", "This", "Folder"], None)?;
+    wait_until(
+        || {
+            amplefile_core::Registry::load(&state)
+                .ok()
+                .and_then(|r| r.context(&folder).cloned())
+                .is_some()
+        },
+        "new Connected Folder identity",
+    )?;
+    let registry = amplefile_core::Registry::load(&state)?;
+    let ctx = registry.context(&folder).unwrap();
+    xd(&["windowactivate", second, "key", "ctrl+r"])?;
+    click_label(second, evidence, &["Set", "Up", "for", "Me"], None)?;
+    let host = HostClient::connect(&state)?;
+    wait_until(
+        || {
+            host.list(None).is_ok_and(|v| {
+                v.iter()
+                    .filter(|t| {
+                        t.connected_folder_id.as_deref() == Some(&ctx.id)
+                            && t.request.prompt == "Set up this Connected Folder for me."
+                    })
+                    .count()
+                    == 1
+            })
+        },
+        "one bound setup turn",
+    )?;
+    wait_until(
+        || amplefile_host::folder_setup::offered(&state, &ctx.id).is_ok_and(|v| !v),
+        "consumed setup card",
+    )?;
+    xd(&["windowactivate", first])?;
+    capture(first, evidence, "after-setup.png")?;
+    let visible = Command::new("tesseract")
+        .arg(evidence.join("after-setup.png"))
+        .args(["stdout", "--psm", "11"])
+        .output()?;
+    if String::from_utf8_lossy(&visible.stdout).contains("No Thanks") {
+        return Err("Other window retained an answered offer".into());
+    }
+    let clipboard = host.register(Uuid::new_v4(), &folder, Surface::MainWindow)?;
+    if clipboard.is_null() || amplefile_host::folder_setup::offered(&state, &ctx.id)? {
+        return Err("A repeated registration reopened the offer".into());
+    }
+    click_label(first, evidence, &["Setup", "Workshop"], Some(100))?;
+    xd(&["click", "3"])?;
+    click_label(first, evidence, &["Organize"], None)?;
+    wait_until(
+        || {
+            host.list(None).is_ok_and(|v| {
+                v.iter().any(|t| {
+                    t.connected_folder_id.as_deref() == Some(&ctx.id)
+                        && t.request.prompt == "Organize this folder."
+                })
+            })
+        },
+        "Organize starts a fresh scoped Chat",
+    )?;
+    let records = host.list(None)?;
+    let chats = records
+        .iter()
+        .filter(|t| t.connected_folder_id.as_deref() == Some(&ctx.id))
+        .map(|t| &t.request.chat_id)
+        .collect::<std::collections::BTreeSet<_>>();
+    if chats.len() != 2 {
+        return Err("Expected two independently scoped Chats".into());
+    }
+    println!(
+        "{}",
+        json!({"evidence":evidence,"newIdentityOfferedOnce":true,"twoWindowsSharedAnswer":true,"reconnectNoOffer":true,"organizeCreatedSeparateWorkerChat":true})
+    );
+    Ok(())
+}

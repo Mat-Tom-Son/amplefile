@@ -1,0 +1,134 @@
+{
+  "linux-0.4.1": {
+    "commit": "a11465b3e98bf2ec4524cfdc59b821277d305e9b",
+    "sha256": {
+      "src/local/engine/engine-conversation-client.ts": "4450e2b72d49ddb2d4fdb24ec20e41993598b91f88158118d6fd5db49cac4a82",
+      "src/local/agent/collaboration-tools.ts": "fde03d8d558cbb52b9c1293096e8f263842e5082668a1b3b23ba49d072e58da7",
+      "src/local/computer-control/tools.ts": "2f744efd4e509970aa162d70f1a26307ee52df2337f076d4efea29561e0cd73c",
+      "scripts/engine-overrides/apps/server/src/mcp/AmpleFileChatTools.ts": "7784ea7e342c9a26ae59490ae090136a4bf90a0f2acc1273b480363fe061c09c",
+      "src/local/agent/image-generation-tool.ts": "7e923c0b49466b413b3bf12739eecd5e47ab32496cdf9f04677b376a8a692a86",
+      "resources/guides/set-up-connected-folder.md": "889f1d7334e6868c9354696dd2fba431c2a7954c42f0401c67c7b2b276c20cba"
+    },
+    "hostTools": {
+      "collaboration": [
+        "chat_children",
+        "chat_handoff",
+        "chat_steer",
+        "chat_stop",
+        "chat_copy",
+        "chat_report",
+        "chat_ask",
+        "chat_answer",
+        "chat_wait"
+      ],
+      "computer": [
+        "find_roots",
+        "observe_ui",
+        "search_ui",
+        "expand_ui",
+        "inspect_ui",
+        "act_ui",
+        "read_text",
+        "wait_for"
+      ],
+      "worker": [
+        "worktree",
+        "recall",
+        "generate_image",
+        "checklist",
+        "job_start",
+        "job_output",
+        "job_input",
+        "job_stop"
+      ],
+      "agent": [
+        "recall",
+        "generate_image",
+        "checklist",
+        "job_start",
+        "job_output",
+        "job_input",
+        "job_stop"
+      ]
+    },
+    "orchestration": [
+      "orchestrator_capabilities",
+      "delegate_task",
+      "task_status",
+      "task_cancel",
+      "amplefile_engine_thread_read",
+      "amplefile_engine_thread_send",
+      "amplefile_engine_thread_wait",
+      "amplefile_engine_pending_request",
+      "amplefile_engine_background_wait",
+      "tool_search",
+      "tool_call"
+    ]
+  },
+  "v0.4.0": {
+    "commit": "b5f76e892064ff54c2de9c567a36544cb84d44f8",
+    "sha256": {
+      "src/local/engine/engine-conversation-client.ts": "e5776f4e855d9c6d774061dcae8f51736eb8ca98df3b9f8c85c8151fb89d36aa",
+      "src/local/agent/collaboration-tools.ts": "fde03d8d558cbb52b9c1293096e8f263842e5082668a1b3b23ba49d072e58da7",
+      "src/local/computer-control/tools.ts": "4787c409254792972a03b15c99afcbf6fd62e9172cfca1c93abb8d688c98057f",
+      "scripts/engine-overrides/apps/server/src/mcp/AmpleFileChatTools.ts": "7784ea7e342c9a26ae59490ae090136a4bf90a0f2acc1273b480363fe061c09c",
+      "src/local/agent/image-generation-tool.ts": "7e923c0b49466b413b3bf12739eecd5e47ab32496cdf9f04677b376a8a692a86",
+      "resources/guides/set-up-connected-folder.md": "889f1d7334e6868c9354696dd2fba431c2a7954c42f0401c67c7b2b276c20cba"
+    },
+    "hostTools": {
+      "collaboration": [
+        "chat_children",
+        "chat_handoff",
+        "chat_steer",
+        "chat_stop",
+        "chat_copy",
+        "chat_report",
+        "chat_ask",
+        "chat_answer",
+        "chat_wait"
+      ],
+      "computer": [
+        "find_roots",
+        "observe_ui",
+        "search_ui",
+        "expand_ui",
+        "inspect_ui",
+        "act_ui",
+        "read_text",
+        "wait_for"
+      ],
+      "worker": [
+        "worktree",
+        "recall",
+        "generate_image",
+        "checklist",
+        "job_start",
+        "job_output",
+        "job_input",
+        "job_stop"
+      ],
+      "agent": [
+        "recall",
+        "generate_image",
+        "checklist",
+        "job_start",
+        "job_output",
+        "job_input",
+        "job_stop"
+      ]
+    },
+    "orchestration": [
+      "orchestrator_capabilities",
+      "delegate_task",
+      "task_status",
+      "task_cancel",
+      "amplefile_engine_thread_read",
+      "amplefile_engine_thread_send",
+      "amplefile_engine_thread_wait",
+      "amplefile_engine_pending_request",
+      "amplefile_engine_background_wait",
+      "tool_search",
+      "tool_call"
+    ]
+  }
+}

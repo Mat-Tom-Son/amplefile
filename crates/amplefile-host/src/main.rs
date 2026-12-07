@@ -3,7 +3,16 @@ fn main() -> ExitCode {
     let mut args = env::args_os().skip(1);
     let flag = args.next();
     if flag.as_deref() == Some(std::ffi::OsStr::new("--harness-tools")) && args.len() == 0 {
-        return match amplefile_engine::serve_harness_tools() {
+        return match amplefile_engine::serve_harness_tools_with(
+            |root, token, task, id, name, args| {
+                amplefile_host::HostClient::for_harness(root, token)?.harness_tool(
+                    task,
+                    id,
+                    name.to_owned(),
+                    args.clone(),
+                )
+            },
+        ) {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => {
                 eprintln!("AmpleFile harness tools: {err}");

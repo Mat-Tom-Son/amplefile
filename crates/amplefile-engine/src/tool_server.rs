@@ -16,14 +16,24 @@ const ENV: &str = "AMPLEFILE_TOOL_CONTEXT";
 pub(crate) struct ToolServer {
     pub host: PathBuf,
     root: PathBuf,
+    token: String,
     task: Uuid,
     folder: Option<String>,
     #[serde(default)]
     chat: String,
 }
 impl ToolServer {
-    pub fn for_turn(root: &Path, r: &TurnRecord) -> Option<Self> {
+    pub fn for_turn(engine: &crate::Engine, r: &TurnRecord) -> Option<Self> {
+        if r.picture_child {
+            return None;
+        }
         r.request_id.as_ref()?;
+        let root = &engine.inner.store.base;
+        let token = crate::lock(&engine.inner.state)
+            .active
+            .get(&r.request.id)?
+            .harness_token
+            .clone();
         let exe = env::current_exe().ok()?;
         let dir = exe.parent()?;
         let host = dir.join("amplefile-engine").canonicalize().ok()?;
@@ -34,10 +44,16 @@ impl ToolServer {
         Some(Self {
             host,
             root: root.into(),
+            token,
             task: r.request.id,
             folder: r.connected_folder_id.clone(),
             chat: r.request.chat_id.clone(),
         })
+    }
+    pub(crate) fn resident_spec(worker: bool, name: &str) -> Option<Value> {
+        Self::catalog_for(worker)
+            .into_iter()
+            .find(|t| t["name"] == name)
     }
     pub fn context(&self) -> io::Result<String> {
         Ok(serde_json::to_string(self)?)
@@ -51,6 +67,9 @@ impl ToolServer {
         )
     }
     pub fn catalog(&self) -> Vec<Value> {
+        Self::catalog_for(self.folder.is_some())
+    }
+    fn catalog_for(worker: bool) -> Vec<Value> {
         let text = json!({"type":"string","minLength":1});
         let strings = json!({"type":"array","items":text});
         let tool = |name: &str, description: &str, properties: Value, required: &[&str]| json!({"name":name,"description":description,"inputSchema":{"type":"object","properties":properties,"additionalProperties":false,"required":required}});
@@ -86,18 +105,6 @@ impl ToolServer {
                 &["job"],
             ),
             tool(
-                "chat_ask",
-                "Ask a question on this task. A recorded answer continues the same request.",
-                json!({"question":text,"options":strings,"to":{"enum":["person","parent"]}}),
-                &["question"],
-            ),
-            tool(
-                "chat_answer",
-                "Deliver one answer to a question addressed to this Chat.",
-                json!({"question":text,"answer":text}),
-                &["question", "answer"],
-            ),
-            tool(
                 "chat_children",
                 "Read the requests handed off by this task.",
                 json!({}),
@@ -109,14 +116,8 @@ impl ToolServer {
                 json!({"summary":text,"outcome":{"enum":["succeeded","partial","failed"]},"data":{},"files":strings}),
                 &["summary", "outcome"],
             ),
-            tool(
-                "chat_handoff",
-                "Assign a task to a named Connected Folder's Worker, linked to your current task.",
-                json!({"connectedFolder":text,"message":text,"conversation":text}),
-                &["connectedFolder", "message"],
-            ),
         ];
-        if self.folder.is_some() {
+        if worker {
             list.extend([
                 tool("worktree","Manage a detached Git working copy of this Connected Folder. Archiving keeps the copy's files.",json!({"action":{"enum":["list","create","archive","restore"]},"ref":text,"id":text}),&["action"]),
                 tool("folder_context","Read the identity and context of this Connected Folder.",json!({}),&[]),
@@ -130,27 +131,41 @@ impl ToolServer {
                 &[],
             ));
         }
+        list.extend(crate::tool_catalog::scoped(worker));
+        list.extend(amplefile_computer::catalog());
         list
     }
-    fn arguments(&self, name: &str, input: &Value, id: &Value) -> io::Result<Vec<String>> {
+    fn validate(&self, name: &str, input: &Value) -> io::Result<()> {
         let spec = self
             .catalog()
             .into_iter()
             .find(|t| t["name"] == name)
             .ok_or_else(|| invalid("Unknown tool for this owner."))?;
-        let props = spec["inputSchema"]["properties"].as_object().unwrap();
+        crate::tool_catalog::validate(&spec["inputSchema"], input)
+    }
+    fn request_id(&self, name: &str, input: &Value, id: &Value) -> io::Result<Uuid> {
+        let key = input.get("clientRequestId").unwrap_or(id);
+        let digest = Sha256::digest(serde_json::to_vec(&json!([
+            self.task,
+            key,
+            name,
+            if input.get("clientRequestId").is_some() {
+                Value::Null
+            } else {
+                input.clone()
+            }
+        ]))?);
+        let mut bytes = [0; 16];
+        bytes.copy_from_slice(&digest[..16]);
+        bytes[6] = bytes[6] & 15 | 0x40;
+        bytes[8] = bytes[8] & 63 | 0x80;
+        Ok(Uuid::from_bytes(bytes))
+    }
+    fn arguments(&self, name: &str, input: &Value, id: &Value) -> io::Result<Vec<String>> {
+        self.validate(name, input)?;
         let data = input
             .as_object()
-            .ok_or_else(|| invalid("Expected tool arguments."))?;
-        if data.keys().any(|k| !props.contains_key(k))
-            || spec["inputSchema"]["required"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|f| !data.contains_key(f.as_str().unwrap()))
-        {
-            return Err(invalid("Invalid arguments for this tool."));
-        }
+            .ok_or_else(|| invalid("Invalid tool arguments."))?;
         let group = if self.folder.is_some() {
             "chat"
         } else {
@@ -202,12 +217,10 @@ impl ToolServer {
                 | "job_start"
                 | "job_stop"
         ) {
-            let digest = Sha256::digest(serde_json::to_vec(&json!([self.task, id, name, data]))?);
-            let mut bytes = [0; 16];
-            bytes.copy_from_slice(&digest[..16]);
-            bytes[6] = bytes[6] & 15 | 0x40;
-            bytes[8] = bytes[8] & 63 | 0x80;
-            args.extend(["--request-id".into(), Uuid::from_bytes(bytes).to_string()]);
+            args.extend([
+                "--request-id".into(),
+                self.request_id(name, input, id)?.to_string(),
+            ]);
         }
         if name == "job_stop" {
             args.extend(["--parent-task".into(), self.task.to_string()]);
@@ -274,6 +287,78 @@ impl ToolServer {
         args.push("--json".into());
         Ok(args)
     }
+    fn call<'a>(
+        &self,
+        mut name: &'a str,
+        input: &'a Value,
+        id: &Value,
+        resident: &mut impl FnMut(&Path, &str, Uuid, Uuid, &str, &Value) -> io::Result<Value>,
+    ) -> io::Result<Value> {
+        self.validate(name, input)?;
+        let empty = json!({});
+        let mut args = input;
+        if name == "tool_call" {
+            name = input["name"]
+                .as_str()
+                .ok_or_else(|| invalid("Choose a tool."))?;
+            if matches!(name, "tool_call" | "tool_search") {
+                return Err(invalid("Choose a product tool."));
+            }
+            args = input.get("arguments").unwrap_or(&empty);
+            self.validate(name, args)?;
+        }
+        if name == "tool_search" {
+            let query = args["query"]
+                .as_str()
+                .filter(|s| s.len() <= 500)
+                .ok_or_else(|| invalid("Provide a search of up to 500 bytes."))?
+                .to_lowercase();
+            let items = self
+                .catalog()
+                .into_iter()
+                .filter(|v| {
+                    let text = format!(
+                        "{} {}",
+                        v["name"].as_str().unwrap_or(""),
+                        v["description"].as_str().unwrap_or("")
+                    )
+                    .to_lowercase();
+                    query.split_whitespace().all(|q| text.contains(q))
+                })
+                .take(30)
+                .collect::<Vec<_>>();
+            let result = json!({"tools":items});
+            return Ok(
+                json!({"content":[{"type":"text","text":serde_json::to_string(&result)?}],"structuredContent":result}),
+            );
+        }
+        if matches!(
+            name,
+            "recall"
+                | "checklist"
+                | "generate_image"
+                | "delegate_task"
+                | "orchestrator_capabilities"
+                | "task_cancel"
+                | "task_status"
+        ) || amplefile_computer::catalog()
+            .iter()
+            .any(|t| t["name"] == name)
+            || name.starts_with("chat_")
+            || name.starts_with("amplefile_engine_")
+        {
+            resident(
+                &self.root,
+                &self.token,
+                self.task,
+                self.request_id(name, args, id)?,
+                name,
+                args,
+            )
+        } else {
+            self.invoke(name, args, id)
+        }
+    }
     fn invoke(&self, name: &str, args: &Value, id: &Value) -> io::Result<Value> {
         let cli = env::current_exe()?
             .parent()
@@ -330,7 +415,9 @@ fn bounded_output(mut stream: impl Read) -> io::Result<String> {
     }
     Ok(text)
 }
-pub fn serve_harness_tools() -> io::Result<()> {
+pub fn serve_harness_tools_with(
+    mut resident: impl FnMut(&Path, &str, Uuid, Uuid, &str, &Value) -> io::Result<Value>,
+) -> io::Result<()> {
     let ctx: ToolServer =
         serde_json::from_str(&env::var(ENV).map_err(|_| invalid("Missing Engine tool context."))?)?;
     if ctx.host != env::current_exe()?.canonicalize()? || !fs::metadata(&ctx.root)?.is_dir() {
@@ -353,12 +440,32 @@ pub fn serve_harness_tools() -> io::Result<()> {
             Ok(v) => {
                 let Some(id) = v.get("id") else { continue };
                 let params = &v["params"];
-                let result=match v["method"].as_str(){
-                    Some("initialize")=>{let requested=params["protocolVersion"].as_str().unwrap_or("");let version=match requested{"2024-11-05"|"2025-03-26"|"2025-06-18"|"2025-11-25"=>requested,_=>"2025-11-25"};Ok(json!({"protocolVersion":version,"serverInfo":{"name":"amplefile","version":env!("CARGO_PKG_VERSION")},"capabilities":{"tools":{}}}))}
-                    Some("tools/list")=>Ok(json!({"tools":ctx.catalog()})),
-                    Some("tools/call")=>ctx.invoke(params["name"].as_str().unwrap_or(""),params.get("arguments").unwrap_or(&json!({})),id).or_else(|e|Ok(json!({"content":[{"type":"text","text":e.to_string()}],"isError":true}))),
-                    Some("ping")=>Ok(json!({})),
-                    _=>Err(io::Error::new(io::ErrorKind::Unsupported,"Unknown MCP method.")),
+                let result = match v["method"].as_str() {
+                    Some("initialize") => {
+                        let requested = params["protocolVersion"].as_str().unwrap_or("");
+                        let version = match requested {
+                            "2024-11-05" | "2025-03-26" | "2025-06-18" | "2025-11-25" => requested,
+                            _ => "2025-11-25",
+                        };
+                        Ok(
+                            json!({"protocolVersion":version,"serverInfo":{"name":"amplefile","version":env!("CARGO_PKG_VERSION")},"capabilities":{"tools":{}}}),
+                        )
+                    }
+                    Some("tools/list") => Ok(json!({"tools":ctx.catalog()})),
+                    Some("tools/call") => {
+                        let name = params["name"].as_str().unwrap_or("");
+                        let empty = json!({});
+                        let arguments = params.get("arguments").unwrap_or(&empty);
+                        ctx.call(name, arguments, id, &mut resident)
+                    }
+                    .or_else(|e| {
+                        Ok(json!({"content":[{"type":"text","text":e.to_string()}],"isError":true}))
+                    }),
+                    Some("ping") => Ok(json!({})),
+                    _ => Err(io::Error::new(
+                        io::ErrorKind::Unsupported,
+                        "Unknown MCP method.",
+                    )),
                 };
                 match result {
                     Ok(r) => json!({"jsonrpc":"2.0","id":id,"result":r}),

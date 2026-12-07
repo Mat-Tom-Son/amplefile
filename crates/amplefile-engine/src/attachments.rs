@@ -33,7 +33,7 @@ impl Attachment {
         a
     }
 }
-fn opened(path: &Path) -> io::Result<File> {
+pub(crate) fn opened(path: &Path) -> io::Result<File> {
     if !path.is_absolute() {
         return Err(invalid("An attachment needs an absolute resolved path."));
     }
@@ -292,7 +292,11 @@ impl Engine {
             request,
             Some(folder_id),
             false,
-            Admission::Root { surface, parent },
+            Admission::Root {
+                surface,
+                parent,
+                picture: false,
+            },
             paths,
         )
     }
@@ -307,7 +311,11 @@ impl Engine {
             request,
             None,
             true,
-            Admission::Root { surface, parent },
+            Admission::Root {
+                surface,
+                parent,
+                picture: false,
+            },
             paths,
         )
     }

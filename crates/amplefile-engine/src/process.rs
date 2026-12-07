@@ -424,10 +424,19 @@ impl Sink<'_> {
                     r.tools.remove(0);
                 }
                 r.tools.push(crate::ToolActivity {
+                    image: None,
                     id: id.into(),
                     name: name.chars().take(200).collect(),
                     status: status.into(),
                 });
+            }
+        })
+    }
+    pub fn codex_image(&self, id: &str, item: &Value) -> io::Result<()> {
+        let image = crate::generated_image::from_codex(&self.engine.inner.store.base, item)?;
+        self.engine.update(self.id, true, |r| {
+            if let Some(t) = r.tools.iter_mut().find(|t| t.id == id) {
+                t.image = Some(image);
             }
         })
     }
@@ -537,7 +546,7 @@ pub(crate) fn run(
     };
     let request = &record.request;
     let session = record.session_id.as_deref();
-    let tool_server = crate::tool_server::ToolServer::for_turn(&engine.inner.store.base, record);
+    let tool_server = crate::tool_server::ToolServer::for_turn(engine, record);
     let mut args: Vec<OsString> = match request.harness {
         Harness::Codex => vec!["app-server".into(), "--listen".into(), "stdio://".into()],
         Harness::ClaudeCode => {
@@ -646,6 +655,12 @@ pub(crate) fn run(
     }
     let mut command = engine.external_command(request.harness, program)?;
     command.env("AMPLEFILE_CLI_STATE_DIR", &engine.inner.store.base);
+    if request.harness == Harness::Pi
+        && let Some(tools) = &tool_server
+    {
+        command.env("AMPLEFILE_TOOL_CONTEXT", tools.context()?);
+        command.env("AMPLEFILE_TOOL_SERVER", &tools.host);
+    }
     let mut wire = Wire::launch_command(command, &args, &request.cwd, cancel.clone())?;
     wire.turn = Some((engine.clone(), request.id));
     let result = match request.harness {
@@ -673,6 +688,7 @@ fn standing_instructions(state: &Path, record: &TurnRecord) -> io::Result<String
     if record.is_agent {
         parts.push("You are the AmpleFile Agent. Help with general computer work across Connected Folders. Coordinate their Workers from this machine-local Chat. Use connected_folders or the installed CLI to identify a Worker, then hand off a bounded assignment. Release only the files or information the assignment needs.".to_owned());
     } else if let Some(id) = &record.connected_folder_id {
+        parts.push(format!("Before setting up, organizing, tidying or customizing this Connected Folder, read the AmpleFile guide at {}.",state.join("guides/set-up-connected-folder.md").display()));
         parts.push(format!("You are this Connected Folder's Worker. Help the person with documents, research, data, files, and code in the ordinary folder with portable identity {id}. The Chat transcript travels with this folder. Keep other Connected Folders' private context out of it."));
         let instructions = amplefile_core::worker_instructions(state, id)?;
         if !instructions.is_empty() {

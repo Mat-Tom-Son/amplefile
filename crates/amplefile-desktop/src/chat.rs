@@ -20,6 +20,7 @@ pub struct ChatPanel {
     pub messages: Vec<ChatMessage>,
     pub turns: Vec<TurnRecord>,
     pub models: ModelPicker,
+    pub pictures: crate::chat_pictures::Pictures,
     pub form: Option<crate::interactions::AnswerForm>,
     pub questions: crate::person_questions::Questions,
     pub refs: crate::attachments::References,
@@ -45,6 +46,8 @@ impl ChatPanel {
         cx.subscribe_in(&input, window, |this, _, ev, window, cx| {
             if matches!(ev, InputEvent::PressEnter { secondary: false }) {
                 this.send(window, cx)
+            } else if matches!(ev, InputEvent::Change) && this.accessibility.is_listening() {
+                cx.notify();
             }
         })
         .detach();
@@ -55,6 +58,7 @@ impl ChatPanel {
             messages: vec![],
             turns: vec![],
             models: ModelPicker::new(window, cx),
+            pictures: Default::default(),
             form: None,
             questions: Default::default(),
             refs: Default::default(),
@@ -76,6 +80,7 @@ impl ChatPanel {
     }
     pub fn reset(&mut self, window: &mut Window, cx: &mut Context<FileManager>) {
         self.events = None;
+        self.pictures = Default::default();
         self.watching.clear();
         self.generation += 1;
         self.id.clear();
@@ -152,6 +157,7 @@ impl FileManager {
         self.read_saved_model(false, cx);
         self.chat.busy = true;
         self.chat.generation += 1;
+        self.chat.pictures = Default::default();
         let generation = self.chat.generation;
         let value = self
             .drafts
@@ -468,8 +474,9 @@ impl FileManager {
         cx.spawn_in(window, async move |this, cx| {
             let result = work.await;
             if let Some(j) = &jobs {
-                let _ = j.update(cx, |j, _| {
-                    j.undo.external_restore(result.as_ref().ok(), None, true)
+                let _ = j.update(cx, |j, cx| {
+                    j.undo.external_restore(result.as_ref().ok(), None, true);
+                    j.next_reversal(cx)
                 });
             }
             let _ = this.update_in(cx, |this, w, cx| {

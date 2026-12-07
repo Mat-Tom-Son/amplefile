@@ -22,6 +22,34 @@ pub enum Command {
         folder: Option<String>,
         chat: String,
     },
+    HarnessTool {
+        id: Uuid,
+        task: Uuid,
+        name: String,
+        arguments: serde_json::Value,
+    },
+    ContinuationSettings,
+    ImageSettings,
+    SetImageModel {
+        model: Option<amplefile_engine::ImageModelChoice>,
+    },
+    SetImageProviderKey {
+        provider: String,
+        key: Option<String>,
+    },
+    AddGeneratedImage {
+        id: Uuid,
+        folder: String,
+        picture: String,
+    },
+    GeneratedImagePlacement {
+        folder: String,
+        picture: String,
+    },
+    ComputerControl {
+        id: Uuid,
+        action: crate::ComputerControlAction,
+    },
     HarnessSetupStates,
     HarnessUpdates {
         refresh: bool,
@@ -272,6 +300,7 @@ pub fn read<T: DeserializeOwned>(mut from: impl Read) -> io::Result<T> {
 #[derive(Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Surface {
+    System,
     Cli,
     MainWindow,
     Popover,
@@ -279,6 +308,7 @@ pub enum Surface {
 impl Surface {
     pub(crate) fn label(self) -> &'static str {
         match self {
+            Self::System => "system",
             Self::Cli => "cli",
             Self::Popover => "popover",
             Self::MainWindow => "main-window",

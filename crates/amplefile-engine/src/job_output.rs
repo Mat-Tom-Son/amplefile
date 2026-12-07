@@ -6,9 +6,9 @@ use std::{
     os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
 };
-const SEGMENT: u64 = 512 * 1024 * 1024;
-const BYTES: usize = 50 * 1024;
-const LINES: usize = 2000;
+const SEGMENT: u64 = crate::limits::OUTPUT_SEGMENT_BYTES;
+const BYTES: usize = crate::limits::JOB_READ_BYTES;
+const LINES: usize = crate::limits::JOB_READ_LINES;
 pub(super) struct Writer {
     path: PathBuf,
     file: File,

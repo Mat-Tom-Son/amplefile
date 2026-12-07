@@ -204,6 +204,12 @@ pub fn codex(
                         );
                     }
                     sink.tool(id, label, status)?;
+                    if kind == "imageGeneration"
+                        && status == "succeeded"
+                        && let Err(e) = sink.codex_image(id, item)
+                    {
+                        eprintln!("Could not keep the generated picture: {e}");
+                    }
                 }
             }
             Some("turn/completed") if params["turn"]["id"] == turn_id => {

@@ -4,10 +4,16 @@ mod accessibility;
 mod appearance_page;
 #[path = "harness_setup.rs"]
 mod harness_setup;
+#[path = "settings_images.rs"]
+mod images;
+#[path = "settings_limits.rs"]
+mod limits_page;
 use super::*;
 use crate::appearance::rgb;
 use amplefile_engine::{HarnessModels, HarnessReadiness, ModelChoice};
-use amplefile_host::{HostClient, ManagementAct, Surface};
+use amplefile_host::{ComputerControlAction, HostClient, ManagementAct, Surface};
+#[path = "settings_computer.rs"]
+mod computer;
 use gpui::{Div, FontWeight, div};
 use gpui_component::Disableable;
 use gpui_component::{
@@ -20,6 +26,8 @@ actions!(settings, [OpenSettings, ShowShortcuts, AboutAmpleFile]);
 pub enum Page {
     Search,
     Appearance,
+    ComputerControl,
+    Providers,
     Models,
     Automations,
     CommandLine,
@@ -32,7 +40,9 @@ pub enum Page {
 impl Page {
     const ALL: &'static [Self] = &[
         Self::Appearance,
+        Self::Providers,
         Self::Models,
+        Self::ComputerControl,
         Self::Search,
         Self::Automations,
         Self::CommandLine,
@@ -47,6 +57,8 @@ impl Page {
             Self::Appearance => "Appearance",
             Self::Search => "Search",
             Self::Models => "AI Models",
+            Self::ComputerControl => "Computer Control",
+            Self::Providers => "AI Providers",
             Self::Automations => "Automations",
             Self::CommandLine => "Command Line",
             #[cfg(target_os = "linux")]
@@ -60,6 +72,8 @@ impl Page {
 pub(super) struct Settings {
     access: accessibility::SettingsTree,
     setup: harness_setup::Controls,
+    limits_open: bool,
+    images: images::Controls,
     style: appearance_page::Controls,
     focus: FocusHandle,
     state: PathBuf,
@@ -83,6 +97,15 @@ fn row() -> Div {
 fn note(s: impl Into<gpui::SharedString>) -> Div {
     div().text_color(rgb(0xaaaab2)).child(s.into())
 }
+fn harness_status(readiness: HarnessReadiness) -> &'static str {
+    match readiness {
+        HarnessReadiness::NotInstalled => "Not Installed",
+        HarnessReadiness::Unavailable => "Unavailable",
+        HarnessReadiness::Connected => "Connected",
+        HarnessReadiness::SignInNeeded => "Sign In Needed",
+        HarnessReadiness::ProtocolReady => "Protocol Ready",
+    }
+}
 impl Settings {
     fn scope(&self) -> String {
         if self.agent {
@@ -94,6 +117,9 @@ impl Settings {
         }
     }
     pub(super) fn load(&mut self, page: Page, refresh: bool, cx: &mut Context<Self>) {
+        if self.page != page {
+            self.images.editing = None;
+        }
         self.page = page;
         self.version += 1;
         let version = self.version;
@@ -103,6 +129,8 @@ impl Settings {
             page,
             Page::Search
                 | Page::Models
+                | Page::Providers
+                | Page::ComputerControl
                 | Page::CommandLine
                 | Page::Automations
                 | Page::RecentlyDeleted
@@ -114,7 +142,10 @@ impl Settings {
             self.busy = true;
         }
         cx.notify();
-        if page == Page::Models {
+        if page == Page::ComputerControl {
+            self.observe_computer(version, cx);
+        }
+        if page == Page::Providers {
             self.read_setup_states(cx);
             self.read_updates(false, cx);
         }
@@ -129,10 +160,15 @@ impl Settings {
             let mut choice = None;
             let data = match page {
                 Page::Search => crate::settings_search::read(&state)?,
+                Page::ComputerControl => client.computer_control(ComputerControlAction::Status)?,
+                Page::Providers => {
+                    catalog = client.model_catalog(refresh)?;
+                    images::read(&client)
+                }
                 Page::Models => {
                     catalog = client.model_catalog(refresh)?;
                     choice = client.resolve_model(Some(&scope), None).ok();
-                    Value::Null
+                    images::read(&client)
                 }
                 #[cfg(target_os = "linux")]
                 Page::FileManager => serde_json::to_value(linux?.status()?)?,
@@ -146,11 +182,16 @@ impl Settings {
                     ManagementAct::ListRecentlyDeleted,
                     Surface::MainWindow,
                 )?,
-                Page::Automations => client.management(
-                    Uuid::new_v4(),
-                    ManagementAct::ListAutomations,
-                    Surface::MainWindow,
-                )?,
+                Page::Automations => {
+                    let mut list = client.management(
+                        Uuid::new_v4(),
+                        ManagementAct::ListAutomations,
+                        Surface::MainWindow,
+                    )?;
+                    list["continuationsEnabled"] =
+                        client.continuation_settings()?["continuationsEnabled"].clone();
+                    list
+                }
                 _ => Value::Null,
             };
             Ok::<_, std::io::Error>((data, catalog, choice))
@@ -218,6 +259,30 @@ impl Settings {
             cx,
         )
     }
+    fn providers(&self, cx: &Context<Self>) -> Div {
+        let mut content = col().child(self.update_button(cx));
+        if self.busy {
+            return content.child(note("Checking AI Providers…"));
+        }
+        for h in &self.catalog {
+            content = content
+                .child(
+                    row()
+                        .justify_between()
+                        .child(
+                            div()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(h.status.harness.label()),
+                        )
+                        .child(note(harness_status(h.status.readiness))),
+                )
+                .child(self.setup_controls(h, cx));
+            if let Some(detail) = &h.status.detail {
+                content = content.child(note(detail.clone()));
+            }
+        }
+        content.child(self.image_providers(cx))
+    }
     fn model(&self, cx: &Context<Self>) -> Div {
         let mut root = col();
         let mut scopes = row();
@@ -246,28 +311,15 @@ impl Settings {
             )
             .child(Input::new(&self.filter))
             .child(
-                row()
-                    .child(
-                        Button::new("refresh-models")
-                            .label("Refresh Models")
-                            .on_click(
-                                cx.listener(|this, _, _, cx| this.load(Page::Models, true, cx)),
-                            ),
-                    )
-                    .child(self.update_button(cx)),
+                Button::new("refresh-models")
+                    .label("Refresh Models")
+                    .on_click(cx.listener(|this, _, _, cx| this.load(Page::Models, true, cx))),
             );
         if self.busy {
             return root.child(note("Loading Models…"));
         }
         let query = self.filter.read(cx).value().to_lowercase();
         for (hi, h) in self.catalog.iter().enumerate() {
-            let status = match h.status.readiness {
-                HarnessReadiness::NotInstalled => "Not Installed",
-                HarnessReadiness::Unavailable => "Unavailable",
-                HarnessReadiness::Connected => "Connected",
-                HarnessReadiness::SignInNeeded => "Sign In Needed",
-                HarnessReadiness::ProtocolReady => "Protocol Ready",
-            };
             let models = h
                 .models
                 .iter()
@@ -290,12 +342,8 @@ impl Settings {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(h.status.harness.label()),
                     )
-                    .child(note(status)),
+                    .child(note(harness_status(h.status.readiness))),
             );
-            root = root.child(self.setup_controls(h, cx));
-            if let Some(detail) = &h.status.detail {
-                root = root.child(note(detail.clone()));
-            }
             for (mi, m) in models {
                 let choice = ModelChoice {
                     id: h.status.harness,
@@ -353,7 +401,7 @@ impl Settings {
                 }
             }
         }
-        root
+        root.child(self.image_models(cx))
     }
     fn command_line(&self, cx: &Context<Self>) -> Div {
         let mut body = col().child(note(
@@ -524,11 +572,10 @@ impl Settings {
                     }),
             );
         }
-        if found {
-            body
-        } else {
-            body.child(note("No Automations enabled"))
+        if !found {
+            body = body.child(note("No Automations enabled"));
         }
+        body.child(self.limits(cx))
     }
 }
 impl Render for Settings {
@@ -550,6 +597,8 @@ impl Render for Settings {
         }
         let inner = match self.page {
             Page::Models => self.model(cx),
+            Page::Providers => self.providers(cx),
+            Page::ComputerControl => self.computer(cx),
             Page::Appearance => self.appearance(cx),
             Page::Search => crate::settings_search::render(self, cx),
             Page::CommandLine => self.command_line(cx),
@@ -640,6 +689,8 @@ pub fn open(state: PathBuf, folder: Option<ConnectedFolder>, page: Page, cx: &mu
             let mut view = Settings {
                 access: accessibility::SettingsTree::new(w, cx),
                 setup: harness_setup::Controls::new(w, cx),
+                limits_open: false,
+                images: images::Controls::new(w, cx),
                 style: appearance_page::Controls::new(&state, w, cx),
                 focus,
                 state,

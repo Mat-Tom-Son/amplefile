@@ -47,6 +47,8 @@ impl FolderStyle {
 }
 #[derive(Default)]
 pub struct FolderPanel {
+    pub setup_offer: bool,
+    pub prompt_busy: bool,
     pub chats: Vec<SidebarChat>,
     pub styles: std::collections::HashMap<String, FolderStyle>,
     roots: Vec<(String, PathBuf)>,

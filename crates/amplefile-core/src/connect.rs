@@ -126,6 +126,14 @@ pub(crate) fn projected_path(path: &Path) -> io::Result<PathBuf> {
 impl Registry {
     /// Explicitly register one ordinary directory. Reads never create identity.
     pub fn connect(state: &Path, folder: &Path) -> io::Result<ConnectedFolder> {
+        Self::connect_with_identity(state, folder).map(|(folder, _)| folder)
+    }
+    /// Reports whether this registration minted the portable identity while
+    /// holding the registry lease. Restoring or moving an identity returns false.
+    pub fn connect_with_identity(
+        state: &Path,
+        folder: &Path,
+    ) -> io::Result<(ConnectedFolder, bool)> {
         if !fs::symlink_metadata(folder)?.is_dir() {
             return Err(invalid("Choose a folder, not a link."));
         }
@@ -186,7 +194,7 @@ impl Registry {
             } else {
                 publish_identity(&metadata, existing)?;
             }
-            return Ok(existing.clone());
+            return Ok((existing.clone(), false));
         }
         let now =
             DateTime::<Utc>::from(SystemTime::now()).to_rfc3339_opts(SecondsFormat::Millis, true);
@@ -254,7 +262,7 @@ impl Registry {
         // If power is lost between these atomic publications, the deterministic
         // retry adopts the intact portable identity and relocation marker.
         atomic_json(&state_dir, REGISTRY, &raw, true)?;
-        Ok(folder)
+        Ok((folder, portable.is_none()))
     }
 }
 

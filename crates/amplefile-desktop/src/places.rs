@@ -5,6 +5,7 @@ use chrono::{DateTime, Local};
 use std::{io, path::Path, time::SystemTime};
 
 pub struct FolderSnapshot {
+    pub setup_offer: bool,
     pub view: crate::preferences::FolderView,
     pub entries: Vec<FileEntry>,
     pub folders: Vec<ConnectedFolder>,
@@ -17,6 +18,7 @@ impl FolderSnapshot {
     pub fn read(path: &Path, state: &Path, hidden: bool) -> io::Result<Self> {
         let entries = list_folder(path, hidden)?;
         let mut snapshot = Self {
+            setup_offer: false,
             view: Default::default(),
             entries,
             folders: vec![],
@@ -29,6 +31,8 @@ impl FolderSnapshot {
                 snapshot.folder = registry.context(path).cloned();
                 snapshot.folders = registry.folders().to_vec();
                 if let Some(folder) = &snapshot.folder {
+                    snapshot.setup_offer =
+                        amplefile_host::folder_setup::offered(state, &folder.id)?;
                     match list_chats(&folder.root) {
                         Ok(chats) => snapshot.chats = chats,
                         Err(e) => snapshot.warning = Some(format!("Could not read Chats: {e}")),

@@ -45,3 +45,78 @@ pub fn report(raw: &Value) -> Result<Value> {
     summary["reductionInMedianSelectTimePercent"] = json!((1. - medians[1] / medians[0]) * 100.);
     Ok(summary)
 }
+
+/// Recalculate the external, visible-filename cadence. The GPU may present
+/// unchanged frames, and an observer may miss frames between two X reads.
+pub fn frames(raw: &Value) -> Result<Value> {
+    let mut result = vec![];
+    let array = |v: &Value| -> Result<Vec<f64>> {
+        v.as_array()
+            .ok_or("Missing timing series")?
+            .iter()
+            .map(|x| x.as_f64().ok_or_else(|| "Invalid timing sample".into()))
+            .collect()
+    };
+    for app in ["released", "rust"] {
+        let mut switches = vec![];
+        let mut intervals = vec![];
+        let mut sessions = vec![];
+        let mut count = 0;
+        for trial in raw["trials"]
+            .as_array()
+            .ok_or("No frame trials")?
+            .iter()
+            .filter(|v| v["app"] == app)
+        {
+            if let Some(error) = trial["error"].as_str() {
+                return Err(format!("Cannot qualify a failed {app} trial: {error}").into());
+            }
+            let times = array(&trial["scroll"]["filenameChangesMs"])?;
+            let keys = array(&trial["tabs"]["switchMs"])?;
+            let inputs = array(&trial["scroll"]["sentMs"])?;
+            if times.len() < 2 || keys.len() != 20 || inputs.len() != 600 {
+                return Err("Incomplete input or tab series".into());
+            }
+            let gaps = times.windows(2).map(|w| w[1] - w[0]).collect::<Vec<_>>();
+            if gaps.iter().any(|x| *x <= 0.) {
+                return Err("Non-monotonic filename timestamps".into());
+            }
+            let gpu = |stage: &str| -> u64 {
+                let mut clients = std::collections::HashMap::new();
+                for row in trial[stage].as_array().into_iter().flatten() {
+                    let client = &row["client"];
+                    let Some(id) = client["drm-client-id"].as_str() else {
+                        continue;
+                    };
+                    let gfx = client["drm-engine-gfx"]
+                        .as_str()
+                        .and_then(|s| s.strip_suffix(" ns"))
+                        .and_then(|s| s.parse().ok())
+                        .unwrap_or(0);
+                    clients
+                        .entry(id)
+                        .and_modify(|v: &mut u64| *v = (*v).max(gfx))
+                        .or_insert(gfx);
+                }
+                clients.values().sum()
+            };
+            sessions.push(json!({"pair":trial["pair"],"loadavg":trial["loadavg"],"wheelInputs":inputs.len(),"visibleChanges":times.len(),"tabSwitches":keys.len(),"gpuGraphicsMs":gpu("gpuAfter").saturating_sub(gpu("gpuBefore")) as f64/1e6,"longestObserverPollMs":trial["scroll"]["longestPollMs"]}));
+            count += times.len();
+            intervals.extend(gaps);
+            switches.extend(keys);
+        }
+        if sessions.is_empty() {
+            return Err(format!("Missing {app} session").into());
+        }
+        let p95 = |data: &[f64]| {
+            let mut sorted = data.to_vec();
+            sorted.sort_by(f64::total_cmp);
+            sorted[(sorted.len() * 95).div_ceil(100) - 1]
+        };
+        let long = intervals.iter().filter(|x| **x > 25.).count();
+        result.push(json!({"app":app,"sessions":sessions,"visibleChanges":count,"visibleIntervalMs":{"median":median(intervals.clone()),"p95":p95(&intervals),"fractionOver25Ms":long as f64/intervals.len() as f64},"tabSwitchMs":{"median":median(switches.clone()),"p95":p95(&switches)}}));
+    }
+    Ok(
+        json!({"metric":"Time between observable changes in the filename crop and shortcut-to-restored filename and Info pixels","apps":result}),
+    )
+}

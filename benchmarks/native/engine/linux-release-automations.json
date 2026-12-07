@@ -1,0 +1,757 @@
+{
+  "cliSha256": "4b5a394780538508df733e8dc83711ee9d946cc8f74e6b337094f40a93aba7f3",
+  "commands": [
+    {
+      "command": "automations.enable",
+      "elapsedMs": 370.132607
+    },
+    {
+      "command": "automations.receipts",
+      "elapsedMs": 275.73389399999996
+    },
+    {
+      "command": "automations.stop",
+      "elapsedMs": 218.694981
+    },
+    {
+      "command": "automations.receipts",
+      "elapsedMs": 219.009424
+    },
+    {
+      "command": "automations.disable",
+      "elapsedMs": 213.332689
+    }
+  ],
+  "desktopSha256": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+  "fixture": "isolated release-seeded profile, actual installed Pi and controlled local model, serial desktop process restart",
+  "observations": {
+    "acceptedAfterRestart": 3,
+    "acceptedBeforeStop": 2,
+    "afterRestartReceipts": [
+      {
+        "at": "2026-12-07T08:51:32.763Z",
+        "automationId": "automation-watch-t4a0qa",
+        "digest": "26615f02df4114085474696058a17ea62683828295c3fb90038e5d501f27c00d",
+        "outcome": "enabled",
+        "requestId": "a8317cfb-730a-4a52-8d50-624415049b8a",
+        "scope": "automation",
+        "surface": "cli",
+        "title": "Observe arrivals"
+      },
+      {
+        "at": "2026-12-07T08:51:38.425Z",
+        "automationId": "automation-watch-t4a0qa",
+        "cause": {
+          "changedCount": 3,
+          "changedPaths": [
+            "watch-t4A0Qa/arrival-a.txt",
+            "watch-t4A0Qa/arrival-b.txt",
+            "watch-t4A0Qa/arrival-c.txt"
+          ],
+          "connectedFolderId": "space-59ad1d8cd40b26e0",
+          "kind": "files-changed",
+          "snapshotDigest": "fcc3d71d8f436e4c6359fb2ca51a536e72222aab5eb75171a13ba7c1b6e424fc"
+        },
+        "digest": "26615f02df4114085474696058a17ea62683828295c3fb90038e5d501f27c00d",
+        "outcome": "accepted",
+        "runId": "912c23ac-9ca9-4f3f-8540-2728cfcf535b",
+        "scope": "run",
+        "title": "Observe arrivals"
+      },
+      {
+        "at": "2026-12-07T08:51:38.429Z",
+        "automationId": "automation-watch-t4a0qa",
+        "connectedFolderId": "space-59ad1d8cd40b26e0",
+        "hopId": "work",
+        "hopKind": "chat",
+        "outcome": "accepted",
+        "runId": "912c23ac-9ca9-4f3f-8540-2728cfcf535b",
+        "scope": "hop"
+      },
+      {
+        "at": "2026-12-07T08:51:40.371Z",
+        "automationId": "automation-watch-t4a0qa",
+        "checkpointIds": [
+          "cp-20261207085138-7c443989",
+          "cp-20261207085140-a08a80fa"
+        ],
+        "connectedFolderId": "space-59ad1d8cd40b26e0",
+        "conversationId": "chat-c3c6c6ad-c6cf-4886-a4a2-4bb7b540bfe3",
+        "hopId": "work",
+        "hopKind": "chat",
+        "outcome": "succeeded",
+        "runId": "912c23ac-9ca9-4f3f-8540-2728cfcf535b",
+        "scope": "hop",
+        "taskId": "turn-6fd3e0ac-7592-4872-a57c-713a106a6be0"
+      },
+      {
+        "at": "2026-12-07T08:51:40.373Z",
+        "automationId": "automation-watch-t4a0qa",
+        "cause": {
+          "changedCount": 3,
+          "changedPaths": [
+            "watch-t4A0Qa/arrival-a.txt",
+            "watch-t4A0Qa/arrival-b.txt",
+            "watch-t4A0Qa/arrival-c.txt"
+          ],
+          "connectedFolderId": "space-59ad1d8cd40b26e0",
+          "kind": "files-changed",
+          "snapshotDigest": "fcc3d71d8f436e4c6359fb2ca51a536e72222aab5eb75171a13ba7c1b6e424fc"
+        },
+        "outcome": "succeeded",
+        "runId": "912c23ac-9ca9-4f3f-8540-2728cfcf535b",
+        "scope": "run"
+      },
+      {
+        "at": "2026-12-07T08:51:42.425Z",
+        "automationId": "automation-watch-t4a0qa",
+        "cause": {
+          "changedCount": 1,
+          "changedPaths": [
+            "watch-t4A0Qa/during-first.txt"
+          ],
+          "connectedFolderId": "space-59ad1d8cd40b26e0",
+          "followUp": {
+            "count": 1
+          },
+          "kind": "files-changed",
+          "snapshotDigest": "56cb530004e6ac6c242e29335b9153300c2d8a64e3273a41bc8d30c78721a0df"
+        },
+        "digest": "26615f02df4114085474696058a17ea62683828295c3fb90038e5d501f27c00d",
+        "outcome": "accepted",
+        "runId": "095aa14b-26bd-40d0-aa4c-36da67953ed9",
+        "scope": "run",
+        "title": "Observe arrivals"
+      },
+      {
+        "at": "2026-12-07T08:51:42.433Z",
+        "automationId": "automation-watch-t4a0qa",
+        "connectedFolderId": "space-59ad1d8cd40b26e0",
+        "hopId": "work",
+        "hopKind": "chat",
+        "outcome": "accepted",
+        "runId": "095aa14b-26bd-40d0-aa4c-36da67953ed9",
+        "scope": "hop"
+      },
+      {
+        "at": "2026-12-07T08:51:43.903Z",
+        "automationId": "automation-watch-t4a0qa",
+        "checkpointIds": [
+          "cp-20261207085140-a08a80fa",
+          "cp-20261207085143-b741f1ed"
+        ],
+        "connectedFolderId": "space-59ad1d8cd40b26e0",
+        "conversationId": "chat-f2fbfe48-3e2e-461d-a8a9-59933fe2a6c7",
+        "hopId": "work",
+        "hopKind": "chat",
+        "outcome": "succeeded",
+        "runId": "095aa14b-26bd-40d0-aa4c-36da67953ed9",
+        "scope": "hop",
+        "taskId": "turn-9f4b76a9-4424-4964-9efa-a99866e8ea97"
+      },
+      {
+        "at": "2026-12-07T08:51:43.906Z",
+        "automationId": "automation-watch-t4a0qa",
+        "cause": {
+          "changedCount": 1,
+          "changedPaths": [
+            "watch-t4A0Qa/during-first.txt"
+          ],
+          "connectedFolderId": "space-59ad1d8cd40b26e0",
+          "followUp": {
+            "count": 1
+          },
+          "kind": "files-changed",
+          "snapshotDigest": "56cb530004e6ac6c242e29335b9153300c2d8a64e3273a41bc8d30c78721a0df"
+        },
+        "outcome": "succeeded",
+        "runId": "095aa14b-26bd-40d0-aa4c-36da67953ed9",
+        "scope": "run"
+      },
+      {
+        "at": "2026-12-07T08:51:54.428Z",
+        "automationId": "automation-watch-t4a0qa",
+        "cause": {
+          "changedCount": 1,
+          "changedPaths": [
+            "watch-t4A0Qa/stop.txt"
+          ],
+          "connectedFolderId": "space-59ad1d8cd40b26e0",
+          "kind": "files-changed",
+          "snapshotDigest": "bc7839eb1f66aa1c1f9a7a5783229ab76c48064db07539e6ab20942d2abb777f"
+        },
+        "digest": "26615f02df4114085474696058a17ea62683828295c3fb90038e5d501f27c00d",
+        "outcome": "accepted",
+        "runId": "2b185e1e-d9f5-4f8d-bf0a-088fc2ac0cf7",
+        "scope": "run",
+        "title": "Observe arrivals"
+      },
+      {
+        "at": "2026-12-07T08:51:54.430Z",
+        "automationId": "automation-watch-t4a0qa",
+        "connectedFolderId": "space-59ad1d8cd40b26e0",
+        "hopId": "work",
+        "hopKind": "chat",
+        "outcome": "accepted",
+        "runId": "2b185e1e-d9f5-4f8d-bf0a-088fc2ac0cf7",
+        "scope": "hop"
+      },
+      {
+        "at": "2026-12-07T08:51:55.595Z",
+        "automationId": "automation-watch-t4a0qa",
+        "checkpointIds": [
+          "cp-20261207085154-a21c798f",
+          "cp-20261207085155-9b4593cf"
+        ],
+        "connectedFolderId": "space-59ad1d8cd40b26e0",
+        "conversationId": "chat-5d6f91f8-377f-4661-805b-18a61a9844e7",
+        "hopId": "work",
+        "hopKind": "chat",
+        "outcome": "stopped",
+        "runId": "2b185e1e-d9f5-4f8d-bf0a-088fc2ac0cf7",
+        "scope": "hop",
+        "taskId": "turn-0dd1b2ba-50aa-4a85-81a3-f9909d1ce2c3"
+      },
+      {
+        "at": "2026-12-07T08:51:55.597Z",
+        "automationId": "automation-watch-t4a0qa",
+        "cause": {
+          "changedCount": 1,
+          "changedPaths": [
+            "watch-t4A0Qa/stop.txt"
+          ],
+          "connectedFolderId": "space-59ad1d8cd40b26e0",
+          "kind": "files-changed",
+          "snapshotDigest": "bc7839eb1f66aa1c1f9a7a5783229ab76c48064db07539e6ab20942d2abb777f"
+        },
+        "detail": "The run was stopped; later hops were skipped.",
+        "outcome": "stopped",
+        "runId": "2b185e1e-d9f5-4f8d-bf0a-088fc2ac0cf7",
+        "scope": "run",
+        "stoppedHopTaskIds": [
+          "turn-0dd1b2ba-50aa-4a85-81a3-f9909d1ce2c3"
+        ]
+      }
+    ],
+    "arrivalDuringRunMs": 8559.992817999999,
+    "bothSettledMs": 12891.716370999999,
+    "burstMs": 4787.923712,
+    "causes": [
+      {
+        "changedCount": 3,
+        "changedPaths": [
+          "watch-t4A0Qa/arrival-a.txt",
+          "watch-t4A0Qa/arrival-b.txt",
+          "watch-t4A0Qa/arrival-c.txt"
+        ],
+        "connectedFolderId": "space-59ad1d8cd40b26e0",
+        "kind": "files-changed",
+        "snapshotDigest": "fcc3d71d8f436e4c6359fb2ca51a536e72222aab5eb75171a13ba7c1b6e424fc"
+      },
+      {
+        "changedCount": 1,
+        "changedPaths": [
+          "watch-t4A0Qa/during-first.txt"
+        ],
+        "connectedFolderId": "space-59ad1d8cd40b26e0",
+        "followUp": {
+          "count": 1
+        },
+        "kind": "files-changed",
+        "snapshotDigest": "56cb530004e6ac6c242e29335b9153300c2d8a64e3273a41bc8d30c78721a0df"
+      }
+    ],
+    "cpu": {
+      "cpuMs": 17400.0,
+      "processes": {
+        "796479.30533039": {
+          "firstObservedMs": 16.951317,
+          "firstTicks": 107,
+          "lastObservedMs": 18390.875805,
+          "lastTicks": 184,
+          "name": "amplefile-deskt"
+        },
+        "796482.30533043": {
+          "firstObservedMs": 16.773082000000002,
+          "firstTicks": 2,
+          "lastObservedMs": 18390.585469,
+          "lastTicks": 2,
+          "name": "amplefile-deskt"
+        },
+        "796483.30533043": {
+          "firstObservedMs": 16.814159,
+          "firstTicks": 2,
+          "lastObservedMs": 18390.678284,
+          "lastTicks": 2,
+          "name": "amplefile-deskt"
+        },
+        "796485.30533046": {
+          "firstObservedMs": 16.793781,
+          "firstTicks": 0,
+          "lastObservedMs": 18390.906183,
+          "lastTicks": 0,
+          "name": "amplefile-deskt"
+        },
+        "796701.30533083": {
+          "firstObservedMs": 16.977807000000002,
+          "firstTicks": 16,
+          "lastObservedMs": 18390.713760000002,
+          "lastTicks": 44,
+          "name": "amplefile-deskt"
+        },
+        "796714.30533084": {
+          "firstObservedMs": 16.901754,
+          "firstTicks": 11,
+          "lastObservedMs": 18390.837343000003,
+          "lastTicks": 21,
+          "name": "amplefile-deskt"
+        },
+        "796928.30533154": {
+          "firstObservedMs": 16.877228000000002,
+          "firstTicks": 0,
+          "lastObservedMs": 18390.643648,
+          "lastTicks": 0,
+          "name": "sh"
+        },
+        "796931.30533155": {
+          "firstObservedMs": 16.921321,
+          "firstTicks": 0,
+          "lastObservedMs": 18390.547848000002,
+          "lastTicks": 0,
+          "name": "gdbus"
+        },
+        "796932.30533155": {
+          "firstObservedMs": 16.998676,
+          "firstTicks": 0,
+          "lastObservedMs": 18390.852732,
+          "lastTicks": 0,
+          "name": "sh"
+        },
+        "796965.30533161": {
+          "firstObservedMs": 16.833746,
+          "firstTicks": 55,
+          "lastObservedMs": 18390.606948999997,
+          "lastTicks": 265,
+          "name": "amplefile-deskt"
+        },
+        "797013.30533175": {
+          "firstObservedMs": 16.732064,
+          "firstTicks": 55,
+          "lastObservedMs": 18390.626786999997,
+          "lastTicks": 656,
+          "name": "node-MainThread"
+        },
+        "797063.30533209": {
+          "firstObservedMs": 16.752553,
+          "firstTicks": 0,
+          "lastObservedMs": 18390.66045,
+          "lastTicks": 0,
+          "name": "udevadm"
+        },
+        "797064.30533210": {
+          "firstObservedMs": 16.858813,
+          "firstTicks": 0,
+          "lastObservedMs": 18390.566834,
+          "lastTicks": 0,
+          "name": "findmnt"
+        },
+        "797142.30533283": {
+          "firstObservedMs": 705.267439,
+          "firstTicks": 0,
+          "lastObservedMs": 18390.758635000002,
+          "lastTicks": 37,
+          "name": "node-MainThread"
+        },
+        "797198.30533296": {
+          "firstObservedMs": 820.505628,
+          "firstTicks": 0,
+          "lastObservedMs": 820.506219,
+          "lastTicks": 0,
+          "name": "systemctl"
+        },
+        "797249.30533320": {
+          "firstObservedMs": 1054.883238,
+          "firstTicks": 0,
+          "lastObservedMs": 1054.883949,
+          "lastTicks": 3,
+          "name": "gh"
+        },
+        "797288.30533374": {
+          "firstObservedMs": 1634.906655,
+          "firstTicks": 0,
+          "lastObservedMs": 1747.4448009999999,
+          "lastTicks": 21,
+          "name": "node-MainThread"
+        },
+        "797644.30533406": {
+          "firstObservedMs": 1980.2622749999998,
+          "firstTicks": 0,
+          "lastObservedMs": 2221.562255,
+          "lastTicks": 44,
+          "name": "node-MainThread"
+        },
+        "797646.30533406": {
+          "firstObservedMs": 1980.122582,
+          "firstTicks": 0,
+          "lastObservedMs": 2221.654749,
+          "lastTicks": 44,
+          "name": "node-MainThread"
+        },
+        "797681.30533413": {
+          "firstObservedMs": 1980.2038049999999,
+          "firstTicks": 0,
+          "lastObservedMs": 1980.2042150000002,
+          "lastTicks": 0,
+          "name": "xdg-mime"
+        },
+        "797715.30533423": {
+          "firstObservedMs": 2098.1977399999996,
+          "firstTicks": 0,
+          "lastObservedMs": 2458.068602,
+          "lastTicks": 51,
+          "name": "node-MainThread"
+        },
+        "797741.30533433": {
+          "firstObservedMs": 2221.34182,
+          "firstTicks": 0,
+          "lastObservedMs": 18390.801956,
+          "lastTicks": 21,
+          "name": "amplefile-deskt"
+        },
+        "797810.30533451": {
+          "firstObservedMs": 2458.0993399999998,
+          "firstTicks": 0,
+          "lastObservedMs": 2800.98452,
+          "lastTicks": 47,
+          "name": "npm outdated @e"
+        },
+        "797827.30533500": {
+          "firstObservedMs": 2914.8280729999997,
+          "firstTicks": 0,
+          "lastObservedMs": 3029.115332,
+          "lastTicks": 28,
+          "name": "npm ls @earendi"
+        },
+        "798336.30533803": {
+          "firstObservedMs": 5890.7882230000005,
+          "firstTicks": 0,
+          "lastObservedMs": 18390.779063,
+          "lastTicks": 0,
+          "name": "systemd-inhibit"
+        },
+        "798337.30533804": {
+          "firstObservedMs": 5890.59553,
+          "firstTicks": 0,
+          "lastObservedMs": 6250.038396,
+          "lastTicks": 48,
+          "name": "node-MainThread"
+        },
+        "798347.30533806": {
+          "firstObservedMs": 6008.669507,
+          "firstTicks": 0,
+          "lastObservedMs": 18390.891034,
+          "lastTicks": 0,
+          "name": "tail"
+        },
+        "798357.30533822": {
+          "firstObservedMs": 6131.729157,
+          "firstTicks": 0,
+          "lastObservedMs": 18390.8199,
+          "lastTicks": 80,
+          "name": "node-MainThread"
+        },
+        "798669.30534056": {
+          "firstObservedMs": 8452.453771,
+          "firstTicks": 0,
+          "lastObservedMs": 8689.526795000002,
+          "lastTicks": 38,
+          "name": "node-MainThread"
+        },
+        "798927.30534189": {
+          "firstObservedMs": 9835.270426,
+          "firstTicks": 0,
+          "lastObservedMs": 10073.963208000001,
+          "lastTicks": 48,
+          "name": "node-MainThread"
+        },
+        "798935.30534195": {
+          "firstObservedMs": 9835.245238000001,
+          "firstTicks": 0,
+          "lastObservedMs": 18390.736753999998,
+          "lastTicks": 73,
+          "name": "node-MainThread"
+        },
+        "799322.30534435": {
+          "firstObservedMs": 12222.31968,
+          "firstTicks": 0,
+          "lastObservedMs": 12579.149658,
+          "lastTicks": 52,
+          "name": "node-MainThread"
+        },
+        "799479.30534498": {
+          "firstObservedMs": 12812.963577999999,
+          "firstTicks": 0,
+          "lastObservedMs": 13161.455191,
+          "lastTicks": 47,
+          "name": "node-MainThread"
+        },
+        "799684.30534701": {
+          "firstObservedMs": 14889.750326,
+          "firstTicks": 0,
+          "lastObservedMs": 14889.750487000001,
+          "lastTicks": 1,
+          "name": "bash"
+        },
+        "799710.30534705": {
+          "firstObservedMs": 14889.680505,
+          "firstTicks": 0,
+          "lastObservedMs": 14889.680665,
+          "lastTicks": 0,
+          "name": "bash"
+        },
+        "799711.30534705": {
+          "firstObservedMs": 14889.824085,
+          "firstTicks": 0,
+          "lastObservedMs": 14889.824226,
+          "lastTicks": 0,
+          "name": "flatpak"
+        },
+        "799712.30534705": {
+          "firstObservedMs": 14889.669754999999,
+          "firstTicks": 0,
+          "lastObservedMs": 14889.670276,
+          "lastTicks": 0,
+          "name": "bash"
+        },
+        "799731.30534716": {
+          "firstObservedMs": 15006.612722,
+          "firstTicks": 0,
+          "lastObservedMs": 15122.081404999999,
+          "lastTicks": 16,
+          "name": "node-MainThread"
+        },
+        "799789.30534737": {
+          "firstObservedMs": 15236.462660000001,
+          "firstTicks": 0,
+          "lastObservedMs": 15465.948122,
+          "lastTicks": 37,
+          "name": "node-MainThread"
+        },
+        "799790.30534738": {
+          "firstObservedMs": 15236.427494000001,
+          "firstTicks": 0,
+          "lastObservedMs": 15466.028864,
+          "lastTicks": 36,
+          "name": "node-MainThread"
+        },
+        "799864.30534884": {
+          "firstObservedMs": 16749.833942999998,
+          "firstTicks": 0,
+          "lastObservedMs": 16982.747627999997,
+          "lastTicks": 42,
+          "name": "node-MainThread"
+        }
+      },
+      "samples": 159,
+      "ticksPerSecond": 100,
+      "wallMs": 18390.914037000002
+    },
+    "firstAcceptedObservedMs": 7404.915308,
+    "firstAdmitLatencyMs": 2616.991596,
+    "followupAcceptedObservedMs": 11422.042648,
+    "modelRounds": 4,
+    "peerErrors": [],
+    "preStopReceipts": [
+      {
+        "at": "2026-12-07T08:51:32.763Z",
+        "automationId": "automation-watch-t4a0qa",
+        "digest": "26615f02df4114085474696058a17ea62683828295c3fb90038e5d501f27c00d",
+        "outcome": "enabled",
+        "requestId": "a8317cfb-730a-4a52-8d50-624415049b8a",
+        "scope": "automation",
+        "surface": "cli",
+        "title": "Observe arrivals"
+      },
+      {
+        "at": "2026-12-07T08:51:38.425Z",
+        "automationId": "automation-watch-t4a0qa",
+        "cause": {
+          "changedCount": 3,
+          "changedPaths": [
+            "watch-t4A0Qa/arrival-a.txt",
+            "watch-t4A0Qa/arrival-b.txt",
+            "watch-t4A0Qa/arrival-c.txt"
+          ],
+          "connectedFolderId": "space-59ad1d8cd40b26e0",
+          "kind": "files-changed",
+          "snapshotDigest": "fcc3d71d8f436e4c6359fb2ca51a536e72222aab5eb75171a13ba7c1b6e424fc"
+        },
+        "digest": "26615f02df4114085474696058a17ea62683828295c3fb90038e5d501f27c00d",
+        "outcome": "accepted",
+        "runId": "912c23ac-9ca9-4f3f-8540-2728cfcf535b",
+        "scope": "run",
+        "title": "Observe arrivals"
+      },
+      {
+        "at": "2026-12-07T08:51:38.429Z",
+        "automationId": "automation-watch-t4a0qa",
+        "connectedFolderId": "space-59ad1d8cd40b26e0",
+        "hopId": "work",
+        "hopKind": "chat",
+        "outcome": "accepted",
+        "runId": "912c23ac-9ca9-4f3f-8540-2728cfcf535b",
+        "scope": "hop"
+      },
+      {
+        "at": "2026-12-07T08:51:40.371Z",
+        "automationId": "automation-watch-t4a0qa",
+        "checkpointIds": [
+          "cp-20261207085138-7c443989",
+          "cp-20261207085140-a08a80fa"
+        ],
+        "connectedFolderId": "space-59ad1d8cd40b26e0",
+        "conversationId": "chat-c3c6c6ad-c6cf-4886-a4a2-4bb7b540bfe3",
+        "hopId": "work",
+        "hopKind": "chat",
+        "outcome": "succeeded",
+        "runId": "912c23ac-9ca9-4f3f-8540-2728cfcf535b",
+        "scope": "hop",
+        "taskId": "turn-6fd3e0ac-7592-4872-a57c-713a106a6be0"
+      },
+      {
+        "at": "2026-12-07T08:51:40.373Z",
+        "automationId": "automation-watch-t4a0qa",
+        "cause": {
+          "changedCount": 3,
+          "changedPaths": [
+            "watch-t4A0Qa/arrival-a.txt",
+            "watch-t4A0Qa/arrival-b.txt",
+            "watch-t4A0Qa/arrival-c.txt"
+          ],
+          "connectedFolderId": "space-59ad1d8cd40b26e0",
+          "kind": "files-changed",
+          "snapshotDigest": "fcc3d71d8f436e4c6359fb2ca51a536e72222aab5eb75171a13ba7c1b6e424fc"
+        },
+        "outcome": "succeeded",
+        "runId": "912c23ac-9ca9-4f3f-8540-2728cfcf535b",
+        "scope": "run"
+      },
+      {
+        "at": "2026-12-07T08:51:42.425Z",
+        "automationId": "automation-watch-t4a0qa",
+        "cause": {
+          "changedCount": 1,
+          "changedPaths": [
+            "watch-t4A0Qa/during-first.txt"
+          ],
+          "connectedFolderId": "space-59ad1d8cd40b26e0",
+          "followUp": {
+            "count": 1
+          },
+          "kind": "files-changed",
+          "snapshotDigest": "56cb530004e6ac6c242e29335b9153300c2d8a64e3273a41bc8d30c78721a0df"
+        },
+        "digest": "26615f02df4114085474696058a17ea62683828295c3fb90038e5d501f27c00d",
+        "outcome": "accepted",
+        "runId": "095aa14b-26bd-40d0-aa4c-36da67953ed9",
+        "scope": "run",
+        "title": "Observe arrivals"
+      },
+      {
+        "at": "2026-12-07T08:51:42.433Z",
+        "automationId": "automation-watch-t4a0qa",
+        "connectedFolderId": "space-59ad1d8cd40b26e0",
+        "hopId": "work",
+        "hopKind": "chat",
+        "outcome": "accepted",
+        "runId": "095aa14b-26bd-40d0-aa4c-36da67953ed9",
+        "scope": "hop"
+      },
+      {
+        "at": "2026-12-07T08:51:43.903Z",
+        "automationId": "automation-watch-t4a0qa",
+        "checkpointIds": [
+          "cp-20261207085140-a08a80fa",
+          "cp-20261207085143-b741f1ed"
+        ],
+        "connectedFolderId": "space-59ad1d8cd40b26e0",
+        "conversationId": "chat-f2fbfe48-3e2e-461d-a8a9-59933fe2a6c7",
+        "hopId": "work",
+        "hopKind": "chat",
+        "outcome": "succeeded",
+        "runId": "095aa14b-26bd-40d0-aa4c-36da67953ed9",
+        "scope": "hop",
+        "taskId": "turn-9f4b76a9-4424-4964-9efa-a99866e8ea97"
+      },
+      {
+        "at": "2026-12-07T08:51:43.906Z",
+        "automationId": "automation-watch-t4a0qa",
+        "cause": {
+          "changedCount": 1,
+          "changedPaths": [
+            "watch-t4A0Qa/during-first.txt"
+          ],
+          "connectedFolderId": "space-59ad1d8cd40b26e0",
+          "followUp": {
+            "count": 1
+          },
+          "kind": "files-changed",
+          "snapshotDigest": "56cb530004e6ac6c242e29335b9153300c2d8a64e3273a41bc8d30c78721a0df"
+        },
+        "outcome": "succeeded",
+        "runId": "095aa14b-26bd-40d0-aa4c-36da67953ed9",
+        "scope": "run"
+      }
+    ],
+    "quiescentObservedMs": 19891.808596,
+    "stopDrainMs": 380.3990819999999,
+    "stopDrainedObservedMs": 24577.281388,
+    "stopReceipt": true,
+    "stopSentMs": 24196.882306,
+    "verifiedWorkerWrites": 2,
+    "workerModelEvents": [
+      [
+        "modelRequest1",
+        8543.868588000001
+      ],
+      [
+        "toolCallEmitted",
+        8624.180495999999
+      ],
+      [
+        "modelRequest2",
+        8655.846229
+      ],
+      [
+        "firstTextEmitted",
+        8736.087254
+      ],
+      [
+        "lastModelEvent",
+        9216.324176
+      ],
+      [
+        "modelRequest3",
+        12106.841199
+      ],
+      [
+        "toolCallEmitted",
+        12187.105307
+      ],
+      [
+        "modelRequest4",
+        12219.362945
+      ],
+      [
+        "firstTextEmitted",
+        12299.592849
+      ],
+      [
+        "lastModelEvent",
+        12779.739080000001
+      ]
+    ]
+  },
+  "scenario": "AUTO-01",
+  "variant": "release"
+}

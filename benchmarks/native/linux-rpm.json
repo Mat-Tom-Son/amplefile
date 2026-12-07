@@ -1,17 +1,30 @@
 {
-  "scenario": "PKG-01 local Fedora payload",
-  "package": "amplefile-native-local-0.1.0-1.a46fce8d42e8.x86_64.rpm",
-  "rpmSha256": "dbf526b183d1d7fb42c8cdbf5fe8f7ffd658b2331f8b46526bb96543d0206761",
-  "bundleManifestSha256": "a46fce8d42e859d7cf31c3061130bb6281b0f1dae970d75f68c24b49dc74594d",
+  "scenario": "PKG-01 local Fedora RPM upgrade",
+  "source": "e484b91f50aa098ec9eeb89b25b7115062917e62",
+  "installedBefore": "amplefile-native-local-0.1.0-1.a46fce8d42e8.x86_64",
+  "installedAfter": "amplefile-native-local-0.1.0-2.39f293f33de6.x86_64",
+  "package": "amplefile-native-local-0.1.0-2.39f293f33de6.x86_64.rpm",
+  "rpmSha256": "89611c840751b0ebf81627590ff81af95b14815960df74083a81ffb438d26e44",
+  "rpmBytes": 142409917,
+  "bundleManifestSha256": "39f293f33de62cef3f32d45683520e836a4288b2726e8bc63edfbe80c63d84a5",
   "manifestEntries": 15,
-  "verified": [
-    "RPM digests",
-    "zero RPM scripts",
-    "all extracted bundle file lengths and SHA-256 hashes",
-    "namespaced CLI link",
-    "actual Worker and restart from extracted files"
-  ],
-  "workerReceipt": "linux-rust-worker.json",
   "systemInstalled": false,
-  "publiclySigned": false
+  "privateRpmRootInstalled": true,
+  "publiclySigned": false,
+  "verification": [
+    "Previous candidate installed with host dependency records in an isolated rpmdb.",
+    "The next revision upgraded it in place through rpm -U.",
+    "RPM package digests passed, no scriptlets, rpm -V of upgraded package reported zero differences.",
+    "All installed bundle file sizes and SHA-256 values match the manifest, including the tested optimized desktop, Engine and CLI.",
+    "Namespaced CLI link resolves inside the installation prefix.",
+    "Installed GPUI carried forward the Role, Chat, request, History and exact file bytes.",
+    "An external Pi completed a real file-writing turn after installation. Restart preserved the result and did not repeat the turn.",
+    "The installed Electron release could still read the profile."
+  ],
+  "evidence": {
+    "previousCandidate": "packages/linux-before-upgrade.json",
+    "upgradedProfile": "packages/linux-upgraded-profile.json",
+    "workerReceipt": "packages/linux-upgraded-worker.json",
+    "oldReleaseReadback": "packages/linux-release-readback.json"
+  }
 }

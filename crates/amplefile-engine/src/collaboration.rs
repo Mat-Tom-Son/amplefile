@@ -35,6 +35,7 @@ impl Engine {
             Some(folder_id),
             false,
             Admission::Root {
+                picture: false,
                 surface,
                 parent: parent_task,
             },
@@ -51,6 +52,7 @@ impl Engine {
             None,
             true,
             Admission::Root {
+                picture: false,
                 surface,
                 parent: parent_task,
             },
@@ -248,8 +250,10 @@ impl Engine {
         text: &str,
     ) -> io::Result<Option<TurnRecord>> {
         let text = text.trim();
-        if text.is_empty() || text.len() > 1024 * 1024 {
-            return Err(invalid("An answer must fit in one model turn."));
+        if text.is_empty() || text.len() > crate::limits::ANSWER_BYTES {
+            return Err(invalid(
+                "An answer must fit within the 4 MiB limit in Settings → Automations → Limits.",
+            ));
         }
         {
             let mut state = lock(&self.inner.state);
@@ -316,8 +320,10 @@ impl Engine {
         question: &str,
         text: &str,
     ) -> io::Result<TurnRecord> {
-        if text.trim().is_empty() || text.len() > 1024 * 1024 {
-            return Err(invalid("An answer must fit in one model turn."));
+        if text.trim().is_empty() || text.len() > crate::limits::ANSWER_BYTES {
+            return Err(invalid(
+                "An answer must fit within the 4 MiB limit in Settings → Automations → Limits.",
+            ));
         }
         let (q, r) = lock(&self.inner.graph).answering(owner, question)?;
         if q["continuationTaskId"] == receipt.to_string() && q["answer"] == text {

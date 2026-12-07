@@ -1,0 +1,644 @@
+{
+  "cliSha256": "e05a961ff2e6691e98b37364ba38164a578e60ac48914626b03b520baaab8dc5",
+  "commands": [
+    {
+      "command": "chat.rename",
+      "elapsedMs": 34.143848
+    },
+    {
+      "command": "chat.send",
+      "elapsedMs": 814.7776650000001
+    },
+    {
+      "command": "chat.result",
+      "elapsedMs": 1276.436079
+    },
+    {
+      "command": "receipts.show",
+      "elapsedMs": 5.61034
+    },
+    {
+      "command": "chat.result",
+      "elapsedMs": 6.667811
+    },
+    {
+      "command": "chat.send",
+      "elapsedMs": 30.231363
+    },
+    {
+      "command": "chat.result",
+      "elapsedMs": 1288.2387840000001
+    },
+    {
+      "command": "receipts.show",
+      "elapsedMs": 5.738612
+    },
+    {
+      "command": "chat.result",
+      "elapsedMs": 5.999062
+    },
+    {
+      "command": "chat.send",
+      "elapsedMs": 25.147134
+    },
+    {
+      "command": "chat.result",
+      "elapsedMs": 1277.5078959999998
+    },
+    {
+      "command": "receipts.show",
+      "elapsedMs": 5.996848
+    },
+    {
+      "command": "chat.result",
+      "elapsedMs": 5.971901
+    },
+    {
+      "command": "chat.send",
+      "elapsedMs": 29.633688
+    },
+    {
+      "command": "chat.result",
+      "elapsedMs": 1280.199412
+    },
+    {
+      "command": "receipts.show",
+      "elapsedMs": 6.011506
+    },
+    {
+      "command": "chat.result",
+      "elapsedMs": 6.184441
+    },
+    {
+      "command": "chat.send",
+      "elapsedMs": 27.799636
+    },
+    {
+      "command": "chat.result",
+      "elapsedMs": 1279.367065
+    },
+    {
+      "command": "receipts.show",
+      "elapsedMs": 7.394218
+    },
+    {
+      "command": "chat.result",
+      "elapsedMs": 6.4338299999999995
+    },
+    {
+      "command": "chat.send",
+      "elapsedMs": 27.610300000000002
+    },
+    {
+      "command": "chat.result",
+      "elapsedMs": 1288.208357
+    },
+    {
+      "command": "receipts.show",
+      "elapsedMs": 5.627582
+    },
+    {
+      "command": "chat.result",
+      "elapsedMs": 6.59314
+    },
+    {
+      "command": "chat.send",
+      "elapsedMs": 29.421379
+    },
+    {
+      "command": "chat.abort",
+      "elapsedMs": 14.860151
+    },
+    {
+      "command": "chat.status",
+      "elapsedMs": 5.192834
+    },
+    {
+      "command": "files.delete",
+      "elapsedMs": 41.129357
+    }
+  ],
+  "cpu": {
+    "active": {
+      "cpuMs": 11170.0,
+      "processes": {
+        "868385.30601658": {
+          "firstObservedMs": 15.187096,
+          "firstTicks": 863,
+          "lastObservedMs": 13447.96649,
+          "lastTicks": 1573,
+          "name": "amplefile-deskt"
+        },
+        "868464.30601687": {
+          "firstObservedMs": 15.204858999999999,
+          "firstTicks": 2,
+          "lastObservedMs": 13447.938667,
+          "lastTicks": 33,
+          "name": "amplefile-engin"
+        },
+        "868778.30602166": {
+          "firstObservedMs": 130.788578,
+          "firstTicks": 0,
+          "lastObservedMs": 245.935745,
+          "lastTicks": 0,
+          "name": "pi"
+        },
+        "868781.30602167": {
+          "firstObservedMs": 130.804438,
+          "firstTicks": 0,
+          "lastObservedMs": 245.948349,
+          "lastTicks": 27,
+          "name": "MainThread"
+        },
+        "868796.30602206": {
+          "firstObservedMs": 473.256703,
+          "firstTicks": 0,
+          "lastObservedMs": 703.373333,
+          "lastTicks": 0,
+          "name": "pi"
+        },
+        "868799.30602206": {
+          "firstObservedMs": 473.23885,
+          "firstTicks": 0,
+          "lastObservedMs": 703.388231,
+          "lastTicks": 41,
+          "name": "MainThread"
+        },
+        "868818.30602248": {
+          "firstObservedMs": 931.440546,
+          "firstTicks": 0,
+          "lastObservedMs": 1761.386192,
+          "lastTicks": 0,
+          "name": "pi"
+        },
+        "868821.30602248": {
+          "firstObservedMs": 931.407403,
+          "firstTicks": 0,
+          "lastObservedMs": 1761.33753,
+          "lastTicks": 49,
+          "name": "MainThread"
+        },
+        "868878.30602460": {
+          "firstObservedMs": 3023.32894,
+          "firstTicks": 0,
+          "lastObservedMs": 3949.545002,
+          "lastTicks": 0,
+          "name": "pi"
+        },
+        "868881.30602460": {
+          "firstObservedMs": 3023.2562629999998,
+          "firstTicks": 0,
+          "lastObservedMs": 3949.557736,
+          "lastTicks": 56,
+          "name": "MainThread"
+        },
+        "868973.30602672": {
+          "firstObservedMs": 5091.123904,
+          "firstTicks": 0,
+          "lastObservedMs": 6003.562734,
+          "lastTicks": 0,
+          "name": "pi"
+        },
+        "868976.30602672": {
+          "firstObservedMs": 5091.156505,
+          "firstTicks": 0,
+          "lastObservedMs": 6003.532988,
+          "lastTicks": 51,
+          "name": "MainThread"
+        },
+        "869084.30602881": {
+          "firstObservedMs": 7263.157182,
+          "firstTicks": 0,
+          "lastObservedMs": 8067.933022,
+          "lastTicks": 0,
+          "name": "pi"
+        },
+        "869087.30602881": {
+          "firstObservedMs": 7263.1725209999995,
+          "firstTicks": 0,
+          "lastObservedMs": 8067.8873459999995,
+          "lastTicks": 52,
+          "name": "MainThread"
+        },
+        "869204.30603089": {
+          "firstObservedMs": 9342.620298,
+          "firstTicks": 0,
+          "lastObservedMs": 10142.034475999999,
+          "lastTicks": 0,
+          "name": "pi"
+        },
+        "869207.30603089": {
+          "firstObservedMs": 9342.589079,
+          "firstTicks": 0,
+          "lastObservedMs": 10142.000562,
+          "lastTicks": 49,
+          "name": "MainThread"
+        },
+        "869262.30603299": {
+          "firstObservedMs": 11399.68786,
+          "firstTicks": 0,
+          "lastObservedMs": 12309.858942,
+          "lastTicks": 0,
+          "name": "pi"
+        },
+        "869265.30603299": {
+          "firstObservedMs": 11399.659307,
+          "firstTicks": 0,
+          "lastObservedMs": 12309.873549,
+          "lastTicks": 51,
+          "name": "MainThread"
+        }
+      },
+      "samples": 118,
+      "ticksPerSecond": 100,
+      "wallMs": 13447.972811
+    },
+    "idle": {
+      "cpuMs": 990.0,
+      "processes": {
+        "868385.30601658": {
+          "firstObservedMs": 24.100664000000002,
+          "firstTicks": 764,
+          "lastObservedMs": 1739.6642060000001,
+          "lastTicks": 863,
+          "name": "amplefile-deskt"
+        },
+        "868464.30601687": {
+          "firstObservedMs": 24.125992,
+          "firstTicks": 1,
+          "lastObservedMs": 1739.647484,
+          "lastTicks": 1,
+          "name": "amplefile-engin"
+        }
+      },
+      "samples": 16,
+      "ticksPerSecond": 100,
+      "wallMs": 1739.665759
+    },
+    "scope": "tagged application process tree, external harness included; 100ms sampling excludes short-lived processes that exit between samples"
+  },
+  "desktopSha256": "1436ba5bcd4f45674bbaf8329f2bddf6db6cf952c36478d0a15708470edcbe5c",
+  "externalHarness": "release-installed Pi; synthetic loopback model; one real file write per successful turn",
+  "sampleRate": "right-pane X11 ink every 12 ms plus capture and reading the portable log; OCR calibration after settlement",
+  "samples": [
+    {
+      "backgroundModelRequests": 0,
+      "beginMs": 5083.53005,
+      "cliAcknowledgedMs": 5899.6773840000005,
+      "cliExactReadback": true,
+      "cold": true,
+      "fileObservedMs": 6357.521678,
+      "firstModelRequestMinusSendMs": 1163.7098379999998,
+      "firstPaintMinusEmitMs": 77.08005399999911,
+      "firstPaintMs": 6508.19806,
+      "modelEvents": [
+        [
+          "modelRequest1",
+          6247.239888
+        ],
+        [
+          "toolCallEmitted",
+          6327.505228999999
+        ],
+        [
+          "modelRequest2",
+          6350.89762
+        ],
+        [
+          "firstTextEmitted",
+          6431.118006000001
+        ],
+        [
+          "lastModelEvent",
+          6911.323779
+        ]
+      ],
+      "modelRounds": 2,
+      "peerServiceMs": 640.6914999999999,
+      "portableMinusLastEventMs": 95.96435999999994,
+      "portableReplyMs": 7007.288139,
+      "portableUserMs": 5903.832455,
+      "sample": 0,
+      "sampledFrames": 192,
+      "vendorWire": {
+        "firstPiTextMs": 6433.055001001805,
+        "modelFirstToPiTextMs": 1.936995001804462,
+        "piAgentEndMs": 6913.931918002665,
+        "piAgentStartMs": 6216.661341004074,
+        "piEndToPortableMs": 93.35622099733519,
+        "piFirstTextToPaintMs": 75.14305899819465,
+        "piStartToModelRequestMs": 30.578546995926445,
+        "promptMs": 5912.695427000523,
+        "promptToModelRequestMs": 334.54446099947745,
+        "promptToPiStartMs": 303.965914003551,
+        "sendToPiStartMs": 1133.1312910040733,
+        "sendToPromptMs": 829.1653770005223
+      },
+      "waitReturnedMs": 7176.12253
+    },
+    {
+      "backgroundModelRequests": 0,
+      "beginMs": 7987.557334,
+      "cliAcknowledgedMs": 8019.425939,
+      "cliExactReadback": true,
+      "cold": false,
+      "fileObservedMs": 8506.987638,
+      "firstModelRequestMinusSendMs": 408.9291120000007,
+      "firstPaintMinusEmitMs": 207.94943499999863,
+      "firstPaintMs": 8793.307396999999,
+      "modelEvents": [
+        [
+          "modelRequest1",
+          8396.486446
+        ],
+        [
+          "toolCallEmitted",
+          8476.742599
+        ],
+        [
+          "modelRequest2",
+          8505.116526
+        ],
+        [
+          "firstTextEmitted",
+          8585.357962
+        ],
+        [
+          "lastModelEvent",
+          9065.559447
+        ]
+      ],
+      "modelRounds": 2,
+      "peerServiceMs": 640.6990739999983,
+      "portableMinusLastEventMs": 95.19409000000087,
+      "portableReplyMs": 9160.753537,
+      "portableUserMs": 8019.937662,
+      "sample": 1,
+      "sampledFrames": 136,
+      "vendorWire": {
+        "firstPiTextMs": 8587.16256800294,
+        "modelFirstToPiTextMs": 1.804606002939181,
+        "piAgentEndMs": 9067.905362002552,
+        "piAgentStartMs": 8350.186426002532,
+        "piEndToPortableMs": 92.84817499744895,
+        "piFirstTextToPaintMs": 206.14482899705945,
+        "piStartToModelRequestMs": 46.30001999746855,
+        "promptMs": 8027.941537003964,
+        "promptToModelRequestMs": 368.5449089960366,
+        "promptToPiStartMs": 322.24488899856806,
+        "sendToPiStartMs": 362.62909200253216,
+        "sendToPromptMs": 40.3842030039641
+      },
+      "waitReturnedMs": 9307.673469
+    },
+    {
+      "backgroundModelRequests": 0,
+      "beginMs": 10112.153312,
+      "cliAcknowledgedMs": 10138.688999,
+      "cliExactReadback": true,
+      "cold": false,
+      "fileObservedMs": 10594.465940999999,
+      "firstModelRequestMinusSendMs": 385.3220569999994,
+      "firstPaintMinusEmitMs": 235.96282399999836,
+      "firstPaintMs": 10917.662762999998,
+      "modelEvents": [
+        [
+          "modelRequest1",
+          10497.475369
+        ],
+        [
+          "toolCallEmitted",
+          10577.711565
+        ],
+        [
+          "modelRequest2",
+          10601.498497999999
+        ],
+        [
+          "firstTextEmitted",
+          10681.699939
+        ],
+        [
+          "lastModelEvent",
+          11161.934356
+        ]
+      ],
+      "modelRounds": 2,
+      "peerServiceMs": 640.6720540000006,
+      "portableMinusLastEventMs": 96.3138680000011,
+      "portableReplyMs": 11258.248224,
+      "portableUserMs": 10143.159895,
+      "sample": 2,
+      "sampledFrames": 136,
+      "vendorWire": {
+        "firstPiTextMs": 10682.846216000617,
+        "modelFirstToPiTextMs": 1.1462770006164646,
+        "piAgentEndMs": 11164.236098002642,
+        "piAgentStartMs": 10461.404995001853,
+        "piEndToPortableMs": 94.01212599735845,
+        "piFirstTextToPaintMs": 234.8165469993819,
+        "piStartToModelRequestMs": 36.07037399814726,
+        "promptMs": 10145.518313001841,
+        "promptToModelRequestMs": 351.95705599815847,
+        "promptToPiStartMs": 315.8866820000112,
+        "sendToPiStartMs": 349.25168300185214,
+        "sendToPromptMs": 33.36500100184094
+      },
+      "waitReturnedMs": 11416.204329
+    },
+    {
+      "backgroundModelRequests": 0,
+      "beginMs": 12199.021066000001,
+      "cliAcknowledgedMs": 12231.124102000002,
+      "cliExactReadback": true,
+      "cold": false,
+      "fileObservedMs": 12690.762112,
+      "firstModelRequestMinusSendMs": 393.7354839999989,
+      "firstPaintMinusEmitMs": 222.9400319999986,
+      "firstPaintMs": 12998.803135999999,
+      "modelEvents": [
+        [
+          "modelRequest1",
+          12592.75655
+        ],
+        [
+          "toolCallEmitted",
+          12673.039112999999
+        ],
+        [
+          "modelRequest2",
+          12695.657175999999
+        ],
+        [
+          "firstTextEmitted",
+          12775.863104
+        ],
+        [
+          "lastModelEvent",
+          13256.075900999998
+        ]
+      ],
+      "modelRounds": 2,
+      "peerServiceMs": 640.7012879999984,
+      "portableMinusLastEventMs": 96.68828300000132,
+      "portableReplyMs": 13352.764184,
+      "portableUserMs": 12231.731666,
+      "sample": 3,
+      "sampledFrames": 134,
+      "vendorWire": {
+        "firstPiTextMs": 12777.468105003238,
+        "modelFirstToPiTextMs": 1.6050010032377031,
+        "piAgentEndMs": 13258.28911600262,
+        "piAgentStartMs": 12557.829036001116,
+        "piEndToPortableMs": 94.47506799738039,
+        "piFirstTextToPaintMs": 221.3350309967609,
+        "piStartToModelRequestMs": 34.927513998884024,
+        "promptMs": 12237.3435280025,
+        "promptToModelRequestMs": 355.4130219974995,
+        "promptToPiStartMs": 320.4855079986155,
+        "sendToPiStartMs": 358.8079700011149,
+        "sendToPromptMs": 38.32246200249938
+      },
+      "waitReturnedMs": 13511.333864
+    },
+    {
+      "backgroundModelRequests": 0,
+      "beginMs": 14283.166745999999,
+      "cliAcknowledgedMs": 14312.545164,
+      "cliExactReadback": true,
+      "cold": false,
+      "fileObservedMs": 14750.269316,
+      "firstModelRequestMinusSendMs": 369.57521800000177,
+      "firstPaintMinusEmitMs": 77.45272599999953,
+      "firstPaintMs": 14914.39316,
+      "modelEvents": [
+        [
+          "modelRequest1",
+          14652.741964
+        ],
+        [
+          "toolCallEmitted",
+          14733.017253
+        ],
+        [
+          "modelRequest2",
+          14756.741227999999
+        ],
+        [
+          "firstTextEmitted",
+          14836.940434
+        ],
+        [
+          "lastModelEvent",
+          15317.127602999999
+        ]
+      ],
+      "modelRounds": 2,
+      "peerServiceMs": 640.6616639999993,
+      "portableMinusLastEventMs": 90.85230800000136,
+      "portableReplyMs": 15407.979911,
+      "portableUserMs": 14314.715089,
+      "sample": 4,
+      "sampledFrames": 137,
+      "vendorWire": {
+        "firstPiTextMs": 14838.069168001413,
+        "modelFirstToPiTextMs": 1.1287340014132496,
+        "piAgentEndMs": 15319.451416000724,
+        "piAgentStartMs": 14619.587969001383,
+        "piEndToPortableMs": 88.52849499927652,
+        "piFirstTextToPaintMs": 76.32399199858628,
+        "piStartToModelRequestMs": 33.153994998618145,
+        "promptMs": 14320.333253003657,
+        "promptToModelRequestMs": 332.40871099634387,
+        "promptToPiStartMs": 299.2547159977257,
+        "sendToPiStartMs": 336.4212230013836,
+        "sendToPromptMs": 37.1665070036579
+      },
+      "waitReturnedMs": 15591.919894
+    },
+    {
+      "backgroundModelRequests": 0,
+      "beginMs": 16386.061447,
+      "cliAcknowledgedMs": 16415.382888,
+      "cliExactReadback": true,
+      "cold": false,
+      "fileObservedMs": 16874.755037,
+      "firstModelRequestMinusSendMs": 383.97713600000134,
+      "firstPaintMinusEmitMs": 33.48960699999952,
+      "firstPaintMs": 16984.839726000002,
+      "modelEvents": [
+        [
+          "modelRequest1",
+          16770.038583
+        ],
+        [
+          "toolCallEmitted",
+          16850.307050000003
+        ],
+        [
+          "modelRequest2",
+          16871.132558999998
+        ],
+        [
+          "firstTextEmitted",
+          16951.350119000002
+        ],
+        [
+          "lastModelEvent",
+          17431.5277
+        ]
+      ],
+      "modelRounds": 2,
+      "peerServiceMs": 640.6636080000026,
+      "portableMinusLastEventMs": 89.76857800000289,
+      "portableReplyMs": 17521.296278,
+      "portableUserMs": 16417.293945,
+      "sample": 5,
+      "sampledFrames": 138,
+      "vendorWire": {
+        "firstPiTextMs": 16952.662449002266,
+        "modelFirstToPiTextMs": 1.3123300022634794,
+        "piAgentEndMs": 17433.66547300294,
+        "piAgentStartMs": 16731.986448001117,
+        "piEndToPortableMs": 87.6308049970612,
+        "piFirstTextToPaintMs": 32.177276997736044,
+        "piStartToModelRequestMs": 38.05213499888487,
+        "promptMs": 16422.4665710032,
+        "promptToModelRequestMs": 347.57201199680276,
+        "promptToPiStartMs": 309.5198769979179,
+        "sendToPiStartMs": 345.92500100111647,
+        "sendToPromptMs": 36.40512400319858
+      },
+      "waitReturnedMs": 17703.601534
+    }
+  ],
+  "scenarios": [
+    "ENG-01",
+    "ENG-02"
+  ],
+  "stop": {
+    "ackMs": 14.86234400000103,
+    "deleteReceipt": true,
+    "fileBusyCode": "conflict",
+    "fileUnblockedObservedMs": 19314.76081,
+    "modelEvents": [
+      [
+        "modelRequest1",
+        18970.739952
+      ],
+      [
+        "firstTextEmitted",
+        18970.838227
+      ]
+    ],
+    "receipt": true,
+    "settledObservedMs": 19268.434652,
+    "state": "aborted",
+    "stopReturnedMs": 19000.443842,
+    "stopSentMs": 18985.581498,
+    "waitExit": 5,
+    "waitState": null
+  },
+  "variant": "native",
+  "warmSamples": 5
+}

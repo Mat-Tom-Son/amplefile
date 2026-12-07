@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>com.amplefile.desktop.computer</string>
+<key>CFBundleName</key><string>AmpleFile Computer</string>
+<key>CFBundleDisplayName</key><string>AmpleFile Computer</string>
+<key>CFBundleExecutable</key><string>bridge</string>
+<key>CFBundleIconFile</key><string>icon.icns</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>@VERSION@</string>
+<key>CFBundleShortVersionString</key><string>@VERSION@</string>
+<key>LSUIElement</key><true/>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSScreenCaptureUsageDescription</key><string>Let AmpleFile observe the windows you ask your agent to work with.</string>
+<key>NSAccessibilityUsageDescription</key><string>Let AmpleFile interact with the applications you ask your agent to use.</string>
+</dict></plist>

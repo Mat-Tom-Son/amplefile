@@ -1,0 +1,13 @@
+# Linux Computer Control
+
+AmpleFile's resident Rust Engine owns each accepted turn's accessibility roots, observation IDs, bounded text pages, and active native input session. The eight tools have the released names. Settings checks OS readiness and starts or stops Wayland sharing. Take Over revokes the owning turn. On Wayland the native portal helper owns the selected monitor and input lease, watches for session lock and revocation, and limits physical input to the granted geometry. Its binary and digest record live beside the Engine. The two Rust packages retain their release-source licenses.
+
+## Private display checks
+
+- `x11.json` records a GTK window in Xvfb, Openbox, and its own accessibility bus. Actual button activation, editable text, secure fields, paged reads, PNG capture, waits, stale observations, and cross-turn scope are checked through the same Rust API used by the Engine.
+- `wayland.json` records a Fedora GNOME compositor in a network-disabled rootless container, running PipeWire, libei, a real native chooser, and a disposable GTK application. The container fixture granted a selected 1280×720 monitor. A native click, text entry, and keyboard shortcut saved the expected bytes. The test checked that another turn lacked access and Take Over closed the grant.
+- These receipts exercise native service calls. The window Settings and real harness transport have their own qualification. Physical Mac permissions, macOS ScreenCaptureKit/Accessibility delivery and the macOS takeover path remain open. Native Wayland input on other compositors needs its own device checks.
+
+For X11, build `cargo build --locked -p amplefile-computer --example private_display`, then run `benchmarks/native/computer-control/private-display.sh /absolute/path/to/private_display`. Set `AMPLEFILE_PILOT_OPENBOX` when Openbox is outside PATH. The runner creates a private X server, D-Bus session, home and accessibility registry. The Python fixture is a test-only GTK target.
+
+For GNOME, build `cargo build --locked --release --manifest-path native/linux-wayland/Cargo.toml` and `cargo build --locked -p amplefile-computer --example private_wayland`. Place the two binaries and the hash-bearing `wayland-helper.json` in one fresh directory. Mount only that directory at `/qual` and the checked-in `gnome` fixture directory at `/work/scripts/linux-wayland-probe` read-only in the disposable Fedora acceptance image. Run `gnome/qualify.sh` inside that container with a private home, no network, a private system and session bus, a private compositor, and `AMPLEFILE_ISOLATED_GNOME_TEST=1`. The fixture derives from AmpleFile release source `8f22b3b86e1f9ed6483d2d4a41f09c4e72ba8eeb`.

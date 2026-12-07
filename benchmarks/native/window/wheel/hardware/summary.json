@@ -1,0 +1,38 @@
+[
+  {
+    "app": "released",
+    "entries": 10000,
+    "wheelMedianMs": 17.323006999999997,
+    "wheelP95Ms": 26.044999999999998,
+    "selectionMs": 1609.9440359999999,
+    "wheelSamples": 12,
+    "endCorrect": true
+  },
+  {
+    "app": "rust",
+    "entries": 10000,
+    "wheelMedianMs": 19.220087499999998,
+    "wheelP95Ms": 26.393936999999998,
+    "selectionMs": 137.2123,
+    "wheelSamples": 12,
+    "endCorrect": true
+  },
+  {
+    "app": "released",
+    "entries": 100000,
+    "wheelMedianMs": 17.367000500000003,
+    "wheelP95Ms": 42.440843,
+    "selectionMs": 3390.6455969999997,
+    "wheelSamples": 12,
+    "endCorrect": true
+  },
+  {
+    "app": "rust",
+    "entries": 100000,
+    "wheelMedianMs": 17.3436015,
+    "wheelP95Ms": 26.235288999999998,
+    "selectionMs": 520.984176,
+    "wheelSamples": 12,
+    "endCorrect": true
+  }
+]

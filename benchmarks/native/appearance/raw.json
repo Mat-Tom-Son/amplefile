@@ -1,0 +1,95 @@
+{
+  "compactRowPitch": 22,
+  "desktopSha256": "f0e6574b1b01b8d81c751159c011d3647be968b5b22197a31d0aef4d2e87c9d7",
+  "fileClientPixels": [
+    1280,
+    800
+  ],
+  "frames": [
+    {
+      "image": "original.png",
+      "sha256": "a227582bfb9b2cd7cc29da5dcf185f6a80bc992c2b6e7973ed335575bfc0bec7",
+      "surfaceAndPanel": [
+        "#202024",
+        "#19191d"
+      ]
+    },
+    {
+      "image": "settings-original.png",
+      "sha256": "0959a0aea4cc00946e5147436fc387314f592ead829f5956b4712176698cf772"
+    },
+    {
+      "image": "paper-dark-first.png",
+      "sha256": "4b9aa355bb980aedaab46a477ff2c5509041a7cc6573a714a71be3dfe0b03b55",
+      "surfaceAndPanel": [
+        "#24211d",
+        "#1c1a17"
+      ]
+    },
+    {
+      "image": "paper-dark-second.png",
+      "sha256": "7b34761a649b8f50215eea05f5eec790a1e33ebfd28f870b10b83509f42178dc",
+      "surfaceAndPanel": [
+        "#24211d",
+        "#1c1a17"
+      ]
+    },
+    {
+      "image": "paper-light-first.png",
+      "sha256": "ba8032ba5aff62cf3b730bd0e48bdafb8bee969f9f6746721de546f5ace1d873",
+      "surfaceAndPanel": [
+        "#faf7f0",
+        "#f0ebe0"
+      ]
+    },
+    {
+      "image": "paper-light-second.png",
+      "sha256": "2faab4ea14447a551c4ce03ef8bd42ee2030cdc0e3048e57982f446e56510fde",
+      "surfaceAndPanel": [
+        "#faf7f0",
+        "#f0ebe0"
+      ]
+    },
+    {
+      "image": "settings-paper.png",
+      "sha256": "69ee06618344d61b3ba734e67f8595a6080490f56a7228cdca2f369c67218c39"
+    },
+    {
+      "image": "undo-first.png",
+      "sha256": "a227582bfb9b2cd7cc29da5dcf185f6a80bc992c2b6e7973ed335575bfc0bec7",
+      "surfaceAndPanel": [
+        "#202024",
+        "#19191d"
+      ]
+    },
+    {
+      "image": "undo-second.png",
+      "sha256": "0a028a35648fb6755744f830862e5077d911730bcadd29880498e1f8fefb718d",
+      "surfaceAndPanel": [
+        "#202024",
+        "#19191d"
+      ]
+    },
+    {
+      "image": "neutral-compact.png",
+      "sha256": "070a0d7a320a5fe71adecc44d4deeda20975e4c4473e60581c2300f38148102d",
+      "surfaceAndPanel": [
+        "#202020",
+        "#171717"
+      ]
+    }
+  ],
+  "sampleCoordinates": [
+    [
+      565,
+      609
+    ],
+    [
+      1100,
+      490
+    ]
+  ],
+  "schemaVersion": 1,
+  "standardRowPitch": 26,
+  "windowManager": "Openbox"
+}

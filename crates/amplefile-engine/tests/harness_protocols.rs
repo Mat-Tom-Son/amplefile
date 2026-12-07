@@ -258,6 +258,17 @@ fn peer(mode: &str) {
                     json!({"threadId":session,"turnId":turn,"itemId":"a","delta":"Hel"}),
                 );
                 response(id, json!({"turn":{"id":turn}}));
+                if input.contains("generate-fixture-picture") {
+                    use base64::{Engine as _, engine::general_purpose::STANDARD};
+                    let mut bytes = std::io::Cursor::new(Vec::new());
+                    image::RgbImage::from_pixel(2, 3, image::Rgb([5, 14, 29]))
+                        .write_to(&mut bytes, image::ImageFormat::Png)
+                        .unwrap();
+                    note(
+                        "item/completed",
+                        json!({"threadId":session,"turnId":turn,"item":{"id":"fixture-picture","type":"imageGeneration","status":"completed","result":STANDARD.encode(bytes.get_ref())}}),
+                    );
+                }
                 if prompt == "interactive" {
                     let a = human(
                         json!({"jsonrpc":"2.0","id":999,"method":"item/tool/requestUserInput","params":{"threadId":session,"turnId":turn,"itemId":"q","questions":[{"id":"format","question":"Which format?","options":[{"label":"Text"}],"isOther":false}],"isBlocking":true}}),
@@ -637,7 +648,9 @@ fn main() {
         Some("--print") => peer("claude"),
         Some("--mode") => peer("pi"),
         Some("acp" | "--acp") => peer("acp"),
+        Some("product-tools") => product_tools(),
         _ => {
+            product_tools();
             suite();
             budget_suite();
             collaboration_suite();
@@ -2175,4 +2188,200 @@ fn budget_suite() {
         assert_eq!(u["amountUsd"], 0.25);
         assert_eq!(u["turns"], 1);
     }
+}
+
+fn product_tools() {
+    use amplefile_core::{
+        ChatMessage, Registry, append_chat_message_pinned, refresh_smart_search,
+        set_smart_search_enabled,
+    };
+    let temp = tempfile::tempdir().unwrap();
+    let state = temp.path().join("state");
+    let root = temp.path().join("docs");
+    let child = root.join("nested");
+    let other = temp.path().join("other");
+    fs::create_dir_all(&child).unwrap();
+    fs::create_dir(&other).unwrap();
+    let reg = |p: &Path| Registry::connect(&state, p).unwrap();
+    let own = reg(&root);
+    let nested = reg(&child);
+    let unrelated = reg(&other);
+    for f in [&own, &nested, &unrelated] {
+        fs::write(
+            f.root.join("indigo.txt"),
+            format!("indigo-{} product fixture", f.name),
+        )
+        .unwrap();
+        append_chat_message_pinned(
+            &f.root,
+            &f.id,
+            "private-chat",
+            &ChatMessage::turn(
+                "msg".into(),
+                "user",
+                format!("indigo-{}-private-chat", f.name),
+                1000,
+            ),
+        )
+        .unwrap();
+        set_smart_search_enabled(&state, f, true).unwrap();
+        refresh_smart_search(&state, f).unwrap();
+    }
+    let e = Engine::open_with_programs(
+        &state,
+        Harness::ALL
+            .into_iter()
+            .map(|h| (h, env::current_exe().unwrap()))
+            .collect(),
+    )
+    .unwrap();
+    let parent = e
+        .start_worker(request(&root, Harness::Codex, "wait"), &own.id)
+        .unwrap();
+    let outsider = e
+        .start_worker(request(&other, Harness::Codex, "wait"), &unrelated.id)
+        .unwrap();
+    wait(&e, parent.request.id, |r| r.reply == "Hel");
+    let call = |task: Uuid, id: Uuid, name: &str, args: Value| {
+        e.harness_tool(task, id, name.into(), args)
+            .map(|v| v["structuredContent"].clone())
+    };
+    let act =
+        |name: &str, args: Value| call(parent.request.id, Uuid::new_v4(), name, args).unwrap();
+    let tree = act(
+        "recall",
+        json!({"query":"indigo","scope":"tree","exact":true}),
+    );
+    let detail = tree.to_string();
+    assert!(
+        detail.contains("nested/indigo.txt")
+            && !detail.contains("nested-private-chat")
+            && !detail.contains("indigo-other")
+            && !detail.contains(&unrelated.id),
+        "{tree}"
+    );
+    assert!(
+        call(
+            parent.request.id,
+            Uuid::new_v4(),
+            "recall",
+            json!({"query":"indigo","scope":"everywhere"})
+        )
+        .is_err()
+    );
+    let list = act(
+        "checklist",
+        json!({"items":[{"text":"Check the picture","status":"doing"}]}),
+    );
+    assert!(list.to_string().contains("Check the picture"));
+    let produced = act(
+        "generate_image",
+        json!({"prompt":"generate-fixture-picture","path":"Pictures/orchid.png","shape":"wide","model":{"provider":"codex","id":"codex"}}),
+    );
+    assert_eq!(produced["width"], 2, "{produced}");
+    assert_eq!(produced["height"], 3);
+    let image_id = produced["imageId"].as_str().unwrap();
+    let pic = amplefile_engine::read_generated_image(&state, image_id).unwrap();
+    assert_eq!(fs::read(root.join("Pictures/orchid.png")).unwrap(), pic.1);
+    assert!(
+        call(
+            parent.request.id,
+            Uuid::new_v4(),
+            "generate_image",
+            json!({"prompt":"outside","path":"../outside.png"})
+        )
+        .is_err()
+    );
+    let child = act(
+        "delegate_task",
+        json!({"task":"wait","title":"Independent review","mode":"async"}),
+    );
+    let child_id = child["taskId"].as_str().unwrap();
+    assert_eq!(child["status"], "running");
+    let shown = act("chat_children", json!({}));
+    assert!(
+        shown["children"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["taskId"] == child_id),
+        "{shown}"
+    );
+    assert!(
+        call(
+            outsider.request.id,
+            Uuid::new_v4(),
+            "task_cancel",
+            json!({"taskId":child_id})
+        )
+        .is_err()
+    );
+    let child_chat = child["childThreadId"].as_str().unwrap();
+    let thread = act(
+        "amplefile_engine_thread_read",
+        json!({"threadId":child_chat}),
+    );
+    assert_eq!(thread["thread"]["threadId"], child_chat, "{thread}");
+    assert!(
+        call(
+            outsider.request.id,
+            Uuid::new_v4(),
+            "amplefile_engine_thread_read",
+            json!({"threadId":child_chat})
+        )
+        .is_err()
+    );
+    assert!(
+        call(
+            parent.request.id,
+            Uuid::new_v4(),
+            "amplefile_engine_thread_send",
+            json!({"threadId":parent.request.chat_id,"message":"loop"})
+        )
+        .is_err()
+    );
+    let pending = act(
+        "amplefile_engine_pending_request",
+        json!({"threadId":child_chat,"action":"list"}),
+    );
+    assert_eq!(pending["requestIds"], json!([]));
+    let stop = act("task_cancel", json!({"taskId":child_id}));
+    assert_eq!(stop["status"], "cancel_requested");
+    wait(&e, child_id.parse().unwrap(), |r| r.status.is_terminal());
+    let delegated = act(
+        "delegate_task",
+        json!({"task":"ordinary assignment","mode":"wait","timeoutMs":3000}),
+    );
+    assert_eq!(delegated["status"], "completed", "{delegated}");
+    assert_eq!(delegated["summary"], "Hello");
+    e.stop(parent.request.id).unwrap();
+    e.stop(outsider.request.id).unwrap();
+    e.shutdown();
+    assert!(
+        call(
+            parent.request.id,
+            Uuid::new_v4(),
+            "checklist",
+            json!({"items":[]})
+        )
+        .is_err()
+    );
+    let history = amplefile_core::read_chat(&root, &parent.request.chat_id).unwrap();
+    let delivered = history.iter().find(|m| m.role == "assistant").unwrap();
+    assert!(
+        delivered.details["workTrail"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| i["image"]["id"] == image_id)
+    );
+    fs::write(
+        amplefile_engine::generated_image_path(&state, image_id).unwrap(),
+        b"changed",
+    )
+    .unwrap();
+    assert!(amplefile_engine::read_generated_image(&state, image_id).is_err());
+    println!(
+        "PASS named product tools: Worker tree recall found nested files and withheld sibling and nested Chat data; persisted checklist; Codex image child retained real PNG bytes with 2x3 dimensions in Chat and ordinary folder, digest tamper rejected; independent same-folder child, unrelated caller refused, normal wait delivered one result and Stop drained."
+    );
 }

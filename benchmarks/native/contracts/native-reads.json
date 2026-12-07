@@ -1,0 +1,1779 @@
+{
+  "checks": {
+    "agent": {
+      "command": "agent.list",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.conversations": [
+          "array"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "automation-receipts": {
+      "command": "automations.receipts",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.damagedLineCount": [
+          "number"
+        ],
+        "data.receipts": [
+          "array"
+        ],
+        "data.receipts[]": [
+          "object"
+        ],
+        "data.receipts[].at": [
+          "string"
+        ],
+        "data.receipts[].automationId": [
+          "string"
+        ],
+        "data.receipts[].cause": [
+          "object"
+        ],
+        "data.receipts[].cause.kind": [
+          "string"
+        ],
+        "data.receipts[].cause.requestId": [
+          "string"
+        ],
+        "data.receipts[].cause.surface": [
+          "string"
+        ],
+        "data.receipts[].copiedPaths": [
+          "array"
+        ],
+        "data.receipts[].copiedPaths[]": [
+          "string"
+        ],
+        "data.receipts[].detail": [
+          "string"
+        ],
+        "data.receipts[].digest": [
+          "string"
+        ],
+        "data.receipts[].fileCount": [
+          "number"
+        ],
+        "data.receipts[].fromConnectedFolderId": [
+          "string"
+        ],
+        "data.receipts[].hopId": [
+          "string"
+        ],
+        "data.receipts[].hopKind": [
+          "string"
+        ],
+        "data.receipts[].outcome": [
+          "string"
+        ],
+        "data.receipts[].requestId": [
+          "string"
+        ],
+        "data.receipts[].restorePointId": [
+          "string"
+        ],
+        "data.receipts[].runId": [
+          "string"
+        ],
+        "data.receipts[].scope": [
+          "string"
+        ],
+        "data.receipts[].sourcePaths": [
+          "array"
+        ],
+        "data.receipts[].sourcePaths[]": [
+          "string"
+        ],
+        "data.receipts[].surface": [
+          "string"
+        ],
+        "data.receipts[].title": [
+          "string"
+        ],
+        "data.receipts[].toConnectedFolderId": [
+          "string"
+        ],
+        "data.receipts[].totalBytes": [
+          "number"
+        ],
+        "data.truncated": [
+          "boolean"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "automations": {
+      "command": "automations.list",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.automations": [
+          "array"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "chat-messages": {
+      "command": "chat.result",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ],
+        "data.conversationId": [
+          "string"
+        ],
+        "data.lastAssistant": [
+          "string"
+        ],
+        "data.messages": [
+          "array"
+        ],
+        "data.messages[]": [
+          "object"
+        ],
+        "data.messages[].content": [
+          "string"
+        ],
+        "data.messages[].createdAt": [
+          "string"
+        ],
+        "data.messages[].id": [
+          "string"
+        ],
+        "data.messages[].role": [
+          "string"
+        ],
+        "data.state": [
+          "string"
+        ],
+        "data.total": [
+          "number"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "chat-result": {
+      "command": "chat.result",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ],
+        "data.conversationId": [
+          "string"
+        ],
+        "data.message": [
+          "object"
+        ],
+        "data.message.content": [
+          "string"
+        ],
+        "data.message.createdAt": [
+          "string"
+        ],
+        "data.message.id": [
+          "string"
+        ],
+        "data.message.role": [
+          "string"
+        ],
+        "data.request": [
+          "object"
+        ],
+        "data.request.children": [
+          "number"
+        ],
+        "data.request.connectedFolderId": [
+          "string"
+        ],
+        "data.request.connectedFolderName": [
+          "string"
+        ],
+        "data.request.conversationId": [
+          "string"
+        ],
+        "data.request.deadline": [
+          "null"
+        ],
+        "data.request.depth": [
+          "number"
+        ],
+        "data.request.id": [
+          "string"
+        ],
+        "data.request.kind": [
+          "string"
+        ],
+        "data.request.openQuestions": [
+          "number"
+        ],
+        "data.request.results": [
+          "number"
+        ],
+        "data.request.rootId": [
+          "string"
+        ],
+        "data.request.state": [
+          "string"
+        ],
+        "data.result": [
+          "object"
+        ],
+        "data.result.outcome": [
+          "string"
+        ],
+        "data.result.summary": [
+          "string"
+        ],
+        "data.task": [
+          "object"
+        ],
+        "data.task.endedAt": [
+          "string"
+        ],
+        "data.task.state": [
+          "string"
+        ],
+        "data.task.taskId": [
+          "string"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "chat-status": {
+      "command": "chat.status",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ],
+        "data.request": [
+          "object"
+        ],
+        "data.request.children": [
+          "number"
+        ],
+        "data.request.connectedFolderId": [
+          "string"
+        ],
+        "data.request.connectedFolderName": [
+          "string"
+        ],
+        "data.request.conversationId": [
+          "string"
+        ],
+        "data.request.deadline": [
+          "null"
+        ],
+        "data.request.depth": [
+          "number"
+        ],
+        "data.request.id": [
+          "string"
+        ],
+        "data.request.kind": [
+          "string"
+        ],
+        "data.request.openQuestions": [
+          "number"
+        ],
+        "data.request.results": [
+          "number"
+        ],
+        "data.request.rootId": [
+          "string"
+        ],
+        "data.request.state": [
+          "string"
+        ],
+        "data.task": [
+          "object"
+        ],
+        "data.task.conversationId": [
+          "string"
+        ],
+        "data.task.endedAt": [
+          "string"
+        ],
+        "data.task.error": [
+          "null"
+        ],
+        "data.task.messageId": [
+          "string"
+        ],
+        "data.task.state": [
+          "string"
+        ],
+        "data.task.taskId": [
+          "string"
+        ],
+        "data.waitState": [
+          "string"
+        ],
+        "data.waiting": [
+          "null"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "chat-wait": {
+      "command": "chat.result",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ],
+        "data.conversationId": [
+          "string"
+        ],
+        "data.message": [
+          "object"
+        ],
+        "data.message.content": [
+          "string"
+        ],
+        "data.message.createdAt": [
+          "string"
+        ],
+        "data.message.id": [
+          "string"
+        ],
+        "data.message.role": [
+          "string"
+        ],
+        "data.request": [
+          "object"
+        ],
+        "data.request.children": [
+          "number"
+        ],
+        "data.request.connectedFolderId": [
+          "string"
+        ],
+        "data.request.connectedFolderName": [
+          "string"
+        ],
+        "data.request.conversationId": [
+          "string"
+        ],
+        "data.request.deadline": [
+          "null"
+        ],
+        "data.request.depth": [
+          "number"
+        ],
+        "data.request.id": [
+          "string"
+        ],
+        "data.request.kind": [
+          "string"
+        ],
+        "data.request.openQuestions": [
+          "number"
+        ],
+        "data.request.results": [
+          "number"
+        ],
+        "data.request.rootId": [
+          "string"
+        ],
+        "data.request.state": [
+          "string"
+        ],
+        "data.result": [
+          "object"
+        ],
+        "data.result.outcome": [
+          "string"
+        ],
+        "data.result.summary": [
+          "string"
+        ],
+        "data.task": [
+          "object"
+        ],
+        "data.task.endedAt": [
+          "string"
+        ],
+        "data.task.state": [
+          "string"
+        ],
+        "data.task.taskId": [
+          "string"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "chats": {
+      "command": "chats.list",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ],
+        "data.conversations": [
+          "array"
+        ],
+        "data.conversations[]": [
+          "object"
+        ],
+        "data.conversations[].archivedAt": [
+          "null"
+        ],
+        "data.conversations[].createdAt": [
+          "string"
+        ],
+        "data.conversations[].id": [
+          "string"
+        ],
+        "data.conversations[].snoozedUntil": [
+          "null"
+        ],
+        "data.conversations[].title": [
+          "string"
+        ],
+        "data.conversations[].updatedAt": [
+          "string"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "connected-folders": {
+      "command": "connected-folders.list",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.connectedFolders": [
+          "array"
+        ],
+        "data.connectedFolders[]": [
+          "object"
+        ],
+        "data.connectedFolders[].active": [
+          "boolean"
+        ],
+        "data.connectedFolders[].connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolders[].id": [
+          "string"
+        ],
+        "data.connectedFolders[].name": [
+          "string"
+        ],
+        "data.total": [
+          "number"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "context": {
+      "command": "context",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.activeSurface": [
+          "null"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.active": [
+          "boolean"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ],
+        "data.cwd": [
+          "string"
+        ],
+        "data.selectedPath": [
+          "null"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "history": {
+      "command": "history.list",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.checkpoints": [
+          "array"
+        ],
+        "data.checkpoints[]": [
+          "object"
+        ],
+        "data.checkpoints[].checkpointId": [
+          "string"
+        ],
+        "data.checkpoints[].createdAt": [
+          "string"
+        ],
+        "data.checkpoints[].fileCount": [
+          "number"
+        ],
+        "data.checkpoints[].label": [
+          "string"
+        ],
+        "data.checkpoints[].reason": [
+          "string"
+        ],
+        "data.checkpoints[].scope": [
+          "string"
+        ],
+        "data.checkpoints[].skippedFileCount": [
+          "number"
+        ],
+        "data.checkpoints[].totalBytes": [
+          "number"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ],
+        "data.nextCursor": [
+          "null"
+        ],
+        "data.sourceVersion": [
+          "string"
+        ],
+        "data.total": [
+          "number"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "history-diff": {
+      "command": "history.diff",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.comparison": [
+          "object"
+        ],
+        "data.comparison.after": [
+          "object"
+        ],
+        "data.comparison.after.hashSha256": [
+          "string"
+        ],
+        "data.comparison.after.hashVerified": [
+          "boolean"
+        ],
+        "data.comparison.after.observedAt": [
+          "string"
+        ],
+        "data.comparison.after.sizeBytes": [
+          "number"
+        ],
+        "data.comparison.after.source": [
+          "string"
+        ],
+        "data.comparison.after.status": [
+          "string"
+        ],
+        "data.comparison.after.text": [
+          "string"
+        ],
+        "data.comparison.before": [
+          "object"
+        ],
+        "data.comparison.before.capturedAt": [
+          "string"
+        ],
+        "data.comparison.before.checkpointId": [
+          "string"
+        ],
+        "data.comparison.before.hashSha256": [
+          "string"
+        ],
+        "data.comparison.before.hashVerified": [
+          "boolean"
+        ],
+        "data.comparison.before.sizeBytes": [
+          "number"
+        ],
+        "data.comparison.before.source": [
+          "string"
+        ],
+        "data.comparison.before.status": [
+          "string"
+        ],
+        "data.comparison.before.text": [
+          "string"
+        ],
+        "data.comparison.change": [
+          "string"
+        ],
+        "data.comparison.diff": [
+          "object"
+        ],
+        "data.comparison.diff.status": [
+          "string"
+        ],
+        "data.comparison.diff.truncated": [
+          "boolean"
+        ],
+        "data.comparison.limits": [
+          "object"
+        ],
+        "data.comparison.limits.maxDiffBytes": [
+          "number"
+        ],
+        "data.comparison.limits.maxDiffCells": [
+          "number"
+        ],
+        "data.comparison.limits.maxDiffLines": [
+          "number"
+        ],
+        "data.comparison.limits.maxFileBytes": [
+          "number"
+        ],
+        "data.comparison.limits.maxLineCharacters": [
+          "number"
+        ],
+        "data.comparison.path": [
+          "string"
+        ],
+        "data.comparison.schemaVersion": [
+          "number"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "history-read": {
+      "command": "history.read",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ],
+        "data.review": [
+          "object"
+        ],
+        "data.review.limits": [
+          "object"
+        ],
+        "data.review.limits.maxDiffBytes": [
+          "number"
+        ],
+        "data.review.limits.maxDiffCells": [
+          "number"
+        ],
+        "data.review.limits.maxDiffLines": [
+          "number"
+        ],
+        "data.review.limits.maxFileBytes": [
+          "number"
+        ],
+        "data.review.limits.maxLineCharacters": [
+          "number"
+        ],
+        "data.review.observation": [
+          "object"
+        ],
+        "data.review.observation.capturedAt": [
+          "string"
+        ],
+        "data.review.observation.checkpointId": [
+          "string"
+        ],
+        "data.review.observation.hashSha256": [
+          "string"
+        ],
+        "data.review.observation.hashVerified": [
+          "boolean"
+        ],
+        "data.review.observation.sizeBytes": [
+          "number"
+        ],
+        "data.review.observation.source": [
+          "string"
+        ],
+        "data.review.observation.status": [
+          "string"
+        ],
+        "data.review.observation.text": [
+          "string"
+        ],
+        "data.review.path": [
+          "string"
+        ],
+        "data.review.schemaVersion": [
+          "number"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "overview": {
+      "command": "agent.overview",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.changes": [
+          "array"
+        ],
+        "data.changes[]": [
+          "object"
+        ],
+        "data.changes[].at": [
+          "string"
+        ],
+        "data.changes[].connectedFolderId": [
+          "string"
+        ],
+        "data.changes[].connectedFolderName": [
+          "string"
+        ],
+        "data.changes[].headline": [
+          "string"
+        ],
+        "data.changes[].id": [
+          "string"
+        ],
+        "data.changes[].kind": [
+          "string"
+        ],
+        "data.changes[].ref": [
+          "object"
+        ],
+        "data.changes[].ref.automationId": [
+          "string"
+        ],
+        "data.changes[].ref.checkpointId": [
+          "string"
+        ],
+        "data.changes[].ref.conversationId": [
+          "string"
+        ],
+        "data.changes[].ref.requestId": [
+          "string"
+        ],
+        "data.changes[].ref.runId": [
+          "string"
+        ],
+        "data.changes[].ref.taskId": [
+          "string"
+        ],
+        "data.composedAt": [
+          "string"
+        ],
+        "data.cursor": [
+          "string"
+        ],
+        "data.kind": [
+          "string"
+        ],
+        "data.needsYou": [
+          "array"
+        ],
+        "data.running": [
+          "array"
+        ],
+        "data.seen": [
+          "object"
+        ],
+        "data.truncated": [
+          "object"
+        ],
+        "data.truncated.changes": [
+          "boolean"
+        ],
+        "data.truncated.needsYou": [
+          "boolean"
+        ],
+        "data.truncated.running": [
+          "boolean"
+        ],
+        "data.unavailable": [
+          "array"
+        ],
+        "data.version": [
+          "number"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "recently-deleted": {
+      "command": "recently-deleted.list",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.damagedCount": [
+          "number"
+        ],
+        "data.entries": [
+          "array"
+        ],
+        "data.retentionDays": [
+          "number"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "refuse-missing-folder": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": "notFound",
+      "exitCode": 3,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "refuse-traversal": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": "usage",
+      "exitCode": 2,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "request": {
+      "command": "requests.show",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.request": [
+          "object"
+        ],
+        "data.request.childRequests": [
+          "array"
+        ],
+        "data.request.children": [
+          "number"
+        ],
+        "data.request.connectedFolderId": [
+          "string"
+        ],
+        "data.request.connectedFolderName": [
+          "string"
+        ],
+        "data.request.content": [
+          "string"
+        ],
+        "data.request.continuationCount": [
+          "number"
+        ],
+        "data.request.conversationId": [
+          "string"
+        ],
+        "data.request.createdAt": [
+          "string"
+        ],
+        "data.request.deadline": [
+          "null"
+        ],
+        "data.request.depth": [
+          "number"
+        ],
+        "data.request.id": [
+          "string"
+        ],
+        "data.request.jobs": [
+          "array"
+        ],
+        "data.request.kind": [
+          "string"
+        ],
+        "data.request.limitHit": [
+          "null"
+        ],
+        "data.request.openQuestions": [
+          "number"
+        ],
+        "data.request.parentRequestId": [
+          "null"
+        ],
+        "data.request.parentTaskId": [
+          "null"
+        ],
+        "data.request.questions": [
+          "array"
+        ],
+        "data.request.reconciledAt": [
+          "null"
+        ],
+        "data.request.resultRecords": [
+          "array"
+        ],
+        "data.request.results": [
+          "number"
+        ],
+        "data.request.rootId": [
+          "string"
+        ],
+        "data.request.settledAt": [
+          "string"
+        ],
+        "data.request.state": [
+          "string"
+        ],
+        "data.request.stopRequestedAt": [
+          "null"
+        ],
+        "data.request.surface": [
+          "string"
+        ],
+        "data.request.taskId": [
+          "string"
+        ],
+        "data.request.turns": [
+          "array"
+        ],
+        "data.request.turns[]": [
+          "object"
+        ],
+        "data.request.turns[].acceptedAt": [
+          "string"
+        ],
+        "data.request.turns[].error": [
+          "null"
+        ],
+        "data.request.turns[].role": [
+          "string"
+        ],
+        "data.request.turns[].settledAt": [
+          "string"
+        ],
+        "data.request.turns[].state": [
+          "string"
+        ],
+        "data.request.turns[].taskId": [
+          "string"
+        ],
+        "data.request.updatedAt": [
+          "string"
+        ],
+        "data.request.usage": [
+          "object"
+        ],
+        "data.request.usage.amountUsdComplete": [
+          "boolean"
+        ],
+        "data.request.usage.inputTokens": [
+          "number"
+        ],
+        "data.request.usage.outputTokens": [
+          "number"
+        ],
+        "data.request.usage.turns": [
+          "number"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "requests": {
+      "command": "requests.list",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.requests": [
+          "array"
+        ],
+        "data.requests[]": [
+          "object"
+        ],
+        "data.requests[].children": [
+          "number"
+        ],
+        "data.requests[].connectedFolderId": [
+          "string"
+        ],
+        "data.requests[].connectedFolderName": [
+          "string"
+        ],
+        "data.requests[].continuationCount": [
+          "number"
+        ],
+        "data.requests[].conversationId": [
+          "string"
+        ],
+        "data.requests[].createdAt": [
+          "string"
+        ],
+        "data.requests[].deadline": [
+          "null"
+        ],
+        "data.requests[].depth": [
+          "number"
+        ],
+        "data.requests[].id": [
+          "string"
+        ],
+        "data.requests[].kind": [
+          "string"
+        ],
+        "data.requests[].limitHit": [
+          "null"
+        ],
+        "data.requests[].openQuestions": [
+          "number"
+        ],
+        "data.requests[].results": [
+          "number"
+        ],
+        "data.requests[].rootId": [
+          "string"
+        ],
+        "data.requests[].settledAt": [
+          "string"
+        ],
+        "data.requests[].state": [
+          "string"
+        ],
+        "data.requests[].surface": [
+          "string"
+        ],
+        "data.requests[].taskId": [
+          "string"
+        ],
+        "data.requests[].updatedAt": [
+          "string"
+        ],
+        "data.truncated": [
+          "boolean"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "role": {
+      "command": "connected-folders.role.show",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ],
+        "data.role": [
+          "null"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "search": {
+      "command": "search",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.chats": [
+          "array"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ],
+        "data.coverage": [
+          "object"
+        ],
+        "data.coverage.binary": [
+          "number"
+        ],
+        "data.coverage.changed": [
+          "number"
+        ],
+        "data.coverage.complete": [
+          "boolean"
+        ],
+        "data.coverage.consistency": [
+          "string"
+        ],
+        "data.coverage.ignored": [
+          "number"
+        ],
+        "data.coverage.internal": [
+          "number"
+        ],
+        "data.coverage.names": [
+          "object"
+        ],
+        "data.coverage.names.complete": [
+          "boolean"
+        ],
+        "data.coverage.names.visitedEntries": [
+          "number"
+        ],
+        "data.coverage.nonRegular": [
+          "number"
+        ],
+        "data.coverage.scannedBytes": [
+          "number"
+        ],
+        "data.coverage.symbolicLink": [
+          "number"
+        ],
+        "data.coverage.textComplete": [
+          "boolean"
+        ],
+        "data.coverage.unreadable": [
+          "number"
+        ],
+        "data.files": [
+          "array"
+        ],
+        "data.names": [
+          "array"
+        ],
+        "data.names[]": [
+          "object"
+        ],
+        "data.names[].kind": [
+          "string"
+        ],
+        "data.names[].name": [
+          "string"
+        ],
+        "data.names[].path": [
+          "string"
+        ],
+        "data.names[].sizeBytes": [
+          "number"
+        ],
+        "data.names[].updatedAt": [
+          "string"
+        ],
+        "data.nextCursor": [
+          "null"
+        ],
+        "data.query": [
+          "string"
+        ],
+        "data.scannedFiles": [
+          "number"
+        ],
+        "data.scope": [
+          "string"
+        ],
+        "data.truncated": [
+          "boolean"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "tasks": {
+      "command": "tasks.list",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.connectedFolderId": [
+          "string"
+        ],
+        "data.tasks": [
+          "array"
+        ],
+        "data.total": [
+          "number"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "version": {
+      "command": "version",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.name": [
+          "string"
+        ],
+        "data.protocolVersion": [
+          "number"
+        ],
+        "data.version": [
+          "string"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "versions": {
+      "command": "history.versions",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ],
+        "data.nextCursor": [
+          "null"
+        ],
+        "data.path": [
+          "string"
+        ],
+        "data.sourceVersion": [
+          "string"
+        ],
+        "data.total": [
+          "number"
+        ],
+        "data.versions": [
+          "array"
+        ],
+        "data.versions[]": [
+          "object"
+        ],
+        "data.versions[].capturedAt": [
+          "string"
+        ],
+        "data.versions[].checkpointId": [
+          "string"
+        ],
+        "data.versions[].checkpointLabel": [
+          "string"
+        ],
+        "data.versions[].hashSha256": [
+          "string"
+        ],
+        "data.versions[].modifiedAt": [
+          "string"
+        ],
+        "data.versions[].path": [
+          "string"
+        ],
+        "data.versions[].sizeBytes": [
+          "number"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "worker": {
+      "command": "connected-folders.worker.show",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.availableModels": [
+          "array"
+        ],
+        "data.availableModels[]": [
+          "object"
+        ],
+        "data.availableModels[].id": [
+          "string"
+        ],
+        "data.availableModels[].name": [
+          "string"
+        ],
+        "data.availableModels[].provider": [
+          "string"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ],
+        "data.instructions": [
+          "string"
+        ],
+        "data.model": [
+          "object"
+        ],
+        "data.model.id": [
+          "string"
+        ],
+        "data.model.provider": [
+          "string"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    }
+  },
+  "cliSha256": "f7814a53854cb5d39d268a1f0967361a410db110aa9b5b4e23d8df236858c5cd",
+  "scenario": "CLI-02 released-profile read and refusal contracts",
+  "variant": "native"
+}

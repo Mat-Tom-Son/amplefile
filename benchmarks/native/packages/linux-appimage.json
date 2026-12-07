@@ -1,0 +1,15 @@
+{
+  "scenario": "PKG-01 local Fedora AppImage",
+  "source": "e484b91f50aa098ec9eeb89b25b7115062917e62",
+  "format": "AppImage type 2",
+  "file": "AmpleFile-Rust-0.1.0-39f293f33de6-x86_64.AppImage",
+  "bytes": 150768120,
+  "sha256": "20a7fb326b05d7804e711f20d2017339c796433ae4637c0b25c20fd2d197e96a",
+  "environment": "Fedora 44, private user and mount namespaces, Xvfb and software Vulkan, FUSERMOUNT_PROG=/usr/bin/fusermount3",
+  "checks": [
+    "Mounted the SquashFS through the pinned runtime and opened a native file window",
+    "Used the CLI through a stable symlink to the same image",
+    "Continued a real release-created Chat through external Pi, observed one reply, request and receipt"
+  ],
+  "evidence": "linux-appimage-worker.json"
+}

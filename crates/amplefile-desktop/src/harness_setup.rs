@@ -10,11 +10,11 @@ use std::{
     time::Duration,
 };
 pub(super) struct Controls {
-    states: HashMap<Harness, SetupState>,
-    submitting: HashSet<Harness>,
-    codes: HashMap<Harness, Entity<InputState>>,
+    pub(super) states: HashMap<Harness, SetupState>,
+    pub(super) submitting: HashSet<Harness>,
+    pub(super) codes: HashMap<Harness, Entity<InputState>>,
     poll_generation: u64,
-    updates: HashMap<Harness, HarnessUpdate>,
+    pub(super) updates: HashMap<Harness, HarnessUpdate>,
     checking: bool,
     check_generation: u64,
 }
@@ -42,6 +42,18 @@ impl Controls {
             checking: false,
             check_generation: 0,
         }
+    }
+}
+pub(super) fn primary_action(models: &HarnessModels) -> Option<(&'static str, SetupAction)> {
+    match models.status.readiness {
+        HarnessReadiness::NotInstalled => Some(("Install", SetupAction::Install)),
+        HarnessReadiness::SignInNeeded => Some(("Sign In", SetupAction::SignIn)),
+        HarnessReadiness::Unavailable | HarnessReadiness::ProtocolReady
+            if models.models.is_empty() =>
+        {
+            Some(("Set Up", SetupAction::SignIn))
+        }
+        _ => None,
     }
 }
 impl Settings {
@@ -77,7 +89,7 @@ impl Settings {
                     Ok(rows) => {
                         this.setup.updates = rows.into_iter().map(|a| (a.harness, a)).collect()
                     }
-                    Err(e) if this.page == Page::Models => this.error = Some(e.to_string()),
+                    Err(e) if this.page == Page::Providers => this.error = Some(e.to_string()),
                     _ => (),
                 }
                 cx.notify();
@@ -98,7 +110,7 @@ impl Settings {
                     .spawn(async move { HostClient::connect(&path)?.harness_setup_states() })
                     .await;
                 let keep = this.update(cx, |this, cx| {
-                    if this.page != Page::Models || this.setup.poll_generation != generation {
+                    if this.page != Page::Providers || this.setup.poll_generation != generation {
                         return false;
                     }
                     match result {
@@ -115,7 +127,7 @@ impl Settings {
                                 .values()
                                 .any(|s| s.phase != SetupPhase::Failed);
                             if active_before && !active {
-                                this.load(Page::Models, true, cx);
+                                this.load(Page::Providers, true, cx);
                             }
                             cx.notify();
                             active
@@ -137,7 +149,12 @@ impl Settings {
         })
         .detach();
     }
-    fn request_setup(&mut self, h: Harness, request: SetupRequest, cx: &mut Context<Self>) {
+    pub(super) fn request_setup(
+        &mut self,
+        h: Harness,
+        request: SetupRequest,
+        cx: &mut Context<Self>,
+    ) {
         if !self.setup.submitting.insert(h) {
             return;
         }
@@ -157,7 +174,7 @@ impl Settings {
                     }
                     Ok(None) => {
                         this.setup.states.remove(&h);
-                        this.load(Page::Models, true, cx);
+                        this.load(Page::Providers, true, cx);
                     }
                     Err(e) => this.error = Some(e.to_string()),
                 }
@@ -226,16 +243,7 @@ impl Settings {
         if let Some(failed) = self.setup.states.get(&h).and_then(|s| s.error.as_ref()) {
             area = area.child(note(failed.clone()));
         }
-        let setup = match models.status.readiness {
-            HarnessReadiness::NotInstalled => Some(("Install", SetupAction::Install)),
-            HarnessReadiness::SignInNeeded => Some(("Sign In", SetupAction::SignIn)),
-            HarnessReadiness::Unavailable | HarnessReadiness::ProtocolReady
-                if models.models.is_empty() =>
-            {
-                Some(("Set Up", SetupAction::SignIn))
-            }
-            _ => None,
-        };
+        let setup = primary_action(models);
         if let Some((label, what)) = setup {
             buttons = buttons.child(
                 Button::new(("setup-harness", h as usize))

@@ -1,0 +1,534 @@
+//! Chat logs hold portable picture references. The bytes and their digest live
+//! in the released machine-local generated-images directory.
+use crate::{Uuid, invalid};
+use image::{ImageFormat, ImageReader};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{
+    fs::{self, File, OpenOptions},
+    io::{self, Cursor, Read, Write},
+    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
+    path::{Path, PathBuf},
+};
+const MAX_BYTES: u64 = 50 * 1024 * 1024;
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatToolImage {
+    pub id: String,
+    pub name: String,
+    pub mime_type: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+}
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Record {
+    id: String,
+    name: String,
+    mime_type: String,
+    size: u64,
+    sha256: String,
+    created_at: String,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    added: std::collections::BTreeMap<String, String>,
+}
+fn valid_id(id: &str) -> bool {
+    id.len() == 32
+        && id
+            .bytes()
+            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+}
+fn ext(mime: &str) -> io::Result<&'static str> {
+    match mime {
+        "image/png" => Ok("png"),
+        "image/jpeg" => Ok("jpg"),
+        "image/webp" => Ok("webp"),
+        "image/gif" => Ok("gif"),
+        _ => Err(invalid("Unsupported generated picture type.")),
+    }
+}
+fn measure(bytes: &[u8]) -> io::Result<(&'static str, u32, u32)> {
+    let reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
+    let mime = match reader.format() {
+        Some(ImageFormat::Png) => "image/png",
+        Some(ImageFormat::Jpeg) => "image/jpeg",
+        Some(ImageFormat::Gif) => "image/gif",
+        Some(ImageFormat::WebP) => "image/webp",
+        _ => return Err(invalid("Expected a PNG, JPEG, GIF, or WebP picture.")),
+    };
+    let (w, h) = reader.into_dimensions().map_err(invalid_error)?;
+    if w == 0 || h == 0 || w > 16384 || h > 16384 || u64::from(w) * u64::from(h) > 32_000_000 {
+        return Err(invalid("The picture is too large to preview."));
+    }
+    Ok((mime, w, h))
+}
+fn invalid_error(e: impl std::fmt::Display) -> io::Error {
+    invalid(e.to_string())
+}
+fn read_file(file: File, limit: u64) -> io::Result<Vec<u8>> {
+    let metadata = file.metadata()?;
+    if !metadata.is_file() || metadata.len() > limit {
+        return Err(invalid("The picture file is missing or too large."));
+    }
+    let mut bytes = Vec::with_capacity(metadata.len() as usize);
+    file.take(limit + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 != metadata.len() {
+        return Err(invalid("The picture changed while reading."));
+    }
+    Ok(bytes)
+}
+pub fn read_generated_image(state: &Path, id: &str) -> io::Result<(ChatToolImage, Vec<u8>)> {
+    use rustix::fs::{Mode, OFlags, open, openat};
+    if !valid_id(id) {
+        return Err(invalid("Invalid generated picture id."));
+    }
+    let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK;
+    let dir = open(
+        state.join("generated-images"),
+        flags | OFlags::DIRECTORY,
+        Mode::empty(),
+    )?;
+    let get = |file: String, max| read_file(openat(&dir, file, flags, Mode::empty())?.into(), max);
+    let record: Record = serde_json::from_slice(&get(format!("{id}.json"), 128 * 1024)?)?;
+    if record.id != id
+        || record.name.is_empty()
+        || record.name.len() > 1024
+        || record.name.contains(['/', '\\'])
+        || record.name.chars().any(char::is_control)
+    {
+        return Err(invalid("Invalid generated picture record."));
+    }
+    let bytes = get(format!("{id}.{}", ext(&record.mime_type)?), MAX_BYTES)?;
+    let (mime, w, h) = measure(&bytes)?;
+    if mime != record.mime_type
+        || bytes.len() as u64 != record.size
+        || format!("{:x}", Sha256::digest(&bytes)) != record.sha256
+    {
+        return Err(invalid("The stored picture no longer matches its record."));
+    }
+    Ok((
+        ChatToolImage {
+            id: id.into(),
+            name: record.name,
+            mime_type: mime.into(),
+            width: Some(w),
+            height: Some(h),
+            path: None,
+        },
+        bytes,
+    ))
+}
+pub fn generated_image_path(state: &Path, id: &str) -> io::Result<PathBuf> {
+    let (image, _) = read_generated_image(state, id)?;
+    Ok(state
+        .join("generated-images")
+        .join(format!("{id}.{}", ext(&image.mime_type)?)))
+}
+pub(crate) fn save(state: &Path, bytes: &[u8], name: &str) -> io::Result<ChatToolImage> {
+    if bytes.len() as u64 > MAX_BYTES {
+        return Err(invalid("The generated picture exceeds 50 MiB."));
+    }
+    let (mime, w, h) = measure(bytes)?;
+    let id = Uuid::new_v4().simple().to_string();
+    let base = name
+        .rsplit(['/', '\\'])
+        .next()
+        .and_then(|n| Path::new(n).file_stem())
+        .and_then(|n| n.to_str())
+        .unwrap_or("Picture");
+    let base: String = base
+        .chars()
+        .filter(|c| !c.is_control() && !"<>:\"|?*".contains(*c))
+        .take(120)
+        .collect();
+    let name = format!(
+        "{}.{}",
+        if base.trim().is_empty() {
+            "Picture"
+        } else {
+            base.trim()
+        },
+        ext(mime)?
+    );
+    let dir = state.join("generated-images");
+    fs::DirBuilder::new()
+        .mode(0o700)
+        .recursive(true)
+        .create(&dir)?;
+    if fs::symlink_metadata(&dir)?.file_type().is_symlink() {
+        return Err(invalid("The generated picture directory is a link."));
+    }
+    let path = dir.join(format!("{id}.{}", ext(mime)?));
+    let mut f = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&path)?;
+    let record = Record {
+        added: Default::default(),
+        id: id.clone(),
+        name: name.clone(),
+        mime_type: mime.into(),
+        size: bytes.len() as u64,
+        sha256: format!("{:x}", Sha256::digest(bytes)),
+        created_at: chrono::DateTime::<chrono::Utc>::from(std::time::SystemTime::now())
+            .to_rfc3339(),
+    };
+    if let Err(e) = f.write_all(bytes).and_then(|_| f.sync_all()).and_then(|_| {
+        crate::store::atomic(
+            &dir.join(format!("{id}.json")),
+            &serde_json::to_vec(&record)?,
+        )
+    }) {
+        let _ = fs::remove_file(path);
+        return Err(e);
+    }
+    Ok(ChatToolImage {
+        id,
+        name,
+        mime_type: mime.into(),
+        width: Some(w),
+        height: Some(h),
+        path: None,
+    })
+}
+pub(crate) fn from_codex(state: &Path, item: &serde_json::Value) -> io::Result<ChatToolImage> {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    if let Some(s) = item["result"].as_str().filter(|s| !s.is_empty()) {
+        let bytes = STANDARD.decode(s).map_err(invalid_error)?;
+        return save(state, &bytes, "Picture");
+    }
+    let path = Path::new(
+        item["savedPath"]
+            .as_str()
+            .ok_or_else(|| invalid("Codex returned no picture."))?,
+    );
+    if ![
+        "engine/codex-home/generated_images",
+        "engine/codex-managed/generated_images",
+    ]
+    .iter()
+    .any(|dir| path.starts_with(state.join(dir)))
+    {
+        return Err(invalid(
+            "Codex returned a picture outside its generated images directory.",
+        ));
+    }
+    let bytes = read_file(crate::attachments::opened(path)?, MAX_BYTES)?;
+    save(state, &bytes, "Picture")
+}
+
+impl crate::Engine {
+    pub(super) fn make_picture(
+        &self,
+        r: &crate::TurnRecord,
+        id: Uuid,
+        args: &serde_json::Value,
+    ) -> io::Result<serde_json::Value> {
+        use crate::{
+            Harness, TurnRequest, TurnStatus,
+            child_tools::{field, strings},
+        };
+        use serde_json::json;
+        let prompt = field(args, "prompt")?;
+        let requested = args["path"].as_str();
+        if let Some(path) = requested {
+            crate::automation_declaration::relative(path, false)?;
+        }
+        let base = &self.inner.store.base;
+        let registry = amplefile_core::Registry::load(base)?;
+        let folder = r
+            .connected_folder_id
+            .as_ref()
+            .map(|id| registry.select(id))
+            .transpose()?;
+        let publish = requested.filter(|_| args["temporary"] != true);
+        if publish.is_some() && folder.is_none() {
+            return Err(invalid(
+                "Save pictures into a Connected Folder through its Worker.",
+            ));
+        }
+        if let Some(path) = publish
+            && registry.context(&r.request.cwd.join(path)).map(|f| &f.id)
+                != r.connected_folder_id.as_ref()
+        {
+            return Err(invalid(
+                "The picture destination belongs to another Connected Folder.",
+            ));
+        }
+        let references = strings(args, "references")?
+            .into_iter()
+            .map(|raw| -> io::Result<String> {
+                let absolute = r.request.cwd.join(raw);
+                if !absolute.starts_with(&r.request.cwd)
+                    || registry.context(&absolute).map(|f| &f.id) != r.connected_folder_id.as_ref()
+                {
+                    return Err(invalid("Choose reference pictures inside this folder."));
+                }
+                let _ = measure(&read_file(
+                    crate::attachments::opened(&absolute)?,
+                    20 * 1024 * 1024,
+                )?)?;
+                Ok(absolute.to_string_lossy().into_owned())
+            })
+            .collect::<io::Result<Vec<_>>>()?;
+        let route = self.picture_model(&args["model"])?;
+        let shape = args["shape"].as_str().unwrap_or("square");
+        let direct = route["provider"] != "codex";
+        let (bytes, model_info) = if direct {
+            (
+                self.direct_picture(r.request.id, &route, prompt, shape)?,
+                route,
+            )
+        } else {
+            let models = self.model_catalog(false);
+            let codex = models
+                .iter()
+                .find(|h| h.status.harness == Harness::Codex && h.ready())
+                .ok_or_else(|| {
+                    invalid("Sign in to Codex in Settings → AI Models to make a picture.")
+                })?;
+            let preferred =
+                self.saved_model(r.connected_folder_id.as_deref(), Some(&r.request.chat_id))?;
+            let model = preferred
+                .filter(|m| {
+                    m.id == Harness::Codex
+                        && codex
+                            .models
+                            .iter()
+                            .any(|row| row.id == m.model || row.aliases.contains(&m.model))
+                })
+                .map(|m| m.model)
+                .unwrap_or_else(|| codex.models[0].id.clone());
+            let text = format!(
+                "Make exactly one {shape} picture with your own image tool. Use these reference pictures only for style and content: {}. Keep the generated picture in the image tool output. Reply with one sentence describing the picture.\n\n<description>\n{prompt}\n</description>",
+                serde_json::to_string(&references)?
+            );
+            let child = self.start_with_identity(
+                TurnRequest {
+                    id,
+                    chat_id: format!("picture-{id}"),
+                    cwd: r.request.cwd.clone(),
+                    harness: Harness::Codex,
+                    prompt: text,
+                    model: Some(model.clone()),
+                },
+                r.connected_folder_id.as_deref(),
+                r.is_agent,
+                crate::Admission::Root {
+                    surface: "system",
+                    parent: Some(r.request.id),
+                    picture: true,
+                },
+            )?;
+            let picture = loop {
+                if self.tool_owner(r.request.id).is_err() {
+                    let _ = self.stop(child.request.id);
+                    return Err(invalid("The parent stopped before the picture was ready."));
+                }
+                let child = self.get(child.request.id)?;
+                if child.interaction.is_some() {
+                    let _ = self.stop(child.request.id);
+                    return Err(invalid(
+                        "Codex needs a person to complete picture generation.",
+                    ));
+                }
+                if child.status.is_terminal() {
+                    self.note_child_read(
+                        &r.request.id.to_string(),
+                        &child.request.id.to_string(),
+                        true,
+                    )?;
+                    if child.status != TurnStatus::Succeeded {
+                        return Err(invalid(child.error.unwrap_or_else(|| {
+                            "Codex stopped before completing the picture.".into()
+                        })));
+                    }
+                    break child
+                        .tools
+                        .into_iter()
+                        .rev()
+                        .find_map(|t| t.image)
+                        .ok_or_else(|| invalid("Codex finished without returning a picture."))?;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            };
+            let (_, bytes) = read_generated_image(base, &picture.id)?;
+            (bytes, json!({"provider":"codex","id":model,"name":"Codex"}))
+        };
+        self.tool_owner(r.request.id)?;
+        let name = requested
+            .and_then(|p| Path::new(p).file_name())
+            .and_then(|n| n.to_str())
+            .map(str::to_string)
+            .unwrap_or_else(|| {
+                prompt
+                    .split_whitespace()
+                    .take(6)
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            });
+        let mut image = save(base, &bytes, &name)?;
+        self.tool_owner(r.request.id)?;
+        let mut file = generated_image_path(base, &image.id)?;
+        if let (Some(path), Some(folder)) = (publish, folder) {
+            let temporary = tempfile::Builder::new()
+                .prefix("amplefile-picture-")
+                .tempdir()?;
+            let source = temporary.path().join(&image.name);
+            fs::write(&source, &bytes)?;
+            let parent = Path::new(path).parent().unwrap_or(Path::new(""));
+            let result = amplefile_core::add_files(base, folder, &[source], parent)?;
+            let copied = result
+                .copied
+                .into_iter()
+                .next()
+                .ok_or_else(|| invalid("The generated picture was not copied."))?;
+            self.note_tool_placement(r.request.id, &r.request.cwd, vec![PathBuf::from(&copied)]);
+            file = r.request.cwd.join(&copied);
+            image.path = Some(copied.clone());
+            let mut record = stored_record(base, &image.id)?;
+            record.added.insert(folder.id.clone(), copied);
+            crate::store::atomic(
+                &base
+                    .join("generated-images")
+                    .join(format!("{}.json", image.id)),
+                &serde_json::to_vec(&record)?,
+            )?;
+        }
+        self.update(r.request.id, true, |turn| {
+            if turn.tools.len() >= 128 {
+                turn.tools.remove(0);
+            }
+            turn.tools.push(crate::ToolActivity {
+                id: format!("picture-{id}"),
+                name: "generate_image".into(),
+                status: "succeeded".into(),
+                image: Some(image.clone()),
+            })
+        })?;
+        let mut result = json!({"imageId":image.id,"file":file,"name":image.name,"path":image.path,"mimeType":image.mime_type,"width":image.width,"height":image.height,"model":model_info});
+        if direct && !references.is_empty() {
+            result["referencesUnused"] = json!(true);
+        }
+        Ok(result)
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PicturePlacement {
+    pub path: String,
+    pub added: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checkpoint_id: Option<String>,
+}
+
+fn registered(state: &Path, folder: &amplefile_core::ConnectedFolder) -> io::Result<()> {
+    let registry = amplefile_core::Registry::load(state)?;
+    if registry.select(&folder.id)?.root != folder.root
+        || amplefile_core::read_identity(&folder.root)?.is_none_or(|v| v.id != folder.id)
+    {
+        return Err(invalid("The Connected Folder has changed."));
+    }
+    Ok(())
+}
+fn kept_placement(
+    state: &Path,
+    folder: &amplefile_core::ConnectedFolder,
+    record: &Record,
+) -> io::Result<Option<String>> {
+    registered(state, folder)?;
+    let Some(path) = record.added.get(&folder.id) else {
+        return Ok(None);
+    };
+    crate::automation_declaration::relative(path, false)?;
+    let file = folder.root.join(path);
+    if amplefile_core::Registry::load(state)?
+        .context(&file)
+        .is_none_or(|f| f.id != folder.id)
+    {
+        return Ok(None);
+    }
+    let Ok(file) = crate::attachments::opened(&file) else {
+        return Ok(None);
+    };
+    let Ok(bytes) = read_file(file, record.size) else {
+        return Ok(None);
+    };
+    Ok((record.sha256 == format!("{:x}", Sha256::digest(bytes))).then(|| path.clone()))
+}
+fn stored_record(state: &Path, id: &str) -> io::Result<Record> {
+    if !valid_id(id) {
+        return Err(invalid("Invalid generated picture id."));
+    }
+    let fd = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(state.join("generated-images").join(format!("{id}.json")))?;
+    let record: Record = serde_json::from_slice(&read_file(fd, 128 * 1024)?)?;
+    if record.id != id || record.size > MAX_BYTES {
+        return Err(invalid("Invalid generated picture record."));
+    }
+    Ok(record)
+}
+pub fn generated_image_placement(
+    state: &Path,
+    folder: &amplefile_core::ConnectedFolder,
+    id: &str,
+) -> io::Result<Option<String>> {
+    let record = stored_record(state, id)?;
+    kept_placement(state, folder, &record)
+}
+pub fn add_generated_image(
+    state: &Path,
+    folder: &amplefile_core::ConnectedFolder,
+    id: &str,
+) -> io::Result<PicturePlacement> {
+    let (image, bytes) = read_generated_image(state, id)?;
+    let dir = state.join("generated-images");
+    let lock = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(dir.join(format!("{id}.lock")))?;
+    if !lock.metadata()?.is_file() {
+        return Err(invalid("Invalid generated picture lock."));
+    }
+    lock.lock()?;
+    let mut record = stored_record(state, id)?;
+    if let Some(path) = kept_placement(state, folder, &record)? {
+        return Ok(PicturePlacement {
+            path,
+            added: false,
+            checkpoint_id: None,
+        });
+    }
+    let staging = tempfile::Builder::new()
+        .prefix("amplefile-picture-")
+        .tempdir()?;
+    let source = staging.path().join(&image.name);
+    fs::write(&source, &bytes)?;
+    let copied = amplefile_core::add_files(state, folder, &[source], Path::new(""))?;
+    let path = copied
+        .copied
+        .into_iter()
+        .next()
+        .ok_or_else(|| invalid("The generated picture was not added."))?;
+    record.added.insert(folder.id.clone(), path.clone());
+    crate::store::atomic(
+        &dir.join(format!("{id}.json")),
+        &serde_json::to_vec(&record)?,
+    )?;
+    Ok(PicturePlacement {
+        path,
+        added: true,
+        checkpoint_id: Some(copied.checkpoint_id),
+    })
+}

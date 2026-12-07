@@ -181,7 +181,19 @@ enum Step {
         id: String,
     },
 }
+#[derive(Clone)]
+struct WithdrawnEntry {
+    token: Uuid,
+    path: PathBuf,
+    evidence: OriginalEvidence,
+}
+#[derive(Clone)]
+enum OriginalEvidence {
+    Move((u64, u64)),
+    History(Vec<u8>),
+}
 struct Plan {
+    withdrawn_entries: Vec<WithdrawnEntry>,
     label: String,
     incomplete: Option<String>,
     steps: VecDeque<Step>,
@@ -196,6 +208,84 @@ impl Tokens {
         let token = Uuid::new_v4();
         self.0.push_back((token, p));
         token
+    }
+    fn before_history(&self, folder: &ConnectedFolder, g: &CheckpointGuard) -> Vec<WithdrawnEntry> {
+        let mut pins = Vec::new();
+        for (token, plan) in &self.0 {
+            for step in &plan.steps {
+                if let Step::History(f, held) = step
+                    && f.id == folder.id
+                    && f.root == folder.root
+                {
+                    for (path, stamp) in g.present_roots() {
+                        if held.observed(path) == Some(Some(stamp)) {
+                            pins.push(WithdrawnEntry {
+                                token: *token,
+                                path: folder.root.join(path),
+                                evidence: OriginalEvidence::History(stamp.to_vec()),
+                            });
+                        }
+                    }
+                }
+                let Step::Move { from, identity, .. } = step else {
+                    continue;
+                };
+                if from.owner.as_deref() != Some(&folder.id) {
+                    continue;
+                }
+                let Some(Some(stamp)) = from
+                    .path
+                    .strip_prefix(&folder.root)
+                    .ok()
+                    .and_then(|p| g.observed(p))
+                else {
+                    continue;
+                };
+                if Entry::open(&from.path).is_ok_and(|entry| entry.identity() == *identity)
+                    && core::entry_tree_stamp(&from.path).ok().as_deref() == Some(stamp)
+                {
+                    pins.push(WithdrawnEntry {
+                        token: *token,
+                        path: from.path.clone(),
+                        evidence: OriginalEvidence::Move(*identity),
+                    });
+                }
+            }
+        }
+        pins
+    }
+    fn rebind(
+        &mut self,
+        pin: &WithdrawnEntry,
+        folder: &ConnectedFolder,
+        identity: (u64, u64),
+        stamp: &[u8],
+    ) {
+        let Some((_, plan)) = self.0.iter_mut().find(|(t, _)| *t == pin.token) else {
+            return;
+        };
+        for step in &mut plan.steps {
+            match (step, &pin.evidence) {
+                (
+                    Step::Move {
+                        from,
+                        identity: original,
+                        ..
+                    },
+                    OriginalEvidence::Move(old),
+                ) if from.path == pin.path && original == old => {
+                    *original = identity;
+                }
+                (Step::History(f, guard), OriginalEvidence::History(old))
+                    if f.id == folder.id && f.root == folder.root =>
+                {
+                    if let Ok(p) = pin.path.strip_prefix(&f.root) {
+                        guard.replace_exact(p, old, stamp);
+                    }
+                }
+                _ => {}
+            }
+        }
     }
     fn take(&mut self, id: Uuid) -> Option<Plan> {
         let i = self.0.iter().position(|r| r.0 == id)?;
@@ -423,6 +513,7 @@ impl Server {
             _ => return Ok(None),
         };
         Ok(Some(Plan {
+            withdrawn_entries: Vec::new(),
             label,
             incomplete,
             steps: steps.into(),
@@ -456,6 +547,7 @@ impl Server {
         folders.dedup();
         let mut reverse = VecDeque::new();
         let mut created_parents = std::collections::HashMap::new();
+        let mut withdrawn_entries = Vec::new();
         let mut completed = 0usize;
         let moves_only = plan
             .steps
@@ -467,6 +559,17 @@ impl Server {
                 self.assert_settled(r.select(f)?)?;
             }
             while let Some(step) = plan.steps.front() {
+                // A genuine History restoration can recreate an entry under a new
+                // inode. Follow only older moves whose exact object this Undo
+                // withdrew and whose return this very Redo can attest.
+                let carry = if let Step::History(folder, g) = step {
+                    self.file_undo
+                        .lock()
+                        .map_err(|_| changed("File Undo is unavailable."))?
+                        .before_history(folder, g)
+                } else {
+                    Vec::new()
+                };
                 let next = match self.run_step(r, step, receipt, &mut created_parents) {
                     Ok(next) => next,
                     Err(e) if moves_only && e.kind() != io::ErrorKind::WouldBlock => {
@@ -479,6 +582,38 @@ impl Server {
                     Err(e) => return Err(e),
                 };
                 let step = plan.steps.pop_front().unwrap();
+                if let (Step::History(folder, before), Step::History(_, after)) = (&step, &next) {
+                    withdrawn_entries.extend(carry.into_iter().filter(|pin| {
+                        pin.path
+                            .strip_prefix(&folder.root)
+                            .ok()
+                            .and_then(|p| after.observed(p))
+                            == Some(None)
+                    }));
+                    for pin in &plan.withdrawn_entries {
+                        let Ok(rel) = pin.path.strip_prefix(&folder.root) else {
+                            continue;
+                        };
+                        if before.observed(rel) != Some(None) {
+                            continue;
+                        }
+                        let Some(Some(actual)) = after.observed(rel) else {
+                            continue;
+                        };
+                        let Ok(entry) = Entry::open(&pin.path) else {
+                            continue;
+                        };
+                        if core::entry_tree_stamp(&pin.path).ok().as_deref() == Some(actual)
+                            && Entry::open(&pin.path)
+                                .is_ok_and(|now| now.identity() == entry.identity())
+                        {
+                            self.file_undo
+                                .lock()
+                                .map_err(|_| changed("File Undo is unavailable."))?
+                                .rebind(pin, folder, entry.identity(), actual);
+                        }
+                    }
+                }
                 for other in &mut plan.steps {
                     if let Step::History(folder, guard) = other {
                         if let Step::History(_, actual) = &next {
@@ -531,6 +666,7 @@ impl Server {
             out["error"] = json!(message);
         }
         plan.steps = reverse;
+        plan.withdrawn_entries = withdrawn_entries;
         self.issue(plan, &mut out);
         Ok(out)
     }

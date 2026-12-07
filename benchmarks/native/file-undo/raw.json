@@ -1,0 +1,12 @@
+{
+  "checks": [
+    "keyboard Create, Rename, Undo Rename, Redo Rename",
+    "switch tab and undo earlier Create, then redo",
+    "reject Undo after later user content appeared"
+  ],
+  "desktopSha256": "5682337f0ba79345fd8ebf9aad47692d040b19194e2701e4a48abf5180d9a560",
+  "engineSha256": "3b007de0da762fc7a9128c035fbf2392e28bc05dbac9787156e74e1d108809db",
+  "scenario": "Window file Undo and Redo on Linux",
+  "screenshotSha256": "e8f48a0a9d2d1b541979472490e47f3b3c257fd919f6989c10a987bf75fc1a35",
+  "windowManager": "Openbox"
+}

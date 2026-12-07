@@ -29,7 +29,7 @@ fn main() -> Result<()> {
     }
     let version = env!("CARGO_PKG_VERSION");
     let bundle = bundle.canonicalize()?;
-    let files = Bundle::read(&bundle)?;
+    let files = Bundle::read(&bundle, "linux-x86_64")?;
     let id = &files.id;
     fs::create_dir_all(out)?;
     let result = out.join(format!(

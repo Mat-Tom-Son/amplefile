@@ -15,6 +15,9 @@ use uuid::Uuid;
 #[derive(Serialize, Deserialize)]
 pub enum ManagementAct {
     CommandLineStatus,
+    SetContinuations {
+        enabled: bool,
+    },
     SetRetention {
         days: u64,
     },
@@ -89,6 +92,7 @@ impl ManagementAct {
             self,
             Self::InstallCommandLine { .. }
                 | Self::CommandLineStatus
+                | Self::SetContinuations { .. }
                 | Self::SetRetention { .. }
                 | Self::MarkOverviewSeen { .. }
                 | Self::FolderAutomationSuggestions { .. }
@@ -98,6 +102,7 @@ impl ManagementAct {
     }
     pub fn name(&self) -> &'static str {
         match self {
+            Self::SetContinuations { .. } => "requests.continuations",
             Self::SetRetention { .. } => "recently-deleted.retention",
             Self::AgentOverview => "agent.overview",
             Self::MarkOverviewSeen { .. } => "agent.overview.seen",
@@ -203,6 +208,7 @@ impl Server {
         let s = surface.label();
         let service = &self.automations;
         match act {
+            ManagementAct::SetContinuations { enabled } => self.engine.set_continuations(enabled),
             ManagementAct::SetRetention { days } => {
                 amplefile_core::set_recently_deleted_retention(&self.root, days)?;
                 Ok(json!({"retentionDays":days}))
@@ -246,9 +252,11 @@ impl Server {
                     .work_fence
                     .write()
                     .map_err(|_| io::Error::other("Connected Folder registration unavailable."))?;
-                Ok(
-                    json!({"connectedFolder":crate::folder_ref(&amplefile_core::create_managed_folder(&self.root,&name)?)}),
-                )
+                let folder = amplefile_core::create_managed_folder(&self.root, &name)?;
+                if matches!(surface, Surface::MainWindow) {
+                    crate::folder_setup::offer(&self.root, &folder.id)?;
+                }
+                Ok(json!({"connectedFolder":crate::folder_ref(&folder)}))
             }
             ManagementAct::SearchEverywhere {
                 query,

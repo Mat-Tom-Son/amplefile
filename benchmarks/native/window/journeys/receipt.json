@@ -1,0 +1,101 @@
+{
+  "binarySha256": {
+    "amplefile": "f1658962e8ca35cb09f6a0decad94aabb785833e9305557fe7dad84291952994",
+    "amplefile-desktop": "c6d5d3b83e79b30c7ca0277cead8d0f7c22b054734cd898102c77ff46c6575a3",
+    "amplefile-engine": "6c0bcd7b35f3e8be2b5a79efdee04264857b646d7877c2f8dfdae06f626a0908",
+    "examples/window-smoke": "753fd408d9c486c37dc5d89ba706ef3ed05b1956d98b280af0b65f8c0c1d44e4"
+  },
+  "display": "Xvfb, 1280×800, lavapipe, private test profiles",
+  "journeys": [
+    {
+      "assertions": {
+        "closeLastWindowDuringTurn": true,
+        "copyCutPasteTrashPutBack": true,
+        "createAndRename": true,
+        "firstRow": {
+          "count": 11,
+          "first": "appearance"
+        },
+        "imageAndPdfPixels": true,
+        "liveQuestion": true,
+        "recents": true,
+        "restoredTwoWindows": true,
+        "result": "passed",
+        "settings": true,
+        "tabs": true,
+        "workerAndAgent": true
+      },
+      "exampleArgs": [],
+      "name": "File manager and harness interaction",
+      "screenshot": {
+        "file": "question.png",
+        "sha256": "079de5acd0121174e7e2a687fcad6d1ea557e3c6a8ef776e76a34dd8fac27343"
+      }
+    },
+    {
+      "assertions": {
+        "activatedAgent": true,
+        "lastWindowClosed": true,
+        "privateStatusNotifierWatcher": true,
+        "result": "passed"
+      },
+      "exampleArgs": [
+        "--tray"
+      ],
+      "name": "System tray and Agent",
+      "screenshot": {
+        "file": "tray-overview.png",
+        "sha256": "3005e281ff98b177d10bf1410a2b4967d248dcb1386d81d7a6bdcad4717d589b"
+      }
+    },
+    {
+      "assertions": {
+        "compress": true,
+        "extract": true,
+        "keepBothPreservesOriginal": true,
+        "stopStreamingArchive": true
+      },
+      "exampleArgs": [
+        "--archives"
+      ],
+      "name": "Streaming archives and conflicts",
+      "screenshot": {
+        "file": "archive-progress.png",
+        "sha256": "1c6fb9fdd79d9b50cc8b1eab96916103baf5cf545772e78f1e568fdb757ac344"
+      }
+    },
+    {
+      "assertions": {
+        "externalCreate": true,
+        "externalEdit": true,
+        "externalRename": true,
+        "secondWindowCreate": true,
+        "selectionPreserved": true
+      },
+      "exampleArgs": [
+        "--watch"
+      ],
+      "name": "External file changes across windows"
+    },
+    {
+      "assertions": {
+        "launchToFirstObservedCopyMs": 1926.329648,
+        "messages": 2000,
+        "nativeCopyOfFirst": true,
+        "nativeCopyOfLast": true,
+        "repeatEnd": true
+      },
+      "exampleArgs": [
+        "--long-chat"
+      ],
+      "name": "2,000-message Chat",
+      "screenshot": {
+        "file": "long-chat-latest.png",
+        "sha256": "ba06cfcddfd3ba9ae71a0985da046f7e9d45a2796e83cc9b0a3f87fc920b54d6"
+      }
+    }
+  ],
+  "kernel": "7.3.6-200.fc44.x86_64",
+  "observedAtUnix": 1796632783,
+  "schemaVersion": 1
+}

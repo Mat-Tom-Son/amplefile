@@ -72,11 +72,62 @@ fn verify_chat(app: &mut App, seed: &Value) -> Result<()> {
         "The installed Pi model is unavailable",
     )
 }
-pub(super) fn run(app: &mut App, window: &Run, seed: &Value, output: &Path) -> Result<()> {
+/// This driver uses an isolated X server without a window manager. Count only
+/// mapped application-sized top-level windows that implement WM_DELETE_WINDOW.
+fn file_windows() -> Result<Vec<u32>> {
+    use x11rb::{connection::Connection, protocol::xproto::*};
+    let (c, screen) = x11rb::connect(None)?;
+    let root = c.setup().roots[screen].root;
+    let protocols = c.intern_atom(false, b"WM_PROTOCOLS")?.reply()?.atom;
+    let delete = c.intern_atom(false, b"WM_DELETE_WINDOW")?.reply()?.atom;
+    let mut result = Vec::new();
+    for w in c.query_tree(root)?.reply()?.children {
+        let Ok(a) = c.get_window_attributes(w)?.reply() else {
+            continue;
+        };
+        let Ok(g) = c.get_geometry(w)?.reply() else {
+            continue;
+        };
+        if a.map_state == MapState::VIEWABLE
+            && g.width > 640
+            && g.height > 400
+            && c.get_property(false, w, protocols, AtomEnum::ATOM, 0, 64)?
+                .reply()?
+                .value32()
+                .is_some_and(|mut ids| ids.any(|id| id == delete))
+        {
+            result.push(w);
+        }
+    }
+    Ok(result)
+}
+
+fn wait_windows(count: usize) -> Result<Vec<u32>> {
+    let until = Instant::now() + Duration::from_secs(15);
+    loop {
+        let windows = file_windows()?;
+        if windows.len() == count {
+            return Ok(windows);
+        }
+        ensure(
+            Instant::now() < until,
+            &format!("Expected {count} file windows, found {windows:?}"),
+        )?;
+        sleep(Duration::from_millis(50));
+    }
+}
+
+pub(super) fn run(
+    app: &mut App,
+    window: &Run,
+    seed: &Value,
+    output: &Path,
+    two_windows: bool,
+) -> Result<()> {
     verify_chat(app, seed)?;
     let deadline = Instant::now() + Duration::from_secs(180);
     let before = loop {
-        match check(app, seed,"worker-created") {
+        match check(app, seed, "worker-created") {
             Ok(r) => break r,
             Err(e) if Instant::now() < deadline => {
                 eprintln!("{e}");
@@ -84,6 +135,27 @@ pub(super) fn run(app: &mut App, window: &Run, seed: &Value, output: &Path) -> R
             }
             Err(e) => return Err(e),
         }
+    };
+    let restored = file_windows()?;
+    let windows = if two_windows && restored.len() == 2 {
+        restored
+    } else if two_windows {
+        let first = wait_windows(1)?[0];
+        let ok = Command::new("xdotool")
+            .args([
+                "windowfocus",
+                "--sync",
+                &first.to_string(),
+                "key",
+                "--clearmodifiers",
+                "Escape",
+                "ctrl+n",
+            ])
+            .status()?;
+        ensure(ok.success(), "Could not open the second window.")?;
+        wait_windows(2)?
+    } else {
+        wait_windows(1)?
     };
     let ticks = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
     let mut latest = BTreeMap::new();
@@ -119,15 +191,19 @@ pub(super) fn run(app: &mut App, window: &Run, seed: &Value, output: &Path) -> R
     }
     // A different query bypasses the last-vector cache and exercises the
     // cold embedding worker after its idle timeout.
-    let after = check(app, seed,"worker-created.txt")?;
+    let after = check(app, seed, "worker-created.txt")?;
     verify_chat(app, seed)?;
+    ensure(
+        windows == file_windows()?,
+        "The open file windows changed during the measurement.",
+    )?;
     let at_rest = &rows[12..24];
     let median = |key: &str| {
         let mut v: Vec<_> = at_rest.iter().filter_map(|s| s[key].as_u64()).collect();
         v.sort();
         (v[5] + v[6]) as f64 / (2. * 1024.)
     };
-    let report = json!({"scenario":"RES-01 Linux indexed idle","variant":if app.release{"released"}else{"native"},"profile":"disposable installed-smoke Worker Chat, model and ranked query","desktopSha256":sha(&app.desktop)?,"cliSha256":sha(&app.cli)?,"window":"Xvfb/software Vulkan, one file window","cadenceSeconds":5,"cpuTicksPerSecond":ticks,"observedProcesses":latest,"initialCoverage":before,"finalCoverage":after,"pssMiB60to120":median("pssKiB"),"rssMiB60to120":median("rssKiB"),"samples":rows});
+    let report = json!({"scenario":"RES-01 Linux indexed idle","variant":if app.release{"released"}else{"native"},"profile":"disposable installed-smoke Worker Chat, model and ranked query","desktopSha256":sha(&app.desktop)?,"cliSha256":sha(&app.cli)?,"window":"Xvfb/software Vulkan","fileWindowIds":windows,"cadenceSeconds":5,"cpuTicksPerSecond":ticks,"observedProcesses":latest,"initialCoverage":before,"finalCoverage":after,"pssMiB60to120":median("pssKiB"),"rssMiB60to120":median("rssKiB"),"samples":rows});
     serde_json::to_writer(
         fs::OpenOptions::new()
             .write(true)

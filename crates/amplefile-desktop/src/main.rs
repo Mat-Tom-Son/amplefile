@@ -4,6 +4,7 @@ mod appearance;
 mod assets;
 mod attachments;
 mod chat;
+mod chat_pictures;
 mod chat_updates;
 mod commands;
 mod customize;
@@ -12,6 +13,7 @@ mod file_actions;
 mod file_jobs;
 mod file_undo;
 mod folder_panel;
+mod folder_setup;
 mod folder_watch;
 mod history_panel;
 mod instance;
@@ -206,6 +208,7 @@ impl FileManager {
             drafts: HashMap::new(),
             chat_for_folder: HashMap::new(),
         };
+        folder_setup::observe(cx);
         let host_state = view.state.clone();
         cx.background_executor()
             .spawn(async move {
@@ -275,7 +278,11 @@ impl FileManager {
                             this.stash_draft(cx);
                             this.chat.reset(window, cx);
                         }
+                        this.extras.setup_offer = snapshot.setup_offer;
                         this.folder = snapshot.folder;
+                        if this.front_tab && !this.agent {
+                            window.set_window_title(&format!("{} — AmpleFile", this.place_name()));
+                        }
                         this.read_smart_search(cx);
                         this.folders = snapshot.folders;
                         this.read_sidebar_chats(false, cx);

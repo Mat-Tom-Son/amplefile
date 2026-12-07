@@ -171,6 +171,14 @@ impl Jobs {
                 until,
                 task,
             } => {
+                if let Some(actor) = task {
+                    let turn = e.tool_owner(actor)?;
+                    if turn.connected_folder_id.as_deref() != owner
+                        || self.record(&job, owner)?["conversationId"] != turn.request.chat_id
+                    {
+                        return Err(crate::requests::missing());
+                    }
+                }
                 let pattern = until
                     .as_deref()
                     .map(|s| {
@@ -302,12 +310,12 @@ impl Jobs {
         if source.record.request_id.is_none()
             || actor.shutting_down
             || st.closing
-            || st.live.len() >= 256
+            || st.live.len() >= crate::limits::RUNNING_JOBS
         {
             return Err(invalid("A background job cannot be started now."));
         }
         if command.trim().is_empty()
-            || command.len() > 1024 * 1024
+            || command.len() > crate::limits::COMMAND_BYTES
             || command.contains('\0')
             || timeout == &Some(0)
         {

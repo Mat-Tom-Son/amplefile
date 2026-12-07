@@ -677,22 +677,7 @@ impl Server {
                 result
             }
             ConversationAct::Children { task } if !agent => {
-                let r = self.by_task(scope, task)?;
-                let detail = self.engine.request(&r.request.id.to_string())?;
-                let mut children = Vec::new();
-                for child in detail["record"]["childRequestIds"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                {
-                    let exposed = self.engine.request_for(
-                        task,
-                        child.as_str().ok_or_else(|| absent("Child request"))?,
-                    )?;
-                    let r = &exposed["record"];
-                    children.push(json!({"taskId":r["turns"].as_array().and_then(|t|t.last()).map(|t|&t["taskId"]),"conversationId":r["owner"]["conversationId"],"connectedFolderId":r["owner"]["connectedFolderId"],"state":r["state"],"resultAvailable":count(&r["results"])>0}));
-                }
-                json!({"children":children})
+                self.engine.direct_children(task, scope)?
             }
             _ => {
                 return Err(io::Error::new(

@@ -1,0 +1,474 @@
+{
+  "candidateBinarySha256": "1436ba5bcd4f45674bbaf8329f2bddf6db6cf952c36478d0a15708470edcbe5c",
+  "candidateEngineSha256": "865a2ff317c56c6d8d620d525ebec501b6880b69be4d2b308dfddaf0cd7dcddd",
+  "display": "1440x900 at 24-bit; each client 1280x800",
+  "manager": "Openbox",
+  "oracleSha256": "f3d5bd19e1011600cb109bc77765865dcb9358d5acc49b0d93bfad886104c713",
+  "pollMs": 8,
+  "releaseAsarSha256": "3ac6b9818c3018c73af076ddaa8855fb3894c327293d3f2c878b7245f6143b27",
+  "releaseBinarySha256": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+  "trials": [
+    {
+      "app": "released",
+      "endFilenameColumnOCR": "Item-9977.txt\nItem-9978.txt\nItem-9979.txt\nItem-9980.txt\nItem-9981.txt\nItem-9982.txt\nItem-9983.txt\nItem-9984.txt\nItem-9985.txt\nItem-9986.txt\nItem-9987.txt\nItem-9988.txt\nItem-9989.txt\nItem-9990.txt\nItem-9991.txt\nItem-9992.txt\nItem-9993.txt\nItem-9994.txt\nItem-9995.txt\nItem-9996.txt\nItem-9997.txt\nItem-9998.txt\nItem-9999.txt\nZZZ END OF FOLDER.txt\n",
+      "endKeyReachedLast": true,
+      "endScreenshotSha256": "c4e347188e49022e54b47134059bc1b51433f1e9163364bda9142dd015a7ecb6",
+      "entries": 10000,
+      "gpuAfter": [
+        {
+          "client": {
+            "drm-client-id": "3643",
+            "drm-driver": "amdgpu",
+            "drm-engine-compute": "2586225 ns",
+            "drm-engine-gfx": "106737127 ns",
+            "drm-pdev": "0000:c3:00.0"
+          },
+          "pid": 987989,
+          "process": "amplefile-deskt"
+        },
+        {
+          "client": {
+            "drm-client-id": "3644",
+            "drm-driver": "amdgpu",
+            "drm-pdev": "0000:c3:00.0"
+          },
+          "pid": 987989,
+          "process": "amplefile-deskt"
+        },
+        {
+          "client": {
+            "drm-client-id": "3645",
+            "drm-driver": "amdgpu",
+            "drm-pdev": "0000:c3:00.0"
+          },
+          "pid": 987989,
+          "process": "amplefile-deskt"
+        }
+      ],
+      "gpuBefore": [
+        {
+          "client": {
+            "drm-client-id": "3643",
+            "drm-driver": "amdgpu",
+            "drm-engine-compute": "1687095 ns",
+            "drm-engine-gfx": "17966393 ns",
+            "drm-pdev": "0000:c3:00.0"
+          },
+          "pid": 987989,
+          "process": "amplefile-deskt"
+        },
+        {
+          "client": {
+            "drm-client-id": "3644",
+            "drm-driver": "amdgpu",
+            "drm-pdev": "0000:c3:00.0"
+          },
+          "pid": 987989,
+          "process": "amplefile-deskt"
+        },
+        {
+          "client": {
+            "drm-client-id": "3645",
+            "drm-driver": "amdgpu",
+            "drm-pdev": "0000:c3:00.0"
+          },
+          "pid": 987989,
+          "process": "amplefile-deskt"
+        }
+      ],
+      "loadavg": "4.92 11.49 20.77 4/1564 987204",
+      "memoryAtSelection": {
+        "processes": [
+          {
+            "name": "amplefile-deskt",
+            "pid": 987949,
+            "pssKiB": 156144,
+            "rssKiB": 247668
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 987952,
+            "pssKiB": 14366,
+            "rssKiB": 60744
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 987953,
+            "pssKiB": 12228,
+            "rssKiB": 61048
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 987957,
+            "pssKiB": 4351,
+            "rssKiB": 14820
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 987989,
+            "pssKiB": 68523,
+            "rssKiB": 156424
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 987991,
+            "pssKiB": 27228,
+            "rssKiB": 84124
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 988055,
+            "pssKiB": 87104,
+            "rssKiB": 157884
+          },
+          {
+            "name": "node-MainThread",
+            "pid": 988117,
+            "pssKiB": 286507,
+            "rssKiB": 307136
+          },
+          {
+            "name": "udevadm",
+            "pid": 988128,
+            "pssKiB": 3276,
+            "rssKiB": 9276
+          },
+          {
+            "name": "findmnt",
+            "pid": 988129,
+            "pssKiB": 530,
+            "rssKiB": 3460
+          }
+        ],
+        "pssKiB": 660257,
+        "rssKiB": 1102584
+      },
+      "pair": 1,
+      "rowsMs": 1445.7704709999998,
+      "selectedMs": 1609.9440359999999,
+      "wheelFilenameColumnOCR": "Item-0056.txt\nItem-0057.txt\nItem-0058.txt\nItem-0059.txt\nItem-0060.txt\nItem-0061.txt\nItem-0062.txt\nItem-0063.txt\nItem-0064.txt\nItem-0065.txt\nItem-0066.txt\nItem-0067.txt\nItem-0068.txt\nItem-0069.txt\nItem-0070.txt\nItem-0071.txt\nItem-0072.txt\nItem-0073.txt\nItem-0074.txt\nItem-0075.txt\nItem-0076.txt\nItem-0077.txt\nItem-0078.txt\nItem-0079.txt\nItem-0080.txt\n",
+      "wheelMs": [
+        25.818524,
+        33.685238,
+        17.471726999999998,
+        17.174287,
+        11.947923,
+        8.775393,
+        26.044999999999998,
+        8.781054,
+        18.412788,
+        26.030833,
+        8.729747,
+        8.760726
+      ],
+      "wheelScreenshotSha256": "e47ddecef9f213cbb9f2dfd2a90eac59e2c902360138ee118c899911c30f849c"
+    },
+    {
+      "app": "rust",
+      "endFilenameColumnOCR": "Item-9976.txt\nItem-9977.txt\nItem-9978.txt\nItem-9979.txt\nItem-9980.txt\nItem-9981.txt\nItem-9982.txt\nItem-9983.txt\nItem-9984.txt\nItem-9985.txt\nItem-9986.txt\nItem-9987.txt\nItem-9988.txt\nItem-9989.txt\nItem-9990.txt\nItem-9991.txt\nItem-9992.txt\nItem-9993.txt\nItem-9994.txt\nItem-9995.txt\nItem-9996.txt\nItem-9997.txt\nItem-9998.txt\nItem-9999.txt\nZZZENDOFFOLDER Dt =\n",
+      "endKeyReachedLast": true,
+      "endScreenshotSha256": "44c600912ca9c7eab945283343dd49e5c1d98119f459bf4f88278a2a72017fe5",
+      "entries": 10000,
+      "gpuAfter": [
+        {
+          "client": {
+            "drm-client-id": "3654",
+            "drm-driver": "amdgpu",
+            "drm-engine-gfx": "242288895 ns",
+            "drm-pdev": "0000:c3:00.0"
+          },
+          "pid": 988481,
+          "process": "amplefile-deskt"
+        }
+      ],
+      "gpuBefore": [
+        {
+          "client": {
+            "drm-client-id": "3654",
+            "drm-driver": "amdgpu",
+            "drm-engine-gfx": "7873666 ns",
+            "drm-pdev": "0000:c3:00.0"
+          },
+          "pid": 988481,
+          "process": "amplefile-deskt"
+        }
+      ],
+      "loadavg": "5.06 11.20 20.53 5/1643 988403",
+      "memoryAtSelection": {
+        "processes": [
+          {
+            "name": "amplefile-deskt",
+            "pid": 988481,
+            "pssKiB": 51313,
+            "rssKiB": 79912
+          },
+          {
+            "name": "amplefile-engin",
+            "pid": 988505,
+            "pssKiB": 9473,
+            "rssKiB": 11832
+          }
+        ],
+        "pssKiB": 60786,
+        "rssKiB": 91744
+      },
+      "pair": 1,
+      "rowsMs": 117.51266100000001,
+      "selectedMs": 137.2123,
+      "wheelFilenameColumnOCR": "eM-VUS0.TXT\nItem-0057.txt\nItem-0058.txt\nItem-0059.txt\nItem-0060.txt\nItem-0061.txt\n\nItem-0062.txt\nItem-0063.txt\nItem-0064.txt\nItem-0065.txt\nItem-0066.txt\nItem-0067.txt\nItem-0068.txt\nItem-0069.txt\nItem-0070.txt\nItem-0071.txt\n\nItem-0072.txt\n\nItem-0073.txt\nItem-0074.txt\nItem-0075.txt\nItem-0076.txt\nItem-0077.txt\n\nItem-0078.txt\nItem-0079.txt\nItem-0080.txt\nHam.N081 tt\n",
+      "wheelMs": [
+        33.336722,
+        19.73652,
+        18.703655,
+        26.393936999999998,
+        17.309352,
+        26.141352,
+        10.736704,
+        20.522107000000002,
+        25.329053000000002,
+        9.284251000000001,
+        17.139462,
+        9.504385000000001
+      ],
+      "wheelScreenshotSha256": "47c9026624b3eafa5519d5d39e80f87263dc9fa8282a74850014ce2c6d05f209"
+    },
+    {
+      "app": "released",
+      "endFilenameColumnOCR": "Item-99977.txt\nItem-99978.txt\nItem-99979.txt\nItem-99980.txt\nItem-99981 .txt\nItem-99982.txt\nItem-99983.txt\nItem-99984.txt\nItem-99985.txt\nItem-99986.txt\nItem-99987.txt\nItem-99988.txt\nItem-99989.txt\nItem-99990.txt\nItem-99991.txt\nItem-99992.txt\nItem-99993.txt\nItem-99994.txt\nItem-99995.txt\nItem-99996.txt\nItem-99997.txt\nItem-99998.txt\nItem-99999.txt\nZZZ END OF FOLDER.txt\n",
+      "endKeyReachedLast": true,
+      "endScreenshotSha256": "49b7728cf1678f6ec2f18afa755fa2a29bd1dde7ab55e6f7806f0afc65e5636d",
+      "entries": 100000,
+      "gpuAfter": [
+        {
+          "client": {
+            "drm-client-id": "3661",
+            "drm-driver": "amdgpu",
+            "drm-engine-compute": "3354785 ns",
+            "drm-engine-gfx": "107081706 ns",
+            "drm-pdev": "0000:c3:00.0"
+          },
+          "pid": 989137,
+          "process": "amplefile-deskt"
+        },
+        {
+          "client": {
+            "drm-client-id": "3662",
+            "drm-driver": "amdgpu",
+            "drm-pdev": "0000:c3:00.0"
+          },
+          "pid": 989137,
+          "process": "amplefile-deskt"
+        },
+        {
+          "client": {
+            "drm-client-id": "3663",
+            "drm-driver": "amdgpu",
+            "drm-pdev": "0000:c3:00.0"
+          },
+          "pid": 989137,
+          "process": "amplefile-deskt"
+        }
+      ],
+      "gpuBefore": [
+        {
+          "client": {
+            "drm-client-id": "3661",
+            "drm-driver": "amdgpu",
+            "drm-engine-compute": "2661119 ns",
+            "drm-engine-gfx": "19487664 ns",
+            "drm-pdev": "0000:c3:00.0"
+          },
+          "pid": 989137,
+          "process": "amplefile-deskt"
+        },
+        {
+          "client": {
+            "drm-client-id": "3662",
+            "drm-driver": "amdgpu",
+            "drm-pdev": "0000:c3:00.0"
+          },
+          "pid": 989137,
+          "process": "amplefile-deskt"
+        },
+        {
+          "client": {
+            "drm-client-id": "3663",
+            "drm-driver": "amdgpu",
+            "drm-pdev": "0000:c3:00.0"
+          },
+          "pid": 989137,
+          "process": "amplefile-deskt"
+        }
+      ],
+      "loadavg": "4.97 11.08 20.44 2/1638 988783",
+      "memoryAtSelection": {
+        "processes": [
+          {
+            "name": "amplefile-deskt",
+            "pid": 989098,
+            "pssKiB": 347830,
+            "rssKiB": 443644
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 989102,
+            "pssKiB": 13917,
+            "rssKiB": 60548
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 989103,
+            "pssKiB": 11134,
+            "rssKiB": 61356
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 989106,
+            "pssKiB": 3497,
+            "rssKiB": 14852
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 989137,
+            "pssKiB": 67980,
+            "rssKiB": 156988
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 989139,
+            "pssKiB": 26267,
+            "rssKiB": 84560
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 989197,
+            "pssKiB": 111307,
+            "rssKiB": 191068
+          },
+          {
+            "name": "node-MainThread",
+            "pid": 989265,
+            "pssKiB": 375200,
+            "rssKiB": 408788
+          },
+          {
+            "name": "udevadm",
+            "pid": 989277,
+            "pssKiB": 3490,
+            "rssKiB": 9240
+          },
+          {
+            "name": "findmnt",
+            "pid": 989278,
+            "pssKiB": 604,
+            "rssKiB": 3448
+          },
+          {
+            "name": "node-MainThread",
+            "pid": 989305,
+            "pssKiB": 27288,
+            "rssKiB": 54348
+          },
+          {
+            "name": "amplefile-deskt",
+            "pid": 989460,
+            "pssKiB": 33138,
+            "rssKiB": 100996
+          }
+        ],
+        "pssKiB": 1021652,
+        "rssKiB": 1589836
+      },
+      "pair": 1,
+      "rowsMs": 3018.656303,
+      "selectedMs": 3390.6455969999997,
+      "wheelFilenameColumnOCR": "Item-0056.txt\nItem-0057.txt\nItem-0058.txt\nItem-0059.txt\nItem-0060.txt\nItem-0061.txt\nItem-0062.txt\nItem-0063.txt\nItem-0064.txt\nItem-0065.txt\nItem-0066.txt\nItem-0067.txt\nItem-0068.txt\nItem-0069.txt\nItem-0070.txt\nItem-0071.txt\nItem-0072.txt\nItem-0073.txt\nItem-0074.txt\nItem-0075.txt\nItem-0076.txt\nItem-0077.txt\nItem-0078.txt\nItem-0079.txt\nItem-0080.txt\n",
+      "wheelMs": [
+        27.741773000000002,
+        17.537962,
+        58.464566000000005,
+        42.440843,
+        8.484345000000001,
+        25.185994,
+        9.074617,
+        17.352363,
+        17.381638000000002,
+        17.078046999999998,
+        16.895232999999998,
+        17.123963
+      ],
+      "wheelScreenshotSha256": "1993a41f1d38388056b12b0c2da0a650b276d333484897e8730cf3bfa78a1e52"
+    },
+    {
+      "app": "rust",
+      "endFilenameColumnOCR": "Item-99976.txt\nItem-99977.txt\nItem-99978.txt\nItem-99979.txt\nItem-99980.txt\nItem-99981.txt\nItem-99982.txt\nItem-99983.txt\nItem-99984.txt\nItem-99985.txt\nItem-99986.txt\nItem-99987.txt\nItem-99988.txt\nItem-99989.txt\nItem-99990.txt\nItem-99991.txt\nItem-99992.txt\nItem-99993.txt\nItem-99994. txt\nItem-99995.txt\nItem-99996.txt\nItem-99997.txt\nItem-99998.txt\nItem-99999.txt\n‘ZZZENDOFFOLDER Dt =\n",
+      "endKeyReachedLast": true,
+      "endScreenshotSha256": "9815d226e854091f3a170809f682f563bd85eee31f8fc0546c367ccd7f3216d4",
+      "entries": 100000,
+      "gpuAfter": [
+        {
+          "client": {
+            "drm-client-id": "3672",
+            "drm-driver": "amdgpu",
+            "drm-engine-gfx": "266446537 ns",
+            "drm-pdev": "0000:c3:00.0"
+          },
+          "pid": 989719,
+          "process": "amplefile-deskt"
+        }
+      ],
+      "gpuBefore": [
+        {
+          "client": {
+            "drm-client-id": "3672",
+            "drm-driver": "amdgpu",
+            "drm-engine-gfx": "33640129 ns",
+            "drm-pdev": "0000:c3:00.0"
+          },
+          "pid": 989719,
+          "process": "amplefile-deskt"
+        }
+      ],
+      "loadavg": "4.93 10.78 20.19 1/1531 989638",
+      "memoryAtSelection": {
+        "processes": [
+          {
+            "name": "amplefile-deskt",
+            "pid": 989719,
+            "pssKiB": 84627,
+            "rssKiB": 104104
+          },
+          {
+            "name": "amplefile-engin",
+            "pid": 989744,
+            "pssKiB": 9412,
+            "rssKiB": 11892
+          }
+        ],
+        "pssKiB": 94039,
+        "rssKiB": 115996
+      },
+      "pair": 1,
+      "rowsMs": 490.010521,
+      "selectedMs": 520.984176,
+      "wheelFilenameColumnOCR": "eM-VUS0.TXT\nItem-0057.txt\nItem-0058.txt\nItem-0059.txt\nItem-0060.txt\nItem-0061.txt\n\nItem-0062.txt\nItem-0063.txt\nItem-0064.txt\nItem-0065.txt\nItem-0066.txt\nItem-0067.txt\nItem-0068.txt\nItem-0069.txt\nItem-0070.txt\nItem-0071.txt\n\nItem-0072.txt\n\nItem-0073.txt\nItem-0074.txt\nItem-0075.txt\nItem-0076.txt\nItem-0077.txt\n\nItem-0078.txt\nItem-0079.txt\nItem-0080.txt\nHam.N081 tt\n",
+      "wheelMs": [
+        25.639708000000002,
+        26.235288999999998,
+        17.09081,
+        26.561182,
+        8.817953,
+        17.515019,
+        8.819517000000001,
+        17.689667,
+        8.88504,
+        17.172184,
+        9.276747,
+        17.522112
+      ],
+      "wheelScreenshotSha256": "db274fc5b853a1becf58986ec5d9002050b0deaef8bf6dae9fa61a0dbacb0c7f"
+    }
+  ],
+  "version": 1,
+  "wheelClicksPerTrial": 12
+}

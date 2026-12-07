@@ -150,9 +150,10 @@ impl FileManager {
         cx.spawn_in(w, async move |this, cx| {
             let result = work.await;
             if let Some(j) = &jobs {
-                let _ = j.update(cx, |j, _| {
+                let _ = j.update(cx, |j, cx| {
                     j.undo
-                        .external_restore(result.as_ref().ok(), consumed, was_undo)
+                        .external_restore(result.as_ref().ok(), consumed, was_undo);
+                    j.next_reversal(cx)
                 });
             }
             let _ = this.update_in(cx, |this, w, cx| {

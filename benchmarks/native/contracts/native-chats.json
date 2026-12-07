@@ -1,0 +1,769 @@
+{
+  "checks": {
+    "abort-idle": {
+      "command": "chat.abort",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.aborted": [
+          "boolean"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ],
+        "data.conversationId": [
+          "string"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "archive-archived": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": "conflict",
+      "exitCode": 5,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "chat-archive": {
+      "command": "chat.archive",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ],
+        "data.conversation": [
+          "object"
+        ],
+        "data.conversation.archivedAt": [
+          "string"
+        ],
+        "data.conversation.createdAt": [
+          "string"
+        ],
+        "data.conversation.id": [
+          "string"
+        ],
+        "data.conversation.snoozedUntil": [
+          "null"
+        ],
+        "data.conversation.title": [
+          "string"
+        ],
+        "data.conversation.updatedAt": [
+          "string"
+        ],
+        "data.priorLifecycle": [
+          "object"
+        ],
+        "data.priorLifecycle.archivedAt": [
+          "null"
+        ],
+        "data.priorLifecycle.snoozedUntil": [
+          "null"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "chat-copy": {
+      "command": "chat.copy",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ],
+        "data.conversation": [
+          "object"
+        ],
+        "data.conversation.archivedAt": [
+          "null"
+        ],
+        "data.conversation.createdAt": [
+          "string"
+        ],
+        "data.conversation.id": [
+          "string"
+        ],
+        "data.conversation.snoozedUntil": [
+          "null"
+        ],
+        "data.conversation.title": [
+          "string"
+        ],
+        "data.conversation.updatedAt": [
+          "string"
+        ],
+        "data.copiedFromConversationId": [
+          "string"
+        ],
+        "data.copiedMessages": [
+          "number"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "chat-create": {
+      "command": "chat.create",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ],
+        "data.conversation": [
+          "object"
+        ],
+        "data.conversation.archivedAt": [
+          "null"
+        ],
+        "data.conversation.createdAt": [
+          "string"
+        ],
+        "data.conversation.id": [
+          "string"
+        ],
+        "data.conversation.snoozedUntil": [
+          "null"
+        ],
+        "data.conversation.title": [
+          "string"
+        ],
+        "data.conversation.updatedAt": [
+          "string"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "chat-rename": {
+      "command": "chat.rename",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ],
+        "data.conversation": [
+          "object"
+        ],
+        "data.conversation.archivedAt": [
+          "null"
+        ],
+        "data.conversation.createdAt": [
+          "string"
+        ],
+        "data.conversation.id": [
+          "string"
+        ],
+        "data.conversation.snoozedUntil": [
+          "null"
+        ],
+        "data.conversation.title": [
+          "string"
+        ],
+        "data.conversation.updatedAt": [
+          "string"
+        ],
+        "data.priorTitle": [
+          "string"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "chat-result": {
+      "command": "chat.result",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ],
+        "data.conversationId": [
+          "string"
+        ],
+        "data.lastAssistant": [
+          "null"
+        ],
+        "data.messages": [
+          "array"
+        ],
+        "data.state": [
+          "string"
+        ],
+        "data.total": [
+          "number"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "chat-snooze": {
+      "command": "chat.snooze",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ],
+        "data.conversation": [
+          "object"
+        ],
+        "data.conversation.archivedAt": [
+          "null"
+        ],
+        "data.conversation.createdAt": [
+          "string"
+        ],
+        "data.conversation.id": [
+          "string"
+        ],
+        "data.conversation.snoozedUntil": [
+          "string"
+        ],
+        "data.conversation.title": [
+          "string"
+        ],
+        "data.conversation.updatedAt": [
+          "string"
+        ],
+        "data.priorLifecycle": [
+          "object"
+        ],
+        "data.priorLifecycle.archivedAt": [
+          "null"
+        ],
+        "data.priorLifecycle.snoozedUntil": [
+          "null"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "chat-status": {
+      "command": "chat.status",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ],
+        "data.conversation": [
+          "object"
+        ],
+        "data.conversation.archivedAt": [
+          "null"
+        ],
+        "data.conversation.createdAt": [
+          "string"
+        ],
+        "data.conversation.id": [
+          "string"
+        ],
+        "data.conversation.snoozedUntil": [
+          "null"
+        ],
+        "data.conversation.title": [
+          "string"
+        ],
+        "data.conversation.updatedAt": [
+          "string"
+        ],
+        "data.state": [
+          "string"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "chats-list": {
+      "command": "chats.list",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ],
+        "data.conversations": [
+          "array"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "register": {
+      "command": "connected-folders.register",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "resume-active": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": "conflict",
+      "exitCode": 5,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "resume-archived": {
+      "command": "chat.resume",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ],
+        "data.conversation": [
+          "object"
+        ],
+        "data.conversation.archivedAt": [
+          "null"
+        ],
+        "data.conversation.createdAt": [
+          "string"
+        ],
+        "data.conversation.id": [
+          "string"
+        ],
+        "data.conversation.snoozedUntil": [
+          "null"
+        ],
+        "data.conversation.title": [
+          "string"
+        ],
+        "data.conversation.updatedAt": [
+          "string"
+        ],
+        "data.priorLifecycle": [
+          "object"
+        ],
+        "data.priorLifecycle.archivedAt": [
+          "string"
+        ],
+        "data.priorLifecycle.snoozedUntil": [
+          "null"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "resume-snoozed": {
+      "command": "chat.resume",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ],
+        "data.conversation": [
+          "object"
+        ],
+        "data.conversation.archivedAt": [
+          "null"
+        ],
+        "data.conversation.createdAt": [
+          "string"
+        ],
+        "data.conversation.id": [
+          "string"
+        ],
+        "data.conversation.snoozedUntil": [
+          "null"
+        ],
+        "data.conversation.title": [
+          "string"
+        ],
+        "data.conversation.updatedAt": [
+          "string"
+        ],
+        "data.priorLifecycle": [
+          "object"
+        ],
+        "data.priorLifecycle.archivedAt": [
+          "null"
+        ],
+        "data.priorLifecycle.snoozedUntil": [
+          "string"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "unregister": {
+      "command": "connected-folders.unregister",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.cleanupPending": [
+          "boolean"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ],
+        "data.removed": [
+          "boolean"
+        ],
+        "data.storage": [
+          "string"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    }
+  },
+  "cliSha256": "7c18e3ad983615acdbee0df257be7701d500ba300c19eba35f74075a932811bc",
+  "scenario": "CLI-02 Chat lifecycle and independent copy",
+  "variant": "native"
+}

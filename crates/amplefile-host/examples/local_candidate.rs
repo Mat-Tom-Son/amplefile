@@ -1,5 +1,8 @@
-//! Assemble a private Linux candidate from the native executables.
+//! Assemble a private candidate from the native executables.
 //! The model identity is shared with the release and checked before publication.
+#[cfg(target_os = "macos")]
+#[path = "package/mac_identity.rs"]
+mod mac_identity;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -50,6 +53,77 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ] {
         manifest["files"][file] = copy(&bin.join(file), &stage.path().join(file), true)?;
     }
+    #[cfg(target_os = "macos")]
+    {
+        use std::process::Command;
+        let engine = stage.path().join("amplefile-engine");
+        let status = Command::new("/usr/bin/codesign")
+            .args([
+                "--force",
+                "--sign",
+                "-",
+                "--timestamp=none",
+                "--identifier",
+                "com.amplefile.desktop.rust-development.engine",
+            ])
+            .arg(&engine)
+            .status()?;
+        if !status.success() {
+            return Err("Could not sign the local Engine.".into());
+        }
+        manifest["files"]["amplefile-engine"] =
+            json!({"sha256":digest(&engine)?,"bytes":engine.metadata()?.len()});
+        let helper = "amplefile-computer-mac";
+        let project =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../amplefile-computer/Cargo.toml");
+        let built = Command::new("cargo")
+            .args([
+                "build",
+                "--release",
+                "--locked",
+                "--bin",
+                helper,
+                "--message-format=json-render-diagnostics",
+                "--manifest-path",
+            ])
+            .arg(project)
+            .env(
+                "AMPLEFILE_MAC_ENGINE_CDHASH",
+                mac_identity::engine_cdhash(&engine)?,
+            )
+            .env("MACOSX_DEPLOYMENT_TARGET", "14.0")
+            .output()?;
+        if !built.status.success() {
+            return Err(format!(
+                "Building the Engine-bound Mac helper failed: {}",
+                String::from_utf8_lossy(&built.stderr)
+            )
+            .into());
+        }
+        let executable = std::str::from_utf8(&built.stdout)?
+            .lines()
+            .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+            .find(|v| {
+                v["reason"] == "compiler-artifact"
+                    && v["target"]["name"] == helper
+                    && v["executable"].is_string()
+            })
+            .and_then(|v| v["executable"].as_str().map(PathBuf::from))
+            .ok_or("Cargo returned no Mac helper path.")?;
+        manifest["files"][helper] = copy(&executable, &stage.path().join(helper), true)?;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let helper = "amplefile-wayland";
+        let record = copy(&bin.join(helper), &stage.path().join(helper), true)?;
+        let identity = json!({"schema":"amplefile.wayland-helper-source.v1","protocolVersion":1,
+            "target":format!("{}-unknown-linux-gnu",env::consts::ARCH),"binarySha256":record["sha256"]});
+        manifest["files"][helper] = record;
+        let marker = stage.path().join("wayland-helper.json");
+        fs::write(&marker, serde_json::to_vec_pretty(&identity)?)?;
+        manifest["files"]["wayland-helper.json"] =
+            json!({"sha256":digest(&marker)?,"bytes":fs::metadata(&marker)?.len()});
+    }
     let assets = stage.path().join("index-model");
     fs::create_dir(&assets)?;
     for file in [model, "NOTICE.md", "LICENSE"] {
@@ -74,7 +148,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let encoded = serde_json::to_vec_pretty(&manifest)?;
     let id = format!("{:x}", Sha256::digest(&encoded));
     fs::write(stage.path().join("manifest.json"), encoded)?;
-    let path = parent.join(format!("linux-native-{}", &id[..12]));
+    let path = parent.join(format!("{}-native-{}", env::consts::OS, &id[..12]));
     if path.exists() {
         return Err(format!("This build already exists at {}", path.display()).into());
     }

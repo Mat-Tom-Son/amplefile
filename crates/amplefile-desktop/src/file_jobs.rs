@@ -15,6 +15,7 @@ struct Progress {
 
 pub struct FileJobs {
     pub(super) undo: crate::file_undo::Stacks,
+    queue: std::collections::VecDeque<(bool, async_channel::Sender<io::Result<Value>>)>,
     state: PathBuf,
     running: std::collections::BTreeMap<Uuid, Progress>,
     error: Option<String>,
@@ -23,9 +24,57 @@ impl FileJobs {
     pub fn new(state: PathBuf) -> Self {
         Self {
             state,
+            queue: Default::default(),
             running: Default::default(),
             undo: Default::default(),
             error: None,
+        }
+    }
+    pub fn reverse(&mut self, redo: bool, cx: &mut Context<Self>) -> Task<io::Result<Value>> {
+        let (send, receive) = async_channel::bounded(1);
+        if self.queue.len() < 50 {
+            self.queue.push_back((redo, send));
+        } else {
+            let _ = send.try_send(Err(io::Error::other("The file Undo queue is full.")));
+        }
+        self.next_reversal(cx);
+        cx.background_executor().spawn(async move {
+            receive
+                .recv()
+                .await
+                .map_err(|_| io::Error::other("The file window closed."))?
+        })
+    }
+    pub fn next_reversal(&mut self, cx: &mut Context<Self>) {
+        if !self.undo.idle() {
+            return;
+        }
+        while let Some((redo, reply)) = self.queue.pop_front() {
+            let change = match self.undo.take(redo) {
+                Ok(change) => change,
+                Err(reason) => {
+                    let _ = reply.try_send(Err(io::Error::other(reason)));
+                    continue;
+                }
+            };
+            let state = self.state.clone();
+            let token = change.token.expect("take returns a valid inverse");
+            let work = cx.background_executor().spawn(async move {
+                HostClient::launch(&state)?.window_action(WindowAction::ReverseFileChange { token })
+            });
+            cx.spawn(async move |jobs, cx| {
+                let mut outcome = work.await;
+                if let Ok(result) = &mut outcome {
+                    result["performedLabel"] = Value::String(change.label);
+                }
+                let _ = jobs.update(cx, |jobs, cx| {
+                    jobs.undo.reversed(redo, outcome.as_ref().ok());
+                    let _ = reply.try_send(outcome);
+                    jobs.next_reversal(cx);
+                });
+            })
+            .detach();
+            break;
         }
     }
     pub fn run(

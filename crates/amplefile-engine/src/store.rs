@@ -184,6 +184,14 @@ impl Store {
                     .unwrap_or_else(|| request.id.to_string())
                     .into(),
             );
+            if role == "assistant" && !record.tools.is_empty() {
+                let trail=record.tools.iter().enumerate().map(|(index,tool)| {
+                    let mut row=serde_json::json!({"kind":"tool","text":tool.name,"toolName":tool.name,"phase":match tool.status.as_str(){"succeeded"=>"complete","failed"=>"error",other=>other},"order":index});
+                    if let Some(image)=&tool.image {row["image"]=serde_json::json!(image);}
+                    row
+                }).collect::<Vec<_>>();
+                message.details.insert("workTrail".into(), trail.into());
+            }
             if role == "user" && !record.attachments.is_empty() {
                 message.details.insert(
                     "attachments".into(),
@@ -212,7 +220,7 @@ impl Store {
             &request.prompt,
             record.started_at_ms,
         )?;
-        if settled && !record.reply.is_empty() {
+        if settled && (!record.reply.is_empty() || record.tools.iter().any(|t| t.image.is_some())) {
             append(
                 record.assistant_message_id(),
                 "assistant",

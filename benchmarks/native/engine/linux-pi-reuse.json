@@ -1,0 +1,283 @@
+{
+  "afterSettingsChangeNewProcess": {
+    "endpointIndex": 1,
+    "modelRounds": 2,
+    "promptToVendorEndMs": 1443.278794,
+    "promptToVendorStartMs": 667.042319,
+    "system": {
+      "firstMessagePresent": true,
+      "firstSystem": false,
+      "secondSystem": true
+    }
+  },
+  "afterSettingsChangeSameProcess": {
+    "endpointIndex": 0,
+    "modelRounds": 2,
+    "promptToVendorEndMs": 662.186702,
+    "promptToVendorStartMs": 1.354749,
+    "system": {
+      "firstMessagePresent": true,
+      "firstSystem": true,
+      "secondSystem": false
+    }
+  },
+  "architecture": "x86_64",
+  "cold": {
+    "endpointIndex": 0,
+    "modelRounds": 2,
+    "promptToVendorEndMs": 1545.0607920000002,
+    "promptToVendorStartMs": 788.47762,
+    "system": {
+      "firstMessagePresent": true,
+      "firstSystem": true,
+      "secondSystem": false
+    }
+  },
+  "idleVendor": {
+    "processes": [
+      {
+        "name": "pi",
+        "pid": 4,
+        "pssKiB": 142256,
+        "rssKiB": 148756
+      }
+    ],
+    "pssKiB": 142256,
+    "rssKiB": 148756
+  },
+  "model": "real Pi with two explicit private loopback model endpoints",
+  "platform": "linux",
+  "processColdCompileCacheExperiment": [
+    {
+      "cacheBytes": 2872496,
+      "cacheFiles": 36,
+      "compileCache": true,
+      "result": {
+        "endpointIndex": 0,
+        "modelRounds": 2,
+        "promptToVendorEndMs": 1425.219431,
+        "promptToVendorStartMs": 657.583971,
+        "system": {
+          "firstMessagePresent": true,
+          "firstSystem": false,
+          "secondSystem": true
+        }
+      },
+      "sample": 0
+    },
+    {
+      "cacheBytes": 2872496,
+      "cacheFiles": 36,
+      "compileCache": true,
+      "result": {
+        "endpointIndex": 0,
+        "modelRounds": 2,
+        "promptToVendorEndMs": 1351.259247,
+        "promptToVendorStartMs": 584.759804,
+        "system": {
+          "firstMessagePresent": true,
+          "firstSystem": false,
+          "secondSystem": true
+        }
+      },
+      "sample": 1
+    },
+    {
+      "cacheBytes": 2872496,
+      "cacheFiles": 36,
+      "compileCache": false,
+      "result": {
+        "endpointIndex": 0,
+        "modelRounds": 2,
+        "promptToVendorEndMs": 1389.3900290000001,
+        "promptToVendorStartMs": 615.070531,
+        "system": {
+          "firstMessagePresent": true,
+          "firstSystem": false,
+          "secondSystem": true
+        }
+      },
+      "sample": 2
+    },
+    {
+      "cacheBytes": 2872496,
+      "cacheFiles": 36,
+      "compileCache": true,
+      "result": {
+        "endpointIndex": 0,
+        "modelRounds": 2,
+        "promptToVendorEndMs": 1328.0217089999999,
+        "promptToVendorStartMs": 528.623289,
+        "system": {
+          "firstMessagePresent": true,
+          "firstSystem": false,
+          "secondSystem": true
+        }
+      },
+      "sample": 3
+    },
+    {
+      "cacheBytes": 2872496,
+      "cacheFiles": 36,
+      "compileCache": false,
+      "result": {
+        "endpointIndex": 0,
+        "modelRounds": 2,
+        "promptToVendorEndMs": 1475.437409,
+        "promptToVendorStartMs": 722.753514,
+        "system": {
+          "firstMessagePresent": true,
+          "firstSystem": false,
+          "secondSystem": true
+        }
+      },
+      "sample": 4
+    },
+    {
+      "cacheBytes": 2872496,
+      "cacheFiles": 36,
+      "compileCache": true,
+      "result": {
+        "endpointIndex": 0,
+        "modelRounds": 2,
+        "promptToVendorEndMs": 1110.036685,
+        "promptToVendorStartMs": 371.66177500000003,
+        "system": {
+          "firstMessagePresent": true,
+          "firstSystem": false,
+          "secondSystem": true
+        }
+      },
+      "sample": 5
+    },
+    {
+      "cacheBytes": 2872496,
+      "cacheFiles": 36,
+      "compileCache": false,
+      "result": {
+        "endpointIndex": 0,
+        "modelRounds": 2,
+        "promptToVendorEndMs": 1142.6099199999999,
+        "promptToVendorStartMs": 408.20351900000003,
+        "system": {
+          "firstMessagePresent": true,
+          "firstSystem": false,
+          "secondSystem": true
+        }
+      },
+      "sample": 6
+    },
+    {
+      "cacheBytes": 2872496,
+      "cacheFiles": 36,
+      "compileCache": true,
+      "result": {
+        "endpointIndex": 0,
+        "modelRounds": 2,
+        "promptToVendorEndMs": 1122.383708,
+        "promptToVendorStartMs": 378.485456,
+        "system": {
+          "firstMessagePresent": true,
+          "firstSystem": false,
+          "secondSystem": true
+        }
+      },
+      "sample": 7
+    },
+    {
+      "cacheBytes": 2872496,
+      "cacheFiles": 36,
+      "compileCache": false,
+      "result": {
+        "endpointIndex": 0,
+        "modelRounds": 2,
+        "promptToVendorEndMs": 1092.456083,
+        "promptToVendorStartMs": 355.61616200000003,
+        "system": {
+          "firstMessagePresent": true,
+          "firstSystem": false,
+          "secondSystem": true
+        }
+      },
+      "sample": 8
+    },
+    {
+      "cacheBytes": 2872496,
+      "cacheFiles": 36,
+      "compileCache": true,
+      "result": {
+        "endpointIndex": 0,
+        "modelRounds": 2,
+        "promptToVendorEndMs": 1069.30583,
+        "promptToVendorStartMs": 342.496003,
+        "system": {
+          "firstMessagePresent": true,
+          "firstSystem": false,
+          "secondSystem": true
+        }
+      },
+      "sample": 9
+    }
+  ],
+  "sameProcess": [
+    {
+      "endpointIndex": 0,
+      "modelRounds": 2,
+      "promptToVendorEndMs": 676.663323,
+      "promptToVendorStartMs": 3.7217230000000003,
+      "system": {
+        "firstMessagePresent": true,
+        "firstSystem": true,
+        "secondSystem": false
+      }
+    },
+    {
+      "endpointIndex": 0,
+      "modelRounds": 2,
+      "promptToVendorEndMs": 693.916931,
+      "promptToVendorStartMs": 7.448567,
+      "system": {
+        "firstMessagePresent": true,
+        "firstSystem": true,
+        "secondSystem": false
+      }
+    },
+    {
+      "endpointIndex": 0,
+      "modelRounds": 2,
+      "promptToVendorEndMs": 692.303264,
+      "promptToVendorStartMs": 7.717332000000001,
+      "system": {
+        "firstMessagePresent": true,
+        "firstSystem": true,
+        "secondSystem": false
+      }
+    },
+    {
+      "endpointIndex": 0,
+      "modelRounds": 2,
+      "promptToVendorEndMs": 707.299513,
+      "promptToVendorStartMs": 10.951077999999999,
+      "system": {
+        "firstMessagePresent": true,
+        "firstSystem": true,
+        "secondSystem": false
+      }
+    },
+    {
+      "endpointIndex": 0,
+      "modelRounds": 2,
+      "promptToVendorEndMs": 675.260704,
+      "promptToVendorStartMs": 9.671519,
+      "system": {
+        "firstMessagePresent": true,
+        "firstSystem": true,
+        "secondSystem": false
+      }
+    }
+  ],
+  "sameSessionAcrossLaunches": true,
+  "scenario": "Pi warm process viability",
+  "sourceSha256": "c608f8e044630334671773762ca755f78b26cbe74f8c00f711448f0f77d9c054",
+  "vendorEntrypointSha256": "e79626f2dd6f94aa45d30f3fa63cd84319a6eefcd150b353cfaf274366926774"
+}
