@@ -155,7 +155,7 @@ export class HarnessChoices {
   }
 
   private async apps(check: boolean) {
-    const apps = await harnessCatalog(this.rpc, check);
+    const apps = await this.setup.reconcileSignIns(harnessCatalog(this.rpc, check));
     const home = dirname(this.filePath);
     const copilot = apps.find(app => app.id === "copilot");
     if (copilot?.installed && copilot.version) {

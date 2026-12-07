@@ -4,9 +4,11 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import type { AppSetupState, ManagedApp, SetupAction, SetupRequest } from "../../shared/harness-setup.js";
+import { providerStatusLabel } from "../../shared/model-defaults.js";
+import type { HarnessStatus } from "./harness-choices.js";
 import { copilotInstance } from "./copilot.js";
 import { installPi, piInstance } from "./pi-install.js";
-import type { EngineConnection, EngineStream } from "./engine-rpc.js";
+import { EngineCallError, type EngineConnection, type EngineStream } from "./engine-rpc.js";
 
 type Provider = { instanceId: string; installed: boolean; status: string; auth?: { status: string }; models: unknown[]; setup?: { canInstall?: boolean } };
 function nextAction(provider: Provider): SetupAction | undefined {
@@ -24,6 +26,8 @@ interface Operation {
   rpc: EngineConnection;
   engineId?: string;
   interactionId?: string;
+  submittedInteractionId?: string;
+  verifying?: boolean;
   browserOpened?: boolean;
   cancelled?: boolean;
   abort?: AbortController;
@@ -61,6 +65,17 @@ export class HarnessSetup {
 
   state(app: ManagedApp) { return this.operations.get(app)?.state; }
 
+  /** A Ready catalog can arrive before the final flow event. Only settle sign-ins
+   * already underway when this read began, so a stale read cannot settle a retry. */
+  async reconcileSignIns(catalog: Promise<HarnessStatus[]>): Promise<HarnessStatus[]> {
+    const pending = [...this.operations].filter(([, op]) => op.engineId && op.state.action === "signIn");
+    const apps = await catalog;
+    for (const [app, op] of pending) {
+      if (apps.some(entry => entry.id === app && providerStatusLabel(entry) === "Ready")) this.finish(app, op);
+    }
+    return apps;
+  }
+
   async act(app: ManagedApp, request: SetupRequest, settled?: () => void): Promise<void> {
     const current = this.operations.get(app);
     if (request.action === "install" || request.action === "signIn") {
@@ -81,12 +96,40 @@ export class HarnessSetup {
       }
       // Hold the row until a late start has returned its id and been cancelled.
       if (!current.engineId) { current.cancelled = true; return; }
-      await this.cancelEngine(app, current);
+      try { await this.cancelEngine(app, current); }
+      catch (error) { if (!await this.signInCompleted(app, current)) throw error; }
       this.finish(app, current);
     } else if (request.action === "submitCode" && app === "antigravity" && current.state.phase === "code" && current.interactionId) {
-      await current.rpc.call("provider.auth.respond", { instanceId: app, flowId: current.engineId,
-        interactionId: current.interactionId, response: { type: "credentials", values: { code: request.code } } });
+      const interactionId = current.interactionId;
+      current.submittedInteractionId = interactionId;
+      current.state = { ...current.state, phase: "working" };
+      try {
+        const answer = await current.rpc.call<SetupEvent>("provider.auth.respond", { instanceId: app, flowId: current.engineId,
+          interactionId, response: { type: "credentials", values: { code: request.code } } });
+        await this.receive(app, current, answer);
+      } catch (error) {
+        if (await this.signInCompleted(app, current)) return;
+        // A rejected code can be corrected. A transport failure leaves delivery
+        // uncertain: the subscription or a subsequent Ready check settles it.
+        if (error instanceof EngineCallError && current.state.phase !== "failed" && !current.verifying && current.interactionId === interactionId) {
+          current.submittedInteractionId = undefined;
+          current.state = { ...current.state, phase: "code" };
+        }
+        throw error;
+      }
     }
+  }
+
+  /** A response or cancel can race a successful sign-in whose final event is still in flight. */
+  private async signInCompleted(app: ManagedApp, op: Operation): Promise<boolean> {
+    if (this.operations.get(app) !== op) return true;
+    if (op.state.action !== "signIn") return false;
+    const config = await op.rpc.call<{ providers: Provider[] }>("server.getConfig").catch(() => undefined);
+    if (this.operations.get(app) !== op) return true;
+    const provider = config?.providers.find(entry => entry.instanceId === app);
+    if (!provider || nextAction(provider)) return false;
+    this.finish(app, op);
+    return true;
   }
 
   private async start(app: ManagedApp, op: Operation) {
@@ -171,16 +214,23 @@ export class HarnessSetup {
       op.state = { ...op.state, percent };
       return;
     }
+    if (event.phase === "verifying") op.verifying = true;
     const interaction = event.interaction;
     op.interactionId = interaction?.id;
-    op.state = { ...op.state, phase: app === "antigravity" && interaction?.type === "credentials" ? "code" : "working" };
+    const needsCode = !op.verifying && app === "antigravity" && interaction?.type === "credentials"
+      && interaction.id !== op.submittedInteractionId;
+    op.state = { ...op.state, phase: needsCode ? "code" : "working" };
     const url = interaction?.url ?? event.authorizationUrl;
     if (url && !op.browserOpened) {
       const address = new URL(url);
       if (address.origin !== (app === "codex" ? "https://auth.openai.com" : "https://accounts.google.com") ||
           address.username || address.password) throw new Error("Unexpected sign-in address");
       op.browserOpened = true;
-      await this.openUrl(url);
+      // xdg-open may remain alive for the browser's lifetime. The Engine
+      // waits for the stream acknowledgement before sending its next state.
+      void this.openUrl(url).catch(() => {
+        if (!op.submittedInteractionId && !op.verifying) return this.failed(app, op);
+      });
     }
   }
 

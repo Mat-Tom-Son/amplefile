@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { setImmediate } from "node:timers/promises";
+import { setImmediate, setTimeout as delay } from "node:timers/promises";
 import { HarnessSetup, configuredManagedInstances } from "../src/local/engine/harness-setup.js";
 import { startLocalApi } from "../src/local/server.js";
 import { HarnessChoices } from "../src/local/engine/harness-choices.js";
@@ -59,7 +59,10 @@ require("node:fs").appendFileSync(${JSON.stringify(marker)}, JSON.stringify(proc
   const event = { phase: "waiting", flowId: "1", interaction: { type: "browser", id: "1", url } };
   await emit(event);
   await emit(event);
-  assert.equal(await readFile(marker, "utf8"), JSON.stringify([url]) + "\n");
+  const deadline = Date.now() + 5_000;
+  let recorded;
+  while (!(recorded = await readFile(marker, "utf8").catch(() => "")) && Date.now() < deadline) await delay(10);
+  assert.equal(recorded, JSON.stringify([url]) + "\n");
 });
 
 test("install progress belongs to its download, and cancel and retry cannot affect another attempt", async () => {
@@ -110,6 +113,107 @@ test("Google sign-in opens once and the code is delivered only to the current An
     interactionId: "interaction", response: { type: "credentials", values: { code: "sample" } } }]);
   await emit({ phase: "succeeded", flowId: "1" });
   assert.equal(setup.state("antigravity"), undefined);
+});
+
+test("a browser that stays open does not hold the auth stream acknowledgement or the next setup event", async () => {
+  const { rpc, emit, calls } = fakeSetup("antigravity", true);
+  const browser = Promise.withResolvers<void>();
+  const setup = new HarnessSetup(rpc, "/engine", () => browser.promise);
+  try {
+    await setup.act("antigravity", { action: "signIn" });
+    await setImmediate();
+    const event = { phase: "waiting", flowId: "1", authorizationUrl: "https://accounts.google.com/authorize",
+      interaction: { type: "credentials", id: "1" } };
+    let acknowledged = false;
+    const waiting = Promise.resolve(emit(event)).then(() => { acknowledged = true; });
+    await setImmediate();
+    assert.equal(acknowledged, true, "the Engine requires an acknowledgement before it sends verification and success");
+    await waiting;
+    await emit({ phase: "succeeded", flowId: "1" });
+    assert.equal(setup.state("antigravity"), undefined);
+    assert.ok(!calls.some(([tag]) => tag === "provider.auth.cancel"));
+  } finally { browser.resolve(); }
+});
+
+test("the one-time code can be submitted only once while verifying, including from two windows", async () => {
+  const { rpc, emit, calls } = fakeSetup("antigravity", true);
+  const original = rpc.call.bind(rpc);
+  const response = Promise.withResolvers<object>();
+  rpc.call = async <T,>(tag: string, input?: unknown) => {
+    const result = await original<T>(tag, input);
+    return tag === "provider.auth.respond" ? await response.promise as T : result;
+  };
+  const setup = new HarnessSetup(rpc, "/engine", async () => {});
+  await setup.act("antigravity", { action: "signIn" });
+  await setImmediate();
+  const id = setup.state("antigravity")!.id;
+  const event = { phase: "waiting", flowId: "1", interaction: { type: "credentials", id: "1" } };
+  await emit(event);
+  const request = { action: "submitCode" as const, id, code: "example" };
+  const first = setup.act("antigravity", request);
+  const second = setup.act("antigravity", request);
+  await setImmediate();
+  response.resolve({ phase: "verifying", flowId: "1" });
+  await Promise.all([first, second]);
+  await emit(event); // An earlier stream snapshot can still be in flight.
+  await setup.act("antigravity", request);
+  assert.equal(calls.filter(([tag]) => tag === "provider.auth.respond").length, 1);
+  assert.equal(setup.state("antigravity")?.phase, "working");
+  await emit({ phase: "succeeded", flowId: "1" });
+  assert.equal(setup.state("antigravity"), undefined);
+});
+
+for (const app of ["antigravity", "codex"] as const) test(`a Ready ${app} catalog settles the completed sign-in when its final flow event is missing`, async () => {
+  const { rpc, provider, emit, calls } = fakeSetup(app, true);
+  const choices = new HarnessChoices(rpc, "/engine/choices.json");
+  await choices.setup.act(app, { action: "signIn" });
+  await setImmediate();
+  const id = choices.setup.state(app)!.id;
+  await emit({ phase: "waiting", flowId: "1", interaction: { type: "credentials", id: "1" } });
+  assert.equal(choices.setup.state(app)?.id, id);
+  provider.status = "ready";
+  provider.models.push("model");
+  await choices.list({ check: true });
+  assert.equal(choices.setup.state(app), undefined);
+  await choices.setup.act(app, { action: "cancel", id });
+  assert.ok(!calls.some(([tag]) => tag === "provider.auth.cancel"));
+});
+
+test("a rejected Antigravity code can be corrected, and the response can settle sign-in before its stream", async () => {
+  const { rpc, emit } = fakeSetup("antigravity", true);
+  const original = rpc.call.bind(rpc);
+  let responses = 0;
+  rpc.call = async <T,>(tag: string, input?: unknown) => {
+    if (tag !== "provider.auth.respond") return original<T>(tag, input);
+    if (++responses === 1) throw new EngineCallError("Invalid code");
+    return { flowId: "1", phase: "succeeded" } as T;
+  };
+  const setup = new HarnessSetup(rpc, "/engine", async () => {});
+  await setup.act("antigravity", { action: "signIn" });
+  await setImmediate();
+  const id = setup.state("antigravity")!.id;
+  await emit({ phase: "waiting", flowId: "1", interaction: { type: "credentials", id: "1" } });
+  await assert.rejects(setup.act("antigravity", { action: "submitCode", id, code: "invalid" }), EngineCallError);
+  assert.equal(setup.state("antigravity")?.phase, "code");
+  await setup.act("antigravity", { action: "submitCode", id, code: "corrected" });
+  assert.equal(setup.state("antigravity"), undefined);
+  assert.equal(responses, 2);
+});
+
+test("cancelling a sign-in that finished in the browser accepts the provider's Ready state", async () => {
+  const { rpc, emit, provider } = fakeSetup("codex", true);
+  const original = rpc.call.bind(rpc);
+  rpc.call = <T,>(tag: string, input?: unknown) => tag === "provider.auth.cancel"
+    ? Promise.reject(new EngineCallError("This sign-in is no longer active in this client.")) : original<T>(tag, input);
+  const setup = new HarnessSetup(rpc, "/engine", async () => {});
+  await setup.act("codex", { action: "signIn" });
+  await setImmediate();
+  const id = setup.state("codex")!.id;
+  await emit({ phase: "waiting", flowId: "1", authorizationUrl: "https://auth.openai.com/authorize" });
+  provider.status = "ready";
+  provider.models.push("model");
+  await setup.act("codex", { action: "cancel", id });
+  assert.equal(setup.state("codex"), undefined);
 });
 
 test("setup keeps a working local provider and never opens an unexpected sign-in site", async () => {
