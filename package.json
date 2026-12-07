@@ -1,6 +1,6 @@
 {
   "name": "amplefile-desktop",
-  "version": "0.3.5",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "description": "A local-first file manager with AI Workers for ordinary folders.",
