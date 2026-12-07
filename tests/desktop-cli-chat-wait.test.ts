@@ -25,12 +25,21 @@ const path = require("node:path");
 const id = process.argv[process.argv.indexOf("--amplefile-cli-request") + 1];
 const root = path.join(process.env.FAKE_STATE, "cli");
 const request = JSON.parse(fs.readFileSync(path.join(root, "requests", id + ".json"), "utf8"));
-fs.appendFileSync(path.join(process.env.FAKE_STATE, "requests.log"), JSON.stringify(request.argv) + "\\n");
+const log = path.join(process.env.FAKE_STATE, "requests.log");
+const first = !fs.existsSync(log);
+fs.appendFileSync(log, JSON.stringify(request.argv) + "\\n");
 const waiting = process.env.FAKE_TASK_STATE === "waiting";
+const stopped = process.env.FAKE_TASK_STATE === "stopped";
+const draining = stopped && first;
+const stillRunning = stopped && request.argv[1] === "result" && !fs.existsSync(path.join(root, "settled"));
+if (stopped && !draining && request.argv[1] === "status") fs.writeFileSync(path.join(root, "settled"), "");
 const data = request.argv[1] === "status"
-  ? { task: { state: waiting ? "running" : "succeeded" }, waiting: waiting ? { questionId: "q-1", question: "Deduct refunds?" } : null, request: { state: waiting ? "waiting" : "done" } }
+  ? { waitState: waiting ? "waiting" : draining ? "running" : "settled", task: { state: waiting || draining ? "running" : stopped ? "aborted" : "succeeded" }, waiting: waiting ? { questionId: "q-1", question: "Deduct refunds?" } : null, request: { state: waiting ? "waiting" : stopped ? "stopped" : "done" } }
   : { task: { state: "succeeded" }, message: { content: "Done." } };
 const response = { protocolVersion: 1, id, exitCode: 0, stdout: JSON.stringify({ ok: true, data }) + "\\n", stderr: "" };
+if (stopped && request.argv[1] === "result") Object.assign(response, {
+  exitCode: 5, stdout: "", stderr: JSON.stringify({ ok: false, error: { code: "conflict", message: stillRunning ? "Still running." : "The turn was stopped." } })
+});
 const temporary = path.join(root, "responses", id + ".tmp");
 fs.writeFileSync(temporary, JSON.stringify(response), { mode: 0o600 });
 fs.renameSync(temporary, path.join(root, "responses", id + ".json"));
@@ -48,7 +57,7 @@ async function stateFolder(t: TestContext): Promise<string> {
   return state;
 }
 
-async function runWait(state: string, args: string[], taskState: "waiting" | "finished"): Promise<{ code: number; stderr: string; reads: string[][] }> {
+async function runWait(state: string, args: string[], taskState: "waiting" | "finished" | "stopped"): Promise<{ code: number; stderr: string; reads: string[][] }> {
   const { code, stderr } = await new Promise<{ code: number; stderr: string }>((resolveRun) => {
     execFile(testCli!, args, {
       env: { ...process.env, FAKE_STATE: state, FAKE_TASK_STATE: taskState, AMPLEFILE_CLI_APP: join(state, "fake-app"), AMPLEFILE_CLI_STATE_DIR: state },
@@ -82,4 +91,28 @@ test("a wait that names no turn reads without one, as a person's would", desktop
   assert.equal(run.code, 0, run.stderr);
   assert.ok(run.reads.length >= 2);
   for (const argv of run.reads) assert.ok(!argv.includes("--parent-task"), `${argv.slice(0, 2).join(" ")} carries no turn`);
+});
+
+test("chat wait after abort reports the stopped turn once it finishes draining", desktopCliTest, async (t) => {
+  const state = await stateFolder(t);
+  const run = await runWait(state, ["chat", "wait", "--connected-folder", "Home", "--task", "child", "--json"], "stopped");
+  assert.equal(run.code, 5);
+  assert.equal(JSON.parse(run.stderr).error.message, "The turn was stopped.");
+});
+
+test("wait accepts inline values and refuses ambiguous options before a host read", desktopCliTest, async t => {
+  const state = await stateFolder(t);
+  const inline = await runWait(state, ["chat", "wait", "--connected-folder=Home", "--task=child", "--timeout=1", "--json"], "waiting");
+  assert.equal(inline.code, 0, inline.stderr);
+  assert.deepEqual(inline.reads, [["chat", "status", "--connected-folder", "Home", "--task", "child", "--json"]]);
+  for (const [option, args] of [
+    ["--timeout", ["--timeout=1", "--timeout", "2"]],
+    ["--parent-task", ["--parent-task", "--timeout=1"]],
+    ["--connected-folder", ["--connected-folder=Home"]],
+  ] as const) {
+    const invalid = await runWait(state, ["agent", "wait", "--task=child", ...args, "--json"], "finished");
+    assert.equal(invalid.code, 2);
+    assert.ok(JSON.parse(invalid.stderr).error.message.includes(option));
+    assert.deepEqual(invalid.reads, []);
+  }
 });

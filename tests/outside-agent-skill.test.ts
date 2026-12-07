@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { executeAmpleFileCliRequest, ampleFileCliHelp } from "../src/local/cli/commands.js";
-import { outsideAgentSkill, outsideAgentSkillName } from "../src/shared/outside-agent-skill.js";
+import { outsideAgentSkill } from "../src/shared/outside-agent-skill.js";
 import { productIdentity } from "../src/shared/product-identity.js";
 
 /**
@@ -12,44 +12,6 @@ import { productIdentity } from "../src/shared/product-identity.js";
  */
 
 const cli = productIdentity.cliCommand;
-
-test("the skill is a SKILL.md named for the command, with a description", () => {
-  const skill = outsideAgentSkill();
-  const frontMatter = /^---\n([\s\S]*?)\n---\n/.exec(skill)?.[1];
-  assert.ok(frontMatter, "starts with front matter");
-  assert.match(frontMatter, new RegExp(`^name: ${cli}$`, "m"));
-  assert.match(frontMatter, /^description: .{40,}/m);
-  assert.equal(outsideAgentSkillName(), cli);
-  // Short on purpose: recipes and pointers to help, not a copy of it.
-  assert.ok(skill.split("\n").length < 120, "the skill stays short");
-  assert.doesNotMatch(skill, /this Mac/, "the skill is written on Linux too");
-  assert.match(skill, /The commands act on Connected Folders only/);
-});
-
-test("every command the skill cites is one the command line documents", () => {
-  const skill = outsideAgentSkill();
-  const cited = [...skill.matchAll(new RegExp(`\`${cli} ([a-z-]+)(?: ([a-z-]+))?`, "g"))]
-    .map((match) => ({ group: match[1]!, verb: match[2] }))
-    .filter((item) => item.group !== "help");
-  assert.ok(cited.length >= 20, "the skill cites the commands it teaches");
-  for (const { group, verb } of cited) {
-    const usage = `${ampleFileCliHelp(cli)}\n${ampleFileCliHelp(cli, group)}`;
-    const spelled = verb && usage.includes(`${cli} ${group} ${verb} `) ? `${group} ${verb}` : group;
-    assert.ok(usage.includes(`${cli} ${spelled} `) || usage.includes(`${cli} ${spelled}\n`), `the help documents '${cli} ${spelled}'`);
-  }
-  for (const topic of [...skill.matchAll(new RegExp(`\`${cli} help ([a-z-]+)\``, "g"))].map((match) => match[1]!)) {
-    assert.notEqual(ampleFileCliHelp(cli, topic), ampleFileCliHelp(cli), `'${cli} help ${topic}' is a real topic`);
-  }
-});
-
-test("a renamed product leaves no trace of the old brand in the skill", () => {
-  const renamed = outsideAgentSkill({ productName: "Acme", cliCommand: "acme" });
-  assert.match(renamed, /^---\nname: acme\n/);
-  assert.match(renamed, /`acme chat send --connected-folder/);
-  assert.match(renamed, /The \*\*Acme agent\*\*/);
-  // The noun "Connected Folder" stays as it is (scripts/vocabulary/GLOSSARY.md).
-  assert.doesNotMatch(renamed.replace(/connected-folders?/g, ""), /work-?fold/i);
-});
 
 test("the command prints the skill", async () => {
   const run = async (argv: string[]) => executeAmpleFileCliRequest(

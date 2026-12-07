@@ -4,7 +4,7 @@ import { loadEnvFile } from "node:process";
 import { fileURLToPath } from "node:url";
 import feedModule from "./mac-release-feed.cjs";
 
-const { parseRepository, resolveMacReleaseFeed } = feedModule;
+const { macReleaseRepository } = feedModule;
 
 /**
  * Read a public feed the way an installed copy does: anonymously, through
@@ -66,7 +66,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
     if (existsSync(path)) loadEnvFile(path);
   }
   const identity = JSON.parse(readFileSync(join(rootDir, "src", "shared", "product-identity.json"), "utf8"));
-  const feed = argument("--feed") ? parseRepository(argument("--feed")) : resolveMacReleaseFeed(identity).packaged;
+  const feed = macReleaseRepository(identity);
   const expectedVersion = argument("--version");
   try {
     const served = await readPublicUpdateFeed({ feed });

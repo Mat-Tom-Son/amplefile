@@ -15,7 +15,7 @@
  */
 
 /** Keys kept per window; everything else in local storage is shared by every window. */
-export const perWindowStorageKeys = [
+const perWindowStorageKeys = [
   "amplefile.connected-folder.active",
   "amplefile.file-manager.browser-pane.v1",
   // Its folder tabs, so two windows never restore or overwrite each other's.

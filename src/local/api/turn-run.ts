@@ -1,22 +1,22 @@
 /**
- * Running an accepted turn to its settled record: the Pi prompt, the
+ * Running an accepted turn to its settled record: the prompt, the
  * turn-boundary History checkpoints, failure text, the turn count, startup
- * recovery of turns a previous run left unfinished, and background compaction
- * of idle Chats.
+ * recovery of turns a previous run left unfinished.
  */
 
+import { EngineStartError } from "../engine/engine-supervisor.js";
+import { unansweredRuntimeQuestion } from "../../shared/runtime-question.js";
+import { EngineTurnReadError, InterruptedRuntimeQuestion } from "../engine/engine-conversation-client.js";
+import type { ConversationClient } from "../agent/conversation-client.js";
 import { turnFileChanges } from "../agent/turn-file-changes.js";
 import { randomUUID } from "node:crypto";
 import { childFolderPaths } from "../../shared/folder-nesting.js";
 import {
-  PiConversationClient,
-  isPiTurnTimeoutError,
-  PiTurnFailure,
-  PiTurnDrainingError,
-  isPiTurnCancelledError,
+  TurnFailure,
+  isTurnCancelledError,
   previousTurnPartialTextMaxChars,
-  type PiPreviousTurnEnding,
-} from "../agent/pi-client.js";
+  type PreviousTurnEnding,
+} from "../agent/chat-turn.js";
 import { describeProviderFailure } from "../agent/turn-failure.js";
 import { parseAssistantPresentation } from "../agent/turn-presentation.js";
 import type { AmpleFileDurableTurnRecord } from "../agent/turn-store.js";
@@ -47,8 +47,8 @@ import { errorMessage } from "./http.js";
 import { scheduleAmpleFileAgentChatIndex } from "./recall.js";
 import { composeContinuationMessage, queueRequestGraphSettle } from "./request-routes.js";
 import { childTurnAwaitsDelivery } from "./request-records.js";
-import { type BackgroundCompaction, clientKey, type LocalApiState, type SettledTurnRecord, streamKey } from "./state.js";
-import { changeQueuedMessage, queuedMessageEvent, sendQueuedMessage } from "./turn-acceptance.js";
+import { clientKey, type LocalApiState, type SettledTurnRecord, streamKey } from "./state.js";
+import { holdQueuedMessage, sendQueuedMessage } from "./turn-acceptance.js";
 
 export async function runAgentTurn(
   state: LocalApiState,
@@ -77,15 +77,16 @@ export async function runAgentTurn(
   const parentTaskId = request?.parentTaskId ?? options.parentTaskId;
   const assignment = request?.assignment ?? options.assignment;
   const key = clientKey(connectedFolderId, conversationId);
-  let client: PiConversationClient | null = null;
+  let client: ConversationClient | null = null;
   let promptStarted = false;
   let settledStatus: SettledTurnRecord["status"] = "succeeded";
   // Quitting mid-turn is recorded like a crash (interrupted), never as a Stop the person asked for.
   let closedByApp = false;
+  let lostRuntimeQuestion = false;
   let settledMessageId: string | undefined;
   let settledError: string | undefined;
-  let capturedWorkTrail: ReturnType<PiConversationClient["getTurnWorkTrail"]> = [];
-  let capturedPresentation: ReturnType<PiConversationClient["getTurnPresentation"]>;
+  let capturedWorkTrail: ReturnType<ConversationClient["getTurnWorkTrail"]> = [];
+  let capturedPresentation: ReturnType<ConversationClient["getTurnPresentation"]>;
   let beforeCheckpoint: import("../history.js").ConnectedFolderCheckpoint | null = null;
   let afterCheckpoint: import("../history.js").ConnectedFolderCheckpoint | null = null;
   changeTurnCount(state, 1);
@@ -198,20 +199,15 @@ export async function runAgentTurn(
     try {
       const transcript = await readConversation(connectedFolderRoot, conversationId);
       if (conversationNeedsGeneratedTitle(transcript)) {
-        // Record the one naming attempt before the isolated request. A crash or
-        // provider failure must not turn every later Chat turn into another
-        // hidden title request.
+        // A Chat looks up its generated title once, even if the app closes during the lookup.
         await markConversationTitleAttempted(connectedFolderRoot, conversationId);
-        const firstUserMessage = transcript.find((message) => message.role === "user")?.content;
-        const modelTitle = firstUserMessage
-          ? normalizeGeneratedConversationTitle(
-            await client.generateConversationTitle(firstUserMessage, finalText),
-          )
-          : null;
-        if (modelTitle) {
-          const titledConversation = await setGeneratedConversationTitle(connectedFolderRoot, conversationId, modelTitle);
-          client.setSessionName(titledConversation.title);
-        }
+        void client.generateConversationTitle().then(async title => {
+          const normalized = normalizeGeneratedConversationTitle(title);
+          if (normalized && state.acceptingTurns) {
+            await setGeneratedConversationTitle(connectedFolderRoot, conversationId, normalized);
+            publishControlHint(state, "connected-folders");
+          }
+        }).catch(error => console.warn(`Could not persist a generated Chat title: ${errorMessage(error)}`));
       }
     } catch (error) {
       // Naming is deliberately best-effort: a title provider failure must not
@@ -225,8 +221,9 @@ export async function runAgentTurn(
       capturedPresentation ??= client?.getTurnPresentation();
       capturedWorkTrail = client?.getTurnWorkTrail() ?? [];
     }
-    const cancelled = isPiTurnCancelledError(error);
-    closedByApp = cancelled && !state.cancelledTurnTasks.has(taskId) && !state.acceptingTurns;
+    const cancelled = isTurnCancelledError(error);
+    lostRuntimeQuestion = error instanceof InterruptedRuntimeQuestion;
+    closedByApp = !state.acceptingTurns && !state.cancelledTurnTasks.has(taskId);
     if (promptStarted) {
       promptStarted = false;
       afterCheckpoint = await captureTurnCheckpointSafe(state, connectedFolderId, connectedFolderRoot, conversationId, "post_turn");
@@ -234,21 +231,18 @@ export async function runAgentTurn(
     await flushTurnCheckpoint(state, key, taskId);
     const durable = state.turnStore.get(taskId);
     let failureResultPreserved = false;
-    if (!cancelled) {
-      console.warn(`Turn failed in ${connectedFolderId}/${conversationId}: ${providerCreditFailureDetail(error) ?? errorMessage(error)}`);
-    }
     const publicDetail = closedByApp
-      ? appClosedTurnDetail
+      ? closedTurnDetail(durable?.waitingForRuntimeAnswer)
       : cancelled
         ? "The agent was stopped before it completed this response."
         : assistantFailurePublicDetail(error);
+    if (!cancelled && !closedByApp) console.warn(`Turn failed in ${connectedFolderId}/${conversationId}: ${publicDetail}`);
     const workTrail = capturedWorkTrail;
     // The saved content is the model's own reply so far, or a placeholder
     // that says what happened; the interruption records which.
-    const interrupted = closedByApp
-      ? durable?.assistantText.trim() ? { content: durable.assistantText.trim(), partialResponse: true } : { content: appClosedTurnDetail, partialResponse: false }
-      : assistantFailureTranscriptContent(error, durable?.assistantText ?? "", cancelled);
-    const interruptedContent = interrupted.content;
+    const partial = !closedByApp && error instanceof TurnFailure && error.partialText.trim()
+      ? error.partialText : durable?.assistantText.trim();
+    const interruptedContent = partial || publicDetail;
     const interruptedPresentation = parseAssistantPresentation(capturedPresentation, interruptedContent);
     const interruptedMessage = {
       id: randomUUID(),
@@ -262,11 +256,11 @@ export async function runAgentTurn(
       interruption: {
         reason: closedByApp ? "app_interrupted" as const : cancelled ? "cancelled" as const : assistantFailureReason(error),
         message: publicDetail,
-        retryAttempts: error instanceof PiTurnFailure ? error.retryAttempts : 0,
-        provider: error instanceof PiTurnFailure ? error.provider : null,
-        model: error instanceof PiTurnFailure ? error.model : null,
-        activities: error instanceof PiTurnFailure ? error.activities : [],
-        ...(interrupted.partialResponse ? { partialResponse: true as const } : {}),
+        retryAttempts: error instanceof TurnFailure ? error.retryAttempts : 0,
+        provider: error instanceof TurnFailure ? error.provider : null,
+        model: error instanceof TurnFailure ? error.model : null,
+        activities: error instanceof TurnFailure ? error.activities : [],
+        ...(partial ? { partialResponse: true as const } : {}),
       },
     };
     try {
@@ -276,14 +270,14 @@ export async function runAgentTurn(
     } catch (preservationError) {
       console.error(`Could not preserve an interrupted Worker result: ${errorMessage(preservationError)}`);
     }
-    const message = closedByApp ? appClosedTurnDetail : assistantTurnFailureMessage(error, failureResultPreserved, interrupted.partialResponse);
+    const message = closedByApp ? publicDetail : assistantTurnFailureMessage(error, failureResultPreserved, Boolean(partial));
     settledStatus = cancelled && !closedByApp ? "aborted" : "failed";
     settledError = message;
-    // A provider failure settles the Pi session cleanly after its bounded retry
+    // A provider failure settles the harness's conversation cleanly after its bounded retry
     // path. Keep that live session so the next user message can continue from
     // completed tool results. Unexpected runtime failures still rebuild the
-    // client from the durable Pi session on the next turn.
-    if (!(error instanceof PiTurnFailure)) {
+    // client from the engine's durable thread on the next turn.
+    if (!(error instanceof TurnFailure)) {
       if (client) await detachCachedClient(state, key, client)?.stop().catch(() => undefined);
     }
   } finally {
@@ -291,16 +285,15 @@ export async function runAgentTurn(
     await flushTurnCheckpoint(state, key, taskId);
     const durableText = state.turnStore.get(taskId)?.assistantText ?? "";
     // Attribution, recorded with the outcome: the model that actually ran this
-    // turn and what Pi reported it used.
-    const turnUsage = client?.getTurnUsage() ?? null;
+    // turn and what the harness reported it used.
+    const turnUsage = client?.getTurnUsage(taskId) ?? null;
     await state.turnStore.settle(taskId, {
-      status: closedByApp ? "interrupted" : settledStatus,
+      status: closedByApp || lostRuntimeQuestion ? "interrupted" : settledStatus,
       ...(settledMessageId ? { messageId: settledMessageId } : {}),
       ...(settledError ? { error: settledError } : {}),
       assistantText: durableText,
       fileChanges: turnFileChanges(beforeCheckpoint, afterCheckpoint),
       ...(turnUsage ? { usage: turnUsage } : {}),
-      ...(client?.getTurnHelperRuns().length ? { helpers: client.getTurnHelperRuns() } : {}),
     }).catch((error) => {
       console.error(`Could not persist turn settlement: ${errorMessage(error)}`);
       return null;
@@ -309,11 +302,10 @@ export async function runAgentTurn(
     // task-scoped record, so a waiter or the overview reads a current request
     // state on the next tick.
     await state.requests.settleTurn(taskId, {
-      status: closedByApp ? "interrupted" : settledStatus,
+      status: closedByApp || lostRuntimeQuestion ? "interrupted" : settledStatus,
       ...(settledMessageId ? { messageId: settledMessageId } : {}),
       ...(settledError ? { error: settledError } : {}),
       ...(turnUsage ? { usage: turnUsage } : {}),
-      ...(client?.getTurnHelperRuns().length ? { helpers: client.getTurnHelperRuns() } : {}),
     }).catch((error: unknown) => {
       console.error(`Could not persist request settlement: ${errorMessage(error)}`);
       return null;
@@ -324,7 +316,7 @@ export async function runAgentTurn(
     state.runningTurns.delete(key);
     // The Agent's turn added messages to a Chat its own `recall` searches: index them without waiting for a search.
     if (connectedFolderId === ampleFileAgentScopeId) scheduleAmpleFileAgentChatIndex(state);
-    state.cancelledTurnTasks.delete(taskId);
+    const stopRequested = state.cancelledTurnTasks.delete(taskId);
     state.activeTurnIdsByKey.delete(key);
     state.kernel.finishTask(taskId);
     settleTurnTask(state, taskId, {
@@ -342,13 +334,8 @@ export async function runAgentTurn(
     // A Stop, from any surface, holds the queued message: it stays for the
     // person to take back and no later turn's end sends it.
     const queued = state.queuedMessages.get(key);
-    if (queued && settledStatus === "aborted") {
-      if (!queued.held) {
-        changeQueuedMessage(state, key, { ...queued, held: true });
-        broadcast(state, streamKey(connectedFolderId, conversationId), queuedMessageEvent(state, connectedFolderId, conversationId));
-      }
-    } else if (queued && !queued.held) void sendQueuedMessage(state, connectedFolderId, connectedFolderRoot, conversationId, queued);
-    else if (settledStatus === "succeeded") scheduleBackgroundCompaction(state, connectedFolderId, connectedFolderRoot, conversationId);
+    if (stopRequested || settledStatus === "aborted") holdQueuedMessage(state, connectedFolderId, conversationId);
+    else if (queued && !queued.held) void sendQueuedMessage(state, connectedFolderId, connectedFolderRoot, conversationId, queued);
     // Once this turn's own settlement is fully visible, the request
     // graph above it may owe the AmpleFile Agent one continuation turn. Fire-and-forget
     // with its own catch, the way activeTurnPromises are: a settle never
@@ -372,70 +359,11 @@ function resolveTurnRequestId(state: LocalApiState, taskId: string): string {
     ?? taskId;
 }
 
-/** How long a Chat stays idle after a reply before it is summarized ahead of time. */
-function backgroundCompactionIdleMs(env: NodeJS.ProcessEnv = process.env): number {
-  const parsed = Number(env.AMPLEFILE_PI_BACKGROUND_COMPACTION_IDLE_MS);
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 10_000;
-}
-
-/**
- * Summarizes an idle Chat in the background once it nears Pi's own automatic
- * compaction point, so the next turn does not wait on that summary. It runs
- * as its own kernel compaction task, only on a client that already exists,
- * and only after the Chat has been quiet for a moment; anything that needs the Chat first calls
- * yieldBackgroundCompaction. A failed or cancelled summary changes nothing:
- * Pi still compacts mid-turn when it must.
- */
-function scheduleBackgroundCompaction(state: LocalApiState, connectedFolderId: string, connectedFolderRoot: string, conversationId: string): void {
-  const key = clientKey(connectedFolderId, conversationId);
-  const pending = state.backgroundCompactions.get(key);
-  if (pending?.run) return;
-  if (pending?.timer) clearTimeout(pending.timer);
-  const entry: BackgroundCompaction = { timer: null, run: null, yielded: false };
-  entry.timer = setTimeout(() => {
-    entry.timer = null;
-    const client = state.clients.get(key);
-    if (!client || !state.acceptingTurns || state.runningTurns.has(key) || state.compactingConversations.has(key)
-      || state.capabilityMutations.size > 0 || !client.backgroundCompactionDue()) {
-      if (state.backgroundCompactions.get(key) === entry) state.backgroundCompactions.delete(key);
-      return;
-    }
-    const task = state.kernel.startTask({
-      kind: "compaction",
-      connectedFolderId,
-      conversationId,
-      actor: { kind: "system", cwd: connectedFolderRoot, connectedFolderId, conversationId },
-    });
-    const done = client.compact(undefined, { quiet: true })
-      .catch((error: unknown) => {
-        if (!entry.yielded) console.warn(`A background Chat summary did not finish: ${errorMessage(error)}`);
-      })
-      .finally(() => {
-        state.kernel.finishTask(task.id);
-        if (state.backgroundCompactions.get(key) === entry) state.backgroundCompactions.delete(key);
-      });
-    entry.run = { client, done };
-  }, backgroundCompactionIdleMs());
-  entry.timer.unref?.();
-  state.backgroundCompactions.set(key, entry);
-}
-
-/** Cancels a Chat's pending or running background summary and waits for it to stop. */
-export async function yieldBackgroundCompaction(state: LocalApiState, key: string): Promise<void> {
-  const entry = state.backgroundCompactions.get(key);
-  if (!entry) return;
-  if (entry.timer) clearTimeout(entry.timer);
-  entry.timer = null;
-  if (!entry.run) {
-    state.backgroundCompactions.delete(key);
-    return;
-  }
-  entry.yielded = true;
-  entry.run.client.abortCompaction();
-  await entry.run.done;
-}
-
 const appClosedTurnDetail = "AmpleFile closed before this turn finished. It was not run again because completed tools may already have changed something.";
+
+function closedTurnDetail(waiting?: boolean) {
+  return waiting ? unansweredRuntimeQuestion + " " + appClosedTurnDetail : appClosedTurnDetail;
+}
 
 export async function recoverDurableTurnState(state: LocalApiState): Promise<void> {
   const records = state.turnStore.list().sort((left, right) => left.updatedAt.localeCompare(right.updatedAt));
@@ -459,6 +387,7 @@ export async function recoverDurableTurnState(state: LocalApiState): Promise<voi
     if (existingResponse) {
       const status = existingResponse.interruption?.reason === "cancelled"
         ? "aborted" as const
+        : existingResponse.interruption?.reason === "app_interrupted" ? "interrupted" as const
         : existingResponse.interruption ? "failed" as const : "succeeded" as const;
       const settled = await state.turnStore.settle(record.turnId, {
         status,
@@ -477,7 +406,7 @@ export async function recoverDurableTurnState(state: LocalApiState): Promise<voi
       if (settled) rememberDurableSettledTurn(state, settled);
       continue;
     }
-    const detail = appClosedTurnDetail;
+    const detail = closedTurnDetail(record.waitingForRuntimeAnswer);
     const partial = record.assistantText.trim();
     const recoveredMessage: ChatMessage = {
       id: randomUUID(),
@@ -557,7 +486,7 @@ function throwIfTurnCancelled(state: LocalApiState, taskId: string): void {
     : state.acceptingTurns ? null : "The turn stopped because AmpleFile is closing.";
   if (!reason) return;
   const error = new Error(reason);
-  error.name = "PiTurnCancelledError";
+  error.name = "TurnCancelledError";
   throw error;
 }
 
@@ -567,9 +496,9 @@ function throwIfTurnCancelled(state: LocalApiState, taskId: string): void {
  * in fixed words, then whether anything the turn did before failing was kept.
  */
 function assistantTurnFailureMessage(error: unknown, preserved: boolean, partialResponse: boolean): string {
-  if (isPiTurnCancelledError(error)) return "The turn was stopped before it finished.";
-  if (!(error instanceof PiTurnFailure)) return assistantFailurePublicDetail(error);
-  const description = describePiTurnFailure(error);
+  if (isTurnCancelledError(error)) return "The turn was stopped before it finished.";
+  if (!(error instanceof TurnFailure)) return assistantFailurePublicDetail(error);
+  const description = describeTurnFailure(error);
   const activity = error.activities.length > 0;
   if ((!partialResponse && !activity) || description.cause === "response_length") return description.text;
   // Says only what was there to keep: a reply so far, completed tool activity, or both.
@@ -579,11 +508,12 @@ function assistantTurnFailureMessage(error: unknown, preserved: boolean, partial
     : `${description.text} AmpleFile could not save ${what.charAt(0).toLowerCase()}${what.slice(1)}.`;
 }
 
-function describePiTurnFailure(error: PiTurnFailure) {
+function describeTurnFailure(error: TurnFailure) {
+  if (error instanceof EngineTurnReadError) return { cause: "interrupted", text: error.message };
   return describeProviderFailure({
     message: error.message,
     kind: error.kind,
-    provider: error.provider,
+    providerFailure: error.providerFailure,
     model: error.model,
     retryAttempts: error.retryAttempts,
   });
@@ -594,12 +524,12 @@ function describePiTurnFailure(error: PiTurnFailure) {
  * from the machine-local turn journal. A turn that answered — or one too old
  * for the bounded journal — adds nothing.
  */
-export function previousTurnEnding(
+function previousTurnEnding(
   state: Pick<LocalApiState, "turnStore">,
   connectedFolderId: string,
   conversationId: string,
   taskId: string,
-): PiPreviousTurnEnding | undefined {
+): PreviousTurnEnding | undefined {
   const current = state.turnStore.get(taskId);
   const previous = state.turnStore.list()
     .filter((record) => record.connectedFolderId === connectedFolderId
@@ -618,30 +548,17 @@ export function previousTurnEnding(
 }
 
 function assistantFailureReason(error: unknown): "provider_error" | "setup_error" | "assistant_error" {
-  if (error instanceof PiTurnFailure) return "provider_error";
-  return isModelSetupError(error) ? "setup_error" : "assistant_error";
-}
-
-/** What an interrupted turn saves as its reply: the model's text so far when there is any, else a placeholder saying what happened. */
-function assistantFailureTranscriptContent(error: unknown, checkpointText = "", cancelled = false): { content: string; partialResponse: boolean } {
-  const checkpoint = checkpointText.trim();
-  const partial = error instanceof PiTurnFailure && error.partialText.trim() ? error.partialText : checkpoint;
-  if (partial) return { content: partial, partialResponse: true };
-  if (error instanceof PiTurnFailure) return { content: describePiTurnFailure(error).text, partialResponse: false };
-  if (cancelled) return { content: "The agent was stopped before it completed a response.", partialResponse: false };
-  return { content: assistantFailurePublicDetail(error), partialResponse: false };
+  if (error instanceof TurnFailure) return "provider_error";
+  return error instanceof EngineStartError || isModelSetupError(error) ? "setup_error" : "assistant_error";
 }
 
 export function assistantFailurePublicDetail(error: unknown): string {
-  if (error instanceof PiTurnDrainingError) return error.message;
-  if (error instanceof PiTurnFailure) return describePiTurnFailure(error).text;
+  if (error instanceof TurnFailure) return describeTurnFailure(error).text;
+  if (error instanceof EngineStartError) return "The AmpleFile Engine could not start. Quit and reopen AmpleFile, then send your message again. If it still fails, reinstall AmpleFile.";
   const creditFailure = providerCreditFailureDetail(error);
   if (creditFailure) return creditFailure;
   if (isModelSetupError(error)) {
-    return "The Worker couldn’t reach an AI model. Connect an AI provider, or check the one in Settings → AI Models, then try again.";
-  }
-  if (isPiTurnTimeoutError(error)) {
-    return `${errorMessage(error)} Raise or clear that limit to let long turns finish.`;
+    return "The Worker couldn’t reach an AI model. Set up an AI agent app, or check the one in Settings → AI Providers, then try again.";
   }
   if (/timed?\s*out|timeout/i.test(errorMessage(error))) {
     return "The agent took too long to respond. Try again when you’re ready.";
@@ -659,7 +576,7 @@ function providerCreditFailureDetail(error: unknown): string | null {
 }
 
 export function isModelSetupError(error: unknown): boolean {
-  return /api[- ]?key|credential|auth(?:entication|orization)?|no (?:available |configured )?models?|model (?:was )?not (?:found|available|configured)|select (?:a )?model|choose (?:a )?(?:provider|model)|provider .{0,40}(?:not configured|unavailable)/i
+  return /Connect Your AI|No harness is ready|api[- ]?key|credential|auth(?:entication|orization)?|no (?:available |configured )?models?|model (?:was )?not (?:found|available|configured)|select (?:a )?model|choose (?:a )?(?:provider|model)|provider .{0,40}(?:not configured|unavailable)/i
     .test(errorMessage(error));
 }
 

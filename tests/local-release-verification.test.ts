@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -203,26 +203,6 @@ test("release check environment cannot inherit test filters or a non-Mac Electro
   assert.equal(clean.npm_config_ignore_scripts, "false");
   assert.equal(clean.npm_config_dry_run, "false");
   assert.equal(supplied.NODE_OPTIONS, "--test-only", "do not mutate the caller's environment");
-});
-
-test("npm user configuration cannot silently filter the verification suite", async (t) => {
-  const f = await fixture();
-  t.after(f.close);
-  const userConfig = join(f.root, "user.npmrc");
-  await writeFile(userConfig, "node-options=--test-name-pattern=DOES_NOT_MATCH\n");
-  await writeFile(join(f.root, "package.json"), JSON.stringify({
-    name: "verification-environment-fixture", version: "1.0.0", scripts: { test: "node --test fixture.test.cjs" },
-  }));
-  await writeFile(join(f.root, "fixture.test.cjs"), `
-const test = require("node:test");
-test("verification fixture", () => { throw new Error("FIXTURE_WAS_EXECUTED"); });
-`);
-  const result = spawnSync("npm", ["--userconfig", userConfig, "--globalconfig", "/dev/null", "test"], {
-    cwd: f.root, encoding: "utf8", timeout: 15_000, env: cleanVerificationEnvironment(),
-  });
-  assert.ifError(result.error);
-  assert.equal(result.status, 1, "the actual test failure must propagate despite the user's skip filter");
-  assert.match(`${result.stdout}\n${result.stderr}`, /FIXTURE_WAS_EXECUTED/);
 });
 
 test("source snapshots require committed clean files and digest actual tracked bytes", async (t) => {

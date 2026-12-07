@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { validateToolArguments } from "@earendil-works/pi-ai";
 
-import { createBrowserTools, browserToolNames, describeBrowserTab } from "../src/local/agent/browser-tools.js";
+import { createBrowserTools, describeBrowserTab } from "../src/local/agent/browser-tools.js";
 import { parseBrowserKey, parseBrowserKeys } from "../src/shared/browser-keys.js";
 import { backendNodeIdForRef, findInSnapshot, formatAccessibilitySnapshot, type AccessibilityNode } from "../src/shared/browser-snapshot.js";
+import { stageBrowserDownload } from "../desktop/src/browser-downloads.js";
 import { BrowserHistoryStore, historyUrl } from "../desktop/src/browser-history.js";
 import { BrowserSitePermissionStore, isSiteOrigin } from "../desktop/src/browser-site-permissions.js";
 import { macSpellingGuesses } from "../desktop/src/mac-spelling.js";
@@ -142,14 +142,17 @@ test("the browser tools name tabs plainly and follow the tab a Chat used", async
     close: async (input) => { calls.push({ method: "close", input }); },
   } as Partial<BrowserToolHost> as BrowserToolHost;
   const tools = new Map(createBrowserTools({ host }).map((tool) => [tool.name, tool]));
-  assert.deepEqual([...tools.keys()], [...browserToolNames]);
+  assert.deepEqual([...tools.keys()], [
+    "browser_tabs", "browser_open", "browser_navigate", "browser_read", "browser_screenshot", "browser_click", "browser_hover", "browser_drag",
+    "browser_upload", "browser_downloads", "browser_type", "browser_press", "browser_scroll", "browser_evaluate", "browser_wait", "browser_dialog", "browser_close",
+  ]);
   const run = async (name: string, params: Record<string, unknown>) => {
-    const result = await tools.get(name)!.execute("call", params as never, undefined as never, undefined as never, undefined as never) as { content: Array<{ type: string; text?: string; data?: string }> };
+    const result = await tools.get(name)!.execute(params as never, { signal: undefined as never, cwd: "/" }) as { content: Array<{ type: string; text?: string; data?: string }> };
     return result;
   };
 
-  // With nothing used yet, the default tab is the one the person is looking at.
-  const firstRead = await run("browser_read", {});
+  await assert.rejects(run("browser_read", {}), /pick a tab/);
+  const firstRead = await run("browser_read", { tab: "mine01" });
   assert.deepEqual(calls.at(-1), { method: "read", input: { tab: "mine01", mode: "structure" } });
   assert.match(firstRead.content[0]!.text!, /^Tab mine01 "Example" · https:\/\/example\.com\/ \(the person is looking at it\)/);
   assert.match(firstRead.content[0]!.text!, /Read on with offset 50000\./);
@@ -171,20 +174,25 @@ test("the browser tools name tabs plainly and follow the tab a Chat used", async
 
   // A Chat's tools carry its identity, so the tabs it opens are its own to close.
   const owned = new Map(createBrowserTools({ host, owner: "af-1/chat-1" }).map((tool) => [tool.name, tool]));
-  await owned.get("browser_open")!.execute("call", { url: "docs.example" } as never, undefined as never, undefined as never, undefined as never);
+  await owned.get("browser_open")!.execute({ url: "docs.example" } as never, { signal: undefined as never, cwd: "/" });
   assert.deepEqual(calls.at(-1), { method: "open", input: { url: "docs.example", owner: "af-1/chat-1" } });
-  await owned.get("browser_close")!.execute("call", { tab: "work01" } as never, undefined as never, undefined as never, undefined as never);
+  const followup = createBrowserTools({ host, owner: "af-1/chat-1" }).find(tool => tool.name === "browser_read")!;
+  await followup.execute({}, { signal: undefined as never, cwd: "/" });
+  assert.deepEqual(calls.at(-1)?.input, { tab: "work01", mode: "structure", owner: "af-1/chat-1" });
+  const child = createBrowserTools({ host, owner: "af-1/chat-1/thread/child" }).find(tool => tool.name === "browser_read")!;
+  await assert.rejects(child.execute({}, { signal: undefined as never, cwd: "/" }), /pick a tab/);
+  await owned.get("browser_close")!.execute({ tab: "work01" } as never, { signal: undefined as never, cwd: "/" });
   assert.deepEqual(calls.at(-1), { method: "close", input: { tab: "work01", owner: "af-1/chat-1" } });
   // Every call names the Chat, so the tab can show which Worker is using it.
-  await owned.get("browser_read")!.execute("call", { tab: "mine01" } as never, undefined as never, undefined as never, undefined as never);
+  await owned.get("browser_read")!.execute({ tab: "mine01" } as never, { signal: undefined as never, cwd: "/" });
   assert.deepEqual(calls.at(-1), { method: "read", input: { tab: "mine01", mode: "structure", owner: "af-1/chat-1" } });
-  await owned.get("browser_click")!.execute("call", { tab: "mine01", ref: "e3" } as never, undefined as never, undefined as never, undefined as never);
+  await owned.get("browser_click")!.execute({ tab: "mine01", ref: "e3" } as never, { signal: undefined as never, cwd: "/" });
   assert.deepEqual(calls.at(-1), { method: "click", input: { tab: "mine01", ref: "e3", owner: "af-1/chat-1" } });
 
   // Closing a tab runs as called; when its page had asked to be confirmed first, the result says what that cost.
   const closeText = async (closed: { leftUnconfirmed?: boolean }) => {
     const tool = createBrowserTools({ host: { ...host, close: async () => closed }, owner: "af-1/chat-1" }).find((item) => item.name === "browser_close")!;
-    const result = await tool.execute("call", { tab: "mine01" } as never, undefined as never, undefined as never, undefined as never) as { content: Array<{ text?: string }> };
+    const result = await tool.execute({ tab: "mine01" } as never, { signal: undefined as never, cwd: "/" }) as { content: Array<{ text?: string }> };
     return result.content[0]!.text;
   };
   assert.equal(await closeText({}), "Closed tab mine01.");
@@ -192,7 +200,7 @@ test("the browser tools name tabs plainly and follow the tab a Chat used", async
 
   const empty = createBrowserTools({ host: { ...host, tabs: async () => [] } });
   await assert.rejects(
-    empty.find((tool) => tool.name === "browser_read")!.execute("call", {} as never, undefined as never, undefined as never, undefined as never) as Promise<unknown>,
+    empty.find((tool) => tool.name === "browser_read")!.execute({} as never, { signal: undefined as never, cwd: "/" }) as Promise<unknown>,
     /No browser tab is in use yet/,
   );
   // A Worker's action that left a page which had asked to be confirmed says so in its result: the action ran, and this is what it cost.
@@ -235,11 +243,10 @@ test("advanced browser tools keep Chat attribution, Stop, targets, and download 
   const signal = new AbortController().signal;
   const run = async (name: string, params: Record<string, unknown>) => {
     const tool = tools.get(name)!;
-    const validated = validateToolArguments(tool, { type: "toolCall", id: "call", name, arguments: params });
-    return await tool.execute("call", validated as never, signal, undefined as never, undefined as never) as { content: Array<{ text?: string }> };
+    return await tool.execute(params, { signal, cwd: "/" }) as { content: Array<{ text?: string }> };
   };
   const by = { tab: tab.tab, owner: "amplefile-agent/chat-1", signal };
-  await run("browser_hover", { ref: "e1" });
+  await run("browser_hover", { tab: tab.tab, ref: "e1" });
   assert.deepEqual(calls.at(-1), { method: "hover", input: { ...by, ref: "e1" } });
   await run("browser_drag", { from: { ref: "e1" }, to: { x: 120, y: 50 } });
   assert.deepEqual(calls.at(-1), { method: "drag", input: { ...by, from: { ref: "e1" }, to: { x: 120, y: 50 } } });
@@ -271,25 +278,6 @@ test("a misspelled word gets macOS's own guesses when Electron has none", { skip
   assert.deepEqual(await macSpellingGuesses("-speling"), [], "a word that would read as an option is not passed on");
   assert.deepEqual(await macSpellingGuesses(""), []);
   assert.ok((await macSpellingGuesses("sentense", 2)).length <= 2);
-});
-
-test("a focused browser page forwards Cmd/Ctrl+Shift+T and offers spelling suggestions", async () => {
-  const host = await readFile("desktop/src/built-in-browser.ts", "utf8");
-  assert.match(host, /key === "t" && input\.shift\) return this\.#forwardKey/, "a focused page hands Cmd/Ctrl+Shift+T to the tab strip");
-  assert.match(host, /replaceMisspelling/, "the page's right-click menu offers spelling suggestions");
-});
-
-test("Workers get the browser tools in every session", async () => {
-  const piClient = await readFile("src/local/agent/pi-client.ts", "utf8");
-  assert.match(piClient, /this\.options\.browser \? createBrowserTools\(\{ host: this\.options\.browser, \.\.\.\(this\.options\.browserOwner \? \{ owner: this\.options\.browserOwner \} : \{\}\) \}\)/);
-  const server = await readFile("src/local/api/conversation-clients.ts", "utf8");
-  assert.match(server, /\.\.\.\(state\.browser \? \{ browser: state\.browser, browserOwner: `\$\{connectedFolderId\}\/\$\{conversationId\}` \} : \{\}\)/, "every scope, the AmpleFile Agent included, gets the browser, with its own Chat identity");
-  const main = await readFile("desktop/src/main.ts", "utf8");
-  assert.match(main, /browser: ensureBuiltInBrowser\(\)\.toolHost/);
-  // Pages never receive the app's preload or desktop powers.
-  const host = await readFile("desktop/src/built-in-browser.ts", "utf8");
-  assert.doesNotMatch(host, /preload:/);
-  assert.match(host, /sandbox: true,\n\s+contextIsolation: true,\n\s+nodeIntegration: false/);
 });
 
 test("the browser names itself the way Claude's browser does, so Google's sign-in accepts it", () => {
@@ -402,22 +390,6 @@ test("page-supplied addresses follow the reach of the frame that supplied them; 
   assert.equal(browserOpenerAddress("https://example.com/", ["https://example.com/"]), "https://example.com/");
   assert.equal(isPageReachableUrl(browserOpenerAddress("file:///a/index.html", ["file:///a/index.html", "https://ads.example/"]), "file:///etc/hosts"), false);
 
-  const host = await readFile("desktop/src/built-in-browser.ts", "utf8");
-  // Context-menu links and images come from the frame the menu was opened in.
-  assert.match(host, /const menuFrameAddress = params\.frameURL \|\| contents\.getURL\(\);\n\s*if \(params\.linkURL && isPageReachableUrl\(menuFrameAddress, params\.linkURL\)\)/);
-  assert.match(host, /isPageReachableUrl\(menuFrameAddress, params\.srcURL\)/);
-  // Navigations and redirects are judged from the frame that started them.
-  assert.match(host, /if \(isPageReachableUrl\(frameAddress\(initiator\) \?\? openerAddress\(contents\), url\)\) return;/);
-  assert.equal((host.match(/contents\.on\("will-navigate", \(event\) => this\.#guardNavigation\(event, contents, event\.url, event\.initiator \?\? event\.frame\)\)/g) ?? []).length, 2);
-  assert.equal((host.match(/contents\.on\("will-redirect", \(event\) => this\.#guardNavigation\(event, contents, event\.url, event\.initiator \?\? event\.frame\)\)/g) ?? []).length, 2);
-  // window.open in tabs and pop-ups, and the blocked pop-up offer.
-  assert.match(host, /if \(!isPageReachableUrl\(openerAddress\(opener\.view\.webContents\), details\.url\) && details\.url !== ""\)/);
-  assert.match(host, /if \(!isPageReachableUrl\(openerAddress\(contents\), details\.url\)\) \{/);
-  assert.match(host, /!isPageReachableUrl\(openerAddress\(contents\), url\)\) return;/);
-  assert.doesNotMatch(host, /isPageReachableUrl\(contents\.getURL\(\)/);
-  // Trusted sources.
-  assert.equal((host.match(/!isBrowserAddress\(address\)\) throw new Error/g) ?? []).length, 2);
-  assert.doesNotMatch(host, /\bisBrowserUrl\(/);
 });
 
 test("a pop-up window's title always leads with the site it shows, not what the page claims", async () => {
@@ -429,8 +401,60 @@ test("a pop-up window's title always leads with the site it shows, not what the 
   assert.equal(browserPopupWindowTitle("https://example.com/", ""), "example.com");
   assert.equal(browserPopupWindowTitle("about:blank", ""), "about:blank");
   assert.equal(browserPopupWindowTitle("not a url", "Hi"), "Pop-up — Hi");
-  const host = await readFile("desktop/src/built-in-browser.ts", "utf8");
-  const popup = host.slice(host.indexOf("#configurePopup(window: BrowserWindow"));
-  assert.match(popup, /window\.on\("page-title-updated", \(event, title\) => \{\n\s*event\.preventDefault\(\);\n[^\n]*window\.setTitle\(browserPopupWindowTitle\(contents\.getURL\(\), title\)\);/);
-  assert.match(popup, /contents\.on\("did-navigate", retitle\);/);
+});
+
+test("completed downloads keep both files when another writer takes their requested name", async (t) => {
+  const folder = await mkdtemp(join(tmpdir(), "browser-downloads-"));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const one = stageBrowserDownload(folder, "Report.pdf");
+  const two = stageBrowserDownload(folder, "Report.pdf");
+  await writeFile(one.path, "first");
+  await writeFile(two.path, "second");
+  await writeFile(join(folder, "Report.pdf"), "mine");
+  const [first, second] = await Promise.all([one.publish(), two.publish()]);
+  await Promise.all([one.discard(), two.discard()]);
+  assert.equal(await readFile(first, "utf8"), "first");
+  assert.equal(await readFile(second, "utf8"), "second");
+  assert.equal(await readFile(join(folder, "Report.pdf"), "utf8"), "mine");
+  assert.equal((await readdir(folder)).length, 3);
+});
+
+test("browsing history omits address credentials and reports a failed Clear", async (t) => {
+  const folder = await mkdtemp(join(tmpdir(), "browser-history-"));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const path = join(folder, "history");
+  const history = new BrowserHistoryStore(path);
+  history.record("https://reader:password@example.org/report");
+  await history.flush();
+  assert.equal(new BrowserHistoryStore(path).recent()[0]?.url, "https://example.org/report");
+  await rm(path);
+  await mkdir(path);
+  await assert.rejects(history.clear(), /could not be cleared/);
+});
+
+test("a failed Forget leaves the saved permission visible and a retry removes it on disk", async t => {
+  const folder = await mkdtemp(join(tmpdir(), "browser-permissions-"));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const path = join(folder, "permissions");
+  const store = new BrowserSitePermissionStore(path);
+  const site = "https://example.org";
+  await store.set(site, ["camera"], "allow");
+  await rm(path);
+  await mkdir(path);
+  await assert.rejects(store.forget(site, "camera"), /could not be saved/);
+  assert.equal(store.get(site, "camera"), "allow");
+  await rm(path, { recursive: true });
+  await store.forget(site, "camera");
+  assert.equal(new BrowserSitePermissionStore(path).get(site, "camera"), null);
+});
+
+test("a completed download can still be revealed when its final name cannot be written", { skip: process.getuid?.() === 0 }, async t => {
+  const folder = await mkdtemp(join(tmpdir(), "browser-completed-download-"));
+  t.after(async () => { await chmod(folder, 0o700); await rm(folder, { recursive: true, force: true }); });
+  const download = stageBrowserDownload(folder, "report.txt");
+  await writeFile(download.path, "completed report");
+  await chmod(folder, 0o500);
+  const saved = await download.publish();
+  await download.discard();
+  assert.equal(await readFile(saved, "utf8"), "completed report");
 });

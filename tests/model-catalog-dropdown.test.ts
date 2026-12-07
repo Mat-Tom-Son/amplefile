@@ -3,52 +3,31 @@ import test from "node:test";
 import { createElement, useState } from "react";
 
 import { createDomHarness } from "./support/dom.js";
-import { ModelCatalogList, modelCatalogGroups, modelCatalogKey, modelVendor } from "../web-local/src/components/panes/ModelCatalogList.js";
+import { ModelCatalogList, modelCatalogKey } from "../web-local/src/components/panes/ModelCatalogList.js";
 import type { AgentModel } from "../web-local/src/types.js";
 
-const model = (id: string, name: string, provider = "openrouter"): AgentModel => ({ provider, providerName: provider === "openrouter" ? "OpenRouter" : "Anthropic", id, name, authConfigured: true, authSource: "stored", authType: "api_key", oauthSupported: false });
-const catalog: AgentModel[] = [
-  model("deepseek/deepseek-v4.1-flash", "DeepSeek: DeepSeek V4.1 Flash"),
-  model("deepseek/deepseek-v4.1", "DeepSeek: DeepSeek V4.1"),
-  model("anthropic/claude-sonnet-4.5", "Anthropic: Claude Sonnet 4.5"),
-  model("openai/gpt-5", "OpenAI: GPT-5"),
-  model("openai/gpt-5-mini", "OpenAI: GPT-5 Mini"),
-  model("google/gemini-2.5-pro", "Google: Gemini 2.5 Pro"),
-  model("google/gemini-2.5-flash", "Google: Gemini 2.5 Flash"),
-  model("meta-llama/llama-4-maverick", "Meta: Llama 4 Maverick"),
-  model("qwen/qwen3-coder", "Qwen: Qwen3 Coder"),
+const model = (id: string, name: string, group: string): AgentModel => ({
+  provider: "pi", providerName: "Pi", id, name, authConfigured: true, group: `Pi · ${group}`,
+});
+const catalog = [
+  model("deepseek/deepseek-v4.1-flash", "DeepSeek V4.1 Flash", "DeepSeek"),
+  model("anthropic/claude-sonnet-4.5", "Claude Sonnet 4.5", "Anthropic"),
+  model("openai/gpt-5-mini", "GPT-5 Mini", "OpenAI"),
+  model("google/gemini-2.5-pro", "Gemini 2.5 Pro", "Google"),
+  model("google/gemini-2.5-flash", "Gemini 2.5 Flash", "Google"),
+  model("qwen/qwen3-coder", "Qwen3 Coder", "Qwen"),
 ];
 
-test("vendors come from the name prefix, then the id prefix, then the provider", () => {
-  assert.equal(modelVendor(model("deepseek/deepseek-v4.1-flash", "DeepSeek: DeepSeek V4.1 Flash")), "DeepSeek");
-  assert.equal(modelVendor(model("z-ai/glm-4.6", "GLM 4.6")), "Z Ai");
-  assert.equal(modelVendor(model("claude-sonnet-4", "Claude Sonnet", "anthropic")), "Anthropic");
-  const groups = modelCatalogGroups(catalog, " GEM ");
-  assert.deepEqual(groups.map((group) => [group.vendor, group.models.map((item) => item.id)]), [["Google", ["google/gemini-2.5-flash", "google/gemini-2.5-pro"]]]);
-  assert.deepEqual(modelCatalogGroups(catalog, "").map((group) => group.vendor), ["Anthropic", "DeepSeek", "Google", "Meta", "OpenAI", "Qwen"]);
-});
-
-test("catalog aliases share their vendor heading and keep its spelling during search", () => {
-  const aliases = [
-    model("~openai/gpt-latest", "OpenAI GPT Latest"),
-    model("openai/gpt-5", "OpenAI: GPT-5"),
-    model("~moonshotai/kimi-latest", "MoonshotAI Kimi Latest"),
-    model("moonshotai/kimi-k2", "MoonshotAI: Kimi K2"),
-  ];
-  assert.deepEqual(modelCatalogGroups(aliases, "").map(group => [group.vendor, group.models.length]), [["MoonshotAI", 2], ["OpenAI", 2]]);
-  assert.deepEqual(modelCatalogGroups(aliases, "latest").map(group => [group.vendor, group.models.length]), [["MoonshotAI", 1], ["OpenAI", 1]]);
-});
-
-async function mount(t: Parameters<Parameters<typeof test>[1]>[0], models = catalog, groupByProvider = false) {
+async function mount(t: Parameters<Parameters<typeof test>[1]>[0], models = catalog) {
   const dom = await createDomHarness();
   t.after(() => dom.cleanup());
   const chosen: string[] = [];
   let submits = 0;
   function Screen() {
-    const [value, setValue] = useState(groupByProvider ? modelCatalogKey(models[0]!) : models[0]!.id);
+    const [value, setValue] = useState(modelCatalogKey(models[0]!));
     return createElement("form", { onSubmit: (event: { preventDefault: () => void }) => { event.preventDefault(); submits += 1; } },
       createElement("span", { id: "model-label" }, "Model"),
-      createElement(ModelCatalogList, { id: "ai-model", labelledBy: "model-label", models, value, groupByProvider, onChange: (next: string) => { chosen.push(next); setValue(next); } }),
+      createElement(ModelCatalogList, { id: "ai-model", labelledBy: "model-label", models, value, onChange: (next: string) => { chosen.push(next); setValue(next); } }),
       createElement("button", { type: "submit" }, "Save"));
   }
   await dom.render(createElement(Screen));
@@ -66,11 +45,11 @@ test("the closed control shows the chosen model and a click opens the searchable
   await ui.dom.act(() => ui.trigger().click());
   assert.equal(ui.trigger().getAttribute("aria-expanded"), "true");
   assert.equal(document.activeElement?.getAttribute("aria-label"), "Search models", "the search box takes focus when the list opens");
-  assert.deepEqual(Array.from(document.querySelectorAll(".model-catalog-vendor")).map((node) => node.textContent), ["Anthropic", "DeepSeek", "Google", "Meta", "OpenAI", "Qwen"]);
+  assert.deepEqual(Array.from(document.querySelectorAll(".model-catalog-vendor")).map((node) => node.textContent), ["Pi · Anthropic", "Pi · DeepSeek", "Pi · Google", "Pi · OpenAI", "Pi · Qwen"]);
   assert.equal(ui.options().length, catalog.length);
   await ui.dom.act(() => ui.options().find((option) => option.dataset.modelId === "openai/gpt-5-mini")!.click());
   assert.equal(ui.trigger().getAttribute("aria-expanded"), "false");
-  assert.deepEqual(ui.chosen, ["openai/gpt-5-mini"]);
+  assert.deepEqual(ui.chosen, [modelCatalogKey(catalog[2]!)]);
   assert.equal(ui.trigger().dataset.modelId, "openai/gpt-5-mini");
   assert.equal(document.activeElement, ui.trigger(), "focus returns to the closed control");
   assert.equal(ui.submits(), 0);
@@ -90,7 +69,7 @@ test("typing filters the list and Enter picks the first match without saving the
   await ui.dom.press("Escape", { isComposing: true });
   assert.equal(ui.trigger().getAttribute("aria-expanded"), "true", "Escape belongs to the input method during composition");
   await ui.dom.press("Enter");
-  assert.deepEqual(ui.chosen, ["google/gemini-2.5-flash"]);
+  assert.deepEqual(ui.chosen, [modelCatalogKey(catalog[4]!)]);
   assert.equal(ui.trigger().getAttribute("aria-expanded"), "false");
   assert.equal(ui.submits(), 0, "Enter in the search box never submits the enclosing form");
 });
@@ -115,38 +94,22 @@ test("arrow keys open onto the options, and Escape closes the list before the wi
   assert.deepEqual(ui.chosen, []);
 });
 
-test("a short list opens without a search box and a click outside closes it", async (t) => {
-  const ui = await mount(t, catalog.slice(0, 3));
-  await ui.dom.act(() => ui.trigger().click());
-  assert.equal(document.querySelector('[aria-label="Search models"]'), null);
-  assert.equal(document.activeElement?.getAttribute("data-model-id"), "deepseek/deepseek-v4.1-flash", "without a search box the chosen option takes focus");
-  await ui.dom.act(() => { document.body.dispatchEvent(new (window as unknown as { PointerEvent: typeof Event }).PointerEvent("pointerdown", { bubbles: true })); });
-  assert.equal(ui.trigger().getAttribute("aria-expanded"), "false");
-});
-
-test("connected-provider search and selection distinguish identical model ids", async t => {
+test("AI agent apps with the same model id can be searched and selected separately", async t => {
   const providers = [
-    { ...model("gpt-5", "GPT-5"), provider: "openai", providerName: "OpenAI" },
-    { ...model("gpt-5", "GPT-5"), provider: "openai-chatgpt", providerName: "ChatGPT" },
-    catalog[3]!,
+    { ...model("same-model", "Same Model", "Common"), provider: "claudeAgent", providerName: "Claude Code", group: undefined },
+    { ...model("same-model", "Same Model", "Common"), provider: "codex", providerName: "Codex", group: undefined },
   ];
-  assert.deepEqual(modelCatalogGroups(providers, "chatgpt", true).map(group => group.models.map(item => item.provider)), [["openai-chatgpt"]]);
-  const ui = await mount(t, providers, true);
+  const ui = await mount(t, providers);
   await ui.dom.act(() => ui.trigger().click());
-  assert.ok(document.querySelector('[aria-label="Search models"]'), "all-provider mode always starts with search");
   assert.equal(ui.options().filter(option => option.getAttribute("aria-selected") === "true").length, 1);
-  await ui.dom.act(() => ui.options().find(option => option.dataset.provider === "openai-chatgpt")!.click());
+  const search = document.activeElement as HTMLInputElement;
+  await ui.dom.act(() => {
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(search, "codex");
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  assert.deepEqual(ui.options().map((option) => option.dataset.provider), ["codex"]);
+  await ui.dom.act(() => ui.options()[0]!.click());
   assert.deepEqual(ui.chosen, [modelCatalogKey(providers[1]!)]);
-  assert.equal(ui.trigger().dataset.provider, "openai-chatgpt");
-  assert.match(ui.trigger().textContent!, /GPT-5ChatGPT/);
-});
-
-test("a closed model picker only reads the selected model's label", async t => {
-  let labelReads = 0;
-  const models = catalog.map(item => ({ ...item, get name() { labelReads++; return item.name; } }));
-  const ui = await mount(t, models);
-  assert.match(ui.trigger().textContent ?? "", /DeepSeek/);
-  assert.ok(labelReads < models.length, `read ${labelReads} labels while the picker was closed`);
-  await ui.dom.act(() => ui.trigger().click());
-  assert.equal(ui.options().length, models.length);
+  assert.equal(ui.trigger().dataset.provider, "codex");
+  assert.match(ui.trigger().textContent!, /Same ModelCodex/);
 });

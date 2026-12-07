@@ -14,7 +14,7 @@ export interface FileManagerHarness {
   module: typeof import("../../web-local/src/components/file-manager/FileManagerView.js");
   requests: Array<{ path: string; method: string; body?: unknown }>;
   /** The event streams the window opened, by path; a test sends frames through `onmessage`. */
-  streams: Map<string, { onmessage: ((event: { data: string }) => void) | null }>;
+  streams: Map<string, { onopen: (() => void) | null; onmessage: ((event: { data: string }) => void) | null }>;
 }
 
 export type ApiAnswer = (path: string, options: { method?: string; body?: unknown; signal?: AbortSignal }) => unknown;
@@ -24,8 +24,8 @@ export type ApiAnswer = (path: string, options: { method?: string; body?: unknow
  * module's path suffix (for example `file-manager-model.ts`); counts land in
  * the harness's `calls`.
  */
-export async function createFileManagerHarness(t: { after: (cleanup: () => void | Promise<void>) => void }, answer: ApiAnswer = () => undefined, counted: Record<string, string[]> = {}): Promise<FileManagerHarness & { calls: Record<string, number> }> {
-  const dom = await createDomHarness();
+export async function createFileManagerHarness(t: { after: (cleanup: () => void | Promise<void>) => void }, answer: ApiAnswer = () => undefined, counted: Record<string, string[]> = {}, url?: string): Promise<FileManagerHarness & { calls: Record<string, number> }> {
+  const dom = await createDomHarness(url);
   const realApi = await import("../../web-local/src/lib/api.js");
   const requests: FileManagerHarness["requests"] = [];
   const api = async (path: string, options: { method?: string; body?: unknown; signal?: AbortSignal } = {}) => {
@@ -34,7 +34,7 @@ export async function createFileManagerHarness(t: { after: (cleanup: () => void 
     if (value === undefined) throw new Error(`Unexpected UI request: ${path}`);
     return value;
   };
-  const streams = new Map<string, { onmessage: ((event: { data: string }) => void) | null }>();
+  const streams = new Map<string, { onopen: (() => void) | null; onmessage: ((event: { data: string }) => void) | null }>();
   const createEventSource = (path: string) => {
     const stream: { onmessage: ((event: { data: string }) => void) | null; onopen: null; onerror: null; lastEventId: string; close(): void } = {
       onmessage: null, onopen: null, onerror: null, lastEventId: "", close() { closed = true; },
@@ -76,7 +76,7 @@ export async function createFileManagerHarness(t: { after: (cleanup: () => void 
       }
       if (url === "test:file-manager-css") return { format: "module", source: "export default '';", shortCircuit: true };
       if (url === "test:file-manager-api") return { format: "module", source: Object.keys(mocked).map((name) =>
-        `export const ${name}=${typeof (mocked as Record<string, unknown>)[name] === "function" ? `(...args)=>globalThis.__fileManagerApi.${name}(...args)` : `globalThis.__fileManagerApi.${name}`};`).join("\n"), shortCircuit: true };
+        `export const ${name}=${typeof (mocked as Record<string, unknown>)[name] === "function" && name !== "ApiError" && name !== "ChatQueueConflict" ? `(...args)=>globalThis.__fileManagerApi.${name}(...args)` : `globalThis.__fileManagerApi.${name}`};`).join("\n"), shortCircuit: true };
       if (/\.(?:png|svg|jpe?g|webp)(?:\?|$)/u.test(url)) return { format: "module", source: `export default ${JSON.stringify(url)};`, shortCircuit: true };
       return next(url, context);
     },

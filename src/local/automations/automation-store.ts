@@ -16,7 +16,6 @@ import {
   ampleFileAutomationBounds,
   ampleFileAutomationDigest,
   ampleFileAutomationReferencedConnectedFolderIds,
-  ampleFileAutomationRetiredFeature,
   type AmpleFileAutomationDeclaration,
 } from "./automation-declarations.js";
 
@@ -195,6 +194,8 @@ export type AmpleFileAutomationStoreErrorCode =
   | "BOUND_EXCEEDED"
   | "HEALTH_INVALID"
   | "DIGEST_MISMATCH";
+
+export const automationNotFoundMessage = "No Automation has this id on this computer. Choose one in Settings → Automations or run 'amplefile automations list'.";
 
 export class AmpleFileAutomationStoreError extends Error {
   readonly code: AmpleFileAutomationStoreErrorCode;
@@ -455,19 +456,6 @@ export interface AmpleFileAutomationStoreStatus {
   damageReason?: string;
   automationCount: number;
   enabledCount: number;
-  /** Stored automations left out on load because they use a retired feature. */
-  retiredAutomations?: AmpleFileRetiredAutomation[];
-}
-
-/**
- * A stored automation that names a retired feature (a Check, for example).
- * It is left out on load, on its own: the rest of the
- * store loads and keeps running, and the next write leaves it out of the file.
- */
-export interface AmpleFileRetiredAutomation {
-  id: string;
-  title?: string;
-  reason: string;
 }
 
 export interface AmpleFileAutomationStoreOptions {
@@ -500,7 +488,6 @@ export class AmpleFileAutomationStore {
   readonly receipts: AmpleFileAutomationReceipts;
   readonly #now: () => Date;
   readonly #damageReason: string | null;
-  readonly #retired: AmpleFileRetiredAutomation[];
   #file: AutomationStoreFileShape;
   #queue: Promise<unknown> = Promise.resolve();
 
@@ -510,14 +497,12 @@ export class AmpleFileAutomationStore {
     now: () => Date,
     file: AutomationStoreFileShape,
     damageReason: string | null,
-    retired: AmpleFileRetiredAutomation[],
   ) {
     this.path = path;
     this.receipts = receipts;
     this.#now = now;
     this.#file = file;
     this.#damageReason = damageReason;
-    this.#retired = retired;
   }
 
   static async create(options: AmpleFileAutomationStoreOptions = {}): Promise<AmpleFileAutomationStore> {
@@ -525,10 +510,7 @@ export class AmpleFileAutomationStore {
     const now = options.now ?? (() => new Date());
     const receipts = options.receipts ?? new AmpleFileAutomationReceipts({ now });
     const loaded = await loadAutomationStoreFile(path);
-    for (const retired of loaded.retired) {
-      console.warn(`AmpleFile left out the stored automation ${retired.id}${retired.title ? ` ("${retired.title}")` : ""}: ${retired.reason}.`);
-    }
-    return new AmpleFileAutomationStore(path, receipts, now, loaded.file, loaded.damageReason, loaded.retired);
+    return new AmpleFileAutomationStore(path, receipts, now, loaded.file, loaded.damageReason);
   }
 
   status(): AmpleFileAutomationStoreStatus {
@@ -539,7 +521,6 @@ export class AmpleFileAutomationStore {
       damaged: false,
       automationCount: this.#file.automations.length,
       enabledCount: this.#file.automations.filter((automation) => automation.health === "enabled").length,
-      ...(this.#retired.length ? { retiredAutomations: this.#retired.map((retired) => ({ ...retired })) } : {}),
     };
   }
 
@@ -860,7 +841,7 @@ export class AmpleFileAutomationStore {
     if (!automation) {
       throw new AmpleFileAutomationStoreError(
         "NOT_FOUND",
-        "No automation has this id. A proposal holds no authority; enabling pins the exact declaration before anything runs.",
+        automationNotFoundMessage,
       );
     }
     return automation;
@@ -990,11 +971,10 @@ function emptyFile(): AutomationStoreFileShape {
 
 async function loadAutomationStoreFile(
   path: string,
-): Promise<{ file: AutomationStoreFileShape; damageReason: string | null; retired: AmpleFileRetiredAutomation[] }> {
+): Promise<{ file: AutomationStoreFileShape; damageReason: string | null }> {
   const damaged = (reason: string) => ({
     file: emptyFile(),
     damageReason: `The automation store at ${path} ${reason}.`,
-    retired: [],
   });
   let text: string;
   try {
@@ -1003,7 +983,7 @@ async function loadAutomationStoreFile(
     text = await readFile(path, "utf8");
   } catch (caught) {
     if ((caught as NodeJS.ErrnoException)?.code === "ENOENT") {
-      return { file: emptyFile(), damageReason: null, retired: [] };
+      return { file: emptyFile(), damageReason: null };
     }
     return damaged(`could not be read (${caught instanceof Error ? caught.message : String(caught)})`);
   }
@@ -1024,16 +1004,9 @@ async function loadAutomationStoreFile(
   }
   if (!Array.isArray(record.automations)) return damaged("does not list its automations");
   const automations: AmpleFileAutomationRecord[] = [];
-  const retired: AmpleFileRetiredAutomation[] = [];
   const ids = new Set<string>();
   for (const [index, candidate] of record.automations.entries()) {
-    // A record whose declaration names a retired feature is left out on its
-    // own; one such record never takes the other automations down with it.
-    const retiredAutomation = retiredAutomationRecord(candidate);
-    if (retiredAutomation) {
-      retired.push(retiredAutomation);
-      continue;
-    }
+    if (retiredDeclaration(candidate?.declaration)) continue;
     const issue = automationRecordIssue(candidate);
     if (issue) return damaged(`holds an invalid automation at index ${index}: ${issue}`);
     const automation = candidate as AmpleFileAutomationRecord;
@@ -1041,20 +1014,18 @@ async function loadAutomationStoreFile(
     ids.add(automation.declaration.id);
     automations.push(structuredClone(automation));
   }
-  return { file: { schemaVersion: AMPLEFILE_AUTOMATION_STORE_SCHEMA_VERSION, automations }, damageReason: null, retired };
+  return { file: { schemaVersion: AMPLEFILE_AUTOMATION_STORE_SCHEMA_VERSION, automations }, damageReason: null };
 }
 
-function retiredAutomationRecord(candidate: unknown): AmpleFileRetiredAutomation | null {
-  if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) return null;
-  const declaration = (candidate as Record<string, unknown>).declaration;
-  const reason = ampleFileAutomationRetiredFeature(declaration);
-  if (reason === null) return null;
-  const fields = declaration as Record<string, unknown>;
-  const text = (value: unknown) => typeof value === "string" && value.trim()
-    ? scrubText(value.trim().slice(0, 160))
-    : undefined;
-  const title = text(fields.title);
-  return { id: text(fields.id) ?? "(unnamed automation)", ...(title ? { title } : {}), reason };
+/** These declarations lost their trigger, step, or input when Checks retired. */
+function retiredDeclaration(value: unknown): boolean {
+  if (!value || typeof value !== "object") return false;
+  const declaration = value as { trigger?: { kind?: unknown }; version?: unknown; steps?: unknown };
+  if (declaration.trigger?.kind === "on-settled") return true;
+  return Array.isArray(declaration.steps) && declaration.steps.some(step =>
+    step?.kind === "check" || (typeof declaration.version === "number" && declaration.version >= 4
+      && (step?.kind === "chat" || step?.kind === "agent") && typeof step.message === "string"
+      && /\{\{\s*trigger\.findings\s*\}\}/u.test(step.message)));
 }
 
 const AUTOMATION_RECORD_KEYS = [

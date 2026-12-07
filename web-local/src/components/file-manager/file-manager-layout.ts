@@ -12,7 +12,7 @@ import { fileKindLabel } from "./file-manager-model";
 /** Folders at or below this many items draw every row; larger ones draw only the rows in view. */
 export const fullyDrawnItemLimit = 300;
 /** Rows drawn past each edge of the view, so a quick scroll never shows a gap. */
-export const windowOverscan = 8;
+const windowOverscan = 8;
 /**
  * What a one-level listing asks for: the host's largest one-level bound, so
  * an ordinary large folder is complete (the listing still says when a folder
@@ -21,7 +21,7 @@ export const windowOverscan = 8;
 export const folderListingMaxEntries = 200_000;
 
 /** A run of items, `end` exclusive. */
-export interface ItemRange { start: number; end: number }
+interface ItemRange { start: number; end: number }
 
 /**
  * The items a scrolled list draws: those whose band overlaps the view, plus
@@ -77,7 +77,7 @@ export function revealScrollTop(input: { index: number; itemSize: number; offset
 }
 
 /** A selection rectangle in the scrolled content's coordinates. */
-export interface BandRect { left: number; top: number; right: number; bottom: number }
+interface BandRect { left: number; top: number; right: number; bottom: number }
 
 /** The rectangle between where a drag started and where the pointer is now. */
 export function bandRect(start: { x: number; y: number }, current: { x: number; y: number }): BandRect {

@@ -11,6 +11,9 @@ export class AppLifetimeResource<T extends CloseableAppResource> {
   private creating: Promise<T> | null = null;
   private closing: Promise<void> | null = null;
 
+  /** Setup actions may use an already running service without starting it. */
+  get current(): T | null { return this.value; }
+
   ensure(create: () => Promise<T>): Promise<T> {
     if (this.value) return Promise.resolve(this.value);
     if (this.creating) return this.creating;

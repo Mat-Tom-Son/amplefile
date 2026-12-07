@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -12,8 +12,10 @@ assert.ok(!launcherFallback || (executable.endsWith(".AppImage") && args.length 
 const root = await mkdtemp(join(tmpdir(), "amplefile-sandbox-refusal-"));
 let shim;
 try {
+  const home = join(root, "home");
+  await mkdir(home, { mode: 0o700 });
   const env = { ...process.env, AMPLEFILE_STATE_DIR: join(root, "state"), AMPLEFILE_DESKTOP_STATE_DIR: join(root, "state"),
-    AMPLEFILE_AGENT_DIR: join(root, "pi"), AMPLEFILE_DISABLE_LOGIN_SHELL_ENV: "1" };
+    HOME: home, PI_CODING_AGENT_DIR: join(root, "pi"), AMPLEFILE_DISABLE_LOGIN_SHELL_ENV: "1" };
   delete env.ELECTRON_RUN_AS_NODE; delete env.NODE_OPTIONS;
   if (launcherFallback) {
     shim = await mkdtemp(join(tmpdir(), "amplefile-appimage-unshare-"));
@@ -32,7 +34,7 @@ try {
   } finally { clearTimeout(timeout); }
   assert.equal(code, 1, `Unsafe launch must fail immediately: ${output}`);
   assert.match(output, /AmpleFile requires the Chromium sandbox/);
-  assert.deepEqual(await readdir(root), [], "Unsafe launch must not initialize a profile or Pi resources");
+  assert.deepEqual(await readdir(root), ["home"], "Unsafe launch must not initialize user or engine state");
   console.log(`PASS Linux sandbox refusal (${launcherFallback ? "automatic AppImage fallback" : "explicit switch"}): exits before initializing user state`);
 } finally {
   await rm(root, { recursive: true, force: true });

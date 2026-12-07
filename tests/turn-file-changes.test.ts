@@ -3,9 +3,12 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { maxTurnFileChanges, parseTurnFileChanges, turnFileChanges } from "../src/local/agent/turn-file-changes.js";
+import { parseTurnFileChanges, turnFileChanges } from "../src/local/agent/turn-file-changes.js";
 import { AmpleFileTurnStore } from "../src/local/agent/turn-store.js";
 import type { ConnectedFolderCheckpoint } from "../src/local/history.js";
+
+/** The most changed files one turn lists. */
+const maxTurnFileChanges = 64;
 
 const file = (path: string, hash = "a") => ({ path, hashSha256: hash.repeat(64), sizeBytes: 8, modifiedAt: "2026-09-07T12:00:00.000Z" });
 const checkpoint = (id: string, files: ReturnType<typeof file>[]): ConnectedFolderCheckpoint => ({ schemaVersion: "0.2.0", checkpointId: id,

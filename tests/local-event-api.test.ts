@@ -1,15 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, mkdir, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startLocalApi } from "../src/local/server.js";
 
 test("multiplex transport retains renderer session/origin authorization and rejects arbitrary routes before streaming", async () => {
   const root = await mkdtemp(join(tmpdir(), "amplefile-multiplex-auth-"));
-  const agentDir = join(root, "agent"); await mkdir(agentDir);
   const api = await startLocalApi({ port: 0, stateBase: join(root, "state"), connectedFolderBase: join(root, "connected-folders"), loadEnv: false,
-    appMode: "desktop", sessionToken: "synthetic-renderer-session", piRuntimeProvider: { async resolveRuntime() { return { agentDir }; } },
+    appMode: "desktop", sessionToken: "synthetic-renderer-session",
   });
   const body = JSON.stringify({ subscriptions: [{ id: "control", path: "/api/amplefile-agent/control-events" }] });
   const controller = new AbortController();
@@ -37,9 +36,8 @@ test("multiplex transport retains renderer session/origin authorization and reje
 
 test("subscriptions are added to and removed from an open connection without reopening the others", { timeout: 20_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), "amplefile-multiplex-update-"));
-  const agentDir = join(root, "agent"); await mkdir(agentDir);
   const api = await startLocalApi({ port: 0, stateBase: join(root, "state"), connectedFolderBase: join(root, "connected-folders"), loadEnv: false,
-    appMode: "desktop", sessionToken: "synthetic-renderer-session", piRuntimeProvider: { async resolveRuntime() { return { agentDir }; } },
+    appMode: "desktop", sessionToken: "synthetic-renderer-session",
   });
   const headers = { "content-type": "application/json", "x-amplefile-session": "synthetic-renderer-session" };
   const controller = new AbortController();

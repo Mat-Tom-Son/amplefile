@@ -510,10 +510,6 @@ export function thumbnailServiceFor(stateRoot = ampleFileStateRoot()): Thumbnail
 }
 
 /** Stops every service's PDF worker (the local API closing). */
-export async function closeThumbnailServices(): Promise<void> {
-  await Promise.all([...services.values()].map((service) => service.close()));
-}
-
 /**
  * The file's version as the window's listing can name it: its size and its
  * modification time in whole milliseconds (`sizeBytes` and `Date.parse(updatedAt)`

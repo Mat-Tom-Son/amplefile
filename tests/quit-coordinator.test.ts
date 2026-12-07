@@ -1,89 +1,121 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { GracefulQuitCoordinator, type QuitPreparationOutcome } from "../desktop/src/quit-coordinator.js";
+import { GracefulQuitCoordinator } from "../desktop/src/quit-coordinator.js";
 
-function nextTurn(): Promise<void> {
-  return new Promise((resolve) => setImmediate(resolve));
+function nativeEvent() {
+  return { defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
 }
 
-test("graceful quit prepares once and resumes Electron on a deferred turn", async () => {
-  let prepareCalls = 0;
-  let quitCalls = 0;
-  let resolvePreparation: ((outcome: QuitPreparationOutcome) => void) | null = null;
-  const deferred: Array<() => void> = [];
+function desktop() {
+  const services = { api: true, engine: true, actToken: true };
+  const windows = new Set(["file manager", "popover"]);
+  const drained = Promise.withResolvers<void>();
+  const exiting = Promise.withResolvers<void>();
+  let exits = 0;
+  let drains = 0;
   const coordinator = new GracefulQuitCoordinator({
-    prepare: () => {
-      prepareCalls += 1;
-      return new Promise((resolve) => { resolvePreparation = resolve; });
+    installOnQuit: async () => false,
+    shutdown: async () => {
+      drains++;
+      // A live renderer can reopen its event stream and keep API close waiting.
+      assert.equal(windows.size, 0);
+      services.api = services.engine = services.actToken = false;
+      await drained.promise;
     },
-    quit: () => { quitCalls += 1; },
-    defer: (callback) => { deferred.push(callback); },
+    exit() { exits++; exiting.resolve(); },
+    onError: assert.fail,
   });
+  function quit(veto?: "before-quit" | "close" | "beforeunload") {
+    const before = nativeEvent();
+    coordinator.beforeQuit(before);
+    if (veto === "before-quit") before.preventDefault();
+    if (before.defaultPrevented) return;
+    for (const window of windows) {
+      const close = nativeEvent();
+      coordinator.observeVeto(close);
+      if (veto === "close") close.preventDefault();
+      if (close.defaultPrevented) return;
+      if (veto === "beforeunload") {
+        coordinator.observeVeto(nativeEvent(), true);
+        return;
+      }
+      windows.delete(window);
+    }
+    const will = nativeEvent();
+    coordinator.willQuit(will);
+    assert.ok(will.defaultPrevented, "wait for accepted work and journals to drain");
+  }
+  return { coordinator, windows, services, quit, drained, exiting, exits: () => exits, drains: () => drains };
+}
 
-  coordinator.requestQuit();
-  coordinator.requestQuit();
-  assert.equal(prepareCalls, 1);
-  assert.equal(coordinator.shouldPreventNativeQuit(), true);
-  assert.equal(quitCalls, 0);
-
-  resolvePreparation?.("quit");
-  await nextTurn();
-  assert.equal(coordinator.shouldPreventNativeQuit(), false);
-  assert.equal(deferred.length, 1);
-  assert.equal(quitCalls, 0, "quit must not re-enter the native menu termination cycle");
-
-  deferred.shift()?.();
-  assert.equal(quitCalls, 1);
+test("native Quit closes every window before teardown and requests exit exactly once", async () => {
+  const app = desktop();
+  app.quit();
+  assert.equal(app.windows.size, 0);
+  app.quit();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(app.drains(), 1);
+  assert.deepEqual(app.services, { api: false, engine: false, actToken: false });
+  assert.equal(app.exits(), 0);
+  app.drained.resolve();
+  await app.exiting.promise;
+  app.coordinator.exit();
+  assert.equal(app.exits(), 1);
 });
 
-test("an updater handoff allows native termination without scheduling a competing quit", async () => {
-  let quitCalls = 0;
-  const deferred: Array<() => void> = [];
+for (const veto of ["before-quit", "close", "beforeunload"] as const) {
+  test(`a ${veto} veto leaves the window, API, engine and act token serving until the next Quit`, async () => {
+    const app = desktop();
+    app.quit(veto);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(app.coordinator.quitting, false);
+    assert.equal(app.windows.size, 2);
+    assert.deepEqual(app.services, { api: true, engine: true, actToken: true });
+    assert.equal(app.drains(), 0);
+    assert.equal(app.exits(), 0);
+    app.quit();
+    app.drained.resolve();
+    await app.exiting.promise;
+    assert.equal(app.exits(), 1);
+  });
+}
+
+test("an already staged update owns termination after one shared shutdown", async () => {
+  let drains = 0;
+  let exits = 0;
+  const handedOff = Promise.withResolvers<void>();
   const coordinator = new GracefulQuitCoordinator({
-    prepare: async () => "handoff",
-    quit: () => { quitCalls += 1; },
-    defer: (callback) => { deferred.push(callback); },
+    installOnQuit: async () => {
+      await coordinator.prepareForUpdate();
+      const before = nativeEvent();
+      coordinator.beforeQuit(before);
+      const will = nativeEvent();
+      coordinator.willQuit(will);
+      assert.equal(before.defaultPrevented || will.defaultPrevented, false);
+      handedOff.resolve();
+      return true;
+    },
+    shutdown: async () => { drains++; },
+    exit: () => { exits++; },
+    onError: assert.fail,
   });
-
-  coordinator.requestQuit();
-  await nextTurn();
-
-  assert.equal(coordinator.shouldPreventNativeQuit(), false);
-  assert.equal(deferred.length, 0);
-  assert.equal(quitCalls, 0);
+  coordinator.beforeQuit(nativeEvent());
+  coordinator.willQuit(nativeEvent());
+  await handedOff.promise;
+  assert.equal(drains, 1);
+  assert.equal(exits, 0);
 });
 
-test("unexpected preparation failures are reported but cannot strand the app", async () => {
+test("cleanup failure after the windows have closed still exits", async () => {
+  const exited = Promise.withResolvers<void>();
+  const failure = new Error("cleanup failed");
   const errors: unknown[] = [];
-  let quitCalls = 0;
   const coordinator = new GracefulQuitCoordinator({
-    prepare: async () => { throw new Error("cleanup broke"); },
-    quit: () => { quitCalls += 1; },
-    onError: (error) => { errors.push(error); },
+    installOnQuit: async () => false, shutdown: async () => { throw failure; },
+    onError: error => errors.push(error), exit: exited.resolve,
   });
-
-  coordinator.requestQuit();
-  await nextTurn();
-  await nextTurn();
-
-  assert.equal(errors.length, 1);
-  assert.equal(coordinator.shouldPreventNativeQuit(), false);
-  assert.equal(quitCalls, 1);
-});
-
-test("pre-authorized CLI and updater exits pass through without preparing again", async () => {
-  let prepareCalls = 0;
-  let quitCalls = 0;
-  const coordinator = new GracefulQuitCoordinator({
-    prepare: async () => { prepareCalls += 1; return "quit"; },
-    quit: () => { quitCalls += 1; },
-  });
-
-  coordinator.allowNativeQuit();
-  coordinator.requestQuit();
-  await nextTurn();
-
-  assert.equal(prepareCalls, 0);
-  assert.equal(quitCalls, 1);
+  coordinator.willQuit(nativeEvent());
+  await exited.promise;
+  assert.deepEqual(errors, [failure]);
 });

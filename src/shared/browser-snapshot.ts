@@ -43,7 +43,7 @@ export function backendNodeIdForRef(ref: string): number | null {
   return Number.isSafeInteger(id) && id > 0 ? id : null;
 }
 
-export function formatAccessibilitySnapshot(nodes: AccessibilityNode[]): string {
+export function formatAccessibilitySnapshot(nodes: AccessibilityNode[], frame?: string): string {
   const byId = new Map(nodes.map((node) => [node.nodeId, node]));
   const root = nodes.find((node) => !node.parentId || !byId.has(node.parentId));
   if (!root) return "";
@@ -106,7 +106,7 @@ export function formatAccessibilitySnapshot(nodes: AccessibilityNode[]): string 
       const url = typeof properties.get("url") === "string" ? String(properties.get("url")) : "";
       if (url && !url.startsWith("javascript:")) parts.push(`→ ${truncate(url, maxUrlLength)}`);
     }
-    if (refable) parts.push(`[ref=${browserRef(node.backendDOMNodeId!)}]`);
+    if (refable) parts.push(`[ref=${browserRef(node.backendDOMNodeId!)}${frame ? "@" + frame : ""}]`);
     const text = name ? null : onlyText(node);
     if (text && text.length) {
       lines.push(`${parts.join(" ")}: ${truncate(text.join(" "), maxNameLength)}`);

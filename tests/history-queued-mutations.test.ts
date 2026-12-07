@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
+import { holdOrFail, startFakeEngineChats } from "./support/engine.js";
 
 import { ampleFileAutomationDigest, normalizeAmpleFileAutomationDeclaration } from "../src/local/automations/automation-declarations.js";
 import { withConnectedFolderHistoryOperation } from "../src/local/connected-folder.js";
@@ -20,16 +21,13 @@ type Api = Awaited<ReturnType<typeof startLocalApi>>;
 
 async function sandboxApi(t: TestContext): Promise<{ api: Api; release: () => void; hold: (root: string) => Promise<void> }> {
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-history-queued-"));
-  await mkdir(join(sandbox, "agent", "extensions"), { recursive: true });
-  await writeFile(join(sandbox, "agent", "extensions", "hold.ts"), `export default function (pi) {
-    pi.registerCommand("hold", { description: "A test turn", handler: async () => "held" });
-  }\n`, "utf8");
+  const chats = await startFakeEngineChats(holdOrFail(0));
   const api = await startLocalApi({
     port: 0,
     stateBase: join(sandbox, "state"),
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
-    piRuntimeProvider: { async resolveRuntime() { return { agentDir: join(sandbox, "agent") }; } },
+    engine: chats.engine,
   });
   const releases: Array<() => void> = [];
   const held: Promise<void>[] = [];

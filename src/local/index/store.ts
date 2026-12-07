@@ -20,40 +20,10 @@ import { deflateRawSync, inflateRawSync } from "node:zlib";
 
 import { readerFormat } from "./document-formats.js";
 import { extname } from "node:path";
-import { isStructuredExport, indexExtractionBounds, indexedContentKindForPath } from "./extract.js";
+import { indexedContentKindForPath } from "./extract.js";
 import { connectedFolderStateDir } from "../state-paths.js";
 import { isPdfNotReadReason, pdfNotReadReasons, type PdfNotReadReason } from "./reader-contract.js";
 
-/**
- * 2: code and data are indexed by words only (`code` kind); prose chunks are
- * embedded as at most six passages, stored one row per chunk as sign bits;
- * chunk text is stored once, deflated, under a contentless full-text index.
- * A version-1 index is deleted and rebuilt, never mixed.
- * 3: files keep a count of extraction attempts, so a file whose helper failed
- * is retried a few times instead of never.
- * 4: files keep when a retry is due, so retries are spaced by time and a file
- * given up on is tried again on a slow schedule.
- * 5: files record a read in progress, reads that never finished (the app
- * stopped), the launch of the last try, why a file was given up on, and how
- * many slow retries it has had, so a file that stops the app is tried a
- * bounded number of times and slow retries back off.
- * 6: one vector per prose chunk from the llama.cpp embedder, stored as 8-bit
- * integers with one scale; the sign-bit, per-passage, per-language vectors
- * of the macOS embedder are gone.
- * 7: chunks keep strikes against them: passes in which a chunk ended the
- * embedding worker on its own. Only a chunk struck in two passes is recorded
- * without a vector, and it is tried again on a slow schedule.
- * 8: files keep the reader version that read a PDF and the reader's tries of
- * its bytes, and why a PDF was not read. A version-7 index is migrated in
- * place: the columns are added and PDFs not indexed are read again.
- * 9: content outcomes replace retry dates and launch numbers, in place.
- * 10: Chat change identity and partial coverage, preserving chunks and vectors.
- * 11: file content keys distinguish extraction kinds. Existing matching keys remain valid.
- * 12: more formats and local OCR. 13: revisit emails, TIFFs and incomplete scans.
- * 14: retry empty Office documents and pictures, cut passages and binary-classified logs.
- * 15: revisit binary classifications and check OCR-enabled PDFs for mixed page content.
- * 16: pin exact file identity and change time for incremental reads and freshness checks.
- */
 export const connectedFolderIndexSchemaVersion = 16;
 
 /** Content kinds whose chunks are embedded (kept in step with `embeddedContentKinds` in extract.ts). */
@@ -286,9 +256,8 @@ export class ConnectedFolderIndexStore {
           db.exec(schema);
           db.exec(`PRAGMA user_version = ${connectedFolderIndexSchemaVersion}`);
           db.exec("COMMIT");
-        } else if (version >= 7 && version <= connectedFolderIndexSchemaVersion) {
-          validateTables(db, version);
-          if (version < connectedFolderIndexSchemaVersion) migrateIndex(db);
+        } else if (version === connectedFolderIndexSchemaVersion) {
+          validateTables(db);
         } else {
           throw new UnsupportedIndexSchema("The index database has another schema version.");
         }
@@ -715,9 +684,9 @@ export class ConnectedFolderIndexStore {
 
 class UnsupportedIndexSchema extends Error {}
 
-function validateTables(db: DatabaseSync, version = connectedFolderIndexSchemaVersion): void {
+function validateTables(db: DatabaseSync): void {
   const tables = new Set(db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all().map(row => row.name));
-  for (const name of ["meta", "files", "conversations", "chat_messages", "contents", "chunks", "vectors", version < 9 ? "embed_strikes" : "embedding_tries",
+  for (const name of ["meta", "files", "conversations", "chat_messages", "contents", "chunks", "vectors", "embedding_tries",
     "chunk_text", "chunk_text_data", "chunk_text_idx", "chunk_text_docsize", "chunk_text_config"]) {
     if (!tables.has(name)) throw new UnsupportedIndexSchema(`Missing index table: ${name}.`);
   }
@@ -728,97 +697,6 @@ export class IndexReadUnavailable extends Error {}
 
 export function isIndexReadFailure(error: unknown): boolean {
   return error instanceof IndexReadUnavailable || (error as NodeJS.ErrnoException)?.code === "ERR_SQLITE_ERROR";
-}
-
-/** Preserve content, FTS rowids and encoded vectors across supported schema versions. */
-function migrateIndex(db: DatabaseSync): void {
-  try {
-    db.exec("BEGIN IMMEDIATE");
-    const version = Number(db.prepare("PRAGMA user_version").get()!.user_version);
-    if (version === 7) {
-      db.exec(`ALTER TABLE files ADD COLUMN reader_version INTEGER NOT NULL DEFAULT 0;
-        ALTER TABLE files ADD COLUMN reader_tries INTEGER NOT NULL DEFAULT 0;
-        UPDATE files SET status = 'pending', attempts = 0, in_progress = 0, crashes = 0, reason = NULL
-          WHERE lower(path) LIKE '%.pdf' AND status NOT IN ('indexed', 'not-downloaded')`);
-    }
-    if (version === 7 || version === 8) {
-      db.exec(`${embeddingTriesSchema}
-        INSERT INTO embedding_tries SELECT chunk_id, embedder, CASE WHEN slow_retries > 0 THEN 2 ELSE 1 END FROM embed_strikes;
-        DROP TABLE embed_strikes;
-        UPDATE files SET status = 'read-failed', reason = NULL WHERE reason = 'failed' OR (status = 'pending' AND attempts > 0 AND in_progress = 0);
-        UPDATE files SET reason = 'interrupted', crashes = min(2, crashes) WHERE crashes > 0 OR reason = 'stopped-the-app';
-        UPDATE files SET status = 'unreadable' WHERE reason = 'interrupted' AND crashes = 2 AND in_progress = 0;
-        ALTER TABLE files RENAME COLUMN crashes TO unfinished_reads;
-        ALTER TABLE files DROP COLUMN attempts;
-        ALTER TABLE files DROP COLUMN attempt_launch;
-        ALTER TABLE files DROP COLUMN retry_after;
-        ALTER TABLE files DROP COLUMN slow_retries;
-        DELETE FROM meta WHERE key IN ('launch', 'embedPass', 'embedHoldPasses', 'embedHoldUntil')`);
-    }
-    if (version === 7 || version === 8 || version === 9) {
-      db.exec(`ALTER TABLE conversations DROP COLUMN size;
-        ALTER TABLE conversations DROP COLUMN mtime_ms;
-        ALTER TABLE conversations ADD COLUMN identity TEXT;
-        ALTER TABLE conversations ADD COLUMN truncated INTEGER NOT NULL DEFAULT 0;
-        UPDATE meta SET value = 'false' WHERE key = 'chatsComplete' AND EXISTS (SELECT 1 FROM conversations)`);
-    }
-    if (version < 12) {
-      db.function("file_kind", { deterministic: true }, path => indexedContentKindForPath(String(path)));
-      db.exec(`UPDATE files SET status = 'pending' WHERE status = 'indexed' AND EXISTS
-        (SELECT 1 FROM contents c WHERE c.sha256 = files.sha256 AND c.kind <> file_kind(files.path))`);
-      db.function("new_reader", { deterministic: true }, path => Number(Boolean(readerFormat(extname(String(path))))));
-      // Revisit unread formats and empty scanned PDFs. Searchable Office files keep their locations and vectors.
-      db.exec(`UPDATE files SET status = 'pending', reader_tries = 0, reason = NULL
-        WHERE new_reader(path) AND (status IN ('unsupported','binary','unreadable') OR
-          (lower(path) LIKE '%.pdf' AND status = 'indexed'))`);
-    }
-    if (version < 13) db.exec(`UPDATE files SET status = 'pending', reader_tries = 0, reason = NULL
-      WHERE status NOT IN ('pending','not-downloaded','too-large') AND (
-        lower(path) LIKE '%.eml' OR lower(path) LIKE '%.tif' OR lower(path) LIKE '%.tiff' OR
-        (lower(path) LIKE '%.pdf' AND (status = 'unreadable' OR EXISTS
-          (SELECT 1 FROM contents WHERE sha256 = files.sha256 AND (truncated = 1 OR chunk_count = 0)))))`);
-    if (version < 14) {
-      // Mark every alias before invalidating the old extraction. Requeueing just the file
-      // would reuse its old content row and silently discard the new reader's result.
-      db.function("reader_format", { deterministic: true }, path => readerFormat(extname(String(path))) ?? "");
-      db.function("partial_export", { deterministic: true }, path => Number(isStructuredExport(String(path))));
-      db.exec(`CREATE TEMP TABLE revisit (sha256 TEXT PRIMARY KEY);
-        INSERT OR IGNORE INTO revisit SELECT c.sha256 FROM files f JOIN contents c ON c.sha256 = f.sha256
-          WHERE (c.truncated = 1 AND c.kind IN ('text','markdown','code','docx','xlsx','pptx'))
-             OR (c.chunk_count = 0 AND reader_format(f.path) IN ('picture','docx','xlsx','pptx'));
-        DELETE FROM revisit WHERE sha256 IN (SELECT sha256 FROM chat_messages);
-        UPDATE files SET status = 'pending', reason = NULL, reader_tries = 0
-          WHERE (status = 'indexed' AND sha256 IN (SELECT sha256 FROM revisit))
-             OR (status = 'binary' AND lower(path) LIKE '%.log')
-             OR (status = 'too-large' AND partial_export(path) AND size <= ${indexExtractionBounds.maxExportBytes});
-        CREATE TEMP TABLE revisit_chunks (id INTEGER PRIMARY KEY);
-        INSERT INTO revisit_chunks SELECT id FROM chunks WHERE sha256 IN (SELECT sha256 FROM revisit);
-        DELETE FROM chunk_text WHERE rowid IN (SELECT id FROM revisit_chunks);
-        DELETE FROM embedding_tries WHERE chunk_id IN (SELECT id FROM revisit_chunks);
-        DELETE FROM vectors WHERE chunk_id IN (SELECT id FROM revisit_chunks);
-        DELETE FROM chunks WHERE id IN (SELECT id FROM revisit_chunks);
-        DELETE FROM contents WHERE sha256 IN (SELECT sha256 FROM revisit);
-        DROP TABLE revisit_chunks;
-        DROP TABLE revisit;
-        DELETE FROM meta WHERE key = 'passFinished'`);
-      // Readers must discard vector caches made before the invalidated rows were removed.
-      db.prepare("INSERT OR REPLACE INTO meta (key,value) VALUES ('vectorsToken',?),('changeToken',?)").run(randomUUID(), randomUUID());
-    }
-    if (version < 15) {
-      // Old PDFs have no per-page record of which images they skipped. Recheck them once
-      // under a fresh content key. Text-only mode retains its original cache.
-      db.exec(`UPDATE files SET status = 'pending', reason = NULL, reader_tries = 0
-        WHERE status = 'binary' OR (status = 'indexed' AND lower(path) LIKE '%.pdf'
-          AND COALESCE((SELECT value FROM meta WHERE key = 'pictureReading'), 'yes') <> 'no');
-        DELETE FROM meta WHERE key = 'passFinished' AND EXISTS (SELECT 1 FROM files WHERE status = 'pending')`);
-    }
-    if (version < 16) db.exec("ALTER TABLE files ADD COLUMN identity TEXT; DELETE FROM meta WHERE key = 'passFinished'");
-    db.exec(`PRAGMA user_version = ${connectedFolderIndexSchemaVersion}`);
-    db.exec("COMMIT");
-  } catch (error) {
-    try { if (db.isTransaction) db.exec("ROLLBACK"); } catch { /* Closing ends the transaction anyway. */ }
-    throw error;
-  }
 }
 
 function fileRow(row: Record<string, unknown>): IndexedFileRow {

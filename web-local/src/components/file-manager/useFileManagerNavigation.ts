@@ -7,7 +7,7 @@ import { navigationSide, parentPath } from "./file-manager-model";
 import { enclosingNativeFolder, placeKey, sameLocation, type FileManagerLocation, type FileManagerPlace } from "./file-manager-places";
 import { pushLocation, stepBack, stepForward, type FolderHistory } from "./file-manager-navigation";
 
-export interface FileManagerNavigationContext {
+interface FileManagerNavigationContext {
   fixtureMode: boolean;
   /** Where the folder view is, and its Back and Forward; held by the caller. */
   history: FolderHistory;

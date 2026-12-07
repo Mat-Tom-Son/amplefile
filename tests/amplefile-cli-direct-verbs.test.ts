@@ -5,12 +5,14 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { delegationIds, holdOrFail, startFakeEngineChats, type TurnScript } from "./support/engine.js";
 
 import {
   createAmpleFileCliActRequest,
   executeAmpleFileCliActRequest,
 } from "../src/local/cli/index.js";
 import type { AmpleFileCliActReceiptV3 } from "../src/local/cli/act-receipts.js";
+import { AmpleFileRequestStore } from "../src/local/requests/request-store.js";
 import { startLocalApi, type LocalApiHandle } from "../src/local/server.js";
 
 const token = "a".repeat(64);
@@ -32,7 +34,7 @@ interface HeldTurn {
   release: () => void;
 }
 
-async function directVerbHarness(prefix: string): Promise<{
+async function directVerbHarness(prefix: string, script = holdOrFail(50), options?: Parameters<typeof startFakeEngineChats>[1]): Promise<{
   sandbox: string;
   api: LocalApiHandle;
   records: ReceiptEntry[];
@@ -46,25 +48,19 @@ async function directVerbHarness(prefix: string): Promise<{
   const sandbox = await mkdtemp(join(tmpdir(), `amplefile-direct-verbs-${prefix}-`));
   // A `/hold` extension command lets a test run a turn that needs no model,
   // and the prompt gate lets it act inside "its own running turn".
-  await mkdir(join(sandbox, "agent", "extensions"), { recursive: true });
-  await writeFile(join(sandbox, "agent", "extensions", "hold.ts"), `export default function (pi) {
-    pi.registerCommand("hold", {
-      description: "Hold a test turn",
-      handler: async () => await new Promise((resolve) => setTimeout(resolve, 50)),
-    });
-  }\n`, "utf8");
   const held = new Set<string>();
   const pending: HeldTurn[] = [];
   // Once teardown starts no turn is held: a turn accepted a moment ago may
   // reach the gate after the last release, and a held turn would keep
   // `close()` waiting forever.
   let draining = false;
+  const chats = await startFakeEngineChats(script, options);
   const api = await startLocalApi({
     port: 0,
     stateBase: join(sandbox, "state"),
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
-    piRuntimeProvider: { async resolveRuntime() { return { agentDir: join(sandbox, "agent") }; } },
+    engine: chats.engine,
     beforeAgentPrompt: async (event) => {
       if (draining || !held.has(event.connectedFolderId)) return;
       await new Promise<void>((release) => pending.push({ taskId: event.taskId, connectedFolderId: event.connectedFolderId, release }));
@@ -106,6 +102,7 @@ async function directVerbHarness(prefix: string): Promise<{
       draining = true;
       for (const turn of pending.splice(0)) turn.release();
       await api.close();
+      await chats.close();
       await rm(sandbox, { recursive: true, force: true });
     },
   };
@@ -200,6 +197,128 @@ test("connected-folders delete deletes a managed folder on the first call, refus
     assert.deepEqual(h.records.map((record) => record.outcome), ["rejected"]);
     assert.equal(existsSync(other.connectedFolder.connectedFolderRoot), true, "a refused act changes nothing");
   } finally {
+    await h.close();
+  }
+});
+
+test("startup recovers a committed delegate result and interrupts an orphan without dispatching either", async t => {
+  const sandbox = await mkdtemp(join(tmpdir(), "amplefile-delegate-recovery-"));
+  t.after(() => rm(sandbox, { recursive: true, force: true }));
+  const rootPath = join(sandbox, "state", "requests");
+  const store = await AmpleFileRequestStore.open({ rootPath });
+  const owner = { conversationId: `chat-${randomUUID()}` };
+  const parentTaskId = `task-${randomUUID()}`;
+  const parentThreadId = randomUUID();
+  const [finishedIds, orphanIds] = [delegationIds(), delegationIds()] as const;
+  await store.beginRoot({ taskId: parentTaskId, kind: "agent", owner, surface: "popover" });
+  for (const { taskId, threadId } of [finishedIds, orphanIds]) {
+    await store.beginChild({ parentTaskId, kind: "agent", surface: "popover", taskId: `task-${randomUUID()}`,
+      owner, engineChild: { taskId, title: "Review", harness: "codex", model: "gpt-6.2-astra",
+        threadId, parentThreadId, status: "running", summary: "" } });
+  }
+  await store.flush();
+  const chats = await startFakeEngineChats();
+  t.after(() => chats.close());
+  const call = chats.engine.rpc.call.bind(chats.engine.rpc);
+  chats.engine.rpc.call = async <T>(tag: string, input?: any): Promise<T> => {
+    if (tag !== "orchestration.getThreadProjection") return call<T>(tag, input);
+    if (input.threadId === parentThreadId && input.childTaskId === finishedIds.taskId) return { subagents: [{ id: finishedIds.taskId, origin: "app_owned",
+      childThreadId: finishedIds.threadId, status: "completed", executedModel: "astra", result: "Reviewed." }] } as T;
+    return { thread: {}, runs: [], subagents: [], providerTurns: [], turnItems: [] } as T;
+  };
+  const api = await startLocalApi({ port: 0, stateBase: join(sandbox, "state"), connectedFolderBase: join(sandbox, "folders"),
+    requestStore: await AmpleFileRequestStore.open({ rootPath }), loadEnv: false, engine: chats.engine });
+  try {
+    const finished = api.requests.byEngineTaskId(finishedIds.taskId)!;
+    assert.equal(finished.engineChild?.status, "completed");
+    assert.equal(finished.engineChild?.model, "astra");
+    assert.equal(finished.engineChild?.summary, "Reviewed.");
+    assert.equal(api.requests.byEngineTaskId(orphanIds.taskId)?.engineChild?.status, "interrupted");
+    assert.deepEqual(chats.sent(), []);
+  } finally { await api.close(); }
+});
+
+test("a Claude Chat owns its Codex delegate in requests, History and the Worker changes receipt", { timeout: 20_000 }, async () => {
+  const launched = Promise.withResolvers<void>();
+  const write = Promise.withResolvers<void>();
+  let folder = "";
+  const { taskId, threadId: childThreadId, messageId } = delegationIds();
+  const runId = `run:thread:${encodeURIComponent(childThreadId)}:ordinal:1`;
+  const rootNodeId = `node:run:${encodeURIComponent(runId)}:root`;
+  const childRun = { id: runId, ordinal: 1, userMessageId: messageId, rootNodeId,
+    providerInstanceId: "codex", modelSelection: { instanceId: "codex", model: "gpt-6.2-astra" }, status: "completed" };
+  const providerTurn = { id: "provider-turn:provider:codex:native-turn:" + randomUUID(), nodeId: rootNodeId, status: "completed", model: "gpt-6.2-astra",
+    turnTokenUsage: { usageStatus: "complete", inputTokens: 15, outputTokens: 4 } };
+  const childThread = { forkedFrom: { nodeId: taskId }, lineage: { relationshipToParent: "subagent", parentThreadId: "" } };
+  const pendingInput = { id: "runtime-request:" + randomUUID(), kind: "user_input", status: "pending", responseCapability: { type: "live" } };
+  const questionItem = { id: "tax", type: "user_input_request", requestId: pendingInput.id,
+    questions: [{ id: "tax", question: "Include tax?", options: [{ label: "Yes" }, { label: "No" }] }] };
+  const script: TurnScript = async (_id, send, turn) => {
+    try {
+      childThread.lineage.parentThreadId = turn.threadId;
+      await turn.reserveChild(taskId, childThreadId, "codex", "gpt-6.2-astra", "Review the quote");
+      const row = { id: taskId, childThreadId, threadId: turn.threadId, origin: "app_owned",
+        providerInstanceId: "codex", model: "gpt-6.2-astra", title: "Review the quote", startedAt: new Date().toISOString() };
+      send("subagent.updated", { ...row, status: "running" });
+      send("turn-item.updated", { type: "assistant_message", id: "reply", text: "Review assigned.", streaming: false });
+      send("run.updated", { status: "completed" }, false);
+      launched.resolve();
+      await write.promise;
+      await writeFile(join(folder, "review.txt"), "Both quotes include tax.");
+      send("subagent.updated", { ...row, status: "completed", result: "Both quotes include tax.", completedAt: new Date().toISOString() });
+    } catch (error) {
+      launched.reject(error);
+      send("run.updated", { status: "failed" }, false);
+    }
+  };
+  const h = await directVerbHarness("engine-child", script, {
+    harness: { id: "claudeAgent", model: "opus" },
+    answers: { "orchestration.getThreadProjection": { thread: childThread, runs: [childRun], providerTurns: [providerTurn], subagents: [], runtimeRequests: [pendingInput], turnItems: [questionItem] } },
+  });
+  try {
+    const { connectedFolder } = await h.api.actFacade.createConnectedFolder({ name: "Quotes" });
+    folder = connectedFolder.connectedFolderRoot;
+    const own = await h.api.actFacade.sendMessage({ connectedFolder: connectedFolder.id, newConversation: true, content: "Review the quote" });
+    await launched.promise;
+    const root = h.api.requests.byTaskId(own.taskId)!;
+    const child = h.api.requests.byEngineTaskId(taskId)!;
+    assert.equal(child.owner.conversationId, own.conversationId);
+    assert.ok((await h.api.kernel.getTasks({ kind: "system" })).tasks.some(task => task.id === child.turns[0]!.taskId));
+    const childUrl = h.api.origin + "/api/connected-folders/" + connectedFolder.id + "/conversations/" + own.conversationId + "/children?child=" + encodeURIComponent(taskId);
+    const detail = await fetch(childUrl);
+    assert.equal(detail.status, 200);
+    assert.equal((await detail.json()).questions[0].questions[0].question, "Include tax?");
+    const answer = await fetch(childUrl, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
+      requestId: pendingInput.id, answers: { tax: "Yes" } }) });
+    assert.equal(answer.status, 200, await answer.text());
+    assert.deepEqual((await (await fetch(childUrl)).json()).questions, []);
+    assert.equal((await fetch(childUrl + "&child=unrelated")).status, 404);
+    assert.equal(child.parentTaskId, own.taskId);
+    assert.equal(child.parentRequestId, root.requestId);
+    assert.equal(child.owner.connectedFolderId, connectedFolder.id);
+    assert.equal(root.turns[0]!.settledAt, null, "the parent reply cannot close History while the delegate is writing");
+    const listed = await h.execute(["requests", "list", "--json"]);
+    assert.equal(listed.exitCode, 0, listed.stderr);
+    assert.equal(JSON.parse(listed.stdout).data.requests[0].delegatedChildren[0].threadId, childThreadId);
+    write.resolve();
+    await settledTask(h.api, connectedFolder.id, own.taskId);
+    const shown = await h.execute(["requests", "show", "--request", root.requestId, "--json"]);
+    assert.equal(shown.exitCode, 0, shown.stderr);
+    const graph = JSON.parse(shown.stdout).data.request;
+    assert.equal(graph.state, "done");
+    assert.ok(!(await h.api.kernel.getTasks({ kind: "system" })).tasks.some(task => task.id === child.turns[0]!.taskId));
+    assert.equal(graph.childRequests.length, 1);
+    assert.deepEqual(graph.childRequests[0].engineChild, { ...child.engineChild, status: "completed", summary: "Both quotes include tax." });
+    assert.equal(graph.childRequests[0].engineChild.model, "gpt-6.2-astra");
+    assert.equal(graph.childRequests[0].engineChild.harness, "codex");
+    const usage = h.api.requests.byTaskId(child.turns[0]!.taskId)!.usage;
+    assert.deepEqual([usage.turns, usage.inputTokens, usage.outputTokens], [1, 15, 4]);
+    assert.equal(usage.amountUsdComplete, false, "a token-only report cannot give a dollar price");
+    const receipt = await fetch(h.api.origin + "/api/connected-folders/" + connectedFolder.id + "/history/worker-changes");
+    assert.equal(receipt.status, 200);
+    assert.match(JSON.stringify(await receipt.json()), /review\.txt/);
+  } finally {
+    write.resolve();
     await h.close();
   }
 });

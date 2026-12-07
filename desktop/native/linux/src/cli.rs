@@ -1,6 +1,7 @@
 use amplefile_linux_hosts::{atomic_json, environment, private_directory, private_json};
 use serde_json::{json, Value};
 use std::{
+    collections::BTreeMap,
     env, fs,
     io::{self, Read, Write},
     os::unix::process::ExitStatusExt,
@@ -20,6 +21,12 @@ fn error(value: impl std::fmt::Display) -> (i32, String) {
 }
 fn usage(value: impl Into<String>) -> (i32, String) {
     (2, value.into())
+}
+fn protocol(message: &str) -> (i32, String) {
+    (
+        8,
+        format!("{message} Add the command again from the running app in Settings → Command Line."),
+    )
 }
 struct Client {
     root: PathBuf,
@@ -50,7 +57,7 @@ fn is_act(argv: &[String]) -> bool {
         .map(String::as_str)
         .collect();
     match tokens.first().copied().unwrap_or("") {
-        "chat" | "chats" | "files" | "agent" | "history" | "search" | "tools" | "automations"
+        "chat" | "chats" | "files" | "agent" | "history" | "search" | "automations"
         | "recently-deleted" | "requests" | "jobs" | "worktrees" | "receipts" => true,
         "connected-folders" => tokens.get(1) != Some(&"list"),
         _ => false,
@@ -85,7 +92,9 @@ impl Client {
             if serde_json::to_vec(&request).map_err(error)?.len() > limit {
                 return Err(usage(format!("CLI request exceeds {limit} bytes.")));
             }
-            atomic_json(&request_path, &request).map_err(error)?;
+            atomic_json(&request_path, &request).map_err(|err| error(format!(
+                "AmpleFile CLI request could not be committed: {err}. Check that AmpleFile’s profile is writable, then try again."
+            )))?;
             let mut child = Command::new(&self.app)
                 .args(["--amplefile-cli-request", &id])
                 .stdin(Stdio::null())
@@ -93,7 +102,7 @@ impl Client {
                 .stderr(Stdio::null())
                 .env_remove("ELECTRON_RUN_AS_NODE")
                 .spawn()
-                .map_err(error)?;
+                .map_err(|_| (6, "AmpleFile could not launch. Open the app and add the command again in Settings → Command Line.".into()))?;
             // Reap second-instance launchers without waiting for the interactive host.
             let (ended, exit_status) = mpsc::channel();
             thread::spawn(move || {
@@ -101,7 +110,8 @@ impl Client {
                     let _ = ended.send(status);
                 }
             });
-            let deadline = Instant::now() + self.timeout;
+            let started = Instant::now();
+            let pickup = self.timeout.min(Duration::from_secs(10));
             loop {
                 // Look for the response after observing exit: an answer written just
                 // before the host died wins. A successful handoff still waits.
@@ -111,21 +121,47 @@ impl Client {
                     .filter(|status| !status.success());
                 match private_json(&response_path, 256 * 1024 * 1024) {
                     Ok(response) => {
-                        if response["protocolVersion"] != 1 || response["id"] != id {
-                            return Err(error("Invalid CLI response identity or version"));
+                        if response["protocolVersion"] != 1 {
+                            return Err(protocol(
+                                "AmpleFile returned an unsupported CLI response version.",
+                            ));
+                        }
+                        if response["id"] != id {
+                            return Err(protocol(
+                                "AmpleFile returned a CLI response with the wrong request id.",
+                            ));
                         }
                         let code = response["exitCode"]
                             .as_i64()
-                            .filter(|n| (0..=255).contains(n))
-                            .ok_or_else(|| error("Invalid CLI exit code"))?
-                            as i32;
+                            .filter(|n| (0..=8).contains(n))
+                            .ok_or_else(|| {
+                                protocol("AmpleFile returned an invalid CLI exit code.")
+                            })? as i32;
                         return Ok(Outcome {
                             code,
-                            stdout: response["stdout"].as_str().unwrap_or("").into(),
-                            stderr: response["stderr"].as_str().unwrap_or("").into(),
+                            stdout: response["stdout"]
+                                .as_str()
+                                .ok_or_else(|| {
+                                    protocol("AmpleFile returned unreadable CLI output.")
+                                })?
+                                .into(),
+                            stderr: response["stderr"]
+                                .as_str()
+                                .ok_or_else(|| {
+                                    protocol("AmpleFile returned unreadable CLI output.")
+                                })?
+                                .into(),
                         });
                     }
                     Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+                    Err(err)
+                        if matches!(
+                            err.kind(),
+                            io::ErrorKind::InvalidData | io::ErrorKind::UnexpectedEof
+                        ) =>
+                    {
+                        return Err(protocol("AmpleFile returned unreadable JSON."))
+                    }
                     Err(err) => return Err(error(err)),
                 }
                 if let Some(status) = failed {
@@ -141,13 +177,19 @@ impl Client {
                     };
                     return Err((6, message));
                 }
-                if Instant::now() >= deadline {
-                    let timeout_ms = self.timeout.as_millis();
+                let elapsed = started.elapsed();
+                if elapsed >= self.timeout || (elapsed >= pickup && request_path.exists()) {
+                    let timeout_ms = if elapsed >= self.timeout {
+                        self.timeout
+                    } else {
+                        pickup
+                    }
+                    .as_millis();
                     let message = if token.is_some() {
                         let act_id = act_request_id.unwrap_or(&id);
                         format!("AmpleFile did not answer act {act_id} within {timeout_ms} ms. 'amplefile receipts show --id {act_id}' tells whether it ran.")
                     } else {
-                        format!("AmpleFile did not answer CLI request {id} within {timeout_ms} ms.")
+                        format!("AmpleFile did not answer CLI request {id} within {timeout_ms} ms. Open AmpleFile and check for a dialog, then try again.")
                     };
                     return Err((124, message));
                 }
@@ -230,104 +272,150 @@ fn prepare(argv: Vec<String>) -> Result<PreparedAct> {
         request_id,
     })
 }
-fn wait(client: &Client, argv: &[String], token: &str) -> Result<Option<Outcome>> {
-    let tokens: Vec<_> = argv.iter().filter(|a| a.as_str() != "--json").collect();
-    let group = tokens.first().map(|s| s.as_str()).unwrap_or("");
-    if !["chat", "agent"].contains(&group) || tokens.get(1).map(|s| s.as_str()) != Some("wait") {
+#[derive(Debug, PartialEq, Eq)]
+struct WaitPlan {
+    group: String,
+    scope: Vec<String>,
+    timeout_seconds: u64,
+    json: bool,
+}
+
+fn parse_wait(argv: &[String]) -> Result<Option<WaitPlan>> {
+    let mut args = argv
+        .iter()
+        .map(String::as_str)
+        .filter(|arg| *arg != "--json");
+    let group = args.next().unwrap_or("");
+    if !["chat", "agent", "automations"].contains(&group) || args.next() != Some("wait") {
         return Ok(None);
     }
-    let mut space = None;
-    let mut task = None;
-    let mut parent_task = None;
-    let mut seconds = DEFAULT_WAIT_SECONDS;
-    let mut index = 2;
-    while index < tokens.len() {
-        let option = tokens[index].as_str();
-        let value = tokens
-            .get(index + 1)
-            .ok_or_else(|| usage(format!("{option} requires a value.")))?;
-        match option {
-            "--connected-folder" if space.is_none() => space = Some((*value).clone()),
-            "--task" if task.is_none() => task = Some((*value).clone()),
-            "--parent-task" if parent_task.is_none() => parent_task = Some((*value).clone()),
-            "--timeout" => {
-                seconds = value
-                    .parse::<u64>()
-                    .ok()
-                    .filter(|s| (1..=MAX_WAIT_SECONDS).contains(s))
-                    .ok_or_else(|| {
-                        usage(format!(
-                            "--timeout must be between 1 and {MAX_WAIT_SECONDS} seconds."
-                        ))
-                    })?
-            }
-            _ => {
-                return Err(usage(format!(
-                    "Unknown or repeated option for {group} wait: {option}"
-                )))
-            }
+    let allowed: &[&str] = match group {
+        "chat" => &["--connected-folder", "--task", "--parent-task", "--timeout"],
+        "agent" => &["--task", "--parent-task", "--timeout"],
+        _ => &["--automation", "--run", "--timeout"],
+    };
+    let mut values = BTreeMap::new();
+    while let Some(arg) = args.next() {
+        let (name, inline) = arg
+            .split_once('=')
+            .map_or((arg, None), |(name, value)| (name, Some(value)));
+        if !allowed.contains(&name) {
+            return Err(usage(format!(
+                "Unknown option for {group} wait: {name}. Run 'amplefile help {group}' for usage."
+            )));
         }
-        index += 2;
+        if values.contains_key(name) {
+            return Err(usage(format!("{name} may be provided only once.")));
+        }
+        let value = inline
+            .or_else(|| args.next())
+            .filter(|v| !v.is_empty() && !v.starts_with("--"))
+            .ok_or_else(|| usage(format!("Provide a value for {name}.")))?;
+        values.insert(name, value);
     }
-    if group == "agent" && space.is_some() {
-        return Err(usage(
-            "The AmpleFile Agent scope does not take --connected-folder.",
-        ));
+    let timeout_seconds = match values.get("--timeout") {
+        None => DEFAULT_WAIT_SECONDS,
+        Some(value) => value
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .filter(|n| n.fract() == 0.0 && (1.0..=MAX_WAIT_SECONDS as f64).contains(n))
+            .ok_or_else(|| {
+                usage(format!(
+                    "--timeout must be an integer between 1 and {MAX_WAIT_SECONDS} seconds."
+                ))
+            })? as u64,
+    };
+    if group == "automations" {
+        if !values.contains_key("--automation") || !values.contains_key("--run") {
+            return Err(usage(
+                "Provide --automation <id> and --run <id> from automations run.",
+            ));
+        }
+    } else {
+        if group == "chat" && !values.contains_key("--connected-folder") {
+            return Err(usage(
+                "Provide --connected-folder <id-or-name> for the Chat.",
+            ));
+        }
+        if !values.contains_key("--task") {
+            return Err(usage(format!("Provide --task <id> from {group} send.")));
+        }
     }
-    if group != "agent" && space.is_none() {
-        return Err(usage(
-            "Act commands require an explicit --connected-folder <id-or-name>.",
-        ));
-    }
-    let task = task.ok_or_else(|| usage("Provide --task <id>."))?;
     let mut scope = Vec::new();
-    if let Some(space) = space {
-        scope.extend(["--connected-folder".into(), space]);
+    for key in [
+        "--automation",
+        "--run",
+        "--connected-folder",
+        "--parent-task",
+        "--task",
+    ] {
+        if let Some(value) = values.get(key) {
+            scope.extend([key.to_owned(), (*value).to_owned()]);
+        }
     }
-    if let Some(parent) = parent_task {
-        scope.extend(["--parent-task".into(), parent]);
-    }
-    scope.extend(["--task".into(), task]);
-    let json_output = argv.iter().any(|s| s == "--json");
-    let mut status = vec![
-        group.into(),
-        if group == "checks" {
-            "task".into()
-        } else {
-            "status".into()
-        },
-    ];
+    Ok(Some(WaitPlan {
+        group: group.into(),
+        scope,
+        timeout_seconds,
+        json: argv.iter().any(|s| s == "--json"),
+    }))
+}
+
+fn wait(client: &Client, plan: WaitPlan, token: &str) -> Result<Outcome> {
+    let WaitPlan {
+        group,
+        scope,
+        timeout_seconds: seconds,
+        json: json_output,
+    } = plan;
+    let mut status = vec![group.clone(), "status".into()];
     status.extend(scope.clone());
     status.push("--json".into());
     let deadline = Instant::now() + Duration::from_secs(seconds);
     loop {
         let result = client.request(&status, Some(token), None, None)?;
         if result.code != 0 {
-            return Ok(Some(result));
+            return Ok(result);
         }
-        let value: Value = serde_json::from_str(&result.stdout).map_err(error)?;
-        let data = &value["data"];
-        let state = data["task"]["state"]
-            .as_str()
-            .ok_or_else(|| error("Unreadable task status"))?;
-        let request_state = data["requestGraph"]["state"]
-            .as_str()
-            .or(data["request"]["state"].as_str());
-        if !data["waiting"].is_null() || request_state == Some("waiting") {
-            if json_output {
-                return Ok(Some(result));
+        let value: Value = serde_json::from_str(&result.stdout)
+            .map_err(|_| protocol("AmpleFile returned unreadable JSON."))?;
+        if group == "automations" {
+            let run = &value["data"]["run"];
+            match run["state"].as_str() {
+                Some("settled") => {
+                    let mut shown = if json_output {
+                        result
+                    } else {
+                        client.request(&status[..status.len() - 1], Some(token), None, None)?
+                    };
+                    if shown.code == 0 && run["outcome"] != "success" {
+                        shown.code = 1;
+                    }
+                    return Ok(shown);
+                }
+                Some("queued" | "running") => {}
+                _ => {
+                    return Err(protocol(
+                        "AmpleFile returned an unreadable Automation run status.",
+                    ))
+                }
             }
-            status.pop();
-            return client.request(&status, Some(token), None, None).map(Some);
-        }
-        let running = request_state
-            .map(|s| ["working", "handed_off"].contains(&s))
-            .unwrap_or(["accepted", "running"].contains(&state));
-        if !running {
-            break;
+        } else {
+            match value["data"]["waitState"].as_str() {
+                Some("waiting") => {
+                    if json_output {
+                        return Ok(result);
+                    }
+                    return client.request(&status[..status.len() - 1], Some(token), None, None);
+                }
+                Some("settled") => break,
+                Some("running") => {}
+                _ => return Err(protocol("AmpleFile returned an unreadable task status.")),
+            }
         }
         if Instant::now() >= deadline {
-            return Err((7, format!("{group} wait timed out after {seconds}s.")));
+            return Err((7, format!("{group} wait timed out after {seconds}s. Run the same wait again to keep following the work.")));
         }
         thread::sleep(Duration::from_secs(2));
     }
@@ -336,106 +424,7 @@ fn wait(client: &Client, argv: &[String], token: &str) -> Result<Option<Outcome>
     if json_output {
         result.push("--json".into());
     }
-    client.request(&result, Some(token), None, None).map(Some)
-}
-
-#[derive(Debug, PartialEq, Eq)]
-struct AutomationWait {
-    automation: String,
-    run: String,
-    timeout_seconds: u64,
-    json: bool,
-}
-
-fn parse_automation_wait(argv: &[String]) -> Result<Option<AutomationWait>> {
-    let mut positional = argv
-        .iter()
-        .map(String::as_str)
-        .filter(|arg| *arg != "--json");
-    if positional.next() != Some("automations") || positional.next() != Some("wait") {
-        return Ok(None);
-    }
-
-    let mut automation = "";
-    let mut run = "";
-    let mut timeout_seconds = DEFAULT_WAIT_SECONDS;
-    let mut args = argv.iter().map(String::as_str);
-    while let Some(arg) = args.next() {
-        match arg {
-            "automations" | "wait" | "--json" => {}
-            "--automation" => automation = args.next().unwrap_or_default(),
-            "--run" => run = args.next().unwrap_or_default(),
-            "--timeout" => {
-                timeout_seconds = args.next()
-                    .and_then(|s| s.trim().parse::<f64>().ok())
-                    .filter(|s| s.fract() == 0.0 && (1.0..=MAX_WAIT_SECONDS as f64).contains(s))
-                    .map(|s| s as u64)
-                    .ok_or_else(|| usage(format!("--timeout must be an integer between 1 and {MAX_WAIT_SECONDS} seconds.")))?;
-            }
-            _ => return Err(usage(format!("Unknown option for automations wait: {arg}"))),
-        }
-    }
-    if automation.is_empty() {
-        return Err(usage("Provide --automation <id>."));
-    }
-    if run.is_empty() {
-        return Err(usage("Provide --run <id> from automations run."));
-    }
-    Ok(Some(AutomationWait {
-        automation: automation.into(),
-        run: run.into(),
-        timeout_seconds,
-        json: argv.iter().any(|arg| arg == "--json"),
-    }))
-}
-
-fn wait_for_automation(client: &Client, plan: AutomationWait, token: &str) -> Result<Outcome> {
-    let mut argv = vec![
-        "automations".into(),
-        "status".into(),
-        "--automation".into(),
-        plan.automation,
-        "--run".into(),
-        plan.run,
-        "--json".into(),
-    ];
-    let deadline = Instant::now() + Duration::from_secs(plan.timeout_seconds);
-    loop {
-        // Short status requests leave the host available for CLI calls within the run.
-        let status = client.request(&argv, Some(token), None, None)?;
-        if status.code != 0 {
-            return Ok(status);
-        }
-        let unreadable = || error("AmpleFile returned an unreadable automation run status.");
-        let value: Value = serde_json::from_str(&status.stdout).map_err(|_| unreadable())?;
-        let data = value
-            .get("data")
-            .filter(|data| !data.is_null())
-            .ok_or_else(unreadable)?;
-        let run = &data["run"];
-        if run["state"] == "settled" {
-            let mut shown = if plan.json {
-                status
-            } else {
-                argv.pop();
-                client.request(&argv, Some(token), None, None)?
-            };
-            if shown.code == 0 && run["outcome"] != "success" {
-                shown.code = 1;
-            }
-            return Ok(shown);
-        }
-        if Instant::now() >= deadline {
-            return Err((
-                7,
-                format!(
-                    "automations wait timed out after {}s.",
-                    plan.timeout_seconds
-                ),
-            ));
-        }
-        thread::sleep(Duration::from_secs(2));
-    }
+    client.request(&result, Some(token), None, None)
 }
 
 fn run() -> Result<Outcome> {
@@ -451,6 +440,9 @@ fn run() -> Result<Outcome> {
                 .unwrap()
                 .join("amplefile-desktop")
         });
+    if !app.is_file() {
+        return Err((6, format!("AmpleFile executable was not found at {}. Open AmpleFile and add the command again in Settings → Command Line.", app.display())));
+    }
     let base = environment("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .or_else(|| environment("HOME").map(|home| PathBuf::from(home).join(".config")))
@@ -478,11 +470,8 @@ fn run() -> Result<Outcome> {
             .filter(|record| record["version"] == 1).and_then(|record| record["actToken"].as_str().map(str::to_owned))
             .filter(|s| (16..=256).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'))
             .ok_or_else(|| (6, "Open AmpleFile to run this command. Act commands need the AmpleFile app running.".into()))?;
-        if let Some(result) = wait(&client, &argv, &token)? {
-            return Ok(result);
-        }
-        if let Some(plan) = parse_automation_wait(&argv)? {
-            return wait_for_automation(&client, plan, &token);
+        if let Some(plan) = parse_wait(&argv)? {
+            return wait(&client, plan, &token);
         }
         let prepared = prepare(argv)?;
         client.request(
@@ -501,6 +490,7 @@ fn failure_code(exit: i32) -> &'static str {
         2 => "usage",
         6 => "unavailable",
         7 | 124 => "timeout",
+        8 => "protocolError",
         _ => "failure",
     }
 }
@@ -545,17 +535,29 @@ mod tests {
 
     #[test]
     fn failures_are_json_with_json_and_one_line_without() {
-        for (exit, code) in [(1, "failure"), (2, "usage"), (6, "unavailable"), (7, "timeout"), (124, "timeout")] {
+        for (exit, code) in [
+            (1, "failure"),
+            (2, "usage"),
+            (6, "unavailable"),
+            (7, "timeout"),
+            (124, "timeout"),
+        ] {
             let text = failure_text(exit, "Something \"quoted\" went wrong.", true);
             assert!(text.ends_with('\n'));
             let value: Value = serde_json::from_str(&text).unwrap();
-            assert_eq!(value, json!({"ok": false, "error": {"code": code, "message": "Something \"quoted\" went wrong."}}));
+            assert_eq!(
+                value,
+                json!({"ok": false, "error": {"code": code, "message": "Something \"quoted\" went wrong."}})
+            );
         }
         assert_eq!(
             failure_text(7, "automations wait timed out after 1s.", true),
             "{\n  \"ok\": false,\n  \"error\": {\n    \"code\": \"timeout\",\n    \"message\": \"automations wait timed out after 1s.\"\n  }\n}\n",
         );
-        assert_eq!(failure_text(2, "Provide --task <id>.", false), "AmpleFile: Provide --task <id>.\n");
+        assert_eq!(
+            failure_text(2, "Provide --task <id>.", false),
+            "AmpleFile: Provide --task <id>.\n"
+        );
     }
 
     #[test]
@@ -637,41 +639,38 @@ mod tests {
             "--run",
             "run-1",
         ];
-        let plan = parse_automation_wait(&args(&argv)).unwrap().unwrap();
+        let plan = parse_wait(&args(&argv)).unwrap().unwrap();
         assert_eq!(
             plan,
-            AutomationWait {
-                automation: "tidy".into(),
-                run: "run-1".into(),
+            WaitPlan {
+                group: "automations".into(),
+                scope: args(&["--automation", "tidy", "--run", "run-1"]),
                 timeout_seconds: 3600,
                 json: false,
             }
         );
-        let plan = parse_automation_wait(&args(
+        let plan = parse_wait(&args(
             &[&argv[..], &["--json", "--timeout", "2592000"]].concat(),
         ))
         .unwrap()
         .unwrap();
         assert_eq!(plan.timeout_seconds, 2592000);
         assert!(plan.json);
-        assert_eq!(
-            parse_automation_wait(&args(&["automations", "status"])),
-            Ok(None)
-        );
+        assert_eq!(parse_wait(&args(&["automations", "status"])), Ok(None));
     }
 
     #[test]
     fn automation_wait_reports_usage_errors_for_missing_ids_and_unknown_options() {
         for (argv, message) in [
-            (&[][..], "Provide --automation <id>."),
+            (&[][..], "Provide --automation <id> and --run <id> from automations run."),
             (
                 &["--automation", "tidy"],
-                "Provide --run <id> from automations run.",
+                "Provide --automation <id> and --run <id> from automations run.",
             ),
-            (&["--bogus"], "Unknown option for automations wait: --bogus"),
+            (&["--bogus"], "Unknown option for automations wait: --bogus. Run 'amplefile help automations' for usage."),
             (
                 &["--timeout"],
-                "--timeout must be an integer between 1 and 2592000 seconds.",
+                "Provide a value for --timeout.",
             ),
             (
                 &["--timeout", "0"],
@@ -687,7 +686,7 @@ mod tests {
             ),
         ] {
             assert_eq!(
-                parse_automation_wait(&args(&[&["automations", "wait"][..], argv].concat())),
+                parse_wait(&args(&[&["automations", "wait"][..], argv].concat())),
                 Err(usage(message)),
             );
         }

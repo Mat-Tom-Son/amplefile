@@ -1,6 +1,8 @@
-import { access, readFile } from "node:fs/promises";
+import { access } from "node:fs/promises";
 import { join } from "node:path";
 
+import { isReservedConnectedFolderPathSegment } from "./connected-folder-path-policy.js";
+import { comparableSpelling } from "./path-comparison.js";
 import { isConnectedFolderIgnored, readConnectedFolderIgnoreState, readIndexPolicyText } from "./connected-folder-ignore.js";
 
 /**
@@ -42,14 +44,11 @@ export interface HistoryCapturePolicy {
   enterDirectory(relativePath: string, absolutePath: string): Promise<void>;
 }
 
-export const historyAlwaysSkippedSegments = new Set([
+const historyAlwaysSkippedSegments = new Set([
   ".git",
   ".hg",
   ".svn",
   ".jj",
-  ".pi",
-  ".amplefile",
-  ".work-fold",
   "node_modules",
   "__pycache__",
   ".pytest_cache",
@@ -63,7 +62,7 @@ export const historyAlwaysSkippedSegments = new Set([
 const generatedDirectoryMarkers = ["pyvenv.cfg", "CACHEDIR.TAG"];
 
 export function isHistoryAlwaysSkippedSegment(segment: string): boolean {
-  return historyAlwaysSkippedSegments.has(process.platform === "win32" ? segment.toLocaleLowerCase("en-US") : segment);
+  return isReservedConnectedFolderPathSegment(segment) || historyAlwaysSkippedSegments.has(comparableSpelling(segment));
 }
 
 export function pathHasAlwaysSkippedSegment(relativePath: string): boolean {
@@ -136,7 +135,7 @@ export class GitignoreDirectoryRules {
 
   async load(relativeDirectory: string, absoluteDirectory: string, strict = false): Promise<void> {
     const file = join(absoluteDirectory, ".gitignore");
-    const text = await (strict ? readIndexPolicyText(file) : readFile(file, "utf8")).catch((error: NodeJS.ErrnoException) => {
+    const text = await readIndexPolicyText(file).catch((error: NodeJS.ErrnoException) => {
       if (strict && error.code !== "ENOENT") throw error;
       return null;
     });

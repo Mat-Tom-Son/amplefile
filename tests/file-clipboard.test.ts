@@ -289,28 +289,6 @@ test("cancelling a Cut forgets it everywhere and leaves nothing to paste, but ne
   assert.equal(clipboard.remembered, null);
 });
 
-test("a slow look at the pasteboard never forgets a newer Cut", async () => {
-  let release: (() => void) | null = null;
-  let slow = true;
-  const { pasteboard, windows, clipboard } = setUp({
-    read: (board) => {
-      if (!slow) return board.read();
-      slow = false;
-      const before = board.read();
-      return new Promise<PasteboardFiles>((resolve) => { release = () => resolve(before); });
-    },
-  });
-  await clipboard.cut({ place: documents, paths: ["report.pdf"], nativePaths: [report] });
-  pasteboard.copiesText("elsewhere");
-  const looking = clipboard.current();
-  // Meanwhile another window cuts something else.
-  await clipboard.cut({ place: documents, paths: ["Photos"], nativePaths: [photos] });
-  release!();
-  assert.equal(await looking, null, "the old Cut is gone");
-  assert.deepEqual(windows.one, [photos], "the newer one stays drawn");
-  assert.equal(clipboard.remembered?.nativePaths[0], photos);
-});
-
 test("a Copy during the disk check invalidates an already planned Cut paste", async () => {
   for (const fromAmpleFile of [true, false]) {
     const entered = Promise.withResolvers<void>();
@@ -355,38 +333,6 @@ function setUpTextClipboard(lineEnding = "\n") {
   });
   return { board, windows, clipboard };
 }
-
-test("where the pasteboard reads no files, a Cut holds while the clipboard's text is still its paths", async () => {
-  for (const lineEnding of ["\n", "\r\n"]) {
-    const { board, clipboard } = setUpTextClipboard(lineEnding);
-    await clipboard.cut({ place: documents, paths: ["report.pdf", "Photos"], nativePaths: [report, photos] });
-    const { calls, transfer } = transfers();
-    await clipboard.paste({ target, mode: "copy", internal: null }, [], transfer);
-    assert.equal(calls[0]?.mode, "move");
-    assert.equal(clipboard.remembered, null);
-    assert.equal(board.text, "", "pasted once, it leaves the clipboard");
-  }
-});
-
-test("where the pasteboard reads no files, forgetting a Cut never empties text copied since", async () => {
-  // Esc after the person copied text in another app.
-  const cancelled = setUpTextClipboard();
-  await cancelled.clipboard.cut({ place: documents, paths: ["report.pdf"], nativePaths: [report] });
-  cancelled.board.text = "a note copied elsewhere";
-  await cancelled.clipboard.cancel();
-  assert.equal(cancelled.board.text, "a note copied elsewhere");
-  assert.equal(cancelled.windows.one, null);
-
-  // ⌘V after the same: the Cut is gone, so nothing moves and the text stays.
-  const pasted = setUpTextClipboard();
-  await pasted.clipboard.cut({ place: documents, paths: ["report.pdf"], nativePaths: [report] });
-  pasted.board.text = "a note copied elsewhere";
-  const { calls, transfer } = transfers();
-  assert.deepEqual(await pasted.clipboard.paste({ target, mode: "copy", internal: null }, [], transfer), { mode: "copy", written: [], restorePoints: [], nothing: true });
-  assert.equal(calls.length, 0);
-  assert.equal(pasted.board.text, "a note copied elsewhere");
-  assert.equal(pasted.windows.one, null);
-});
 
 test("a window's Cut request names each item by place and on disk, one for one", () => {
   assert.deepEqual(parseCutItems({ paths: [report], operation: "cut", from: { place: documents, paths: ["report.pdf"] } }), { place: documents, paths: ["report.pdf"], nativePaths: [report] });

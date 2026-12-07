@@ -54,10 +54,14 @@ function PreviewBody({ apiBase, entry, fixtureText, fixtureMode }: {
 }) {
   const [preview, setPreview] = useState<FilePreviewContent | null>(null);
   const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
   useEffect(() => {
     if (entry.kind !== "file") return;
     if (fixtureMode) { setPreview(fixtureFilePreview(fixtureText)); return; }
+    setFailed(false);
+    setPreview(null);
+    setObjectUrl(null);
     const controller = new AbortController();
     let created: string | null = null;
     void (async () => {
@@ -78,7 +82,7 @@ function PreviewBody({ apiBase, entry, fixtureText, fixtureMode }: {
       controller.abort();
       if (created) URL.revokeObjectURL(created);
     };
-  }, [apiBase, entry.kind, entry.path, fixtureMode, fixtureText]);
+  }, [apiBase, entry.kind, entry.path, fixtureMode, fixtureText, attempt]);
 
   const notice = filePreviewNotice(entry, preview, failed);
   const icon = fileManagerIcon(entry);
@@ -95,9 +99,9 @@ function PreviewBody({ apiBase, entry, fixtureText, fixtureMode }: {
       : media === "pdf" ? <iframe className="fm-preview-pdf" title={entry.name} src={`${objectUrl}${filePreviewPdfParameters}`} />
       : <div className="fm-preview-card">
         <span className="fm-preview-icon"><span className={icon.className} data-label={icon.label} aria-hidden="true" /></span>
-        <span className="fm-preview-card-name" title={entry.name}>{entry.name}</span>
         <span className="fm-preview-card-meta">{meta}</span>
         {notice ? <span className="fm-preview-card-note">{notice}</span> : waiting ? <span className="fm-preview-card-note" aria-live="polite">Loading…</span> : null}
+        {failed && <button type="button" className="fm-btn" onClick={() => setAttempt(n => n + 1)}>Try Again</button>}
       </div>}
   </div>;
 }

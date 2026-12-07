@@ -1,7 +1,7 @@
 import { createEventSource } from "./api";
 import type { LocalEventStream } from "../types";
 
-export type ControlHint = "connected-folders" | "models" | "activity" | "reset" | "index-started" | "index-setting";
+type ControlHint = "connected-folders" | "models" | "activity" | "reset" | "index-started" | "index-setting";
 const listeners = new Set<(hint: ControlHint, connectedFolderId?: string) => void>();
 let stream: LocalEventStream | null = null;
 

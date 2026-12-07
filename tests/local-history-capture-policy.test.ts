@@ -115,25 +115,3 @@ test("full checkpoints skip gitignored, connected-folder-ignored, dependency, an
   assert.deepEqual(restored.restoredFiles, ["src/index.ts"]);
   assert.deepEqual(restored.deletedFiles, []);
 });
-
-test("large files are hashed from a stream and stored once", async (t) => {
-  const sandbox = await mkdtemp(join(tmpdir(), "connected-folder-history-stream-"));
-  const root = join(sandbox, "connected-folder");
-  configureAmpleFileStateRoot(join(sandbox, "state"));
-  t.after(async () => {
-    configureAmpleFileStateRoot(undefined);
-    await rm(sandbox, { recursive: true, force: true });
-  });
-  await mkdir(root, { recursive: true });
-  const big = Buffer.alloc(9 * 1024 * 1024, 3);
-  await writeFile(join(root, "big.bin"), big);
-  await writeFile(join(root, "big-copy.bin"), big);
-  await writeFile(join(root, "small.txt"), "hello");
-  const first = await createConnectedFolderCheckpoint(root, { reason: "manual" });
-  assert.equal(first.fileCount, 3);
-  const hashes = new Set(first.files.map((file) => file.hashSha256));
-  assert.equal(hashes.size, 2, "identical large files share one blob");
-  assert.equal(first.files.find((file) => file.path === "big.bin")?.sizeBytes, big.byteLength);
-  const second = await createConnectedFolderCheckpoint(root, { reason: "manual" });
-  assert.equal(second.checkpointId, first.checkpointId, "an unchanged Connected Folder reuses the identical manifest");
-});

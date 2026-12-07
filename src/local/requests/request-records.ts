@@ -21,6 +21,7 @@
  */
 import { Buffer } from "node:buffer";
 
+import { maxChatChildIdLength } from "../../shared/chat-child.js";
 import { ampleFileRequestLimits } from "../../shared/amplefile-limits.js";
 import { maxAmpleFileAgentAttachments, type AmpleFileAgentAttachmentRef } from "../amplefile-agent-attachments.js";
 import { containsReservedConnectedFolderPathSegment } from "../connected-folder-path-policy.js";
@@ -65,7 +66,7 @@ export type AmpleFileRequestState =
 /** No outstanding work. Done/partial/failed may reopen through explicit continuation; stop and expiry do not. */
 export const ampleFileRequestTerminalStates = ["done", "partial", "failed", "stopped", "expired"] as const;
 
-export function isAmpleFileRequestTerminalState(state: AmpleFileRequestState): boolean {
+export function isAmpleFileRequestTerminalState(state: AmpleFileRequestState): state is typeof ampleFileRequestTerminalStates[number] {
   return (ampleFileRequestTerminalStates as readonly string[]).includes(state);
 }
 
@@ -90,6 +91,14 @@ export type AmpleFileRequestTurnState =
   | "interrupted";
 
 export type AmpleFileResultOutcome = "succeeded" | "partial" | "failed";
+
+export function requestResultOutcome(state: typeof ampleFileRequestTerminalStates[number]): AmpleFileResultOutcome {
+  return state === "done" ? "succeeded" : state === "partial" ? "partial" : "failed";
+}
+
+export function latestTurnReport(record: AmpleFileRequestRecord, taskId = record.turns.at(-1)!.taskId): AmpleFileRequestResultRef | undefined {
+  return [...record.results].reverse().find(report => report.taskId === taskId);
+}
 
 export interface AmpleFileRequestOwner {
   /** Absent exactly for the AmpleFile Agent scope; present for every Connected Folder–owned request. */
@@ -257,6 +266,7 @@ export const ampleFileRequestActionCommands = [
   "connected-folders.appearance.undo",
   "connected-folders.role.set",
   "connected-folders.role.clear",
+  // No verb records these any more; they stay so records written before then still read.
   "tools.import-skill",
   "tools.install",
   "tools.update",
@@ -321,7 +331,20 @@ export interface AmpleFileRequestAction {
   taskId?: string;
 }
 
+/** Engine identity and the last observed state of a same-folder delegation. */
+export interface EngineChildRecord {
+  taskId: string;
+  parentThreadId: string;
+  threadId: string;
+  title: string;
+  harness: string;
+  model: string;
+  status: "pending" | "running" | "waiting" | "idle" | "completed" | "cancelled" | "failed" | "interrupted";
+  summary: string;
+}
+
 export interface AmpleFileRequestRecord {
+  engineChild?: EngineChildRecord;
   schema: typeof ampleFileRequestRecordSchema;
   requestId: string;
   kind: AmpleFileRequestKind;
@@ -531,7 +554,7 @@ export interface AmpleFileRequestStateInput {
   openDescendantQuestions: number;
   /** One entry per recorded child id; `null` when that id resolves to no record. */
   childStates: readonly (AmpleFileRequestState | null)[];
-  resultOutcomes: readonly AmpleFileResultOutcome[];
+  resultOutcome?: AmpleFileResultOutcome;
   limitHit: AmpleFileRequestLimitHit | null;
   /** This request's background jobs. A running one is outstanding work. */
   jobStates?: readonly AmpleFileRequestJobState[];
@@ -551,7 +574,7 @@ export interface AmpleFileRequestStateInput {
  *  8. a turn failed, a background job was interrupted, a child failed, or a
  *     child id resolves to nothing                → failed
  *  9. a child was stopped or ran out of time      → stopped
- * 10. a recorded result came back partial or failed → partial
+ * 10. the latest reported result failed or was partial → failed or partial
  * 11. otherwise                                   → done
  *
  * Rules 1-3 dominate so a stop or a spending stop is never narrated as done.
@@ -584,7 +607,7 @@ export function computeAmpleFileRequestState(input: AmpleFileRequestStateInput):
   if (jobStates.includes("interrupted")) return "failed";
   if (input.childStates.some((state) => state === null || state === "failed")) return "failed";
   if (input.childStates.some((state) => state === "stopped" || state === "expired")) return "stopped";
-  if (input.resultOutcomes.some((outcome) => outcome === "partial" || outcome === "failed")) return "partial";
+  if (input.resultOutcome === "failed" || input.resultOutcome === "partial") return input.resultOutcome;
   if (input.childStates.some((state) => state === "partial")) return "partial";
   return "done";
 }
@@ -640,6 +663,13 @@ function stableId(value: unknown, label: string): string {
   if (typeof value !== "string" || !value.length || value.length > maximumStableIdLength || !stableIdPattern.test(value)) {
     throw new Error(`${label} is invalid.`);
   }
+  return value;
+}
+
+// T3 URI-encodes each command component and encodes the command again inside its node and thread IDs.
+function engineId(value: unknown, label: string): string {
+  if (typeof value !== "string" || !value.length || value.length > maxChatChildIdLength ||
+    !/^(?:[A-Za-z0-9._:!~*'()-]|%[0-9A-Fa-f]{2})+$/.test(value)) throw new Error(`${label} is invalid.`);
   return value;
 }
 
@@ -883,7 +913,7 @@ export function parseAmpleFileRequestRecord(value: unknown): AmpleFileRequestRec
       "createdAt", "updatedAt", "settledAt", "deadline", "state", "turns", "childRequestIds", "questionIds", "results",
       "usage", "continuationCount", "stopRequestedAt", "limitHit", "reconciledAt", "remote", "content", "attachments",
       "actions", "continuedFromTaskId", "assignment", "deliveredChildTaskIds", "continuationState",
-      "jobs", "deliveredJobIds", "seenQuestionIds", "checklist",
+      "jobs", "deliveredJobIds", "seenQuestionIds", "checklist", "engineChild",
     ],
     label,
   );
@@ -968,6 +998,19 @@ export function parseAmpleFileRequestRecord(value: unknown): AmpleFileRequestRec
       ? null
       : stableId(record.continuedFromTaskId, `${label} earlier task id`),
   };
+  if (record.engineChild !== undefined) {
+    const c = objectValue(record.engineChild, "Delegated task");
+    parsed.engineChild = {
+      taskId: engineId(c.taskId, "Delegated task id"),
+      threadId: engineId(c.threadId, "Child thread id"),
+      parentThreadId: engineId(c.parentThreadId, "Parent thread id"),
+      title: boundedText(c.title, "Child title", 1024),
+      harness: stableId(c.harness, "Child harness"),
+      model: boundedText(c.model, "Child model", 1024),
+      status: enumValue(c.status, ["pending", "running", "waiting", "idle", "completed", "cancelled", "failed", "interrupted"] as const, "Child status"),
+      summary: freeText(c.summary, "Child summary", 4096),
+    };
+  }
   if (record.jobs !== undefined) {
     if (!Array.isArray(record.jobs)) throw new Error(`${label} background jobs are invalid.`);
     parsed.jobs = record.jobs.map(parseJobRef);

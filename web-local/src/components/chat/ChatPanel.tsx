@@ -1,24 +1,30 @@
-import { surfaceDomIdSuffix } from "../../lib/connected-folder-ui";
-import { FolderMentionMenu, type MentionFolderOption } from "./FolderMentionMenu";
-import { activeFolderMention, addressedFolderIds, insertFolderMention, matchingMentionFolders } from "../../lib/folder-mentions";
+import { clientTurnIdentity, messageIdentity, steerChat } from "../../lib/chat-delivery";
+import { useTranscriptScroll } from "./useTranscriptScroll";
+import { ChatCompactionNotices, readChatTranscript, visibleChatMessage, type ChatTranscript } from "../../lib/chat-transcript";
+import { EarlierMessages, TranscriptPath, TranscriptRows } from "./TranscriptRows";
+import { createPortal } from "react-dom";
+import { TurnHarnessMark } from "./HarnessMark";
+import { childModelLabel } from "../../lib/model-display";
+import { ChatNotice } from "./ChatNotice";
+import { ChatComposer } from "./ChatComposer";
+import type { MentionFolderOption } from "./FolderMentionMenu";
+import { addressedFolderIds } from "../../lib/folder-mentions";
 import { useConnectedFolderIdentityResolver } from "../../lib/connected-folder-appearance-context";
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useWorkRequest } from "../../hooks/useWorkRequest";
-import { WorkRequest, openWorkFile } from "./WorkRequest";
+import { RuntimeQuestionForm, WorkRequest, openWorkFile } from "./WorkRequest";
 import type * as React from "react";
-import { ArrowDown20Regular, ArrowUp20Regular, ChevronDown16Regular } from "@fluentui/react-icons";
-import { Archive, Clock3, Loader2, Square, X } from "../chrome/icons";
+import { ArrowDown20Regular } from "@fluentui/react-icons";
+import { Archive, Clock3, Loader2 } from "../chrome/icons";
 
-import { chatDraftDebounceMs, genericChatEmptyGreetings, connectedFolderPathDragType } from "../../constants";
-import { createFixtureContextAttachment, fixtureConversationSummary } from "../../fixtures/shared";
-import { ApiError, api, createEventSource, errorText, isTransientNetworkError, rawErrorMessage } from "../../lib/api";
+import { chatDraftDebounceMs } from "../../constants";
+import { fixtureConversationSummary } from "../../fixtures/shared";
+import { ChatQueueConflict, ApiError, api, createEventSource, errorText, isTransientNetworkError, rawErrorMessage } from "../../lib/api";
+import { fixtureAiReady, fixtureDefaultModel } from "../../fixtures/settings-fixture";
+import { connectAiRequired } from "../../../../src/shared/model-defaults";
 import { requestConnectAi } from "../../lib/connect-ai";
 import { createChatTurnStateGate, observeChatTurnState } from "../../lib/chat-turn-state";
-import { draggedConnectedFolderPaths, hasNativeFiles } from "../../lib/file-actions";
-import { displayModelLabel } from "../../lib/model-display";
-import { thinkingLevelLabel } from "../../lib/thinking-levels";
-import { composerModelFilterThreshold, composerModelListView } from "../../lib/composer-model-list";
-import { moveComposerOption, nextMenuItemIndex, type MenuNavigationKey } from "../../lib/menu-navigation";
+import { useWorkerAttachments } from "./useWorkerAttachments";
 import {
   chatDisplayTitle,
   chatDraftStorageKey,
@@ -31,96 +37,36 @@ import {
   writeStoredChatDraft,
   writeStoredPendingChatSend,
 } from "../../lib/format";
-import { glideFrom } from "../../lib/motion";
 import { latestAssistantMessage as findLatestAssistantMessage, settledTurnHasNewAssistantMessage } from "../../lib/chat-turn-artifacts";
-import { assistantTurnView } from "../../lib/chat-work-trail";
 import { useLiveReply } from "./useLiveReply";
-import { batchChatFileLinks } from "../../lib/chat-file-link-batches";
-import { resolveFixtureConnectedFolderPathCandidates } from "../../lib/connected-folder-path-links";
-import { connectedFolderIdentityStyle, type ConnectedFolderIdentity } from "../../lib/connected-folder-identity";
-import type { AgentCatalog, AgentCommand, AgentModel, AgentStatus, ComposerState, ChatContextPathRequest,
-  ChatLifecycleView, ChatSendFailure, ChatSendRequest, ChatMessage, ChatStreamEvent, ContextAttachment, ConversationRuntime, ConversationSummary, ExtensionUiRequest, PendingChatSend, RuntimePreviewEntry, TreeEntry, ConnectedFolderCustomizationMap, ConnectedFolderFixtureConversation, ConnectedFolderSummary } from "../../types";
-import type { WorkRequestView } from "../../../../src/shared/request-presentation";
-import { ExtensionQuestions } from "./ExtensionQuestions";
+import { useChatFileLinks } from "../../lib/chat-file-link-batches";
+import { connectedFolderIdentityStyle } from "../../lib/connected-folder-identity";
+import type {
+  ChatLifecycleView, ChatSendFailure, ChatSendRequest, ChatMessage, ChatStreamEvent, ContextAttachment, ConversationRuntime, ConversationSummary, PendingChatSend, RuntimePreviewEntry, TreeEntry, ConnectedFolderCustomizationMap, ConnectedFolderFixtureConversation, ConnectedFolderSummary } from "../../types";
+import { ComposerModelPicker, ConversationContextControl, fixtureConversationRuntime, SetUpAiButton, useWorkerModel } from "./ComposerControls";
+export { WorkerModelRow } from "./ComposerControls";
 import { AttachmentChip } from "./AttachmentChip";
-import { Banner, FluentGlyph, ConnectedFolderIconGlyph } from "../chrome/common";
-import { RuntimeContextPreview } from "./activity";
-import { composerCommandQuery, composerCommandValue, matchingComposerCommands } from "./command-menu";
-import { QueuedMessageSync } from "../../lib/queued-message-sync";
-import { desktopShortcutModifierKey, desktopShortcutText } from "../../lib/keyboard";
-import { desktopPlatform, isMacOS, type DesktopPlatform } from "../../lib/platform";
-import { ChatMessageRow, MarkdownMessage, continueInterruptedTurnMessage, copyMarkdownToClipboard } from "./messages";
+import { FluentGlyph, ConnectedFolderIconGlyph } from "../chrome/common";
+import { isVisibleStep } from "./activity";
+import { QueuedMessageSync, type ChatQueueState } from "../../lib/queued-message-sync";
+import { ChatMessageRow, LiveReplyRow } from "./messages";
+import { continueInterruptedTurnMessage, recoverableReply } from "./InterruptedTurn";
 import { TurnAnnouncer, chatTurnStatus } from "./TurnAnnouncer";
 import { showToast } from "../../ui/feedback";
 
 const emptyFixtureTreeEntries: TreeEntry[] = [];
 
-/** The message box while the Worker replies: Enter steers it, the command key with Enter queues the message. */
-export function steerQueuePlaceholder(platform: DesktopPlatform = desktopPlatform()): string {
-  if (isMacOS(platform)) return "Steer (Enter) · Queue (⌘Enter)";
-  return `Steer (Enter) · Queue (${desktopShortcutText([desktopShortcutModifierKey(platform), "Enter"], platform)})`;
-}
-
-const fixtureComposerCommands: AgentCommand[] = [
-  { name: "skill:trip-planner", description: "Plan a trip from confirmed details and preferences", source: "skill" },
-  { name: "compact", description: "Compact this Chat's working context", source: "builtin" },
-  { name: "model", description: "Choose the model for this Chat", source: "builtin" },
-];
-const fixtureConversationRuntime: ConversationRuntime = {
-  sessionId: "fixture-session",
-  model: { provider: "openrouter", id: "anthropic/claude-sonnet-4", name: "Claude Sonnet" },
-  usage: {
-    contextTokens: 18_400,
-    contextWindow: 128_000,
-    contextPercent: 14.375,
-    totalTokens: 26_700,
-    cost: 0,
-  },
-  thinkingLevel: "medium",
-  thinkingLevels: ["off", "minimal", "low", "medium", "high"],
-  activeTools: [],
-  isStreaming: false,
-  isCompacting: false,
-};
-
-/**
- * Extracts pasted image files from the clipboard as a fresh DataTransfer with
- * descriptive names, or null when the paste carries no images (plain text
- * pastes stay untouched).
- */
-export function pastedImageTransfer(clipboard: DataTransfer | null, now: Date = new Date()): DataTransfer | null {
-  if (!clipboard) return null;
-  const images = Array.from(clipboard.files).filter((file) => file.type.startsWith("image/"));
-  if (!images.length) return null;
-  const stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")} ${String(now.getHours()).padStart(2, "0")}.${String(now.getMinutes()).padStart(2, "0")}.${String(now.getSeconds()).padStart(2, "0")}`;
-  const transfer = new DataTransfer();
-  images.forEach((file, index) => {
-    const extension = file.name.includes(".") ? file.name.slice(file.name.lastIndexOf(".")) : `.${file.type.split("/")[1] ?? "png"}`;
-    const name = file.name && file.name !== `image${extension}`
-      ? file.name
-      : `Pasted image ${stamp}${images.length > 1 ? ` (${index + 1})` : ""}${extension}`;
-    transfer.items.add(new File([file], name, { type: file.type, lastModified: file.lastModified }));
-  });
-  return transfer;
-}
-
-function clientTurnIdentity(prefix: "request" | "message" | "chat"): string {
-  const value = globalThis.crypto?.randomUUID?.()
-    ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-  return `${prefix}-${value}`;
-}
-
 const emptyMentionFolders: readonly MentionFolderOption[] = [];
-const messageBatchSize = 50;
 
 export function ChatPanel({
+  header, turnModel,
   surfaceTabId,
   connectedFolder,
   connectedFolderCustomizations,
   modelConfigurationRevision = 0,
   active = true,
   targetConversationId = null,
-  contextPathRequest,
+  targetTitle,
   sendRequest = null,
   onSendRequestConsumed,
   failedSend,
@@ -129,7 +75,6 @@ export function ChatPanel({
   onUploadDroppedFiles,
   onOpenConnectedFolderFile,
   onConversationActivated,
-  onConversationsChanged,
   onRunningChange,
   onSettled,
   onViewed,
@@ -138,17 +83,19 @@ export function ChatPanel({
   onAgentFinished,
   onOpenModelSettings,
   fixtureMode = false,
-  fixtureConversations,
+  fixtureConversations, fixtureQuestion, onFixtureQuestionClosed,
   fixtureTreeEntries = emptyFixtureTreeEntries,
   mentionFolders = emptyMentionFolders,
 }: {
+  header?: HTMLElement | null;
+  turnModel?: ConversationSummary["turnModel"];
   surfaceTabId: string;
   connectedFolder: ConnectedFolderSummary;
   connectedFolderCustomizations: ConnectedFolderCustomizationMap;
   modelConfigurationRevision?: number;
   active?: boolean;
   targetConversationId?: string | null;
-  contextPathRequest: ChatContextPathRequest | null;
+  targetTitle?: string;
   /** Sends at once with these references (the file manager's message box). */
   sendRequest?: ChatSendRequest | null;
   onSendRequestConsumed?: (id: number) => void;
@@ -158,15 +105,16 @@ export function ChatPanel({
   onUploadDroppedFiles?: (dataTransfer: DataTransfer) => Promise<string[]>;
   onOpenConnectedFolderFile?: (path: string) => void;
   onConversationActivated?: (conversation: ConversationSummary | null) => void;
-  onConversationsChanged?: (conversations: ConversationSummary[]) => void;
   onRunningChange?: (conversationId: string, running: boolean) => void;
   onSettled?: (conversationId: string, needsAttention: boolean) => void;
   onViewed?: (conversationId: string) => void;
   lifecycleView?: ChatLifecycleView;
   onResumeConversation?: () => void | Promise<void>;
   onAgentFinished: () => void | Promise<void>;
-  onOpenModelSettings?: () => void;
+  onOpenModelSettings?: (page?: "providers") => void;
   fixtureMode?: boolean;
+  fixtureQuestion?: import("../../../../src/shared/runtime-question").RuntimeQuestion;
+  onFixtureQuestionClosed?: () => void;
   fixtureConversations?: ConnectedFolderFixtureConversation[];
   fixtureTreeEntries?: TreeEntry[];
   /** Workers this composer can address with @, nested Connected Folders first. */
@@ -174,6 +122,7 @@ export function ChatPanel({
 }) {
   const [conversation, setConversation] = useState<ConversationSummary | null>(null);
   const workState = useWorkRequest(!fixtureMode && conversation ? `/api/connected-folders/${encodeURIComponent(connectedFolder.id)}/conversations/${encodeURIComponent(conversation.id)}/work` : null, { shown: active });
+  const hasRuntimeQuestion = Boolean(fixtureQuestion || workState.work?.runtimeQuestions?.length);
   const requestBusy = Boolean(workState.work?.canStop && workState.work.state !== "waiting");
   const activeRef = useRef(active);
   const onRunningChangeRef = useRef(onRunningChange);
@@ -183,46 +132,25 @@ export function ChatPanel({
   onRunningChangeRef.current = onRunningChange;
   onSettledRef.current = onSettled;
   onViewedRef.current = onViewed;
-  const [conversations, setConversations] = useState<ConversationSummary[]>([]);
-  const conversationsRef = useRef<ConversationSummary[]>([]);
+  const [unavailableChatId, setUnavailableChatId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [firstReadMessageId, setFirstReadMessageId] = useState<string | null>(null);
-  const firstShown = useMemo(() => {
-    const latest = Math.max(0, messages.length - messageBatchSize);
-    if (!firstReadMessageId) return latest;
-    const first = messages.findIndex((message) => message.id === firstReadMessageId);
-    return first < 0 ? latest : Math.min(first, latest);
-  }, [messages, firstReadMessageId]);
   // The past Chat whose messages are still on their way.
   const [openingConversationId, setOpeningConversationId] = useState<string | null>(null);
   const messagesRef = useRef<ChatMessage[]>([]);
   const conversationIdRef = useRef<string | null>(null);
+  const targetIdRef = useRef(targetConversationId);
+  targetIdRef.current = targetConversationId;
   const turnPreviousAssistantMessageIdRef = useRef<string | null | undefined>(undefined);
   const [draft, setDraft] = useState("");
-  // One draft queued behind the running turn: Enter mid-turn holds it as a
-  // visible, cancellable bubble and it sends when the turn settles. Further
-  // Enters append to it; Stop and cancel return it to the composer.
-  const [queuedSend, setQueuedSend] = useState<string | null>(null);
-  // True once the app holds the queued message (every window shows it and the
-  // app sends it when the turn ends); false while it is only this window's.
-  const [queuedOnServer, setQueuedOnServer] = useState(false);
-  // A Stop held the app's queued message: it waits for the person, unsent.
-  const [queuedHeld, setQueuedHeld] = useState(false);
-  // The queue's truth for event handlers lives in queueSync, written at once;
-  // React state only mirrors it (lib/queued-message-sync.ts).
-  const queueSync = useRef(new QueuedMessageSync()).current;
-  // True while this window's queue writes or Cancel are unanswered: the app may
-  // already own the message, so this window must not send it itself.
-  const [queueUnsettled, setQueueUnsettled] = useState(false);
-  const publishQueue = () => {
-    setQueuedSend(queueSync.content);
-    setQueuedOnServer(queueSync.onServer);
-    setQueuedHeld(queueSync.held);
-    setQueueUnsettled(queueSync.unsettled);
-  };
-  // Queue writes go out one after another, and Cancel goes after the last of
-  // them, so a write still in flight can never re-queue a cancelled message.
-  const queueWritesRef = useRef<Promise<unknown>>(Promise.resolve());
+  const queueOwner = useRef<{ folderId: string; chatId?: string; sync: QueuedMessageSync } | null>(null);
+  if (!queueOwner.current || queueOwner.current.folderId !== connectedFolder.id || queueOwner.current.chatId !== conversation?.id) {
+    queueOwner.current = { folderId: connectedFolder.id, chatId: conversation?.id, sync: new QueuedMessageSync() };
+  }
+  const queueSync = queueOwner.current.sync;
+  const [, refreshQueue] = useState(0);
+  const publishQueue = () => refreshQueue(count => count + 1);
+  const queuedSend = queueSync.content;
+  const queuedHeld = queueSync.held;
   const [running, setRunning] = useState(false);
   const runningRef = useRef(false);
   const [settlementPending, setSettlementPending] = useState(false);
@@ -231,30 +159,23 @@ export function ChatPanel({
   const {
     text: streamingAssistant,
     steps: runtimePreviews,
-    canonical: streamingPresentation,
-    truncated: previewTruncated,
-    pendingOrder: pendingTextOrder,
   } = liveReply.reply;
   const activeStreamTurnIdRef = useRef<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [contextAttachments, setContextAttachments] = useState<ContextAttachment[]>([]);
-  const [attachingPath, setAttachingPath] = useState<string | null>(null);
-  const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
-  const [dragActive, setDragActive] = useState(false);
-  const [commands, setCommands] = useState<AgentCommand[]>([]);
-  const [activeCommandIndex, setActiveCommandIndex] = useState(0);
-  const [dismissedCommandDraft, setDismissedCommandDraft] = useState<string | null>(null);
-  const [composerCaret, setComposerCaret] = useState(0);
-  const [activeMentionIndex, setActiveMentionIndex] = useState(0);
-  const [dismissedMentionKey, setDismissedMentionKey] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ text: string; retry?: () => void } | null>(null);
+  const error = notice?.text;
+  function setError(text: string | null, retry?: () => void) {
+    setNotice(text ? { text, retry } : null);
+  }
+  const { attachments: contextAttachments, setAttachments: setContextAttachments, attaching, dragActive, dropHandlers,
+    onPaste, readAttachment, remove: removeContextAttachment } = useWorkerAttachments({
+      folderId: connectedFolder.id, chatId: conversation?.id, fixtureMode, onUploadDroppedFiles, onAddPathToChatContext, onError: setError,
+    });
   const [conversationRuntime, setConversationRuntime] = useState<ConversationRuntime | null>(null);
-  const [compactPending, setCompactPending] = useState(false);
-  const [modelStatus, setModelStatus] = useState<AgentStatus | null>(null);
-  const [composerState, setComposerState] = useState<ComposerState | null>(null);
+  const [compactingChat, setCompactingChat] = useState<string | null>(null);
+  const compactPending = Boolean(conversation && compactingChat === conversation.id);
+  const compacting = compactPending || Boolean(conversationRuntime?.isCompacting);
   const [composerModelRevision, setComposerModelRevision] = useState(0);
-  const [extensionSnapshot, setExtensionSnapshot] = useState<{ conversationId: string; requests: ExtensionUiRequest[] } | null>(null);
-  const extensionRequests = extensionSnapshot && extensionSnapshot.conversationId === conversation?.id ? extensionSnapshot.requests : [];
-  const emptyStateGreeting = useMemo(() => randomChatEmptyGreeting(), []);
+  const { modelStatus, composerState, setComposerState } = useWorkerModel(connectedFolder.id, fixtureMode, modelConfigurationRevision + composerModelRevision);
   const connectedFolderIdentityFor = useConnectedFolderIdentityResolver();
   const connectedFolderIdentity = useMemo(
     () => connectedFolderIdentityFor(connectedFolder, connectedFolderCustomizations),
@@ -286,43 +207,21 @@ export function ChatPanel({
     const timer = window.setTimeout(() => {
       const focused = document.activeElement;
       if (focused instanceof HTMLElement && focused !== document.body
-        && (focused.matches("input, textarea, select, [contenteditable]") || focused.closest('[role="dialog"]'))) return;
+        && (focused.matches("input, textarea, select, [contenteditable]") || focused.closest('[role="dialog"], [role="menu"], [aria-haspopup="menu"]'))) return;
       composerTextareaRef.current?.focus({ preventScroll: true });
     }, 0);
     return () => window.clearTimeout(timer);
   }, [active, conversation?.id, lifecycleView]);
-  // Cmd/Ctrl+. stops the running turn from anywhere in the active Chat. The
-  // listener calls the latest abortTurn: a first send creates the Chat while
-  // the turn is already running, and an older closure would not know it.
-  const abortTurnRef = useRef(abortTurn);
-  abortTurnRef.current = abortTurn;
-  useEffect(() => {
-    if (!active || (!running && !workState.work?.canStop)) return;
-    function stopKeydown(event: KeyboardEvent) {
-      if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key === ".") {
-        event.preventDefault();
-        void abortTurnRef.current();
-      }
-    }
-    window.addEventListener("keydown", stopKeydown);
-    return () => window.removeEventListener("keydown", stopKeydown);
-  }, [active, running, workState.work?.canStop]);
-  const [userPinnedToBottom, setUserPinnedToBottom] = useState(true);
-  const messageListRef = useRef<HTMLDivElement | null>(null);
-  const prependAnchor = useRef<{ row: HTMLElement; top: number; restoreFocus: boolean } | null>(null);
-  const messageEndRef = useRef<HTMLDivElement | null>(null);
+  const { viewportRef, rows, pinned: userPinnedToBottom, pauseFollowing, followLatest: scrollMessagesToBottom } =
+    useTranscriptScroll(conversation?.id ?? null, active, messages);
   const composerTextareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const composerRef = useRef<HTMLFormElement | null>(null);
-  // Where the composer stood under a new Chat's greeting when its first message went.
-  const composerGlideFromRef = useRef<DOMRect | null>(null);
-  const userPinnedToBottomRef = useRef(true);
   const connectedFolderIdRef = useRef(connectedFolder.id);
   const messagesLoadGenerationRef = useRef(0);
   // The transcript last read and its revision: a read the host answers
   // "unchanged" reuses it instead of fetching the whole transcript again.
-  const transcriptReadRef = useRef<{ key: string; revision: string; messages: ChatMessage[] } | null>(null);
+  const transcriptReadRef = useRef<ChatTranscript | null>(null);
   const runtimeUpdateRevisionRef = useRef(0);
-  const compactionNoticeOwnersRef = useRef(new Map<string, string>());
+  const [compactions] = useState(() => new ChatCompactionNotices());
   const settlingTurnRef = useRef(false);
   const settlementRetryTimerRef = useRef<number | null>(null);
   useEffect(() => () => {
@@ -346,52 +245,6 @@ export function ChatPanel({
     ),
     [connectedFolder.id, targetConversationId, conversation?.id, surfaceTabId],
   );
-  const runtimePreviewScrollKey = useMemo(
-    () => runtimePreviews.map((entry) => `${entry.id}:${entry.phase ?? ""}:${entry.text.length}:${entry.detail?.length ?? 0}`).join("|"),
-    [runtimePreviews],
-  );
-  const commandQuery = useMemo(() => composerCommandQuery(draft), [draft]);
-  const commandSuggestions = useMemo(
-    () => commandQuery === null ? [] : matchingComposerCommands(commands, commandQuery),
-    [commandQuery, commands],
-  );
-  const commandMenuOpen = commandQuery !== null
-    && dismissedCommandDraft !== draft
-    && commandSuggestions.length > 0;
-  const activeMention = useMemo(() => mentionFolders.length ? activeFolderMention(draft, composerCaret) : null, [composerCaret, draft, mentionFolders.length]);
-  const mentionSuggestions = useMemo(
-    () => activeMention ? matchingMentionFolders(mentionFolders, activeMention.query) : [],
-    [activeMention, mentionFolders],
-  );
-  const mentionKey = activeMention ? `${activeMention.start}:${draft}` : null;
-  const mentionMenuOpen = !commandMenuOpen && mentionSuggestions.length > 0 && mentionKey !== dismissedMentionKey;
-  const mentionMenuId = `composer-mentions-${surfaceDomIdSuffix(surfaceTabId)}`;
-  const commandMenuId = `composer-commands-${surfaceDomIdSuffix(surfaceTabId)}`;
-  const activeListId = mentionMenuOpen ? mentionMenuId : commandMenuOpen ? commandMenuId : undefined;
-  useEffect(() => { setActiveMentionIndex(0); }, [activeMention?.start, activeMention?.query]);
-  const composerModelPicker: ComposerModelPickerProps = {
-    connectedFolderId: connectedFolder.id,
-    fixtureMode,
-    revision: modelConfigurationRevision,
-    disabled: running,
-    // An existing Chat keeps the model its session started with; the saved
-    // Connected Folder model applies to the Chats that start after it.
-    forNewChats: Boolean(conversationRuntime),
-    shownModel: conversationRuntime?.model ?? composerState?.model ?? null,
-    onSaved: handleComposerModelSaved,
-    onOpenModelSettings,
-  };
-  // Reasoning shares the model's chip and menu. It applies to this Chat once
-  // the Chat exists, and to new Chats before then.
-  const reasoningState = conversationRuntime ?? composerState;
-  const composerReasoning: ComposerReasoning | undefined = reasoningState && (reasoningState.thinkingLevels?.length ?? 0) > 1
-    ? {
-      level: reasoningState.thinkingLevel,
-      levels: reasoningState.thinkingLevels ?? [],
-      forThisChat: Boolean(conversationRuntime),
-      onChange: (level) => changeThinkingLevel(conversationRuntime ? conversation?.id ?? null : null, level),
-    }
-    : undefined;
   runningRef.current = running;
   messagesRef.current = messages;
   conversationIdRef.current = conversation?.id ?? null;
@@ -417,19 +270,13 @@ export function ChatPanel({
     setSettlementPending(false);
   }
 
-  function commitConversations(next: ConversationSummary[] | ((current: ConversationSummary[]) => ConversationSummary[])): void {
-    const nextConversations = typeof next === "function" ? next(conversationsRef.current) : next;
-    conversationsRef.current = nextConversations;
-    setConversations(nextConversations);
-    onConversationsChanged?.(nextConversations);
-  }
-
   useEffect(() => {
     draftRef.current = draft;
   }, [draft]);
 
   useEffect(() => () => {
     if (!fixtureMode && activeDraftStorageKeyRef.current) writeStoredChatDraft(activeDraftStorageKeyRef.current, draftRef.current);
+    activeDraftStorageKeyRef.current = null;
     releaseScriptPlayback();
   }, []);
 
@@ -463,67 +310,7 @@ export function ChatPanel({
   }, [draft, draftStorageKey, fixtureMode]);
 
   useEffect(() => {
-    if (fixtureMode) return;
-    void loadConversationList();
-  }, [connectedFolder.id, fixtureMode]);
-
-  useEffect(() => {
-    let cancelled = false;
-    setCommands([]);
-    if (fixtureMode) {
-      setCommands(fixtureComposerCommands);
-      return;
-    }
-    void api<AgentCatalog>(`/api/connected-folders/${connectedFolder.id}/agent/catalog`)
-      .then((catalog) => {
-        if (!cancelled) setCommands(catalog.commands ?? []);
-      })
-      .catch(() => {
-        if (!cancelled) setCommands([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [connectedFolder.id, fixtureMode]);
-
-  useEffect(() => {
-    setActiveCommandIndex(0);
-  }, [commandQuery, commands]);
-
-  useEffect(() => {
-    let cancelled = false;
-    if (fixtureMode) {
-      setModelStatus({
-        ready: true,
-        configured: true,
-        provider: fixtureConversationRuntime.model?.provider ?? null,
-        model: fixtureConversationRuntime.model?.id ?? null,
-        piVersion: null,
-        error: null,
-      });
-      setComposerState({
-        model: fixtureConversationRuntime.model,
-        thinkingLevel: fixtureConversationRuntime.thinkingLevel,
-        thinkingLevels: fixtureConversationRuntime.thinkingLevels ?? [],
-      });
-      return;
-    }
-    void Promise.allSettled([
-      api<{ status: AgentStatus }>(`/api/agent/status?connectedFolderId=${encodeURIComponent(connectedFolder.id)}`),
-      api<{ composer: ComposerState }>(`/api/agent/composer?scope=connected-folder&connectedFolderId=${encodeURIComponent(connectedFolder.id)}`),
-    ]).then(([statusResult, composerResult]) => {
-      if (cancelled) return;
-      setModelStatus(statusResult.status === "fulfilled" ? statusResult.value.status : null);
-      setComposerState(composerResult.status === "fulfilled" ? composerResult.value.composer : null);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [connectedFolder.id, fixtureMode, modelConfigurationRevision, composerModelRevision]);
-
-  useEffect(() => {
     runtimeUpdateRevisionRef.current++;
-    compactionNoticeOwnersRef.current.clear();
     setConversationRuntime(null);
   }, [connectedFolder.id, conversation?.id]);
 
@@ -534,12 +321,12 @@ export function ChatPanel({
       setConversationRuntime(null);
       return;
     }
-    if (!modelStatus || !modelStatus.configured) {
+    if (!modelStatus || !modelStatus.ready) {
       setConversationRuntime(null);
       return;
     }
     if (fixtureMode) {
-      setConversationRuntime(fixtureConversationRuntime);
+      setConversationRuntime({ ...fixtureConversationRuntime, model: fixtureDefaultModel() });
       return;
     }
     const revision = runtimeUpdateRevisionRef.current;
@@ -549,7 +336,7 @@ export function ChatPanel({
     return () => {
       cancelled = true;
     };
-  }, [connectedFolder.id, conversation?.id, messages.length, running, fixtureMode, modelStatus?.configured, modelConfigurationRevision, composerModelRevision]);
+  }, [connectedFolder.id, conversation?.id, messages.length, running, fixtureMode, modelStatus?.ready, modelConfigurationRevision, composerModelRevision]);
 
   useEffect(() => {
     if (!fixtureMode) return;
@@ -579,11 +366,10 @@ export function ChatPanel({
     // saved trail; while it runs, no reply text is shown so the rows stay open.
     const eventPreviews = fixtureRuntimePreviews();
     const fixturePreviews = eventPreviews.length ? eventPreviews : fixtureConversation?.runtimePreviews ?? [];
-    commitConversations((fixtureConversations ?? []).map(fixtureConversationSummary));
     if (fixtureConversation && fixtureConversationSummaryValue) {
       setConversation(fixtureConversationSummaryValue);
       onConversationActivated?.(fixtureConversationSummaryValue);
-      setMessages(fixtureConversation.messages.filter((message) => message.role !== "system" || message.kind === "context_compaction"));
+      setMessages(fixtureConversation.messages.filter(visibleChatMessage));
       liveReply.show({ text: fixtureConversation.streamingAssistant ?? (fixtureRunning && !eventPreviews.length ? "I’m reading the selected files and checking the generated outputs now." : "") });
       setContextAttachments(fixtureConversation.contextAttachments ?? []);
     } else {
@@ -599,31 +385,25 @@ export function ChatPanel({
 
   useEffect(() => {
     if (fixtureMode) return;
-    if (!targetConversationId) {
-      if (!conversation) return;
-      clearTurnSettlement();
-      pendingSendRef.current = null;
-      postingPendingSendRef.current = false;
-      eventStreamReadyConversationIdRef.current = null;
-      setConversation(null);
-      setMessages([]);
-      liveReply.clearText();
-      setRunning(false);
-      clearRuntimePreviews();
-      setContextAttachments([]);
-      userPinnedToBottomRef.current = true;
-      setUserPinnedToBottom(true);
-      onConversationActivated?.(null);
+    if (targetConversationId) {
+      if (conversation?.id === targetConversationId) return;
+      void switchConversation({ id: targetConversationId, title: targetTitle ?? "", updatedAt: "" });
       return;
     }
-    if (conversation?.id === targetConversationId) return;
-    const selected = conversations.find((item) => item.id === targetConversationId);
-    if (selected) void switchConversation(selected);
-  }, [targetConversationId, conversations, conversation?.id, fixtureMode]);
-
-  useEffect(() => {
-    resizeComposerTextarea();
-  }, [draft]);
+    if (!conversation) return;
+    clearTurnSettlement();
+    pendingSendRef.current = null;
+    postingPendingSendRef.current = false;
+    eventStreamReadyConversationIdRef.current = null;
+    setConversation(null);
+    setMessages([]);
+    setError(null);
+    liveReply.clearText();
+    setRunning(false);
+    clearRuntimePreviews();
+    setContextAttachments([]);
+    onConversationActivated?.(null);
+  }, [targetConversationId, targetTitle, conversation?.id, fixtureMode, connectedFolder.id]);
 
   const shouldKeepEventStreamOpen = !fixtureMode && Boolean(conversation) && (
     active || running || settlementPending || Boolean(pendingSendRef.current)
@@ -636,7 +416,7 @@ export function ChatPanel({
     const turnStateGate = createChatTurnStateGate();
     eventStreamReadyConversationIdRef.current = null;
     // Queue numbers belong to one Chat's stream; a new Chat starts from its own.
-    queueSync.resetRevision();
+    let queueSnapshot = true;
     const source = createEventSource(`/api/connected-folders/${connectedFolder.id}/conversations/${conversationId}/events`);
     source.onopen = () => {
       eventStreamReadyConversationIdRef.current = conversationId;
@@ -647,13 +427,14 @@ export function ChatPanel({
       });
       if (!pendingSendRef.current && !postingPendingSendRef.current) {
         // A newly reopened stream may belong to an inactive tab, not just a
-        // reconnect. Reconcile saved background compaction notices in both
+        // reconnect. Reconcile saved compaction notices in both
         // cases. Runtime previews remain intact while a turn is active.
-        void loadMessages(conversationId, false).catch(() => undefined);
+        void loadMessages(conversationId).catch(() => undefined);
       }
       if (pendingSendRef.current?.conversation.id === conversationId) void postPendingMessage();
     };
     source.onerror = (streamError) => {
+      queueSnapshot = true;
       if (eventStreamReadyConversationIdRef.current === conversationId) eventStreamReadyConversationIdRef.current = null;
       const pending = pendingSendRef.current;
       if (pending?.conversation.id === conversationId) {
@@ -673,7 +454,6 @@ export function ChatPanel({
         if (pending.transientConversation) {
           transientConversationIdsRef.current.delete(conversationId);
           setConversation(null);
-          commitConversations((current) => current.filter((item) => item.id !== conversationId));
         }
         reportChatSettled(conversationId);
       } else {
@@ -689,8 +469,7 @@ export function ChatPanel({
       }
       if (data.type === "context_compacted" && data.chatMessage?.kind === "context_compaction") {
         const notice = data.chatMessage;
-        compactionNoticeOwnersRef.current.set(notice.id, `${connectedFolder.id}:${conversationId}`);
-        setMessages((current) => current.some((message) => message.id === notice.id) ? current : [...current, notice]);
+        setMessages(current => compactions.receive(`${connectedFolder.id}:${conversationId}`, current, notice));
       }
       const turnFrame = data.type === "turn_state" || data.type === "turn_snapshot";
       if (!turnFrame && data.turnId && activeStreamTurnIdRef.current && data.turnId !== activeStreamTurnIdRef.current) return;
@@ -707,7 +486,7 @@ export function ChatPanel({
           liveReply.clearText();
           clearRuntimePreviews();
           resetTurnArtifactTracking();
-          if (!sendTransitioning) void loadMessages(conversationId, false).catch(() => undefined);
+          if (!sendTransitioning) void loadMessages(conversationId).catch(() => undefined);
         }
         if (data.running && data.turnId) activeStreamTurnIdRef.current = data.turnId;
         const decision = observeChatTurnState(turnStateGate, data.running === true, sendTransitioning);
@@ -722,7 +501,7 @@ export function ChatPanel({
           // A reconnect can miss the terminal `done` frame. The server's
           // snapshot is authoritative, so settle from the persisted transcript.
           runningRef.current = false;
-          void loadMessages(conversationId, false, { settleStreamingTurn: true }).catch(() => undefined);
+          void loadMessages(conversationId, { settleStreamingTurn: true }).catch(() => undefined);
           void onAgentFinished();
           reportChatSettled(conversationId);
         }
@@ -739,14 +518,6 @@ export function ChatPanel({
         setRunning(true);
       }
       if (data.type === "assistant_message" && typeof data.text === "string") beginTurnArtifactTracking();
-      if (data.type === "extension_ui_request" && data.request) {
-        if (data.request.method === "notify") {
-          showToast({ text: data.request.message ?? "Extension notification", tone: "info" });
-        } else {
-          setExtensionSnapshot((current) => ({ conversationId, requests: [...(current?.conversationId === conversationId ? current.requests.filter((request) => request.id !== data.request!.id) : []), data.request!] }));
-        }
-      }
-      if (data.type === "extension_ui_snapshot") setExtensionSnapshot({ conversationId, requests: data.requests ?? [] });
       if (data.type === "queued_message") {
         // The app's copy wins; an empty one clears only a message the app held,
         // never one this window is still holding for a turn not yet accepted.
@@ -755,25 +526,29 @@ export function ChatPanel({
           const sent = new Set(data.sentContextPaths);
           setContextAttachments((current) => current.filter((attachment) => !sent.has(attachment.sourcePath)));
         }
-        if (queueSync.applyEvent(data)) publishQueue();
-      }
-      if (data.type === "editor" && typeof data.text === "string") {
-        setDraft((current) => data.editorMode === "replace" ? data.text ?? "" : `${current}${data.text ?? ""}`);
-        window.requestAnimationFrame(() => composerTextareaRef.current?.focus());
+        if (data.revision !== undefined) {
+          queueSync.observe({ revision: data.revision, queued: data.queued ?? null }, queueSnapshot);
+          queueSnapshot = false;
+          publishQueue();
+        }
       }
       if (data.type === "error") {
         setError(data.message ?? "The Worker stopped because of an error.");
         runningRef.current = false;
         setRunning(false);
-        void loadMessages(conversationId, false, { settleStreamingTurn: true })
+        void loadMessages(conversationId, { settleStreamingTurn: true })
           .catch(() => undefined);
         reportChatSettled(conversationId);
       }
       if (data.type === "done") {
+        if (!data.turnId && !runningRef.current && !settlingTurnRef.current) {
+          void loadMessages(conversationId).catch(() => undefined);
+          return;
+        }
         runningRef.current = false;
         // Keep the streamed bubble on screen until the persisted transcript
         // arrives, then swap in one commit so the reply never blinks out.
-        void loadMessages(conversationId, false, { settleStreamingTurn: true }).catch(() => undefined);
+        void loadMessages(conversationId, { settleStreamingTurn: true }).catch(() => undefined);
         void onAgentFinished();
         reportChatSettled(conversationId);
       }
@@ -785,11 +560,6 @@ export function ChatPanel({
       liveReply.streamClosed();
     };
   }, [conversation?.id, shouldKeepEventStreamOpen, connectedFolder.id]);
-
-  useEffect(() => {
-    if (!contextPathRequest) return;
-    void (async () => { for (const path of contextPathRequest.paths) await attachContextPath(path); })();
-  }, [contextPathRequest?.id]);
 
   // A send request goes out once, after this Chat has loaded. Scheduling it
   // lets a cleanup cancel a run React repeats, so it can never send twice.
@@ -810,9 +580,8 @@ export function ChatPanel({
       void (async () => {
         const staged: ContextAttachment[] = [];
         for (const path of request.paths) {
-          if (fixtureMode) { staged.push(createFixtureContextAttachment(path)); continue; }
           try {
-            staged.push((await api<{ attachment: ContextAttachment }>(`/api/connected-folders/${connectedFolder.id}/context-attachments`, { method: "POST", body: { path } })).attachment);
+            staged.push(await readAttachment(path));
           } catch (caught) {
             reportFailure(errorText(caught));
             return;
@@ -831,66 +600,11 @@ export function ChatPanel({
     onSendFailureChange?.(null);
   }, [failedSend]);
 
-  useEffect(() => {
-    if (userPinnedToBottomRef.current) scrollMessagesToBottom("auto");
-  }, [messages, streamingAssistant, runtimePreviewScrollKey, running]);
-
-  useEffect(() => {
-    const list = messageListRef.current;
-    const lastRow = messageEndRef.current?.previousElementSibling;
-    if (!active || !list || !lastRow || typeof ResizeObserver === "undefined") return;
-    // A saved reply can grow after opening, for example when its file links resolve.
-    const observer = new ResizeObserver(() => {
-      if (userPinnedToBottomRef.current) list.scrollTop = list.scrollHeight;
-    });
-    observer.observe(lastRow);
-    return () => observer.disconnect();
-  }, [active, messages, running]);
-
-  useLayoutEffect(() => {
-    setFirstReadMessageId(null);
-    prependAnchor.current = null;
-  }, [connectedFolder.id, conversation?.id]);
-
-  useLayoutEffect(() => {
-    const anchor = prependAnchor.current;
-    const list = messageListRef.current;
-    if (!anchor || !list) return;
-    prependAnchor.current = null;
-    if (list.contains(anchor.row)) list.scrollTop += anchor.row.getBoundingClientRect().top - anchor.top;
-    if (anchor.restoreFocus && document.activeElement === document.body) list.focus({ preventScroll: true });
-  }, [firstReadMessageId]);
-
-  function showEarlierMessages(button: HTMLButtonElement) {
-    const row = button.nextElementSibling;
-    if (row instanceof HTMLElement) {
-      prependAnchor.current = { row, top: row.getBoundingClientRect().top, restoreFocus: document.activeElement === button };
-    }
-    userPinnedToBottomRef.current = false;
-    setUserPinnedToBottom(false);
-    setFirstReadMessageId(messages[Math.max(0, firstShown - messageBatchSize)]!.id);
-  }
-
-  function scrollMessagesToBottom(behavior: ScrollBehavior = "smooth") {
-    window.requestAnimationFrame(() => {
-      const list = messageListRef.current;
-      const sentinel = messageEndRef.current;
-      if (sentinel) sentinel.scrollIntoView({ behavior, block: "end", inline: "nearest" });
-      else if (list) list.scrollTo({ top: list.scrollHeight, behavior });
-      userPinnedToBottomRef.current = true;
-      setUserPinnedToBottom(true);
-    });
-  }
-
-  function updateScrollPosition() {
-    const list = messageListRef.current;
-    if (!list) return;
-    const distanceFromBottom = list.scrollHeight - list.scrollTop - list.clientHeight;
-    const isPinned = distanceFromBottom < 120;
-    // Keep the oldest row being read in place as more messages arrive.
-    if (!isPinned && !firstReadMessageId && messages[firstShown]) setFirstReadMessageId(messages[firstShown].id);
-    userPinnedToBottomRef.current = isPinned;
-    setUserPinnedToBottom(isPinned);
+  async function showEarlierMessages() {
+    if (!conversation) return;
+    pauseFollowing();
+    try { await loadMessages(conversation.id, { earlier: true }); }
+    catch { /* loadMessages shows the error. */ }
   }
 
   function clearRuntimePreviews() {
@@ -929,7 +643,6 @@ export function ChatPanel({
   function startScriptPlayback(conversation: ConnectedFolderFixtureConversation, initialDelayMs: number) {
     scriptPlaybackStateRef.current = "playing";
     setError(null);
-    commitConversations((fixtureConversations ?? []).map(fixtureConversationSummary));
     setConversation(null);
     setMessages([]);
     liveReply.clearText();
@@ -937,8 +650,6 @@ export function ChatPanel({
     liveReply.show({ steps: [] });
     setContextAttachments(conversation.contextAttachments ?? []);
     setDraft("");
-    userPinnedToBottomRef.current = true;
-    setUserPinnedToBottom(true);
     composerTextareaRef.current?.focus();
     const firstUser = conversation.messages.find((message) => message.role === "user");
     const firstAssistant = conversation.messages.find((message) => message.role === "assistant");
@@ -988,9 +699,7 @@ export function ChatPanel({
       onConversationActivated?.(summary);
       setMessages([firstUser]);
       setRunning(true);
-      userPinnedToBottomRef.current = true;
-      setUserPinnedToBottom(true);
-      scrollMessagesToBottom("auto");
+      scrollMessagesToBottom();
       schedule(650, startStreaming);
     };
 
@@ -1006,40 +715,6 @@ export function ChatPanel({
     schedule(initialDelayMs, () => typeChar(0));
   }
 
-  function resizeComposerTextarea() {
-    const textarea = composerTextareaRef.current;
-    if (!textarea) return;
-    const maxHeight = Number.parseFloat(getComputedStyle(textarea).maxHeight);
-    textarea.style.height = "auto";
-    textarea.style.height = `${Math.min(textarea.scrollHeight, maxHeight)}px`;
-    textarea.style.overflowY = textarea.scrollHeight > maxHeight ? "auto" : "hidden";
-  }
-
-  async function loadConversationList() {
-    if (fixtureMode) return;
-    pendingSendRef.current = null;
-    postingPendingSendRef.current = false;
-    eventStreamReadyConversationIdRef.current = null;
-    transientConversationIdsRef.current = new Set();
-    setError(null);
-    setRunning(false);
-    liveReply.clearText();
-    clearRuntimePreviews();
-    resetTurnArtifactTracking();
-    setContextAttachments([]);
-    setConversation(null);
-    setMessages([]);
-    onConversationActivated?.(null);
-    userPinnedToBottomRef.current = true;
-    setUserPinnedToBottom(true);
-    try {
-      const result = await api<{ conversations: ConversationSummary[] }>(`/api/connected-folders/${connectedFolder.id}/conversations`);
-      commitConversations(result.conversations);
-    } catch (conversationError) {
-      setError(errorText(conversationError));
-    }
-  }
-
   async function switchConversation(selected: ConversationSummary) {
     if (fixtureMode) return;
     clearTurnSettlement();
@@ -1050,15 +725,23 @@ export function ChatPanel({
     liveReply.clearText();
     clearRuntimePreviews();
     setContextAttachments([]);
-    userPinnedToBottomRef.current = true;
-    setUserPinnedToBottom(true);
+    setMessages([]);
     setOpeningConversationId(selected.id);
+    setUnavailableChatId(null);
     let transcript: ChatMessage[];
     try {
-      transcript = await loadMessages(selected.id, true);
+      transcript = await loadMessages(selected.id);
+    } catch (caught) {
+      if (connectedFolderIdRef.current === connectedFolder.id && targetIdRef.current === selected.id) {
+        setUnavailableChatId(selected.id);
+        setError(errorText(caught), () => void switchConversation(selected));
+      }
+      return;
     } finally {
       setOpeningConversationId((current) => current === selected.id ? null : current);
     }
+    if (connectedFolderIdRef.current !== connectedFolder.id || targetIdRef.current !== selected.id) return;
+    if (transcriptReadRef.current?.transcriptRevision === null) return;
     const stored = readStoredPendingChatSend(connectedFolder.id, selected.id);
     if (!stored) return;
     if (transcript.some((message) => message.role === "user" && message.id === stored.userMessageId)) {
@@ -1091,32 +774,11 @@ export function ChatPanel({
     if (eventStreamReadyConversationIdRef.current === selected.id) void postPendingMessage();
   }
 
-  const liveTurnView = assistantTurnView(streamingAssistant, streamingPresentation.metadata, runtimePreviews, {
-    canonicalText: streamingPresentation.text, pendingOrder: pendingTextOrder,
-  });
-  const hasVisibleRuntimePreview = runtimePreviews.some((entry) => (
-    entry.kind === "tool"
-    || Boolean(entry.text.trim())
-    || (entry.durationMs ?? 0) > 0
-    || entry.phase === "queued"
-    || entry.phase === "running"
-    || entry.phase === "streaming"
-  ));
+  const hasVisibleRuntimePreview = runtimePreviews.some(isVisibleStep);
   const hasTranscript = messages.length > 0 || Boolean(streamingAssistant) || hasVisibleRuntimePreview || running;
-  // A past Chat stays blank until its messages arrive rather than flashing the
-  // new-Chat greeting; that covers the wait for the Chat list as well.
   const openingPastChat = !fixtureMode && Boolean(targetConversationId)
     && (conversation?.id !== targetConversationId || openingConversationId === targetConversationId);
-  // A new Chat puts the composer under its greeting, with the Connected Folder's
-  // recent Chats below, until the first message is sent.
-  const startLayout = !hasTranscript && !conversation && !targetConversationId && lifecycleView === "active";
-  // The first message carries the composer from under the greeting to its place at the bottom.
-  useLayoutEffect(() => {
-    const from = composerGlideFromRef.current;
-    composerGlideFromRef.current = null;
-    if (!startLayout) glideFrom(composerRef.current, from);
-  }, [startLayout]);
-
+  const unavailableChat = Boolean(targetConversationId && unavailableChatId === targetConversationId);
   async function loadConversationRuntime(conversationId: string): Promise<ConversationRuntime | null> {
     try {
       const result = await api<{ runtime: ConversationRuntime }>(
@@ -1130,8 +792,7 @@ export function ChatPanel({
 
   async function loadMessages(
     conversationId: string,
-    pinToBottom = false,
-    options: { settleStreamingTurn?: boolean } = {},
+    options: { settleStreamingTurn?: boolean; earlier?: boolean } = {},
   ): Promise<ChatMessage[]> {
     // Reconnection may replace a pending settlement read. Its newer read
     // must carry the same settlement until an actual new turn cancels it.
@@ -1150,19 +811,13 @@ export function ChatPanel({
     let transcript: ChatMessage[] = [];
     try {
       if (fixtureMode) return [];
-      const key = `${connectedFolder.id}:${conversationId}`;
-      const known = transcriptReadRef.current?.key === key ? transcriptReadRef.current : null;
-      const query = known ? `?${new URLSearchParams({ revision: known.revision })}` : "";
-      const result = await api<{ messages?: ChatMessage[]; unchanged?: boolean; transcriptRevision?: string | null }>(
-        `/api/connected-folders/${connectedFolder.id}/conversations/${conversationId}${query}`,
-      );
-      const unchanged = Boolean(result.unchanged && known && result.transcriptRevision === known.revision);
-      const persisted = unchanged ? known!.messages : result.messages ?? [];
-      if (!unchanged) {
-        transcriptReadRef.current = result.transcriptRevision ? { key, revision: result.transcriptRevision, messages: persisted } : null;
-      }
-      transcript = persisted.filter((message) => message.role !== "system" || message.kind === "context_compaction");
+      const path = `/api/connected-folders/${connectedFolder.id}/conversations/${conversationId}`;
+      const page = await readChatTranscript(path, transcriptReadRef.current, options.earlier);
+      const persisted = page.messages;
+      transcript = persisted.filter(visibleChatMessage);
       if (generation !== messagesLoadGenerationRef.current) return transcript;
+      transcriptReadRef.current = page;
+      setUnavailableChatId(page.transcriptRevision === null && !persisted.length ? conversationId : null);
       if (settleStreamingTurn) {
         keepSettledTurnArtifacts = settledTurnHasNewAssistantMessage(
           turnPreviousAssistantMessageIdRef.current,
@@ -1180,20 +835,10 @@ export function ChatPanel({
         } else {
           suppressMessageEnterIdsRef.current.clear();
         }
-        // A read begun before a background compaction may arrive after its
-        // saved notice event. Keep that notice until the next read includes it.
-        const ids = new Set(transcript.map((message) => message.id));
-        const next = [...transcript, ...current.filter((message) => message.kind === "context_compaction" && !ids.has(message.id)
-          && compactionNoticeOwnersRef.current.get(message.id) === `${connectedFolder.id}:${conversationId}`)];
-        // An unchanged transcript is the same rows: keep the list as it is.
-        return next.length === current.length && next.every((message, index) => message === current[index]) ? current : next;
+        return compactions.reconcile(`${connectedFolder.id}:${conversationId}`, current, transcript);
       });
+      setNotice(current => current?.retry ? null : current);
       applyModelConversationTitle(conversationId, persisted);
-      if (pinToBottom) {
-        userPinnedToBottomRef.current = true;
-        setUserPinnedToBottom(true);
-        scrollMessagesToBottom("auto");
-      }
       if (settleStreamingTurn) {
         settlingTurnRef.current = false;
         setSettlementPending(false);
@@ -1208,14 +853,16 @@ export function ChatPanel({
       }
     } catch (error) {
       if (generation === messagesLoadGenerationRef.current) {
-        setError(errorText(error));
+        setError(errorText(error), () => {
+          void loadMessages(conversationId, options).catch(() => undefined);
+        });
         if (settleStreamingTurn && (isTransientNetworkError(rawErrorMessage(error)) || error instanceof ApiError && error.status >= 500)) {
           // Retain the last visible reply and steps until an authoritative
           // transcript replaces them. Only this read's owner may retry.
           settlementRetryTimerRef.current = window.setTimeout(() => {
             settlementRetryTimerRef.current = null;
             if (generation !== messagesLoadGenerationRef.current || !settlingTurnRef.current) return;
-            void loadMessages(conversationId, false, { settleStreamingTurn: true }).catch(() => undefined);
+            void loadMessages(conversationId, { settleStreamingTurn: true }).catch(() => undefined);
           }, 1_500);
         }
       }
@@ -1228,16 +875,10 @@ export function ChatPanel({
     const title = modelConversationTitle(transcript);
     if (!title) return;
     const updatedAt = latestTranscriptTime(transcript) ?? new Date().toISOString();
-    const existing = conversationsRef.current.find((item) => item.id === conversationId) ?? conversation;
-    if (!existing || (existing.title === title && existing.updatedAt === updatedAt)) return;
+    const existing = conversation?.id === conversationId ? conversation : { id: conversationId, title: targetTitle, updatedAt: "" };
+    if (existing.title === title && existing.updatedAt === updatedAt) return;
     const updatedConversation = { ...existing, title, updatedAt };
     setConversation((current) => current?.id === conversationId ? updatedConversation : current);
-    commitConversations((current) => {
-      const next = current.some((item) => item.id === conversationId)
-        ? current.map((item) => item.id === conversationId ? updatedConversation : item)
-        : [updatedConversation, ...current];
-      return next.sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
-    });
     if (conversation?.id === conversationId || targetConversationId === conversationId) {
       onConversationActivated?.(updatedConversation);
     }
@@ -1247,9 +888,10 @@ export function ChatPanel({
     const content = (contentOverride ?? draft).trim();
     // Continue sends only its own words: files staged for the person's draft stay staged.
     const attachmentsForSend = options.withoutAttachments ? [] : options.attachments ?? contextAttachments;
-    if (!content || running) return;
+    if (!content || running || compacting) return;
     // While a fixture script is replaying, the composer belongs to the playback — ignore manual sends.
     if (fixtureMode && scriptPlaybackStateRef.current === "playing") return;
+    if (fixtureMode && !fixtureAiReady()) { void requestConnectAi(); return; }
     // A typed `/compact` takes this Chat's compaction route, as `chat compact`
     // does (docs/act-ledger.md): the kernel compaction task and the capability
     // fence, not a turn. A Chat not created yet has nothing to compact.
@@ -1268,17 +910,13 @@ export function ChatPanel({
     beginTurnArtifactTracking();
     liveReply.clearText();
     const sentDraftStorageKey = draftStorageKey;
-    if (startLayout) composerGlideFromRef.current = composerRef.current?.getBoundingClientRect() ?? null;
     const addressedConnectedFolderIds = addressedFolderIds(content, mentionFolders);
     if (contentOverride === undefined) setDraft("");
     setRunning(true);
     setError(null);
     clearRuntimePreviews();
-    userPinnedToBottomRef.current = true;
-    setUserPinnedToBottom(true);
     const now = Date.now();
-    const requestId = clientTurnIdentity("request");
-    const userMessageId = clientTurnIdentity("message");
+    const { requestId, userMessageId } = messageIdentity();
     const sentAttachments = attachmentsForSend.map((attachment) => ({ kind: attachment.sourceKind === "folder" ? "folder" as const : "file" as const, target: attachment.sourcePath, name: attachment.sourceFileName }));
     const localUserMessage: ChatMessage = {
       id: userMessageId,
@@ -1288,13 +926,16 @@ export function ChatPanel({
       ...(sentAttachments.length ? { attachments: sentAttachments } : {}),
     };
     setMessages((current) => [...current, localUserMessage]);
-    scrollMessagesToBottom("auto");
+    scrollMessagesToBottom();
     if (fixtureMode) {
-      const fixtureConversation = conversation ?? { id: "fixture-chat", title: "New Chat", updatedAt: new Date(now).toISOString() };
+      const chosen = composerState?.model;
+      const fixtureConversation = {
+        ...(conversation ?? { id: "fixture-chat", title: "New Chat", updatedAt: new Date(now).toISOString() }),
+        turnModel: chosen && { provider: chosen.provider, model: chosen.id },
+      };
       if (!options.withoutAttachments) setContextAttachments([]);
       setConversation(fixtureConversation);
       onConversationActivated?.(fixtureConversation);
-      commitConversations((current) => current.some((item) => item.id === fixtureConversation.id) ? current : [fixtureConversation, ...current]);
       window.setTimeout(() => {
         setMessages((current) => [
           ...current,
@@ -1322,11 +963,12 @@ export function ChatPanel({
         : activeConversation;
       if (!conversation) {
         transientConversationIdsRef.current.add(activeConversation.id);
+        // The first send gives this draft Chat its id. Keep follow-ups entered during creation.
+        if (queueOwner.current?.sync === queueSync) queueOwner.current.chatId = activeConversation.id;
       }
       if (shouldActivateConversation) {
         setConversation(activatedConversation);
         onConversationActivated?.(activatedConversation);
-        commitConversations((current) => [activatedConversation, ...current.filter((item) => item.id !== activatedConversation.id)]);
       }
       const pending: PendingChatSend = {
         conversation: activeConversation,
@@ -1366,38 +1008,29 @@ export function ChatPanel({
     }
   }
 
-  async function steerMessage(content: string): Promise<void> {
-    if (!conversation || fixtureMode) return;
-    const requestId = clientTurnIdentity("request");
-    const userMessageId = clientTurnIdentity("message");
+  async function steerMessage(content: string, turnId: string): Promise<void> {
+    if (!conversation) return;
+    const { requestId, userMessageId } = messageIdentity();
     const localMessage: ChatMessage = {
       id: userMessageId,
       role: "user",
       content,
       createdAt: new Date().toISOString(),
+      turnId,
       delivery: "steer",
     };
     setMessages((current) => [...current, localMessage]);
-    scrollMessagesToBottom("auto");
+    scrollMessagesToBottom();
     try {
-      const result = await api<{ accepted: boolean; message: ChatMessage }>(`/api/connected-folders/${connectedFolder.id}/conversations/${conversation.id}/messages`, {
-        method: "POST",
-        idempotent: true,
-        body: { content, delivery: "steer", requestId, userMessageId },
-      });
+      const result = await steerChat(conversation.id, turnId, content, { requestId, userMessageId }, connectedFolder.id);
+      if (conversationIdRef.current !== conversation.id) return;
       suppressMessageEnterIdsRef.current.add(result.message.id);
       setMessages((current) => current.map((message) => message.id === localMessage.id ? result.message : message));
     } catch (caught) {
+      restoreDraftText(content);
+      if (conversationIdRef.current !== conversation.id) return;
       setMessages((current) => current.filter((message) => message.id !== localMessage.id));
-      if (caught instanceof ApiError && caught.status === 409) {
-        // The turn settled before the message could reach it: send it as the
-        // next message instead, which the queued-send effect does the moment
-        // `running` clears.
-        queueFollowUp(content);
-        return;
-      }
       setError(errorText(caught));
-      setDraft((current) => (current.trim() ? current : content));
       window.requestAnimationFrame(() => composerTextareaRef.current?.focus());
     }
   }
@@ -1435,7 +1068,6 @@ export function ChatPanel({
       };
       transientConversationIdsRef.current.delete(pending.conversation.id);
       setConversation((current) => current?.id === pending.conversation.id ? updatedConversation : current);
-      commitConversations((current) => [updatedConversation, ...current.filter((item) => item.id !== updatedConversation.id)]);
       onConversationActivated?.(updatedConversation);
       // The optimistic bubble is already visible; its persisted replacement
       // must mount without replaying the enter animation.
@@ -1451,81 +1083,77 @@ export function ChatPanel({
       setRunning(false);
       clearRuntimePreviews();
       resetTurnArtifactTracking();
-      setError(errorText(sendError));
+      const setupNeeded = sendError instanceof ApiError && sendError.code === connectAiRequired;
+      if (!setupNeeded) setError(errorText(sendError));
+      // The first Send already gave this Chat an id. Keep it open with its draft and refusal.
       setDraft((current) => (current.trim() ? current : pending.content));
-      window.requestAnimationFrame(() => composerTextareaRef.current?.focus());
+      if (setupNeeded) void requestConnectAi();
+      else window.requestAnimationFrame(() => composerTextareaRef.current?.focus());
       setMessages((current) => current.filter((message) => message.id !== pending.localUserMessage.id));
-      if (pending.transientConversation) {
-        transientConversationIdsRef.current.delete(pending.conversation.id);
-        setConversation(null);
-        commitConversations((current) => current.filter((item) => item.id !== pending.conversation.id));
-      }
     } finally {
       postingPendingSendRef.current = false;
     }
   }
 
-  // The queued draft fires through the ordinary send path the moment the
-  // turn settles; the Enter that queued it was the explicit act.
   // A message the app holds is sent by the app when the turn ends; only one
   // this window still holds (its turn was not accepted yet) is sent from here.
   useEffect(() => {
-    if (running || workState.work?.canStop || !queuedSend || queuedOnServer || queueUnsettled || lifecycleView !== "active") return;
-    const content = queuedSend;
-    queueSync.clear();
+    if (running || compacting || workState.work?.canStop || !queueSync.local || lifecycleView !== "active") return;
+    const content = queueSync.local;
+    queueSync.local = null;
     publishQueue();
     void sendMessage(content);
-  }, [running, queuedSend, queuedOnServer, queueUnsettled, lifecycleView, workState.work?.canStop]);
+  }, [running, compacting, queuedSend, queueSync, lifecycleView, workState.work?.canStop]);
 
   // One stable Continue handler, so a message row re-renders only when Continue appears or goes.
   const sendMessageRef = useRef(sendMessage);
   sendMessageRef.current = sendMessage;
   const continueInterruptedTurn = useCallback(() => {
+    composerTextareaRef.current?.focus();
     void sendMessageRef.current(continueInterruptedTurnMessage, { withoutAttachments: true });
   }, []);
 
   /** Adds to the Chat's queued message and hands it to the app while a turn runs. */
   function queueFollowUp(content: string) {
-    const next = queueSync.append(content);
+    const next = queueSync.content ? `${queueSync.content}\n${content}` : content;
+    if (queueSync.local || !conversation || fixtureMode || pendingSendRef.current) {
+      queueSync.local = next;
+      publishQueue();
+      return;
+    }
+    void editQueue(next, content);
+  }
+
+  function restoreDraftText(text: string) {
+    const prepend = (current: string) => current.trim() ? `${text}\n${current}` : text;
+    if (activeDraftStorageKeyRef.current === draftStorageKey || fixtureMode) setDraft(prepend);
+    else writeStoredChatDraft(draftStorageKey, prepend(readStoredChatDraft(draftStorageKey)));
+  }
+
+  async function editQueue(content: string | null, addition?: string) {
+    const path = `/api/connected-folders/${connectedFolder.id}/conversations/${conversation!.id}/queue`;
+    const draft = content === null ? {} : { content, contextPaths: contextAttachments.map(attachment => attachment.sourcePath),
+      addressedConnectedFolderIds: addressedFolderIds(content, mentionFolders) };
+    const edit = queueSync.edit(content, expectedRevision => api<ChatQueueState>(path, {
+      method: content === null ? "DELETE" : "PUT", body: { ...draft, expectedRevision },
+    }));
     publishQueue();
-    if (!conversation || fixtureMode || pendingSendRef.current) return;
-    const conversationId = conversation.id;
-    const body = {
-      content: next,
-      contextPaths: contextAttachments.map((attachment) => attachment.sourcePath),
-      addressedConnectedFolderIds: addressedFolderIds(next, mentionFolders),
-    };
-    queueSync.writeStarted();
-    setQueueUnsettled(true);
-    const write = queueWritesRef.current.catch(() => undefined)
-      .then(() => api<{ queued: { content: string }; revision: number }>(`/api/connected-folders/${connectedFolder.id}/conversations/${conversationId}/queue`, { method: "PUT", body }));
-    queueWritesRef.current = write;
-    void write.then((result) => {
-      // The text stays this window's newest; the app now holds a copy of it.
-      queueSync.writeSettled(result.revision ?? 0);
-      publishQueue();
-    }, (caught) => {
-      queueSync.writeSettled();
-      publishQueue();
-      // 409: the turn already ended, so this window sends it (the effect above).
-      if (!(caught instanceof ApiError && caught.status === 409)) setError(errorText(caught));
-    });
+    try {
+      const result = await edit;
+      if (content === null && result.queued) restoreDraftText(result.queued.content);
+    } catch (error) {
+      if (error instanceof ChatQueueConflict) queueSync.observe(error.current);
+      if (addition) restoreDraftText(addition);
+      if (activeDraftStorageKeyRef.current === draftStorageKey) setError(errorText(error));
+    } finally { publishQueue(); }
   }
 
   function returnQueuedSendToComposer() {
-    const { content, needsDelete } = queueSync.cancel();
-    if (!content) return;
-    publishQueue();
-    if (needsDelete && conversation && !fixtureMode) {
-      const path = `/api/connected-folders/${connectedFolder.id}/conversations/${conversation.id}/queue`;
-      const cancel = queueWritesRef.current.catch(() => undefined)
-        .then(() => api<{ revision: number }>(path, { method: "DELETE" }));
-      queueWritesRef.current = cancel;
-      void cancel.then((result) => queueSync.cancelSettled(result.revision ?? 0), () => queueSync.cancelSettled()).then(publishQueue);
-    } else if (needsDelete) {
-      queueSync.cancelSettled();
-    }
-    setDraft((current) => (current.trim() ? `${content}\n${current}` : content));
+    if (queueSync.local) {
+      restoreDraftText(queueSync.local);
+      queueSync.local = null;
+      publishQueue();
+    } else if (conversation && queueSync.content) void editQueue(null);
     window.requestAnimationFrame(() => composerTextareaRef.current?.focus());
   }
 
@@ -1550,6 +1178,7 @@ export function ChatPanel({
       return;
     }
     if (fixtureMode) {
+      if (fixtureQuestion) onFixtureQuestionClosed?.();
       cancelScriptPlayback();
       setRunning(false);
       liveReply.clearText();
@@ -1582,185 +1211,40 @@ export function ChatPanel({
   }
 
   async function compactConversation(customInstructions?: string, typedCommand?: string) {
-    if (running || fixtureMode || !conversation) return;
-    setRunning(true);
-    setCompactPending(true);
+    if (running || compacting || fixtureMode || !conversation) return;
+    const chatId = conversation.id;
+    setCompactingChat(chatId);
     setError(null);
     try {
       await api<{ compacted: boolean }>(`/api/connected-folders/${connectedFolder.id}/conversations/${conversation.id}/compact`, {
         method: "POST",
         ...(customInstructions ? { body: { customInstructions } } : {}),
       });
-      setRunning(false);
-      showToast({ text: "Compacted this Chat's working context.", tone: "success" });
-      setConversationRuntime(await loadConversationRuntime(conversation.id));
+      const revision = runtimeUpdateRevisionRef.current;
+      const runtime = await loadConversationRuntime(chatId);
+      if (conversationIdRef.current === chatId && revision === runtimeUpdateRevisionRef.current) setConversationRuntime(runtime);
     } catch (compactError) {
-      setRunning(false);
+      if (conversationIdRef.current !== chatId) return;
       setError(errorText(compactError));
       // Put the command back only into an empty composer, as a failed send does.
       if (typedCommand) setDraft((current) => (current.trim() ? current : typedCommand));
     } finally {
-      setCompactPending(false);
+      setCompactingChat(current => current === chatId ? null : current);
     }
   }
 
-  function handleComposerModelSaved(status: AgentStatus, model: AgentModel): void {
-    setModelStatus(status);
-    setComposerState((current) => current ? { ...current, model: { provider: model.provider, id: model.id, name: model.name } } : current);
+  function handleComposerModelSaved(): void {
     // Re-read the composer (its reasoning levels follow the model) and this Chat's runtime.
     setComposerModelRevision((current) => current + 1);
   }
 
-  async function changeThinkingLevel(conversationId: string | null, level: string): Promise<void> {
-    if (fixtureMode) {
-      if (conversationId && conversationRuntime) {
-        setConversationRuntime((current) => current ? { ...current, thinkingLevel: level } : current);
-      } else {
-        setComposerState((current) => current ? { ...current, thinkingLevel: level } : current);
-      }
-      showToast({ text: `Reasoning level: ${thinkingLevelLabel(level)}`, tone: "success" });
-      return;
-    }
-    try {
-      if (!conversationId || !conversationRuntime) {
-        const result = await api<{ composer: ComposerState }>("/api/agent/thinking", {
-          method: "POST",
-          body: { scope: "connected-folder", connectedFolderId: connectedFolder.id, level },
-        });
-        setComposerState(result.composer);
-        showToast({ text: `Reasoning level: ${thinkingLevelLabel(result.composer.thinkingLevel)}`, tone: "success" });
-        return;
-      }
-      const result = await api<{ thinking: { level: string; available: string[] }; runtime: ConversationRuntime }>(
-        `/api/connected-folders/${connectedFolder.id}/conversations/${conversationId}/thinking`,
-        { method: "POST", body: { level } },
-      );
-      setConversationRuntime(result.runtime);
-      showToast({ text: `Reasoning level: ${thinkingLevelLabel(result.thinking.level)}`, tone: "success" });
-    } catch (caught) {
-      setError(errorText(caught));
-    }
-  }
-
-  async function attachContextPath(path: string) {
-    setError(null);
-    setAttachingPath(path);
-    try {
-      if (contextAttachments.some((attachment) => attachment.sourcePath === path)) return;
-      if (fixtureMode) {
-        setContextAttachments((current) => [...current, createFixtureContextAttachment(path)]);
-        return;
-      }
-      const result = await api<{ attachment: ContextAttachment }>(`/api/connected-folders/${connectedFolder.id}/context-attachments`, {
-        method: "POST",
-        body: { path },
-      });
-      setContextAttachments((current) => current.some((item) => item.sourcePath === result.attachment.sourcePath)
-        ? current
-        : [...current, result.attachment]);
-    } catch (attachError) {
-      setError(errorText(attachError));
-    } finally {
-      setAttachingPath(null);
-      setDragActive(false);
-    }
-  }
-
-  function removeContextAttachment(sourcePath: string) {
-    setContextAttachments((current) => current.filter((attachment) => attachment.sourcePath !== sourcePath));
-  }
-
-  const copyMessage = useCallback(async (messageId: string, content: string) => {
-    try {
-      await copyMarkdownToClipboard(content);
-      setCopiedMessageId(messageId);
-      window.setTimeout(() => setCopiedMessageId((current) => current === messageId ? null : current), 1600);
-    } catch (copyError) {
-      setError(errorText(copyError));
-    }
-  }, []);
-
-  const resolveConnectedFolderPathLinks = useMemo(() => batchChatFileLinks(async (paths, signal) => {
-    if (fixtureMode) return resolveFixtureConnectedFolderPathCandidates(paths, fixtureTreeEntries);
-    const result = await api<{ links: Array<[string, string]> }>(`/api/connected-folders/${connectedFolder.id}/paths-exist?view=links`, {
-      method: "POST", body: { paths }, signal,
-    });
-    return new Map(result.links);
-  }), [fixtureMode, fixtureTreeEntries, connectedFolder.id]);
-
-  function hasConnectedFolderPathDrag(event: React.DragEvent<HTMLElement>): boolean {
-    return Array.from(event.dataTransfer.types).includes(connectedFolderPathDragType);
-  }
-
-  function composerAcceptsConnectedFolderPathDrag(event: React.DragEvent<HTMLElement>): boolean {
-    return hasConnectedFolderPathDrag(event) && Boolean(onAddPathToChatContext);
-  }
-
-  function composerAcceptsNativeFileDrag(event: React.DragEvent<HTMLElement>): boolean {
-    return !fixtureMode && Boolean(onUploadDroppedFiles) && hasNativeFiles(event);
-  }
-
-  function handleComposerDragEnter(event: React.DragEvent<HTMLFormElement>): void {
-    if (!composerAcceptsConnectedFolderPathDrag(event) && !composerAcceptsNativeFileDrag(event)) return;
-    event.preventDefault();
-    setDragActive(true);
-  }
-
-  function handleComposerDragOver(event: React.DragEvent<HTMLFormElement>): void {
-    if (!composerAcceptsConnectedFolderPathDrag(event) && !composerAcceptsNativeFileDrag(event)) return;
-    event.preventDefault();
-    event.dataTransfer.dropEffect = "copy";
-    setDragActive(true);
-  }
-
-  function handleComposerDragLeave(event: React.DragEvent<HTMLFormElement>): void {
-    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragActive(false);
-  }
-
-  function handleComposerDrop(event: React.DragEvent<HTMLFormElement>): void {
-    const acceptsConnectedFolderPath = composerAcceptsConnectedFolderPathDrag(event);
-    if (!acceptsConnectedFolderPath && !composerAcceptsNativeFileDrag(event)) return;
-    event.preventDefault();
-    setDragActive(false);
-    if (acceptsConnectedFolderPath) {
-      const paths = draggedConnectedFolderPaths(event.dataTransfer);
-      if (paths.length) onAddPathToChatContext?.(paths);
-      return;
-    }
-    void attachDroppedNativeFiles(event.dataTransfer);
-  }
-
-  async function attachDroppedNativeFiles(dataTransfer: DataTransfer): Promise<void> {
-    if (!onUploadDroppedFiles) return;
-    setError(null);
-    // Start the upload callback synchronously: dropped directory entries are
-    // only readable while the drop event's DataTransfer is alive.
-    const upload = onUploadDroppedFiles(dataTransfer);
-    setAttachingPath("__dropped_files__");
-    try {
-      for (const path of await upload) await attachContextPath(path);
-    } catch (dropError) {
-      setError(errorText(dropError));
-    } finally {
-      setAttachingPath(null);
-    }
-  }
+  const resolveConnectedFolderPathLinks = useChatFileLinks(connectedFolder.id, fixtureMode ? fixtureTreeEntries : undefined);
 
   const latestAssistantMessage = useMemo(() => findLatestAssistantMessage(messages), [messages]);
   const latestAssistantMessageId = latestAssistantMessage?.id ?? null;
   const suggestedNextPrompt = !running && !streamingAssistant
     ? latestAssistantMessage?.landing?.followUpPrompt?.trim() ?? ""
     : "";
-  async function respondToExtension(request: ExtensionUiRequest, value: unknown, cancelled = false) {
-    if (!conversation) return;
-    const conversationId = conversation.id;
-    await api(`/api/connected-folders/${connectedFolder.id}/conversations/${conversationId}/extension-ui/${request.id}`, {
-      method: "POST", body: { value, cancelled },
-    });
-    setExtensionSnapshot((current) => current?.conversationId === conversationId
-      ? { ...current, requests: current.requests.filter((item) => item.id !== request.id) } : current);
-  }
-
   function applySuggestedPrompt(prompt: string): void {
     if (!prompt || running) return;
     setDraft(prompt);
@@ -1770,105 +1254,92 @@ export function ChatPanel({
     });
   }
 
-  function chooseComposerCommand(command: AgentCommand): void {
-    const value = composerCommandValue(command);
-    setDraft(value);
-    setDismissedCommandDraft(value);
-    window.requestAnimationFrame(() => {
-      composerTextareaRef.current?.focus();
-      composerTextareaRef.current?.setSelectionRange(value.length, value.length);
-    });
+  const chosenModel = composerState?.model ?? (modelStatus?.provider && modelStatus.model
+    ? { provider: modelStatus.provider, id: modelStatus.model, name: childModelLabel(modelStatus.model) } : undefined);
+  const openProviders = useCallback(() => onOpenModelSettings?.("providers"), [onOpenModelSettings]);
+  const steerTurnId = running && !pendingSendRef.current && !fixtureMode && !contextAttachments.length
+    && !addressedFolderIds(draft, mentionFolders).length ? activeStreamTurnIdRef.current : null;
+
+  function queueDraft() {
+    queueFollowUp(draft.trim());
+    setDraft("");
+    scrollMessagesToBottom();
   }
 
-  function chooseMentionFolder(folder: MentionFolderOption): void {
-    if (!activeMention) return;
-    const next = insertFolderMention(draft, activeMention, folder);
-    setDraft(next.value);
-    setComposerCaret(next.caret);
-    window.requestAnimationFrame(() => {
-      composerTextareaRef.current?.focus();
-      composerTextareaRef.current?.setSelectionRange(next.caret, next.caret);
-    });
-  }
+  const resumable = recoverableReply(messages, workState.work,
+    !workState.loaded || running || compacting || settlementPending || Boolean(streamingAssistant || queuedSend) || lifecycleView !== "active");
 
   return (
-    <section
-      className="panel chat-panel is-in-panel"
-    >
+    <section className="panel chat-panel is-in-panel">
+      {header && createPortal(<TurnHarnessMark turnModel={(fixtureMode && conversation?.turnModel) || turnModel} runtime={conversationRuntime}
+        chosenModel={chosenModel} interruption={messages.at(-1)?.interruption} empty={!hasTranscript && !openingPastChat && !unavailableChat} />, header)}
       <div className={error ? "chat-top-chrome" : "chat-top-chrome empty"}>
         <div className="chat-top-notice">
-          {error ? <Banner tone="error" text={error} onDismiss={() => setError(null)} /> : null}
+          {error ? <ChatNotice text={error} onRetry={notice?.retry} onDismiss={() => setError(null)} /> : null}
         </div>
       </div>
       <div className="chat-scroll-shell">
         <TurnAnnouncer
           conversationKey={conversation?.id ?? null}
           // Unknown until the Chat's transcript and request record have been read.
-          status={openingConversationId || !workState.loaded ? null : chatTurnStatus(running || requestBusy || settlementPending, workState.work?.state, messages[messages.length - 1])}
+          status={openingConversationId || !workState.loaded ? null : chatTurnStatus(running || settlementPending, workState.work?.state, messages.at(-1), workState.work?.questionCount, hasRuntimeQuestion)}
           who="The Worker"
         />
-        <div className="message-list" ref={messageListRef} onScroll={updateScrollPosition} tabIndex={-1}>
-          {firstShown > 0 && <button type="button" className="fm-btn chat-earlier-messages" onClick={(event) => showEarlierMessages(event.currentTarget)}>Load Earlier Messages</button>}
-          {messages.slice(firstShown).map((message, index) => {
+        <TranscriptPath.Provider value={conversation ? `/api/connected-folders/${connectedFolder.id}/conversations/${conversation.id}` : ""}>
+        <div className="message-list" ref={viewportRef} tabIndex={-1}>
+          {transcriptReadRef.current?.before != null && <EarlierMessages key={conversation?.id} load={showEarlierMessages} />}
+          <TranscriptRows key={conversation?.id} messages={messages} {...rows}>{(message, index) => {
             const isLatestAssistantAtRest = message.role === "assistant" && message.id === latestAssistantMessageId && !running && !settlementPending && !streamingAssistant;
-            const showRuntimePreview = isLatestAssistantAtRest && hasVisibleRuntimePreview;
-            // Continue is offered only where it means something: the Chat's last
-            // message, interrupted, with nothing running or queued behind it.
-            const canContinue = isLatestAssistantAtRest && !!message.interruption && message.id === messages[messages.length - 1]?.id
-              && !requestBusy && !queuedSend && lifecycleView === "active";
             return (
               <ChatMessageRow
                 message={message}
-                copied={copiedMessageId === message.id}
                 showLanding={isLatestAssistantAtRest}
-                suppressEnterAnimation={firstShown + index < messages.length - messageBatchSize || suppressMessageEnterIdsRef.current.has(message.id)}
-                showRuntimePreview={showRuntimePreview}
-                runtimePreviews={runtimePreviews}
+                suppressEnterAnimation={index < messages.length - 1 || suppressMessageEnterIdsRef.current.has(message.id)}
+                runtimePreviews={isLatestAssistantAtRest && hasVisibleRuntimePreview ? runtimePreviews : undefined}
                 connectedFolderId={connectedFolder.id}
                 connectedFolderRoot={connectedFolder.connectedFolderRoot}
                 onOpenConnectedFolderFile={onOpenConnectedFolderFile}
                 resolveConnectedFolderPathLinks={resolveConnectedFolderPathLinks}
-                onCopyMessage={copyMessage}
-                onContinue={canContinue ? continueInterruptedTurn : undefined}
+                onOpenProviders={onOpenModelSettings ? openProviders : undefined}
+                onOpenModels={onOpenModelSettings}
+                onSetUp={requestConnectAi}
+                onContinue={message === resumable ? continueInterruptedTurn : undefined}
                 key={message.id}
               />
             );
-          })}
+          }}</TranscriptRows>
           {running || settlementPending ? (
             <article className="message assistant streaming">
-              <RuntimeContextPreview
-                entries={liveTurnView.steps}
-                running={running}
-                replyStarted={liveTurnView.hasFinal}
-                renderText={(content, links) => <MarkdownMessage content={content} connectedFolderLinks={links} onOpenConnectedFolderFile={onOpenConnectedFolderFile} />}
-                connectedFolderRoot={connectedFolder.connectedFolderRoot}
-                onOpenConnectedFolderFile={onOpenConnectedFolderFile}
-                resolveConnectedFolderPathLinks={resolveConnectedFolderPathLinks}
-              />
-              {previewTruncated ? <p className="work-step-evidence-note" role="note">This live preview omits some earlier activity. The saved reply will appear when the turn ends.</p> : null}
-              {liveTurnView.answer ? <MarkdownMessage content={liveTurnView.answer} /> : null}
+              <LiveReplyRow reply={liveReply.reply} running={running && !hasRuntimeQuestion} connectedFolderRoot={connectedFolder.connectedFolderRoot}
+                onOpenConnectedFolderFile={onOpenConnectedFolderFile} resolveConnectedFolderPathLinks={resolveConnectedFolderPathLinks} />
             </article>
           ) : null}
-          {!hasTranscript && !openingPastChat ? (
-            <ChatEmptyState greeting={emptyStateGreeting} connectedFolder={connectedFolder} identity={connectedFolderIdentity} />
-          ) : null}
+          {!hasTranscript && !error && (openingPastChat || unavailableChat
+            ? <p className="chat-empty-folder" role="status">{unavailableChat ? "This Chat is unavailable. Choose another Chat in the sidebar." : "Loading Chat…"}</p>
+            : <div className="chat-empty-folder" style={connectedFolderIdentityStyle(connectedFolderIdentity)}>
+                <ConnectedFolderIconGlyph icon={connectedFolderIdentity.Icon} size={18} />
+                <span>{connectedFolder.name}</span>
+              </div>)}
           {queuedSend ? (
             <div className="queued-send-row">
               <div className="queued-send-bubble">
+                <span className="queued-send-label">{queuedHeld ? "Held After Stop" : "Queued"}</span>
                 {queuedSend}
-                {queuedHeld ? <span className="queued-send-held">Not sent: the work was stopped.</span> : null}
               </div>
-              <button type="button" className="queued-send-cancel" aria-label="Cancel Queued Message" title="Cancel" onClick={returnQueuedSendToComposer}>
-                <X size={13} />
+              <button type="button" className="queued-send-edit" aria-label="Edit Queued Message" title="Return to Message Box" onClick={returnQueuedSendToComposer}>
+                Edit
               </button>
             </div>
           ) : null}
-          {failureShownInReply(workState.work, messages) ? null : <WorkRequest {...workState} showProgress={!running} showStop={!running && !requestBusy} onOpenFile={(connectedFolderId, path) => {
+          {fixtureQuestion && <section className="work-request" aria-label="Question" tabIndex={-1}>
+            <RuntimeQuestionForm key={fixtureQuestion.requestId} question={fixtureQuestion} from={connectedFolder.name}
+              url={surfaceTabId} fixture onAnswered={() => onFixtureQuestionClosed?.()} />
+          </section>}
+          <WorkRequest {...workState} messages={messages} showProgress={!running} showStop={!running && !requestBusy} onOpenFile={(connectedFolderId, path) => {
             if (connectedFolderId === connectedFolder.id && onOpenConnectedFolderFile) onOpenConnectedFolderFile(path); else return openWorkFile(connectedFolderId, path);
-          }} />}
-          {extensionSnapshot && extensionSnapshot.conversationId === conversation?.id ? <ExtensionQuestions requests={extensionRequests} scope={`${connectedFolder.id}/${conversation.id}`} respond={respondToExtension} /> : null}
-          <div className="message-end-sentinel" ref={messageEndRef} aria-hidden="true" />
+          }} />
         </div>
+        </TranscriptPath.Provider>
         {!userPinnedToBottom ? (
           <button className="jump-to-latest" type="button" onClick={() => scrollMessagesToBottom()}>
             <FluentGlyph icon={ArrowDown20Regular} size={15} />
@@ -1883,25 +1354,16 @@ export function ChatPanel({
           </span>
           <span>
             <strong>{lifecycleView === "archived" ? "This Chat is archived" : "This Chat is snoozed"}</strong>
-            <small>{lifecycleView === "archived" ? "Restore it before continuing the conversation." : "Resume it now to continue before its scheduled return."}</small>
           </span>
           <button type="button" onClick={() => void onResumeConversation?.()}>
             {lifecycleView === "archived" ? "Restore" : "Resume Now"}
           </button>
         </div>
       ) : null}
-      <form
-        ref={composerRef}
+      <div
         className={dragActive ? "composer composer-drop-active" : "composer"}
         hidden={lifecycleView !== "active"}
-        onDragEnter={handleComposerDragEnter}
-        onDragOver={handleComposerDragOver}
-        onDragLeave={handleComposerDragLeave}
-        onDrop={handleComposerDrop}
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (draft.trim() && !running && !requestBusy) void sendMessage();
-        }}
+        {...dropHandlers}
       >
         {dragActive ? <div className="composer-drop-affordance" aria-hidden="true">Attach to Chat</div> : null}
         {suggestedNextPrompt ? (
@@ -1917,7 +1379,7 @@ export function ChatPanel({
             </button>
           </div>
         ) : null}
-        {contextAttachments.length || attachingPath ? (
+        {contextAttachments.length || attaching ? (
           <div
             className="context-tray"
             aria-label="Attached files"
@@ -1929,7 +1391,7 @@ export function ChatPanel({
                 ))}
               </div>
             ) : null}
-            {attachingPath ? (
+            {attaching ? (
               <div className="context-chip checking">
                 <span className="file-icon">
                   <Loader2 className="spin" size={13} />
@@ -1939,775 +1401,27 @@ export function ChatPanel({
             ) : null}
           </div>
         ) : null}
-        <div className="composer-input-shell">
-          {mentionMenuOpen ? (
-            <FolderMentionMenu id={mentionMenuId} folders={mentionSuggestions} activeIndex={activeMentionIndex} onHover={setActiveMentionIndex} onChoose={chooseMentionFolder} />
-          ) : null}
-          {commandMenuOpen ? (
-            <div className="composer-command-menu composer-command-list" role="listbox" aria-label="Commands and Skills" id={commandMenuId}>
-              <div className="composer-command-menu-heading">
-                <span>Commands and Skills</span>
-                <kbd>Enter</kbd>
-              </div>
-              {commandSuggestions.map((command, index) => (
-                <button
-                  className={index === activeCommandIndex ? "active" : ""}
-                  type="button"
-                  role="option"
-                  id={`${commandMenuId}-${index}`}
-                  tabIndex={-1}
-                  aria-selected={index === activeCommandIndex}
-                  key={`${command.source}:${command.name}`}
-                  onMouseEnter={() => setActiveCommandIndex(index)}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => chooseComposerCommand(command)}
-                >
-                  <span className="composer-command-name">/{command.name}</span>
-                  <span className="composer-command-description">{command.description || commandSourceLabel(command.source)}</span>
-                  <span className={`composer-command-source ${command.source}`}>{commandSourceLabel(command.source)}</span>
-                </button>
-              ))}
-            </div>
-          ) : null}
-          <textarea
-            ref={composerTextareaRef}
-            aria-label="Message Worker"
-            aria-autocomplete="list"
-            aria-expanded={Boolean(activeListId)}
-            aria-controls={activeListId}
-            aria-activedescendant={activeListId ? `${activeListId}-${mentionMenuOpen ? activeMentionIndex : activeCommandIndex}` : undefined}
-            rows={1}
-            value={draft}
-            onChange={(event) => {
-              setDraft(event.target.value);
-              setComposerCaret(event.target.selectionStart ?? event.target.value.length);
-              if (event.target.value !== dismissedCommandDraft) setDismissedCommandDraft(null);
-            }}
-            onSelect={(event) => setComposerCaret(event.currentTarget.selectionStart ?? 0)}
-            onPaste={(event) => {
-              // A pasted image (screenshot, copied picture) is an explicit act:
-              // it lands in the Connected Folder's dated Dropped/ folder like a dropped
-              // file and is attached to this turn as an image the model sees.
-              const transfer = pastedImageTransfer(event.clipboardData);
-              if (!transfer || !onUploadDroppedFiles) return;
-              event.preventDefault();
-              void attachDroppedNativeFiles(transfer);
-            }}
-            onKeyDown={(event) => {
-              // An IME composition owns Enter, arrows, and Escape until it commits.
-              if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-              const plainKey = !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey;
-              if (mentionMenuOpen && plainKey && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
-                event.preventDefault();
-                moveComposerOption(mentionMenuId, activeMentionIndex, mentionSuggestions.length, event.key, setActiveMentionIndex);
-                return;
-              }
-              if (mentionMenuOpen && plainKey && (event.key === "Enter" || event.key === "Tab")) {
-                event.preventDefault();
-                const folder = mentionSuggestions[activeMentionIndex];
-                if (folder) chooseMentionFolder(folder);
-                return;
-              }
-              if (mentionMenuOpen && event.key === "Escape") {
-                event.preventDefault();
-                setDismissedMentionKey(mentionKey);
-                return;
-              }
-              if (commandMenuOpen && plainKey && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
-                event.preventDefault();
-                moveComposerOption(commandMenuId, activeCommandIndex, commandSuggestions.length, event.key, setActiveCommandIndex);
-                return;
-              }
-              if (commandMenuOpen && plainKey && (event.key === "Enter" || event.key === "Tab")) {
-                event.preventDefault();
-                const command = commandSuggestions[activeCommandIndex];
-                if (command) chooseComposerCommand(command);
-                return;
-              }
-              if (commandMenuOpen && event.key === "Escape") {
-                event.preventDefault();
-                setDismissedCommandDraft(draft);
-                return;
-              }
-              if (event.key === "Enter" && !event.shiftKey) {
-                event.preventDefault();
-                if (requestBusy && !running) return;
-                if (!draft.trim()) return;
-                if (running) {
-                  const content = draft.trim();
-                  // A message that addresses another Worker starts its own turn:
-                  // steering cannot carry the mention, so it waits like ⌘Enter.
-                  if (event.metaKey || event.ctrlKey || pendingSendRef.current || fixtureMode || addressedFolderIds(content, mentionFolders).length) {
-                    // ⌘/Ctrl+Enter holds the draft for after this turn; a turn
-                    // that has not been accepted yet cannot be steered either.
-                    queueFollowUp(content);
-                    setDraft("");
-                    scrollMessagesToBottom("auto");
-                    return;
-                  }
-                  // Plain Enter mid-turn steers: the Worker reads it after
-                  // its current step, the way typing during a Pi turn does.
-                  setDraft("");
-                  void steerMessage(content);
-                  return;
-                }
-                void sendMessage();
-              }
-            }}
-            placeholder={running && !pendingSendRef.current ? steerQueuePlaceholder() : "Reply"}
-          />
-          {/* What to attach comes from the selection and the model is chosen
-              in Settings → AI Models, so the bar holds only Send or Stop. */}
-          <div className="composer-capability-bar">
-            <span className="composer-capability-spacer" />
-            {running || requestBusy ? (
-              <button className="send-button stop-send-button" type="button" onClick={() => void abortTurn()} aria-label="Stop Worker" title="Stop Worker">
-                <Square size={14} />
-              </button>
-            ) : (
-              <button className="send-button" type="submit" disabled={!draft.trim()} aria-label="Send Message">
-                <FluentGlyph icon={ArrowUp20Regular} size={17} />
-              </button>
-            )}
-          </div>
-        </div>
-        {/* The panel's Reply field is the design's: words and Send, with
-            the model and context on a small row under it. */}
+        <ChatComposer actor="Worker" inputRef={composerTextareaRef} value={draft} onChange={setDraft} folders={mentionFolders}
+          disabled={compacting || attaching || openingPastChat || unavailableChat} active={active && lifecycleView === "active"} onSend={() => void sendMessage()}
+          onStop={running || requestBusy ? abortTurn : undefined} onStopWaiting={workState.work?.canStop ? abortTurn : undefined}
+          onEditQueued={queuedSend ? returnQueuedSendToComposer : undefined}
+          onQueue={running && !compactPending ? queueDraft : undefined}
+          onSteer={steerTurnId ? () => { setDraft(""); void steerMessage(draft.trim(), steerTurnId); } : undefined}
+          onPaste={onPaste} />
         <div className="composer-panel-meta">
-          {modelStatus?.configured && conversationRuntime ? <>
-            <ConversationModel runtime={conversationRuntime} status={modelStatus} connectedFolderName={connectedFolder.name} picker={composerModelPicker} reasoning={composerReasoning} />
-            <span className="composer-capability-spacer" />
-            <ConversationContextControl runtime={conversationRuntime} busy={running || requestBusy} compacting={conversationRuntime.isCompacting || compactPending} onCompact={compactFromContextMenu} />
-          </> : modelStatus?.configured && composerState?.model
-            ? <ConfiguredModel model={composerState.model} connectedFolderName={connectedFolder.name} picker={composerModelPicker} reasoning={composerReasoning} />
-            : modelStatus && !modelStatus.configured ? <SetUpAiButton /> : null}
+          {modelStatus?.ready ? <>
+            <ComposerModelPicker connectedFolderId={connectedFolder.id} ownerName={connectedFolder.name} fixtureMode={fixtureMode}
+              revision={modelConfigurationRevision} disabled={compacting || running || requestBusy} composer={composerState} runtime={conversationRuntime}
+              conversationId={conversation?.id} onComposerChange={setComposerState} onError={setError}
+              onRuntimeChange={runtime => { runtimeUpdateRevisionRef.current++; setConversationRuntime(runtime); }}
+              onSaved={handleComposerModelSaved} onOpenModelSettings={onOpenModelSettings} />
+            {conversationRuntime && <ConversationContextControl runtime={conversationRuntime} busy={running || requestBusy}
+              compacting={compacting} onCompact={compactFromContextMenu} />}
+          </> : modelStatus ? <SetUpAiButton /> : null}
         </div>
-      </form>
+      </div>
     </section>
   );
-}
-
-/** The context ring beside the model chip; its popover shows usage and compacts the Chat. */
-function ConversationContextControl({ runtime, busy, compacting, onCompact }: { runtime: ConversationRuntime; busy: boolean; compacting: boolean; onCompact: () => void }) {
-  const [open, setOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const menuId = useId();
-  useDismissOnOutsideInteraction(open, containerRef, () => setOpen(false), triggerRef);
-  const { contextTokens, contextWindow, totalTokens } = runtime.usage;
-  const percent = runtime.usage.contextPercent === null
-    ? null
-    : Math.max(0, Math.min(100, runtime.usage.contextPercent));
-  const warning = percent !== null && percent >= 85;
-  const contextLabel = compacting ? "Compacting conversation context"
-    : contextTokens === null
-      ? "Context recalculates after the next model reply"
-      : `Estimated ${formatTokenCount(contextTokens)} of ${formatTokenCount(contextWindow)} context`;
-  const processed = `${formatTokenCount(totalTokens)} tokens processed in this Chat`;
-  return (
-    <div className="composer-context-control" ref={containerRef} onBlurCapture={(event) => {
-      if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
-    }}>
-      <button
-        ref={triggerRef}
-        className={`conversation-context-meter${warning ? " warning" : ""}${open ? " active" : ""}`}
-        type="button"
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
-        aria-label={`Context. ${contextLabel}`}
-        title={`${contextLabel} · ${processed}`}
-        onClick={() => setOpen((current) => !current)}
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <circle className="track" cx="12" cy="12" r="10" />
-          {percent !== null ? <circle className="value" cx="12" cy="12" r="3.75" pathLength="100" strokeDasharray={`${percent} 100`} /> : null}
-        </svg>
-      </button>
-      {open ? (
-        <div className="composer-command-menu composer-context-menu" id={menuId} role="dialog" aria-label="Context">
-          <div className="composer-command-menu-heading"><span>Context</span></div>
-          <div className="composer-context-body">
-            {percent !== null && contextTokens !== null ? (
-              <>
-                <p className="composer-context-summary">
-                  <strong>{Math.round(percent)}%</strong>
-                  <span>{formatTokenCount(contextTokens)} of {formatTokenCount(contextWindow)} tokens</span>
-                </p>
-                <div className={warning ? "composer-context-bar warning" : "composer-context-bar"} aria-hidden="true">
-                  <span style={{ width: `${percent}%` }} />
-                </div>
-              </>
-            ) : (
-              <p className="composer-context-summary pending">{compacting ? "Compacting…" : "Updates after the next reply"}</p>
-            )}
-            <p className="composer-context-detail">{processed}</p>
-          </div>
-          <button
-            className="composer-context-compact"
-            type="button"
-            disabled={busy || compacting}
-            title={compacting ? undefined : busy ? "Compact between turns" : "Summarize earlier messages to free up context"}
-            onClick={onCompact}
-          >
-            {compacting ? <Loader2 className="spin" size={13} aria-hidden="true" /> : null}
-            {compacting ? "Compacting" : "Compact Chat"}
-          </button>
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-function ConversationModel({ runtime, status, connectedFolderName, picker, reasoning }: { runtime: ConversationRuntime; status: AgentStatus; connectedFolderName: string; picker: ComposerModelPickerProps; reasoning?: ComposerReasoning }) {
-  const modelLabel = runtime.model?.name
-    ?? runtime.model?.id
-    ?? displayModelLabel(status.provider ?? "", status.model ?? "");
-  return (
-    <ComposerModelPicker
-      {...picker}
-      reasoning={reasoning}
-      className="composer-model-chip"
-      ariaLabel={`Change the model saved for ${connectedFolderName}. Selected model: ${modelLabel}`}
-      title={`${modelLabel} · Change the model saved for ${connectedFolderName}`}
-    >
-      <span className="conversation-context-model">{modelLabel}</span>
-    </ComposerModelPicker>
-  );
-}
-
-// Composer chip menus are mutually exclusive: opening one closes any other,
-// so no menu is left open (or half-closed) behind the one being used.
-const openComposerChipMenus = new Set<() => void>();
-
-/**
- * Keep chip menus inside the Chat, including the centered New Chat composer,
- * and inside the panel for the message box under Info, which has no Chat.
- */
-function useComposerMenuBounds(open: boolean, containerRef: React.RefObject<HTMLElement | null>): void {
-  useLayoutEffect(() => {
-    const control = containerRef.current;
-    const panel = control?.closest<HTMLElement>(".chat-panel, .fm-panel");
-    if (!open || !control || !panel) return;
-    const update = () => {
-      const bounds = panel.getBoundingClientRect();
-      const anchor = control.getBoundingClientRect();
-      const above = Math.max(0, anchor.top - bounds.top - 9);
-      const below = Math.max(0, bounds.bottom - anchor.bottom - 9);
-      control.dataset.menuPlacement = below > above ? "below" : "above";
-      control.style.setProperty("--composer-menu-available-height", `${Math.max(above, below)}px`);
-      // Room for a menu that opens from the control's left edge toward the right.
-      control.style.setProperty("--composer-menu-room-rightward", `${Math.max(0, bounds.right - anchor.left - 8)}px`);
-      // And for one that opens from the control's right edge toward the left.
-      control.style.setProperty("--composer-menu-room-leftward", `${Math.max(0, anchor.right - bounds.left - 8)}px`);
-    };
-    update();
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
-    observer?.observe(panel);
-    observer?.observe(control);
-    window.addEventListener("resize", update);
-    return () => { observer?.disconnect(); window.removeEventListener("resize", update); };
-  }, [open, containerRef]);
-}
-
-function useDismissOnOutsideInteraction(
-  open: boolean,
-  containerRef: React.RefObject<HTMLElement | null>,
-  close: () => void,
-  triggerRef?: React.RefObject<HTMLElement | null>,
-): void {
-  useComposerMenuBounds(open, containerRef);
-  const closeRef = useRef(close);
-  closeRef.current = close;
-  useEffect(() => {
-    if (!open) return;
-    const closeThis = () => closeRef.current();
-    for (const closeOther of [...openComposerChipMenus]) closeOther();
-    openComposerChipMenus.add(closeThis);
-    function handlePointerDown(event: PointerEvent): void {
-      if (event.target instanceof Node && containerRef.current?.contains(event.target)) return;
-      closeThis();
-    }
-    function handleKeyDown(event: KeyboardEvent): void {
-      if (event.key !== "Escape" || event.isComposing || event.keyCode === 229) return;
-      // Escape inside the menu (such as its search field) returns focus to
-      // the chip instead of dropping it on the page when the menu unmounts.
-      if (triggerRef?.current && document.activeElement instanceof Node && containerRef.current?.contains(document.activeElement)) {
-        event.preventDefault();
-        triggerRef.current.focus({ preventScroll: true });
-      }
-      closeThis();
-    }
-    document.addEventListener("pointerdown", handlePointerDown, true);
-    document.addEventListener("keydown", handleKeyDown, true);
-    return () => {
-      openComposerChipMenus.delete(closeThis);
-      document.removeEventListener("pointerdown", handlePointerDown, true);
-      document.removeEventListener("keydown", handleKeyDown, true);
-    };
-  }, [open, containerRef, triggerRef]);
-}
-
-type ComposerModelPickerProps = {
-  connectedFolderId: string;
-  fixtureMode: boolean;
-  revision: number;
-  disabled: boolean;
-  forNewChats: boolean;
-  shownModel: { provider: string; id: string; name: string } | null;
-  onSaved: (status: AgentStatus, model: AgentModel) => void;
-  onOpenModelSettings?: () => void;
-};
-
-/** The reasoning choice shown beside the model; present only when the model offers a choice. */
-type ComposerReasoning = {
-  level: string;
-  levels: string[];
-  /** True once the Chat exists: the choice changes this Chat, not new ones. */
-  forThisChat: boolean;
-  onChange: (level: string) => void | Promise<void>;
-};
-
-type ComposerModelList = { connectedFolderId: string; revision: number; models: AgentModel[]; status: AgentStatus };
-
-// One lazily read model list per Connected Folder, reused across Chat tabs until the
-// model configuration revision moves.
-const composerModelLists = new Map<string, ComposerModelList>();
-
-function ComposerModelPicker({
-  connectedFolderId,
-  fixtureMode,
-  revision,
-  disabled,
-  forNewChats,
-  shownModel,
-  onSaved,
-  onOpenModelSettings,
-  reasoning,
-  className,
-  ariaLabel,
-  title,
-  children,
-}: ComposerModelPickerProps & { reasoning?: ComposerReasoning; className: string; ariaLabel: string; title: string; children: React.ReactNode }) {
-  const [open, setOpen] = useState(false);
-  const [list, setList] = useState<ComposerModelList | null>(() => composerModelLists.get(connectedFolderId) ?? null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState<string | null>(null);
-  const [query, setQuery] = useState("");
-  const [focusedLevel, setFocusedLevel] = useState<string | null>(null);
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const optionsRef = useRef<HTMLDivElement | null>(null);
-  const pendingFocusRef = useRef<"start" | "end" | null>(null);
-  const menuId = useId();
-  useDismissOnOutsideInteraction(open, containerRef, () => setOpen(false), triggerRef);
-  useEffect(() => {
-    if (disabled) setOpen(false);
-  }, [disabled]);
-  useEffect(() => {
-    if (open) return;
-    setError(null);
-    setQuery("");
-    setFocusedLevel(null);
-  }, [open]);
-  useEffect(() => {
-    if (!open || fixtureMode) return;
-    const cached = composerModelLists.get(connectedFolderId);
-    if (cached && cached.revision === revision) {
-      setLoading(false);
-      setError(null);
-      setList(cached);
-      return;
-    }
-    const controller = new AbortController();
-    setLoading(true);
-    setError(null);
-    const params = new URLSearchParams({ scope: "connected-folder", connectedFolderId });
-    void api<{ models: AgentModel[]; status: AgentStatus }>(`/api/agent/models?${params.toString()}`, { signal: controller.signal })
-      .then((result) => {
-        if (controller.signal.aborted) return;
-        const next = { connectedFolderId, revision, models: result.models, status: result.status };
-        composerModelLists.set(connectedFolderId, next);
-        setList(next);
-      })
-      .catch((caught) => {
-        if (!controller.signal.aborted) setError(errorText(caught));
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [open, fixtureMode, connectedFolderId, revision]);
-
-  const currentList = list?.connectedFolderId === connectedFolderId && list.revision === revision ? list : null;
-  const fixtureModel = fixtureMode ? shownModel : null;
-  const catalog = fixtureMode ? undefined : currentList?.models;
-  const models = useMemo<AgentModel[]>(() => {
-    if (!open) return [];
-    if (fixtureModel) return [{ ...fixtureModel, authConfigured: true, oauthSupported: false }];
-    return catalog?.filter((model) => model.authConfigured) ?? [];
-  }, [open, catalog, fixtureModel]);
-  const saved = !fixtureMode && currentList?.status.configured && currentList.status.provider && currentList.status.model
-    ? { provider: currentList.status.provider, id: currentList.status.model }
-    : shownModel;
-  const filterable = models.length > composerModelFilterThreshold;
-  const filter = filterable ? query : "";
-  const savedProvider = saved?.provider;
-  const savedId = saved?.id;
-  const view = useMemo(() => composerModelListView(models, filter, savedProvider && savedId ? { provider: savedProvider, id: savedId } : null),
-    [models, filter, savedProvider, savedId]);
-  const heading = forNewChats ? "Model for New Chats" : "Model";
-  const noMatches = filterable && query.trim() !== "" && !view.groups.length;
-
-  function focusOption(edge: "start" | "end"): boolean {
-    const options = optionsRef.current?.querySelectorAll<HTMLButtonElement>('button[role="option"]:not(:disabled)');
-    const option = options?.[edge === "end" ? options.length - 1 : 0];
-    option?.focus({ preventScroll: true });
-    option?.scrollIntoView({ block: "nearest" });
-    return Boolean(option);
-  }
-
-  useEffect(() => {
-    if (!open) { pendingFocusRef.current = null; return; }
-    if (pendingFocusRef.current && focusOption(pendingFocusRef.current)) pendingFocusRef.current = null;
-  }, [open, models.length]);
-
-  // The levels are one Tab stop: the chosen level, or while focus is among
-  // them, the level it is on, so Tab and Shift+Tab leave the group from any
-  // level. Arrow keys move among them and Space or Enter chooses one:
-  // choosing saves it and closes the menu, so moving alone must not choose.
-  const levelTabStop = focusedLevel && reasoning?.levels.includes(focusedLevel) ? focusedLevel
-    : reasoning?.levels.includes(reasoning.level) ? reasoning.level : reasoning?.levels[0];
-
-  function navigateLevels(event: React.KeyboardEvent<HTMLDivElement>): void {
-    const key: MenuNavigationKey | null = event.key === "ArrowRight" || event.key === "ArrowDown" ? "ArrowDown"
-      : event.key === "ArrowLeft" || event.key === "ArrowUp" ? "ArrowUp"
-        : event.key === "Home" || event.key === "End" ? event.key : null;
-    if (!key) return;
-    const levels = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button[role="radio"]'));
-    const next = nextMenuItemIndex(levels.indexOf(document.activeElement as HTMLButtonElement), levels.length, key);
-    if (next === null) return;
-    event.preventDefault();
-    levels[next]?.focus({ preventScroll: true });
-  }
-
-  function navigateOptions(event: React.KeyboardEvent<HTMLDivElement>): void {
-    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
-    const options = Array.from(optionsRef.current?.querySelectorAll<HTMLButtonElement>('button[role="option"]:not(:disabled)') ?? []);
-    const next = nextMenuItemIndex(options.indexOf(document.activeElement as HTMLButtonElement), options.length, event.key as MenuNavigationKey);
-    if (next === null) return;
-    event.preventDefault();
-    options[next]?.focus({ preventScroll: true });
-    options[next]?.scrollIntoView({ block: "nearest" });
-  }
-
-  function renderOption(model: AgentModel) {
-    const selected = saved?.provider === model.provider && saved.id === model.id;
-    const key = `${model.provider}/${model.id}`;
-    return (
-      <button
-        key={key}
-        type="button"
-        role="option"
-        aria-selected={selected}
-        className={selected ? "active" : undefined}
-        disabled={Boolean(saving)}
-        onClick={() => void choose(model)}
-      >
-        <span className="composer-model-name">{model.name || model.id}</span>
-        {saving === key ? <Loader2 className="spin" size={12} aria-hidden="true" /> : null}
-      </button>
-    );
-  }
-
-  async function choose(model: AgentModel): Promise<void> {
-    if (saving) return;
-    // Keep keyboard focus when the selected option is disabled or unmounted.
-    triggerRef.current?.focus({ preventScroll: true });
-    if (fixtureMode || (saved?.provider === model.provider && saved.id === model.id)) {
-      setOpen(false);
-      return;
-    }
-    const key = `${model.provider}/${model.id}`;
-    setSaving(key);
-    setError(null);
-    try {
-      const result = await api<{ status: AgentStatus }>("/api/agent/configure", {
-        method: "POST",
-        body: { scope: "connected-folder", connectedFolderId, provider: model.provider, model: model.id },
-      });
-      const cached = composerModelLists.get(connectedFolderId);
-      if (cached) {
-        const next = { ...cached, status: result.status };
-        composerModelLists.set(connectedFolderId, next);
-        setList(next);
-      }
-      setOpen(false);
-      onSaved(result.status, model);
-      showToast({ text: `${heading}: ${model.name || model.id}`, tone: "success" });
-    } catch (caught) {
-      setError(errorText(caught));
-    } finally {
-      setSaving(null);
-    }
-  }
-
-  return (
-    <div className="composer-model-control" ref={containerRef} onBlurCapture={(event) => {
-      if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
-    }}>
-      <button
-        ref={triggerRef}
-        className={open ? `${className} active` : className}
-        type="button"
-        aria-disabled={disabled || undefined}
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
-        aria-label={reasoning ? `${ariaLabel}. Reasoning: ${thinkingLevelLabel(reasoning.level)}` : ariaLabel}
-        title={[title, reasoning ? `Reasoning: ${thinkingLevelLabel(reasoning.level)}` : null, disabled ? "Model and reasoning changes apply between turns" : null].filter(Boolean).join(" · ")}
-        onClick={() => { if (!disabled) setOpen((current) => !current); }}
-        onKeyDown={(event) => {
-          if (disabled || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
-          event.preventDefault();
-          const edge = event.key === "ArrowUp" ? "end" : "start";
-          pendingFocusRef.current = open && focusOption(edge) ? null : edge;
-          setOpen(true);
-        }}
-      >
-        {children}
-        {reasoning ? <span className="composer-model-reasoning">{thinkingLevelLabel(reasoning.level)}</span> : null}
-        <ChevronDown16Regular className="composer-model-caret" aria-hidden="true" />
-      </button>
-      {open ? (
-        <div className="composer-command-menu composer-model-menu" id={menuId}>
-          <div className="composer-command-menu-heading"><span>{heading}</span></div>
-          {filterable ? (
-            <input
-              className="composer-model-filter"
-              type="search"
-              value={query}
-              placeholder="Search models"
-              aria-label="Search models"
-              autoFocus
-              spellCheck={false}
-              autoComplete="off"
-              onChange={(event) => setQuery(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-                if (event.key === "Enter") {
-                  // The composer is a form; Enter here picks, never sends.
-                  event.preventDefault();
-                  const first = query.trim() ? view.groups[0]?.models[0] : undefined;
-                  if (first) void choose(first);
-                  return;
-                }
-                if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                  event.preventDefault();
-                  focusOption(event.key === "ArrowUp" ? "end" : "start");
-                }
-              }}
-            />
-          ) : null}
-          {models.length ? (
-            <div className="composer-model-options" role="listbox" aria-label={heading} ref={optionsRef} onKeyDown={navigateOptions}>
-              {view.current ? (
-                <div className="composer-model-group" role="group" aria-label="Current">
-                  {view.groups.length ? <div className="composer-model-provider" aria-hidden="true">Current</div> : null}
-                  {renderOption(view.current)}
-                </div>
-              ) : null}
-              {view.groups.map((group) => (
-                <div className="composer-model-group" role="group" aria-label={group.name} key={group.provider}>
-                  {view.providerCount > 1 ? <div className="composer-model-provider" aria-hidden="true">{group.name}</div> : null}
-                  {group.models.map(renderOption)}
-                </div>
-              ))}
-              {noMatches ? <div className="composer-model-status" role="status">No Matching Models</div> : null}
-            </div>
-          ) : loading ? (
-            <div className="composer-model-status" role="status">Loading models</div>
-          ) : !error ? (
-            <div className="composer-model-status" role="status">No Connected Models</div>
-          ) : null}
-          {error ? <div className="composer-model-error" role="alert">{error}</div> : null}
-          {reasoning ? (
-            <div className="composer-reasoning">
-              <div className="composer-command-menu-heading" id={`${menuId}-reasoning`}>
-                <span>{reasoning.forThisChat ? "Reasoning for This Chat" : "Reasoning"}</span>
-              </div>
-              <div
-                className="composer-reasoning-levels"
-                role="radiogroup"
-                aria-labelledby={`${menuId}-reasoning`}
-                onKeyDown={navigateLevels}
-                onBlur={(event) => {
-                  if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setFocusedLevel(null);
-                }}
-              >
-                {reasoning.levels.map((level) => (
-                  <button
-                    key={level}
-                    type="button"
-                    role="radio"
-                    aria-checked={level === reasoning.level}
-                    tabIndex={level === levelTabStop ? 0 : -1}
-                    onFocus={() => setFocusedLevel(level)}
-                    className={level === reasoning.level ? "active" : undefined}
-                    onClick={() => {
-                      setOpen(false);
-                      triggerRef.current?.focus({ preventScroll: true });
-                      if (level !== reasoning.level) void reasoning.onChange(level);
-                    }}
-                  >
-                    {thinkingLevelLabel(level)}
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : null}
-          <button
-            className="composer-model-settings"
-            type="button"
-            onClick={() => {
-              setOpen(false);
-              onOpenModelSettings?.();
-            }}
-          >
-            Model Settings
-          </button>
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-/** Set Up AI, where the model would be, when no AI provider is connected. */
-function SetUpAiButton({ then }: { then?: () => void }) {
-  return <button className="composer-connect-ai composer-set-up-ai" type="button" onClick={() => requestConnectAi(then)} title="Connect an AI provider so Workers can start">Set Up AI</button>;
-}
-
-/**
- * The model for this Connected Folder's new Chats, under the file manager's message
- * box (docs/product-model.md, the file manager window): the same chip
- * and menu as the Chat composer, or Set Up AI when no AI is connected yet.
- */
-export function WorkerModelRow({ connectedFolder, fixtureMode, revision = 0, onOpenModelSettings }: {
-  connectedFolder: Pick<ConnectedFolderSummary, "id" | "name">;
-  fixtureMode: boolean;
-  /** Changes when AI is connected or the model configuration changes elsewhere. */
-  revision?: number;
-  onOpenModelSettings?: () => void;
-}) {
-  const [modelStatus, setModelStatus] = useState<AgentStatus | null>(null);
-  const [composerState, setComposerState] = useState<ComposerState | null>(null);
-  const [localRevision, setLocalRevision] = useState(0);
-  useEffect(() => {
-    let cancelled = false;
-    if (fixtureMode) {
-      setModelStatus({ ready: true, configured: true, provider: fixtureConversationRuntime.model?.provider ?? null, model: fixtureConversationRuntime.model?.id ?? null, piVersion: null, error: null });
-      setComposerState({ model: fixtureConversationRuntime.model, thinkingLevel: fixtureConversationRuntime.thinkingLevel, thinkingLevels: fixtureConversationRuntime.thinkingLevels ?? [] });
-      return;
-    }
-    void Promise.allSettled([
-      api<{ status: AgentStatus }>(`/api/agent/status?connectedFolderId=${encodeURIComponent(connectedFolder.id)}`),
-      api<{ composer: ComposerState }>(`/api/agent/composer?scope=connected-folder&connectedFolderId=${encodeURIComponent(connectedFolder.id)}`),
-    ]).then(([statusResult, composerResult]) => {
-      if (cancelled) return;
-      setModelStatus(statusResult.status === "fulfilled" ? statusResult.value.status : null);
-      setComposerState(composerResult.status === "fulfilled" ? composerResult.value.composer : null);
-    });
-    return () => { cancelled = true; };
-  }, [connectedFolder.id, fixtureMode, revision, localRevision]);
-  const reload = () => setLocalRevision((value) => value + 1);
-  async function changeThinkingLevel(level: string) {
-    if (fixtureMode) { setComposerState((current) => current ? { ...current, thinkingLevel: level } : current); return; }
-    try {
-      const result = await api<{ composer: ComposerState }>("/api/agent/thinking", { method: "POST", body: { scope: "connected-folder", connectedFolderId: connectedFolder.id, level } });
-      setComposerState(result.composer);
-      showToast({ text: `Reasoning level: ${thinkingLevelLabel(result.composer.thinkingLevel)}`, tone: "success" });
-    } catch (caught) {
-      showToast({ text: errorText(caught), tone: "error" });
-    }
-  }
-  if (!modelStatus) return null;
-  if (!modelStatus.configured) return <div className="composer-panel-meta"><SetUpAiButton then={reload} /></div>;
-  if (!composerState?.model) return null;
-  const picker: ComposerModelPickerProps = {
-    connectedFolderId: connectedFolder.id,
-    fixtureMode,
-    revision: revision + localRevision,
-    disabled: false,
-    forNewChats: false,
-    shownModel: composerState.model,
-    onSaved: (status, model) => {
-      setModelStatus(status);
-      setComposerState((current) => current ? { ...current, model: { provider: model.provider, id: model.id, name: model.name } } : current);
-      reload();
-    },
-    onOpenModelSettings,
-  };
-  const reasoning: ComposerReasoning | undefined = (composerState.thinkingLevels?.length ?? 0) > 1
-    ? { level: composerState.thinkingLevel, levels: composerState.thinkingLevels ?? [], forThisChat: false, onChange: changeThinkingLevel }
-    : undefined;
-  return <div className="composer-panel-meta">
-    <ConfiguredModel model={composerState.model} connectedFolderName={connectedFolder.name} picker={picker} reasoning={reasoning} />
-  </div>;
-}
-
-function ConfiguredModel({ model, connectedFolderName, picker, reasoning }: { model: NonNullable<ComposerState["model"]>; connectedFolderName: string; picker: ComposerModelPickerProps; reasoning?: ComposerReasoning }) {
-  const label = model.name || displayModelLabel(model.provider, model.id);
-  return (
-    <ComposerModelPicker
-      {...picker}
-      reasoning={reasoning}
-      className="composer-model-chip configured"
-      ariaLabel={`Change the model saved for ${connectedFolderName}. Selected model: ${label}`}
-      title={`Selected model for new Chats: ${label} · Change the model saved for ${connectedFolderName}`}
-    >
-      <span className="conversation-context-model">{label}</span>
-    </ComposerModelPicker>
-  );
-}
-
-function commandSourceLabel(source: AgentCommand["source"]): string {
-  if (source === "skill") return "Skill";
-  if (source === "prompt") return "Prompt";
-  if (source === "extension") return "Extension";
-  return "Built-In";
-}
-
-function formatTokenCount(value: number | null): string {
-  if (value === null) return "unknown";
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(value >= 10_000_000 ? 0 : 1).replace(/\.0$/, "")}m`;
-  if (value >= 1_000) return `${(value / 1_000).toFixed(value >= 100_000 ? 0 : 1).replace(/\.0$/, "")}k`;
-  return value.toLocaleString();
-}
-
-function ChatEmptyState({
-  greeting,
-  connectedFolder,
-  identity,
-}: {
-  greeting: string;
-  connectedFolder: ConnectedFolderSummary;
-  identity: ConnectedFolderIdentity;
-}) {
-  const Icon = identity.Icon;
-  return (
-    <div className="chat-empty-state" style={connectedFolderIdentityStyle(identity)}>
-      <strong>{greeting}</strong>
-      <span className="chat-empty-connected-folder">
-        <ConnectedFolderIconGlyph icon={Icon} size={15} />
-        <span>{connectedFolder.name}</span>
-      </span>
-    </div>
-  );
-}
-
-function randomChatEmptyGreeting(): string {
-  const templates = genericChatEmptyGreetings;
-  const template = templates[Math.floor(Math.random() * templates.length)] ?? "Hello.";
-  return template;
 }
 
 function fixtureAgentRunning(): boolean {
@@ -2719,7 +1433,7 @@ function fixtureAgentRunning(): boolean {
 let fixtureScriptPlaybackClaimed = false;
 
 function fixtureScriptPlayback(): { conversationId: string; delayMs: number } | null {
-  if (!import.meta.env.DEV) return null;
+  if (!import.meta.env?.DEV) return null;
   const params = new URLSearchParams(window.location.search);
   if (params.get("fixture") !== "connected-folder") return null;
   const conversationId = params.get("script");
@@ -2804,14 +1518,4 @@ function fixtureRuntimePreviews(): RuntimePreviewEntry[] {
     });
   }
   return previews;
-}
-
-/**
- * A failed turn whose reply already says why, with nothing else to show (no
- * questions, other Workers, or files), needs no second "Couldn't finish" line.
- */
-function failureShownInReply(work: WorkRequestView | null, messages: ChatMessage[]): boolean {
-  if (!work || work.state !== "failed" || work.children.length || work.questions.length || work.result?.files.length) return false;
-  const last = messages.at(-1);
-  return last?.role === "assistant" && Boolean(last.interruption);
 }

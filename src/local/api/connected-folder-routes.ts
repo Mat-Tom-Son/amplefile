@@ -31,13 +31,32 @@ import {
   type ConnectedFolderSummary,
 } from "../connected-folder.js";
 import { readConnectedFolderRolePurpose } from "../connected-folder-role.js";
-import { emptyAgentStatus, safeAgentStatus } from "./ai-model-routes.js";
 import { invalidateAmpleFileClients } from "./conversation-clients.js";
 import { closeConnectedFolderStreams, publishControlHint } from "./event-streams.js";
 import { badRequest, forbidden, match, readJsonBody, sendJson } from "./http.js";
 import { runDesktopSettingsAct } from "./prepared-act-adapters.js";
 import { runConnectedFolderMutations, runSettledConnectedFolderDeletion } from "./reservations.js";
-import { connectedFolderRootKey, type LocalApiRequest, type LocalApiState } from "./state.js";
+import { clientKey, connectedFolderRootKey, type LocalApiRequest, type LocalApiState } from "./state.js";
+
+/** Content-free activity for the window, including Worker Chats no tab shows. */
+export function workerChatActivity({ activeTurnTasks, requests, clients }: Pick<LocalApiState, "activeTurnTasks" | "requests" | "clients">) {
+  const running = [...activeTurnTasks.values()]
+    .filter(task => task.connectedFolderId !== ampleFileAgentScopeId)
+    .map(({ connectedFolderId, conversationId }) => ({ connectedFolderId, conversationId }));
+  const questions = new Map<string, { connectedFolderId: string; conversationId: string }>();
+  for (const [taskId, owner] of activeTurnTasks) {
+    const key = clientKey(owner.connectedFolderId, owner.conversationId);
+    if (owner.connectedFolderId !== ampleFileAgentScopeId && clients.get(key)?.runtimeQuestions?.(taskId).length) questions.set(key, owner);
+  }
+  for (const question of requests.openQuestions()) {
+    if (question.respondent !== "person" || (question.expiresAt && Date.parse(question.expiresAt) <= Date.now())) continue;
+    const owner = requests.get(question.requestId)?.owner;
+    if (owner?.connectedFolderId) {
+      questions.set(clientKey(owner.connectedFolderId, owner.conversationId), { connectedFolderId: owner.connectedFolderId, conversationId: owner.conversationId });
+    }
+  }
+  return { running, ...(questions.size ? { questions: [...questions.values()] } : {}) };
+}
 
 /** Health, the bootstrap read, and the Connected Folder registry: listing, creating, connecting, renaming, and removing Connected Folders. */
 export async function handleConnectedFolderRegistryRoutes({ state, req, res, url, method }: LocalApiRequest): Promise<boolean> {
@@ -48,14 +67,12 @@ export async function handleConnectedFolderRegistryRoutes({ state, req, res, url
 
   if (method === "GET" && url.pathname === "/api/bootstrap") {
     const connectedFolders = (await state.kernel.getConnectedFolders({ kind: "renderer" })).connectedFolders;
-    const agent = connectedFolders[0] ? await safeAgentStatus(connectedFolders[0].connectedFolderRoot, state.runtimeProvider) : emptyAgentStatus();
-    sendJson(res, { connectedFolders, agent, appearance: state.appearance.snapshot() });
+    // Settings reports an unreadable choice file. Browsing folders still works.
+    const configured = Boolean(await state.engine?.choices?.saved().catch(() => undefined));
+    sendJson(res, { connectedFolders, agent: { configured }, appearance: state.appearance.snapshot() });
     return true;
   }
 
-  // Which Connected Folder Workers are mid-turn right now, including turns no Chat tab
-  // is showing (a handoff into a nested Connected Folder). Content-free: ids only. The
-  // renderer requeries on the "activity" control hint.
   // The registered Connected Folders' ids, names, and roots for the @ menus, plus each
   // Role purpose when it has one: read from the registry and the small role files alone,
   // with no manifest writes or setup checks, so a popover can ask on every show.
@@ -71,10 +88,7 @@ export async function handleConnectedFolderRegistryRoutes({ state, req, res, url
   }
 
   if (method === "GET" && url.pathname === "/api/connected-folders/activity") {
-    const running = [...state.activeTurnTasks.values()]
-      .filter((task) => task.connectedFolderId !== ampleFileAgentScopeId)
-      .map((task) => ({ connectedFolderId: task.connectedFolderId, conversationId: task.conversationId }));
-    sendJson(res, { running });
+    sendJson(res, workerChatActivity(state));
     return true;
   }
 
@@ -173,7 +187,6 @@ export async function handleConnectedFolderAppearanceRoutes({ state, req, res, u
 
 export async function createConnectedFolderInternal(state: LocalApiState, name: string): Promise<ConnectedFolderSummary> {
   const connectedFolder = await createManagedConnectedFolder(name, state.connectedFolderBase);
-  state.connectedFolderTrustAuthority.grant(connectedFolder.connectedFolderRoot);
   await giveStartingColor(state, connectedFolder.id);
   publishControlHint(state, "connected-folders");
   return connectedFolder;
@@ -190,7 +203,6 @@ export async function createConnectedFolderInternal(state: LocalApiState, name: 
 export async function registerConnectedFolderInternal(state: LocalApiState, rootPath: string, providerHint?: "google-drive"): Promise<{ connectedFolder: ConnectedFolderSummary; newIdentity: boolean }> {
   // Whether the identity is new is the registry's own answer, decided where it is created or reused.
   const { connectedFolder, newIdentity } = await registerLinkedConnectedFolderIdentity(rootPath, providerHint);
-  state.connectedFolderTrustAuthority.grant(connectedFolder.connectedFolderRoot);
   if (newIdentity) await giveStartingColor(state, connectedFolder.id);
   // Copy-level note when a suspended automation's missing Connected Folder returns with its
   // portable identity; the automation stays suspended — registration never
@@ -337,15 +349,8 @@ export async function removeConnectedFolderRegistrationInternal(
       const intent = await beginConnectedFolderRemoval(connectedFolder.id, state.connectedFolderBase, removal.io, {
         ...(options.managedFolderDisposition ? { folderDisposition: options.managedFolderDisposition } : {}),
       });
-      state.connectedFolderTrustAuthority.revoke(connectedFolder.connectedFolderRoot);
-      state.connectedFolderIdsByRoot.delete(connectedFolderRootKey(connectedFolder.connectedFolderRoot));
       await invalidateAmpleFileClients(state, connectedFolder.id);
       closeConnectedFolderStreams(state, connectedFolder.id);
-      for (const request of [...state.extensionRequests.values()]) {
-        if (request.connectedFolderRoot !== connectedFolder.connectedFolderRoot) continue;
-        state.extensionUi.cancel(request.id);
-        state.extensionRequests.delete(request.id);
-      }
       // Enabled automations referencing this Connected Folder suspend (their
       // active runs stop) at the same revocation moment. Suspension
       // failing leaves the durable intent pending — startup retries the
@@ -367,7 +372,7 @@ export async function removeConnectedFolderRegistrationInternal(
 export async function recoverPendingConnectedFolderRemovals(
   io: Partial<ConnectedFolderRemovalIo>,
   recentlyDeleted: AmpleFileRecentlyDeletedStore,
-): Promise<{ connectedFolderRoots: string[]; connectedFolderIds: string[] }> {
+): Promise<{ connectedFolderIds: string[] }> {
   const pendingRemovals = await listPendingConnectedFolderRemovals();
   for (const pending of pendingRemovals) {
     try {
@@ -388,7 +393,6 @@ export async function recoverPendingConnectedFolderRemovals(
     }
   }
   return {
-    connectedFolderRoots: pendingRemovals.map((intent) => intent.connectedFolderRoot),
     connectedFolderIds: pendingRemovals.map((intent) => intent.connectedFolderId),
   };
 }

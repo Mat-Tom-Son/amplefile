@@ -1,8 +1,10 @@
 import { execFile } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
-import { chmod, lstat, mkdir, readFile, readdir, rename, rm } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { chmod, lstat, mkdir, rename, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
+
+import { computerHelperBundleDigest } from "../../src/local/computer-control/bundle-digest.js";
 
 const run = promisify(execFile);
 interface Options { sourceAppPath: string; stateRoot: string; verifySignature?: boolean }
@@ -16,7 +18,7 @@ export class ComputerHelperInstallation {
     this.helperAppPath = join(resolve(options.stateRoot), "native-helpers", "computer", digest, "AmpleFile Computer.app");
   }
   static async create(options: Options): Promise<ComputerHelperInstallation> {
-    return new ComputerHelperInstallation(options, await bundleDigest(options.sourceAppPath));
+    return new ComputerHelperInstallation(options, await computerHelperBundleDigest(options.sourceAppPath));
   }
   prepare = (): Promise<void> => {
     if (!this.#pending) {
@@ -32,7 +34,7 @@ export class ComputerHelperInstallation {
     try { await pending; } finally { if (this.#pending === pending) this.#pending = undefined; }
   };
   async #verify(path: string) {
-    if (await bundleDigest(path) !== this.digest) throw new Error("The computer helper differs from the signed copy supplied by this AmpleFile build. Open Computer control in Skills & Extensions and choose Check setup to repair it.");
+    if (await computerHelperBundleDigest(path) !== this.digest) throw new Error("The computer helper differs from the signed copy supplied by this AmpleFile build. Open Settings → Computer Control and choose Restart Helper to repair it.");
     if (this.options.verifySignature !== false) await run("/usr/bin/codesign", ["--verify", "--strict", path]);
   }
   async #prepare(beforeReplace?: () => Promise<void>) {
@@ -72,20 +74,4 @@ export class ComputerHelperInstallation {
       }
     } finally { await rm(temporary, { recursive: true, force: true }); }
   }
-}
-
-async function bundleDigest(root: string): Promise<string> {
-  const digest = createHash("sha256"); let entries = 0, bytes = 0;
-  async function visit(relative: string) {
-    const path = join(root, relative), info = await lstat(path);
-    if (++entries > 128 || info.isSymbolicLink() || (!info.isDirectory() && !info.isFile())) throw new Error("Unexpected computer helper bundle contents.");
-    digest.update(`${info.isDirectory() ? "directory" : "file"}\0${relative}\0${info.mode & 0o777}\0`);
-    if (info.isDirectory()) for (const name of (await readdir(path)).sort()) await visit(join(relative, name));
-    else {
-      bytes += info.size;
-      if (bytes > 64 * 1024 * 1024) throw new Error("The computer helper bundle exceeds its expected size.");
-      digest.update(await readFile(path)); digest.update("\0");
-    }
-  }
-  await visit(""); return digest.digest("hex");
 }

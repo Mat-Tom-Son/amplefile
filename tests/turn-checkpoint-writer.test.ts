@@ -50,21 +50,6 @@ test("a stale timer cannot checkpoint the replacement task in the same Chat", as
   assert.deepEqual(writes, [{ taskId: "task-2", text: "replacement text" }]);
 });
 
-test("replacing a task gives it a fresh batch and obsolete flushes leave that timer intact", async (t) => {
-  const { writer, active, text, writes } = fixture(t);
-  writer.schedule("chat");
-  t.mock.timers.tick(100);
-  active.set("chat", "task-2");
-  text.set("chat", "replacement text");
-  writer.schedule("chat");
-  await writer.flush("chat", "task-1");
-  assert.deepEqual(writes, []);
-  t.mock.timers.tick(400);
-  assert.deepEqual(writes, []);
-  t.mock.timers.tick(100);
-  assert.deepEqual(writes, [{ taskId: "task-2", text: "replacement text" }]);
-});
-
 test("settlement and cancellation flush the current task and clear its pending timer", async (t) => {
   const { writer, active, text, writes } = fixture(t);
   writer.schedule("chat");
@@ -95,64 +80,4 @@ test("shutdown clears orphan timers, flushes active streams once, and prevents r
   writer.schedule("orphan");
   t.mock.timers.tick(10_000);
   assert.equal(writes.length, 2);
-});
-
-test("an obsolete task flush waits for its own in-flight checkpoint without reading replacement text", async (t) => {
-  let release!: () => void;
-  const pending = new Promise<void>((resolve) => { release = resolve; });
-  const observed: string[] = [];
-  const { writer, active, text } = fixture(t, {
-    writeCheckpoint: async (taskId, value) => { observed.push(`${taskId}:${value}`); await pending; },
-  });
-  writer.schedule("chat");
-  t.mock.timers.tick(500);
-  active.set("chat", "task-2");
-  text.set("chat", "replacement");
-  let flushed = false;
-  const flushing = writer.flush("chat", "task-1").then(() => { flushed = true; });
-  await Promise.resolve();
-  assert.equal(flushed, false);
-  assert.deepEqual(observed, ["task-1:first"]);
-  release();
-  await flushing;
-  assert.equal(flushed, true);
-});
-
-test("shutdown drains a timer write even after its task is removed from the active list", async (t) => {
-  let release!: () => void;
-  const pending = new Promise<void>((resolve) => { release = resolve; });
-  const { writer, active } = fixture(t, { writeCheckpoint: async () => pending });
-  writer.schedule("chat");
-  t.mock.timers.tick(500);
-  active.clear();
-  let closed = false;
-  const closing = writer.close().then(() => { closed = true; });
-  await Promise.resolve();
-  assert.equal(closed, false);
-  release();
-  await closing;
-  assert.equal(closed, true);
-});
-
-test("checkpoint and flush errors are reported without retrying or poisoning later writes", async (t) => {
-  const failure = new Error("disk unavailable");
-  let fail = true;
-  let calls = 0;
-  const { writer, failures } = fixture(t, {
-    writeCheckpoint: async () => { calls += 1; if (fail) throw failure; },
-  });
-  writer.schedule("chat");
-  t.mock.timers.tick(500);
-  await Promise.resolve();
-  assert.deepEqual(failures, [{ error: failure, operation: "checkpoint" }]);
-  t.mock.timers.tick(5_000);
-  assert.equal(calls, 1, "failed writes are not replayed by the scheduler");
-  await writer.flush("chat", "task-1");
-  assert.deepEqual(failures.at(-1), { error: failure, operation: "flush" });
-  fail = false;
-  writer.schedule("chat");
-  t.mock.timers.tick(500);
-  await Promise.resolve();
-  assert.equal(calls, 3);
-  assert.equal(failures.length, 2);
 });

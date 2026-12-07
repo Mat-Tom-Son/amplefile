@@ -4,27 +4,29 @@
  * measuring them.
  */
 
-import { lstat, readdir, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { providerStatusLabel } from "../../shared/model-defaults.js";
+import { engineChoices } from "./engine-models.js";
+import { lstat, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { basename, join } from "node:path";
+import { tmpdir } from "node:os";
 import { createConversation } from "../agent/chat-store.js";
-import { listPiModels } from "../agent/pi-runtime-config.js";
-import { getConnectedFolderCheckpoint } from "../history.js";
+import { getConnectedFolderCheckpoint, readConnectedFolderBlob } from "../history.js";
 import { resolveFolderTargets } from "../automations/folder-targets.js";
 import { ampleFileAutomationPlacedFileIds } from "../automations/automation-file-observer.js";
 import { ampleFileAutomationBounds } from "../automations/automation-declarations.js";
-import type { AmpleFileAutomationHopPorts } from "../automations/automation-service.js";
+import type { AmpleFileAutomationCheckpointManifestEntry, AmpleFileAutomationHopPorts } from "../automations/automation-service.js";
 import {
-  copyPathIntoConnectedFolder,
+  assertOutsideNestedFolders,
   getConnectedFolder,
   resolveConnectedFolderPath,
   withConnectedFolderHistoryOperations,
-  withConnectedFolderTouchBatch,
 } from "../connected-folder.js";
 import { ampleFileAgentScopeForRoutes } from "./amplefile-agent-routes.js";
 import { getClient } from "./conversation-clients.js";
 import { httpError } from "./http.js";
-import { completedRequestEnvelope, turnReportedResult, waitForSettledRequest } from "./request-records.js";
-import { checkpointAdditiveWritesOrUndo, reserveCapabilityMutation } from "./reservations.js";
+import { waitForSettledRequest } from "./request-records.js";
+import { copyFilesWithHistory } from "./file-changes.js";
+import { reserveCapabilityMutation } from "./reservations.js";
 import type { LocalApiState, TurnCheckpointEvent } from "./state.js";
 import { acceptConversationTurn } from "./turn-acceptance.js";
 
@@ -42,8 +44,8 @@ export function createAutomationHopPorts(state: LocalApiState): AmpleFileAutomat
     async chat(step, message, context) {
       const connectedFolder = await getConnectedFolder(step.connectedFolder);
       const conversation = await createConversation(connectedFolder.connectedFolderRoot);
-      // A step's own model applies to this new Chat only: Pi records it in the
-      // session without touching the Connected Folder's or anyone's defaults.
+      // A step's own model applies to this new Chat only: it is pinned to the
+      // Chat without touching the Connected Folder's or anyone's defaults.
       if (step.model) await (await getClient(state, connectedFolder.id, connectedFolder.connectedFolderRoot, conversation.id)).setModel(step.model.provider, step.model.id);
       const checkpoints: { pre?: string; post?: string } = {};
       const observer = (event: TurnCheckpointEvent): void => {
@@ -59,17 +61,13 @@ export function createAutomationHopPorts(state: LocalApiState): AmpleFileAutomat
           actorKind: "system",
           automationSource: { automationId: context.automationId, title: context.title },
         });
-        // Acts and Pi writes in this turn's request lineage are the run's own.
+        // Acts and file writes in this turn's request lineage are the run's own.
         context.turnAccepted(taskId);
-        const settled = await waitForSettledRequest(state, connectedFolder.id, conversation.id, taskId, context.signal);
-        const result = await completedRequestEnvelope(state, taskId);
+        const settled = await waitForSettledRequest(state, taskId, context.signal);
         return {
           conversationId: conversation.id,
           turnTaskId: taskId,
-          outcome: settled.status,
-          result,
-          ...(result && turnReportedResult(state, taskId) ? { reported: result } : {}),
-          ...(settled.error !== undefined ? { error: settled.error } : {}),
+          ...settled,
           ...(checkpoints.pre !== undefined ? { preCheckpointId: checkpoints.pre } : {}),
           ...(checkpoints.post !== undefined ? { postCheckpointId: checkpoints.post } : {}),
         };
@@ -95,23 +93,22 @@ export function createAutomationHopPorts(state: LocalApiState): AmpleFileAutomat
         ampleFileAgentAttachments: [],
         automationSource: { automationId: context.automationId, title: context.title },
       });
-      // Acts and Pi writes in this turn's request lineage are the run's own.
+      // Acts and file writes in this turn's request lineage are the run's own.
       context.turnAccepted(taskId);
-      const settled = await waitForSettledRequest(state, scope.id, conversation.id, taskId, context.signal);
+      const settled = await waitForSettledRequest(state, taskId, context.signal);
       return {
         conversationId: conversation.id,
         turnTaskId: taskId,
-        outcome: settled.status,
-        result: await completedRequestEnvelope(state, taskId),
-        ...(settled.error !== undefined ? { error: settled.error } : {}),
+        ...settled,
       };
     },
-    async modelProblem(model, scope) {
-      const root = "connectedFolder" in scope ? (await getConnectedFolder(scope.connectedFolder)).connectedFolderRoot : ampleFileAgentScopeForRoutes(state).rootPath;
-      const known = (await listPiModels(root, state.runtimeProvider)).find((item) => item.provider === model.provider && item.id === model.id);
-      if (!known) return `AmpleFile does not know the model ${model.id} from ${model.provider}. Choose one Settings → AI Models lists.`;
-      if (!known.configured) return `${known.name} needs ${known.providerName} connected in Settings → AI Models first.`;
-      return null;
+    async modelProblem(model) {
+      const choices = engineChoices(state);
+      // A step's model is one of an AI agent app's.
+      const provider = (await choices.list()).find((item) => item.id === model.provider);
+      const known = provider?.models.find((item) => item.id === model.id);
+      if (!provider || !known) return `AmpleFile does not know the model ${model.id} from ${model.provider}. Choose one Settings → AI Models lists.`;
+      return providerStatusLabel(provider) === "Ready" ? null : `${known.name} needs ${provider.name} ready in Settings → AI Providers first.`;
     },
     async files(step, source, context) {
       // Both folders' History is claimed at once before either is reserved,
@@ -133,29 +130,13 @@ export function createAutomationHopPorts(state: LocalApiState): AmpleFileAutomat
           if (from.connectedFolderRoot !== claimed[0]!.connectedFolderRoot || to.connectedFolderRoot !== claimed[1]!.connectedFolderRoot) {
             throw httpError(409, "A Connected Folder in this hop moved while it waited. Try again in a moment.");
           }
-          const absoluteSources = await resolveAutomationFilesSources(from.connectedFolderRoot, source);
-          const copied: string[] = [];
-          try {
-            await withConnectedFolderTouchBatch(async () => {
-              for (const sourcePath of absoluteSources) {
-                copied.push(await copyPathIntoConnectedFolder(sourcePath, to.connectedFolderRoot, step.to));
-              }
-            });
-          } catch (error) {
-            // A mid-batch failure must not strand earlier copies without a
-            // restore point: undo them best-effort, then surface the failure.
-            await Promise.all(copied.map((path) =>
-              rm(resolveConnectedFolderPath(to.connectedFolderRoot, path), { recursive: true, force: true }).catch(() => undefined)));
-            throw error;
-          }
-          const safety = await checkpointAdditiveWritesOrUndo(to.connectedFolderRoot, copied, {
-            reason: "pre_add",
-            label: `Before automation hop ${step.id} added ${copied.length} item${copied.length === 1 ? "" : "s"}`,
-          });
+          const sources = source.kind === "checkpoint" ? checkpointSources(from.connectedFolderRoot, source.files)
+            : await resolveAutomationFilesSources(from.connectedFolderRoot, source);
+          const { copied, checkpointId } = await copyFilesWithHistory(to, step.to, sources);
           const measured = await measureConnectedFolderEntries(to.connectedFolderRoot, copied);
           const placedFileIds = await ampleFileAutomationPlacedFileIds(copied.map((path) => resolveConnectedFolderPath(to.connectedFolderRoot, path))).catch(() => []);
           return {
-            ...(safety ? { restorePointId: safety.checkpointId } : {}),
+            ...(checkpointId ? { restorePointId: checkpointId } : {}),
             copiedPaths: copied,
             fileCount: measured.fileCount,
             totalBytes: measured.totalBytes,
@@ -181,6 +162,23 @@ export function createAutomationHopPorts(state: LocalApiState): AmpleFileAutomat
   };
 }
 
+/** Yield verified History bytes under their original names, including distinct files with the same basename. */
+async function* checkpointSources(root: string, files: AmpleFileAutomationCheckpointManifestEntry[]): AsyncGenerator<string> {
+  const stage = await mkdtemp(join(tmpdir(), "amplefile-handoff-"));
+  try {
+    for (const file of files) {
+      const bytes = await readConnectedFolderBlob(root, file.hashSha256);
+      if (!bytes || bytes.length !== file.sizeBytes) throw new Error(`History could not recover ${file.path} for this handoff. Check the source Chat's post-turn restore point.`);
+      const path = join(stage, basename(file.path));
+      await writeFile(path, bytes, { flag: "wx", mode: 0o600 });
+      yield path;
+      await rm(path);
+    }
+  } finally {
+    await rm(stage, { recursive: true, force: true });
+  }
+}
+
 /**
  * Resolves an automation files hop's source selection inside the source Connected Folder:
  * exact paths under the ordinary Connected Folder path policy (no symbolic links, no
@@ -189,7 +187,7 @@ export function createAutomationHopPorts(state: LocalApiState): AmpleFileAutomat
  */
 async function resolveAutomationFilesSources(
   fromConnectedFolderRoot: string,
-  source: Parameters<AmpleFileAutomationHopPorts["files"]>[1],
+  source: Exclude<Parameters<AmpleFileAutomationHopPorts["files"]>[1], { kind: "checkpoint" }>,
 ): Promise<string[]> {
   if (source.kind === "paths") {
     if (source.paths.length === 0) throw new Error("The files hop resolved no source paths.");
@@ -198,6 +196,7 @@ async function resolveAutomationFilesSources(
     }
     const absolute: string[] = [];
     for (const raw of source.paths) {
+      await assertOutsideNestedFolders(fromConnectedFolderRoot, raw);
       const path = resolveConnectedFolderPath(fromConnectedFolderRoot, raw);
       const info = await lstat(path).catch(() => null);
       if (!info) throw new Error(`Source not found in the source Connected Folder: ${raw}.`);
@@ -207,6 +206,7 @@ async function resolveAutomationFilesSources(
     }
     return absolute;
   }
+  await assertOutsideNestedFolders(fromConnectedFolderRoot, source.path);
   const resolution = await resolveFolderTargets(fromConnectedFolderRoot, [{
     kind: "tree",
     role: "primary",

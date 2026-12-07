@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import test from "node:test";
 
-import type { PiResourceCatalog } from "../src/local/agent/skill-catalog.js";
 import {
   AmpleFileCliError,
   AmpleFileCliExitCode,
 } from "../src/local/cli/protocol.js";
+import { ampleFileCliHelp, createAmpleFileCliRequest, executeAmpleFileCliRequest } from "../src/local/cli/index.js";
 import { AmpleFileCliKernelAdapter } from "../src/local/amplefile-cli-adapter.js";
 import { AmpleFileKernel } from "../src/local/amplefile-kernel.js";
 import type { ConnectedFolderSummary } from "../src/local/connected-folder.js";
@@ -82,143 +83,25 @@ test("AmpleFileCliKernelAdapter flattens scoped kernel tasks", async () => {
   kernel.startTask({ id: "compact-beta", kind: "compaction", connectedFolderId: betaId, actor: { kind: "assistant" } });
   const adapter = new AmpleFileCliKernelAdapter(kernel);
 
+  const outside = await adapter.listTasks({ kind: "cli", cwd: process.cwd() }, {});
+  assert.deepEqual(outside, { connectedFolderId: null, tasks: [] });
+  const human = await executeAmpleFileCliRequest(createAmpleFileCliRequest({
+    id: randomUUID(), cwd: process.cwd(), argv: ["tasks", "list"],
+  }), adapter, { version: "test" });
+  assert.match(human.stdout, /outside every Connected Folder.*--connected-folder/);
+  assert.match(ampleFileCliHelp("AmpleFile", "tasks"), /Outside every Connected Folder, pass --connected-folder/);
   const tasks = await adapter.listTasks(
     { kind: "cli", cwd: join(alphaRoot, "documents") },
     { connectedFolder: "beta" },
   );
-  assert.deepEqual(tasks, [{
+  assert.equal(tasks.connectedFolderId, betaId);
+  assert.deepEqual(tasks.tasks, [{
     id: "compact-beta",
     label: "Chat compaction",
     status: "running",
     connectedFolderId: betaId,
     updatedAt: "2026-07-11T12:01:00.000Z",
   }]);
-});
-
-test("AmpleFileCliKernelAdapter flattens every capability kind without exposing Skill contents", async () => {
-  const root = join(process.cwd(), "cli-adapter-capabilities");
-  const connectedFolderSummary = connectedFolder("space-5555555555555555", "Capabilities", root);
-  const projectPackage = "npm:@demo/project-kit@1.0.0";
-  const catalog: PiResourceCatalog = {
-    projectTrust: { required: true, trusted: true, savedDecision: true },
-    packages: [],
-    toolManagement: {
-      mode: "session-only",
-      persisted: false,
-      mutable: false,
-      scope: "chat",
-      reason: "Tools belong to the Chat.",
-    },
-    skills: [{
-      name: "project-research",
-      description: "Research a project",
-      path: join(root, ".pi", "skills", "research", "SKILL.md"),
-      baseDir: root,
-      disableModelInvocation: false,
-      content: "TOP SECRET SKILL CONTENT",
-      source: source("skills/research/SKILL.md", projectPackage, "project", "package", root),
-    }],
-    extensions: [{
-      path: "extensions/review.ts",
-      resolvedPath: join(root, ".pi", "extensions", "review.ts"),
-      source: source("extensions/review.ts", "auto", "user", "top-level"),
-      tools: ["review"],
-      commands: [],
-      flags: [],
-    }],
-    surfaces: [{
-      id: "private-dashboard",
-      title: "Private dashboard",
-      extensionPath: join(root, ".pi", "extensions", "review.ts"),
-      manifestPath: join(root, ".pi", "extensions", "surface.json"),
-      source: source("extensions/review.ts", "auto", "user", "top-level"),
-      views: [{
-        id: "overview",
-        title: "Overview",
-        blocks: [{ type: "text", text: "PRIVATE SURFACE CONTENT" }],
-      }],
-    }],
-    tools: [{
-      name: "read",
-      label: "Read",
-      description: "Read a file",
-      active: true,
-      kind: "core",
-      core: true,
-      configurable: false,
-      configurationScope: "chat",
-      source: source("builtin:read", "builtin", "user", "top-level"),
-    }],
-    prompts: [{
-      name: "handoff",
-      description: "Prepare a handoff",
-      path: join(root, ".pi", "prompts", "handoff.md"),
-      source: source("prompts/handoff.md", "auto", "project", "top-level", root),
-    }],
-    themes: [{
-      name: "Kai Dark",
-      path: join(root, ".pi", "themes", "kai-dark.json"),
-      source: source("themes/kai-dark.json", "auto", "temporary", "top-level"),
-    }],
-    contextFiles: [],
-    commands: [{
-      name: "trust",
-      description: "Show trust",
-      source: "builtin",
-    }],
-    diagnostics: [],
-  };
-  const kernel = new AmpleFileKernel({
-    ...connectedFolderDependencies([connectedFolderSummary]),
-    async loadCapabilityCatalog() { return catalog; },
-    async listPackages() {
-      return [{
-        source: projectPackage,
-        scope: "project" as const,
-        filtered: false,
-        installedPath: join(root, ".pi", "npm", "project-kit"),
-      }];
-    },
-    async isProjectMutationTrusted() { return true; },
-  });
-  const adapter = new AmpleFileCliKernelAdapter(kernel);
-
-  const capabilities = await adapter.listCapabilities(
-    { kind: "cli", cwd: join(process.cwd(), "outside-capability-connected-folder") },
-    { connectedFolder: "capabilities" },
-  );
-  assert.deepEqual(new Set(capabilities.map((item) => item.kind)), new Set([
-    "skill",
-    "extension",
-    "tool",
-    "package",
-    "other",
-  ]));
-  assert.deepEqual(
-    capabilities.filter((item) => item.kind === "other").map((item) => item.id.split(":", 1)[0]).sort(),
-    ["command", "prompt", "theme"],
-  );
-  assert.equal(capabilities.find((item) => item.kind === "skill")?.scope, "connected-folder");
-  assert.equal(capabilities.find((item) => item.kind === "extension")?.scope, "everywhere");
-  assert.equal(capabilities.find((item) => item.id.startsWith("theme:"))?.scope, "temporary");
-  assert.equal(JSON.stringify(capabilities).includes("TOP SECRET SKILL CONTENT"), false);
-  assert.equal(JSON.stringify(capabilities).includes("PRIVATE SURFACE CONTENT"), false);
-  assert.equal(Object.hasOwn(capabilities.find((item) => item.kind === "skill") ?? {}, "content"), false);
-});
-
-test("AmpleFileCliKernelAdapter maps missing cwd capability context to notFound", async () => {
-  const root = join(process.cwd(), "cli-adapter-context-required");
-  const adapter = new AmpleFileCliKernelAdapter(new AmpleFileKernel(connectedFolderDependencies([
-    connectedFolder("space-6666666666666666", "Only", root),
-  ])));
-
-  await assert.rejects(
-    adapter.listCapabilities({ kind: "cli", cwd: join(process.cwd(), "outside-all-connected-folders") }, {}),
-    (error: unknown) => error instanceof AmpleFileCliError
-      && error.code === "notFound"
-      && error.exitCode === AmpleFileCliExitCode.notFound
-      && /--connected-folder/.test(error.message),
-  );
 });
 
 function connectedFolderDependencies(connectedFolders: ConnectedFolderSummary[]) {
@@ -243,18 +126,18 @@ function connectedFolder(id: string, name: string, connectedFolderRoot: string):
   };
 }
 
-function source(
-  path: string,
-  sourceName: string,
-  scope: "user" | "project" | "temporary",
-  origin: "package" | "top-level",
-  baseDir?: string,
-) {
-  return {
-    path,
-    source: sourceName,
-    scope,
-    origin,
-    ...(baseDir ? { baseDir } : {}),
-  };
-}
+test("a Connected Folder can be selected by its own folder's path, however the disk spells it, and a path nothing is connected at says so", async () => {
+  const { mkdtemp, realpath, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { resolveAmpleFileCliConnectedFolderSelector } = await import("../src/local/amplefile-cli-adapter.js");
+  // On macOS the temporary folder is reached through a link, so the two spellings differ.
+  const written = await mkdtemp(join(tmpdir(), "amplefile-selector-"));
+  try {
+    const folders = [{ id: "space-1111111111111111", name: "Recipes", connectedFolderRoot: await realpath(written) }];
+    assert.equal(resolveAmpleFileCliConnectedFolderSelector(folders, written)?.id, "space-1111111111111111");
+    assert.equal(resolveAmpleFileCliConnectedFolderSelector(folders, `${await realpath(written)}/`)?.id, "space-1111111111111111");
+    assert.throws(() => resolveAmpleFileCliConnectedFolderSelector(folders, join(written, "inside")), /No Connected Folder is connected at .*inside/);
+  } finally {
+    await rm(written, { recursive: true, force: true });
+  }
+});

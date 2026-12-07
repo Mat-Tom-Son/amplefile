@@ -60,4 +60,9 @@ test("mismatched History responses are refused and the version modal compares wi
   assert.match(dom.container.querySelector('[role="alert"]')!.textContent!, /does not match/);
   assert.equal(calls.filter((url) => url.includes("history/diff")).length, 1);
   assert.doesNotMatch(dom.container.textContent!, /-Before/);
+  assert.equal(document.activeElement?.textContent, "Back to Versions");
+  await dom.press("Escape");
+  assert.equal(document.activeElement?.textContent, "Compare");
+  assert.equal(dom.container.querySelector('[role="alert"]'), null);
+  assert.equal(calls.length, 2, "returning to the list keeps the versions already loaded");
 });

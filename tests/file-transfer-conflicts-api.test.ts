@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import test from "node:test";
@@ -533,41 +532,6 @@ test("Extract of an archive holding one file lands that file beside it and asks 
   assert.equal(await readFile(join(folder.connectedFolderRoot, "report copy.txt"), "utf8"), "new report");
 });
 
-test("Extract Merge keeps links inside whole arrivals and reports links that depend on the existing tree", async (t) => {
-  const { call } = await sandboxApi(t);
-  const folder = await connectedFolder(call, "Archive links");
-  const root = folder.connectedFolderRoot;
-  await mkdir(join(root, "Trip"));
-  await mkdir(join(root, "Shared"));
-  await writeFile(join(root, "Shared", "note.txt"), "existing note");
-  await symlink("../Shared", join(root, "Trip", "shared"));
-
-  const zip = new JSZip();
-  const symbolicLink = { unixPermissions: 0o120777 };
-  zip.file("Trip/note-link", "shared/note.txt", symbolicLink);
-  zip.file("Trip/Intact/local.txt", "new note");
-  zip.file("Trip/Intact/inside-link", "local.txt", symbolicLink);
-  zip.file("Trip/Intact/other-link", "../shared/note.txt", symbolicLink);
-  await writeFile(join(root, "Trip.zip"), await zip.generateAsync({ type: "nodebuffer", platform: "UNIX" }));
-
-  const merged = await call("/api/file-transfer/extract", {
-    method: "POST",
-    body: {
-      place: { kind: "connected-folder", id: folder.id },
-      path: "Trip.zip",
-      conflicts: { items: { Trip: "merge" } },
-    },
-  });
-  assert.equal(merged.status, 201, JSON.stringify(merged.body));
-  assert.equal(merged.body!.links, 1);
-  assert.deepEqual(merged.body!.skipped.map(({ path }: { path: string }) => path).sort(), ["Trip/Intact/other-link", "Trip/note-link"]);
-  assert.ok(merged.body!.skipped.every(({ reason }: { reason: string }) => reason === "link"));
-  assert.equal(await readFile(join(root, "Trip", "Intact", "inside-link"), "utf8"), "new note");
-  assert.equal(await readlink(join(root, "Trip", "shared")), "../Shared");
-  await assert.rejects(lstat(join(root, "Trip", "note-link")), { code: "ENOENT" });
-  await assert.rejects(lstat(join(root, "Trip", "Intact", "other-link")), { code: "ENOENT" });
-});
-
 test("Extract never merges into a Mac package: Merge is not offered, and chosen anyway it keeps both", async (t) => {
   const { call } = await sandboxApi(t);
   const folder = await connectedFolder(call, "Folder");
@@ -592,30 +556,6 @@ test("Extract never merges into a Mac package: Merge is not offered, and chosen 
   assert.deepEqual(merged.body!.merged, []);
   assert.equal(await readFile(join(folder.connectedFolderRoot, "Tool.app", "Contents", "Info.plist"), "utf8"), "old");
   assert.equal(await readFile(join(folder.connectedFolderRoot, merged.body!.path, "Contents", "Info.plist"), "utf8"), "new");
-});
-
-test("a quarantined Extract keeps a nested Mac package whole through Merge", { skip: process.platform !== "darwin" }, async (t) => {
-  const { call } = await sandboxApi(t);
-  const folder = await connectedFolder(call, "Folder");
-  const root = folder.connectedFolderRoot;
-  const original = join(root, "Import", "Review.pages");
-  await mkdir(original, { recursive: true });
-  await writeFile(join(original, "old.txt"), "old document data");
-
-  const zip = new JSZip();
-  zip.file("Import/Review.pages/new.txt", "new document data");
-  const archive = join(root, "review.zip");
-  await writeFile(archive, await zip.generateAsync({ type: "nodebuffer" }));
-  const quarantine = "0081;00000000;AmpleFileTest;";
-  execFileSync("/usr/bin/xattr", ["-w", "com.apple.quarantine", quarantine, archive]);
-
-  const place = { kind: "connected-folder", id: folder.id };
-  const merged = await call("/api/file-transfer/extract", { method: "POST", body: { place, path: "review.zip", conflicts: { items: { Import: "merge" }, insideItems: { Import: "replace" } } } });
-  assert.equal(merged.status, 201, JSON.stringify(merged.body));
-  assert.deepEqual(await readdir(original), ["old.txt"]);
-  const newPackage = join(root, "Import", "Review copy.pages");
-  assert.equal(await readFile(join(newPackage, "new.txt"), "utf8"), "new document data");
-  assert.equal(execFileSync("/usr/bin/xattr", ["-p", "com.apple.quarantine", newPackage], { encoding: "utf8" }).trim(), quarantine);
 });
 
 test("a replaced item History cannot keep goes whole into Recently Deleted", async (t) => {

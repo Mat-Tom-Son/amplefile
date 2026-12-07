@@ -1,7 +1,8 @@
+import { searchDirectoryPage } from "./search-directory.js";
 import { readSearchText } from "./binary-content.js";
 import { createHash } from "node:crypto";
 import { constants, type BigIntStats, type Dirent, type Stats } from "node:fs";
-import { lstat, open, readdir, realpath } from "node:fs/promises";
+import { lstat, open, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { extname, join, resolve } from "node:path";
 
@@ -149,6 +150,7 @@ interface FolderSearchCursor { scope: string; stack: Frame[] }
 const fileBatch = 32;
 
 interface DirectoryListing {
+  more: boolean;
   absolute: string;
   entries: Dirent[];
   version: string | null;
@@ -245,7 +247,7 @@ export async function searchStandardFolder(id: StandardFolderId, rawQuery: strin
 
   const listings = new Map<Frame, DirectoryListing & { index: number; atHome: boolean }>();
   const previous = continuationListing;
-  const resumed = previous && previous.cursor === options.cursor ? previous.listing : undefined;
+  let resumed = previous && previous.cursor === options.cursor ? previous.listing : undefined;
   if (previous && resumed) {
     clearTimeout(previous.expiry);
     continuationListing = undefined;
@@ -272,12 +274,15 @@ export async function searchStandardFolder(id: StandardFolderId, rawQuery: strin
       // Recently changed folders can share a timestamp with the next change
       // on a disk with a coarse clock. Read them afresh until that tick is past.
       const version = Math.max(Number(info.ctimeMs), Number(info.mtimeMs)) < Date.now() - 2_000 ? fileChangeIdentity(info) : null;
-      const saved = version && resumed?.absolute === absolute && resumed.version === version ? resumed.entries : undefined;
-      const entries = saved ?? await readdir(absolute, { withFileTypes: true }).catch(() => null);
-      if (!entries) { coverage.unreadable++; stack.pop(); continue; }
-      if (!saved) entries.sort(compareEntries);
+      const saved = version && resumed?.absolute === absolute && resumed.version === version ? resumed : undefined;
+      const page = saved ?? await searchDirectoryPage(absolute, 20_000,
+        entry => !frame.after || compareKeys(entryKey(entry), frame.after) > 0, compareEntries, options.signal)
+        .catch(() => { aborted(options.signal); return null; });
+      if (!page) { coverage.unreadable++; stack.pop(); continue; }
+      if (saved) resumed = undefined;
+      const { entries, more } = page;
       let index = 0;
-      if (frame.after) {
+      if (saved && frame.after) {
         let end = entries.length;
         while (index < end) {
           const middle = (index + end) >>> 1;
@@ -285,7 +290,7 @@ export async function searchStandardFolder(id: StandardFolderId, rawQuery: strin
           else end = middle;
         }
       }
-      listing = { entries, index, absolute, version, atHome: isHomeFolder(absolute, home, platform) };
+      listing = { entries, more, index, absolute, version, atHome: isHomeFolder(absolute, home, platform) };
       listings.set(frame, listing);
     }
     const { entries, absolute, atHome } = listing;
@@ -296,8 +301,9 @@ export async function searchStandardFolder(id: StandardFolderId, rawQuery: strin
     while (listing.index < entries.length && batch.length < fileBatch && !entries[listing.index]!.isDirectory()) batch.push(entries[listing.index++]!);
     if (!batch.length) {
       const entry = entries[listing.index++];
-      if (!entry) { stack.pop(); listings.delete(frame); continue; }
+      if (!entry) { if (!listing.more) stack.pop(); listings.delete(frame); continue; }
       coverage.visitedEntries++;
+      const previous = frame.after;
       frame.after = entryKey(entry);
       const relativePath = frame.path ? `${frame.path}/${entry.name}` : entry.name;
       const hidden = isSystemHiddenEntry(entry.name, { platform, atHomeFolder: atHome });
@@ -314,7 +320,7 @@ export async function searchStandardFolder(id: StandardFolderId, rawQuery: strin
       if (comparableChild === stateRoot) { coverage.internal++; continue; }
       if (entry.name.toLocaleLowerCase().includes(needle)) {
         const match: FolderSearchNameMatch = { path: toPlace(relativePath), name: entry.name, kind: "folder", updatedAt: info.mtime.toISOString(), ...(hidden ? { hidden: true as const } : {}) };
-        if (!admit(match)) { listing.index--; frame.after = previousKey(entries, listing.index); coverage.visitedEntries--; coverage.stoppedBy = "results"; break walk; }
+        if (!admit(match)) { listing.index--; frame.after = previous; coverage.visitedEntries--; coverage.stoppedBy = "results"; break walk; }
         result.names.push(match);
       }
       const connectedFolderId = connectedFolderRoots.get(comparableChild);
@@ -360,7 +366,7 @@ export async function searchStandardFolder(id: StandardFolderId, rawQuery: strin
   result.nextCursor = more ? encodeRetrievalCursor({ scope, stack } satisfies FolderSearchCursor) : null;
   const frame = stack.at(-1);
   const listing = frame && listings.get(frame);
-  if (result.nextCursor && listing?.version && listing.entries.length <= 50_000) {
+  if (result.nextCursor && listing?.version) {
     clearTimeout(continuationListing?.expiry);
     const expiry = setTimeout(() => { continuationListing = undefined; }, 30_000).unref();
     continuationListing = { cursor: result.nextCursor, listing, expiry };
@@ -454,9 +460,6 @@ function entryKey(entry: Dirent): [number, string] {
   return [entry.isDirectory() ? 1 : 0, entry.name];
 }
 
-function previousKey(entries: readonly Dirent[], index: number): [number, string] | null {
-  return index > 0 ? entryKey(entries[index - 1]!) : null;
-}
 
 function compareKeys(left: readonly [number, string], right: readonly [number, string]): number {
   if (left[0] !== right[0]) return left[0] - right[0];

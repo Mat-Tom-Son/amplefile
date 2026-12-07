@@ -12,15 +12,17 @@ export interface AutomationCardRow {
 }
 
 /** The folder's own Automations first, then each ready-made one as the Automation it is (or would be) here. */
-export function automationCardRows(connectedFolderId: string, automations: readonly FolderAutomationView[]): AutomationCardRow[] {
+export function automationCardRows(connectedFolderId: string, automations: readonly FolderAutomationView[], chosen?: readonly AutomationTemplateId[] | null): AutomationCardRow[] {
   const isOn = (automation: FolderAutomationView | undefined) => automation?.state === "on" || automation?.state === "running";
   const ready = automationTemplates.map((template) => {
     const automationId = automationTemplateAutomationId(template.id, connectedFolderId);
     const existing = automations.find((automation) => automation.automationId === automationId);
     return { automationId, title: template.title, description: template.description, on: isOn(existing), templateId: template.id, ...(existing ? { existing } : {}) };
   });
-  const readyIds = new Set(ready.map((row) => row.automationId));
-  const own = automations.filter((automation) => !readyIds.has(automation.automationId))
-    .map((automation) => ({ automationId: automation.automationId, title: automation.title, description: automation.triggerSummary, on: isOn(automation), existing: automation }));
-  return [...own, ...ready];
+  const byId = new Map(ready.map(row => [row.automationId, row]));
+  const own = automations.map(existing => byId.get(existing.automationId) ?? {
+    automationId: existing.automationId, title: existing.title, description: existing.triggerSummary, on: isOn(existing), existing,
+  });
+  const ideas = chosen == null ? ready : chosen.flatMap(id => ready.filter(row => row.templateId === id));
+  return [...own, ...ideas.filter(row => !row.existing)];
 }

@@ -79,7 +79,7 @@ function machOMinimumSystemVersion(path) {
     const command = bytes.readUInt32LE(offset);
     const size = bytes.readUInt32LE(offset + 4);
     const encoded = command === 0x32 ? bytes.readUInt32LE(offset + 12) : command === 0x24 ? bytes.readUInt32LE(offset + 8) : null;
-    if (encoded !== null) return `${encoded >>> 16}.${(encoded >>> 8) & 0xff}`;
+    if (encoded !== null) return [encoded >>> 16, (encoded >>> 8) & 0xff, ...(encoded & 0xff ? [encoded & 0xff] : [])].join(".");
     if (size < 8) break;
     offset += size;
   }
@@ -122,5 +122,5 @@ function verifyMinimumSystemVersion(binsDir, platform, arch) {
 
 module.exports = {
   nodeLlamaCppBuildKit, nodeLlamaCppUnusedPackages, nodeLlamaCppPlatformPackage, recordedMinimumSystemVersion,
-  isMachO, machOMinimumSystemVersion, verifyMinimumSystemVersion,
+  isMachO, machOMinimumSystemVersion, compareVersions, verifyMinimumSystemVersion,
 };

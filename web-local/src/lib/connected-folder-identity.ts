@@ -14,7 +14,6 @@ import {
   type ConnectedFolderAppearanceBannerTitleFill,
   type ConnectedFolderAppearanceBannerPresetId,
 } from "../../../src/shared/connected-folder-appearance";
-import { maxConnectedFolderBannerImageDataUrlLength, maxConnectedFolderBannerImageFileBytes } from "../constants";
 import { connectedFolderIconOptionFor, type ConnectedFolderIconOption } from "../connected-folder-icons";
 import type { ConnectedFolderBannerImagePosition, ConnectedFolderColorOption, ConnectedFolderCustomizationMap, ConnectedFolderSummary } from "../types";
 import { readableTextColorOn } from "./color-contrast";
@@ -54,7 +53,7 @@ export function defaultConnectedFolderColor(connectedFolderId: string): Connecte
   return connectedFolderColor(label, hex);
 }
 
-export function connectedFolderColor(label: string, color: string): ConnectedFolderColorOption {
+function connectedFolderColor(label: string, color: string): ConnectedFolderColorOption {
   const normalizedColor = normalizeConnectedFolderColor(color);
   return {
     label,
@@ -69,11 +68,11 @@ export function normalizeConnectedFolderColor(color: string, fallback = "#60646c
   return /^#[0-9a-fA-F]{6}$/.test(normalized) ? normalized.toLowerCase() : fallback;
 }
 
-export function hexColorToRgba(color: string, alpha: number): string {
+function hexColorToRgba(color: string, alpha: number): string {
   return `rgba(${hexColorToRgbTriple(color)}, ${alpha})`;
 }
 
-export function hexColorToRgbTriple(color: string): string {
+function hexColorToRgbTriple(color: string): string {
   const normalized = color.replace("#", "");
   const red = Number.parseInt(normalized.slice(0, 2), 16);
   const green = Number.parseInt(normalized.slice(2, 4), 16);
@@ -81,7 +80,7 @@ export function hexColorToRgbTriple(color: string): string {
   return `${red}, ${green}, ${blue}`;
 }
 
-export function blendHexColors(first: string, second: string): string {
+function blendHexColors(first: string, second: string): string {
   if (first === second) return first;
   const channel = (color: string, offset: number) => Number.parseInt(color.replace("#", "").slice(offset, offset + 2), 16);
   const mixed = [0, 2, 4].map((offset) => Math.round((channel(first, offset) + channel(second, offset)) / 2));
@@ -202,56 +201,9 @@ function connectedFolderIdentityStyle(identity: ConnectedFolderIdentity, mode?: 
   } as CSSProperties;
 }
 
-export function connectedFolderBannerImageStyle(framing: ConnectedFolderAppearanceBannerFraming): CSSProperties {
-  return { objectPosition: `${framing.x}% ${framing.y}%`, transform: `scale(${framing.zoom})`, transformOrigin: `${framing.x}% ${framing.y}%` };
-}
-
 function defaultConnectedFolderIconName(_connectedFolder: ConnectedFolderSummary): string {
   return "folder";
 }
 
-async function processConnectedFolderBannerImageFile(file: File): Promise<string> {
-  if (!/^image\/(png|jpeg|webp|gif|bmp)$/.test(file.type)) {
-    throw new Error("Choose a PNG, JPEG, WebP, GIF, or BMP image.");
-  }
-  if (file.size > maxConnectedFolderBannerImageFileBytes) {
-    throw new Error("Image is larger than 12 MB. Choose a smaller image.");
-  }
-  const objectUrl = URL.createObjectURL(file);
-  try {
-    const image = await loadImageElement(objectUrl);
-    const maxWidth = 1600;
-    const maxHeight = 640;
-    const scale = Math.min(1, maxWidth / image.naturalWidth, maxHeight / image.naturalHeight);
-    const width = Math.max(1, Math.round(image.naturalWidth * scale));
-    const height = Math.max(1, Math.round(image.naturalHeight * scale));
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    const context = canvas.getContext("2d");
-    if (!context) throw new Error("Could not process the image.");
-    context.drawImage(image, 0, 0, width, height);
-    for (const quality of [0.85, 0.7, 0.55]) {
-      const dataUrl = canvas.toDataURL("image/webp", quality);
-      if (dataUrl.startsWith("data:image/webp") && dataUrl.length <= maxConnectedFolderBannerImageDataUrlLength) return dataUrl;
-    }
-    const jpegDataUrl = canvas.toDataURL("image/jpeg", 0.72);
-    if (jpegDataUrl.length <= maxConnectedFolderBannerImageDataUrlLength) return jpegDataUrl;
-    throw new Error("Image is too detailed to store locally. Try a simpler or smaller image.");
-  } finally {
-    URL.revokeObjectURL(objectUrl);
-  }
-}
-
-function loadImageElement(sourceUrl: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const image = new Image();
-    image.onload = () => resolve(image);
-    image.onerror = () => reject(new Error("Could not read that file as an image."));
-    image.src = sourceUrl;
-  });
-}
-
-export { readableTextColorOn } from "./color-contrast";
-export { processConnectedFolderBannerImageFile, connectedFolderIdentityFor, connectedFolderIdentityStyle };
+export { connectedFolderIdentityFor, connectedFolderIdentityStyle };
 export type { ConnectedFolderIdentity };

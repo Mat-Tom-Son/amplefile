@@ -25,7 +25,7 @@ async function agentHarness(
     if (overridden !== undefined) return overridden;
     const latest = typeof latestRequest === "function" ? latestRequest() : latestRequest;
     if (path.startsWith("/api/amplefile-agent/summary")) return { conversations: [{ id: conversationId, title: "Plan the week", updatedAt: "2026-10-11T12:00:00Z", requestState: "working" }], available: true, conversation: { id: conversationId, title: "Plan the week" }, state: latest ? "running" : "idle", latestRequest: latest };
-    if (path === `/api/amplefile-agent/conversations/${conversationId}`) return { messages: transcript };
+    if (path.split("?")[0] === `/api/amplefile-agent/conversations/${conversationId}`) return { messages: transcript };
     if (path.endsWith("/runtime")) return { runtime: null };
     if (path.endsWith("/work")) return { work: null };
     if (path.startsWith("/api/agent/composer")) return { composer: null };
@@ -53,10 +53,8 @@ async function agentHarness(
     },
   });
   t.after(async () => { await dom.cleanup(); hook.deregister(); delete scope.__agentChatApi; });
-  const controls = document.createElement("div");
-  document.body.append(controls);
-  const { AmpleFileAgentChat } = await import("../web-local/src/popover/PopoverApp.js");
-  await dom.render(createElement(AmpleFileAgentChat, { host: "panel", controlsTarget: controls, visible: true }));
+  const { PopoverApp } = await import("../web-local/src/popover/PopoverApp.js");
+  await dom.render(createElement(PopoverApp));
   const path = `/api/amplefile-agent/conversations/${conversationId}/events`;
   await dom.waitFor(() => streams.has(path));
   const stream = streams.get(path)!;
@@ -64,60 +62,10 @@ async function agentHarness(
     await dom.act(async () => { stream.onmessage?.({ data: JSON.stringify({ conversationId, ...value }) }); await Promise.resolve(); });
     await dom.settle();
   };
-  return { dom, emit, controls, stream };
+  return { dom, emit, stream, streams };
 }
 
-test("the visible Agent Chat reuses an unchanged transcript and catches up on return", async (t) => {
-  const messages = [{ id: "first", role: "user", content: "Before hiding", createdAt: "2026-10-11T12:00:00Z" }];
-  let revision = "first";
-  let summaryReads = 0;
-  let transcriptReads = 0;
-  let title = "Saved Chat";
-  const { dom, emit, controls } = await agentHarness(t, messages, null, (path) => {
-    if (path.startsWith("/api/amplefile-agent/summary?")) {
-      summaryReads++;
-      return { available: true, conversations: [], conversation: { id: conversationId, title }, transcriptRevision: revision, latestRequest: null };
-    }
-    if (path === `/api/amplefile-agent/conversations/${conversationId}`) {
-      transcriptReads++;
-      return { messages };
-    }
-  });
-  const firstReadCount = transcriptReads;
-  assert.ok(firstReadCount > 0);
-  title = "Updated Chat";
-  await dom.act(() => { window.dispatchEvent(new Event("focus")); });
-  await dom.waitFor(() => controls.querySelector('[aria-label="Chats"]')?.getAttribute("title") === `Chats · ${title}`);
-  assert.equal(transcriptReads, firstReadCount, "refreshing the summary can update the header on its own");
-
-  async function setVisibility(value: "visible" | "hidden") {
-    Object.defineProperty(document, "visibilityState", { configurable: true, value });
-    await dom.act(() => { document.dispatchEvent(new Event("visibilitychange")); });
-  }
-  await setVisibility("hidden");
-  revision = "second";
-  messages.push({ id: "second", role: "assistant", content: "Finished while hidden", createdAt: "2026-10-11T12:01:00Z" });
-  const before = summaryReads;
-  await emit({ type: "turn_state", running: false });
-  await dom.act(() => { window.dispatchEvent(new Event("focus")); });
-  assert.equal(summaryReads, before);
-  assert.equal(transcriptReads, firstReadCount);
-  const scheduled = t.mock.method(window, "setInterval");
-  const cleared = t.mock.method(window, "clearInterval");
-  await setVisibility("visible");
-  await dom.waitFor(() => dom.container.textContent?.includes("Finished while hidden") === true);
-  assert.equal(transcriptReads, firstReadCount + 1);
-  const idleTimer = scheduled.mock.calls.find((call) => call.arguments[1] === 5_000);
-  assert.ok(idleTimer, "returning to the popover resumes its idle poll");
-
-  // The stream's reconnect handshake includes the current turn state.
-  await emit({ type: "turn_state", running: false });
-  assert.equal(transcriptReads, firstReadCount + 1);
-  await setVisibility("hidden");
-  assert.ok(cleared.mock.calls.some((call) => call.arguments[0] === idleTimer.result), "hiding cancels the idle timer");
-});
-
-test("the AmpleFile Agent shows its thinking and tool steps as they stream, then folds them under the reply", async (t) => {
+test("the AmpleFile Agent keeps live progress open and folds it when the final reply arrives", async (t) => {
   const { dom, emit } = await agentHarness(t);
   await emit({ type: "turn_state", running: true, turnId: "turn-1" });
   await emit({ type: "assistant_thinking", turnId: "turn-1", thinkingPhase: "start", workTrailId: "thinking:1", order: 0 });
@@ -131,46 +79,155 @@ test("the AmpleFile Agent shows its thinking and tool steps as they stream, then
   assert.equal(dom.container.querySelectorAll(".work-step.tool").length, 1, "an update replaces its row");
   assert.ok(dom.container.querySelector(".work-step.tool.complete"));
 
-  await emit({ type: "assistant_delta", turnId: "turn-1", text: "Here is the plan.", order: 2 });
-  assert.match(dom.container.querySelector(".popover-message.streaming")?.textContent ?? "", /Here is the plan\./);
-  assert.ok(dom.container.querySelector(".work-steps.settled"), "reply text folds the steps into one summary line");
+  const progress = "I’ll check the files.";
+  const answer = "Here is the plan.";
+  await emit({ type: "assistant_delta", turnId: "turn-1", text: progress, order: 2 });
+  await emit({ type: "tool", turnId: "turn-1", workTrailId: "tool:read", toolName: "read", message: "Read", phase: "complete", order: 3 });
+  assert.match(dom.container.querySelector(".work-steps.running.open")?.textContent ?? "", /I’ll check the files\./);
+  assert.equal(dom.container.querySelector(".popover-live-reply > .message-body"), null);
+
+  const content = `${progress}\n\n${answer}`;
+  await emit({ type: "assistant_message", turnId: "turn-1", text: content, assistantPresentation: { version: 1, truncated: false,
+    segments: [{ start: 0, end: progress.length, kind: "progress", order: 2 }, { start: progress.length + 2, end: content.length, kind: "final", order: 4 }] } });
+  assert.equal(dom.container.querySelector(".popover-live-reply > .message-body")?.textContent, answer);
+  assert.ok(dom.container.querySelector(".work-steps.settled"));
 });
 
-test("a saved reply keeps its steps folded above it", async (t) => {
+test("streaming with Chats closed does no date grouping, and opening Chats groups the saved conversations", async t => {
+  let dateReads = 0;
+  const conversations = Array.from({ length: 100 }, (_, i) => ({
+    id: i ? `saved-${i}` : conversationId, title: `Saved Chat ${i}`,
+    get updatedAt() { dateReads++; return "2020-01-02T12:00:00Z"; },
+  }));
+  const { dom, emit } = await agentHarness(t, undefined, request, path => {
+    if (path.startsWith("/api/amplefile-agent/summary")) return {
+      available: true, conversations, conversation: { id: conversationId, title: "Current Chat" }, latestRequest: request,
+    };
+  });
+  dateReads = 0;
+  for (let i = 0; i < 10; i++) await emit({ type: "assistant_delta", text: " words", order: 0 });
+  assert.equal(dateReads, 0, "streaming ten frames leaves the closed Chat list alone");
+  await dom.act(() => dom.container.querySelector<HTMLButtonElement>('[aria-controls="agent-chat-history"]')!.click());
+  assert.equal(dom.container.querySelectorAll('[aria-label="Older"] .agent-chat-row').length, 100);
+});
+
+test("a saved reply keeps its progress with the folded tools and displays its final answer once", async (t) => {
+  const progress = "Checking the files.";
+  const answer = "Here is the plan.";
+  const content = `${progress}\n\n${answer}`;
   const { dom } = await agentHarness(t, [
     { id: "ask", role: "user", content: "Plan the week", createdAt: "2026-10-11T12:00:00Z" },
-    { id: "reply", role: "assistant", content: "Here is the plan.", createdAt: "2026-10-11T12:01:00Z",
-      workTrail: [{ kind: "tool", toolName: "read", text: "Read", detail: "notes.md", phase: "complete" }] },
+    { id: "reply", role: "assistant", content, createdAt: "2026-10-11T12:01:00Z",
+      assistantPresentation: { version: 1, truncated: false, segments: [
+        { start: 0, end: progress.length, kind: "progress", order: 0 },
+        { start: progress.length + 2, end: content.length, kind: "final", order: 2 },
+      ] },
+      workTrail: [{ kind: "tool", toolName: "read", text: "Read", detail: "notes.md", phase: "complete", order: 1 }] },
   ], null);
   await dom.waitFor(() => Boolean(dom.container.querySelector(".work-steps-summary")));
-  assert.ok(dom.container.querySelector(".popover-message.assistant .work-steps.settled"));
+  assert.equal(dom.container.querySelector(".popover-message.assistant .message-body")?.textContent, answer);
+  await dom.act(() => dom.container.querySelector<HTMLButtonElement>(".work-steps-summary")!.click());
+  const steps = [...dom.container.querySelectorAll(".popover-message.assistant .work-step")];
+  assert.match(steps[0]?.textContent ?? "", /Checking the files\./);
+  assert.match(steps[1]?.textContent ?? "", /notes\.md/);
 });
 
-test("the panel puts its chat controls in the window's top strip, icon only", async (t) => {
-  const { controls } = await agentHarness(t);
-  const labels = [...controls.querySelectorAll("button")].map((button) => button.getAttribute("aria-label"));
-  assert.deepEqual(labels, ["Chats", "New Chat"]);
-  assert.ok([...controls.querySelectorAll("button")].every((button) => !button.textContent?.trim()), "no text labels in the strip");
+test("a saved Stop before any reply shows only the interruption notice", async (t) => {
+  const { dom } = await agentHarness(t, [
+    { id: "stopped", role: "assistant", turnId: request.taskId, content: "The agent was stopped before it completed a response.", createdAt: "2026-10-11T12:01:00Z",
+      interruption: { reason: "cancelled", partialResponse: false, retryAttempts: 0, message: "The agent was stopped before it completed this response." } },
+  ], { ...request, phase: "stopped", endedAt: "2026-10-11T12:01:00Z" });
+  await dom.waitFor(() => dom.container.textContent?.includes("Response Stopped") === true);
+  assert.match(dom.container.querySelector(".popover-message.assistant")?.textContent ?? "", /Response Stopped/);
+  assert.equal(dom.container.querySelector(".popover-message.assistant .message-body"), null);
+  assert.doesNotMatch(dom.container.textContent ?? "", /Stopped before it finished\./);
 });
 
-test("the transcript keeps following the newest entry when a picture loads or a step opens", async (t) => {
-  // The live chat first renders "Connecting…", so the transcript mounts after
-  // the availability read; its observers must attach to that later element.
-  const { dom } = await agentHarness(t);
-  const transcript = dom.container.querySelector<HTMLElement>(".popover-transcript")!;
-  const writes: number[] = [];
-  Object.defineProperty(transcript, "scrollHeight", { configurable: true, get: () => 640 });
-  Object.defineProperty(transcript, "scrollTop", { configurable: true, get: () => 0, set: (value: number) => { writes.push(value); } });
-  await dom.settle();
-  writes.length = 0;
-  const inner = transcript.querySelector("*") ?? transcript;
-  await dom.act(() => { inner.dispatchEvent(new Event("load")); });
-  await dom.settle();
-  assert.deepEqual(writes, [640], "a loaded picture keeps the pinned transcript at the bottom");
-  writes.length = 0;
-  await dom.act(() => { inner.dispatchEvent(new Event("toggle")); });
-  await dom.settle();
-  assert.deepEqual(writes, [640], "so does an opened step");
+test("stopped progress remains readable on reopening a Chat that has no final answer", async t => {
+  const content = "I found the schedule and will read the dates.";
+  const { dom } = await agentHarness(t, [{
+    id: "stopped", role: "assistant", turnId: request.taskId, content, createdAt: "2026-10-11T12:01:00Z",
+    assistantPresentation: { version: 1, truncated: false, segments: [{ start: 0, end: content.length, kind: "progress", order: 0 }] },
+    workTrail: [{ kind: "tool", toolName: "read", text: "Reading", detail: "schedule.md", phase: "interrupted", order: 1 }],
+    interruption: { reason: "cancelled", partialResponse: true, retryAttempts: 0 },
+  }], { ...request, phase: "stopped", endedAt: "2026-10-11T12:01:00Z" });
+  await dom.waitFor(() => dom.container.textContent!.includes("Response Stopped"));
+  assert.ok(dom.container.textContent!.includes(content));
+  assert.equal(dom.container.textContent!.split("schedule.md").length - 1, 1);
+});
+
+test("returning from Chats follows the current running step", async t => {
+  const { dom, emit } = await agentHarness(t);
+  await emit({ type: "turn_snapshot", turnId: request.taskId, running: true, text: "", presentation: {
+    text: "", truncated: false, workTrail: [{ id: "sleep", kind: "tool", toolName: "bash", text: "Running", detail: "/bin/zsh -lc 'sleep 60'", phase: "running" }],
+  } });
+  const list = dom.container.querySelector<HTMLElement>(".popover-transcript")!;
+  Object.defineProperties(list, { clientHeight: { value: 590 }, scrollHeight: { value: 1180 } });
+  const button = (name: string) => [...dom.container.querySelectorAll("button")].find(b => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === name);
+  await dom.act(() => { list.scrollTop = 12; list.dispatchEvent(new Event("scroll")); });
+  assert.ok(button("Latest"));
+  await dom.act(() => button("Chats")!.click());
+  await dom.act(() => button("Back to Chat")!.click());
+  assert.ok(list.scrollTop + list.clientHeight >= list.scrollHeight);
+  assert.equal(button("Latest"), undefined);
+  await dom.act(() => button("Running sleep 60")!.click());
+  assert.equal(list.querySelector("pre")?.textContent, "/bin/zsh -lc 'sleep 60'");
+});
+
+test("a recorded handoff with no child outcome does not claim the Worker finished", async t => {
+  const { dom } = await agentHarness(t, undefined, {
+    ...request, phase: "failed", error: "The handoff was interrupted.",
+    actions: [{ command: "chat.send", connectedFolderName: "Invoices", taskId: "unknown-child" }],
+  });
+  await dom.waitFor(() => dom.container.textContent!.includes("Invoices"));
+  assert.match(dom.container.querySelector('[aria-label="Delegated Work"]')!.textContent!, /InvoicesOutcome Unknown/);
+});
+
+test("an older partial AmpleFile Agent reply keeps its interruption after a later reply", async (t) => {
+  const { dom } = await agentHarness(t, [
+    { id: "partial", role: "assistant", content: "I found two notes.", createdAt: "2026-10-11T12:01:00Z",
+      interruption: { reason: "assistant_error", partialResponse: true, retryAttempts: 0, message: "Check your model access and try again." } },
+    { id: "reply", role: "assistant", content: "The new plan is ready.", createdAt: "2026-10-11T12:03:00Z" },
+  ], null);
+  const replies = () => dom.container.querySelectorAll(".popover-message.assistant");
+  await dom.waitFor(() => replies().length === 2);
+  assert.match(replies()[0]!.textContent!, /I found two notes.*Response Failed/s);
+  assert.match(replies()[0]!.querySelector(".turn-interruption")!.textContent!, /Check your model access and try again\./);
+  assert.equal(replies()[1]!.querySelector(".turn-interruption"), null);
+});
+
+test("the open popover refreshes the Agent's model on a Settings change", async (t) => {
+  let name = "First Model";
+  const { dom, streams } = await agentHarness(t, undefined, null, (path) =>
+    path.endsWith("/runtime") ? { runtime: { model: { provider: "codex", id: name, name }, thinkingLevels: [], thinkingLevel: "off" } } : undefined);
+  const model = () => dom.container.querySelector('button[aria-label^="Change the model"]')?.textContent;
+  await dom.waitFor(() => model() === "First Model");
+  name = "Second Model";
+  await dom.act(() => streams.get("/api/amplefile-agent/control-events")!.onmessage?.({ data: '{"type":"models"}' }));
+  await dom.waitFor(() => model() === "Second Model");
+});
+
+test("choosing a model in the popover saves it for the AmpleFile Agent", async t => {
+  const models = ["Alpha", "Beta"].map(name => ({ provider: "codex", id: name, name, authConfigured: true }));
+  let selected = models[0]!;
+  const saves: unknown[] = [];
+  const { dom } = await agentHarness(t, undefined, null, (path, options) => {
+    if (path === "/api/agent/models?scope=agent") return { models, status: { configured: true, provider: "codex", model: selected.id } };
+    if (path.endsWith("/runtime")) return { runtime: { model: selected, thinkingLevels: [], thinkingLevel: "off" } };
+    if (path === "/api/agent/model-defaults" && options.method === "PUT") {
+      saves.push(options.body);
+      selected = models[1]!;
+      return {};
+    }
+  });
+  const trigger = () => dom.container.querySelector<HTMLButtonElement>('button[aria-label^="Change the model"]')!;
+  await dom.waitFor(() => trigger()?.textContent === "Alpha");
+  await dom.act(() => trigger().click());
+  const beta = () => Array.from(dom.container.querySelectorAll<HTMLButtonElement>('[role="option"]')).find(option => option.textContent === "Beta");
+  await dom.waitFor(() => Boolean(beta()));
+  await dom.act(() => beta()!.click());
+  await dom.waitFor(() => trigger().textContent === "Beta");
+  assert.deepEqual(saves, [{ target: { kind: "agent" }, choice: { provider: "codex", model: "Beta" } }]);
 });
 
 test("a relative link in an AmpleFile Agent reply is plain text, so a click cannot navigate the popover away", async (t) => {
@@ -185,15 +242,12 @@ test("a relative link in an AmpleFile Agent reply is plain text, so a click cann
   assert.match(dom.container.querySelector(".popover-message.assistant")?.textContent ?? "", /notes\.md/);
 });
 
-test("the popover announces a turn's start and end, not every streamed frame or timer tick", async (t) => {
+test("the popover announces a turn's start and end, without reading every streamed frame", async (t) => {
   const { dom, emit } = await agentHarness(t);
   await emit({ type: "turn_state", running: true, turnId: "turn-1" });
   await emit({ type: "assistant_delta", turnId: "turn-1", text: "Streaming text", order: 0 });
   const transcript = dom.container.querySelector(".popover-transcript")!;
   assert.equal(transcript.getAttribute("aria-live"), null, "the transcript is not re-read as it streams");
-  for (const line of dom.container.querySelectorAll(".working-line")) {
-    if (line.querySelector(".working-elapsed")) assert.notEqual(line.getAttribute("role"), "status", "the elapsed timer is not a live region");
-  }
   const live = [...dom.container.querySelectorAll('[aria-live="polite"], [role="status"]')].filter((node) => !node.closest("[hidden]"));
   assert.ok(live.every((node) => !node.textContent?.includes("Streaming text")));
 
@@ -254,8 +308,8 @@ for (const phase of ["done", "needs_you", "failed", "stopped", "handed_off"] as 
         const second = new URL(path, "http://localhost").searchParams.get("conversationId") === "second";
         return { available: true, conversations, conversation: conversations[second ? 1 : 0], state: "idle", latestRequest: second ? ended : null };
       }
-      if (path === "/api/amplefile-agent/conversations/first") return { messages: [{ id: "a1", role: "assistant", content: "First reply", createdAt: stamp }] };
-      if (path === "/api/amplefile-agent/conversations/second") return { messages: [{ id: "b1", role: "assistant", content: "Second reply", createdAt: stamp }] };
+      if (path.split("?")[0] === "/api/amplefile-agent/conversations/first") return { messages: [{ id: "a1", role: "assistant", content: "First reply", createdAt: stamp }] };
+      if (path.split("?")[0] === "/api/amplefile-agent/conversations/second") return { messages: [{ id: "b1", role: "assistant", content: "Second reply", createdAt: stamp }] };
       if (path.endsWith("/runtime")) return { runtime: null };
       if (path.endsWith("/work")) return { work: null };
       if (path.startsWith("/api/agent/composer")) return { composer: null };
@@ -265,9 +319,8 @@ for (const phase of ["done", "needs_you", "failed", "stopped", "handed_off"] as 
     const scope = globalThis as unknown as Record<string, unknown>;
     scope.__agentChatApi = { ...realApi, api, createEventSource: () => ({ onmessage: null, onopen: null, onerror: null, lastEventId: "", close() {} }) };
     t.after(async () => { await dom.cleanup(); delete scope.__agentChatApi; });
-    const controls = document.createElement("div"); document.body.append(controls);
-    const { AmpleFileAgentChat } = await import("../web-local/src/popover/PopoverApp.js");
-    await dom.render(createElement(AmpleFileAgentChat, { host: "panel", controlsTarget: controls, visible: true }));
+    const { PopoverApp } = await import("../web-local/src/popover/PopoverApp.js");
+    await dom.render(createElement(PopoverApp));
     await dom.waitFor(() => /First reply/.test(dom.container.textContent ?? ""));
     await dom.act(() => (document.querySelector<HTMLButtonElement>('[aria-controls="agent-chat-history"]'))!.click());
     await dom.waitFor(() => [...document.querySelectorAll<HTMLButtonElement>(".agent-chat-row")].some((row) => row.textContent?.includes("Second chat")));
@@ -280,15 +333,16 @@ for (const phase of ["done", "needs_you", "failed", "stopped", "handed_off"] as 
 
 test("the AmpleFile Agent's streamed words wait for a frame, a reconnect snapshot replaces the reply and steps, and the whole message replaces streamed words", async (t) => {
   const { dom, emit, stream } = await agentHarness(t);
-  const reply = () => dom.container.querySelector(".popover-message.streaming")?.textContent ?? "";
+  const reply = () => dom.container.querySelector(".popover-live-reply > .message-body")?.textContent ?? "";
+  const progress = () => dom.container.querySelector(".work-step.progress")?.textContent ?? "";
   await emit({ type: "turn_state", running: true, turnId: "turn-1" });
   await emit({ type: "tool", turnId: "turn-1", workTrailId: "tool:stale", toolName: "bash", message: "Running", phase: "running", order: 0 });
   await dom.act(() => {
     for (const text of ["Here", " is"]) stream.onmessage?.({ data: JSON.stringify({ conversationId, type: "assistant_delta", turnId: "turn-1", text, order: 1 }) });
   });
-  assert.equal(reply(), "", "streamed words wait for the next frame");
+  assert.equal(progress(), "", "streamed words wait for the next frame");
   await dom.settle();
-  assert.match(reply(), /Here is/);
+  assert.match(progress(), /Here is/);
 
   const snapshot: Omit<ChatStreamEvent, "conversationId"> = { type: "turn_snapshot", running: true, turnId: "turn-1", text: "Here is the plan", presentation: {
     text: "Here is the plan", truncated: false,
@@ -313,10 +367,31 @@ test("the AmpleFile Agent's live reply and steps go once its request is no longe
   await emit({ type: "turn_state", running: true, turnId: "turn-1" });
   await emit({ type: "tool", turnId: "turn-1", workTrailId: "tool:list", toolName: "bash", message: "Ran", phase: "complete", order: 0 });
   await emit({ type: "assistant_delta", turnId: "turn-1", text: "Partial plan", order: 1 });
-  assert.ok(dom.container.querySelector(".popover-message.streaming"));
+  assert.match(dom.container.querySelector(".work-step.progress")?.textContent ?? "", /Partial plan/);
   latest = { ...request, phase: "done", endedAt: new Date().toISOString() };
   await emit({ type: "done", turnId: "turn-1" });
-  await dom.waitFor(() => !dom.container.querySelector(".popover-message.streaming") && !dom.container.querySelector(".work-step.tool"));
+  await dom.waitFor(() => !dom.container.querySelector(".work-step.progress") && !dom.container.querySelector(".work-step.tool"));
+});
+
+test("the popover steers the turn it shows and keeps the draft when that turn is gone", async (t) => {
+  const { ApiError } = await import("../web-local/src/lib/api.js");
+  const requests: unknown[] = [];
+  const { dom } = await agentHarness(t, undefined, request, (path, options) => {
+    if (path !== "/api/amplefile-agent/messages") return;
+    requests.push(options.body);
+    throw new ApiError(409, "That turn has ended. Send a new message to continue.", "turn_settled");
+  });
+  const composer = dom.container.querySelector<HTMLTextAreaElement>(".composer-input textarea")!;
+  await dom.act(() => {
+    composer.focus();
+    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")!.set!.call(composer, "Start with Wednesday");
+    composer.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  await dom.press("Enter");
+  await dom.waitFor(() => /That turn has ended/.test(dom.container.textContent ?? ""));
+  assert.equal(composer.value, "Start with Wednesday");
+  assert.equal(requests.length, 1);
+  assert.partialDeepStrictEqual(requests[0], { content: "Start with Wednesday", conversationId, delivery: "steer", turnId: request.taskId });
 });
 
 test("sending from the popover clears the last turn's steps and returns to the newest entry", async (t) => {
@@ -331,9 +406,13 @@ test("sending from the popover clears the last turn's steps and returns to the n
     return { taskId: "task-2", conversationId };
   });
   const transcript = dom.container.querySelector<HTMLElement>(".popover-transcript")!;
-  const scrolls: unknown[] = [];
-  transcript.scrollTo = ((options: ScrollToOptions) => { scrolls.push(options.top); }) as typeof transcript.scrollTo;
+  Object.defineProperties(transcript, { clientHeight: { value: 256 }, scrollHeight: { value: 1200 } });
+  transcript.scrollTop = 120;
+  await dom.act(() => transcript.dispatchEvent(new Event("scroll")));
+  const latestButton = () => [...dom.container.querySelectorAll("button")].find(button => button.textContent === "Latest");
+  assert.ok(latestButton());
   await emit({ type: "tool", workTrailId: "tool:left-over", toolName: "read", message: "Read", phase: "complete", order: 0 });
+  assert.equal(transcript.scrollTop, 120, "incoming work keeps the reader’s place");
   assert.equal(dom.container.querySelectorAll(".work-step.tool").length, 1);
   const composer = dom.container.querySelector<HTMLTextAreaElement>(".composer-input textarea")!;
   await dom.act(() => {
@@ -344,5 +423,42 @@ test("sending from the popover clears the last turn's steps and returns to the n
   await dom.waitFor(() => posts.length === 1 && Boolean(dom.container.querySelector(".composer-stop")));
   assert.equal(dom.container.querySelectorAll(".work-step.tool").length, 0, "the last turn's steps are gone");
   await dom.settle();
-  assert.ok(scrolls.length > 0, "the transcript returns to its newest entry");
+  assert.ok(transcript.scrollTop + transcript.clientHeight >= transcript.scrollHeight);
+  assert.equal(latestButton(), undefined);
+});
+
+test("an interrupted reply has one recovery action that leaves the next draft and attachments alone", async t => {
+  const detail = "AmpleFile closed before this turn finished. It was not run again because completed tools may already have changed something.";
+  const sent: Record<string, unknown>[] = [];
+  const { dom } = await agentHarness(t, [{
+    id: "interrupted", role: "assistant", turnId: request.taskId, content: detail, createdAt: "2026-10-11T12:01:00Z",
+    interruption: { reason: "app_interrupted", message: detail, retryAttempts: 0 },
+  }], { ...request, phase: "failed" }, (path, options) => {
+    if (path.endsWith("/work")) return { work: {
+      taskId: request.taskId, requestId: "request-one", state: "failed", label: "Couldn’t Finish",
+      detail: "Work was interrupted when the app closed. Saved work remains; nothing was restarted automatically.",
+      canStop: false, canContinue: false, questions: [], questionCount: 0, children: [], result: null,
+    } };
+    if (path === "/api/amplefile-agent/messages") {
+      sent.push(options.body as Record<string, unknown>);
+      return { conversationId, taskId: "resumed" };
+    }
+  });
+  const composer = dom.container.querySelector<HTMLTextAreaElement>('[aria-label="Message AmpleFile Agent"]')!;
+  await dom.act(() => {
+    const paste = new window.Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, "clipboardData", { value: { getData: () => "https://example.com/notes" } });
+    composer.dispatchEvent(paste);
+    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")!.set!.call(composer, "My next question");
+    composer.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  assert.doesNotMatch(dom.container.textContent!, /Couldn’t Finish|nothing was restarted|completed tools may already/);
+  const resume = [...dom.container.querySelectorAll("button")].filter(b => b.textContent === "Continue");
+  assert.equal(resume.length, 1);
+  await dom.act(() => resume[0]!.click());
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0]!.content, "Continue where you left off.");
+  assert.equal(sent[0]!.attachments, undefined);
+  assert.equal(composer.value, "My next question");
+  assert.ok(dom.container.querySelector('[aria-label="Remove example.com/notes"]'));
 });

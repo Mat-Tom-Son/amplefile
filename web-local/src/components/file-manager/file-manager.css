@@ -34,7 +34,6 @@
   font-size: calc(13px * var(--fm-scale));
   line-height: 1.35;
   -webkit-font-smoothing: antialiased;
-  -webkit-user-select: none;
   user-select: none;
 }
 
@@ -175,7 +174,7 @@
   background: var(--fm-cap2);
 }
 
-.fm-sidebar-icon {
+.fm-sidebar-icon, .fm-folder-identity {
   display: grid;
   flex: none;
   place-items: center;
@@ -188,9 +187,154 @@
   color: var(--fm-link);
 }
 
-.fm-sidebar-icon .fm-ic {
+.fm-sidebar-icon .fm-ic, .fm-folder-identity .fm-ic {
   font-size: calc(15px * var(--fm-scale));
 }
+
+/* Chats share the sidebar's icon gutter. Each keyed row and the selection
+   travel to the same slot, including when activity changes the sort order. */
+.fm-chats {
+  --fm-chat-height: max(calc(35px * var(--fm-scale)), calc(40px * var(--fm-scale) * var(--fm-density)));
+  flex: none;
+}
+.fm-chats-disclosure, .fm-chats-limit {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: var(--amplefile-control-sm);
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+}
+.fm-chats-disclosure { flex: 1; margin-left: -4px; padding: 0 4px; }
+.fm-shell .fm-chats-limit {
+  margin-left: calc(var(--fm-sidebar-gutter, 21px) - 4px);
+  padding: 0 4px;
+  font-size: calc(11px * var(--fm-scale));
+  color: var(--fm-link);
+}
+.fm-chats-disclosure:hover, .fm-chats-limit:hover { background: var(--fm-hover); }
+.fm-chats .fm-heading-add { width: var(--amplefile-control-sm); height: var(--amplefile-control-sm); }
+.fm-chats-body {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition: grid-template-rows var(--amplefile-motion-base) var(--amplefile-ease-smooth), opacity var(--amplefile-motion-base) ease-out;
+}
+.fm-chats-body[inert] { grid-template-rows: 0fr; opacity: 0; }
+.fm-chats-clip { min-height: 0; overflow: clip; }
+.fm-chat-list {
+  position: relative;
+  height: calc(var(--fm-chat-count) * var(--fm-chat-height) + var(--fm-list-extra, 0px));
+  overflow: clip;
+  transition: height var(--amplefile-motion-base) var(--amplefile-ease-smooth);
+}
+.fm-chat-row, .fm-chat-list::before {
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--fm-chat-height);
+  transition: transform var(--amplefile-motion-base) var(--amplefile-ease-smooth);
+}
+.fm-chat-row {
+  transform: translateY(calc(var(--fm-chat-index) * var(--fm-chat-height) + var(--fm-row-extra, 0px)));
+  animation: fm-fade-in var(--amplefile-motion-base) ease-out;
+}
+.fm-chat-list[data-selected="true"]::before {
+  content: "";
+  pointer-events: none;
+  background: var(--fm-cap2);
+  border-radius: 7px;
+  height: var(--fm-selected-height, var(--fm-chat-height));
+  transform: translateY(calc(var(--fm-selected-row) * var(--fm-chat-height) + var(--fm-selected-extra, 0px)));
+}
+.fm-chat-row .fm-sidebar-item { height: 100%; }
+.fm-chat-row .fm-sidebar-item.is-current { background: transparent; }
+.fm-chat-row:hover .fm-sidebar-item { background: var(--fm-hover); }
+.fm-chat-row .fm-sidebar-item:active,
+.fm-chats :is(.fm-chats-disclosure, .fm-heading-add, .fm-chats-limit):active,
+.fm-shell .fm-ph-t:active { background: var(--fm-cap2); }
+.fm-chat-row .fm-folder-identity { position: relative; }
+.fm-folder-identity.has-symbol {
+  grid-template: 18px / 100%;
+  /* Keep the folder hue. Bound lightness and chroma so saturated colors also
+     retain contrast on the combined selection and hover fills. */
+  color: light-dark(
+    oklch(from var(--fm-symbol-color) min(l, 0.50) min(c, 0.15) h),
+    oklch(from var(--fm-symbol-color) max(l, 0.75) min(c, 0.15) h)
+  );
+}
+/* Fluent's artwork includes its own inset. Center it in the existing icon gutter. */
+.fm-folder-identity.has-symbol > svg {
+  width: calc(21px * var(--fm-scale));
+  height: calc(21px * var(--fm-scale));
+  color: inherit;
+}
+.fm-chat-lines {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  flex: 1;
+  gap: 1px;
+  font-size: calc(11px * var(--fm-scale));
+}
+.fm-chat-lines > .fm-chat-name { font-size: calc(13px * var(--fm-scale)); }
+.fm-chat-name, .fm-chat-folder { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fm-chat-detail {
+  display: flex;
+  align-items: baseline;
+  color: var(--fm-text2);
+}
+.fm-chat-folder { flex: 1; min-width: 0; }
+.fm-chat-words { display: grid; flex: none; white-space: pre; }
+.fm-chat-words > span { grid-area: 1 / 1; animation: fm-fade-in var(--amplefile-motion-base) ease-out; }
+.fm-chat-words .is-question { color: color-mix(in srgb, var(--ui-attention) 50%, var(--fm-text)); }
+.fm-chat-words .is-attention { color: color-mix(in srgb, var(--ui-success) 60%, var(--fm-text)); }
+.fm-chat-words .is-running { color: color-mix(in srgb, var(--fm-link) 45%, var(--fm-text)); }
+.fm-chat-row .is-current .fm-chat-name { font-weight: 500; }
+.fm-chat-row .is-current .fm-chat-detail { color: var(--fm-text); }
+.fm-chat-badge { display: inline-grid; flex: none; place-items: center; }
+.fm-chat-row .fm-chat-badge {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  border-radius: 50%;
+  background: var(--fm-side-solid);
+  box-shadow: 0 0 0 1px var(--fm-side-solid);
+  --amplefile-menu-rise: 0px;
+  animation: amplefile-menu-in var(--amplefile-motion-base) var(--amplefile-ease-smooth);
+}
+.fm-chat-badge .chat-activity-indicator { animation: none; }
+.fm-folder-identity.has-symbol > .fm-chat-badge { right: -4px; bottom: -3px; }
+.fm-chat-badge.is-question, .fm-chat-row .fm-chat-badge.is-question {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--ui-attention) 88%, var(--fm-text));
+  color: var(--fm-window);
+  font: bold 11px/1 var(--fm-font);
+}
+.fm-chat-row .fm-chat-more {
+  position: absolute;
+  right: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  opacity: 0;
+  pointer-events: none;
+}
+.fm-chat-row:is(:hover, :focus-within) .fm-chat-more { opacity: 1; pointer-events: auto; }
+/* Fade only the text under the action so the sidebar material, hover fill
+   and gliding selection all show through without reserving a column. */
+.fm-chat-row:not(.is-child):is(:hover, :focus-within) :is(.fm-chat-name, .fm-chat-folder) {
+  mask-image: linear-gradient(to left, transparent calc(var(--amplefile-control-sm) - 6px), black calc(var(--amplefile-control-sm) + 2px));
+}
+/* Keep the ring inside the animated list's clip. */
+:root[data-theme] .app-shell .fm-chats button:focus-visible { outline-offset: -2px; }
+.fm-chats-count { margin-left: auto; font-variant-numeric: tabular-nums; animation: fm-fade-in var(--amplefile-motion-base) ease-out; }
+.fm-menu:has(.fm-menu-check) { width: max-content; max-width: min(420px, calc(100vw - 8px)); max-height: min(440px, calc(100vh - 8px)); }
+.fm-menu-check { width: 16px; display: inline-flex; flex: none; }
+.fm-menu-status { display: flex; flex: none; align-items: center; gap: 5px; margin-left: auto; padding-left: 10px; font-size: calc(11px * var(--fm-scale)); color: var(--fm-text2); }
+.fm-menu-i:is(:focus-visible, :hover) .fm-menu-status { color: inherit; }
 
 .fm-sidebar-name {
   flex: 1;
@@ -206,19 +350,25 @@
   flex-direction: column;
 }
 
-/* The update indicator: the sidebar's foot, below the scrolling lists, and
-   only while an update needs the person. It is the same band as the path bar
-   beside it (28px, flush with the window's bottom, one 1px rule on top), so
-   the two rules run as one line. Its dot and label line up with the rows above. */
+/* App updates and Settings sit beneath the scrolling lists at the same inset. */
+.fm-sidebar-foot {
+  flex: 0 1 auto;
+  max-height: 48%;
+  overflow-y: auto;
+  padding-top: 6px;
+}
+
+/* The foot's rows start where the section headings do; nothing nests here, so they keep no caret gutter. */
+.fm-sidebar-foot .fm-sidebar-item,
+.fm-sidebar-foot .fm-update-button {
+  padding-left: 7px;
+}
+
 .fm-update {
-  flex: none;
   display: flex;
   align-items: center;
-  height: 28px;
-  margin: 0 -10px -12px;
-  padding: 0 10px;
+  height: calc(28px * var(--fm-scale) * var(--fm-density));
   box-sizing: border-box;
-  border-top: 1px solid var(--fm-line);
   /* Measured in the label's own size, so the narrow rule follows Text Size. */
   container-type: inline-size;
   font-size: calc(13px * var(--fm-scale));
@@ -229,19 +379,17 @@
   align-items: center;
   gap: 8px;
   width: 100%;
-  /* Leaves room inside the 28px band for the focus ring. */
-  height: 20px;
+  min-width: 0;
+  height: 100%;
   padding: 0 8px 0 var(--fm-sidebar-gutter, 21px);
   border: 0;
-  border-radius: 6px;
+  border-radius: 7px;
   background: transparent;
   color: var(--fm-text);
   font-size: calc(13px * var(--fm-scale));
   text-align: left;
 }
 
-/* The band is flush with the window's bottom; the ring hugs the button so it
-   is never cut off there. */
 :root[data-theme] .app-shell .fm-shell .fm-update-button:focus-visible {
   outline-offset: 0;
 }
@@ -258,6 +406,36 @@
 .fm-update-button[aria-disabled="true"] {
   cursor: default;
 }
+
+.fm-app-update-retry { flex: none; font-size: .9em; }
+.fm-app-update-cancel {
+  flex: none;
+  align-self: stretch;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--fm-accent);
+  font-size: .9em;
+}
+.fm-app-update-cancel:hover { background: var(--fm-hover); }
+/* Hide shows on hover or keyboard focus, so the row stays one quiet line. */
+.fm-update-hide {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-inline-start: -24px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--fm-text2);
+  opacity: 0;
+  transition: opacity var(--amplefile-motion-fast, 120ms) ease-out;
+}
+.fm-update:is(:hover, :focus-within) .fm-update-hide { opacity: 1; }
+.fm-update-hide:hover { background: var(--fm-hover); color: var(--fm-text); }
 
 .fm-update-mark {
   display: grid;
@@ -292,7 +470,6 @@
   width: 12px;
   height: 12px;
   background: conic-gradient(var(--fm-accent) var(--fm-update-progress, 0%), color-mix(in srgb, var(--fm-text) 16%, transparent) 0);
-  -webkit-mask: radial-gradient(circle, transparent 3px, #000 3.5px);
   mask: radial-gradient(circle, transparent 3px, #000 3.5px);
 }
 
@@ -435,6 +612,25 @@
   height: 16px;
 }
 
+/* An on/off toolbar control (the Browser): pressed in, it sinks into its
+   capsule in the accent colour; off, it is a plain icon. The icon settles
+   with a small turn as it changes. */
+.fm-tool.fm-tool-toggle svg {
+  transition: rotate var(--amplefile-motion-base) var(--amplefile-ease-smooth), color 110ms ease-out;
+}
+.fm-tool.fm-tool-toggle.is-pressed {
+  background: var(--fm-accent-soft);
+  color: var(--fm-accent);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.12), inset 0 0 0 0.5px color-mix(in srgb, var(--fm-accent) 35%, transparent);
+}
+.fm-tool.fm-tool-toggle.is-pressed svg { rotate: -20deg; }
+.fm-tool.fm-tool-toggle.is-pressed:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--fm-accent-soft), var(--fm-accent) 8%);
+  color: var(--fm-accent);
+}
+:root[data-appearance-motion="reduce"] .fm-tool.fm-tool-toggle svg { transition: none; rotate: none; }
+@media (prefers-reduced-motion: reduce) { .fm-tool.fm-tool-toggle svg { transition: none; rotate: none; } }
+
 .fm-title {
   display: flex;
   flex: 0 0 auto;
@@ -477,7 +673,13 @@
   color: var(--fm-text2);
 }
 
-.fm-search:focus-within {
+/* Focused, a capsule field turns into the composer's field: white, an accent
+   edge, and the soft ring. The toolbar search and the browser's address share it. */
+:is(.fm-search, .fm-browser-address) {
+  transition: background-color var(--amplefile-motion-base) ease-out, box-shadow var(--amplefile-motion-base) ease-out;
+}
+:is(.fm-search, .fm-browser-address):focus-within {
+  background: var(--fm-field);
   box-shadow: 0 0 0 3px var(--fm-accent-soft), inset 0 0 0 1px var(--fm-accent);
 }
 
@@ -771,21 +973,33 @@
   background: var(--fm-cap2);
 }
 
+.fm-tile-caption {
+  position: relative;
+  width: 100%;
+  height: 34px;
+  text-align: center;
+}
+
 .fm-tile-name {
-  display: block;
-  max-width: 104px;
-  padding: 1px 5px;
+  display: -webkit-box;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto;
+  padding: 1px 4px;
   box-sizing: border-box;
   overflow: hidden;
   border-radius: 4px;
   font-size: calc(12px * var(--fm-scale));
   line-height: 16px;
-  text-align: center;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
+/* Let the selected label extend past its two lines without changing virtual row geometry. */
+.fm-grid-row:has(.is-selected) { z-index: 1; }
 .fm-tile.is-selected .fm-tile-name {
+  -webkit-line-clamp: unset;
   background: var(--fm-cap2);
 }
 
@@ -803,8 +1017,7 @@
   overflow: hidden;
   color: var(--fm-text3);
   text-align: center;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .fm-note {
@@ -890,6 +1103,7 @@
 
 .fm-status {
   flex: none;
+  margin-left: auto;
   padding-left: 12px;
 }
 
@@ -931,10 +1145,10 @@
 
 .fm-seg-b {
   display: inline-flex;
-  flex: 1;
   align-items: center;
   justify-content: center;
   gap: 6px;
+  flex: 1;
   height: 24px;
   padding: 0 10px;
   border: 0;
@@ -975,6 +1189,22 @@
 .fm-pv .fm-ic {
   font-size: 92px;
 }
+.fm-hd .fm-folder-meta { justify-content: center; }
+.fm-size-link { padding: 0; }
+
+.fm-info-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 4px;
+}
+
+.fm-info-header > .fm-ic { font-size: 38px; }
+.fm-info-header > svg { width: 34px; height: 34px; flex: none; color: var(--fm-text2); }
+.fm-info-heading { min-width: 0; }
+.fm-info-header .fm-pv-name { margin: 0; white-space: normal; overflow-wrap: anywhere; }
+.fm-folder-meta { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; }
+.fm-folder-meta .fm-text-button { font-size: inherit; }
 
 .fm-pv-image {
   max-width: 100%;
@@ -985,7 +1215,7 @@
 }
 
 .fm-pv-name {
-  margin-top: 8px;
+  margin: 8px 0 0;
   overflow: hidden;
   font-size: calc(15px * var(--fm-scale));
   font-weight: 600;
@@ -1002,22 +1232,6 @@
   text-overflow: ellipsis;
 }
 
-.fm-multi {
-  position: relative;
-  height: 124px;
-}
-
-.fm-multi .fm-ic {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  font-size: 76px;
-}
-
-.fm-multi .fm-multi-0 { transform: translate(-50%, -50%); }
-.fm-multi .fm-multi-1 { transform: translate(-22%, -44%) rotate(7deg); }
-.fm-multi .fm-multi-2 { transform: translate(-78%, -46%) rotate(-7deg); }
-
 .fm-sec {
   margin-top: 20px;
 }
@@ -1031,8 +1245,7 @@
   text-overflow: ellipsis;
 }
 
-/* History's Changes and Chats sections: the first starts at the top of the tab. */
-.fm-panel-scroll > .fm-sec:first-child,
+/* History starts at the top of the tab. */
 .fm-panel-scroll > .fm-pane > .fm-sec:first-child {
   margin-top: 4px;
 }
@@ -1188,6 +1401,48 @@
   flex: initial;
 }
 
+.fm-automations { margin-top: 20px; }
+.fm-automations-h { margin: 0 0 4px; font: inherit; }
+/* The heading is the control: a quiet row that lights on hover, its chevron turning as the card opens. */
+.fm-shell .fm-automations-h > button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 4px 6px 4px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fm-text);
+  font-size: calc(12px * var(--fm-scale));
+  font-weight: 600;
+  text-align: left;
+  transition: background-color var(--amplefile-motion-fast, 120ms) ease-out;
+}
+.fm-shell .fm-automations-h > button:hover { background: var(--fm-hover); }
+.fm-automations-h svg {
+  width: 12px;
+  height: 12px;
+  margin-left: auto;
+  color: var(--fm-text2);
+  opacity: .7;
+  transition: transform var(--amplefile-motion-base) var(--amplefile-ease-smooth), opacity var(--amplefile-motion-fast, 120ms);
+}
+.fm-automations-h > button:hover svg { opacity: 1; }
+.fm-automations[data-open="true"] .fm-automations-h svg { transform: rotate(90deg); }
+.fm-automations-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows var(--amplefile-motion-base) var(--amplefile-ease-smooth), opacity var(--amplefile-motion-base) ease-out;
+}
+.fm-automations-body > div { min-height: 0; overflow: hidden; }
+.fm-automations[data-open="true"] .fm-automations-body { grid-template-rows: 1fr; opacity: 1; }
+:root[data-appearance-motion="reduce"] :is(.fm-automations-body, .fm-automations-h svg) { transition: none; }
+@media (prefers-reduced-motion: reduce) { :is(.fm-automations-body, .fm-automations-h svg) { transition: none; } }
+.fm-automation-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.fm-read-error { display: grid; justify-items: start; gap: 6px; margin: 6px 4px; overflow-wrap: anywhere; }
+
 /* The design's on/off switch for an Automation. */
 .fm-sw {
   position: relative;
@@ -1221,11 +1476,11 @@
   transform: translateX(14px);
 }
 
-.fm-sw:disabled {
+.fm-crow-btn:disabled .fm-sw {
   opacity: 0.6;
 }
 
-/* Outside a Connected Folder, under Info: "No Worker here yet" with Connect This Folder, and Set Up AI when none is connected. */
+/* Actions under Info for a folder without a Worker. */
 .fm-cta {
   padding: 18px 16px 16px;
   border: 0.5px solid var(--fm-card-line);
@@ -1234,21 +1489,12 @@
   text-align: center;
 }
 
-.fm-cta-t {
-  font-size: calc(13px * var(--fm-scale));
-  font-weight: 600;
-}
-
 .fm-cta-s {
-  margin: 4px 0 12px;
+  margin: 0 0 12px;
   color: var(--fm-text2);
   font-size: calc(12px * var(--fm-scale));
   line-height: 1.4;
   text-wrap: balance;
-}
-
-.fm-cta-s:first-child {
-  margin-top: 0;
 }
 
 .fm-cta-actions {
@@ -1529,23 +1775,21 @@
 /* Narrow windows drop columns rather than squeezing names. */
 
 @container fm-main (max-width: 760px) {
-  .fm-list-head,
-  .fm-row {
-    grid-template-columns: minmax(160px, 1fr) 172px 76px;
+  .fm-content:where(:not(.is-search, .is-trash)) {
+    --fm-columns: minmax(160px, 1fr) 172px 76px;
   }
 
-  .fm-col-kind {
+  .fm-content:where(:not(.is-search, .is-trash)) .fm-col-kind {
     display: none;
   }
 }
 
 @container fm-main (max-width: 560px) {
-  .fm-list-head,
-  .fm-row {
-    grid-template-columns: minmax(0, 1fr) 150px;
+  .fm-content:where(:not(.is-search, .is-trash)) {
+    --fm-columns: minmax(0, 1fr) 150px;
   }
 
-  .fm-col-size {
+  .fm-content:where(:not(.is-search, .is-trash)) .fm-col-size {
     display: none;
   }
 }
@@ -1594,7 +1838,7 @@
   }
 }
 
-/* History rows that open a Chat, and the small push buttons on changes. */
+/* Disclosure and restore controls in History. */
 .fm-crow-btn {
   width: 100%;
   border-top: 0;
@@ -1608,14 +1852,6 @@
 
 .fm-crow-btn:hover {
   background: var(--fm-hover);
-}
-
-.fm-crow-chev {
-  flex: none;
-  width: 11px;
-  height: 11px;
-  color: var(--fm-text2);
-  opacity: 0.6;
 }
 
 .fm-btn.is-small {
@@ -1638,7 +1874,6 @@
   gap: 6px;
   height: var(--fm-toolbar-height);
   padding: 0 12px;
-  border-bottom: 1px solid var(--fm-line);
   -webkit-app-region: drag;
 }
 
@@ -1665,15 +1900,28 @@
   height: 16px;
 }
 
-.fm-ph-t {
-  flex: 1;
+/* The Chat title is a menu button in the draggable header. */
+.fm-shell .fm-ph-t {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   min-width: 0;
-  overflow: hidden;
+  min-height: var(--amplefile-control-sm);
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--fm-text);
   font-size: calc(13px * var(--fm-scale));
   font-weight: 600;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  -webkit-app-region: no-drag;
 }
+.fm-ph-t:hover, .fm-ph-t[aria-expanded="true"] { background: var(--fm-hover); }
+.fm-ph-t svg, .fm-chats-disclosure svg, .fm-menu-check svg { width: 12px; height: 12px; flex: none; }
+
+.fm-chats-disclosure svg, .fm-ph-t svg { transition: transform var(--amplefile-motion-base) var(--amplefile-ease-smooth); }
+.fm-chats-disclosure[aria-expanded="true"] svg { transform: rotate(90deg); }
+.fm-ph-t[aria-expanded="true"] svg { transform: rotate(180deg); }
 
 /* The message box at the panel's foot, on the panel's own ground with no rule above it. */
 .fm-comp {
@@ -1824,10 +2072,19 @@
  * accent bubble, and a rounded Reply field with its Send button inside.
  */
 .fm-chat {
+  position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
   min-height: 0;
+}
+
+.fm-chat > [data-exit-ghost="chat"] {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: clip;
+  background: var(--fm-panel);
 }
 
 .fm-chat[hidden] {
@@ -1882,12 +2139,6 @@
 :root[data-appearance-palette] .app-shell .fm-chat .chat-panel.is-in-panel .message.user .message-body :is(h1, h2, h3, h4, h5, h6, code, strong, em),
 :root .app-shell .fm-chat .chat-panel.is-in-panel .message.user .message-body {
   color: var(--fm-text);
-}
-
-/* On the tint a link is mixed toward the text color. At 68 percent it stays
-   above 4.5:1 on every palette, in both modes (application-appearance-surfaces.test.ts measures it). */
-:root[data-appearance-palette] .app-shell .fm-chat .chat-panel.is-in-panel .message.user .message-body :is(a, .connected-folder-file-link) {
-  color: color-mix(in srgb, var(--fm-link) 68%, var(--fm-text));
 }
 
 :root[data-appearance-palette] .app-shell .fm-chat .chat-panel.is-in-panel .message.assistant .message-body,
@@ -1945,17 +2196,6 @@
   color: var(--fm-text3);
 }
 
-:root[data-theme] .app-shell .fm-chat .composer-capability-bar {
-  flex: none;
-  gap: 0;
-  padding: 0;
-  pointer-events: auto;
-}
-
-:root[data-theme] .app-shell .fm-chat .composer-capability-spacer {
-  display: none;
-}
-
 :root[data-theme] .app-shell .fm-chat .send-button {
   position: static;
   display: grid;
@@ -1980,15 +2220,22 @@
   height: 14px;
 }
 
-/* Suggested messages above the message box (Info tab only), as push buttons. */
+/* Suggested messages above the message box (Info tab only): full-width rows, one request each. */
 .fm-suggests {
   display: flex;
   flex-direction: column;
+  justify-content: flex-end;
   gap: 6px;
   margin-bottom: 10px;
 }
 
+/* Room for four rows, so the written requests replace the plain ones without moving the message box. */
+.fm-suggests[data-folder="true"] {
+  min-height: calc(4 * 32px + 3 * 6px);
+}
+
 .fm-btn.fm-suggest {
+  flex: none;
   justify-content: flex-start;
   width: 100%;
   height: 32px;
@@ -2012,9 +2259,6 @@
 }
 
 /* A panel Chat opens with its first message already on its way, so the new-Chat greeting never shows. */
-.fm-chat .chat-empty-state {
-  display: none;
-}
 
 /* The design's activity dots (their colors are in file-manager-tokens.css): pulsing while a Worker runs, green for a new reply. */
 .fm-dot {
@@ -2026,7 +2270,6 @@
 
 .fm-dot.is-run {
   background: var(--fm-accent);
-  animation: fm-pulse 1.2s ease-in-out infinite;
 }
 
 .fm-dot.is-done {
@@ -2040,13 +2283,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .fm-dot.is-run { animation: none; }
-}
-
-.fm-seg-b {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
 }
 
 /* Search names and contents: the scope bar and the design's search columns. */
@@ -2081,19 +2317,11 @@
   text-overflow: ellipsis;
 }
 
-.fm-col-match.is-name {
-  color: var(--fm-text3);
-}
-
 .fm-col-match mark {
   padding: 0 1px;
   border-radius: 3px;
   background: rgba(255, 196, 0, 0.42);
   color: inherit;
-}
-
-.fm-row.is-selected .fm-col-match.is-name {
-  color: rgba(255, 255, 255, 0.75);
 }
 
 .fm-row.is-selected .fm-col-match mark {
@@ -2123,14 +2351,14 @@
 .fm-menu {
   position: fixed;
   z-index: 31;
-  min-width: 228px;
+  min-width: min(228px, calc(100vw - 8px));
+  max-height: calc(100vh - 8px);
+  overflow-y: auto;
   padding: 5px;
   box-sizing: border-box;
   border-radius: 10px;
-  background: color-mix(in srgb, var(--fm-window) 84%, transparent);
-  -webkit-backdrop-filter: blur(24px) saturate(1.6);
-  backdrop-filter: blur(24px) saturate(1.6);
-  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.22), 0 0 0 0.5px var(--fm-line);
+  background: var(--fm-window);
+  box-shadow: var(--ui-shadow-menu), 0 0 0 0.5px var(--fm-line);
 }
 
 .fm-menu-i {
@@ -2148,7 +2376,11 @@
   white-space: nowrap;
 }
 
-.fm-menu-i:hover,
+.fm-menu-i:disabled {
+  color: var(--fm-text3);
+}
+
+.fm-menu-i:hover:enabled,
 .fm-menu-i:focus-visible {
   outline: none;
   background: var(--fm-accent);
@@ -2479,10 +2711,6 @@
   color: var(--fm-text);
 }
 
-.fm-crumb:disabled {
-  opacity: 1;
-}
-
 /* Go to Folder: Finder's sheet near the top of the window, a large path field over its completions. */
 .fm-goto-back {
   position: fixed;
@@ -2530,7 +2758,6 @@
   font: inherit;
   font-size: calc(17px * var(--fm-scale));
   outline: none;
-  -webkit-user-select: text;
   user-select: text;
 }
 
@@ -2721,7 +2948,7 @@
   vertical-align: middle;
 }
 
-.fm-row.is-selected .fm-changed-dot {
+.fm-content:focus :is(.fm-row, .fm-tile).is-selected .fm-changed-dot {
   background: var(--fm-on-accent);
 }
 
@@ -2817,317 +3044,6 @@
 }
 
 /*
- * First run in the file manager: the window with
- * its sidebar, and the steps in one card at the middle, as macOS's Setup
- * Assistant shows them.
- */
-.fm-sidebar-item.is-static {
-  cursor: default;
-}
-
-.fm-sidebar-item.is-static:hover {
-  background: transparent;
-}
-
-.fm-welcome-none {
-  margin: 2px 8px 0;
-  color: var(--fm-text3);
-  font-size: calc(13px * var(--fm-scale));
-}
-
-.fm-welcome-main {
-  background: var(--fm-panel);
-}
-
-.fm-welcome-toolbar {
-  justify-content: center;
-}
-
-.fm-welcome-stage {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  place-items: safe center;
-  padding: 24px;
-  overflow: auto;
-}
-
-.fm-welcome-card {
-  display: flex;
-  flex-direction: column;
-  width: min(540px, 100%);
-  padding: 28px 32px 22px;
-  border: 0.5px solid var(--fm-card-line);
-  border-radius: 14px;
-  background: var(--fm-card);
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.12);
-}
-
-.fm-welcome-card h2 {
-  margin: 0 0 8px;
-  font-size: calc(22px * var(--fm-scale));
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  text-align: center;
-}
-
-.fm-welcome-card > p,
-.fm-welcome-step > p {
-  margin: 0 auto 18px;
-  max-width: 420px;
-  color: var(--fm-text2);
-  font-size: calc(13px * var(--fm-scale));
-  line-height: 1.5;
-  text-align: center;
-}
-
-.fm-welcome-dots {
-  display: flex;
-  justify-content: center;
-  gap: 6px;
-  margin-bottom: 18px;
-}
-
-.fm-welcome-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--fm-cap2);
-}
-
-.fm-welcome-dot.is-done {
-  background: color-mix(in srgb, var(--fm-accent) 45%, transparent);
-}
-
-.fm-welcome-dot.is-on {
-  background: var(--fm-accent);
-}
-
-.fm-welcome-lockup {
-  --amplefile-lockup-height: 30px;
-  align-self: center;
-  margin: 6px 0 18px;
-}
-
-.fm-welcome-list {
-  display: grid;
-  overflow: hidden;
-  border: 0.5px solid var(--fm-card-line);
-  border-radius: 10px;
-  background: var(--fm-panel);
-}
-
-.fm-welcome-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 52px;
-  padding: 8px 14px;
-  border: 0;
-  border-top: 0.5px solid var(--fm-card-line);
-  border-radius: 0;
-  background: transparent;
-  color: var(--fm-text);
-  text-align: left;
-}
-
-.fm-welcome-list > :first-child,
-.fm-welcome-list > :first-child > .fm-welcome-row {
-  border-top: 0;
-}
-
-.fm-welcome-tool + .fm-welcome-tool > .fm-welcome-row {
-  border-top: 0.5px solid var(--fm-card-line);
-}
-
-.fm-welcome-row:hover:not(:disabled) {
-  background: var(--fm-hover);
-}
-
-.fm-welcome-row-icon {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-  background: var(--fm-card);
-  box-shadow: 0 0 0 0.5px var(--fm-card-line);
-  color: var(--fm-link);
-}
-
-.fm-welcome-row-icon svg {
-  width: 18px;
-  height: 18px;
-}
-
-.fm-welcome-row-text {
-  display: grid;
-  flex: 1;
-  gap: 1px;
-  min-width: 0;
-}
-
-.fm-welcome-row-text strong {
-  overflow: hidden;
-  font-size: calc(13px * var(--fm-scale));
-  font-weight: 600;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.fm-welcome-row-text span {
-  overflow: hidden;
-  color: var(--fm-text2);
-  font-size: calc(12px * var(--fm-scale));
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.fm-welcome-row-action {
-  flex: none;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: var(--fm-accent);
-  color: var(--fm-on-accent);
-  font-size: calc(12px * var(--fm-scale));
-  font-weight: 600;
-}
-
-.fm-welcome-chev {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  color: var(--fm-text3);
-}
-
-.fm-welcome-tool.is-open .fm-welcome-chev {
-  transform: rotate(90deg);
-}
-
-.fm-welcome-tool-body {
-  padding: 4px 14px 14px 56px;
-  font-size: calc(12px * var(--fm-scale));
-}
-
-.fm-welcome-ok {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  margin: 6px 0;
-  color: var(--fm-green);
-  font-size: calc(13px * var(--fm-scale));
-  font-weight: 500;
-}
-
-.fm-welcome-note {
-  margin: 12px 0 0;
-  color: var(--fm-text3);
-  font-size: calc(12px * var(--fm-scale));
-  text-align: center;
-}
-
-.fm-welcome-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 22px;
-}
-
-/* Back always sits at the left, the step's own buttons at the right. */
-.fm-welcome-back {
-  margin-right: auto;
-}
-
-/* Connect AI inside first run: the providers as one card of rows, as in the Connect AI sheet. */
-.fm-welcome-connect .connect-ai-cards {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 0;
-  overflow: hidden;
-  border: 0.5px solid var(--fm-card-line);
-  border-radius: 10px;
-  background: var(--fm-panel);
-}
-
-:root[data-theme] .app-shell .fm-welcome-connect .connect-ai-card {
-  position: relative;
-  display: grid;
-  gap: 1px;
-  min-height: 0;
-  margin: 0;
-  padding: 9px 34px 9px 14px;
-  border: 0;
-  border-top: 0.5px solid var(--fm-card-line);
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  color: var(--fm-text);
-  text-align: left;
-}
-
-:root[data-theme] .app-shell .fm-welcome-connect .connect-ai-card:first-child {
-  border-top: 0;
-}
-
-:root[data-theme] .app-shell .fm-welcome-connect .connect-ai-card:hover {
-  background: var(--fm-hover);
-}
-
-.fm-welcome-connect .connect-ai-card::after {
-  position: absolute;
-  top: 50%;
-  right: 14px;
-  color: var(--fm-text3);
-  content: "›";
-  font-size: 17px;
-  line-height: 1;
-  transform: translateY(-50%);
-}
-
-.fm-welcome-connect .connect-ai-card strong {
-  font-size: calc(13px * var(--fm-scale));
-  font-weight: 600;
-}
-
-.fm-welcome-connect .connect-ai-card span {
-  overflow: hidden;
-  color: var(--fm-text2);
-  font-size: calc(12px * var(--fm-scale));
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-:root[data-theme] .app-shell .fm-welcome-connect :is(input, select) {
-  height: 30px;
-  padding: 0 10px;
-  border: 1px solid var(--fm-field-line);
-  border-radius: 7px;
-  background: var(--fm-field);
-  color: var(--fm-text);
-}
-
-:root[data-theme] .app-shell .fm-welcome-card .ui-control {
-  height: 28px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 7px;
-  background: var(--fm-btn);
-  box-shadow: var(--fm-btn-shadow);
-  color: var(--fm-text);
-  font-size: calc(13px * var(--fm-scale));
-  font-weight: 500;
-}
-
-:root[data-theme] .app-shell .fm-welcome-card .ui-control--primary {
-  background: var(--fm-accent);
-  box-shadow: none;
-  color: var(--fm-on-accent);
-}
-
-/*
  * A Worker's reply in the panel: drawn in the file manager's own look and
  * sized for a narrow panel. Code and tables are white cards with hairlines, quotes
  * carry an accent bar, checklists use the Mac's checkboxes, file mentions are
@@ -3202,7 +3118,6 @@
   align-self: center;
   background: currentColor;
   content: "";
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 1.75h5l3.25 3.25v9.25H4z' fill='none' stroke='black' stroke-width='1.5' stroke-linejoin='round'/%3E%3Cpath d='M9 1.75V5h3.25' fill='none' stroke='black' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 1.75h5l3.25 3.25v9.25H4z' fill='none' stroke='black' stroke-width='1.5' stroke-linejoin='round'/%3E%3Cpath d='M9 1.75V5h3.25' fill='none' stroke='black' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 
@@ -3356,7 +3271,6 @@
   border-radius: 4px;
   background: var(--fm-field);
   appearance: none;
-  -webkit-appearance: none;
 }
 
 :root[data-theme] .app-shell .fm-chat .chat-panel.is-in-panel .message-body .task-list-item input[type="checkbox"]:checked {
@@ -3377,7 +3291,6 @@
   min-height: 24px;
   padding: 3px 9px;
   border: 0;
-  /* Half the one-line height: a pill on one line, a rounded card on two. */
   border-radius: 12px;
   background: var(--fm-cap);
   color: var(--fm-text2);
@@ -3757,47 +3670,18 @@
 .fm-tool,
 .fm-btn,
 .fm-capbtn,
-.fm-heading-add {
-  transition: background-color 110ms ease-out, color 110ms ease-out, box-shadow 110ms ease-out, scale 160ms var(--amplefile-ease-smooth);
+.fm-heading-add,
+:root[data-theme] .app-shell :is(.fm-chats-disclosure, .fm-chats-limit, .fm-chats .fm-heading-add, .fm-ph-t) {
+  transition: background-color 110ms ease-out, color 110ms ease-out, box-shadow 110ms ease-out, opacity 110ms ease-out, scale 160ms var(--amplefile-ease-smooth);
 }
 
 .fm-tool:active:not(:disabled),
 .fm-btn:active:not(:disabled),
 .fm-capbtn:active:not(:disabled),
-.fm-heading-add:active:not(:disabled) {
+.fm-heading-add:active:not(:disabled),
+:root[data-theme] .app-shell :is(.fm-chats-disclosure, .fm-chats-limit, .fm-chats .fm-heading-add, .fm-ph-t):active:not(:disabled) {
   scale: 0.95;
-  transition-duration: 110ms, 110ms, 110ms, 70ms;
-}
-
-/* First run: each step slides in from the side you went; the step dots ease. */
-.fm-welcome-step {
-  display: contents;
-}
-
-.fm-welcome-step[data-from="right"] > *,
-.fm-welcome-step[data-from="left"] > *,
-.fm-welcome-step[data-from="none"] > * {
-  animation: fm-fade-in var(--amplefile-motion-base) ease-out both;
-}
-
-.fm-welcome-step[data-from="right"] > * {
-  animation: fm-from-right 240ms var(--amplefile-ease-smooth) both;
-}
-
-.fm-welcome-step[data-from="left"] > * {
-  animation: fm-from-left 240ms var(--amplefile-ease-smooth) both;
-}
-
-.fm-welcome-step > :nth-child(2) { animation-delay: 30ms; }
-.fm-welcome-step > :nth-child(3) { animation-delay: 60ms; }
-.fm-welcome-step > :nth-child(n + 4) { animation-delay: 90ms; }
-
-.fm-welcome-dot {
-  transition: background-color var(--amplefile-motion-base) var(--amplefile-ease-smooth), scale var(--amplefile-motion-base) var(--amplefile-ease-smooth);
-}
-
-.fm-welcome-dot.is-on {
-  scale: 1.25;
+  transition-duration: 110ms, 110ms, 110ms, 110ms, 70ms;
 }
 
 /* Highlights ease in: the message box's focus ring and every drop target. */
@@ -3808,3 +3692,11 @@
 .fm-content {
   transition: background-color 140ms ease-out, box-shadow 140ms ease-out;
 }
+
+/* The appearance hook mirrors either Reduce Motion switch here. Cancel a
+   row or thumb already travelling as well as suppressing new transitions. */
+:root[data-appearance-motion="reduce"] .app-shell :is(.fm-chats *, .fm-ph-t, .fm-ph-t svg, .fm-menu) {
+  animation: none !important;
+  transition: none !important;
+}
+:root[data-appearance-motion="reduce"] .fm-chat-list::before { transition: none !important; }

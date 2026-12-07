@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { isBrowserPageId, type BrowserPageState } from "../src/shared/browser.js";
+import { type BrowserPageState } from "../src/shared/browser.js";
 import {
   browserAddressToOpen,
   browserErrorText,
@@ -13,7 +13,6 @@ import {
   clampBrowserFraction,
   effectiveBrowserLayout,
   emptyBrowserTabs,
-  newBrowserPageId,
   savedFileName,
   type BrowserTabsAction,
   type BrowserTabsState,
@@ -93,12 +92,6 @@ test("closing a tab shows its neighbour, remembers it for Reopen Closed Tab, and
   assert.equal(run([{ type: "close", pageId: "aaaaaa" }, { type: "close", pageId: "dddddd" }], state).activeId, null);
 });
 
-test("a new tab's id is one the desktop host accepts", () => {
-  for (let index = 0; index < 50; index += 1) assert.ok(isBrowserPageId(newBrowserPageId()));
-  assert.ok(isBrowserPageId(newBrowserPageId(() => 0.999999)));
-  assert.notEqual(newBrowserPageId(), newBrowserPageId());
-});
-
 test("a tab is named by its page's title, then its site, then New Tab", () => {
   assert.equal(browserTabTitle({ pageId: "a", url: "", title: "" }, undefined), "New Tab");
   assert.equal(browserTabTitle({ pageId: "a", url: "https://example.com/path", title: "" }, undefined), "example.com");
@@ -119,7 +112,7 @@ test("the Chat a Worker uses a page from is read from the host's owner", () => {
 test("the pane is not drawn without a tab, and its share of the area stays between the limits", () => {
   assert.equal(effectiveBrowserLayout("split", 0), "hidden");
   assert.equal(effectiveBrowserLayout("full", 0), "hidden");
-  assert.equal(effectiveBrowserLayout("hidden", 2), "collapsed");
+  assert.equal(effectiveBrowserLayout("hidden", 2), "hidden", "turned off, the pane stays off with its tabs open");
   assert.equal(effectiveBrowserLayout("full", 1), "full");
   assert.equal(clampBrowserFraction(0.4), 0.4);
   assert.equal(clampBrowserFraction(0.55 + 0.03), 0.58, "steps from the keyboard stay round");
@@ -182,4 +175,10 @@ test("a closed tab the desktop offers back never closed, so Reopen Closed Tab do
   // A tab closed for good is still offered.
   state = run([{ type: "close", pageId: "aaaaaa" }], state);
   assert.deepEqual(state.closed.map((entry) => entry.url), ["https://aaaaaa.example.com/"]);
+});
+
+test("a delegated marker carries the root Chat and ordered child path", () => {
+  assert.deepEqual(browserWorkerChat("folder/root/first/nested"), {
+    connectedFolderId: "folder", conversationId: "root", childPath: ["first", "nested"],
+  });
 });

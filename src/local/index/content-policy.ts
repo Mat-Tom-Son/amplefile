@@ -23,11 +23,11 @@
  */
 
 import { execFile } from "node:child_process";
-import { lstat, readdir } from "node:fs/promises";
+import { lstat, opendir } from "node:fs/promises";
 import { join } from "node:path";
 
 import { isAlwaysHiddenConnectedFolderEntry, isConnectedFolderIgnored, readConnectedFolderIgnoreState } from "../connected-folder-ignore.js";
-import { comparableRelative, nestedRegisteredConnectedFolderPaths } from "../connected-folder.js";
+import { comparableRelative, nestedRegisteredConnectedFolderPaths, resolveConnectedFolderPath } from "../connected-folder.js";
 import { createFullHistoryCapturePolicy, isHistoryAlwaysSkippedSegment } from "../history-capture-policy.js";
 import { isOfficeLockFileName } from "../office-lock-files.js";
 import { indexFileVersion } from "../file-version.js";
@@ -113,7 +113,8 @@ export async function indexFilePolicy(root: string) {
   }
   async function fileInfo(path: string, signal?: AbortSignal) {
     if (!await allows(path).catch(() => false)) return null;
-    const info = await lstat(join(root, path), { bigint: true }).catch(() => null);
+    let info;
+    try { info = await lstat(resolveConnectedFolderPath(root, path), { bigint: true }); } catch { return null; }
     if (!info?.isFile()) return null;
     if (isCloudPlaceholder(info) && (await datalessPaths(root, [path], signal))?.has(path) !== false) return null;
     return indexFileVersion(info);
@@ -133,15 +134,23 @@ export async function listIndexableFiles(connectedFolderRoot: string, options: I
   walk: while (stack.length) {
     stopIfAsked(options);
     const { path: directory, depth } = stack.pop()!;
-    const absoluteDirectory = join(connectedFolderRoot, directory);
-    try { await policy.history.enterDirectory(directory, absoluteDirectory); }
-    catch { excluded.unreadable++; continue; }
-    const entries = await readdir(absoluteDirectory, { withFileTypes: true }).catch(() => null);
-    if (!entries) { excluded.unreadable++; continue; }
+    const entries = [];
+    try {
+      const absoluteDirectory = resolveConnectedFolderPath(connectedFolderRoot, directory);
+      await policy.history.enterDirectory(directory, absoluteDirectory);
+      for await (const entry of await opendir(absoluteDirectory)) {
+        if (entries.length % 256 === 255) stopIfAsked(options);
+        if (visited + entries.length >= bounds.maxVisitedEntries) { stoppedBy = "entries"; break; }
+        entries.push(entry);
+      }
+    } catch (error) {
+      if ((error as Error).name === "AbortError") throw error;
+      excluded.unreadable++;
+      continue;
+    }
     entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
     const subdirectories: string[] = [];
     for (const entry of entries) {
-      if (visited >= bounds.maxVisitedEntries) { stoppedBy = "entries"; break walk; }
       visited++;
       const path = directory ? `${directory}/${entry.name}` : entry.name;
       const excludedBy = policy.exclusion(path, entry.name);
@@ -171,6 +180,7 @@ export async function listIndexableFiles(connectedFolderRoot: string, options: I
         notDownloaded: isCloudPlaceholder(info),
       });
     }
+    if (stoppedBy === "entries") break;
     // Depth-first in name order: push in reverse so the first name is walked first.
     for (const path of subdirectories.reverse()) stack.push({ path, depth: depth + 1 });
   }

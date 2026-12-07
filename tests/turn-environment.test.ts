@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 
-import { buildTurnContextMessage } from "../src/local/agent/pi-client.js";
+import { buildTurnContextMessage } from "../src/local/agent/chat-turn.js";
 import { buildConnectedFolderTurnContext } from "../src/local/agent/connected-folder-turn-context.js";
 import { currentTurnEnvironment, describeTurnEnvironment } from "../src/local/agent/turn-environment.js";
+import { EngineConversationClient } from "../src/local/engine/engine-conversation-client.js";
+import { startFakeEngineChats } from "./support/engine.js";
 
 /**
  * Every turn context names the host's local time with its UTC offset, its
@@ -52,4 +57,16 @@ test("Worker and AmpleFile Agent turn contexts lead with the environment line", 
   assert.equal(buildTurnContextMessage({ environment }), line, "even a turn with nothing else to say carries it");
   assert.doesNotMatch(buildTurnContextMessage({ ampleFileAgentTaskId: "agent-task-1" }), /Host environment/,
     "only the turn being started supplies it; per-attachment measurements stay unchanged");
+});
+
+test("every turn a Chat sends its harness carries the host's environment line", async (t) => {
+  const folder = await mkdtemp(join(tmpdir(), "amplefile-turn-environment-"));
+  const chats = await startFakeEngineChats();
+  const client = new EngineConversationClient("chat-1", folder, chats.engine);
+  t.after(async () => { await client.stop(); await chats.close(); await rm(folder, { recursive: true, force: true }); });
+  await client.prompt("What is due tomorrow?");
+  await client.prompt("And the day after?");
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  for (const text of chats.sent()) assert.ok(text.includes(`time zone ${zone}, platform `) && /Host environment at the start of this turn/.test(text), text);
+  assert.ok(chats.sent().length >= 2);
 });

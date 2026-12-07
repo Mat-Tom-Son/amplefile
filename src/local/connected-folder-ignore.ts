@@ -24,8 +24,18 @@ const builtInPatterns = [".amplefile", ".work-fold", ".pi", ".DS_Store", "Thumbs
 export async function readIndexPolicyText(path: string): Promise<string> {
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
-    if (!(await file.stat()).isFile()) throw new Error("Index rules require a regular file.");
-    return await file.readFile("utf8");
+    const info = await file.stat();
+    if (!info.isFile()) throw new Error("Index rules require a regular file.");
+    if (info.size > 1024 * 1024) throw new Error("Reduce the ignore rules to 1 MiB or less and try again.");
+    const buffer = Buffer.alloc(info.size + 1);
+    let offset = 0;
+    while (offset < buffer.length) {
+      const { bytesRead } = await file.read(buffer, offset, buffer.length - offset, offset);
+      if (!bytesRead) break;
+      offset += bytesRead;
+    }
+    if (offset !== info.size) throw new Error("The ignore rules changed during the scan. Try again.");
+    return buffer.toString("utf8", 0, offset);
   } finally { await file.close(); }
 }
 

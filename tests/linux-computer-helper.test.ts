@@ -3,7 +3,7 @@ import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { LinuxHelperClient } from "@injaneity/pi-computer-use/src/platform/linux/helper.ts";
+import { LinuxHelperClient } from "../src/local/computer-control/linux-transport.js";
 
 test("Linux helper cancellation drains the native process and never redispatches an uncertain action", { skip: process.platform !== "linux", timeout: 10_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "amplefile-linux-stop-")); t.after(() => rm(root, { recursive: true, force: true }));
@@ -24,10 +24,7 @@ process.stdin.once('data',data=>{
   setInterval(()=>fs.appendFileSync(${JSON.stringify(effects)},'effect\\n'),10);
 });
 `); await chmod(helper, 0o755);
-  const old = process.env.PI_COMPUTER_USE_NO_RUNTIME_INSTALL;
-  process.env.PI_COMPUTER_USE_NO_RUNTIME_INSTALL = "1";
-  t.after(() => { if (old === undefined) delete process.env.PI_COMPUTER_USE_NO_RUNTIME_INSTALL; else process.env.PI_COMPUTER_USE_NO_RUNTIME_INSTALL = old; });
-  const client = new LinuxHelperClient({ helperPath: helper }); t.after(() => client.dispose());
+  const client = new LinuxHelperClient(helper); t.after(() => client.dispose());
   const cancelled = new AbortController(); cancelled.abort();
   await assert.rejects(client.command("act", {}, { signal: cancelled.signal }), /abort/i);
   await assert.rejects(readFile(started), { code: "ENOENT" });

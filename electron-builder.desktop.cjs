@@ -1,6 +1,7 @@
 const path = require("node:path");
 const identity = require("./src/shared/product-identity.json");
-const { resolveMacReleaseFeed } = require("./scripts/mac-release-feed.cjs");
+const { macReleaseRepository } = require("./scripts/mac-release-feed.cjs");
+const { minimumMacVersion } = require("./scripts/mac-update-metadata.cjs");
 const { RPM_RELEASE_VARIABLE, linuxRpmEnrolment, linuxRpmRelease, rpmArtifactName } = require("./scripts/linux-package-repository.cjs");
 
 const root = __dirname;
@@ -10,8 +11,8 @@ const macSignIdentity = process.env.AMPLEFILE_MAC_SIGN_IDENTITY?.trim();
 const electronBuilderMacIdentity = macSignIdentity?.replace(/^Developer ID Application:\s*/i, "");
 // The feed the packaged app checks. Electron Builder writes this entry into
 // Contents/Resources/app-update.yml; the build never uploads (--publish
-// never), and scripts/publish-mac-release.mjs decides where the release goes.
-const macUpdateFeed = resolveMacReleaseFeed(identity).packaged;
+// never); scripts/publish-mac-release.mjs publishes to the same repository.
+const macUpdateFeed = macReleaseRepository(identity);
 const outputDirectory = process.env.AMPLEFILE_DESKTOP_OUTPUT_DIR?.trim() || "out/builder";
 // Written by npm run desktop:icons (scripts/generate-desktop-icons.mjs).
 const linuxIconSet = path.join(root, "out", "generated-assets", "linux-icons");
@@ -36,6 +37,17 @@ const rpmEnrolmentFiles = rpmEnrolment.enrolled ? [
 const indexEmbeddingModel = require("./src/shared/index-embedding-model.json");
 const { nodeLlamaCppBuildKit, nodeLlamaCppUnusedPackages } = require("./scripts/index-runtime-files.cjs");
 
+const engineResources = [
+  // The AmpleFile Engine as `npm run engine:build` (scripts/build-engine.mjs)
+  // leaves it: the built server, the official Node that runs it, and their
+  // licenses. It is a separate program the app starts, so it sits outside
+  // the archive, covered by the bundle's signature. The app's own program
+  // cannot run it: the runAsNode fuse above is off.
+  { from: "out/engine/package", to: "engine" },
+  // Electron Builder filters node_modules at the root of each extraResources source.
+  { from: "out/engine/package/node_modules", to: "engine/node_modules" },
+];
+
 module.exports = {
   appId: unsignedMacBuild ? identity.macSmokeAppId : identity.productionAppId,
   productName: unsignedMacBuild ? identity.macSmokeProductName : identity.productName,
@@ -57,6 +69,8 @@ module.exports = {
   ],
   electronFuses: {
     runAsNode: false,
+    // The built-in browser keeps website sign-ins on disk. Electron 43 supplies
+    // their key on cookie-store access, independently of network-service startup.
     enableCookieEncryption: true,
     enableNodeOptionsEnvironmentVariable: false,
     enableNodeCliInspectArguments: false,
@@ -74,7 +88,7 @@ module.exports = {
   // byte of code the windows run. Never list it under extraResources or
   // asarUnpack: both put it on disk as loose files the fuses do not check.
   files: [
-    "package.json", "LICENSE", "THIRD_PARTY_NOTICES.md", "dist/desktop/**/*", "dist/web-local/**/*", "resources/included-tools/**/*",
+    "package.json", "LICENSE", "THIRD_PARTY_NOTICES.md", "dist/desktop/**/*", "dist/web-local/**/*", "resources/guides/**/*",
     // node-llama-cpp's source build kit (llama.cpp's sources as a Git bundle,
     // CMake files, the addon's C++) and project templates: the app loads the
     // prebuilt binary only (`build: "never"`) and never compiles or clones.
@@ -115,7 +129,7 @@ module.exports = {
   ],
   afterPack: require("./scripts/sign-computer-helper.cjs"),
   asar: true,
-  // Node worker entrypoints and native canvas bindings must be real files.
+  // Native canvas bindings must be real files.
   // PDF.js, its fonts and other JS libraries remain in the verified archive.
   // Electron Builder also unpacks, whole, every package that contains a
   // binary or an executable (docs/macos-build.md names them); unpacked files
@@ -124,7 +138,7 @@ module.exports = {
   // ggml loads by path) are unpacked: native code cannot read the archive.
   // node-llama-cpp finds them beside the archive itself. The index worker's
   // entry stays inside the archive; Electron starts it as a utility process.
-  asarUnpack: ["resources/included-tools/documents/worker.mjs", "node_modules/@napi-rs/**/*.node", "node_modules/@node-llama-cpp/**/*"],
+  asarUnpack: ["node_modules/@napi-rs/**/*.node", "node_modules/@node-llama-cpp/**/*"],
   compression: "normal",
   npmRebuild: false,
   // This runtime works without the legacy libfuse2 package. Its default
@@ -150,7 +164,7 @@ module.exports = {
     icon: linuxIconSet,
     publish: null,
     extraFiles: [{ from: "out/included-tools/linux-cli", to: "bin" }],
-    extraResources: [{ from: "out/linux-file-picker", to: "file-picker", filter: ["*.py", "ui/**/*"] },
+    extraResources: [...engineResources, { from: "out/linux-file-picker", to: "file-picker", filter: ["*.py", "ui/**/*"] },
       { from: "out/included-tools/computer-helper", to: "computer-helper", filter: ["linux-bridge", "source.json", "LICENSE.pi-computer-use", "THIRD-PARTY-LICENSES.txt"] },
       { from: "out/included-tools/wayland-helper", to: "wayland-helper" },
       { from: "out/included-tools/clipboard-helper", to: "clipboard-helper" }],
@@ -178,13 +192,16 @@ module.exports = {
     fpm: ["--rpm-tag", "Recommends: gnome-keyring", "--iteration", rpmRelease, ...rpmEnrolmentOptions, scalableIconMapping, pickerMapping, pickerServiceMapping, ...rpmEnrolmentFiles],
   },
   mac: {
-    extraResources: [{ from: "out/included-tools/computer-helper", to: "computer-helper" }],
+    extraResources: [
+      { from: "out/computer-helper", to: "computer-helper" },
+      ...engineResources,
+    ],
     // The afterPack hook signs this Swift app without Electron JIT entitlements.
     signIgnore: ["/computer-helper/"],
     target: ["dmg", "zip"],
     icon: path.join(root, "desktop", "assets", "brand", "AmpleFile.icon"),
     category: "public.app-category.productivity",
-    minimumSystemVersion: "12.0",
+    minimumSystemVersion: minimumMacVersion.macOS,
     darkModeSupport: true,
     executableName: unsignedMacBuild ? identity.macSmokeProductName : identity.productName,
     identity: macReleaseBuild ? electronBuilderMacIdentity : unsignedMacBuild ? "-" : undefined,

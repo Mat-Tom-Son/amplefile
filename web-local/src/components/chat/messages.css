@@ -1,0 +1,36 @@
+.chat-harness-mark {
+  display: inline-flex;
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--fm-text2);
+  -webkit-app-region: no-drag;
+  transition: opacity var(--amplefile-motion-base, 180ms) ease-out, scale var(--amplefile-motion-base, 180ms) ease-out;
+}
+
+/* A new harness remounts the mark, so it fades and grows in; a model change within one app does not. */
+@starting-style {
+  .chat-harness-mark { opacity: 0; scale: 0.6; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-harness-mark { transition: none; }
+}
+
+/* The virtualized transcript anchors both live work and pages of older messages. */
+.message-list,
+.popover-transcript {
+  overflow-anchor: none;
+}
+
+/* Keep links distinct and legible on the person's tinted or quiet bubble. */
+:root[data-appearance-palette] :is(.app-shell .fm-chat .chat-panel.is-in-panel .message, .popover .popover-message).user .message-body :is(a, .connected-folder-file-link) {
+  color: var(--fm-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+:is(.message, .popover-message, .popover-live-reply) :is(.message-body, .message-code-block, .message-table-scroll) { min-width: 0; max-width: 100%; }
+.message-body :is(.connected-folder-file-link, .message-image-file) { overflow-wrap: anywhere; max-width: 100%; }
+.generated-image-actions { max-width: calc(100% - 12px); flex-wrap: wrap; }
+.generated-image-missing { overflow-wrap: anywhere; }
+.message-table-scroll:focus-visible { outline: 2px solid var(--fm-accent); outline-offset: -2px; }

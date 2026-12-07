@@ -1,3 +1,4 @@
+@import "./child-work.css";
 /* The steps a Worker or the AmpleFile Agent takes in one turn (RuntimeContextPreview
    in components/chat/activity.tsx). Shared by the main window and the menu-bar popover.
 
@@ -43,16 +44,12 @@
   border-radius: 4px;
 }
 
-/* The whole sentence, on two lines when one is too narrow for it. */
 .work-steps-label {
-  display: -webkit-box;
   min-width: 0;
   overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   line-height: 1.3;
-  overflow-wrap: anywhere;
 }
 
 .work-steps-icon,
@@ -81,7 +78,7 @@
   margin-top: 4px;
 }
 
-.work-steps.settled:not(.open) .work-steps-rows {
+.work-steps:not(.open) .work-steps-rows {
   grid-template-rows: 0fr;
   opacity: 0;
 }
@@ -102,7 +99,7 @@
   animation: work-step-enter 0.18s var(--amplefile-ease-smooth) both;
 }
 
-:root[data-appearance-chat-steps="current"] .work-steps.running .work-step:not(:last-child) {
+:root[data-appearance-chat-steps="current"] .work-steps.running:not(:has(.work-steps-summary[aria-expanded="true"])) .work-step:not(:last-child) {
   display: none;
 }
 
@@ -187,6 +184,13 @@
 }
 
 /* An opened command step: the step's recorded command, wrapped, under its label. */
+.work-step-checklist {
+  margin: 4px 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
 .work-step-command {
   min-width: 0;
   margin: 5px 0 3px;
@@ -221,12 +225,6 @@
   color: inherit;
 }
 
-.work-step-status {
-  flex: 0 0 auto;
-  color: #a94444;
-  font-size: var(--amplefile-type-2xs);
-  font-weight: 600;
-}
 
 .work-step.error .work-step-verb {
   color: #a94444;
@@ -288,7 +286,6 @@
   justify-content: flex-end;
   max-height: 7.6em;
   overflow: hidden;
-  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 34%);
   mask-image: linear-gradient(180deg, transparent 0, #000 34%);
 }
 
@@ -298,7 +295,6 @@
   color: transparent !important;
   background: linear-gradient(90deg, var(--work-step-shimmer-base) 0%, var(--work-step-shimmer-base) 38%, var(--work-step-shimmer-glint) 50%, var(--work-step-shimmer-base) 62%, var(--work-step-shimmer-base) 100%);
   background-size: 260% 100%;
-  -webkit-background-clip: text;
   background-clip: text;
   animation: work-step-shimmer 1.7s linear infinite;
 }
@@ -428,7 +424,13 @@ from {
   color: var(--fm-text, #e2e8f0);
 }
 
-:root[data-theme="dark"] .work-step.error .work-step-verb,
-:root[data-theme="dark"] .work-step-status {
+:root[data-theme="dark"] .work-step.error .work-step-verb {
   color: #f0a1a1;
+}
+
+.work-step-recorded-detail {
+  margin: 4px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
 }

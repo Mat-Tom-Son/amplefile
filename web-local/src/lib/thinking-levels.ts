@@ -7,7 +7,7 @@ const thinkingLevelLabels: Record<string, string> = {
   xhigh: "Extra High",
 };
 
-/** Plain-word label for a Pi reasoning level id; unknown ids keep their text with a capital first letter. */
+/** Plain-word label for a reasoning level id; unknown ids keep their text with a capital first letter. */
 export function thinkingLevelLabel(level: string): string {
   const known = thinkingLevelLabels[level.trim().toLowerCase()];
   if (known) return known;

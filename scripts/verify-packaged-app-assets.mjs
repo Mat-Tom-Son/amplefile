@@ -1,7 +1,8 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join, resolve } from "node:path";
+import { enginePackageDigest, matchesUnsignedEngine } from "./engine-package.mjs";
 import { fileURLToPath } from "node:url";
 import { extractFile, listPackage } from "@electron/asar";
 import electronFuses from "@electron/fuses";
@@ -66,28 +67,21 @@ if (packagedPlatform === "darwin") {
   assertPath(join(computerHelper, "MacOS", "bridge"), "included computer helper");
   assertPath(join(computerHelper, "Info.plist"), "computer helper identity");
   assertPath(join(computerHelper, "Resources", "icon.icns"), "computer helper icon");
-  assertPath(join(computerHelper, "Resources", "LICENSE.pi-computer-use"), "computer helper license");
-  assertPath(join(computerHelper, "Resources", "source.json"), "computer helper provenance");
+  assertPath(join(computerHelper, "Resources", "LICENSE"), "computer helper license");
+  assertPath(join(computerHelper, "Resources", "source.json"), "computer helper build record");
   try {
-    const expected = JSON.parse(readFileSync(join(rootDir, "patches", "included-tools", "manifest.json"), "utf8"))
-      .find((entry) => entry.package === "@injaneity/pi-computer-use");
+    // The helper was built from exactly the sources in this tree.
     const source = JSON.parse(readFileSync(join(computerHelper, "Resources", "source.json"), "utf8"));
-    if (source.schema !== "amplefile.computer-helper-source.v1" || source.package !== expected.package
-      || source.version !== expected.version || source.integrationPatchSha256 !== expected.sha256
-      || source.source !== (expected.sourceURL || expected.source) || source.license !== expected.license
-      || source.protocolVersion !== 7 || source.target !== "arm64-apple-macosx14.0") {
-      failures.push("Computer helper provenance does not match the reviewed integration source.");
+    if (source.schema !== "amplefile.computer-helper-source.v2" || source.protocolVersion !== 7 || source.target !== "arm64-apple-macosx14.0") {
+      failures.push("Computer helper build record is not the current schema; run npm run desktop:computer-helper.");
     }
-    const paths = ["scripts/build-native.mjs", "native/macos/request_lifecycle.swift", "native/macos/accessibility_contract.swift", "native/macos/agent_cursor.swift", "native/macos/agent_cursor_motion.swift", "native/macos/bridge.swift"];
-    if (!Array.isArray(source.sources) || source.sources.length !== paths.length || paths.some((path) =>
-      source.sources.find((item) => item.path === path)?.sha256 !== expected.files.find((item) => item.path === path)?.after)) {
-      failures.push("Computer helper build inputs do not match the reviewed source hashes.");
+    const paths = readdirSync(join(rootDir, "native", "computer-control")).filter((name) => name.endsWith(".swift")).map((name) => `native/computer-control/${name}`).sort();
+    if (!Array.isArray(source.sources) || JSON.stringify(source.sources.map((item) => item.path).sort()) !== JSON.stringify(paths)
+      || source.sources.some((item) => item.sha256 !== createHash("sha256").update(readFileSync(join(rootDir, item.path))).digest("hex"))) {
+      failures.push("The computer helper was not built from this tree's native/computer-control sources.");
     }
-    for (const path of ["src/platform/macos/helper.ts", "src/platform/macos/permissions.ts", "src/platform/macos/helper-identity.mjs"]) {
-      const bytes = extractFile(asarPath, `node_modules/${expected.package}/${path}`);
-      if (createHash("sha256").update(bytes).digest("hex") !== expected.files.find((item) => item.path === path)?.after) {
-        failures.push(`Computer helper identity runtime does not match the reviewed source: ${path}.`);
-      }
+    if (!readFileSync(join(computerHelper, "Resources", "LICENSE")).equals(readFileSync(join(rootDir, "native", "computer-control", "LICENSE")))) {
+      failures.push("Computer helper license does not match native/computer-control/LICENSE.");
     }
     const plist = readFileSync(join(computerHelper, "Info.plist"), "utf8");
     for (const [key, value] of [["CFBundleIdentifier", "com.amplefile.desktop.computer"], ["CFBundleExecutable", "bridge"], ["CFBundleDisplayName", "AmpleFile Computer"], ["CFBundleIconFile", "icon.icns"]]) {
@@ -121,7 +115,38 @@ if (packagedPlatform === "linux") {
     } catch (error) { failures.push(`Could not verify Linux helper ${binary}: ${formatError(error)}`); }
     assertPath(join(directory, "THIRD-PARTY-LICENSES.txt"), `${binary} dependency licenses`);
   }
+  try {
+    const manifest = JSON.parse(readFileSync(join(rootDir, "patches/included-tools/manifest.json"), "utf8"));
+    const probe = manifest.find(entry => entry.package === "node-llama-cpp");
+    for (const file of probe.files) {
+      const bytes = extractFile(asarPath, `node_modules/${probe.package}/${file.path}`);
+      if (createHash("sha256").update(bytes).digest("hex") !== file.after) failures.push(`Unreviewed index binding probe: ${file.path}.`);
+    }
+  } catch (error) { failures.push(`Could not verify the Linux index binding probe: ${formatError(error)}`); }
   if (existsSync(join(resourcesDir, "app-update.yml"))) failures.push("Linux candidates must not inherit the Mac update feed.");
+}
+
+// The AmpleFile Engine ships whole, as its build recorded it, beside the Node that runs it and
+// its licenses, and that Node is the pinned version and runs from inside the bundle.
+if (["darwin", "linux"].includes(packagedPlatform)) {
+  const engineDir = join(resourcesDir, "engine");
+  for (const [file, label] of [["bin.mjs", "AmpleFile Engine entry"], ["node", "AmpleFile Engine Node"], ["LICENSE", "AmpleFile Engine upstream license"], ["LICENSE-node", "Node license"], ["LICENSE-npm", "npm license"], ["bin/npm", "Engine npm launcher"], ["bin/npx", "Engine npx launcher"], ["THIRD_PARTY_LICENSES.md", "AmpleFile Engine package licenses"]]) {
+    assertPath(join(engineDir, file), label);
+  }
+  if (existsSync(join(engineDir, "node")) && existsSync(join(engineDir, "bin.mjs"))) {
+    const built = JSON.parse(readFileSync(join(rootDir, "out", "engine", "build.json"), "utf8"));
+    if (packagedPlatform === "linux" ? !matchesUnsignedEngine(engineDir, built) : built.signedResourceDigest !== enginePackageDigest(engineDir, { afterSigning: true })) {
+      failures.push("The packaged AmpleFile Engine is not the one its build recorded: a file was added, changed or left out.");
+    } else {
+      const ran = spawnSync(join(engineDir, "node"), ["--version"], { encoding: "utf8" });
+      if (ran.status !== 0 || ran.stdout.trim() !== `v${built.nodeVersion}`) {
+        failures.push(`The packaged AmpleFile Engine Node is not the pinned ${built.nodeVersion}: ${ran.error?.message ?? (ran.stdout.trim() || ran.stderr.trim())}.`);
+      }
+      if (spawnSync(join(engineDir, "node"), [join(engineDir, "bin.mjs"), "--version"], { encoding: "utf8" }).status !== 0) {
+        failures.push("The packaged AmpleFile Engine does not start on its own Node.");
+      }
+    }
+  }
 }
 
 // The index's model ships outside the archive, beside its licence, and is
@@ -188,25 +213,16 @@ if (existsSync(asarPath)) {
     "/dist/desktop/desktop/src/bootstrap.js",
     "/dist/desktop/desktop/src/main.js",
     "/dist/desktop/desktop/src/computer-helper-installation.js",
-    "/dist/desktop/src/local/agent/included-tool-observations.js",
-    "/dist/desktop/resources/included-tools/readiness.js",
+    "/dist/desktop/src/local/computer-control/index.js",
     "/dist/desktop/desktop/src/preload.cjs",
-    "/dist/desktop/desktop/src/model-context-preload.cjs",
-    "/dist/desktop/desktop/src/model-context-window.js",
     "/dist/desktop/desktop/src/amplefile-agent-popover-preload.cjs",
-    "/node_modules/@earendil-works/pi-coding-agent/package.json",
     "/node_modules/electron-updater/package.json",
     "/node_modules/jszip/package.json",
-    "/resources/included-tools/host.ts",
-    "/resources/included-tools/readiness.ts",
-    "/resources/included-tools/input-contracts.mjs",
-    ...["computer", "web", "mcp", "documents"].map((id) => `/resources/included-tools/${id}/index.ts`),
-    "/resources/included-tools/documents/runtime.mjs",
-    "/resources/included-tools/documents/worker.mjs",
-    "/resources/included-tools/documents/skills/documents/SKILL.md",
-    "/resources/included-tools/skills/set-up-connected-folder/SKILL.md",
-    ...["@injaneity/pi-computer-use", "pi-web-access", "@earendil-works/pi-mcp", "jiti", "typebox", "docx", "exceljs", "pptxgenjs", "pdf-lib", "pdfjs-dist", "@napi-rs/canvas"].map((name) => `/node_modules/${name}/package.json`),
-    "/node_modules/@injaneity/pi-computer-use/src/platform/macos/helper-identity.mjs",
+    "/resources/guides/set-up-connected-folder.md",
+    "/dist/desktop/src/local/computer-control/helper.js",
+    "/dist/desktop/src/local/computer-control/bundle-digest.js",
+    "/dist/desktop/src/local/computer-control/session.js",
+    ...["pdf-lib", "pdfjs-dist", "@napi-rs/canvas"].map((name) => `/node_modules/${name}/package.json`),
     // The index worker's and the PDF reader's entries run from the archive as utility processes, under the fuses.
     "/dist/desktop/src/local/index/index-worker.js",
     "/dist/desktop/src/local/index/reader-process.js",

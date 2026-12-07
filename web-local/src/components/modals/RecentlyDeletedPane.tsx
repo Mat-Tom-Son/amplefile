@@ -4,7 +4,8 @@ import { Checkmark16Regular } from "@fluentui/react-icons";
 import { api, errorText } from "../../lib/api";
 import { formatBytes, formatDateTime } from "../../lib/format";
 import { buildFixtureRecentlyDeleted } from "../../fixtures/settings-fixture";
-import { showToast } from "../../ui/feedback";
+import { SettingsEmpty, SettingsError, SettingsRow } from "../../ui/SettingsControls";
+import { requestConfirm, showToast } from "../../ui/feedback";
 import { recentlyDeletedSettings } from "../../ui-contract";
 
 /**
@@ -19,41 +20,7 @@ import { recentlyDeletedSettings } from "../../ui-contract";
  * nothing.
  */
 
-/** The `app-*` kinds are items an earlier build kept for Connected Folder apps: listed, never restorable. */
-export type RecentlyDeletedKind = "file" | "folder" | "connected-folder" | "skill" | "app-storage" | "app-retained" | "app-release" | "app-studio";
-
-export interface RecentlyDeletedEntry {
-  id: string;
-  kind: RecentlyDeletedKind;
-  reason:
-    | "files.delete"
-    | "agent.chat.delete"
-    | "chats.delete"
-    | "connected-folders.delete"
-    | "skills.remove"
-    // Items an earlier build kept for Connected Folder apps.
-    | "apps.remove"
-    | "apps.connected-folder.removed"
-    | "apps.storage.clear"
-    | "apps.retained.purge"
-    | "apps.uninstall.purge"
-    | "apps.release.delete";
-  connectedFolderId: string;
-  connectedFolderName?: string;
-  /** skill only: the scope it goes back into. */
-  scope?: "everywhere" | "connected-folder";
-  originalPath: string;
-  name: string;
-  sizeBytes: number;
-  sizeApproximate?: true;
-  deletedAt: string;
-  restoreBy: string;
-  receiptId: string | null;
-  uncovered?: Array<{ path: string; reason: "too_large" | "unreadable" | "symbolic_link" | "excluded" | "not_downloaded" }>;
-  held?: { reason: "unreadable"; noticedAt: string };
-  restorable: "in-place" | "blocked";
-  note?: string;
-}
+import type { RecentlyDeletedEntry } from "../../../../src/shared/recently-deleted.js";
 
 export interface RecentlyDeletedResponse {
   entries: RecentlyDeletedEntry[];
@@ -61,15 +28,10 @@ export interface RecentlyDeletedResponse {
   retentionDays: number;
 }
 
-const kindLabels: Record<RecentlyDeletedKind, string> = {
+const kindLabels: Record<RecentlyDeletedEntry["kind"], string> = {
   file: "File",
   folder: "Folder",
   "connected-folder": "Connected Folder",
-  skill: "Skill",
-  "app-storage": "App Data",
-  "app-retained": "App Data",
-  "app-release": "App",
-  "app-studio": "App",
 };
 
 const uncoveredLabels: Record<"too_large" | "unreadable" | "symbolic_link" | "excluded" | "not_downloaded", string> = {
@@ -80,20 +42,19 @@ const uncoveredLabels: Record<"too_large" | "unreadable" | "symbolic_link" | "ex
   not_downloaded: "not downloaded",
 };
 
-export function formatDeletedSize(bytes: number, approximate?: boolean): string {
+function formatDeletedSize(bytes: number, approximate?: boolean): string {
   // A deleted Connected Folder can pass a gigabyte, which the shared formatter does not show.
   const size = bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : formatBytes(Math.round(bytes));
   return `${approximate ? "at least " : ""}${size}`;
 }
 
-/** What the item was and where it came from, such as "Chat from Notes" or "Everywhere Skill". */
-export function describeOrigin(entry: RecentlyDeletedEntry): string {
-  if (entry.kind === "skill" && entry.scope === "everywhere") return "Everywhere Skill";
+/** What the item was and where it came from, such as "Chat from Notes". */
+function describeOrigin(entry: RecentlyDeletedEntry): string {
   const label = entry.reason === "agent.chat.delete" || entry.reason === "chats.delete" ? "Chat" : kindLabels[entry.kind];
   return `${label} from ${entry.connectedFolderName ?? entry.connectedFolderId}`;
 }
 
-export function describeUncovered(entry: RecentlyDeletedEntry): string | null {
+function describeUncovered(entry: RecentlyDeletedEntry): string | null {
   const uncovered = entry.uncovered ?? [];
   if (!uncovered.length) return null;
   const named = uncovered.slice(0, 3).map((file) => `${file.path} (${uncoveredLabels[file.reason]})`).join(", ");
@@ -104,26 +65,21 @@ export function describeUncovered(entry: RecentlyDeletedEntry): string | null {
 export function RecentlyDeletedPane({ fixtureMode = false }: { fixtureMode?: boolean } = {}) {
   const [data, setData] = useState<RecentlyDeletedResponse | null>(() => fixtureMode ? buildFixtureRecentlyDeleted() : null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [readAttempt, retry] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [retentionDraft, setRetentionDraft] = useState<string | null>(null);
 
-  async function reload(): Promise<void> {
-    const next = await api<RecentlyDeletedResponse>("/api/settings/recently-deleted");
-    setData(next);
-    setRetentionDraft(null);
-    setLoadError(null);
-  }
-
   useEffect(() => {
     if (fixtureMode) return;
     let cancelled = false;
+    setLoadError(null);
     api<RecentlyDeletedResponse>("/api/settings/recently-deleted")
       .then((next) => { if (!cancelled) { setData(next); setLoadError(null); } })
       .catch((caught) => { if (!cancelled) setLoadError(errorText(caught)); });
     return () => { cancelled = true; };
-  }, [fixtureMode]);
+  }, [fixtureMode, readAttempt]);
 
   async function run(key: string, operation: () => Promise<string | null>): Promise<void> {
     if (busy) return;
@@ -136,12 +92,13 @@ export function RecentlyDeletedPane({ fixtureMode = false }: { fixtureMode?: boo
     setNotice(null);
     try {
       const done = await operation();
-      await reload();
+      setRetentionDraft(null);
       if (done) setNotice(done);
     } catch (caught) {
       setActionError(errorText(caught));
-      await reload().catch(() => undefined);
     } finally {
+      setData(null);
+      retry(n => n + 1);
       setBusy(null);
     }
   }
@@ -155,7 +112,12 @@ export function RecentlyDeletedPane({ fixtureMode = false }: { fixtureMode?: boo
   }
 
   async function deleteNow(entry: RecentlyDeletedEntry): Promise<void> {
-    if (!fixtureMode && !window.confirm(recentlyDeletedSettings.deleteNowConfirm)) return;
+    if (!fixtureMode && !await requestConfirm({
+      title: `Delete “${entry.name}” for Good?`,
+      body: "This permanently removes the item from Recently Deleted. This cannot be undone.",
+      confirmLabel: recentlyDeletedSettings.deleteNow,
+      tone: "danger",
+    })) return;
     await run(`delete-${entry.id}`, async () => {
       await api(`/api/settings/recently-deleted/${entry.id}`, { method: "DELETE" });
       return `${entry.name} is gone`;
@@ -163,6 +125,7 @@ export function RecentlyDeletedPane({ fixtureMode = false }: { fixtureMode?: boo
   }
 
   async function saveRetention(): Promise<void> {
+    if (!data || retentionDraft === null || retentionDraft === String(data.retentionDays)) return;
     const days = Number(retentionDraft);
     if (!Number.isInteger(days) || days < 1 || days > 365) {
       setActionError(recentlyDeletedSettings.retentionRange);
@@ -175,11 +138,11 @@ export function RecentlyDeletedPane({ fixtureMode = false }: { fixtureMode?: boo
   }
 
   const entries = data?.entries ?? [];
-  const retentionValue = retentionDraft ?? String(data?.retentionDays ?? 30);
+  const retentionValue = retentionDraft ?? (data ? String(data.retentionDays) : "");
 
   return (
     <section className="settings-section recently-deleted-pane" aria-label={recentlyDeletedSettings.heading}>
-      <div className="recently-deleted-retention">
+      <form className="recently-deleted-retention" onSubmit={event => { event.preventDefault(); void saveRetention(); }}>
         <label htmlFor="recently-deleted-retention-input">Keep Deleted Items</label>
         <input
           id="recently-deleted-retention-input"
@@ -193,41 +156,38 @@ export function RecentlyDeletedPane({ fixtureMode = false }: { fixtureMode?: boo
         <span>days</span>
         <button
           className="ui-control"
-          type="button"
+          type="submit"
           disabled={!data || Boolean(busy) || retentionDraft === null || retentionDraft === String(data?.retentionDays)}
-          onClick={() => { void saveRetention(); }}
         >
           {recentlyDeletedSettings.retentionSave}
         </button>
-      </div>
-      {loadError ? <span className="settings-inline-error" role="alert">{loadError}</span> : null}
+      </form>
+      {loadError ? <SettingsError onRetry={() => retry(n => n + 1)}>{loadError}</SettingsError> : null}
       {notice ? <span className="settings-save-status" role="status"><Checkmark16Regular />{notice}</span> : null}
-      {actionError ? <span className="settings-inline-error" role="alert">{actionError}</span> : null}
+      {actionError ? <SettingsError>{actionError}</SettingsError> : null}
       {data?.damaged.length ? (
-        <span className="settings-inline-error" role="alert">
+        <SettingsError>
           {recentlyDeletedSettings.damagedNote} ({data.damaged.map((item) => item.id).join(", ")})
-        </span>
+        </SettingsError>
       ) : null}
-      {data && !entries.length ? <p className="recently-deleted-empty">{recentlyDeletedSettings.empty}</p> : null}
+      {!data && !loadError && <span role="status">Loading Deleted Items…</span>}
+      {data && !entries.length ? <SettingsEmpty>No recently deleted items.</SettingsEmpty> : null}
       {entries.length ? (
         <div className="settings-list">
           {entries.map((entry) => {
             const uncovered = describeUncovered(entry);
             return (
-              <div className="settings-list-row" key={entry.id}>
-                <div>
-                  <strong>{entry.name}</strong>
+              <SettingsRow key={entry.id} label={entry.name} detail={<>
                   <small>
                     {describeOrigin(entry)} · {formatDeletedSize(entry.sizeBytes, entry.sizeApproximate)}
                   </small>
                   <small>
-                    Deleted {formatDateTime(entry.deletedAt)} · Kept until {new Date(entry.restoreBy).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+                    Deleted {formatDateTime(entry.deletedAt)}{!entry.held && ` · Kept until ${new Date(entry.restoreBy).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`}
                   </small>
                   {uncovered ? <small>{uncovered}</small> : null}
                   {entry.note ? <small>{entry.note}</small> : null}
                   {entry.held ? <small>{recentlyDeletedSettings.heldNote}</small> : null}
-                </div>
-                <div className="settings-actions recently-deleted-row-actions">
+                </>}>
                   {entry.restorable === "in-place" ? (
                     <button
                       className="ui-control"
@@ -247,8 +207,7 @@ export function RecentlyDeletedPane({ fixtureMode = false }: { fixtureMode?: boo
                   >
                     {recentlyDeletedSettings.deleteNow}
                   </button>
-                </div>
-              </div>
+              </SettingsRow>
             );
           })}
         </div>

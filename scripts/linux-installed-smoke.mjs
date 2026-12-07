@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:http";
+import { createServer, request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs, promisify } from "node:util";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { Agent as HttpAgent, fetch as localModelFetch } from "undici-pi-reviewed";
+
+import { installFixturePi, configureFixtureModel } from "./linux-smoke-pi.mjs";
 
 const fixtureSchema = "amplefile.linux-installed-fixture.v1";
 const provider = "linux-installed-fixture", model = "fixture-model";
@@ -85,9 +86,10 @@ export async function prepareFixture(root, phase) {
   return fixture;
 }
 
-async function startProvider(nonce, live) {
+function shellQuote(text) { return "'" + text.replaceAll("'", "'\\''") + "'"; }
+
+async function startProvider(nonce, live, { expectedCli, state }) {
   let calls = 0, workerCheckpoint; const observations = [];
-  const dispatcher = live ? new HttpAgent({ headersTimeout: liveRequestTimeoutMs, bodyTimeout: liveRequestTimeoutMs }) : undefined;
   const requests = new Set();
   const server = createServer(async (request, response) => {
     try {
@@ -101,8 +103,15 @@ async function startProvider(nonce, live) {
       const payload = JSON.parse(body);
       assert.equal(payload.model, live?.model ?? model);
       const lastUser = payload.messages.findLastIndex(message => message.role === "user" && JSON.stringify(message.content).includes("LINUX_SMOKE_"));
-      assert.ok(lastUser >= 0, "Expected a synthetic test prompt");
-      observations.push({ tools: payload.tools?.map(tool => tool.function?.name), roles: payload.messages.map(message => message.role), marker: JSON.stringify(payload.messages[lastUser]?.content).includes(`LINUX_SMOKE_WRITE_${nonce}`) });
+      // Engine title generation uses the same provider with tools disabled.
+      if (!live && !payload.tools?.length) {
+        response.writeHead(200, { "content-type": "text/event-stream", connection: "close" });
+        const choice = { index: 0, delta: { role: "assistant", content: "Linux persistence fixture" }, finish_reason: "stop" };
+        response.end(`data: ${JSON.stringify({ id: "title", object: "chat.completion.chunk", model, choices: [choice] })}\n\ndata: [DONE]\n\n`);
+        return;
+      }
+      if (payload.tools?.length) assert.ok(lastUser >= 0, "Expected a synthetic test prompt");
+      observations.push({ tools: payload.tools?.map(tool => tool.function?.name), roles: payload.messages.map(message => message.role), marker: JSON.stringify(payload.messages[lastUser]?.content || "").includes(`LINUX_SMOKE_WRITE_${nonce}`) });
       const wantsWrite = JSON.stringify(payload.messages[lastUser]?.content || "").includes(`LINUX_SMOKE_WRITE_${nonce}`);
       const replies = payload.messages.slice(lastUser + 1).filter(message => message.role === "tool");
       if (live) {
@@ -110,13 +119,17 @@ async function startProvider(nonce, live) {
         const timeout = setTimeout(() => abort.abort(), liveRequestTimeoutMs);
         response.once("close", () => abort.abort());
         try {
-          const upstream = await localModelFetch(`${live.url}/chat/completions`, {
-            method: "POST", headers: { "content-type": "application/json" }, body, signal: abort.signal, dispatcher, redirect: "error",
+          const upstream = await new Promise((resolve, reject) => {
+            const proxy = httpRequest(`${live.url}/chat/completions`, {
+              method: "POST", headers: { "content-type": "application/json" }, signal: abort.signal,
+            }, resolve);
+            proxy.once("error", reject);
+            proxy.end(body);
           });
-          assert.equal(upstream.status, 200, `Local model returned HTTP ${upstream.status}`);
+          assert.equal(upstream.statusCode, 200, `Local model returned HTTP ${upstream.statusCode}`);
           response.writeHead(200, { "content-type": "text/event-stream", connection: "close" });
           let bytes = 0;
-          for await (const chunk of upstream.body) {
+          for await (const chunk of upstream) {
             bytes += chunk.length; assert.ok(bytes <= 2 * 1024 * 1024, "Local model response exceeded test bound");
             response.write(chunk);
           }
@@ -132,9 +145,14 @@ async function startProvider(nonce, live) {
       let tool;
       if (replies.length === 0) {
         assert.ok(payload.tools?.some(tool => tool.function?.name === "bash"), "Pi must expose its native shell tool");
-        tool = { name: "bash", arguments: { command: wantsWrite
+        assert.ok(payload.tools.some(tool => tool.function?.name.endsWith("__orchestrator_capabilities")), "The Engine must give Pi its scoped tools");
+        const effect = wantsWrite
           ? 'amplefile files create --connected-folder "Linux test folder" --path worker-created.txt --json'
-          : 'amplefile context --json', timeout: 20 } };
+          : 'amplefile context --json';
+        // A system-installed command can otherwise mask a broken packaged PATH.
+        const checks = [`test "$(command -v amplefile)" = ${expectedCli}`,
+          `test "$AMPLEFILE_CLI_STATE_DIR" = ${shellQuote(state)}`, effect];
+        tool = { name: "bash", arguments: { command: checks.join(" && "), timeout: 20 } };
       } else {
         const content = replies[0].content;
         const text = typeof content === "string" ? content : content.map(item => item.text ?? "").join("\n");
@@ -176,7 +194,7 @@ async function startProvider(nonce, live) {
   await new Promise((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", resolve); });
   return {
     url: `http://127.0.0.1:${server.address().port}/v1`, calls: () => calls, observations, workerCheckpoint: () => workerCheckpoint,
-    close: async () => { for (const request of requests) request.abort(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); await dispatcher?.close(); },
+    close: async () => { for (const request of requests) request.abort(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); },
   };
 }
 
@@ -238,7 +256,7 @@ export async function runInstalledSmoke(args = process.argv.slice(2)) {
     live = { url: url.href, model: values["live-model"] };
   }
   assert.ok(positionals.length <= 2, "Provide only the GUI executable and optional CLI path");
-  assert.ok(!values.development || positionals.length === 0, "Development smoke uses npm start and the profile-local CLI");
+  assert.ok(!values.development || positionals.length === 0, "Development smoke uses unpackaged Electron and the profile-local CLI");
   const repoRoot = fileURLToPath(new URL("..", import.meta.url));
   const phase = values.phase;
   assert.ok(["seed", "verify"].includes(phase), "--phase must be seed or verify");
@@ -269,37 +287,50 @@ export async function runInstalledSmoke(args = process.argv.slice(2)) {
     }
     const cli = values.development ? join(state, "development-cli/amplefile")
       : resolve(positionals[1] || join(dirname(executable), "bin/amplefile"));
-    const modelsPath = join(agent, "models.json");
-    // Pi's supported setting covers a CPU-only model's long initial prefill.
-    // This remains local to the explicitly created test profile.
-    if (phase === "seed") await writeFile(join(agent, "settings.json"), JSON.stringify({
-      ...(live ? { httpIdleTimeoutMs: liveRequestTimeoutMs } : {}), retry: { enabled: false },
-    }), { flag: "wx", mode: 0o600 });
-    const config = { api: "openai-completions", apiKey: "synthetic-not-a-secret", models: [{
-      id: live?.model ?? model, name: "Installed Linux fixture", reasoning: false, input: ["text"], contextWindow: 32768, maxTokens: live ? 2048 : 1024,
-      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    }] };
-    if (phase === "verify") {
-      const saved = JSON.parse(await readFile(modelsPath, "utf8"));
-      const { baseUrl, ...persisted } = saved.providers[provider];
-      assert.deepEqual(persisted, config, "Native Pi model configuration survives restart");
-      assert.match(baseUrl, /^http:\/\/127\.0\.0\.1:\d+\/v1$/);
+    const home = join(root, "home");
+    if (phase === "seed") {
+      await mkdir(home, { recursive: true, mode: 0o700 });
+      await installFixturePi(join(state, "engine"));
     }
-    peer = await startProvider(fixture.nonce, live);
-    // Only the local fixture server's ephemeral port changes between launches.
-    await writeFile(modelsPath, JSON.stringify({ providers: { [provider]: { ...config, baseUrl: peer.url } } }), { mode: 0o600 });
-    const env = { ...process.env, AMPLEFILE_STATE_DIR: state, AMPLEFILE_DESKTOP_STATE_DIR: state, AMPLEFILE_CLI_STATE_DIR: state,
-      AMPLEFILE_AGENT_DIR: agent, PI_CODING_AGENT_DIR: agent, AMPLEFILE_CLI_TIMEOUT_MS: "30000", AMPLEFILE_DISABLE_LOGIN_SHELL_ENV: "1" };
-    delete env.ELECTRON_RUN_AS_NODE; delete env.NODE_OPTIONS;
-    // The app must configure its own Worker environment. Never make a broken
-    // development launch pass by supplying its CLI path or app launcher here.
-    delete env.AMPLEFILE_CLI_APP;
-    const cliEnv = values.development ? { ...env, AMPLEFILE_CLI_APP: join(state, "development-cli/app") } : env;
+    // AppImage runs the host from a transient mount. Its Worker still has to
+    // resolve the sibling CLI belonging to that executable.
+    const expectedCli = values.development ? shellQuote(cli) : '"${AMPLEFILE_CLI_APP%/*}/bin/amplefile"';
+    peer = await startProvider(fixture.nonce, live, { expectedCli, state });
+    const modelId = await configureFixtureModel(agent, {
+      provider, model: live?.model ?? model, baseUrl: peer.url,
+      liveTimeoutMs: live ? liveRequestTimeoutMs : undefined, verify: phase === "verify",
+    });
+    // Inherit the desktop connection, never an agent credential or home. The app
+    // supplies its own CLI executable and PATH to every Worker it launches.
+    const env = Object.fromEntries(["DISPLAY", "XDG_RUNTIME_DIR", "XDG_SESSION_TYPE", "WAYLAND_DISPLAY",
+      "DBUS_SESSION_BUS_ADDRESS", "LANG", "LC_ALL", "TMPDIR"].filter(key => process.env[key]).map(key => [key, process.env[key]]));
+    Object.assign(env, {
+      HOME: home, XDG_CONFIG_HOME: join(home, ".config"), XDG_DATA_HOME: join(home, ".local/share"),
+      XAUTHORITY: process.env.XAUTHORITY || join(process.env.HOME, ".Xauthority"),
+      PATH: values.development ? process.env.PATH : "/usr/local/bin:/usr/bin:/bin",
+      AMPLEFILE_STATE_DIR: state, AMPLEFILE_DESKTOP_STATE_DIR: state,
+      PI_CODING_AGENT_DIR: agent, AMPLEFILE_CLI_TIMEOUT_MS: "30000", AMPLEFILE_DISABLE_LOGIN_SHELL_ENV: "1",
+    });
+    const cliEnv = { ...env, AMPLEFILE_CLI_STATE_DIR: state,
+      ...(values.development ? { AMPLEFILE_CLI_APP: join(state, "development-cli/app") } : {}) };
+    if (!values.development && phase === "seed") {
+      // A cold read starts a short-lived headless host. Give it its own
+      // profile so the interactive launch below always owns its process group.
+      const headless = join(root, "headless");
+      const { stdout } = await promisify(execFile)(cli, ["version", "--json"], {
+        env: { ...cliEnv, AMPLEFILE_DESKTOP_STATE_DIR: headless, AMPLEFILE_STATE_DIR: headless, AMPLEFILE_CLI_STATE_DIR: headless },
+        cwd: root, timeout: 30_000,
+      });
+      const result = JSON.parse(stdout);
+      assert.equal(result.ok, true);
+      if (values["expect-version"]) assert.equal(result.data.version, values["expect-version"]);
+      await assert.rejects(lstat(join(headless, "cli", "act-token.json")), { code: "ENOENT" });
+    }
     const tokenPath = join(state, "cli/act-token.json");
     const previousToken = await readFile(tokenPath, "utf8").catch(error => { if (error.code !== "ENOENT") throw error; return null; });
     // Own a process group: AppImage extraction mode keeps a launcher between
     // this harness and Electron. Stopping only the launcher can orphan the GUI.
-    child = spawn(values.development ? "npm" : executable, values.development ? ["desktop:smoke"] : [],
+    child = spawn(values.development ? join(repoRoot, "node_modules", ".bin", "electron") : executable, values.development ? [repoRoot] : [],
       { env, cwd: repoRoot, detached: true, stdio: ["ignore", "pipe", "pipe"] });
     let output = "";
     for (const stream of [child.stdout, child.stderr]) stream.on("data", data => { output = (output + data).slice(-16_384); });
@@ -314,7 +345,7 @@ export async function runInstalledSmoke(args = process.argv.slice(2)) {
     let ready = false;
     // Require both a new launch token and a live response; a retained profile
     // may contain a stale token. Bound startup independently of act timeouts.
-    const readyDeadline = Date.now() + 45_000;
+    const readyDeadline = Date.now() + 60_000;
     while (Date.now() < readyDeadline) {
       if (child.exitCode !== null || child.signalCode !== null) throw new Error(`App exited before ready:\n${output}`);
       try {
@@ -339,7 +370,14 @@ export async function runInstalledSmoke(args = process.argv.slice(2)) {
       await writeFile(source, note);
       await command("files", "add", "--connected-folder", fixture.connectedFolderId, "--from", source);
 
-      await command("connected-folders", "worker", "model", "--connected-folder", fixture.connectedFolderId, "--provider", provider, "--model", live?.model ?? model);
+      const until = Date.now() + 60_000;
+      for (;;) {
+        const { data } = await command("connected-folders", "worker", "show", "--connected-folder", fixture.connectedFolderId);
+        if (data.availableModels.some(choice => choice.provider === "pi" && choice.id === modelId)) break;
+        assert.ok(Date.now() < until, "The Engine did not discover the test Pi installation and its model");
+        await delay(250);
+      }
+      await command("connected-folders", "worker", "model", "--connected-folder", fixture.connectedFolderId, "--provider", "pi", "--model", modelId);
       const created = await command("chat", "create", "--connected-folder", fixture.connectedFolderId);
       fixture.conversationId = created.data.conversation.id;
       await command("chat", "rename", "--connected-folder", fixture.connectedFolderId, "--conversation", fixture.conversationId, "--title", "Linux persistence fixture");
@@ -359,28 +397,30 @@ export async function runInstalledSmoke(args = process.argv.slice(2)) {
       assert.equal(await readFile(join(folder, "worker-created.txt"), "utf8"), workerNote);
     }
     const selected = (await command("connected-folders", "worker", "show", "--connected-folder", fixture.connectedFolderId)).data.model;
-    assert.deepEqual(selected, { provider, id: live?.model ?? model }, "Folder model choice is preserved");
+    assert.deepEqual(selected, { provider: "pi", id: modelId }, "Folder model choice is preserved");
     const livePrompt = !live ? "" : phase === "seed"
       ? `\nUse the native write tool to create worker-created.txt with exactly this text (including the final newline): ${JSON.stringify(workerNote)}. After the tool succeeds, reply exactly: Linux fixture completed ${fixture.nonce}. /no_think`
       : `\nRead worker-created.txt to confirm it exists. Then reply exactly: Linux fixture completed ${fixture.nonce}. /no_think`;
     const sent = await command("chat", "send", "--connected-folder", fixture.connectedFolderId, "--conversation", fixture.conversationId,
       "--message", `LINUX_SMOKE_${phase === "seed" ? "WRITE" : "RESUME"}_${fixture.nonce}${livePrompt}`);
     let settled;
-    const deadline = Date.now() + (live ? liveTurnTimeoutMs : 30_000);
+    const deadline = Date.now() + (live ? liveTurnTimeoutMs : 120_000);
     do {
       try {
         settled = await command("chat", "wait", "--connected-folder", fixture.connectedFolderId, "--task", sent.data.taskId, "--timeout", "30");
       } catch (error) {
         // A CLI wait timeout does not retry the accepted model turn. Continue
         // following that same task while the real local model is processing.
-        if (live && error.code === 7 && /chat wait timed out/.test(error.stderr ?? "")) continue;
+        if (error.code === 7 && /chat wait timed out/.test(error.stderr ?? "")) continue;
         throw error;
       }
       if (!["queued", "running"].includes(settled.data.task.state)) break;
     } while (Date.now() < deadline);
-    assert.ok(settled, "The real local model did not settle within its bounded test deadline");
+    assert.ok(settled, "The Worker did not settle within the test deadline");
     assert.equal(settled.data.task.state, "succeeded", `Worker fixture must succeed: ${JSON.stringify(settled.data.task)}`);
-    assert.ok(peer.calls() >= (phase === "seed" ? 2 : 1), `The installed Pi runtime reached the local provider: ${JSON.stringify(peer.observations)}`);
+    assert.ok(peer.calls() >= (phase === "seed" ? 2 : 1), `The AmpleFile Engine must run Pi against the local provider: ${JSON.stringify(peer.observations)}`);
+    assert.ok(settled.data.message.content.includes(`Linux fixture completed ${fixture.nonce}`),
+      "The Worker returned its result to the CLI");
     assert.equal(await readFile(join(folder, "worker-created.txt"), "utf8"), workerNote);
     if (!live && phase === "seed") {
       fixture.workerCheckpointId = peer.workerCheckpoint();
@@ -389,8 +429,6 @@ export async function runInstalledSmoke(args = process.argv.slice(2)) {
       assert.ok(history.some(item => item.checkpointId === fixture.workerCheckpointId), "The Worker's CLI restore point exists in History");
     }
     assert.equal(await readFile(join(folder, "Linux-ready.txt"), "utf8"), note);
-    const capabilities = await command("capabilities", "list", "--connected-folder", fixture.connectedFolderId);
-    assert.match(JSON.stringify(capabilities), /included-tools/);
     await assertRendererSandbox(child.pid);
     if (values["verify-search"]) await verifySmartSearch(command, folder, fixture.connectedFolderId);
     if (phase === "seed") {
@@ -400,7 +438,7 @@ export async function runInstalledSmoke(args = process.argv.slice(2)) {
       fixture.complete = true;
       await writeFile(join(root, markerName), JSON.stringify(fixture, null, 2) + "\n", { mode: 0o600 });
     }
-    successMessage = `PASS ${values.development ? "development" : "installed"} Linux ${phase}: sandboxed renderer, real Pi turn with ${live ? `real local Ollama model ${live.model}` : "local synthetic provider and Worker-inherited CLI"}, Folder identity, Chat, History, request, model choice and exact file bytes${retained ? "; profile retained" : "; disposable profile"}`;
+    successMessage = `PASS ${values.development ? "development" : "installed"} Linux ${phase}: sandboxed renderer, AmpleFile Engine turn through external Pi with ${live ? `real local Ollama model ${live.model}` : "local synthetic provider and Worker-inherited CLI"}, Folder identity, Chat, History, request, model choice and exact file bytes${retained ? "; profile retained" : "; disposable profile"}`;
   } finally {
     try {
       if (child?.pid) {

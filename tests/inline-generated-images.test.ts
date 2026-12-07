@@ -8,11 +8,12 @@ import { createElement } from "react";
 
 import { writeDesktopClipboard } from "../desktop/src/clipboard.js";
 import { GeneratedImageStore, isGeneratedImageId } from "../src/local/agent/generated-image-store.js";
-import { createImageGenerationTool, type ImageModelSource } from "../src/local/agent/image-generation-tool.js";
+import { createImageGenerationTool } from "../src/local/agent/image-generation-tool.js";
 import { appendMessage, readConversation, type ChatMessage } from "../src/local/agent/chat-store.js";
 import { parseChatToolImage } from "../src/local/agent/turn-presentation.js";
 import { startLocalApi } from "../src/local/server.js";
 import { createDomHarness } from "./support/dom.js";
+import { memoryImageKeys, stubImageProviders } from "./support/image-providers.js";
 
 const iconNames = Object.keys(createRequire(import.meta.url)("@fluentui/react-icons")).filter((name) => /^[A-Za-z_$][\w$]*$/.test(name));
 const assets = registerHooks({
@@ -54,17 +55,14 @@ test("a picture made without a path shows in the Chat and stays out of the folde
   await writeFile(join(root, "placeholder"), "");
   await import("node:fs/promises").then(({ mkdir }) => mkdir(folder));
   const store = new GeneratedImageStore(join(root, "state", "generated-images"));
-  const source = {
-    hasConfiguredAuth: () => false,
-    getAuth: async () => undefined,
-    getModels: () => [],
-    async getAvailableOfType() { return [{ provider: "openrouter", id: "google/gemini-3.1-flash-image", name: "Nano Banana 2", api: "openrouter-images", type: "image", output: ["image"] }] as never; },
-    async generateImages() { return { stopReason: "stop", output: [{ type: "image", data: pictureBytes.toString("base64"), mimeType: "image/png" }] } as never; },
-  } as unknown as ImageModelSource;
+  const providers = stubImageProviders(() => ({ body: { steps: [{ type: "model_output", content: [{ type: "image", data: pictureBytes.toString("base64"), mime_type: "image/png" }] }] } }));
+  t.after(() => providers.restore());
+  const keys = memoryImageKeys({ google: "test-google-key" });
+  const context = { signal: new AbortController().signal, cwd: folder };
 
-  const tool = createImageGenerationTool({ root: folder, models: source, store });
+  const tool = createImageGenerationTool({ root: folder, keys, store });
   assert.match(tool.description, /shows in the Chat/);
-  const result = await tool.execute("call-1", { prompt: "A sage paper tile, no text, no letters", shape: "square" }, undefined, undefined, { model: { input: ["text"] } } as never);
+  const result = await tool.execute({ prompt: "A sage paper tile, no text, no letters", shape: "square" }, context);
   const details = result.details as Record<string, unknown>;
   assert.ok(isGeneratedImageId(details.imageId));
   assert.equal(details.path, undefined);
@@ -79,15 +77,15 @@ test("a picture made without a path shows in the Chat and stays out of the folde
   assert.deepEqual(parseChatToolImage(details), { id: details.imageId, name: "A sage paper tile.png", mimeType: "image/png" });
 
   // Saved in the folder when asked, and still shown in the Chat.
-  const saved = await tool.execute("call-2", { prompt: "A banner", path: "Images/banner.png" }, undefined, undefined, { model: { input: ["text"] } } as never);
+  const saved = await tool.execute({ prompt: "A banner", path: "Images/banner.png" }, context);
   assert.equal((saved.details as Record<string, unknown>).path, "Images/banner.png");
   assert.deepEqual(await readFile(join(folder, "Images", "banner.png")), pictureBytes);
   assert.equal(parseChatToolImage(saved.details)?.path, "Images/banner.png");
 
   // Without a store (the AmpleFile Agent today), nothing claims the Chat shows it.
-  const plain = createImageGenerationTool({ root: folder, models: source });
+  const plain = createImageGenerationTool({ root: folder, keys });
   assert.doesNotMatch(plain.description, /shows in the Chat/);
-  const unstored = await plain.execute("call-3", { prompt: "A quick sketch" }, undefined, undefined, { model: { input: ["text"] } } as never);
+  const unstored = await plain.execute({ prompt: "A quick sketch" }, context);
   assert.doesNotMatch((unstored.content[0] as { text: string }).text, /Chat/);
   assert.equal(parseChatToolImage(unstored.details), undefined);
   await rm(String((unstored.details as Record<string, unknown>).file), { force: true });
@@ -144,7 +142,6 @@ test("the routes serve a picture and add it to a folder once, with a restore poi
     stateBase,
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
-    piRuntimeProvider: { async resolveRuntime() { return {}; } },
   });
   try {
     const { connectedFolder } = await api.actFacade.createConnectedFolder({ name: "Garden" });
@@ -205,6 +202,7 @@ test("hovering a picture offers Copy and Add to folder, then Show in Files", asy
   const clipboard: unknown[] = [];
   const opened: string[] = [];
   let addedPath: string | undefined;
+  let restored = false;
   const originalFetch = globalThis.fetch;
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
@@ -213,14 +211,14 @@ test("hovering a picture offers Copy and Add to folder, then Show in Files", asy
     const method = init?.method ?? "GET";
     requests.push({ url, method, session: new Headers(init?.headers).get("x-amplefile-session") });
     const path = new URL(url).pathname;
-    if (path === `/api/generated-images/${imageId}`) return new Response(new Blob([pictureBytes], { type: "image/png" }));
+    if (path === `/api/generated-images/${imageId}` || restored && path === `/api/generated-images/${"e".repeat(32)}`) return new Response(new Blob([pictureBytes], { type: "image/png" }));
     if (path.endsWith(`/generated-images/${imageId}`)) return Response.json({ name: "Sage tile.png", mimeType: "image/png", ...(addedPath ? { addedPath } : {}) });
     if (path.endsWith(`/generated-images/${imageId}/add`) && method === "POST") { addedPath = "Sage tile.png"; return Response.json({ path: addedPath, added: true }, { status: 201 }); }
     return new Response("not found", { status: 404 });
   }) as typeof fetch;
   t.after(() => { globalThis.fetch = originalFetch; });
   (window as unknown as Record<string, unknown>).ampleFileDesktop = {
-    api: { baseUrl: "http://amplefile.test/", getSessionHeaders: async () => ({ "x-amplefile-session": "session-1" }) },
+    api: { getConnection: async () => ({ baseUrl: "http://amplefile.test/", headers: { "x-amplefile-session": "session-1" } }) },
     clipboard: { write: async (content: unknown) => { clipboard.push(content); } },
   };
 
@@ -253,7 +251,10 @@ test("hovering a picture offers Copy and Add to folder, then Show in Files", asy
     connectedFolderId: "garden",
   }));
   await dom.waitFor(() => Boolean(document.querySelector(".generated-image-missing")));
-  assert.equal(document.querySelector(".generated-image-missing")!.textContent, "Elsewhere.png is not on this computer.");
+  assert.match(dom.container.textContent!, /Couldn’t load Elsewhere.png/);
+  restored = true;
+  await dom.act(() => [...dom.container.querySelectorAll("button")].find(b => b.textContent === "Try Again")!.click());
+  await dom.waitFor(() => !!dom.container.querySelector('img[alt="Elsewhere.png"]'));
   delete (window as unknown as Record<string, unknown>).ampleFileDesktop;
 });
 

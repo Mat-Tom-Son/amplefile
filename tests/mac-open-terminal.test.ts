@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test from "node:test";
 import { createElement } from "react";
 
 import { nativeConnectedFolderMenuItems, parseNativeConnectedFolderMenuRequest } from "../desktop/src/connected-folder-context-menu.js";
 import { nativeFileMenuItems, parseNativeFileMenuRequest } from "../desktop/src/file-context-menu.js";
-import { macTerminalBundleId, macTerminalLaunchPlan, openFolderInTerminal } from "../desktop/src/open-terminal.js";
+import { macTerminalBundleId, macTerminalLaunchPlan, openFolderInTerminal, openHarnessTerminal } from "../desktop/src/open-terminal.js";
 import { resolveConnectedFolderPath } from "../src/local/connected-folder.js";
 import type { ConnectedFolderSummary } from "../web-local/src/types.js";
 import { createFileManagerHarness } from "./support/file-manager.js";
@@ -85,29 +85,16 @@ test("a folder's native menu on a Mac offers Open Terminal Here before Show in F
 
 test("the sidebar's native menus offer Open Terminal Here when the window asks for it", () => {
   const request = parseNativeConnectedFolderMenuRequest({
-    actions: { openInNewTab: true, newChat: false, customize: true, organize: true, reveal: true, openTerminal: true, skills: true, settings: true, manage: false },
+    actions: { openInNewTab: true, newChat: false, customize: true, organize: true, reveal: true, openTerminal: true, manage: false },
     point,
   });
   assert.equal(request.actions.openTerminal, true);
-  assert.deepEqual(nativeConnectedFolderMenuItems(request).filter((item) => item.type === "item").map((item) => item.label).slice(0, 6), [
-    "Open in New Tab", "Customize Connected Folder", "Organize", "Open Terminal Here", "Show in Finder", "Skills & Extensions…",
+  assert.deepEqual(nativeConnectedFolderMenuItems(request).filter((item) => item.type === "item").map((item) => item.label).slice(0, 5), [
+    "Open in New Tab", "Customize Connected Folder", "Organize", "Open Terminal Here", "Show in Finder",
   ]);
   const without = parseNativeConnectedFolderMenuRequest({ actions: { newChat: false, customize: false, organize: false, reveal: true }, point });
   assert.ok(!nativeConnectedFolderMenuItems(without).some((item) => item.type === "item" && item.command === "open-terminal"));
   assert.throws(() => parseNativeConnectedFolderMenuRequest({ actions: { newChat: false, customize: false, organize: false, reveal: true, openTerminal: "yes" }, point }), /invalid/);
-});
-
-test("the desktop registers one Open Terminal Here handler and exposes it on Mac and Linux", async () => {
-  const main = await readFile(new URL("../desktop/src/main.ts", import.meta.url), "utf8");
-  const preload = await readFile(new URL("../desktop/src/preload.cts", import.meta.url), "utf8");
-  assert.equal([...main.matchAll(/ipcMain\.handle\("amplefile:place:open-terminal"/g)].length, 1);
-  assert.match(main, /if \(process\.platform === "darwin" \|\| process\.platform === "linux"\) \{\n\s*const linux = process\.platform === "linux";\n\s*ipcMain\.handle\("amplefile:place:open-terminal", async \(event, value: unknown\) => \{\n\s*assertTrustedMainRenderer\(event\);/);
-  // The checks live in openFolderInTerminal (tested above), with the places' own path policies as its resolver.
-  assert.match(main, /await openFolderInTerminal\(\{\n\s*resolveFolder: async \(\) => place\.kind === "connected-folder"\n\s*\? resolveConnectedFolderPath\(\(await getConnectedFolder\(place\.id\)\)\.connectedFolderRoot, path\)\n\s*: isStandardFolderId\(place\.id\) \? resolveStandardFolderPath\(place\.id, path\) : null,\n\s*launch: launchOpenWith,/);
-  assert.match(main, /launchPlan: linux \? linuxTerminalLaunchPlan : macTerminalLaunchPlan,/);
-  assert.match(main, /process\.platform === "darwin" \|\| process\.platform === "linux" \? \[\{ id: "open-terminal", label: "Open Terminal Here", enabled: state\.terminalFolderOpen === true, click: menuCommand\("open-terminal"\) \}\]/);
-  assert.match(main, /setMenuItemEnabled\(menu, "open-terminal", state\.terminalFolderOpen === true\);/);
-  assert.match(preload, /\.\.\.\(process\.platform === "darwin" \|\| process\.platform === "linux" \? \{\n\s*openTerminal: \(location: Pick<WindowLocation, "place" \| "path">\) => ipcRenderer\.invoke\("amplefile:place:open-terminal", location\),/);
 });
 
 test("on a Mac the window offers Open Terminal Here in a folder's menu, the sidebar's menu, and the File menu", async (t) => {
@@ -219,7 +206,27 @@ test("on a Mac a Connected Folder's sidebar menu offers it, the toolbar's Action
   await dom.act(() => { dom.container.querySelector<HTMLButtonElement>(".fm-sidebar-top .fm-sidebar-item")!.click(); });
   await dom.waitFor(() => dom.container.querySelector('.fm-sidebar-top .fm-sidebar-item[aria-current="page"]') !== null);
   await rightClick(dom.container.querySelector(".fm-content")!);
-  await dom.waitFor(() => fileMenus.length === 1);
-  assert.equal(fileMenus[0]!.capabilities.terminal, undefined);
+  assert.equal(fileMenus.length, 0, "Recents offers no commands targeting the folder behind it");
   assert.equal(opened.length, 1);
+});
+
+test("Terminal runs the selected catalog action and refuses a Copilot install or arbitrary command", async () => {
+  for (const [action, command] of [["install", "curl -fsSL https://claude.ai/install.sh | bash"], ["signIn", "claude"]]) {
+    await openHarnessTerminal("claudeAgent", action, async plan => {
+      assert.equal(plan.command, "/usr/bin/open");
+      assert.deepEqual(plan.args.slice(0, 2), ["-b", "com.apple.Terminal"]);
+      const path = plan.args[2]!;
+      try { assert.equal((await readFile(path, "utf8")).trimEnd().split("\n").at(-1), command); }
+      finally { await rm(dirname(path), { recursive: true, force: true }); }
+    }, undefined, "darwin");
+  }
+  const managedLogin = "'/Users/test/App Support/engine/tools/github-copilot-cli/1.0.121/npm/bin'/copilot login";
+  await openHarnessTerminal("copilot", "signIn", async plan => {
+    const path = plan.args[2]!;
+    try { assert.equal((await readFile(path, "utf8")).trimEnd().split("\n").at(-1), managedLogin); }
+    finally { await rm(dirname(path), { recursive: true, force: true }); }
+  }, async () => managedLogin, "darwin");
+  for (const [app, action] of [["copilot", "install"], ["pi", "install"], ["claudeAgent", "echo arbitrary"], ["__proto__", "install"], ["claudeAgent", {}]]) {
+    await assert.rejects(openHarnessTerminal(app, action, async () => assert.fail("Terminal must stay closed")), /Unknown Terminal action/);
+  }
 });

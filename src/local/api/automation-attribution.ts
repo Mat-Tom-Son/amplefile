@@ -1,19 +1,19 @@
 /**
  * Telling a running automation run's own files apart (docs/automations.md):
- * what its steps' verbs and Pi's write and edit tools placed, moved away, or
+ * what its steps' verbs and the harness's file tools placed, moved away, or
  * removed, recorded by device and inode. This is bookkeeping only. Nothing
  * here may change an act's outcome, so every entry point swallows its own
  * failures, synchronous or not, and reserved metadata (`.amplefile/`, `.pi/`)
  * is never content.
  */
 
-import type { PiFileToolWrite } from "../agent/pi-client.js";
+import type { FileToolWrite } from "../agent/chat-turn.js";
 import { ampleFileAutomationPlacedFileIds } from "../automations/automation-file-observer.js";
 import { resolveConnectedFolderPath } from "../connected-folder.js";
 import type { LocalApiState } from "./state.js";
 
 /** Who acted: the Connected Folder the act names, and the turn it names as `--parent-task`. */
-export interface AutomationRunAct {
+interface AutomationRunAct {
   connectedFolderId?: string;
   parentTaskId?: string;
 }
@@ -81,8 +81,8 @@ export async function noteAutomationRunFiles(
   }
 }
 
-/** A file Pi's own write or edit tool touched, in a turn that is a running step's work. It never throws. */
-export async function notePiFileToolWrite(state: LocalApiState, event: PiFileToolWrite): Promise<void> {
+/** A file a harness file tool touched, in a turn that is a running step's work. It never throws. */
+export async function noteFileToolWrite(state: LocalApiState, event: FileToolWrite): Promise<void> {
   try {
     if (!event.taskId || !isAutomationRunWork(state, { parentTaskId: event.taskId })) return;
     const fileIds = await ampleFileAutomationPlacedFileIds([event.path]);

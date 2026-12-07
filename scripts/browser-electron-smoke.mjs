@@ -8,6 +8,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PDFDocument } from "pdf-lib";
 import { app, BrowserWindow, Menu, nativeImage, webContents } from "electron";
 
 import { BrowserStatusBubble } from "../dist/desktop/desktop/src/browser-status-bubble.js";
@@ -53,8 +54,22 @@ document.addEventListener('mousemove', event => { if (window.stopDrag && event.b
 /** The Stop a test arms; the page's first mouse move fires it. */
 let stopOnMove = null;
 let finishTransfer = null;
+const pdfFixture = PDFDocument.create().then(async doc => {
+  for (let i = 1; i <= 10; i++) doc.addPage().drawText(`Printed page ${i}`);
+  return Buffer.from(await doc.save());
+});
 
 const server = createServer((request, response) => {
+  if (request.url === "/paper") {
+    response.writeHead(200, { "content-type": "application/pdf" });
+    void pdfFixture.then(bytes => response.end(bytes));
+    return;
+  }
+  if (request.url === "/framed") {
+    response.writeHead(200, { "content-type": "text/html" });
+    response.end(`<button onclick="this.innerText='Done'">Framed control</button>`);
+    return;
+  }
   if (request.url === "/moved") {
     stopOnMove?.abort(new Error("Stopped by person"));
     response.writeHead(204);
@@ -165,7 +180,7 @@ async function run() {
     stopped.abort();
 
     // Agent interactions work in a background page, using real trusted input.
-    const interaction = await host.open({ url: `${base}/interactions`, owner: "chat-a" });
+    let interaction = await host.open({ url: `${base}/interactions`, owner: "chat-a" });
     console.log("[browser smoke] background interactions");
     const interactionTree = (await host.read({ tab: interaction.tab, mode: "structure" })).text;
     const interactionRef = (label) => {
@@ -178,7 +193,13 @@ async function run() {
     await host.hover({ tab: interaction.tab, ref: interactionRef("Hover menu"), owner: "chat-a" });
     assert.match((await host.read({ tab: interaction.tab, mode: "text" })).text, /Revealed by hover/);
     const modified = interactionRef("Modified click");
-    await host.click({ tab: interaction.tab, ref: modified, modifiers: ["Shift"] });
+    await inspect(`document.body.insertAdjacentHTML("beforeend", '<button id="cover" style="position:fixed;inset:0;width:100%;height:100%;z-index:10000">Close overlay</button>'); true`);
+    await assert.rejects(host.click({ tab: interaction.tab, ref: modified }), /covered by button "Close overlay"/);
+    // The button's id makes window.modified the element itself until a click sets it.
+    assert.equal(await inspect("Array.isArray(window.modified)"), "false");
+    await inspect("document.querySelector('#cover').remove(); true");
+    const clickEvidence = await host.click({ tab: interaction.tab, ref: modified, modifiers: ["Shift"] });
+    assert.match(clickEvidence.effect ?? "", /focused/);
     assert.equal(await inspect("JSON.stringify(window.modified)"), "[true,true]");
     if (process.platform === "linux") {
       // The file manager window is open; background pages share one native parent besides it.
@@ -222,7 +243,8 @@ async function run() {
     stopOnMove = dragStop;
     await inspect("window.stopDrag = true");
     await assert.rejects(host.drag({ tab: interaction.tab, from, to, signal: dragStop.signal }), /Stopped by person/);
-    assert.equal(await inspect("String(window.held)"), "false", "Stop releases a held mouse button");
+    // Stop answers at once; the release follows in the page's input queue.
+    await until(async () => await inspect("String(window.held)") === "false", "Stop releases a held mouse button");
     stopOnMove = null;
     await host.click({ tab: interaction.tab, ref: modified });
     assert.equal(await inspect("JSON.stringify(window.modified)"), "[false,true]", "the next click has no stuck modifier or button");
@@ -523,11 +545,10 @@ async function run() {
 
     // A page closed by Electron detaches its native view and stops a Worker's polling.
     let polled = false;
-    const execute = movedContents.executeJavaScriptInIsolatedWorld.bind(movedContents);
-    movedContents.executeJavaScriptInIsolatedWorld = (...args) => {
-      const result = execute(...args);
-      polled = true;
-      return result;
+    const sendToMoved = movedContents.debugger.sendCommand.bind(movedContents.debugger);
+    movedContents.debugger.sendCommand = (...args) => {
+      if (args[0] === "Runtime.callFunctionOn" || args[0] === "Runtime.evaluate") polled = true;
+      return sendToMoved(...args);
     };
     const waitingOnClosedPage = assert.rejects(host.wait({ tab: "persons1", text: "Never arrives", seconds: 30 }), /That browser tab closed/);
     await until(() => polled, "the Worker starts polling the moved page");
@@ -631,24 +652,26 @@ async function run() {
     browser.command(leaveId, { type: "leave-page" });
     await until(() => !pageState(leaveId), "Leave closes the tab");
 
-    // A Worker's navigation leaves such a page, and says so once.
+    // A Worker's navigation leaves the page and reports its request for confirmation once.
     const workerLeaves = await host.open({ url: `${base}/leave` });
     await pressIn(workerLeaves.tab);
     const moved = await host.navigate({ tab: workerLeaves.tab, to: `${base}/two` });
-    assert.equal(moved.title, "Two", "the action runs as called");
-    assert.equal(moved.leftUnconfirmed, true, "and its result says the page had asked to be confirmed");
+    assert.equal(moved.title, "Two");
+    assert.equal(moved.leftUnconfirmed, true);
     assert.equal((await host.read({ tab: workerLeaves.tab, mode: "text" })).tab.leftUnconfirmed, undefined, "said once");
-    // A Worker's click on a link does the same, and never raises the person's question.
+    // A Worker's click follows the link on the first call.
     await host.navigate({ tab: workerLeaves.tab, to: `${base}/leave` });
     await pressIn(workerLeaves.tab);
     const followed = await host.click({ tab: workerLeaves.tab, x: 30, y: 108 });
     assert.equal(followed.navigated, true);
+    assert.equal(followed.tab.title, "Two");
     assert.equal(followed.tab.leftUnconfirmed, true);
-    assert.equal(pageState(workerLeaves.tab).leaveQuestion, null, "the person is not asked about a Worker's action");
+    assert.equal(pageState(workerLeaves.tab).leaveQuestion, null);
     browser.close(workerLeaves.tab);
-    // A Worker's own Close Tab on such a page closes it, and says the page had asked.
+    // Only the opening Chat can close the tab. Its close result says the page had asked.
     const workerCloses = await host.open({ url: `${base}/leave`, owner: "smoke/chat-close" });
     await pressIn(workerCloses.tab);
+    await assert.rejects(host.close({ tab: workerCloses.tab, owner: "another-chat" }), /Another Chat opened/);
     assert.deepEqual(await host.close({ tab: workerCloses.tab, owner: "smoke/chat-close" }), { leftUnconfirmed: true });
     assert.equal(pageState(workerCloses.tab), undefined, "the tab is closed");
     const plainClose = await host.open({ url: `${base}/two`, owner: "smoke/chat-close" });
@@ -754,67 +777,68 @@ async function run() {
     await until(() => popupState()?.blockedPopup, "the second pop-up is blocked");
     browser.command(popupTab.tab, { type: "dismiss-blocked-popup" });
 
-    // A sign-in window obeys the same popup policy, using its own site rather than the tab's.
+    // Chromium keeps window.opener for sized pop-ups adopted into the Browser pane.
     const popupOrigin = base.replace("127.0.0.1", "localhost");
-    await host.evaluate({ tab: popupTab.tab, script: `(() => {
-      const button = document.createElement("button");
-      button.textContent = "Sign-in window";
-      button.onclick = () => window.open(${JSON.stringify(`${popupOrigin}/two`)}, "sign-in", "width=300,height=200");
-      document.body.append(button);
-      return true;
-    })()` });
-    const signInButton = /button "Sign-in window"[^\n]*\[ref=(e\d+)\]/.exec((await host.read({ tab: popupTab.tab, mode: "structure" })).text)?.[1];
-    assert.ok(signInButton);
-    await host.click({ tab: popupTab.tab, ref: signInButton });
-    const signInWindow = () => BrowserWindow.getAllWindows().find((candidate) => candidate !== window && candidate.webContents.getURL() === `${popupOrigin}/two`);
-    await until(signInWindow, "the sign-in window loads");
-    const popup = signInWindow();
-    // This is the one window here that is on the screen and takes focus (the app opens it, not the test), so a
-    // person's key press or click can land in it, and a pop-up counts its own presses toward opening a tab. Stand in
-    // for one, then hide the window, which takes no input, and load its page again, which forgets presses, before
-    // anything below is counted. Without this, a stray press during a build opened a tab and failed the count.
-    popup.webContents.sendInputEvent({ type: "keyDown", keyCode: "Shift" });
-    popup.hide();
-    const reloaded = new Promise((resolve) => popup.webContents.once("did-finish-load", resolve));
-    popup.webContents.reload();
-    await reloaded;
-    try {
-      assert.equal(await popup.webContents.executeJavaScript("navigator.userActivation.isActive"), false);
-      const beforeChildren = await tabCount();
-      const openTwo = `[window.open(${JSON.stringify(`${popupOrigin}/two`)}) !== null, window.open(${JSON.stringify(`${popupOrigin}/two`)}) !== null].join(":")`;
-      assert.equal(await popup.webContents.executeJavaScript(openTwo), "false:false", "a popup cannot open further tabs without a press");
-      assert.equal(await tabCount(), beforeChildren);
-      assert.deepEqual(popupState().blockedPopup, { url: `${popupOrigin}/two`, origin: popupOrigin });
-      browser.command(popupTab.tab, { type: "open-blocked-popup" });
-      assert.equal(await tabCount(), beforeChildren + 1, "Open it also handles a request from a popup window");
-      await popup.webContents.executeJavaScript(`window.open(${JSON.stringify(`${popupOrigin}/two`)}); true`);
-      assert.equal(popupState().blockedPopup.origin, popupOrigin);
-      browser.command(popupTab.tab, { type: "allow-popups" });
+    await host.evaluate({ tab: popupTab.tab, script: `const b = document.createElement("button"); b.textContent = "Open window"; b.onclick = () => window.open("${popupOrigin}/two", "secondary", "width=300,height=200"); document.body.append(b); true` });
+    const popupButton = /button "Open window"[^\n]*\[ref=(e\d+)\]/.exec((await host.read({ tab: popupTab.tab, mode: "structure" })).text)[1];
+    await host.click({ tab: popupTab.tab, ref: popupButton });
+    const openedPopup = () => host.tabs().then(tabs => tabs.find(t => t.opener === popupTab.tab && t.url === popupOrigin + "/two"));
+    await until(openedPopup, "the sized popup is a browser tab with its opener");
+    const popup = await openedPopup();
+    assert.ok(events.some(event => event.channel === "amplefile:browser:open-tab" && event.payload.pageId === popup.tab));
+    assert.equal((await host.evaluate({ tab: popup.tab, script: "!!window.opener" })).result, "true");
+    const nestedPopup = () => host.evaluate({ tab: popup.tab, script: "String(window.open('/two') !== null)" });
+    assert.equal((await nestedPopup()).result, "false");
+    await until(() => pageState(popup.tab)?.blockedPopup?.origin === popupOrigin, "the blocked pop-up belongs to its own site");
+    await browser.command(popup.tab, { type: "allow-popups" });
+    assert.equal((await nestedPopup()).result, "true");
+    assert.ok((await host.tabs()).some(child => child.opener === popup.tab));
+    assert.equal(popupState().sitePermissions.some(item => item.kind === "popups"), false);
+    await browser.command(popup.tab, { type: "forget-permission", kind: "popups" });
+    assert.equal((await nestedPopup()).result, "false");
+    await browser.command(popup.tab, { type: "dismiss-blocked-popup" });
+
+    // Frames, waits, and dialogs use a fresh interactions page; the first one closed above.
+    interaction = await host.open({ url: `${base}/interactions`, owner: "chat-a" });
+    for (const origin of [base, popupOrigin]) {
+      await inspect(`(() => { document.querySelector("iframe")?.remove(); const frame = document.createElement("iframe"); frame.src = "${origin}/framed"; document.body.prepend(frame); })()`);
+      let frame;
       await until(async () => {
-        const decisions = JSON.parse(await readFile(join(downloads, "site-permissions.json"), "utf8"));
-        return decisions.sites[popupOrigin]?.popups === "allow";
-      }, "the allowance belongs to the popup's site");
-      assert.equal(popupState().sitePermissions.some((item) => item.kind === "popups"), false, "the original tab's site is not granted popups");
-      await popup.webContents.executeJavaScript(openTwo);
-      assert.equal(await tabCount(), beforeChildren + 4, "a popup's saved site allowance is honored");
-      await until(async () => (await host.tabs()).some((item) => item.url.startsWith(popupOrigin)), "a tab on the popup's site loads");
-      const popupSiteTab = (await host.tabs()).find((item) => item.url.startsWith(popupOrigin));
-      browser.command(popupSiteTab.tab, { type: "forget-permission", kind: "popups" });
-      await until(() => !browser.states(window).find((state) => state.pageId === popupSiteTab.tab).sitePermissions.some((item) => item.kind === "popups"), "the popup site's allowance can be forgotten");
-      const afterAllowed = await tabCount();
-      assert.equal(await popup.webContents.executeJavaScript(openTwo), "false:false", "forgetting the popup's allowance blocks it again");
-      assert.equal(await tabCount(), afterAllowed);
-      browser.command(popupTab.tab, { type: "dismiss-blocked-popup" });
-      // A pop-up window whose page asks to be confirmed has nowhere to ask, and can still be closed.
-      await popup.webContents.loadURL(`${popupOrigin}/leave`);
-      await until(async () => await popup.webContents.executeJavaScript("document.getElementById('press').click(); navigator.userActivation.hasBeenActive && window.pressed === true", true), "the pop-up is pressed in");
-      popup.close();
-      await until(() => popup.isDestroyed(), "its close button closes it");
-    } finally {
-      if (!popup.isDestroyed()) popup.destroy();
+        const tree = await host.read({ tab: interaction.tab, mode: "structure" });
+        frame = tree.text.split("\n").find(line => line.startsWith("Frame ") && line.endsWith(origin + "/framed"))?.split(" ")[1];
+        return frame;
+      }, "embedded frame is listed");
+      const input = { tab: interaction.tab, frame };
+      assert.match((await host.read({ ...input, mode: "text" })).text, /Framed control/);
+      const tree = await host.read({ ...input, mode: "structure" });
+      const target = /button "Framed control"[^\n]*\[ref=([^\]]+)\]/.exec(tree.text)[1];
+      await host.click({ tab: interaction.tab, ref: target });
+      assert.equal((await host.wait({ ...input, text: "Done", seconds: 2 })).found, true);
     }
 
-    // Mute and zoom show on the tab.
+    await inspect(`setTimeout(() => document.body.insertAdjacentHTML('afterbegin', '<button id="later" disabled hidden>Later</button>'), 150); true`);
+    const control = { tab: interaction.tab, selector: "#later", seconds: 3 };
+    assert.equal((await host.wait({ ...control, state: "present" })).found, true);
+    assert.equal((await host.wait({ ...control, state: "visible", seconds: 0.1 })).found, false);
+    await inspect("document.querySelector('#later').hidden = false; true");
+    assert.equal((await host.wait({ ...control, state: "visible" })).found, true);
+    assert.equal((await host.wait({ ...control, state: "enabled", seconds: 0.1 })).found, false);
+    await inspect("document.querySelector('#later').disabled = false; true");
+    assert.equal((await host.wait({ ...control, state: "enabled" })).found, true);
+    assert.equal((await host.wait({ tab: interaction.tab, state: "network-idle", seconds: 3 })).found, true);
+
+    for (const [type, accept] of [["alert", true], ["confirm", false], ["prompt", true]]) {
+      await inspect(`setTimeout(() => { window.dialogResult = ${type}("Review changes"); }, 50); true`);
+      await until(async () => (await host.tabs()).find(t => t.tab === interaction.tab)?.dialog?.message === "Review changes", "the page dialog is readable");
+      await host.dialog({ tab: interaction.tab, accept, ...(type === "prompt" && { promptText: "Reviewed" }) });
+      assert.equal(await inspect("String(window.dialogResult)"), type === "alert" ? "undefined" : type === "confirm" ? "false" : "Reviewed");
+    }
+    const pdf = await host.open({ url: base + "/paper", owner: "chat-a" });
+    const pdfText = (await host.read({ tab: pdf.tab, mode: "pdf", page: 2 })).text;
+    assert.match(pdfText, /Page 2\nPrinted page 2/);
+    assert.match(pdfText, /Page 9\nPrinted page 9/);
+    assert.doesNotMatch(pdfText, /Printed page 10/);
+
     browser.command(popupTab.tab, { type: "mute", muted: true });
     assert.equal(popupState().muted, true);
     browser.command(popupTab.tab, { type: "zoom-in" });

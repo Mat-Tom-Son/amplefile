@@ -1,13 +1,21 @@
+import type { ChatQueueState } from "./queued-message-sync";
 import { apiGetRetryDelaysMs, eventStreamReconnectDelaysMs } from "../constants";
 import type { LocalEventStream } from "../types";
 import type { LocalEventConnectionFrame, LocalEventEnvelope } from "../../../src/shared/local-event-stream";
 import { createLocalEventMultiplexer } from "./local-event-multiplexer";
+import { requestedFixture } from "./fixture";
+
+type ApiRequestInit = Omit<RequestInit, "headers"> & { headers?: Record<string, string> };
 
 export class ApiError extends Error {
   constructor(readonly status: number, message: string, readonly code?: string) {
     super(message);
     this.name = "ApiError";
   }
+}
+
+export class ChatQueueConflict extends ApiError {
+  constructor(message: string, readonly current: ChatQueueState) { super(409, message, "queue_conflict"); }
 }
 
 export async function api<T>(
@@ -17,12 +25,12 @@ export async function api<T>(
   const method = (options.method ?? "GET").toUpperCase();
   const response = await fetchApiWithRetry(
     path,
-    async () => ({
+    {
       method,
-      headers: await apiHeaders(options.body === undefined ? undefined : { "content-type": "application/json" }),
+      headers: options.body === undefined ? undefined : { "content-type": "application/json" },
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
       signal: options.signal,
-    }),
+    },
     method === "GET" || options.idempotent ? [...apiGetRetryDelaysMs] : [],
   );
   if (!response.ok) throw await readApiError(response);
@@ -30,14 +38,14 @@ export async function api<T>(
   return response.json() as Promise<T>;
 }
 
-export async function fetchApiWithRetry(
+async function fetchApiWithRetry(
   path: string,
-  initFactory: () => Promise<RequestInit>,
+  init: ApiRequestInit,
   retryDelaysMs: readonly number[],
 ): Promise<Response> {
   for (let attempt = 0; ; attempt += 1) {
     try {
-      return await fetch(apiUrl(path), await initFactory());
+      return await fetchApi(path, init);
     } catch (error) {
       const message = rawErrorMessage(error);
       const retryDelay = retryDelaysMs[attempt];
@@ -52,7 +60,7 @@ export async function fetchApiWithRetry(
 }
 
 export async function apiForm<T>(path: string, body: FormData): Promise<T> {
-  const response = await fetch(apiUrl(path), { method: "POST", headers: await apiHeaders(), body });
+  const response = await fetchApi(path, { method: "POST", body });
   if (!response.ok) throw await readApiError(response);
   return response.json() as Promise<T>;
 }
@@ -166,13 +174,13 @@ export async function readEventStream(
   onOpen?: () => void,
   request?: { method: string; body: unknown },
 ): Promise<void> {
-  const response = await fetch(apiUrl(path), {
+  const response = await fetchApi(path, {
     ...(request ? { method: request.method, body: JSON.stringify(request.body) } : {}),
-    headers: await apiHeaders({
+    headers: {
       accept: "text/event-stream",
       ...(request ? { "content-type": "application/json" } : {}),
       ...(source.lastEventId ? { "last-event-id": source.lastEventId } : {}),
-    }),
+    },
     signal: controller.signal,
   });
   if (!response.ok) throw await readApiError(response);
@@ -234,21 +242,26 @@ export function dispatchSseFrame(frame: string, source: LocalEventStream): void 
   if (data) source.onmessage?.({ data, ...(source.lastEventId ? { lastEventId: source.lastEventId } : {}) });
 }
 
-export function apiUrl(path: string): string {
-  const baseUrl = window.ampleFileDesktop?.api.baseUrl;
-  return baseUrl ? new URL(path, baseUrl).toString() : path;
-}
-
-async function apiHeaders(extra: HeadersInit = {}): Promise<HeadersInit> {
-  const sessionHeaders = await window.ampleFileDesktop?.api.getSessionHeaders?.();
-  return { ...extra, ...(sessionHeaders ?? {}) };
+export async function fetchApi(path: string, init: ApiRequestInit = {}): Promise<Response> {
+  if (requestedFixture()) throw new Error("The preview uses sample data.");
+  const connection = await window.ampleFileDesktop?.api.getConnection?.();
+  return fetch(connection ? new URL(path, connection.baseUrl).toString() : path, {
+    ...init,
+    // The local API authenticates the desktop with its session header alone.
+    credentials: "omit",
+    headers: { ...init.headers, ...connection?.headers },
+  });
 }
 
 async function readApiError(response: Response): Promise<ApiError> {
   try {
-    const body = await response.json() as { error?: string | { message?: string; code?: string }; code?: string };
+    const body = await response.json() as { error?: string | { message?: string; code?: string }; code?: string } & Partial<ChatQueueState>;
     const nested = typeof body.error === "object" && body.error ? body.error : null;
     const message = typeof body.error === "string" ? body.error : nested?.message;
+    if (response.status === 409 && body.code === "queue_conflict" && typeof body.revision === "number"
+      && (body.queued === null || typeof body.queued?.content === "string")) {
+      return new ChatQueueConflict(message || "The queued message changed. Review it and try again.", { revision: body.revision, queued: body.queued });
+    }
     return new ApiError(response.status, message || response.statusText || `Request failed (${response.status}).`, body.code || nested?.code);
   } catch {
     return new ApiError(response.status, response.statusText || `Request failed (${response.status}).`);
@@ -263,7 +276,7 @@ export function rawErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export function userFriendlyErrorText(message: string): string {
+function userFriendlyErrorText(message: string): string {
   return isTransientNetworkError(message)
     ? "AmpleFile is still reconnecting. Wait a moment and try again; your local files remain available."
     : message;

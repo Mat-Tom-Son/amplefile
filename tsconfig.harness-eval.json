@@ -1,9 +1,6 @@
 {
   "extends": "./tsconfig.json",
   "include": [
-    "scripts/harness-eval/**/*.ts",
-    "scripts/helper-eval/**/*.ts",
-    "scripts/document-eval/**/*.ts",
     "scripts/amplefile-drive.ts",
     "scripts/amplefile-appearance.ts"
   ],

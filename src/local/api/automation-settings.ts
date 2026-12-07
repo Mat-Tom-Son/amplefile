@@ -35,6 +35,7 @@ import {
 } from "../automations/automation-declarations.js";
 import { resolveAmpleFileAutomationProposalPath, scanAmpleFileAutomationProposals } from "../automations/automation-proposal-scan.js";
 import type { AmpleFileAutomationProjection, AmpleFileAutomationServiceStatus } from "../automations/automation-service.js";
+import { automationNotFoundMessage } from "../automations/automation-store.js";
 import { ampleFileAgentRoot } from "../state-paths.js";
 import type { AmpleFileCliActSurface } from "../cli/act-receipts.js";
 import { AmpleFileCliError } from "../cli/protocol.js";
@@ -96,6 +97,7 @@ export interface AmpleFileAutomationSettingsSummary {
   automationId: string;
   title: string;
   health: "enabled" | "disabled" | "suspended" | "completed";
+  modelProblem?: string;
   trigger: AmpleFileActAutomationTriggerRef;
   fileWatch?: import("../automations/automation-file-observer.js").AmpleFileAutomationFileWatchStatus;
   stepCount: number;
@@ -284,7 +286,7 @@ export function createAmpleFileAutomationSettingsFacade(state: LocalApiState): A
         });
         return { value: enabled, detail: `Enabled automation ${enabled.automationId} from ${basename(proposalPath)}.` };
       });
-      const projection = await requireSettingsAutomation(state, result.value.automationId);
+      const projection = await requireAutomation(state, result.value.automationId);
       const history = await automationSettingsHistory(projection.declaration.id);
       return {
         automationId: result.value.automationId,
@@ -295,7 +297,7 @@ export function createAmpleFileAutomationSettingsFacade(state: LocalApiState): A
       };
     },
     async show(automationId) {
-      const projection = await requireSettingsAutomation(state, automationId);
+      const projection = await requireAutomation(state, automationId);
       const history = await automationSettingsHistory(projection.declaration.id);
       const summary = await automationSettingsSummary(projection, history);
       const connectedFolders = summary.connectedFolders;
@@ -327,11 +329,11 @@ export function createAmpleFileAutomationSettingsFacade(state: LocalApiState): A
       };
     },
     async history(automationId) {
-      await requireSettingsAutomation(state, automationId);
+      await requireAutomation(state, automationId);
       return await automationSettingsHistory(automationId);
     },
     async enable(automationId) {
-      const projection = await requireSettingsAutomation(state, automationId);
+      const projection = await requireAutomation(state, automationId);
       if (projection.health === "enabled") {
         throw new AmpleFileCliError("conflict", "This automation is already on.");
       }
@@ -378,7 +380,7 @@ export function createAmpleFileAutomationSettingsFacade(state: LocalApiState): A
       return result.value;
     },
     async run(automationId) {
-      const projection = await requireSettingsAutomation(state, automationId);
+      const projection = await requireAutomation(state, automationId);
       if (projection.health !== "enabled") throw automationHealthConflict(projection.health);
       const requestId = `settings:${randomUUID()}`;
       const receipt = { requestId, command: "automations.run", surface: "main-window" as const };
@@ -418,7 +420,7 @@ export function createAmpleFileAutomationSettingsFacade(state: LocalApiState): A
       };
     },
     async stop(automationId) {
-      const projection = await requireSettingsAutomation(state, automationId);
+      const projection = await requireAutomation(state, automationId);
       const result = await runDesktopSettingsAct(state, "automations.stop", async (requestId) => {
         const stopped = state.automations.stopRun(projection.declaration.id, { requestId, surface: "main-window" });
         if (!stopped) throw new AmpleFileCliError("conflict", "This automation has no active run.");
@@ -435,7 +437,7 @@ export function createAmpleFileAutomationSettingsFacade(state: LocalApiState): A
       };
     },
     async disable(automationId) {
-      const projection = await requireSettingsAutomation(state, automationId);
+      const projection = await requireAutomation(state, automationId);
       const result = await runDesktopSettingsAct(state, "automations.disable", async (requestId) => {
         const disabled = await runActOperation(() => state.automations.disable(projection.declaration.id, {
           requestId,
@@ -454,7 +456,7 @@ export function createAmpleFileAutomationSettingsFacade(state: LocalApiState): A
       };
     },
     async delete(automationId) {
-      const projection = await requireSettingsAutomation(state, automationId);
+      const projection = await requireAutomation(state, automationId);
       if (projection.health === "enabled") {
         throw new AmpleFileCliError("conflict", "Turn this automation off before deleting it.");
       }
@@ -484,7 +486,7 @@ export function createAmpleFileAutomationSettingsFacade(state: LocalApiState): A
       return { automations };
     },
     async requireConnectedFolderAutomation(connectedFolderId, automationId) {
-      const projection = await requireSettingsAutomation(state, automationId);
+      const projection = await requireAutomation(state, automationId);
       if (!ampleFileAutomationReferencedConnectedFolderIds(projection.declaration).includes(connectedFolderId)) {
         throw new AmpleFileCliError("notFound", "This automation does not touch this folder.");
       }
@@ -516,11 +518,11 @@ function folderAutomationView(
   };
 }
 
-async function requireSettingsAutomation(state: LocalApiState, automationId: string): Promise<AmpleFileAutomationProjection> {
+export async function requireAutomation(state: LocalApiState, automationId: string): Promise<AmpleFileAutomationProjection> {
   const id = automationId.trim();
   if (!id) throw new AmpleFileCliError("usage", "An automation id is required.");
   const projection = await runActOperation(() => state.automations.getAutomation(id));
-  if (!projection) throw new AmpleFileCliError("notFound", "No automation has this id on this machine.");
+  if (!projection) throw new AmpleFileCliError("notFound", automationNotFoundMessage);
   return projection;
 }
 
@@ -556,6 +558,7 @@ async function automationSettingsSummary(
     automationId: projection.declaration.id,
     title: projection.declaration.title,
     health: projection.health,
+    ...(projection.modelProblem ? { modelProblem: projection.modelProblem } : {}),
     trigger: toActAutomationTriggerRef(projection.declaration.trigger),
     ...(projection.fileWatch ? { fileWatch: projection.fileWatch } : {}),
     stepCount: projection.declaration.steps.length,

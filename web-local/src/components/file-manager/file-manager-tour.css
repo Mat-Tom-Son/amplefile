@@ -1,0 +1,112 @@
+.fm-tour {
+  position: fixed;
+  inset: 0;
+  z-index: 75;
+  pointer-events: none;
+  overflow: hidden;
+  --tour-dim: rgb(0 0 0 / 64%);
+}
+:root[data-theme="dark"] .fm-tour { --tour-dim: rgb(0 0 0 / 78%); }
+.fm-tour-ring {
+  position: absolute;
+  left: var(--spot-x);
+  top: var(--spot-y);
+  width: var(--spot-width);
+  height: var(--spot-height);
+  border-radius: 8px;
+  box-shadow: 0 0 0 200vmax var(--tour-dim);
+  /* The opening always exposes the target. Interpolating its bounds exposes unrelated files between steps. */
+  transition: none;
+}
+.fm-tour-outline {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--fm-accent) 78%, white), 0 0 0 5px var(--fm-accent-soft);
+  animation: amplefile-fade-in var(--amplefile-motion-base) ease-out;
+}
+.fm-tour:is([data-step="opening"], [data-step="connectAny"]), .fm-tour[data-target-visible="false"] { background: var(--tour-dim); }
+.fm-tour:is([data-step="opening"], [data-step="connectAny"]) .fm-tour-ring, .fm-tour[data-target-visible="false"] .fm-tour-ring { visibility: hidden; }
+.fm-tour-shield { position: absolute; inset: 0; pointer-events: auto; -webkit-app-region: no-drag; }
+.fm-tour[data-live="true"] .fm-tour-shield {
+  --r: calc(var(--spot-x) + var(--spot-width));
+  --b: calc(var(--spot-y) + var(--spot-height));
+  clip-path: polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, var(--spot-x) var(--spot-y), var(--spot-x) var(--b), var(--r) var(--b), var(--r) var(--spot-y), var(--spot-x) var(--spot-y));
+}
+.fm-tour-card {
+  position: absolute;
+  left: var(--card-x);
+  top: var(--card-y);
+  width: min(312px, calc(100% - 24px));
+  height: var(--card-height, auto);
+  border-radius: 13px;
+  background: var(--fm-card);
+  color: var(--fm-text);
+  box-shadow: 0 0 0 1px var(--fm-card-line), 0 8px 32px rgb(0 0 0 / 22%);
+  pointer-events: auto;
+  outline: none;
+  transition-property: none;
+  -webkit-app-region: no-drag;
+}
+.fm-tour:is([data-step="opening"], [data-step="connectAny"]) .fm-tour-card { width: min(356px, calc(100% - 24px)); }
+.fm-tour[data-step="model"] .fm-tour-card { width: min(430px, calc(100% - 24px)); }
+.fm-tour-card::before {
+  content: "";
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  background: var(--fm-card);
+  rotate: 45deg;
+}
+.fm-tour[data-side="center"] .fm-tour-card::before { display: none; }
+.fm-tour[data-side="right"] .fm-tour-card::before { left: -5px; top: calc(var(--arrow) - 6px); }
+.fm-tour[data-side="left"] .fm-tour-card::before { right: -5px; top: calc(var(--arrow) - 6px); }
+.fm-tour[data-side="top"] .fm-tour-card::before { bottom: -5px; left: calc(var(--arrow) - 6px); }
+.fm-tour[data-side="bottom"] .fm-tour-card::before { top: -5px; left: calc(var(--arrow) - 6px); }
+.fm-tour-scroll { position: relative; overflow: auto; height: 100%; max-height: calc(100dvh - 24px); border-radius: inherit; }
+.fm-tour-content {
+  padding: 20px;
+  background: var(--fm-card);
+}
+/* Only the outgoing content dissolves. The next step already occupies its
+   final bounds and stays fully opaque underneath. */
+.fm-tour-content[data-exit-ghost] {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  animation: amplefile-fade-in var(--amplefile-motion-base) var(--amplefile-ease-smooth) reverse both;
+}
+.fm-shell .fm-tour h2 { margin: 0; font-size: calc(17px * var(--fm-scale)); line-height: 1.25; font-weight: 650; }
+.fm-tour .amplefile-lockup { width: 148px; margin: 2px 0 12px; }
+.fm-tour-content > p { margin: 6px 0 0; font-size: calc(13px * var(--fm-scale)); color: var(--fm-text2); line-height: 1.48; }
+.fm-tour footer, .fm-tour-options { display: flex; align-items: center; gap: 8px; }
+.fm-tour footer { margin-top: 18px; }
+.fm-tour-options { flex-wrap: wrap; margin-top: 13px; }
+.fm-tour-dots { display: flex; align-items: center; gap: 4px; margin-right: auto; }
+.fm-tour-dots i { width: 5px; height: 5px; background: var(--fm-cap2); border-radius: 50%; }
+.fm-tour-dots i[data-current="true"] { background: var(--fm-accent); }
+/* One bordered group, one line per app: name and account, the status or a green Ready, then the button. */
+.fm-tour-app-list { margin-top: 2px; border: 1px solid var(--fm-line); border-radius: 10px; overflow: hidden; }
+.fm-tour-app-list > * + * { border-top: 1px solid var(--fm-line); }
+.fm-tour .provider-row { column-gap: 8px; padding: 5px 6px 5px 12px; }
+.fm-tour .provider-row-name { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; }
+.fm-tour .provider-row-name strong { flex: none; }
+.fm-tour .provider-row-name small { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.fm-tour .provider-row-action { min-width: 76px; }
+.fm-tour .provider-row-action > .ui-control { min-width: 76px; height: 24px; min-height: 24px; padding: 0 10px; font-size: calc(12px * var(--fm-scale)); }
+.fm-tour-other-apps { padding: 2px 0 0 12px; }
+.fm-tour-other-apps .ui-disclosure-toggle { color: var(--fm-text2); font-size: calc(12px * var(--fm-scale)); }
+.fm-tour-other-apps .provider-row { padding-left: 0; border-top: 1px solid var(--fm-line); }
+.fm-tour-model { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; margin: 10px 0 8px; }
+.fm-tour-model > span { font-size: calc(13px * var(--fm-scale)); font-weight: 500; }
+.fm-tour-model .model-catalog-trigger { height: 28px; border-radius: 6px; }
+.fm-tour-model .model-catalog-popover { grid-template-rows: auto minmax(0, 1fr); }
+.fm-tour-model .model-catalog-list { max-height: min(230px, 26dvh); }
+.fm-tour-note { margin: 8px 0 0; color: var(--fm-text2); font-size: calc(13px * var(--fm-scale)); }
+.fm-tour-check { margin-top: 8px; }
+
+:root[data-appearance-motion="reduce"] .fm-tour-outline { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .fm-tour-outline { animation: none; }
+}

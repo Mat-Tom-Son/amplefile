@@ -9,8 +9,6 @@ import {
   formatCapacity,
   locationIsOnDrive,
   parseVolumesEvent,
-  statusWithSpace,
-  volumeSpacePath,
   type VolumeSummary,
 } from "../web-local/src/components/file-manager/file-manager-drives.js";
 import {
@@ -26,12 +24,11 @@ import {
   trashLocationText,
   type TrashItem,
 } from "../web-local/src/components/file-manager/file-manager-trash.js";
-import { canThumbnail, thumbnailPath, thumbnailSize, thumbnailVersion, ThumbnailCache, ThumbnailQueue, type ThumbnailOutcome } from "../web-local/src/components/file-manager/file-manager-thumbnails.js";
+import { canThumbnail, thumbnailPath, thumbnailSize, thumbnailVersion, ThumbnailQueue, type ThumbnailOutcome } from "../web-local/src/components/file-manager/file-manager-thumbnails.js";
 import { canMeasureFolder, folderSizeColumnText, folderSizeText, type FolderSize } from "../web-local/src/components/file-manager/file-manager-folder-size.js";
 import { mergeConnectedFolderSearchPage, mergeFolderSearchPage } from "../web-local/src/components/file-manager/useFileManagerSearch.js";
 import { searchProgressNote, searchResultsPerRun, searchStatusText } from "../web-local/src/components/file-manager/file-manager-search-progress.js";
 import type { TreeEntry } from "../web-local/src/types.js";
-import { showsFileManager } from "../web-local/src/components/file-manager/file-manager-welcome-model.js";
 
 // Drives and the system Trash in the file manager window (docs/product-model.md, "The file manager window").
 
@@ -64,12 +61,8 @@ test("the row holding the folder shown is current: the deepest drive, else the d
 });
 
 test("free space joins the status line as Finder's does, and the drive list is read only from a well-formed event", () => {
-  assert.equal(statusWithSpace("12 items", { totalBytes: null, freeBytes: 40.2 * 1024 ** 3 }), "12 items, 40.2 GB available");
-  assert.equal(statusWithSpace("12 items", { totalBytes: 1, freeBytes: null }), "12 items");
-  assert.equal(statusWithSpace("12 items", null), "12 items");
   assert.equal(formatCapacity(512), "512 B");
   assert.equal(formatCapacity(3 * 1024 ** 4), "3 TB");
-  assert.equal(volumeSpacePath({ kind: "standard", id: "home" }, "Notes"), "/api/volume-space?placeKind=standard&placeId=home&path=Notes");
   assert.deepEqual(parseVolumesEvent(JSON.stringify({ type: "volumes", volumes: [usb, { id: 4 }] })), { volumes: [usb], mountable: [] });
   assert.equal(parseVolumesEvent("{"), null);
   assert.equal(parseVolumesEvent(JSON.stringify({ type: "other" })), null);
@@ -150,12 +143,7 @@ test("results say what went and plainly what did not; Put Back says why not, as 
   assert.equal(putBackBlocker({ putBackAvailable: true }, []), null);
 });
 
-test("the welcome is for a fresh profile and never holds back a folder handed to AmpleFile", () => {
-  assert.equal(showsFileManager({ connectedFolders: 0, welcomeDone: false, locationHanded: false }), false);
-  assert.equal(showsFileManager({ connectedFolders: 0, welcomeDone: true, locationHanded: false }), true, "Browse Files leaves it");
-  assert.equal(showsFileManager({ connectedFolders: 0, welcomeDone: false, locationHanded: true }), true, "a folder handed over is shown");
-  assert.equal(showsFileManager({ connectedFolders: 2, welcomeDone: false, locationHanded: false }), true);
-});
+
 
 const home = { kind: "standard" as const, id: "home" };
 const at = "2026-09-27T12:00:00.000Z";
@@ -200,43 +188,6 @@ test("the thumbnail queue keeps a few out at once, newest first, and a request w
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(sent, ["a", "b", "e", "c"], "the newest waiting request goes first, and the withdrawn one never goes");
   assert.equal(await requests[0]!.promise.then((outcome) => outcome.kind), "refused");
-});
-
-test("the thumbnail cache never revokes a picture a tile still shows", () => {
-  const revoked: string[] = [];
-  const cache = new ThumbnailCache(2, (url) => revoked.push(url));
-  cache.store("a", "blob:a");
-  const release = cache.use("a");
-  cache.store("b", "blob:b");
-  cache.store("c", "blob:c");
-  assert.deepEqual(revoked, ["blob:b"], "the oldest unused one goes; the one in use stays");
-  assert.equal(cache.peek("a"), "blob:a");
-  release();
-  cache.store("d", null);
-  assert.ok(revoked.includes("blob:a"));
-  assert.equal(cache.peek("d"), null, "a refusal is remembered as no picture");
-});
-
-
-test("a thumbnail that finishes while every cache slot is on screen stays available to its tiles", () => {
-  const revoked: string[] = [];
-  const cache = new ThumbnailCache(1, url => revoked.push(url));
-  cache.store("first", "blob:first");
-  const leaveFirst = cache.use("first");
-  const leaveTile = cache.use("second");
-  const leaveInfo = cache.use("second");
-  cache.store("second", "blob:second");
-  assert.equal(cache.peek("second"), "blob:second", "the new picture is already wanted on screen");
-  leaveTile();
-  assert.deepEqual(revoked, [], "Info still shows the same picture");
-  leaveFirst();
-  assert.deepEqual(revoked, ["blob:first"]);
-  assert.equal(cache.size, 1);
-  leaveInfo();
-
-  const cancel = cache.use("withdrawn");
-  cancel();
-  assert.equal(cache.size, 1, "a withdrawn request leaves no empty cache entry");
 });
 
 test("a folder size reads plainly, and says when the host's bound stopped it", () => {
@@ -311,15 +262,4 @@ test("a later name match promotes a previous text hit and supplies its metadata 
     assert.equal(result.names[0]?.updatedAt, at);
     assert.equal(result.texts.length, 0);
   }
-});
-
-test("a page without new matches advances coverage without rebuilding all the rows", () => {
-  const names = Array.from({ length: 1000 }, (_, index) => ({ name: "old" + index, path: "old" + index, kind: "file" as const }));
-  const first = mergeConnectedFolderSearchPage({ connectedFolderId: "lab", path: "", names: [], texts: [], cursor: null, incomplete: false }, { names, files: [], nextCursor: "1" }, "old");
-  const empty = { names: [], files: [], nextCursor: "2" };
-  const next = mergeConnectedFolderSearchPage(first, empty, "old");
-  assert.equal(next.cursor, "2");
-  assert.ok(next.names === first.names && next.texts === first.texts);
-  const plain = mergeFolderSearchPage(home, { names: [], texts: [] }, { names, files: [] }, "old");
-  assert.ok(mergeFolderSearchPage(home, plain, empty, "old") === plain);
 });

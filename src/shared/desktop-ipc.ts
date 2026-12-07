@@ -29,7 +29,6 @@ import type { FileMenuCapabilities, FileMenuCommand } from "./file-menu.js";
 import type { ConflictPolicy, FileManagerPlace, TransferAnswer } from "./file-transfer.js";
 import type { LinuxWindowChromeState } from "./linux-desktop-appearance.js";
 import type { LinuxFileManagerStatus } from "./linux-file-manager-settings.js";
-import type { ModelContextDiagnosticsBridge } from "./model-context-diagnostics.js";
 import type { RailTooltipRequest } from "./rail-tooltip.js";
 
 // ---------------------------------------------------------------------------
@@ -66,31 +65,9 @@ export interface DesktopUpdateStatus {
   updatesFrom?: "app" | "system";
 }
 
-/** Saved provider credentials, as far as the window may know: whether they are there, never what they are. */
+/** Settings asks for a provider's key again if its encrypted copies were set aside. */
 export interface SecureSettingsStatus {
-  encryptionAvailable: boolean;
-  configuredProviders: string[];
-  /**
-   * Saved provider credentials could not be decrypted (for example after the
-   * Safe Storage key was reset). They were set aside next to the settings file,
-   * never deleted, and the person needs to re-enter their credentials. Derived
-   * from the set-aside files, so it survives a restart; it clears once
-   * credentials are saved again.
-   */
   credentialsNeedReentry: boolean;
-}
-
-/** The packaged Pi runtime's health (desktop/src/pi-runtime.ts). */
-export interface PiRuntimeHealth {
-  ok: boolean;
-  configured: boolean;
-  version: string;
-  message?: string;
-}
-
-export interface DesktopRuntimeHealth {
-  pi: PiRuntimeHealth;
-  settings: SecureSettingsStatus;
 }
 
 export type CommandLineSkillTarget = "claude" | "codex";
@@ -130,10 +107,6 @@ export type RendererMenuCommand =
   | "check-for-updates"
   | "open-settings"
   | "open-about"
-  | "open-capabilities"
-  | "open-skills"
-  | "open-extensions"
-  | "open-command-palette"
   | "open-keyboard-shortcuts"
   | "toggle-hidden-files"
   | "new-tab"
@@ -285,7 +258,7 @@ export interface NativeTabMenuRequest {
  * The native right-click menu for the Connected Folder header (macOS), with the
  * same actions as the in-app menu other platforms show.
  */
-export type NativeConnectedFolderMenuCommand = "new-chat" | "customize" | "organize" | "reveal" | "manage" | "skills" | "settings"
+export type NativeConnectedFolderMenuCommand = "new-chat" | "customize" | "organize" | "reveal" | "manage"
   | "put-to-work" | "remove-from-sidebar" | "create-connected-folder" | "use-existing-folder" | "remove-connected-folder" | "open-in-new-tab" | "open-in-new-window"
   | "open-terminal";
 
@@ -294,11 +267,11 @@ export interface NativeConnectedFolderMenuRequest {
    * Which of the header's actions this Connected Folder offers. Organize asks
    * the Connected Folder's Worker to organize it. Manage Connected Folders
    * is there unless `manage` is false. The file manager's Action menu
-   * adds Skills & Extensions and Settings and leaves out Manage,
-   * since its sidebar lists the Connected Folders; older renderers omit all three.
+   * adds Settings and leaves out Manage, since its sidebar lists the
+   * Connected Folders; older renderers omit both.
    */
   actions: {
-    newChat: boolean; customize: boolean; organize: boolean; reveal: boolean; skills?: boolean; settings?: boolean; manage?: boolean;
+    newChat: boolean; customize: boolean; organize: boolean; reveal: boolean; manage?: boolean;
     /** The file manager's Standard Folders: register the folder, or take an added one off the sidebar. */
     putToWork?: boolean; removeFromSidebar?: boolean;
     /** The file manager's + beside Connected Folders. */
@@ -327,10 +300,7 @@ type Point = { x: number; y: number };
 /** Renderer → main requests: each channel's arguments and what it answers. */
 export interface DesktopInvokeChannels {
   "amplefile:clipboard:write": (content: ClipboardContent) => void;
-  "amplefile:diagnostics:request": (input: Parameters<ModelContextDiagnosticsBridge["request"]>[0]) => unknown;
-  "amplefile:diagnostics:close": () => void;
-  "amplefile:api:session-headers": () => Record<string, string>;
-  "amplefile:runtime:health": () => DesktopRuntimeHealth;
+  "amplefile:api:connection": () => { baseUrl: string; headers: Record<string, string> };
   "amplefile:settings:status": () => SecureSettingsStatus;
   "amplefile:shell:open-external": (url: string) => void;
 
@@ -352,6 +322,7 @@ export interface DesktopInvokeChannels {
   "amplefile:standard-folder:trash": (request: { standardFolderId: string; paths: string[] }) => StandardFolderTrashResult;
   "amplefile:standard-folder:add": () => { id: string; name: string } | null;
   "amplefile:place:open-link": (request: { place: FileManagerPlace; path: string; action: "open" | "reveal" }) => void;
+  "amplefile:setup:open-terminal": (app: "claudeAgent" | "copilot" | "pi", action: "install" | "signIn") => void;
   "amplefile:place:open-terminal": (location: Pick<WindowLocation, "place" | "path">) => void;
 
   "amplefile:file-clipboard:write": (request: FileClipboardWriteRequest) => boolean;
@@ -368,9 +339,10 @@ export interface DesktopInvokeChannels {
   "amplefile:window:chrome-state": () => LinuxWindowChromeState | null;
   "amplefile:menu:popup": (menuId: ApplicationMenuId, bounds: Point) => void;
 
+  "amplefile:agent:open-popover": (conversationId: string, childPath: string[]) => boolean;
   "amplefile:agent:open-agent-draft": (text: string) => boolean;
   "amplefile:agent:open-main": () => boolean;
-  "amplefile:agent:open-ai-models-settings": () => boolean;
+  "amplefile:agent:open-ai-models-settings": (destination?: "connect") => boolean;
 
   "amplefile:automations:list": () => AutomationsResponse;
   "amplefile:automations:proposals": () => AutomationProposalsResponse;
@@ -438,7 +410,8 @@ export interface DesktopEventChannels {
   "amplefile:menu:open-folder": () => void;
   "amplefile:menu-command": (command: RendererMenuCommand) => void;
   "amplefile:file-clipboard:cut-changed": (cut: FileClipboardCut | null) => void;
-  "amplefile:agent:open-settings": (scope?: "agent") => void;
+  "amplefile:agent:open-settings": (scope?: "agent" | "connect") => void;
+  "amplefile:agent:show-chat": (conversationId: string, childPath: string[]) => void;
   "amplefile:agent:staged": (items: AmpleFileAgentStagedItem[]) => void;
   "amplefile:window:accent-color-changed": (accent: string | null) => void;
   "amplefile:window:chrome-state-changed": (state: LinuxWindowChromeState | null) => void;
@@ -501,8 +474,7 @@ export interface AmpleFileDesktopBridge {
   desktop: true;
   clipboard?: ClipboardWriter;
   api: {
-    baseUrl: string;
-    getSessionHeaders: Invoke<"amplefile:api:session-headers">;
+    getConnection: Invoke<"amplefile:api:connection">;
   };
   app: {
     name: string;
@@ -512,7 +484,6 @@ export interface AmpleFileDesktopBridge {
     iconUrl: string;
   };
   runtime: {
-    getHealth: Invoke<"amplefile:runtime:health">;
     onRendererRecovered: Listen<"amplefile:runtime:renderer-recovered">;
   };
   connectedFolder: {
@@ -551,6 +522,8 @@ export interface AmpleFileDesktopBridge {
   placeLink?: {
     open: (place: FileManagerPlace, path: string, action: "open" | "reveal") => Answer<"amplefile:place:open-link">;
   };
+  /** Run one of the two catalog commands in macOS Terminal. */
+  openHarnessTerminal?: Invoke<"amplefile:setup:open-terminal">;
   /** Open Terminal Here; Linux and the Mac. */
   openTerminal?: Invoke<"amplefile:place:open-terminal">;
   /**
@@ -576,6 +549,7 @@ export interface AmpleFileDesktopBridge {
   agent: {
     /** The local path of a file dropped on the AmpleFile Agent panel. */
     getPathForFile?: (file: File) => string;
+    openPopover?: Invoke<"amplefile:agent:open-popover">;
     openAmpleFileAgentDraft?: Invoke<"amplefile:agent:open-agent-draft">;
     onOpenSettings: Listen<"amplefile:agent:open-settings">;
   };
@@ -711,6 +685,7 @@ export interface AmpleFileAgentPopoverBridge {
     hide: Send<"amplefile:agent:hide">;
     openMainWindow: Invoke<"amplefile:agent:open-main">;
     openAiModelsSettings: Invoke<"amplefile:agent:open-ai-models-settings">;
+    onShowChat?: Listen<"amplefile:agent:show-chat">;
     onStaged: Listen<"amplefile:agent:staged">;
   };
   window: {

@@ -343,7 +343,7 @@ test("Customize's Smart Search switches turn the folder off and picture reading 
   const view = await mountWindow(t, state);
   const section = await view.openSmartSearch();
   const switches = () => [...section.querySelectorAll<HTMLInputElement>('input[role="switch"]')];
-  assert.deepEqual(switches().map((item) => item.closest("label")!.querySelector(".smart-search-switch-text > span")!.textContent), ["Smart Search for This Folder", "Read Text in Pictures and Scans"]);
+  assert.deepEqual(switches().map((item) => item.labels?.[0]?.textContent?.split("Finds words")[0]), ["Smart Search for This Folder", "Read Text in Pictures and Scans"]);
   assert.deepEqual(switches().map((item) => item.checked), [true, true]);
   assert.equal([...section.querySelectorAll("button")].some((button) => /Turn Off|Turn On/.test(button.textContent ?? "")), false, "the switches say it; no button repeats them");
   await view.click(switches()[1]!);
@@ -353,10 +353,11 @@ test("Customize's Smart Search switches turn the folder off and picture reading 
   await view.click(switches()[0]!);
   await view.dom.waitFor(() => state.indexPuts.length === 2);
   assert.deepEqual(state.indexPuts[1], { mode: "off" });
-  await view.dom.waitFor(() => section.querySelector(".fm-index-text")?.textContent === "Smart Search Is Off for This Folder");
-  assert.equal(switches().length, 0, "only Info enables an off folder");
+  await view.dom.waitFor(() => switches().length === 1 && !switches()[0]!.checked);
   await view.dom.waitFor(() => view.tile()?.getAttribute("aria-label") === "Turn On Smart Search");
-  assert.ok(view.tile()!.querySelector(".fm-index-mark.is-off"));
+  await view.click(switches()[0]!);
+  await view.dom.waitFor(() => switches().length === 2 && switches()[0]!.checked);
+  assert.deepEqual(state.indexPuts[2], { mode: "on" });
 });
 
 test("Smart Search's details say why ranking is by words only", async (t) => {
@@ -421,7 +422,7 @@ test("Related is fetched when the selection settles, not on every move, and is h
   await view.click(view.row("b.md"));
   await view.dom.act(() => new Promise((resolve) => setTimeout(resolve, 450)));
   assert.equal(view.container.querySelector(".fm-related"), null);
-  assert.ok(view.container.querySelector(".fm-hd"), "Info is still showing the file");
+  assert.ok([...view.container.querySelectorAll("aside h2")].some(heading => heading.textContent === "b.md"), "Info still identifies the selected file");
   assert.deepEqual(state.similar, ["c.md", "a.md", "b.md"]);
 });
 

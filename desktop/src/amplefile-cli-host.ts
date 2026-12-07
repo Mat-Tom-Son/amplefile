@@ -18,13 +18,12 @@ export {
   ampleFileCliInstanceData,
   ampleFileCliRequestIdFromArgv,
   ampleFileCliRequestIdFromInstanceData,
-  ampleFileInspectContextFromArgv,
   ampleFileSecondInstanceIntent,
   type AmpleFileCliInstanceData,
   type AmpleFileSecondInstanceIntent,
 } from "./launch-arguments.js";
 
-export interface AmpleFileDesktopCliHostOptions {
+interface AmpleFileDesktopCliHostOptions {
   stateRoot: string;
   kernel: AmpleFileCliKernel;
   version: string;

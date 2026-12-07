@@ -4,6 +4,7 @@ import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
+import { holdOrFail, startFakeEngineChats } from "./support/engine.js";
 
 import { AmpleFileCliActReceipts } from "../src/local/cli/act-receipts.js";
 import { startLocalApi } from "../src/local/server.js";
@@ -234,17 +235,12 @@ test("a several-row delete is checked whole first, and a row that fails partway 
 
 test("a several-row delete refuses while the Connected Folder has work running", async (t) => {
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-files-batch-agent-"));
-  const agentDir = join(sandbox, "agent");
-  await mkdir(join(agentDir, "extensions"), { recursive: true });
-  await writeFile(join(agentDir, "extensions", "hold.ts"), `export default function (pi) {
-    pi.registerCommand("hold", { description: "Hold a test turn", handler: async () => {} });
-  }\n`, "utf8");
   const held: Array<{ taskId: string; release: () => void }> = [];
   let releasing = false;
   // Released before the API closes; a turn that starts during shutdown is let go at once.
   t.after(() => { releasing = true; held.splice(0).forEach((turn) => turn.release()); });
   const batch = await setup(t, {
-    piRuntimeProvider: { async resolveRuntime() { return { agentDir }; } },
+    engine: (await startFakeEngineChats(holdOrFail(0))).engine,
     beforeAgentPrompt: async (event) => { if (!releasing) await new Promise<void>((release) => held.push({ taskId: event.taskId, release })); },
   });
   t.after(() => rm(sandbox, { recursive: true, force: true }));

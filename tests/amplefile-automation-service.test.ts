@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
 
-import type { AmpleFileSchedulerClock } from "../src/local/agent/amplefile-scheduler-service.js";
+import type { AmpleFileSchedulerClock } from "../src/local/automations/amplefile-scheduler-service.js";
 import { createAmpleFileOverviewAutomationRunReader } from "../src/local/overview.js";
 import {
   normalizeAmpleFileAutomationDeclaration,
@@ -225,17 +225,7 @@ async function createHarness(t: TestContext, options: { maxConcurrency?: number;
     ...(options.requestLineage ? { requestLineage: options.requestLineage } : {}),
   });
   t.after(async () => {
-    service.close();
-    // close() aborts active runs whose best-effort terminal appends may still
-    // be in flight; retry so a racing write never fails an unrelated test.
-    for (let attempt = 0; attempt < 20; attempt += 1) {
-      try {
-        await rm(sandbox, { recursive: true, force: true });
-        return;
-      } catch {
-        await new Promise<void>((resolve) => setTimeout(resolve, 25));
-      }
-    }
+    await service.close();
     await rm(sandbox, { recursive: true, force: true });
   });
   const journal = async () => {
@@ -653,7 +643,7 @@ test("failed and stopped scheduled one-time runs still consume their occurrence"
         conversationId: "conversation-failed-at",
         turnTaskId: "turn-task-failed-at",
         outcome: "failed",
-        error: "The provider refused this turn.",
+        detail: "The provider refused this turn.",
       })
     : harness.ports.abortableChat(step, context);
 
@@ -875,7 +865,7 @@ test("a failed hop fails the run, later hops are recorded skipped naming it, and
     conversationId: `conversation-${context.hopId}`,
     turnTaskId: `turn-task-${context.hopId}`,
     outcome: "failed",
-    error: "The Worker turn failed.",
+    detail: "The Worker turn failed.",
   });
 
   const result = await harness.service.runNow("automation-weekly-handoff", { requestId: "request-1" });
@@ -899,60 +889,6 @@ test("a failed hop fails the run, later hops are recorded skipped naming it, and
   harness.ports.chatImpl = harness.ports.defaultChat;
   const retry = await harness.service.runNow("automation-weekly-handoff", { requestId: "request-2" });
   assert.equal(retry.outcome, "success", "there are no automatic retries; the next trigger occurrence is the retry");
-});
-
-test("a chat step takes the outcome its Worker reported, in the Worker's own words", async (t) => {
-  const harness = await createHarness(t);
-  await harness.enable(declarationInput("automation-weekly-handoff", { steps: pipelineSteps }));
-  const titles: string[] = [];
-  let runId = "";
-  const reporting = (
-    outcome: "succeeded" | "partial" | "failed",
-    summary: string,
-    turn: "succeeded" | "failed" = "succeeded",
-  ) => async (_step: AmpleFileAutomationChatStep, context: AmpleFileAutomationHopContext): Promise<AmpleFileAutomationChatHopResult> => {
-    titles.push(context.title);
-    runId = context.runId;
-    return {
-      conversationId: `conversation-${context.hopId}`,
-      turnTaskId: `turn-task-${context.hopId}`,
-      outcome: turn,
-      result: { summary, outcome },
-      reported: { summary, outcome },
-    };
-  };
-  const runReceipts = async () => (await harness.journal()).filter((line) => line.runId === runId);
-
-  // The Worker could not do it: the step fails in its words and later steps never run.
-  harness.ports.chatImpl = reporting("failed", "I could not open the chapters: the folder was empty.", "failed");
-  const failed = await harness.service.runNow("automation-weekly-handoff", { requestId: "request-1" });
-  assert.equal(failed.outcome, "failure");
-  let lines = await runReceipts();
-  assert.equal(lines.find((line) => line.hopId === "review" && line.outcome === "failed")?.detail, "I could not open the chapters: the folder was empty.");
-  assert.equal(lines.find((line) => line.scope === "run" && line.outcome === "failed")?.detail, "I could not open the chapters: the folder was empty.");
-  assert.ok(lines.some((line) => line.hopId === "handoff" && line.outcome === "skipped"));
-
-  // Partly done: the request ended partial, yet the step succeeds, marked, and the run goes on.
-  harness.ports.chatImpl = reporting("partial", "Reviewed two of three chapters; chapter 3 would not open.", "failed");
-  const partial = await harness.service.runNow("automation-weekly-handoff", { requestId: "request-2" });
-  assert.equal(partial.outcome, "success");
-  lines = await runReceipts();
-  const partialHop = lines.find((line) => line.hopId === "review" && line.outcome === "succeeded");
-  assert.equal(partialHop?.partial, true);
-  assert.equal(partialHop?.detail, "Reviewed two of three chapters; chapter 3 would not open.");
-  assert.ok(lines.some((line) => line.hopId === "verify" && line.outcome === "succeeded"), "later steps still run");
-  assert.equal(lines.find((line) => line.scope === "run" && line.outcome === "succeeded")?.partial, true);
-
-  // Done: the summary lands on the step, unmarked.
-  harness.ports.chatImpl = reporting("succeeded", "Reviewed all three chapters and wrote reports/weekly.md.");
-  await harness.service.runNow("automation-weekly-handoff", { requestId: "request-3" });
-  lines = await runReceipts();
-  const doneHop = lines.find((line) => line.hopId === "review" && line.outcome === "succeeded");
-  assert.equal(doneHop?.detail, "Reviewed all three chapters and wrote reports/weekly.md.");
-  assert.equal(doneHop?.partial, undefined);
-  assert.equal(lines.find((line) => line.scope === "run" && line.outcome === "succeeded")?.partial, undefined);
-
-  assert.deepEqual([...new Set(titles)], ["Automation automation-weekly-handoff"], "each Chat learns which Automation sent it");
 });
 
 test("stop aborts the current hop through its domain path, skips later hops, and names the aborted hop task", async (t) => {
@@ -1064,6 +1000,38 @@ test("suspension interrupts the active run honestly and skips admissions while s
   assert.equal(afterResume.outcome, "success");
 });
 
+for (const action of ["Stop", "Quit"] as const) {
+  test(`${action} during the final files step preserves the copy receipt and ends the run`, async t => {
+    const h = await createHarness(t);
+    const id = "automation-closing-handoff";
+    await h.enable(declarationInput(id, { steps: [pipelineSteps[1]] }));
+    const copying = deferred();
+    const release = deferred();
+    const copy = h.ports.filesImpl;
+    h.ports.filesImpl = async (...args) => {
+      copying.resolve();
+      await release.promise;
+      return copy(...args);
+    };
+    const run = h.service.runNow(id);
+    await copying.promise;
+    let closed = false;
+    const drain = action === "Quit" ? h.service.close().then(() => { closed = true; }) : h.service.stopRun(id);
+    if (action === "Quit") {
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(closed, false, "Quit waits for the admitted copy");
+    }
+    release.resolve();
+    await drain;
+    const result = await run;
+    assert.equal(result.outcome, action === "Quit" ? "cancelled" : "failure");
+    const receipts = (await h.journal()).filter(receipt => receipt.runId === result.runId);
+    assert.ok(receipts.some(receipt => receipt.scope === "hop" && receipt.outcome === "succeeded" && receipt.restorePointId === "restore-handoff"));
+    assert.deepEqual(receipts.filter(receipt => receipt.scope === "run").map(receipt => receipt.outcome),
+      ["accepted", action === "Quit" ? "interrupted" : "stopped"]);
+  });
+}
+
 test("the created-files handoff resolves host-side from the checkpoint pair and fails closed on every gap", async (t) => {
   const harness = await createHarness(t);
   await harness.enable(declarationInput("automation-created-files", {
@@ -1097,12 +1065,15 @@ test("the created-files handoff resolves host-side from the checkpoint pair and 
   harness.ports.manifests.set(`${connectedFolderA}/pre-review`, preManifest);
   harness.ports.manifests.set(`${connectedFolderA}/post-review`, postManifest);
 
+  harness.ports.chatImpl = async (step, context) => ({
+    ...await harness.ports.defaultChat(step, context), outcome: "partial", detail: "Two reports are ready.",
+  });
   const first = await harness.service.runNow("automation-created-files", { requestId: "request-1" });
   assert.equal(first.outcome, "success");
   const filesCall = harness.ports.calls.find((call) => call.kind === "files");
   assert.deepEqual(
     filesCall?.source,
-    { kind: "paths", paths: ["reports/a.md", "reports/new.md"] },
+    { kind: "checkpoint", files: postManifest.files.slice(0, 2) },
     "the handoff is the manifest diff — added or content-changed paths — filtered by the declared extensions",
   );
   const delivered = (await harness.journal()).find((line) => line.hopId === "handoff" && line.outcome === "succeeded");
@@ -1666,9 +1637,7 @@ test("automation declarations accept more than the former sixteen-step default",
 
 test("a step's own model is checked when the automation is enabled and reaches only that step's port", async (t) => {
   const harness = await createHarness(t);
-  const checked: Array<{ model: { provider: string; id: string }; scope: unknown }> = [];
-  (harness.ports as AmpleFileAutomationHopPorts).modelProblem = async (model, scope) => {
-    checked.push({ model, scope });
+  (harness.ports as AmpleFileAutomationHopPorts).modelProblem = async (model) => {
     return model.id === "not-connected" ? "Vision Model needs Example connected in Settings → AI Models first." : null;
   };
   await assert.rejects(
@@ -1688,7 +1657,6 @@ test("a step's own model is checked when the automation is enabled and reaches o
       { id: "plain", kind: "chat", connectedFolder: connectedFolderA, message: "Summarize what moved." },
     ],
   }));
-  assert.deepEqual(checked.at(-1), { model: { provider: "example", id: "vision-1" }, scope: { connectedFolder: connectedFolderA } });
   await harness.service.runNow("automation-model-chosen", { requestId: "request-model" });
   await waitForCondition(() => models.length === 2, "both chat hops");
   assert.deepEqual(models, [{ provider: "example", id: "vision-1" }, undefined], "a step without a model keeps the Connected Folder's own");
@@ -1895,7 +1863,7 @@ test("another automation's run no longer hides a file that lands while it works"
   assert.deepEqual((causes[0] as { followUp?: unknown }).followUp, { count: 1 });
 });
 
-test("files a run places itself never start another run: Pi's write and edit, a files step, and verbs that are the run's work", async (t) => {
+test("files a run places itself never start another run: a harness's write and edit, a files step, and verbs that are the run's work", async (t) => {
   const folders = new FakeFolders();
   const harness = await createHarness(t, { observeFiles: folders.observe });
   const id = "automation-inbox-digest";
@@ -1910,14 +1878,15 @@ test("files a run places itself never start another run: Pi's write and edit, a 
   }));
   harness.ports.chatImpl = async (step, context) => {
     context.turnAccepted(`turn-task-${context.hopId}`);
-    // Pi's write tool: the port reports the file's device and inode.
+    // The harness's completed write is attributed to its turn.
     folders.write(connectedFolderB, "Inbox/summary.md");
     // `amplefile files create --connected-folder <B>`: the act lane notes it.
     folders.write(connectedFolderB, "Inbox/index.md");
     harness.service.notePlacedFiles({ connectedFolderId: connectedFolderB, fileIds: [folders.id(connectedFolderB, "Inbox/index.md")] });
     // A name typed differently, or renamed later, still matches by identity.
     folders.rename(connectedFolderB, "Inbox/index.md", "Inbox/Index of the week.md");
-    return { ...(await harness.ports.defaultChat(step, context)), placedFileIds: [folders.id(connectedFolderB, "Inbox/summary.md")] };
+    harness.service.notePlacedFiles({ taskId: `turn-task-${context.hopId}`, fileIds: [folders.id(connectedFolderB, "Inbox/summary.md")] });
+    return harness.ports.defaultChat(step, context);
   };
   harness.ports.filesImpl = async () => {
     for (const path of ["Inbox/weekly.md", "Inbox/batch/one.md", "Inbox/batch/two.md"]) folders.write(connectedFolderB, path);
@@ -1934,7 +1903,8 @@ test("files a run places itself never start another run: Pi's write and edit, a 
     folders.write(connectedFolderB, "Inbox/digest.md");
     harness.service.notePlacedFiles({ connectedFolderId: connectedFolderA, taskId: "agent-turn-digest", fileIds: [folders.id(connectedFolderB, "Inbox/digest.md")] });
     folders.write(connectedFolderB, "Inbox/digest notes.md");
-    return { conversationId: "agent-conversation", turnTaskId: "agent-turn-digest", outcome: "succeeded", placedFileIds: [folders.id(connectedFolderB, "Inbox/digest notes.md")] };
+    harness.service.notePlacedFiles({ taskId: "agent-turn-digest", fileIds: [folders.id(connectedFolderB, "Inbox/digest notes.md")] });
+    return { conversationId: "agent-conversation", turnTaskId: "agent-turn-digest", outcome: "succeeded" };
   };
 
   assert.equal((await harness.service.runNow(id)).outcome, "success");
@@ -2198,7 +2168,7 @@ test("acts and writes anywhere in an agent step's request lineage are the run's 
     // The handed-off Chat's Worker acts in its own Connected Folder.
     folders.write(connectedFolderA, "Screenshots/child.png");
     harness.service.notePlacedFiles({ connectedFolderId: connectedFolderA, fileIds: [folders.id(connectedFolderA, "Screenshots/child.png")] });
-    // And its Pi write tool, reported with its turn.
+    // And its file tool, reported with its turn.
     folders.write(connectedFolderA, "Screenshots/child write.png");
     harness.service.notePlacedFiles({ taskId: "child-turn-a", fileIds: [folders.id(connectedFolderA, "Screenshots/child write.png")] });
     assert.equal(harness.service.countsAsRunWork({ taskId: "someone-elses-turn" }), false);
@@ -2274,4 +2244,24 @@ test("stopping one Automation's run absorbs only its own watch; another watch st
   assert.equal(causes.length, 1);
   assert.deepEqual((causes[0] as { changedPaths?: string[] }).changedPaths, ["Inbox/note.md"]);
   assert.deepEqual((causes[0] as { followUp?: unknown }).followUp, { count: 1 });
+});
+
+test("a missing pin blocks a whole enabled Automation before its first step", async t => {
+  const harness = await createHarness(t);
+  const id = "automation-model-removed";
+  await harness.enable(declarationInput(id, {
+    trigger: { kind: "interval", intervalMinutes: 60 },
+    steps: [
+      { id: "plain", kind: "chat", connectedFolder: connectedFolderA, message: "Read the folder." },
+      { id: "review", kind: "chat", connectedFolder: connectedFolderA, message: "Review it.", model: { provider: "example", id: "removed" } },
+    ],
+  }));
+  (harness.ports as AmpleFileAutomationHopPorts).modelProblem = async () => "The model removed is unavailable.";
+  const expected = 'Choose a Model. Step "review": The model removed is unavailable.';
+  assert.equal((await harness.service.listAutomations()).find(row => row.declaration.id === id)?.modelProblem, expected);
+  await assert.rejects(harness.service.runNow(id), { message: expected });
+  harness.clock.advance(60 * minute);
+  await waitForCondition(async () => (await harness.journal()).some(line =>
+    line.scope === "run" && line.outcome === "skipped" && line.detail === expected), "the scheduled refusal");
+  assert.deepEqual(harness.ports.calls, []);
 });

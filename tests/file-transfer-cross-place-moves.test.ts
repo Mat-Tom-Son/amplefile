@@ -8,6 +8,7 @@ import test from "node:test";
 import { ampleFileCliBrokerPaths } from "../src/local/cli/broker.js";
 import { setFileOperationBoundaryHookForTests, type FileOperationBoundary, type FileOperationProgress } from "../src/local/file-operations.js";
 import { setSystemTrashHandler } from "../src/local/move-to-system-trash.js";
+import { reply, startFakeEngineChats } from "./support/engine.js";
 import { startLocalApi } from "../src/local/server.js";
 import { setCrossPlaceMoveRenameForTests } from "../src/local/api/place-routes.js";
 import { isPartialUndo, moveBackPlan, movesUndo, type MoveAnswer, type MoveBackHost } from "../web-local/src/components/file-manager/file-manager-undo.js";
@@ -195,24 +196,19 @@ test("a move out of a Connected Folder into a plain folder refuses, before copyi
 
 test("a move out of a Connected Folder into a plain folder waits for that Connected Folder's outstanding work, as a delete does", async (t) => {
   const sandbox = await realpath(await mkdtemp(join(tmpdir(), "amplefile-cross-place-busy-")));
-  await mkdir(join(sandbox, "agent", "extensions"), { recursive: true });
-  const released = join(sandbox, "released");
-  await writeFile(join(sandbox, "agent", "extensions", "hold.ts"), `import { existsSync } from "node:fs";
-export default function (pi) {
-  pi.registerCommand("hold", {
-    description: "Hold a test turn",
-    handler: async () => { while (!existsSync(${JSON.stringify(released)})) await new Promise((resolve) => setTimeout(resolve, 25)); },
+  const turnMayFinish = Promise.withResolvers<void>();
+  const { engine } = await startFakeEngineChats((id, send, turn) => {
+    void turnMayFinish.promise.then(() => reply("Done.")(id, send, turn));
   });
-}\n`, "utf8");
   const api = await startLocalApi({
+    engine,
     port: 0,
     stateBase: join(sandbox, "state"),
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
-    piRuntimeProvider: { async resolveRuntime() { return { agentDir: join(sandbox, "agent") }; } },
   });
   t.after(async () => {
-    await writeFile(released, "").catch(() => undefined);
+    turnMayFinish.resolve();
     await api.close();
     await rm(sandbox, { recursive: true, force: true });
   });
@@ -224,7 +220,7 @@ export default function (pi) {
   const plain = join(sandbox, "Plain");
   await mkdir(plain);
   await writeFile(join(source.connectedFolderRoot, "notes.md"), "notes");
-  const sent = await api.actFacade.sendMessage({ connectedFolder: source.id, newConversation: true, content: "/hold" });
+  const sent = await api.actFacade.sendMessage({ connectedFolder: source.id, newConversation: true, content: "Review the notes." });
   const status = () => api.actFacade.conversationStatus({ connectedFolder: source.id, conversationId: sent.conversationId });
   await waitFor(async () => (await status()).state === "running");
   const body = { mode: "move", sources: [inFolder(source, "notes.md")], target: onDisk(plain) };
@@ -244,7 +240,7 @@ export default function (pi) {
   assert.equal(await readFile(join(plain, "notes.md"), "utf8"), "newer notes", "the original stays");
   assert.equal(await readFile(join(source.connectedFolderRoot, "notes.md"), "utf8"), "notes", "nothing was replaced");
 
-  await writeFile(released, "");
+  turnMayFinish.resolve();
   await waitFor(async () => (await status()).state !== "running");
   await rm(join(plain, "notes.md"));
   const settled = await transfer(call, body);

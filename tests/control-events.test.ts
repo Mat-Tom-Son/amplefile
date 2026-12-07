@@ -6,7 +6,7 @@ import { subscribeControlEvents } from "../web-local/src/lib/control-events.js";
 test("control hints share one visible connection and requery after hiding/reopening", async () => {
   const previous = { window: globalThis.window, document: globalThis.document, fetch: globalThis.fetch };
   const document = Object.assign(new EventTarget(), { visibilityState: "visible" });
-  const window = Object.assign(new EventTarget(), { setTimeout, clearTimeout });
+  const window = Object.assign(new EventTarget(), { location: new URL("http://localhost:5173/"), setTimeout, clearTimeout });
   Object.defineProperty(globalThis, "document", { configurable: true, writable: true, value: document });
   Object.defineProperty(globalThis, "window", { configurable: true, writable: true, value: window });
   const connections: Array<{ controller: ReadableStreamDefaultController<Uint8Array>; signal: AbortSignal }> = [];

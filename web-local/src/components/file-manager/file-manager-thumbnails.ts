@@ -1,6 +1,6 @@
 import { useCallback, useSyncExternalStore } from "react";
 
-import { apiUrl } from "../../lib/api";
+import { fetchApi } from "../../lib/api";
 import type { TreeEntry } from "../../types";
 import { placeApiBase, type FileManagerPlace } from "./file-manager-places";
 
@@ -51,7 +51,7 @@ export function thumbnailPath(place: FileManagerPlace | string, entry: Pick<Tree
 
 /** What one fetch ends in: a picture, a refusal to remember (show the icon), or a refusal worth asking again later. */
 export type ThumbnailOutcome = { kind: "image"; blob: Blob } | { kind: "refused" } | { kind: "retry" };
-export type ThumbnailFetcher = (path: string, signal: AbortSignal) => Promise<ThumbnailOutcome>;
+type ThumbnailFetcher = (path: string, signal: AbortSignal) => Promise<ThumbnailOutcome>;
 
 interface QueueEntry { path: string; controller: AbortController; resolve: (outcome: ThumbnailOutcome) => void; started: boolean }
 
@@ -168,8 +168,7 @@ export class ThumbnailCache {
 }
 
 async function fetchThumbnail(path: string, signal: AbortSignal): Promise<ThumbnailOutcome> {
-  const headers = await window.ampleFileDesktop?.api.getSessionHeaders?.();
-  const response = await fetch(apiUrl(path), { headers: headers ?? {}, signal });
+  const response = await fetchApi(path, { signal });
   if (response.ok) return { kind: "image", blob: await response.blob() };
   // Busy, timed out, or a file that changed while it was drawn: worth asking again another time.
   return response.status === 503 || response.status === 409 ? { kind: "retry" } : { kind: "refused" };

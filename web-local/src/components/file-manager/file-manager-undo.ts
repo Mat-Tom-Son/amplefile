@@ -69,7 +69,7 @@ export type TransferBody = {
 };
 
 /** A folder in a place. */
-export interface FolderRef { place: FileManagerPlace; path: string }
+interface FolderRef { place: FileManagerPlace; path: string }
 
 /** The Connected Folders a transfer writes History in: its target's and its sources'. */
 export function transferConnectedFolderIds(body: TransferBody): string[] {
@@ -98,7 +98,7 @@ export function transferLabel(paths: readonly string[]): string {
 export interface TransferMove { from: string; to: string; fromPlace?: FileManagerPlace }
 
 /** An item a move left somewhere (`at`) that Undo puts back where it was (`home`). */
-export interface MovedItem { at: { place: FileManagerPlace; path: string }; home: { place: FileManagerPlace; path: string } }
+interface MovedItem { at: { place: FileManagerPlace; path: string }; home: { place: FileManagerPlace; path: string } }
 
 /** The items a move's answer says it moved, each with where it is now and where it came from. */
 export function movedItems(moves: readonly TransferMove[], target: FileManagerPlace): MovedItem[] {
@@ -106,7 +106,7 @@ export function movedItems(moves: readonly TransferMove[], target: FileManagerPl
 }
 
 /** An item a move left in both places: the original that could not leave its source, and its copy in the target. */
-export interface KeptCopy { original: FolderRef; copy: FolderRef }
+interface KeptCopy { original: FolderRef; copy: FolderRef }
 
 /** The parts of a move's answer that decide how ⌘Z undoes it. */
 export interface MoveAnswer {
@@ -170,7 +170,7 @@ export function moveBackPlan(answer: MoveAnswer, target: FolderRef): MoveBackPla
 }
 
 /** The request that moves items back into one folder, and the items it is for. */
-export interface MoveBackRequest { body: TransferBody & { conflicts: { apply: "skip" }; missing: "skip" }; items: MovedItem[] }
+interface MoveBackRequest { body: TransferBody & { conflicts: { apply: "skip" }; missing: "skip" }; items: MovedItem[] }
 
 /**
  * The moves that put items back: one request for each folder they came from,
@@ -223,7 +223,7 @@ export interface MoveBackAnswer {
  * and stayed; it went back but is in `both` places; or it went back and
  * `partly` could not be removed.
  */
-export interface NotPutBack { item: MovedItem; why: "gone" | "taken" | "failed" | "both" | "partly"; error?: string }
+interface NotPutBack { item: MovedItem; why: "gone" | "taken" | "failed" | "both" | "partly"; error?: string }
 
 /** The items of one request that did not go back cleanly, from its answer. An item the answer says nothing about stayed. */
 export function notPutBack(items: readonly MovedItem[], answer: MoveBackAnswer): NotPutBack[] {

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { api, createEventSource, errorText } from "../../lib/api";
-import { parseDriveListing, parseVolumesEvent, volumeSpacePath, type DriveListing, type MountableVolume, type VolumeSpace, type VolumeSummary } from "./file-manager-drives";
+import { parseDriveListing, parseVolumesEvent, type DriveListing, type MountableVolume, type VolumeSummary } from "./file-manager-drives";
 import type { FileManagerPlace } from "./file-manager-places";
 
 /**
@@ -50,24 +50,3 @@ export function useDrives(fixtureMode: boolean) {
   return { ...listing, eject, mount };
 }
 
-/**
- * Free space on the volume holding the folder shown, for the path bar's
- * status. Asked again when the folder changes or its files do (`refreshKey`),
- * a little after the change settles.
- */
-export function useVolumeSpace(place: FileManagerPlace | null, path: string, refreshKey: number, fixtureMode: boolean): VolumeSpace | null {
-  const [space, setSpace] = useState<VolumeSpace | null>(null);
-  const query = place && !fixtureMode ? volumeSpacePath(place, path) : null;
-  useEffect(() => { setSpace(null); }, [query]);
-  useEffect(() => {
-    if (!query) return;
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      void api<VolumeSpace>(query, { signal: controller.signal })
-        .then((result) => { if (!controller.signal.aborted && result && typeof result === "object") setSpace({ totalBytes: result.totalBytes ?? null, freeBytes: result.freeBytes ?? null }); })
-        .catch(() => { if (!controller.signal.aborted) setSpace(null); });
-    }, 150);
-    return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [query, refreshKey]);
-  return space;
-}

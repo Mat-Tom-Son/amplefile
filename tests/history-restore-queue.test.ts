@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
 import { withConnectedFolderHistoryOperation } from "../src/local/connected-folder.js";
+import { reply, startFakeEngineChats } from "./support/engine.js";
 import { startLocalApi } from "../src/local/server.js";
 
 /**
@@ -15,19 +16,19 @@ import { startLocalApi } from "../src/local/server.js";
 test("a restore waiting for History does not hold the Connected Folder's turns off", async (t) => {
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-restore-queue-"));
   t.after(() => rm(sandbox, { recursive: true, force: true }));
-  await mkdir(join(sandbox, "agent", "extensions"), { recursive: true });
-  await writeFile(join(sandbox, "agent", "extensions", "hold.ts"), `export default function (pi) {
-    pi.registerCommand("hold", { description: "Hold a test turn", handler: async () => "held" });
-  }\n`, "utf8");
+  const turnMayFinish = Promise.withResolvers<void>();
+  const { engine } = await startFakeEngineChats((id, send, turn) => {
+    void turnMayFinish.promise.then(() => reply("Done.")(id, send, turn));
+  });
   const api = await startLocalApi({
+    engine,
     port: 0,
     stateBase: join(sandbox, "state"),
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
-    piRuntimeProvider: { async resolveRuntime() { return { agentDir: join(sandbox, "agent") }; } },
   });
   let release: () => void = () => {};
-  t.after(async () => { release(); await api.close(); });
+  t.after(async () => { release(); turnMayFinish.resolve(); await api.close(); });
 
   const { connectedFolder } = await api.actFacade.createConnectedFolder({ name: "Restore Queue" });
   const root = connectedFolder.connectedFolderRoot;
@@ -48,7 +49,7 @@ test("a restore waiting for History does not hold the Connected Folder's turns o
 
   // A turn is accepted while the restore waits; it is not refused as a
   // capability change in progress.
-  const turn = await api.actFacade.sendMessage({ connectedFolder: connectedFolder.id, newConversation: true, content: "/hold" });
+  const turn = await api.actFacade.sendMessage({ connectedFolder: connectedFolder.id, newConversation: true, content: "Review the notes." });
   assert.ok(turn.taskId);
 
   release();
@@ -60,6 +61,7 @@ test("a restore waiting for History does not hold the Connected Folder's turns o
   assert.match((await restored.json() as { error: string }).error, /agent work/);
   assert.equal(await readFile(join(root, "note.txt"), "utf8"), "after");
 
+  turnMayFinish.resolve();
   const deadline = Date.now() + 15_000;
   while ((await api.actFacade.turnStatus({ connectedFolder: connectedFolder.id, taskId: turn.taskId })).task.state === "running") {
     if (Date.now() > deadline) throw new Error("The turn did not finish.");

@@ -22,16 +22,17 @@ test("the saved model is pinned first and left out of the provider groups", () =
   assert.equal(view.providerCount, 2);
 });
 
-test("the filter matches model name or provider, ignoring case, and never hides the saved model", () => {
+test("the filter matches model name or provider, ignoring case, including the saved model", () => {
   const byName = composerModelListView(models, "  CLAUDE ", saved);
-  assert.equal(byName.current?.id, "amazon/nova-pro");
+  assert.equal(byName.current, null);
   assert.deepEqual(names(byName), [
     ["Anthropic", ["claude-opus-4"]],
     ["OpenRouter", ["anthropic/claude-sonnet-4"]],
   ]);
   assert.deepEqual(names(composerModelListView(models, "openrouter", saved)), [["OpenRouter", ["ai21/jamba-large", "anthropic/claude-sonnet-4"]]]);
   const none = composerModelListView(models, "no such model", saved);
-  assert.equal(none.current?.id, "amazon/nova-pro");
+  assert.equal(none.current, null);
+  assert.equal(composerModelListView(models, "nova", saved).current?.id, saved.id);
   assert.deepEqual(none.groups, []);
   assert.equal(none.providerCount, 2, "group headings follow the whole list, not the filtered one");
 });
@@ -45,4 +46,15 @@ test("a saved model that is not in the list pins nothing", () => {
 
 test("the filter field appears only past eight models", () => {
   assert.equal(composerModelFilterThreshold, 8);
+});
+
+test("a model with a heading of its own is listed under it, so one harness's models stay apart by where they come from", () => {
+  const view = composerModelListView([
+    { provider: "pi", providerName: "Pi", id: "sonnet", name: "Sonnet", group: "Pi · Anthropic" },
+    { provider: "pi", providerName: "Pi", id: "nova", name: "Nova", group: "Pi · OpenRouter" },
+    { provider: "codex", providerName: "Codex", id: "gpt", name: "GPT", group: "Codex" },
+  ], "", null);
+  assert.deepEqual(names(view), [["Codex", ["gpt"]], ["Pi · Anthropic", ["sonnet"]], ["Pi · OpenRouter", ["nova"]]]);
+  assert.equal(view.providerCount, 3);
+  assert.deepEqual(names(composerModelListView([{ provider: "pi", id: "nova", name: "Nova", group: "Pi · OpenRouter" }], "openrouter", null)), [["Pi · OpenRouter", ["nova"]]]);
 });

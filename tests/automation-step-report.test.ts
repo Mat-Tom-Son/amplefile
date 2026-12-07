@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { fail, hold, startFakeEngineChats } from "./support/engine.js";
 
-import { buildTurnContextMessage } from "../src/local/agent/pi-client.js";
+import { buildTurnContextMessage } from "../src/local/agent/chat-turn.js";
 import { buildConnectedFolderTurnContext } from "../src/local/agent/connected-folder-turn-context.js";
+import { readConversation } from "../src/local/agent/chat-store.js";
+import { ampleFileAgentRoot } from "../src/local/state-paths.js";
 import { startLocalApi } from "../src/local/server.js";
 
 test("an Automation's turn is told nobody is watching and how to report; a person's turn is not", () => {
@@ -28,20 +31,16 @@ test("an Automation's turn is told nobody is watching and how to report; a perso
 test("an Automation's chat step names itself to its turn, and the Worker's report sets the step's outcome", async (t) => {
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-automation-step-report-"));
   t.after(() => rm(sandbox, { recursive: true, force: true }));
-  // A Pi extension command answers the turn without a model call.
-  await mkdir(join(sandbox, "agent", "extensions"), { recursive: true });
-  await writeFile(join(sandbox, "agent", "extensions", "sort.ts"), `export default function (pi) {
-    pi.registerCommand("sort", { description: "Stand in for the Worker", handler: async () => {} });
-  }\n`, "utf8");
   const prompts: Array<{ taskId: string; connectedFolderId: string; automation?: { title: string } }> = [];
   let report: { outcome: "succeeded" | "partial" | "failed"; summary: string } | null = null;
   let api: Awaited<ReturnType<typeof startLocalApi>>;
+  const chats = await startFakeEngineChats(hold(0));
   api = await startLocalApi({
     port: 0,
     stateBase: join(sandbox, "state"),
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
-    piRuntimeProvider: { async resolveRuntime() { return { agentDir: join(sandbox, "agent") }; } },
+    engine: chats.engine,
     async beforeAgentPrompt(event) {
       prompts.push(event);
       // What a Worker does with `amplefile chat report` while its turn runs.
@@ -97,5 +96,64 @@ test("an Automation's chat step names itself to its turn, and the Worker's repor
     assert.equal(hop.partial, undefined);
   } finally {
     await api.close();
+    await chats.close();
   }
+});
+
+test("a manual Automation copies the captured bytes and reports the created files after the source path changes", async t => {
+  const root = await mkdtemp(join(tmpdir(), "amplefile-checkpoint-handoff-"));
+  const chats = await startFakeEngineChats();
+  let sourcePath = "";
+  let turn = 0;
+  let failAfterReport = false;
+  const api = await startLocalApi({
+    port: 0, stateBase: join(root, "state"), connectedFolderBase: join(root, "folders"), loadEnv: false, engine: chats.engine,
+    async beforeAgentPrompt(event) {
+      if (failAfterReport) {
+        await api.actFacade.chatReport({ connectedFolder: event.connectedFolderId, taskId: event.taskId,
+          outcome: "partial", summary: "Some files are ready.", files: [] });
+        return;
+      }
+      if (++turn === 1) await writeFile(sourcePath, "captured");
+      else if (turn === 2) {
+        await rm(sourcePath);
+        await mkdir(sourcePath);
+        await writeFile(join(sourcePath, "unexpected.txt"), "too large for the declared bound");
+      }
+    },
+  });
+  t.after(async () => { await api.close(); await chats.close(); await rm(root, { recursive: true, force: true }); });
+  const source = (await api.actFacade.createConnectedFolder({ name: "Source" })).connectedFolder;
+  const target = (await api.actFacade.createConnectedFolder({ name: "Destination" })).connectedFolder;
+  sourcePath = join(source.connectedFolderRoot, "summary.md");
+  await mkdir(join(target.connectedFolderRoot, "Incoming"));
+  const proposalPath = join(root, "handoff.amplefile-automation.json");
+  await writeFile(proposalPath, JSON.stringify({
+    kind: "amplefile.automation-proposal", version: 4, name: "Handoff", createdBy: "assistant", createdAt: new Date().toISOString(),
+    automation: { title: "Handoff", trigger: { kind: "manual" }, steps: [
+      { id: "write", kind: "chat", connectedFolder: source.id, message: "Write a result." },
+      { id: "replace", kind: "chat", connectedFolder: source.id, message: "Replace the result." },
+      { id: "copy", kind: "files", fromConnectedFolder: source.id, toConnectedFolder: target.id, to: "Incoming",
+        from: { kind: "step-created-files", step: "write", extensions: [".md"], maxFiles: 1, maxTotalBytes: 8 } },
+      { id: "report", kind: "agent", message: "{{trigger.summary}} Deliverables: {{steps.write.createdFiles}}" },
+    ] },
+  }));
+  const { automationId } = await api.actFacade.automationsEnable({ proposalPath, cwd: root, requestId: "enable-handoff" });
+  const run = await api.automations.runNow(automationId);
+  assert.equal(run.outcome, "success", run.error);
+  assert.equal(await readFile(join(target.connectedFolderRoot, "Incoming", "summary.md"), "utf8"), "captured");
+
+  const journal = await api.actFacade.automationsReceipts({ automation: automationId });
+  const report = journal.receipts.find(hop => hop.runId === run.runId && hop.hopId === "report" && hop.outcome === "succeeded");
+  assert.ok(report?.conversationId, "the agent received the report");
+  const transcript = await readConversation(ampleFileAgentRoot(), report.conversationId);
+  assert.equal(transcript.find(message => message.role === "user")?.content, "Started by hand. Deliverables: summary.md");
+
+  failAfterReport = true;
+  chats.play(fail("The harness stopped."));
+  const failed = await api.automations.runNow(automationId);
+  assert.equal(failed.outcome, "failure");
+  const receipts = (await api.actFacade.automationsReceipts({ automation: automationId })).receipts.filter(row => row.runId === failed.runId);
+  assert.ok(receipts.some(row => row.hopId === "write" && row.outcome === "failed"));
+  assert.ok(receipts.some(row => row.hopId === "copy" && row.outcome === "skipped"));
 });

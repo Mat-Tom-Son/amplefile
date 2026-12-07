@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
-import { createReadStream, existsSync, lstatSync, type BigIntStats } from "node:fs";
-import { copyFile, lstat, mkdir, open, readFile, readdir, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { constants, createReadStream, existsSync, lstatSync, type BigIntStats } from "node:fs";
+import { copyFile, lstat, mkdir, open, readFile, readdir, rename, rm, rmdir, stat, writeFile, type FileHandle } from "node:fs/promises";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 
 import {
   createFullHistoryCapturePolicy,
@@ -24,8 +24,9 @@ import { datalessPaths, isCloudPlaceholder } from "./index/content-policy.js";
 import type { HistoryPageInfo, HistoryPageOptions } from "../shared/history-review.js";
 import { decodeRetrievalCursor, encodeRetrievalCursor, retrievalError } from "./retrieval-cursor.js";
 import { isOfficeLockFileName } from "./office-lock-files.js";
+import { ordinaryDirectoryRoot, ordinaryPathOpenFlag, pinnedFilePath, withOrdinaryDirectory } from "./ordinary-directory.js";
 import { connectedFolderHistoryRoot } from "./state-paths.js";
-import { assertConnectedFolderDoesNotContainState, ensureSafeConnectedFolderRoot, resolveConnectedFolderPath, nestedRegisteredConnectedFolderPaths, withConnectedFolderHistoryOperation } from "./connected-folder.js";
+import { comparableRelative, assertOutsideNestedFolders, assertConnectedFolderDoesNotContainState, ensureSafeConnectedFolderRoot, resolveConnectedFolderPath, nestedRegisteredConnectedFolderPaths, withConnectedFolderHistoryOperation } from "./connected-folder.js";
 
 export interface CheckpointFileEntry {
   path: string;
@@ -164,13 +165,6 @@ function spendFlush(budget: FlushBudget | undefined): boolean {
   return true;
 }
 
-export async function storeConnectedFolderBlob(connectedFolderRoot: string, bytes: Buffer): Promise<StoredBlobRef> {
-  const root = ensureHistoryRoot(connectedFolderRoot);
-  const stored = await writeConnectedFolderBlob(root, bytes);
-  await ensureHistoryMeta(root);
-  return stored;
-}
-
 /** Stores bytes by hash; the caller ensures the History metadata once. */
 async function writeConnectedFolderBlob(root: string, bytes: Buffer, budget?: FlushBudget): Promise<StoredBlobRef> {
   const hashSha256 = sha256(bytes);
@@ -235,9 +229,11 @@ async function syncDirectoryBestEffort(path: string): Promise<void> {
  */
 async function storeConnectedFolderBlobFromFile(root: string, absolutePath: string, sizeBytes: number, budget?: FlushBudget): Promise<StoredBlobRef> {
   if (sizeBytes < captureStreamHashBytes) {
-    return writeConnectedFolderBlob(root, await readFile(absolutePath), budget);
+    const handle = await open(absolutePath, "r");
+    try { return await writeConnectedFolderBlob(root, await readExactBytes(handle, sizeBytes), budget); }
+    finally { await handle.close(); }
   }
-  const hashSha256 = await sha256File(absolutePath);
+  const hashSha256 = await sha256File(absolutePath, sizeBytes);
   const blobPath = connectedFolderBlobPath(root, hashSha256);
   if (await storedBlobIntact(blobPath, sizeBytes)) return { hashSha256, sizeBytes };
   await mkdir(dirname(blobPath), { recursive: true });
@@ -245,8 +241,9 @@ async function storeConnectedFolderBlobFromFile(root: string, absolutePath: stri
   try {
     await copyFile(absolutePath, stagingPath);
     if (spendFlush(budget)) await syncFile(stagingPath);
-    const stagedHash = await sha256File(stagingPath);
     const stagedInfo = await stat(stagingPath);
+    if (stagedInfo.size !== sizeBytes) throw new Error("File changed during capture.");
+    const stagedHash = await sha256File(stagingPath, sizeBytes);
     const finalPath = connectedFolderBlobPath(root, stagedHash);
     if (await storedBlobIntact(finalPath, stagedInfo.size)) {
       await rm(stagingPath, { force: true });
@@ -266,25 +263,40 @@ async function storeConnectedFolderBlobFromFile(root: string, absolutePath: stri
   }
 }
 
-function sha256File(path: string): Promise<string> {
+function sha256File(path: string, size: number): Promise<string> {
+  if (!size) return Promise.resolve(sha256(Buffer.alloc(0)));
   return new Promise((resolvePromise, reject) => {
     const hash = createHash("sha256");
-    const stream = createReadStream(path);
+    const stream = createReadStream(path, { end: size - 1 });
     stream.on("error", reject);
     stream.on("data", (chunk) => hash.update(chunk));
     stream.on("end", () => resolvePromise(hash.digest("hex")));
   });
 }
-export async function readConnectedFolderBlob(connectedFolderRoot: string, hashSha256: string): Promise<Buffer | null> {
-  const root = ensureHistoryRoot(connectedFolderRoot);
+async function readExactBytes(handle: FileHandle, size: number): Promise<Buffer> {
+  const bytes = Buffer.allocUnsafe(size);
+  let offset = 0;
+  while (offset < size) {
+    const { bytesRead } = await handle.read(bytes, offset, size - offset, offset);
+    if (!bytesRead) throw new Error("The file changed while it was being read.");
+    offset += bytesRead;
+  }
+  return bytes;
+}
+
+export async function readConnectedFolderBlob(connectedFolderRoot: string, hashSha256: string, expectedSize?: number): Promise<Buffer | null> {
   const normalized = normalizeHash(hashSha256);
-  const blobPath = connectedFolderBlobPath(root, normalized);
-  const before = await stat(blobPath).catch(() => null);
-  const bytes = await readFile(blobPath).catch(() => null);
-  if (!bytes) return null;
-  if (sha256(bytes) === normalized) return bytes;
-  await discardDamagedBlob(blobPath, before);
-  return null;
+  const blobPath = connectedFolderBlobPath(ensureHistoryRoot(connectedFolderRoot), normalized);
+  const file = await open(blobPath, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW).catch(() => null);
+  if (!file) return null;
+  try {
+    const info = await file.stat();
+    if (!info.isFile() || (expectedSize === undefined ? info.size > maxVersionedFileBytes() : info.size !== expectedSize)) return null;
+    const bytes = await readExactBytes(file, info.size);
+    if (sha256(bytes) === normalized) return bytes;
+    await discardDamagedBlob(blobPath, info);
+    return null;
+  } catch { return null; } finally { await file.close(); }
 }
 
 /**
@@ -443,17 +455,14 @@ async function restoreConnectedFolderCheckpointUnlocked(connectedFolderRoot: str
         continue;
       }
       const bytes = await readFile(staged.pathsByHash.get(file.hashSha256)!);
-      const target = canonicalPath(root, file.path, true).absolutePath;
-      await mkdir(dirname(target), { recursive: true });
       await atomicRestoreFile(root, file.path, bytes, flushBudget);
       restoredFiles.push(file.path);
     }
 
     if (checkpoint.scope === "full") {
-      const selectedPaths = new Set(checkpoint.files.map((file) => file.path));
-      const selectedSkipped = new Set(checkpoint.skippedFiles.map((file) => file.path));
+      const remove = fullRestoreRemoves(root, checkpoint);
       for (const file of safety.files) {
-        if (selectedPaths.has(file.path) || [...selectedSkipped].some((path) => file.path === path || file.path.startsWith(`${path}/`))) continue;
+        if (!remove(file.path)) continue;
         const target = canonicalPath(root, file.path, false).absolutePath;
         await rm(target, { force: true });
         deletedFiles.push(file.path);
@@ -483,6 +492,7 @@ export async function listFileVersionPage(connectedFolderRoot: string, relativeP
   const root = ensureHistoryRoot(connectedFolderRoot);
   const path = canonicalPath(root, relativePath, true).path;
   return withConnectedFolderHistoryOperation(root, async () => {
+    await assertOutsideNestedFolders(root, path);
     const versions: ConnectedFolderFileVersion[] = [];
     const seen = new Set<string>();
     for (const checkpoint of await readCheckpointManifests(root)) {
@@ -505,18 +515,23 @@ async function restoreFileVersionUnlocked(
 ): Promise<{ restored: true; path: string; hashSha256: string; previousHashSha256: string | null; safetyCheckpointId: string }> {
   const root = ensureHistoryRoot(connectedFolderRoot);
   const { path, absolutePath } = canonicalPath(root, relativePath, true);
+  await assertOutsideNestedFolders(root, path);
   const normalizedHash = normalizeHash(hashSha256);
-  const bytes = await readConnectedFolderBlob(root, normalizedHash);
+  let recorded: CheckpointFileEntry | undefined;
+  for (const checkpoint of await readCheckpointManifests(root)) {
+    recorded = checkpoint.files.find(file => file.path === path && file.hashSha256 === normalizedHash);
+    if (recorded) break;
+  }
+  if (!recorded) throw notFound("This version is unavailable for the selected file. Refresh Version History and choose a listed version.");
+  const bytes = await readConnectedFolderBlob(root, normalizedHash, recorded.sizeBytes);
   if (!bytes) throw notFound("File version not found.");
-  const currentInfo = await stat(absolutePath).catch(() => null);
+  const currentInfo = await stat(absolutePath).catch((error: NodeJS.ErrnoException) => { if (error.code === "ENOENT") return null; throw error; });
   if (currentInfo && !currentInfo.isFile()) throw new Error("The selected path is currently a folder.");
-  const currentBytes = currentInfo?.isFile() ? await readFile(absolutePath) : null;
   const safety = await createConnectedFolderMutationCheckpoint(root, {
-    paths: currentBytes ? [path] : [],
-    deleteOnRestore: currentBytes ? [] : [path],
+    paths: currentInfo ? [path] : [],
+    deleteOnRestore: currentInfo ? [] : [path],
     reason: "pre_file_restore",
     label: `Before restoring ${path}`,
-    // The file was just read whole above; the restore point keeps those bytes.
     capture: { useCache: false, readPlaceholder: (item) => item === path },
   });
   assertRestoreCoverage({ ...safety, files: [{ path, hashSha256: normalizedHash, sizeBytes: bytes.length, modifiedAt: new Date().toISOString() }], deleteOnRestore: [] }, safety);
@@ -526,7 +541,7 @@ async function restoreFileVersionUnlocked(
     restored: true,
     path,
     hashSha256: normalizedHash,
-    previousHashSha256: currentBytes ? sha256(currentBytes) : null,
+    previousHashSha256: safety.files.find((file) => file.path === path)?.hashSha256 ?? null,
     safetyCheckpointId: safety.checkpointId,
   };
 }
@@ -545,15 +560,17 @@ async function capturePaths(root: string, requestedPaths: string[], policy: Hist
   // Asked while the walk runs; an untrusted volume never reads or writes the cache.
   const cacheReady = options.useCache === false ? Promise.resolve(null) : trustedCaptureVolume(root)
     .then(async (volume) => volume ? { volume, entries: await readCaptureCache(root) } : null, () => null);
-  const nestedPaths = await nestedRegisteredConnectedFolderPaths(root);
-  type PendingFile = { path: string; absolutePath: string; sizeBytes: number; modifiedAt: string; identity: CaptureIdentity };
+  const physicalRoot = await ordinaryDirectoryRoot(root);
+  const nestedPaths = (await nestedRegisteredConnectedFolderPaths(root)).map(comparableRelative);
+  type PendingFile = { path: string; sizeBytes: number; modifiedAt: string; identity: CaptureIdentity };
   const pendingFiles: PendingFile[] = [];
   const placeholderCandidates: PendingFile[] = [];
   const flushBudget = newFlushBudget();
 
   const visit = async (absolutePath: string): Promise<void> => {
     const path = toPosix(relative(root, absolutePath));
-    if (path && nestedPaths.some((nested) => path === nested || path.startsWith(`${nested}/`))) {
+    const key = comparableRelative(path);
+    if (path && nestedPaths.some((nested) => key === nested || key.startsWith(`${nested}/`))) {
       skipped.set(path, { path, sizeBytes: 0, reason: "excluded" });
       return;
     }
@@ -567,7 +584,7 @@ async function capturePaths(root: string, requestedPaths: string[], policy: Hist
       return;
     }
     if (info.isDirectory()) {
-      if (path && (nestedPaths.some((nested) => path === nested || path.startsWith(`${nested}/`)) || await policy.excludeDirectory(path, absolutePath))) {
+      if (path && await policy.excludeDirectory(path, absolutePath)) {
         skipped.set(path, { path, sizeBytes: 0, reason: "excluded" });
         return;
       }
@@ -578,12 +595,19 @@ async function capturePaths(root: string, requestedPaths: string[], policy: Hist
         return [];
       });
       for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name))) {
-        if (isOfficeLockFileName(entry.name)) continue;
+        if (isOfficeLockFileName(entry.name)) {
+          const lock = toPosix(relative(root, join(absolutePath, entry.name)));
+          skipped.set(lock, { path: lock, sizeBytes: 0, reason: "excluded" });
+          continue;
+        }
         await visit(join(absolutePath, entry.name));
       }
       return;
     }
-    if (!info.isFile() || !path) return;
+    if (!info.isFile() || !path) {
+      if (path) skipped.set(path, { path, sizeBytes: 0, reason: "excluded" });
+      return;
+    }
     const sizeBytes = Number(info.size);
     if (policy.excludeFile(path)) {
       skipped.set(path, { path, sizeBytes, reason: "excluded" });
@@ -593,7 +617,7 @@ async function capturePaths(root: string, requestedPaths: string[], policy: Hist
       skipped.set(path, { path, sizeBytes, reason: "too_large" });
       return;
     }
-    const file = { path, absolutePath, sizeBytes, modifiedAt: info.mtime.toISOString(), identity: captureIdentity(info) };
+    const file = { path, sizeBytes, modifiedAt: info.mtime.toISOString(), identity: captureIdentity(info) };
     (isCloudPlaceholder(info) ? placeholderCandidates : pendingFiles).push(file);
   };
 
@@ -638,15 +662,20 @@ async function capturePaths(root: string, requestedPaths: string[], policy: Hist
       }
       try {
         captureHashObserverForTests?.(file.path);
-        const blob = persistBlobs ? await storeConnectedFolderBlobFromFile(root, file.absolutePath, file.sizeBytes, flushBudget)
-          : { hashSha256: await sha256File(file.absolutePath), sizeBytes: file.sizeBytes };
-        files.set(file.path, { path: file.path, hashSha256: blob.hashSha256, sizeBytes: blob.sizeBytes, modifiedAt: file.modifiedAt });
-        if (!cache || !trusted) continue;
-        // Remembered only when nothing about the file changed while it was read.
-        const after = await lstat(file.absolutePath, { bigint: true }).catch(() => null);
-        if (after?.isFile() && sameCaptureIdentity(captureIdentity(after), file.identity) && blob.sizeBytes === file.sizeBytes) {
+        const named = resolveConnectedFolderPath(physicalRoot, file.path);
+        const handle = await open(named, constants.O_RDONLY | constants.O_NONBLOCK | ordinaryPathOpenFlag);
+        try {
+          const info = await handle.stat({ bigint: true });
+          if (!info.isFile() || !sameCaptureIdentity(captureIdentity(info), file.identity)) throw new Error("File changed during capture.");
+          const source = pinnedFilePath(handle, info);
+          const blob = persistBlobs ? await storeConnectedFolderBlobFromFile(root, source, file.sizeBytes, flushBudget)
+            : { hashSha256: await sha256File(source, file.sizeBytes), sizeBytes: file.sizeBytes };
+          const after = await lstat(resolveConnectedFolderPath(physicalRoot, file.path), { bigint: true });
+          if (!sameCaptureIdentity(captureIdentity(after), file.identity) || blob.sizeBytes !== file.sizeBytes) throw new Error("File changed during capture.");
+          files.set(file.path, { path: file.path, hashSha256: blob.hashSha256, sizeBytes: blob.sizeBytes, modifiedAt: file.modifiedAt });
+          if (!cache || !trusted) continue;
           recorded.set(file.path, { ...file.identity, hashSha256: blob.hashSha256, capturedAtNs: startedAtNs });
-        }
+        } finally { await handle.close(); }
         cacheChanged = true;
       } catch {
         skipped.set(file.path, { path: file.path, sizeBytes: file.sizeBytes, reason: "unreadable" });
@@ -723,37 +752,66 @@ async function persistCheckpoint(root: string, input: {
 }
 
 function assertRestoreCoverage(checkpoint: ConnectedFolderCheckpoint, safety: ConnectedFolderCheckpoint): void {
-  const writes = checkpoint.files.map((file) => file.path);
-  const uncovered = safety.skippedFiles.filter((skip) =>
-    writes.some((path) => path === skip.path || path.startsWith(`${skip.path}/`))
-    || checkpoint.deleteOnRestore.some((path) => skip.path === path || skip.path.startsWith(`${path}/`) || path.startsWith(`${skip.path}/`)));
+  const writes = checkpoint.files.map((file) => comparableRelative(file.path));
+  const deletes = checkpoint.deleteOnRestore.map(comparableRelative);
+  const uncovered = safety.skippedFiles.filter((skip) => {
+    const key = comparableRelative(skip.path);
+    return !key || writes.some((path) => path === key || path.startsWith(`${key}/`))
+      || deletes.some((path) => key === path || key.startsWith(`${path}/`) || path.startsWith(`${key}/`));
+  });
   if (uncovered.length) {
     throw new Error(`Restore refused: current content cannot be recovered: ${uncovered.slice(0, 5).map((file) => `${file.path} (${file.reason})`).join(", ")}. No files were changed.`);
   }
 }
 
 async function assertRestoreOwnership(root: string, checkpoint: ConnectedFolderCheckpoint): Promise<void> {
-  const nested = await nestedRegisteredConnectedFolderPaths(root);
+  const nested = (await nestedRegisteredConnectedFolderPaths(root)).map(comparableRelative);
   const paths = [...checkpoint.files.map((file) => file.path), ...checkpoint.directories,
     ...checkpoint.deleteOnRestore, ...checkpoint.movesOnRestore.flatMap((move) => [move.fromPath, move.toPath])];
   for (const path of paths) {
-    if (nested.some((child) => path === child || path.startsWith(`${child}/`)
-      || checkpoint.deleteOnRestore.includes(path) && child.startsWith(`${path}/`)
-      || checkpoint.movesOnRestore.some((move) => move.fromPath === path || move.toPath === path) && child.startsWith(`${path}/`))) {
+    const key = comparableRelative(path);
+    if (nested.some((child) => key === child || key.startsWith(`${child}/`)
+      || checkpoint.deleteOnRestore.includes(path) && child.startsWith(`${key}/`)
+      || checkpoint.movesOnRestore.some((move) => move.fromPath === path || move.toPath === path) && child.startsWith(`${key}/`))) {
       throw new Error(`Restore refused: ${path} belongs to or contains another registered Connected Folder. No files were changed.`);
     }
   }
 }
 
 async function atomicRestoreFile(root: string, path: string, bytes: Buffer, budget?: FlushBudget): Promise<void> {
-  const target = canonicalPath(root, path, true).absolutePath;
-  await mkdir(dirname(target), { recursive: true });
-  const temporary = `${target}.amplefile-restore-${randomUUID()}`;
-  try {
-    await writeNewFile(temporary, bytes, spendFlush(budget));
-    canonicalPath(root, path, true);
-    await rename(temporary, target);
-  } finally { await rm(temporary, { force: true }); }
+  const target = canonicalPath(root, path, true);
+  await withOrdinaryDirectory(await ordinaryDirectoryRoot(root), target.path.split("/").slice(0, -1), async (directory, checkLocation) => {
+    const temporary = join(directory, `.amplefile-restore-${randomUUID()}`);
+    try {
+      await writeNewFile(temporary, bytes, spendFlush(budget));
+      await checkLocation();
+      await rename(temporary, join(directory, basename(target.path)));
+    } finally { await rm(temporary, { force: true }); }
+  });
+}
+
+/** The live files a full restore removes. An alternate spelling can still name a restored file. */
+function fullRestoreRemoves(root: string, checkpoint: ConnectedFolderCheckpoint): (path: string) => boolean {
+  const files = new Set(checkpoint.files.map(file => file.path));
+  const spellings = new Map<string, string[]>();
+  for (const path of files) {
+    const key = comparableRelative(path);
+    const group = spellings.get(key);
+    if (group) group.push(path);
+    else spellings.set(key, [path]);
+  }
+  const skipped = checkpoint.skippedFiles.map(file => comparableRelative(file.path));
+  return (path) => {
+    const key = comparableRelative(path);
+    if (files.has(path) || skipped.some(item => !item || key === item || key.startsWith(`${item}/`))) return false;
+    const aliases = spellings.get(key);
+    if (!aliases) return true;
+    const current = lstatSync(join(root, path), { bigint: true, throwIfNoEntry: false });
+    return !current || !aliases.some(alias => {
+      const target = lstatSync(join(root, alias), { bigint: true, throwIfNoEntry: false });
+      return target?.dev === current.dev && target.ino === current.ino;
+    });
+  };
 }
 
 /**
@@ -903,7 +961,7 @@ async function stageCheckpointContent(
   try {
     for (const file of checkpoint.files) {
       if (pathsByHash.has(file.hashSha256)) continue;
-      const bytes = await readConnectedFolderBlob(root, file.hashSha256);
+      const bytes = await readConnectedFolderBlob(root, file.hashSha256, file.sizeBytes);
       if (!bytes) {
         missing.push(file.path);
         continue;
@@ -1290,7 +1348,6 @@ export async function undoConnectedFolderTurnChanges(connectedFolderRoot: string
           await rm(target, { force: true });
           continue;
         }
-        await mkdir(dirname(target), { recursive: true });
         await atomicRestoreFile(root, step.path, await readFile(staged.pathsByHash.get(step.back.hashSha256)!), flushBudget);
       }
       // Folders the turn made, deepest first, while nothing is left in them.
@@ -1335,14 +1392,14 @@ export async function previewConnectedFolderCheckpointRestore(connectedFolderRoo
     const current = { ...captured, skippedFiles: captured.skippedFiles.filter((file) => !willRead.includes(file)) };
     try { assertRestoreCoverage(checkpoint, { ...checkpoint, ...current }); }
     catch (error) { conflicts.push(error instanceof Error ? error.message : "Current files cannot be recovered."); }
-    const selected = new Set(checkpoint.files.map((file) => file.path));
+    const remove = fullRestoreRemoves(root, checkpoint);
     const excluded = checkpoint.skippedFiles.map((file) => file.path);
     const currentHashes = new Map(current.files.map((file) => [file.path, file.hashSha256]));
     return {
       checkpointId, scope: checkpoint.scope,
       restoreFiles: checkpoint.files.filter((file) => currentHashes.get(file.path) !== file.hashSha256).map((file) => file.path),
       removePaths: [...new Set([...checkpoint.deleteOnRestore.filter((path) => entryExists(resolveConnectedFolderPath(root, path, { finalLink: true }))),
-        ...(checkpoint.scope === "full" ? [...current.files, ...willRead].filter((file) => !selected.has(file.path) && !excluded.some((path) => file.path === path || file.path.startsWith(`${path}/`))).map((file) => file.path) : [])])],
+        ...(checkpoint.scope === "full" ? [...current.files, ...willRead].filter((file) => remove(file.path)).map((file) => file.path) : [])])],
       moves: checkpoint.movesOnRestore,
       excludedPaths: excluded,
       uncoveredPaths: current.skippedFiles.map((file) => file.path),

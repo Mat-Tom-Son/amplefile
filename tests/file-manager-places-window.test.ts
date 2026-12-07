@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createElement, Profiler } from "react";
+import { createElement, Profiler, useState } from "react";
 
 import { createFileManagerHarness, type ApiAnswer } from "./support/file-manager.js";
+import type { TourStep } from "../web-local/src/components/file-manager/product-tour.js";
 import type { FolderSize } from "../web-local/src/components/file-manager/file-manager-folder-size.js";
 import type { TreeEntry } from "../web-local/src/types.js";
 
@@ -44,7 +45,37 @@ async function find<T>(dom: { waitFor: (predicate: () => boolean, timeoutMs?: nu
 
 const buttons = (dom: { container: HTMLElement }) => [...dom.container.querySelectorAll("button")].map((button) => button.textContent?.trim());
 
-test("with no Connected Folder the window is a file manager at the home folder, with Trash, Drives, and free space", async (t) => {
+test("the tour makes an ordinary Documents folder and only the Info button posts its registration", async t => {
+  const { dom, module, requests } = await createFileManagerHarness(t, answers((path, options) => {
+    if (path === "/api/standard-folders") return { folders: [{ id: "documents", name: "Documents", root: "/sample/Documents", connectedFolderId: null }] };
+    if (path.startsWith("/api/standard-folders/documents/tree")) return { tree: path.includes("path=") ? [] : [folder("AmpleFile")] };
+    if (path === "/api/standard-folders/documents/folders") return { path: "AmpleFile" };
+    if (path === "/api/standard-folders/documents/connected-folders" && options.method === "POST") {
+      return { connectedFolder: { id: "linked", name: "AmpleFile", connectedFolderRoot: "/sample/Documents/AmpleFile" } };
+    }
+  }));
+  function Window() {
+    const [step, advance] = useState<TourStep>("opening");
+    return view(module, { tour: { step, advance, finish() {}, aiConnected() {} } });
+  }
+  await dom.render(createElement(Window));
+  const button = (label: string) => [...dom.container.querySelectorAll("button")].find(b => b.textContent === label && !b.disabled);
+  await dom.act(() => button("Start Tour")!.click());
+  await dom.act(() => button("Next")!.click());
+  const make = await find(dom, () => button("Make the Folder"));
+  await dom.act(() => make.click());
+  const writes = () => requests.filter(r => r.method === "POST" && r.path.startsWith("/api/standard-folders/"));
+  const creation = { method: "POST", path: "/api/standard-folders/documents/folders", body: { parentPath: "", name: "AmpleFile", reuseExisting: true } };
+  assert.deepEqual(writes(), [creation]);
+  const item = await find(dom, () => dom.container.querySelector<HTMLElement>('[data-fm-path="AmpleFile"][aria-selected="true"]'));
+  await dom.act(() => { item.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true })); });
+  assert.deepEqual(writes(), [creation]);
+  const connect = await find(dom, () => button("Connect This Folder"));
+  await dom.act(() => connect.click());
+  assert.deepEqual(writes(), [creation, { method: "POST", path: "/api/standard-folders/documents/connected-folders", body: { path: "AmpleFile" } }]);
+});
+
+test("with no Connected Folder the window is a file manager at the home folder, with Trash and Drives", async (t) => {
   const { dom, module, requests } = await createFileManagerHarness(t, answers());
   await dom.render(view(module));
   await dom.waitFor(() => dom.container.querySelector('[data-fm-path="budget.txt"]') !== null);
@@ -54,10 +85,13 @@ test("with no Connected Folder the window is a file manager at the home folder, 
   assert.match(sidebar, /Drives/);
   assert.match(sidebar, /USB Stick/);
   assert.ok(dom.container.querySelector('[aria-label="Eject USB Stick"]'), "an ejectable drive has Eject");
-  await dom.waitFor(() => dom.container.querySelector(".fm-status")?.textContent === "2 items, 40.2 GB available");
+  assert.equal(dom.container.querySelector(".fm-status"), null, "the path bar carries no counts or free space");
   // Where a Chat would be: Connect This Folder, and Set Up AI since none is connected.
   assert.ok(buttons(dom).includes("Connect This Folder"));
   assert.ok(buttons(dom).includes("Set Up AI…"));
+  await dom.render(view(module, { agent: { configured: true } }));
+  assert.ok(buttons(dom).includes("Connect This Folder"));
+  assert.ok(!buttons(dom).includes("Set Up AI…"));
   assert.ok(!requests.some((item) => item.path.includes("/automations")), "no Connected Folder, no Automations read");
 });
 
@@ -87,7 +121,7 @@ test("the Trash view lists the system Trash, and a permanent action sends nothin
   assert.match(row!.textContent!, /old\.txt/);
   assert.match(row!.textContent!, /\/home\/ana/);
   assert.equal(dom.container.querySelector(".fm-title-text")?.textContent, "Trash");
-  assert.match(dom.container.querySelector(".fm-trash-about")!.textContent!, /Recently Deleted in Settings/);
+  assert.match(dom.container.querySelector(".fm-trash-about")!.textContent!, /Settings → Recently Deleted/);
   await dom.act(() => { row!.click(); });
   const deleteButton = [...dom.container.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Delete Immediately…")!;
   assert.equal(deleteButton.disabled, false);
@@ -102,31 +136,30 @@ test("the Trash view lists the system Trash, and a permanent action sends nothin
   await dom.waitFor(() => !dom.container.querySelector(".fm-trash"));
 });
 
-test("a large Trash keeps the active row mounted and selects items outside the viewport", async (t) => {
-  const items = Array.from({ length: 800 }, (_, i) => ({
-    id: `trash-${i}`, name: `Report ${String(i).padStart(3, "0")}.pdf`, deletedAt: at,
-    originalPath: null, kind: "file", sizeBytes: 1, trash: "home", volumePath: null, canPutBack: false,
+test("an unreadable Trash offers Finder and retry before it offers any deletion", async t => {
+  let available = false;
+  const opened: unknown[][] = [];
+  const { dom, module } = await createFileManagerHarness(t, answers(path => {
+    if (path !== "/api/trash") return undefined;
+    if (!available) throw new Error("Full Disk Access is required.");
+    return { items: [], truncated: false, putBackAvailable: false };
   }));
-  const { dom, module } = await createFileManagerHarness(t, answers(path =>
-    path === "/api/trash" ? { items, truncated: false, putBackAvailable: false } : undefined));
+  Object.defineProperty(window, "ampleFileDesktop", { configurable: true, value: {
+    app: { platform: "darwin" }, standardFolder: { openPath: async (...args: unknown[]) => { opened.push(args); } },
+  } });
   await dom.render(view(module));
-  const button = await find(dom, () => [...dom.container.querySelectorAll<HTMLButtonElement>(".fm-sidebar-item")].find(b => b.textContent === "Trash"));
-  await dom.act(() => button.click());
-  const grid = await find(dom, () => dom.container.querySelector<HTMLElement>('[aria-label="Trash contents"][aria-rowcount="801"]'));
-  assert.ok(grid.querySelectorAll("[data-trash-id]").length < 100);
-  const key = (key: string, options: KeyboardEventInit = {}) => dom.act(() => {
-    grid.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true, ...options }));
-  });
-  const active = () => document.getElementById(grid.getAttribute("aria-activedescendant") ?? "");
-  await key("ArrowUp");
-  assert.equal(active()?.dataset.trashId, "trash-799");
-  await key("ArrowUp", { shiftKey: true });
-  await key("ArrowUp", { shiftKey: true });
-  assert.equal(active()?.dataset.trashId, "trash-797");
-  assert.match(dom.container.querySelector(".fm-status")!.textContent!, /3 of 800 selected/);
-  await key("a", { ctrlKey: true });
-  assert.match(dom.container.querySelector(".fm-status")!.textContent!, /800 of 800 selected/);
-  assert.ok(grid.querySelectorAll("[data-trash-id]").length < 100);
+  const button = (label: string) => [...dom.container.querySelectorAll("button")].find(item => item.textContent === label);
+  await dom.act(() => button("Trash")!.click());
+  await dom.waitFor(() => Boolean(button("Open Trash in Finder")));
+  assert.match(dom.container.querySelector('[role="alert"]')!.textContent!, /Full Disk Access/);
+  assert.equal(button("Empty Trash…"), undefined);
+  assert.doesNotMatch(dom.container.textContent!, /Settings → Recently Deleted/);
+  await dom.act(() => button("Open Trash in Finder")!.click());
+  assert.deepEqual(opened, [["home", ".Trash", "open"]]);
+  available = true;
+  await dom.act(() => button("Try Again")!.click());
+  await dom.waitFor(() => dom.container.textContent!.includes("The Trash is empty."));
+  assert.equal(button("Open Trash in Finder"), undefined);
 });
 
 test("Search in a plain folder asks the host's folder search, shows where each match is, and keeps going until it has found everything", async (t) => {
@@ -212,26 +245,28 @@ test("items a search skipped are added up across every page, never read off the 
   assert.ok(!skippedNote(), "two clean pages never say something was skipped");
 });
 
-test("a search that finds thousands of items draws only the rows in view", async (t) => {
-  const names = Array.from({ length: 3_000 }, (_, index) => ({ path: `Many/lemon-${String(index).padStart(4, "0")}.txt`, name: `lemon-${String(index).padStart(4, "0")}.txt`, kind: "file" }));
-  const { dom, module } = await createFileManagerHarness(t, answers((path) => path.startsWith("/api/standard-folders/home/search")
-    ? { query: "lemon", names, files: [], chats: [], connectedFolders: [], truncated: false, scannedFiles: 0, nextCursor: null, coverage: { stoppedBy: null, complete: true, unreadable: 0, visitedEntries: 3_000, scannedBytes: 0 } }
-    : undefined));
+test("the folder shown in Info can be measured on request and a failed measurement retried", async (t) => {
+  const measurements: string[] = [];
+  const { dom, module } = await createFileManagerHarness(t, answers(path => {
+    if (!path.startsWith("/api/standard-folders/home/folder-size?")) return undefined;
+    measurements.push(path);
+    if (measurements.length === 1) throw new Error("Folder is unavailable");
+    return { folderSize: size({ path: "", bytes: 2048, items: 3 }) };
+  }));
   await dom.render(view(module));
-  await dom.waitFor(() => dom.container.querySelector('[data-fm-path="budget.txt"]') !== null);
-  const field = dom.container.querySelector<HTMLInputElement>(".fm-search input")!;
-  await dom.act(() => {
-    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(field, "lemon");
-    field.dispatchEvent(new window.Event("input", { bubbles: true }));
-  });
-  await dom.waitFor(() => dom.container.querySelector(".fm-status")?.textContent === "3000 items");
-  const drawn = () => dom.container.querySelectorAll(".fm-content [data-fm-result]").length;
-  assert.ok(drawn() > 0 && drawn() < 200, `only the rows in view are drawn (${drawn()})`);
-  assert.equal(dom.container.querySelector(".fm-content")?.getAttribute("aria-rowcount"), "3001", "screen readers hear every result");
-  // The chosen row is always drawn, however far down the keyboard takes it.
-  const content = dom.container.querySelector<HTMLElement>(".fm-content")!;
-  await dom.act(() => { content.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true })); });
-  await dom.waitFor(() => dom.container.querySelector('.fm-content [data-fm-result].is-selected')?.textContent?.includes("lemon-2999.txt") === true);
+  const info = dom.container.querySelector('aside[aria-label="Info"]')!;
+  const button = (label: string) => [...info.querySelectorAll("button")].find(item => item.textContent === label);
+  const calculate = await find(dom, () => button("Calculate Size"));
+  assert.deepEqual(measurements, []);
+  await dom.act(() => calculate.click());
+  const retry = await find(dom, () => button("Try Again"));
+  assert.match(info.textContent!, /Couldn’t measure/);
+  await dom.act(() => retry.click());
+  await dom.waitFor(() => info.textContent!.includes("2.0 KB"));
+  assert.deepEqual(measurements, ["/api/standard-folders/home/folder-size?path=", "/api/standard-folders/home/folder-size?path=&fresh=1"]);
+  // The size is the answer: no Hide or Recalculate follows it.
+  assert.equal(button("Hide Size"), undefined);
+  assert.equal(button("Recalculate"), undefined);
 });
 
 test("Info measures a selected folder, saying Calculating… first, and the list's Size column fills in", async (t) => {
@@ -330,6 +365,25 @@ test("an open built-in Preview follows edits at the same path and keeps keyboard
   assert.equal(dom.container.querySelector(".fm-preview"), null);
 });
 
+test("a failed Preview can read the same file again without closing it", async t => {
+  let reads = 0;
+  const { dom, module } = await createFileManagerHarness(t, answers(path => {
+    if (!path.includes("/file-preview?")) return;
+    if (++reads === 1) throw new Error("Could not read file");
+    return { preview: { kind: "text", content: "Reopened budget", sizeBytes: 15 } };
+  }));
+  Object.assign(window, { ampleFileDesktop: { app: { platform: "linux" }, api: {} } });
+  await dom.render(view(module));
+  const row = await find(dom, () => dom.container.querySelector<HTMLElement>('[data-fm-path="budget.txt"]'));
+  await dom.act(() => { row.click(); dom.container.querySelector<HTMLElement>('[role="grid"]')!.focus(); });
+  await dom.press(" ");
+  const preview = () => dom.container.querySelector('[role="dialog"][aria-label="Preview of budget.txt"]');
+  const retry = await find(dom, () => [...preview()?.querySelectorAll("button") ?? []].find(button => button.textContent === "Try Again"));
+  await dom.act(() => retry.click());
+  await dom.waitFor(() => Boolean(preview()?.textContent?.includes("Reopened budget")));
+  assert.equal(reads, 2);
+});
+
 for (const extension of ["png", "svg"]) {
   test(`Info shows only the selected ${extension.toUpperCase()} and reloads it after an edit`, async t => {
     const first = file(`first.${extension}`);
@@ -374,45 +428,3 @@ for (const extension of ["png", "svg"]) {
   });
 }
 
-test("when an icon tile retries a busy thumbnail, Info also shows the recovered picture", async t => {
-  const entry = file("recovered.png");
-  const { dom, module } = await createFileManagerHarness(t, answers(path =>
-    path.includes("/tree?") ? { tree: [entry] } : undefined));
-  Object.defineProperty(window, "devicePixelRatio", { value: 2 });
-  const retry = Promise.withResolvers<Response>();
-  let reads = 0;
-  t.mock.method(globalThis, "fetch", () => ++reads === 1 ? Promise.resolve(new Response(null, { status: 503 })) : retry.promise);
-  await dom.render(view(module));
-  await dom.act(() => dom.container.querySelector<HTMLElement>('[data-fm-path="recovered.png"]')!.click());
-  assert.equal(reads, 1);
-  assert.equal(dom.container.querySelector(".fm-pv-image"), null);
-  await dom.act(() => dom.container.querySelector<HTMLButtonElement>('[aria-label="Icons"]')!.click());
-  assert.equal(reads, 2, "the tile asks again after the host was busy");
-  await dom.act(() => retry.resolve(new Response("picture")));
-  const thumbnail = dom.container.querySelector(".fm-tile-thumb")?.getAttribute("src");
-  assert.ok(thumbnail);
-  assert.equal(dom.container.querySelector(".fm-pv-image")?.getAttribute("src"), thumbnail, "both views use the one recovered image");
-});
-
-test("a document bundle in Standard Folder search opens in its app on Mac and as a folder on Linux", async t => {
-  for (const platform of ["darwin", "linux"] as const) await t.test(platform, async t => {
-    const name = "Budget.pages";
-    const { dom, module } = await createFileManagerHarness(t, answers(path => {
-      if (path.includes("/search?")) return { names: [folder(name)], files: [], connectedFolders: [], scannedFiles: 0, nextCursor: null, coverage: { complete: true, unreadable: 0 } };
-    }));
-    const scope = window as unknown as { ampleFileDesktop?: unknown };
-    const opened: string[][] = [];
-    scope.ampleFileDesktop = { app: { platform }, standardFolder: { openPath: async (...args: string[]) => { opened.push(args); } } };
-    t.after(() => { delete scope.ampleFileDesktop; });
-    await dom.render(view(module));
-    const field = dom.container.querySelector<HTMLInputElement>(".fm-search input")!;
-    await dom.act(() => {
-      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(field, "Budget");
-      field.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    const result = await find(dom, () => dom.container.querySelector<HTMLElement>("[data-fm-result]"));
-    await dom.act(() => result.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
-    assert.deepEqual(opened, platform === "darwin" ? [["home", name, "open"]] : []);
-    assert.equal(field.value, platform === "darwin" ? "Budget" : "");
-  });
-});

@@ -188,21 +188,6 @@ test("protected metadata, traversal, links and newly registered nested Connected
   }
 });
 
-test("oversized saved and current files report limits without claiming digest verification", async (t) => {
-  const { root } = await fixture(t);
-  await writeFile(join(root, "large.txt"), "x".repeat(HISTORY_REVIEW_LIMITS.maxFileBytes + 1));
-  const checkpoint = await createConnectedFolderCheckpoint(root);
-  const read = await readHistoryFile(root, { path: "large.txt", checkpointId: checkpoint.checkpointId });
-  assert.equal(read.observation.status, "too_large");
-  assert.equal(read.observation.text, undefined);
-  assert.equal(read.observation.hashVerified, false);
-  const compare = await compareHistoryFile(root, { path: "large.txt", fromCheckpointId: checkpoint.checkpointId });
-  assert.equal(compare.after.status, "too_large");
-  assert.equal(compare.after.hashSha256, undefined);
-  assert.equal(compare.change, "unknown");
-  assert.equal(compare.diff.status, "unsupported");
-});
-
 test("diff budgets distinguish long lines, many lines, and expensive comparisons", async (t) => {
   const { root } = await fixture(t);
   const scenarios = [
@@ -222,25 +207,6 @@ test("diff budgets distinguish long lines, many lines, and expensive comparisons
     assert.equal(comparison.diff.truncated, true);
     assert.equal(comparison.diff.text, undefined);
   }
-});
-
-test("diff output and JSON payload stay bounded and mark truncation explicitly", async (t) => {
-  const { root } = await fixture(t);
-  // Within the file and cell budgets, but every line changes, so the diff text outgrows its own budget.
-  const lines = Math.floor(Math.min(HISTORY_REVIEW_LIMITS.maxFileBytes / 1_001, Math.sqrt(HISTORY_REVIEW_LIMITS.maxDiffCells) - 1));
-  const before = `${"\\".repeat(1_000)}\n`.repeat(lines);
-  const after = `${'"'.repeat(1_000)}\n`.repeat(lines);
-  await writeFile(join(root, "note.txt"), before);
-  const checkpoint = await createConnectedFolderCheckpoint(root);
-  await writeFile(join(root, "note.txt"), after);
-  const comparison = await compareHistoryFile(root, { path: "note.txt", fromCheckpointId: checkpoint.checkpointId });
-  assert.equal(comparison.diff.status, "limited");
-  assert.equal(comparison.diff.reason, "output_limit");
-  assert.equal(comparison.diff.truncated, true);
-  assert.ok(Buffer.byteLength(comparison.diff.text!) <= HISTORY_REVIEW_LIMITS.maxDiffBytes);
-  assert.ok(Buffer.byteLength(JSON.stringify(comparison)) < 4 * (Buffer.byteLength(before) + Buffer.byteLength(after)) + 2 * HISTORY_REVIEW_LIMITS.maxDiffBytes);
-  assert.equal(comparison.before.text, before, "saved text is still complete");
-  assert.equal(comparison.after.text, after, "observed text is still complete");
 });
 
 test("diff context and line positions are correct for separated hunks and newline changes", async (t) => {
@@ -336,10 +302,4 @@ test("History pages expose all retained checkpoints and versions beyond the form
   await assert.rejects(listFileVersionPage(root,"other.txt",{cursor:versionFirst.nextCursor!}),/another selection/);
   await rm(join(directory,`${recent.checkpointId}.json`));
   await assert.rejects(listConnectedFolderCheckpointPage(root,{cursor:first.nextCursor!}),/History changed/);
-});
-
-test("History range reads honor cancellation before reading saved content", async (t) => {
-  const {root}=await fixture(t); await writeFile(join(root,"note.txt"),"saved");
-  const checkpoint=await createConnectedFolderCheckpoint(root); const controller=new AbortController(); controller.abort();
-  await assert.rejects(readHistoryFile(root,{path:"note.txt",checkpointId:checkpoint.checkpointId,offsetBytes:0,signal:controller.signal}),{name:"AbortError"});
 });

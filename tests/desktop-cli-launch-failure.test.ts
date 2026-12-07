@@ -18,15 +18,23 @@ const fakeApp = `#!${process.execPath}
 const fs = require("node:fs");
 const path = require("node:path");
 const end = process.env.FAKE_END;
+if (end === "stalled") setTimeout(() => process.exit(0), 12000);
 if (end === "signal") process.kill(process.pid, "SIGKILL");
-if (end === "answer then exit 1") {
-  const id = process.argv[process.argv.indexOf("--amplefile-cli-request") + 1];
-  const responses = path.join(process.env.FAKE_STATE, "cli", "responses");
+const id = process.argv[process.argv.indexOf("--amplefile-cli-request") + 1];
+const cli = path.join(process.env.FAKE_STATE, "cli");
+if (end === "claimed") {
+  fs.mkdirSync(path.join(cli, "claims"), { recursive: true });
+  fs.renameSync(path.join(cli, "requests", id + ".json"), path.join(cli, "claims", id + ".json"));
+  setTimeout(answerRequest, 10500);
+}
+if (end === "answer then exit 1") answerRequest();
+function answerRequest() {
+  const responses = path.join(cli, "responses");
   const response = { protocolVersion: 1, id, exitCode: 0, stdout: ${JSON.stringify(answer)}, stderr: "" };
   fs.writeFileSync(path.join(responses, id + ".tmp"), JSON.stringify(response), { mode: 0o600 });
   fs.renameSync(path.join(responses, id + ".tmp"), path.join(responses, id + ".json"));
 }
-process.exit(end === "exit 0" ? 0 : 1);
+if (end !== "stalled" && end !== "claimed") process.exit(end === "exit 0" ? 0 : 1);
 `;
 
 async function stateFolder(t: TestContext): Promise<string> {
@@ -97,4 +105,18 @@ test("a launch that exits 0 has handed its request over, and the command waits o
   const run = await runCli(state, "exit 0", ["context", "--json"], 1_500);
   assert.equal(run.code, 124, run.stderr);
   assert.match(JSON.parse(run.stderr).error.message, /did not answer CLI request [0-9a-f-]{36} within 1500 ms/);
+});
+
+test("an app stalled before claiming the request gets a short startup deadline", desktopCliTest, async t => {
+  const state = await stateFolder(t);
+  const run = await runCli(state, "stalled", ["context", "--json"]);
+  assert.equal(run.code, 124, run.stderr);
+  assert.match(JSON.parse(run.stderr).error.message, /within 10000 ms.*Open AmpleFile/);
+});
+
+test("a request the app claimed can finish after the startup deadline", desktopCliTest, async t => {
+  const state = await stateFolder(t);
+  const run = await runCli(state, "claimed", ["context", "--json"]);
+  assert.equal(run.code, 0, run.stderr);
+  assert.equal(run.stdout, answer);
 });

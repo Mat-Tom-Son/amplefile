@@ -30,7 +30,7 @@ export const AmpleFileCliExitCode = {
 export type AmpleFileCliExitCode = typeof AmpleFileCliExitCode[keyof typeof AmpleFileCliExitCode];
 export type AmpleFileCliErrorCode = Exclude<keyof typeof AmpleFileCliExitCode, "success">;
 export type AmpleFileCliOutputMode = "human" | "json";
-export type AmpleFileCliCommandName = "help" | "version" | "skill" | "context" | "connected-folders.list" | "tasks.list" | "capabilities.list";
+export type AmpleFileCliCommandName = "help" | "version" | "skill" | "context" | "connected-folders.list" | "tasks.list";
 
 export type AmpleFileCliJson =
   | null
@@ -92,21 +92,17 @@ export interface AmpleFileCliContextSnapshot {
   activeSurface?: string | null;
 }
 
+export interface AmpleFileCliTasksSnapshot {
+  connectedFolderId: string | null;
+  tasks: AmpleFileCliTaskSummary[];
+}
+
 export interface AmpleFileCliTaskSummary {
   id: string;
   label: string;
   status: string;
   connectedFolderId?: string;
   updatedAt?: string;
-}
-
-export interface AmpleFileCliCapabilitySummary {
-  id: string;
-  name: string;
-  kind: "skill" | "extension" | "tool" | "package" | "other";
-  scope: "everywhere" | "connected-folder" | string;
-  status?: string;
-  source?: string;
 }
 
 /**
@@ -117,8 +113,7 @@ export interface AmpleFileCliCapabilitySummary {
 export interface AmpleFileCliKernel {
   getContext(actor: AmpleFileCliActor, options: { connectedFolder?: string }): Promise<AmpleFileCliContextSnapshot>;
   listConnectedFolders(actor: AmpleFileCliActor, options: { connectedFolder?: string }): Promise<AmpleFileCliConnectedFolderSummary[]>;
-  listTasks(actor: AmpleFileCliActor, options: { connectedFolder?: string }): Promise<AmpleFileCliTaskSummary[]>;
-  listCapabilities(actor: AmpleFileCliActor, options: { connectedFolder?: string }): Promise<AmpleFileCliCapabilitySummary[]>;
+  listTasks(actor: AmpleFileCliActor, options: { connectedFolder?: string }): Promise<AmpleFileCliTasksSnapshot>;
 }
 
 export class AmpleFileCliError extends Error {

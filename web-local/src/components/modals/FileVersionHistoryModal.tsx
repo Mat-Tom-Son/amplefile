@@ -2,11 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { History, Loader2, Undo2, X } from "../chrome/icons";
 import { HistoryFileComparison } from "../panes/HistoryFileComparison";
 import { api, errorText } from "../../lib/api";
+import { readFileVersions, restoreFileVersion } from "../../lib/file-versions";
 import { queueHistoryRequest } from "../../lib/history-queue";
-import { formatBytes, formatDateTime, formatTimeAgo, splitConfirmMessage } from "../../lib/format";
-import { useModalDialog } from "../../hooks/useModalDialog";
-import { requestConfirm, showToast } from "../../ui/feedback";
-import type { FileVersionEntry, FileVersionRestoreOutcome, ConnectedFolderSummary } from "../../types";
+import { formatBytes, formatDateTime, splitConfirmMessage } from "../../lib/format";
+import { SettingsError } from "../../ui/SettingsControls";
+import { ModalShell } from "../../ui/ModalShell";
+import { requestConfirm } from "../../ui/feedback";
+import type { FileVersionEntry, ConnectedFolderSummary } from "../../types";
 
 function fileVersionSourceLabel(source: FileVersionEntry["source"]): string {
   return source === "edit" ? "Saved during an edit" : "From a restore point";
@@ -27,32 +29,30 @@ function FileVersionHistoryModal({
 }) {
   const [versions, setVersions] = useState<FileVersionEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [restoringHash, setRestoringHash] = useState<string | null>(null);
   const [undoing, setUndoing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [undoRestorePointId, setUndoRestorePointId] = useState<string | null>(null);
   const [comparisonVersion, setComparisonVersion] = useState<FileVersionEntry | null>(null);
   const [comparisonTarget, setComparisonTarget] = useState("");
-  const [comparisonRevision, setComparisonRevision] = useState(0);
   const loadRequestRef = useRef(0);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const selectedCompare = useRef<string | null>(null);
+  const otherVersions = versions?.filter(version => version.checkpointId !== comparisonVersion?.checkpointId) ?? [];
   const busy = restoringHash !== null || undoing;
-  const dialogRef = useModalDialog({ onClose, blocked: busy, initialFocusRef: closeButtonRef });
 
   const loadVersions = useCallback(async (): Promise<void> => {
     const requestId = loadRequestRef.current + 1;
     loadRequestRef.current = requestId;
-    setError(null);
+    setLoadError(null);
     try {
-      const body = await queueHistoryRequest(connectedFolder.id, () => api<{ path: string; versions: FileVersionEntry[] }>(
-        `/api/connected-folders/${connectedFolder.id}/history/file-versions?path=${encodeURIComponent(filePath)}`,
-      ));
+      const body = await readFileVersions(connectedFolder.id, filePath);
       if (loadRequestRef.current !== requestId) return;
       setVersions(body.versions);
-    } catch (loadError) {
+    } catch (caught) {
       if (loadRequestRef.current !== requestId) return;
-      setError(errorText(loadError));
-      setVersions([]);
+      setLoadError(errorText(caught));
     }
   }, [connectedFolder.id, filePath]);
 
@@ -78,16 +78,10 @@ function FileVersionHistoryModal({
     if (!confirmed) return;
     setRestoringHash(version.hashSha256);
     setError(null);
-    setNotice(null);
     try {
-      const body = await queueHistoryRequest(connectedFolder.id, () => api<{ result: FileVersionRestoreOutcome }>(
-        `/api/connected-folders/${connectedFolder.id}/history/file-versions`,
-        { method: "POST", body: { path: filePath, hashSha256: version.hashSha256 } },
-      ));
-      setUndoRestorePointId(body.result.safetyCheckpointId);
+      const result = await restoreFileVersion(connectedFolder.id, filePath, version.hashSha256);
+      setUndoRestorePointId(result.safetyCheckpointId);
       setNotice(`Restored "${fileName}" to the version from ${formatDateTime(version.capturedAt)}.`);
-      showToast({ text: "Version restored", tone: "success" });
-      setComparisonRevision((value) => value + 1);
       onRestored();
       await loadVersions();
     } catch (restoreError) {
@@ -105,7 +99,6 @@ function FileVersionHistoryModal({
       await queueHistoryRequest(connectedFolder.id, () => api(`/api/connected-folders/${connectedFolder.id}/history/checkpoints/${undoRestorePointId}/restore`, { method: "POST" }));
       setUndoRestorePointId(null);
       setNotice(`Undo complete — "${fileName}" is back to how it was.`);
-      setComparisonRevision((value) => value + 1);
       onRestored();
       await loadVersions();
     } catch (undoError) {
@@ -116,22 +109,8 @@ function FileVersionHistoryModal({
   }
 
   return (
-    <div
-      className="publish-review-backdrop"
-      role="presentation"
-      onMouseDown={() => {
-        if (!busy) onClose();
-      }}
-    >
-      <section
-        ref={dialogRef}
-        tabIndex={-1}
-        className="publish-review-modal file-history-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="file-history-title"
-        onMouseDown={(event) => event.stopPropagation()}
-      >
+    <ModalShell labelledBy="file-history-title" className="publish-review-modal file-history-modal" backdropClassName="publish-review-backdrop"
+      onClose={onClose} onBack={comparisonVersion ? () => setComparisonVersion(null) : undefined} blocked={busy} initialFocusRef={closeButtonRef}>
         <div className="publish-review-heading">
           <span className="publish-review-icon"><History size={15} /></span>
           <span>
@@ -142,9 +121,10 @@ function FileVersionHistoryModal({
             <X size={15} />
           </button>
         </div>
-        {error ? <div className="publish-review-alert error">{error}</div> : null}
+        {error && <SettingsError>{error}</SettingsError>}
+        {loadError && <SettingsError onRetry={() => void loadVersions()}>Couldn’t load versions. {loadError}</SettingsError>}
         {notice ? (
-          <div className="publish-review-alert info file-history-notice">
+          <div className="publish-review-alert info file-history-notice" role="status">
             <span>{notice}</span>
             {undoRestorePointId ? (
               <button className="history-undo-button" type="button" disabled={busy} onClick={() => void undoRestore()}>
@@ -154,28 +134,35 @@ function FileVersionHistoryModal({
             ) : null}
           </div>
         ) : null}
-        <div className="file-history-list">
-          {versions === null ? (
-            <div className="readiness-rail-empty"><Loader2 size={16} className="spin" aria-hidden="true" /> Loading versions</div>
+        {!comparisonVersion && <div className="file-history-list">
+          {versions === null ? !loadError && (
+            <div className="readiness-rail-empty" role="status"><Loader2 size={16} className="spin" aria-hidden="true" /> Loading versions</div>
           ) : versions.length ? (
-            versions.map((version, index) => (
+            versions.map(version => (
               <div className="file-history-row" key={version.hashSha256}>
                 <span className="file-history-copy">
-                  <strong>{formatTimeAgo(version.capturedAt)} · {formatDateTime(version.capturedAt)}</strong>
+                  <strong>{formatDateTime(version.capturedAt)}</strong>
                   <small>
                     {formatBytes(version.sizeBytes)} · {fileVersionSourceLabel(version.source)}
-                    {index === 0 ? " · newest saved version" : ""}
                   </small>
                 </span>
-                <button className="ui-control" type="button" disabled={busy} onClick={() => { setComparisonVersion(version); setComparisonTarget(""); }}>Compare</button>
+                <button className="ui-control" type="button" disabled={busy}
+                  aria-label={`Compare version from ${formatDateTime(version.capturedAt)}`}
+                  autoFocus={selectedCompare.current === version.checkpointId}
+                  onClick={() => {
+                    selectedCompare.current = version.checkpointId;
+                    setComparisonVersion(version);
+                    setComparisonTarget("");
+                  }}>Compare</button>
                 <button
                   className="readiness-run-button history-restore-button"
                   type="button"
                   disabled={busy}
+                  aria-label={`Restore version from ${formatDateTime(version.capturedAt)}`}
                   onClick={() => void restoreVersion(version)}
                 >
                   {restoringHash === version.hashSha256 ? <Loader2 className="spin" size={14} aria-hidden="true" /> : <Undo2 size={14} aria-hidden="true" />}
-                  Restore This Version
+                  Restore…
                 </button>
               </div>
             ))
@@ -184,18 +171,19 @@ function FileVersionHistoryModal({
               No saved versions.
             </div>
           )}
-        </div>
+        </div>}
         {comparisonVersion ? <div>
-          <label className="history-file-picker">Compare With
+          <button type="button" className="ui-control" autoFocus onClick={() => setComparisonVersion(null)}>Back to Versions</button>
+          <h3>Version from {formatDateTime(comparisonVersion.capturedAt)}</h3>
+          {otherVersions.length ? <label className="history-file-picker">Compare With
             <select value={comparisonTarget} onChange={(event) => setComparisonTarget(event.target.value)}>
               <option value="">Current File</option>
-              {(versions ?? []).filter((version) => version.checkpointId !== comparisonVersion.checkpointId).map((version) => <option key={version.checkpointId} value={version.checkpointId}>{formatDateTime(version.capturedAt)}</option>)}
+              {otherVersions.map((version) => <option key={version.checkpointId} value={version.checkpointId}>{formatDateTime(version.capturedAt)}</option>)}
             </select>
-          </label>
-          <HistoryFileComparison connectedFolderId={connectedFolder.id} path={filePath} fromCheckpointId={comparisonVersion.checkpointId} toCheckpointId={comparisonTarget || undefined} refreshRequest={comparisonRevision} />
+          </label> : <p>Compared with the current file</p>}
+          <HistoryFileComparison connectedFolderId={connectedFolder.id} path={filePath} fromCheckpointId={comparisonVersion.checkpointId} toCheckpointId={comparisonTarget || undefined} />
         </div> : null}
-      </section>
-    </div>
+    </ModalShell>
   );
 }
 

@@ -1,74 +1,32 @@
-import { moveComposerOption } from "../lib/menu-navigation";
-import { ExtensionQuestions } from "../components/chat/ExtensionQuestions";
-import { WorkRequest } from "../components/chat/WorkRequest";
+import { clientTurnIdentity, messageIdentity, steerChat } from "../lib/chat-delivery";
+import { useTranscriptScroll } from "../components/chat/useTranscriptScroll";
+import { ChatCompactionNotices, readChatTranscript, visibleChatMessage, type ChatTranscript } from "../lib/chat-transcript";
+import { EarlierMessages, TranscriptPath, TranscriptRows } from "../components/chat/TranscriptRows";
+import { TurnHarnessMark } from "../components/chat/HarnessMark";
+import { ComposerModelPicker } from "../components/chat/ComposerControls";
+import { AttachmentChip } from "../components/chat/AttachmentChip";
+import { ChatNotice } from "../components/chat/ChatNotice";
+import { continueInterruptedTurnMessage, recoverableReply } from "../components/chat/InterruptedTurn";
+import { ChatComposer } from "../components/chat/ChatComposer";
+import { AgentRequestDetails, activePhases, type AmpleFileAgentRequestView } from "./AgentRequestDetails";
+import { ChatMessageRow, LiveReplyRow } from "../components/chat/messages";
 import { useApplicationAppearance } from "../hooks/useApplicationAppearance";
 import { useWorkRequest } from "../hooks/useWorkRequest";
-import { memo, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { createPortal } from "react-dom";
-import { Chat16Regular } from "@fluentui/react-icons";
-import { ArrowDown, ArrowLeft, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, File, Folder, History, Link2, MoreHorizontal, Search, Square, SquarePen, X } from "../components/chrome/icons";
-import ReactMarkdown, { type Components } from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { AgentChatHistory, type AmpleFileAgentChat } from "./AgentChatHistory";
+import { ArrowDown, ChevronLeft, ChevronRight, File, Folder, History, SquarePen } from "../components/chrome/icons";
 
+import { connectAiRequired } from "../../../src/shared/model-defaults";
 import { ApiError, api, createEventSource, errorText } from "../lib/api";
-import { groupChatsByRecency } from "../lib/chat-recency";
-import { rehypeSingleLineBreaks } from "../lib/markdown-line-breaks";
+import { requestedFixture } from "../lib/fixture";
 import { subscribeControlEvents } from "../lib/control-events";
-import { activeFolderMention, addressedFolderIds, insertFolderMention, matchingMentionFolders, mentionNames } from "../lib/folder-mentions";
+import { addressedFolderIds, mentionNames } from "../lib/folder-mentions";
 import { folderTreeRows } from "../lib/folder-nesting";
-import { FolderMentionMenu, type MentionFolderOption } from "../components/chat/FolderMentionMenu";
+import type { MentionFolderOption } from "../components/chat/FolderMentionMenu";
 import { AmpleFileLockup } from "../components/brand/AmpleFileBrand";
-import { RuntimeContextPreview } from "../components/chat/activity";
 import { useLiveReply } from "../components/chat/useLiveReply";
-import { SafeMarkdownAnchor } from "../components/chat/SafeMarkdownAnchor";
-import { TurnAnnouncer, type TurnStatus } from "../components/chat/TurnAnnouncer";
-import { savedWorkTrailPreviews } from "../lib/chat-work-trail";
-import type { ChatMessage, ComposerState, ConversationRuntime, ChatStreamEvent, ExtensionUiRequest } from "../types";
-
-/** Mirrors the server's AmpleFileActManagementRequest projection. */
-interface AmpleFileAgentRequestView {
-  taskId: string;
-  conversationId: string;
-  phase: "working" | "needs_you" | "handed_off" | "done" | "failed" | "stopped";
-  startedAt: string;
-  endedAt: string | null;
-  error: string | null;
-  content: string;
-  attachments: Array<{ kind: "file" | "folder" | "url"; target: string; name: string }>;
-  dispositions: Array<{
-    attachment: { kind: "file" | "folder" | "url"; target: string; name: string };
-    status: "placed" | "registered" | "unrecorded";
-    connectedFolderName?: string;
-    copied?: string[];
-    checkpointId?: string | null;
-  }>;
-  actions: Array<{
-    command: "files.add" | "connected-folders.create" | "connected-folders.register" | "chat.send";
-    at: string;
-    connectedFolderId: string;
-    connectedFolderName: string;
-    copied?: string[];
-    checkpointId?: string | null;
-    rootPath?: string;
-    conversationId?: string;
-    taskId?: string;
-  }>;
-  children: Array<{
-    taskId: string;
-    connectedFolderId: string;
-    connectedFolderName: string;
-    conversationId: string;
-    state: "running" | "succeeded" | "failed" | "aborted" | "unknown";
-    error: string | null;
-  }>;
-  reply: { messageId: string; content: string } | null;
-}
-
-function ampleFileAgentTurnIdentity(prefix: "request" | "message"): string {
-  const value = globalThis.crypto?.randomUUID?.()
-    ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-  return `${prefix}-${value}`;
-}
+import { chatTurnStatus, TurnAnnouncer, type TurnStatus } from "../components/chat/TurnAnnouncer";
+import type { ChatMessage, ComposerState, ConversationRuntime, ChatStreamEvent } from "../types";
 
 interface AmpleFileAgentSummary {
   available: boolean;
@@ -81,32 +39,10 @@ interface AmpleFileAgentSummary {
   transcriptRevision?: string | null;
 }
 
-interface AmpleFileAgentMessage {
-  id: string;
-  role: "user" | "assistant" | "system";
-  content: string;
-  createdAt: string;
-  kind?: string;
-  source?: string;
-  /** The steps the agent took for this reply, folded above it. */
-  workTrail?: ChatMessage["workTrail"];
-  interruption?: ChatMessage["interruption"];
-}
-
 interface StagedItem {
   value: string;
   label: string;
   isLink: boolean;
-}
-
-interface AmpleFileAgentChat {
-  id: string;
-  title: string;
-  updatedAt: string;
-  archivedAt?: string | null;
-  snoozedUntil?: string | null;
-  requestState: string | null;
-  needsAnswer?: boolean;
 }
 
 // The preview's sample chats, dated relative to now so they group the way real ones do.
@@ -116,24 +52,27 @@ const fixtureMentionFolders: MentionFolderOption[] = [
   { id: "fixture-bathroom", name: "Bathroom remodel", rolePurpose: "Everything for the bathroom remodel: tile options, quotes, and the contractor schedule.", icon: <Folder aria-hidden="true" />, style: { paddingLeft: "24px" } },
   { id: "fixture-trip", name: "Japan trip", icon: <Folder aria-hidden="true" /> },
 ];
+import { crossfadeChat } from "../lib/motion";
+import { childAt } from "../components/chat/ChildChatRow";
+import { ChildWorkSurface } from "../components/chat/ChildWork";
+import { answerFixtureChild, fixtureChildRows, fixtureChildLinks } from "../fixtures/chat-children";
+
 const fixtureChats: AmpleFileAgentChat[] = [
-  { id: "fixture-agent", title: "What did my folders get done today?", updatedAt: fixtureHoursAgo(0.2), requestState: "done" },
-  { id: "fixture-plan", title: "Gather the tax documents", updatedAt: fixtureHoursAgo(3), requestState: "waiting", needsAnswer: true },
-  { id: "fixture-notes", title: "File the Downloads screenshots", updatedAt: fixtureHoursAgo(30), requestState: "done" },
-  { id: "fixture-quotes", title: "Compare the contractor quotes", updatedAt: fixtureHoursAgo(75), requestState: "done" },
+  { id: "fixture-agent", turnModel: { provider: "claudeAgent", model: "claude-sonnet-5-5" }, children: fixtureChildLinks, title: "What did my folders get done today?", updatedAt: fixtureHoursAgo(0.2), requestState: "done" },
+  { id: "fixture-plan", turnModel: { provider: "codex", model: "gpt-6.2-astra" }, title: "Gather the tax documents", updatedAt: fixtureHoursAgo(3), requestState: "waiting", needsAnswer: true },
+  { id: "fixture-notes", turnModel: { provider: "pi", model: "Claude Sonnet 5.5" }, title: "File the Downloads screenshots", updatedAt: fixtureHoursAgo(30), requestState: "done" },
+  { id: "fixture-quotes", turnModel: { provider: "copilot", model: "gpt-5.5" }, title: "Compare the contractor quotes", updatedAt: fixtureHoursAgo(75), requestState: "done" },
 ];
 
-const activePhases = new Set(["working", "handed_off"]);
 /** How a request's phase is announced: a turn that asked or handed work on did not reply. */
 const popoverTurnStatus: Record<AmpleFileAgentRequestView["phase"], TurnStatus> = {
   working: "working", needs_you: "question", handed_off: "handed_off", done: "replied", failed: "failed", stopped: "stopped",
 };
 const pollIntervalMs = 1_500;
 const idlePollIntervalMs = 5_000;
-const popoverFixtureRequested = new URLSearchParams(window.location.search).get("fixture") === "agent";
-const extensionFixtureRequested = popoverFixtureRequested && new URLSearchParams(window.location.search).get("extensions") === "1";
+const popoverFixtureRequested = requestedFixture() === "agent";
 
-const popoverFixtureMessages: AmpleFileAgentMessage[] = [
+const popoverFixtureMessages: ChatMessage[] = [
   {
     id: "fixture-user-1",
     role: "user",
@@ -141,7 +80,7 @@ const popoverFixtureMessages: AmpleFileAgentMessage[] = [
     createdAt: fixtureHoursAgo(0.25),
   },
   {
-    id: "fixture-assistant-1",
+    id: "fixture-assistant-1", workTrail: fixtureChildRows,
     role: "assistant",
     content: [
       "Three Connected Folders moved forward today:",
@@ -157,7 +96,7 @@ const popoverFixtureMessages: AmpleFileAgentMessage[] = [
 ];
 
 const popoverFixtureComposer: ComposerState = {
-  model: { provider: "openrouter", id: "anthropic/claude-sonnet-4", name: "Claude Sonnet" },
+  model: { provider: "claudeAgent", id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5" },
   thinkingLevel: "medium",
   thinkingLevels: ["low", "medium", "high"],
 };
@@ -174,94 +113,55 @@ function documentIsVisible() {
 /** The menu-bar popover: its own window, so it owns the appearance preferences. */
 export function PopoverApp() {
   useApplicationAppearance({ fixtureMode: popoverFixtureRequested });
-  return <AmpleFileAgentChat host="popover" fixtureMode={popoverFixtureRequested} />;
-}
-
-export interface AmpleFileAgentChatProps {
-  /** The menu-bar popover window, or the panel beside the main window's work area. */
-  host: "popover" | "panel";
-  fixtureMode?: boolean;
-  /** Panel only: the window's top strip, where the chat's controls render. */
-  controlsTarget?: HTMLElement | null;
-  /** Panel only: the panel is showing (it stays mounted while closed). */
-  visible?: boolean;
-  /** Panel only: opens Settings → AI Models for the AmpleFile Agent. */
-  onOpenModelSettings?: () => void;
-  /** Panel only: text another surface handed over, added to the message box like a tray drop. */
-  draftRequest?: { id: number; text: string } | null;
-}
-
-/**
- * The AmpleFile Agent's chat. The menu-bar popover and the main window's
- * panel render this same component, so both show one conversation the same
- * way, including each turn's thinking and tool steps as they happen.
- */
-export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget = null, visible = true, onOpenModelSettings, draftRequest = null }: AmpleFileAgentChatProps) {
-  const documentVisible = useSyncExternalStore(subscribeVisibility, documentIsVisible, () => true);
-  const shown = visible && documentVisible;
-  const popoverFixtureRequested = fixtureMode;
-  const extensionFixture = fixtureMode && extensionFixtureRequested;
+  const shown = useSyncExternalStore(subscribeVisibility, documentIsVisible, () => true);
   const bridge = window.ampleFileDesktop;
   const [available, setAvailable] = useState<boolean | null>(popoverFixtureRequested ? true : null);
+  const [missingChat, setMissingChat] = useState(false);
   const [unavailableReason, setUnavailableReason] = useState<string>("");
   const [request, setRequest] = useState<AmpleFileAgentRequestView | null>(null);
   const [conversationId, setConversationId] = useState<string | null>(popoverFixtureRequested ? "fixture-agent" : null);
-  const [messages, setMessages] = useState<AmpleFileAgentMessage[]>(popoverFixtureRequested ? popoverFixtureMessages : []);
+  const [messages, setMessages] = useState<ChatMessage[]>(popoverFixtureRequested ? popoverFixtureMessages : []);
+  const [chatHeader, setChatHeader] = useState<HTMLElement | null>(null);
+  const childChatStack = useRef<HTMLDivElement>(null);
+  const [childTitles, setChildTitles] = useState<string[]>([]);
+  const [requestedChat, setRequestedChat] = useState<{ id: string; path: string[] } | null>(null);
+  const [childPath, setChildPath] = useState<string[]>(popoverFixtureRequested ? ["pricing"] : []);
   const [staged, setStaged] = useState<StagedItem[]>([]);
   const [text, setText] = useState("");
   // Connected Folder Workers the AmpleFile Agent can be told to involve with @,
   // in the same nested order as the Connected Folder switcher.
   const [mentionFolders, setMentionFolders] = useState<MentionFolderOption[]>(popoverFixtureRequested ? fixtureMentionFolders : []);
-  const [composerCaret, setComposerCaret] = useState(0);
-  const [activeMentionIndex, setActiveMentionIndex] = useState(0);
-  const [dismissedMentionKey, setDismissedMentionKey] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [startingNewChat, setStartingNewChat] = useState(false);
   const [chats, setChats] = useState<AmpleFileAgentChat[]>(popoverFixtureRequested ? fixtureChats : []);
   const [chatTitle, setChatTitle] = useState(popoverFixtureRequested ? fixtureChats[0].title : "New Chat");
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [historyQuery, setHistoryQuery] = useState("");
+  const historyOpenRef = useRef(historyOpen);
+  historyOpenRef.current = historyOpen;
   const [historyError, setHistoryError] = useState("");
-  const [chatAction, setChatAction] = useState<{ id: string; mode: "menu" | "rename"; title: string } | null>(null);
   const [savingChat, setSavingChat] = useState(false);
   const [loadingChat, setLoadingChat] = useState(false);
-  const workState = useWorkRequest(!popoverFixtureRequested && conversationId && !startingNewChat ? `/api/amplefile-agent/conversations/${encodeURIComponent(conversationId)}/work` : null);
+  const workState = useWorkRequest(!popoverFixtureRequested && conversationId && !startingNewChat && !missingChat ? `/api/amplefile-agent/conversations/${encodeURIComponent(conversationId)}/work` : null, { shown: shown && !historyOpen && !childPath.length });
+  const hasRuntimeQuestion = Boolean(workState.work?.runtimeQuestions?.length);
   const [stopping, setStopping] = useState(false);
   const [banner, setBanner] = useState<string>("");
   const [dropActive, setDropActive] = useState(false);
-  const [activity, setActivity] = useState<string>("");
   // The current turn's reply and steps, as the main window's Chat shows them (live-reply-model.ts).
   const liveReply = useLiveReply();
-  const { text: streamingAssistant, steps: liveSteps } = liveReply.reply;
   const { apply: applyLiveEvent, clear: clearLiveReply, clearText: clearReplyText, streamClosed: closeLiveStream } = liveReply;
   const [ampleFileAgentComposer, setAmpleFileAgentComposer] = useState<ComposerState | null>(popoverFixtureRequested ? popoverFixtureComposer : null);
   const [conversationRuntime, setConversationRuntime] = useState<ConversationRuntime | null>(null);
-  const [now, setNow] = useState(() => Date.now());
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
-  const searchRef = useRef<HTMLInputElement | null>(null);
   const selectionRef = useRef<string | null>(popoverFixtureRequested ? "fixture-agent" : null);
   const refreshGeneration = useRef(0);
   const pendingRefresh = useRef<number | null>(null);
-  const displayedTranscript = useRef<{ id: string; revision: string } | null>(null);
+  const [compactions] = useState(() => new ChatCompactionNotices());
+  const displayedTranscript = useRef<ChatTranscript | null>(null);
   const runtimeUpdateRevision = useRef(0);
-  const [extensionSnapshot, setExtensionSnapshot] = useState<{ conversationId: string; requests: ExtensionUiRequest[] } | null>(extensionFixture ? {
-    conversationId: "fixture-agent", requests: [
-      { id: "fixture-extension", method: "select", title: "Which account should I use for the report?", options: ["Work account", "Personal account"] },
-    ],
-  } : null);
   const draftsRef = useRef(new Map<string, { text: string; staged: StagedItem[] }>());
-  const transcriptRef = useRef<HTMLElement | null>(null);
-  // The transcript mounts only after the first availability read (and again
-  // if the agent becomes available later), so its observers follow the
-  // element rather than the first render.
-  const [transcriptElement, setTranscriptElement] = useState<HTMLElement | null>(null);
-  const attachTranscript = useCallback((node: HTMLElement | null) => {
-    transcriptRef.current = node;
-    setTranscriptElement(node);
-  }, []);
-  const rootRef = useRef<HTMLDivElement | null>(null);
-  const transcriptPinnedRef = useRef(true);
-  const [transcriptPinned, setTranscriptPinnedState] = useState(true);
+  const fixtureTranscripts = useRef(new Map<string, ChatMessage[]>());
+  const { viewportRef, rows, pinned: transcriptPinned, pauseFollowing, followLatest } =
+    useTranscriptScroll(conversationId, shown && !historyOpen && !childPath.length, messages);
   const dragDepthRef = useRef(0);
   const requestRef = useRef<AmpleFileAgentRequestView | null>(null);
   const pendingSendIdentityRef = useRef<{
@@ -271,11 +171,13 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
   } | null>(null);
   const startingNewChatRef = useRef(false);
   requestRef.current = request;
+  const composerRead = useRef(0);
   const refreshAmpleFileAgentComposer = useCallback(async () => {
     if (popoverFixtureRequested) return;
+    const revision = ++composerRead.current;
     try {
       const result = await api<{ composer: ComposerState }>("/api/agent/composer?scope=agent");
-      setAmpleFileAgentComposer(result.composer);
+      if (composerRead.current === revision) setAmpleFileAgentComposer(result.composer);
     } catch {
       // Model setup is a convenience affordance, not popover availability.
       // Keep the last known composer state if this optional read is unavailable.
@@ -284,7 +186,7 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
 
   const refreshConversationRuntime = useCallback(async (id: string) => {
     if (popoverFixtureRequested) return;
-    const revision = runtimeUpdateRevision.current;
+    const revision = ++runtimeUpdateRevision.current;
     try {
       const result = await api<{ runtime: ConversationRuntime }>(`/api/amplefile-agent/conversations/${encodeURIComponent(id)}/runtime`);
       if (selectionRef.current === id && revision === runtimeUpdateRevision.current) setConversationRuntime(result.runtime);
@@ -311,7 +213,7 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
       const nextConversationId = summary.conversation?.id ?? null;
       if (!nextConversationId) {
         if (selectedId) {
-          setBanner("This chat is no longer available. Choose another chat or start a new one.");
+          setMissingChat(true);
         } else {
           // Another surface creating a Chat later must not become this empty draft's target.
           startingNewChatRef.current = true;
@@ -325,21 +227,18 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
       }
       const revision = summary.transcriptRevision;
       const displayed = displayedTranscript.current;
-      if (!revision || displayed?.id !== nextConversationId || displayed.revision !== revision) {
-        const transcript = await api<{ messages: AmpleFileAgentMessage[] }>(`/api/amplefile-agent/conversations/${encodeURIComponent(nextConversationId)}`);
+      const path = `/api/amplefile-agent/conversations/${encodeURIComponent(nextConversationId)}`;
+      if (!revision || displayed?.path !== path || displayed.transcriptRevision !== revision) {
+        const transcript = await readChatTranscript(path, displayed);
         if (generation !== refreshGeneration.current) return;
-        displayedTranscript.current = revision ? { id: nextConversationId, revision } : null;
-        const next = transcript.messages.filter((message) =>
-          message.kind === "context_compaction" || (message.role === "user" || message.role === "assistant") && (!message.kind || message.kind === "assistant_continuation"));
-        setMessages((current) => {
-          // A compaction notice can reach the live stream before the transcript read sees it.
-          const ids = new Set(next.map(message => message.id));
-          return [...next, ...current.filter(message => message.kind === "context_compaction" && !ids.has(message.id))];
-        });
+        displayedTranscript.current = transcript;
+        const next = transcript.messages.filter(visibleChatMessage);
+        setMessages(current => compactions.reconcile(nextConversationId, current, next));
       }
+      setMissingChat(false);
       selectionRef.current = nextConversationId;
       setConversationId(nextConversationId);
-      setChatTitle(summary.conversation?.title || "Untitled chat");
+      setChatTitle(summary.conversation?.title || "Untitled Chat");
       setRequest(summary.latestRequest);
       if (!summary.latestRequest || !activePhases.has(summary.latestRequest.phase)) {
         clearLiveReply();
@@ -352,7 +251,7 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
         setMessages([]);
         clearReplyText();
         setAvailable(true);
-        setBanner("This chat is no longer available. Choose another chat or start a new one.");
+        setMissingChat(true);
         return;
       }
       const message = errorText(error);
@@ -362,7 +261,7 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
       if (pendingRefresh.current === generation) pendingRefresh.current = null;
       if (generation === refreshGeneration.current) setLoadingChat(false);
     }
-  }, [clearLiveReply, clearReplyText]);
+  }, [clearLiveReply, clearReplyText, compactions]);
 
   // Staged material handed over by the tray (macOS icon drops).
   useEffect(() => {
@@ -371,22 +270,17 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
       for (const item of items) {
         if (item.kind === "path") addStagedValue(item.value, setStaged);
         else if (looksLikeLink(item.value)) addStagedValue(item.value.trim(), setStaged);
-        else setText((current) => (current ? `${current}\n${item.value}` : item.value));
+        else {
+          setHistoryOpen(false);
+          setText((current) => (current ? `${current}\n${item.value}` : item.value));
+          window.requestAnimationFrame(() => composerRef.current?.focus());
+        }
       }
     });
     return () => unsubscribe?.();
   }, [bridge]);
 
-  // A draft handed in through `draftRequest` lands in the message box.
-  useEffect(() => {
-    if (!draftRequest) return;
-    setHistoryOpen(false);
-    setText((current) => (current ? `${current}\n${draftRequest.text}` : draftRequest.text));
-    window.requestAnimationFrame(() => composerRef.current?.focus());
-  }, [draftRequest?.id]);
-
   // Live turn events for the active request's conversation.
-  const canRefreshFromStream = useEffectEvent(() => visible && documentIsVisible());
   useEffect(() => {
     if (!conversationId || popoverFixtureRequested) return;
     const stream = createEventSource(`/api/amplefile-agent/conversations/${encodeURIComponent(conversationId)}/events`);
@@ -399,21 +293,13 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
       } catch {
         return;
       }
-      if (event.type === "extension_ui_snapshot") setExtensionSnapshot({ conversationId, requests: event.requests ?? [] });
       if (event.type === "runtime" && event.runtime) {
         runtimeUpdateRevision.current++;
         setConversationRuntime(event.runtime);
       }
       if (event.type === "context_compacted" && event.chatMessage?.kind === "context_compaction") {
         const notice = event.chatMessage;
-        setMessages((current) => current.some((message) => message.id === notice.id) ? current : [...current, notice]);
-      }
-      if (event.type === "extension_ui_request" && event.request?.method === "notify") setActivity(event.request.message ?? "");
-      if (event.type === "editor" && typeof event.text === "string") setText((current) => event.editorMode === "replace" ? event.text! : current + event.text);
-      if (event.type === "status" || event.type === "tool") {
-        const message = typeof event.message === "string" && event.message !== "Connected." ? event.message.trim() : "";
-        const tool = event.type === "tool" && typeof event.toolName === "string" ? event.toolName.trim() : "";
-        if (message || tool) setActivity(message || tool);
+        setMessages(current => compactions.receive(conversationId, current, notice));
       }
       if (event.type === "turn_state" || event.type === "turn_snapshot") {
         if (event.running === true && !observedRunning) clearLiveReply();
@@ -423,7 +309,7 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
       // own rules (a snapshot replaces them at its cursor; an ended turn shows
       // its waiting text and closes its thinking).
       applyLiveEvent(event);
-      if ((event.type === "turn_state" || event.type === "done" || event.type === "error") && canRefreshFromStream()) {
+      if ((event.type === "turn_state" || event.type === "done" || event.type === "error") && documentIsVisible()) {
         if (event.type === "done" || event.type === "error" || event.running === false) void refreshConversationRuntime(conversationId);
         void refreshConversation();
       }
@@ -432,7 +318,7 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
       stream.close();
       closeLiveStream();
     };
-  }, [conversationId, refreshConversation, refreshConversationRuntime, applyLiveEvent, clearLiveReply, closeLiveStream]);
+  }, [conversationId, refreshConversation, refreshConversationRuntime, applyLiveEvent, clearLiveReply, closeLiveStream, compactions]);
 
   useEffect(() => {
     if (popoverFixtureRequested) return;
@@ -447,7 +333,6 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
     if (popoverFixtureRequested || !shown) return;
     const timer = window.setInterval(() => {
       if (pendingRefresh.current !== refreshGeneration.current) void refreshConversation();
-      setNow(Date.now());
     }, phase && activePhases.has(phase) ? pollIntervalMs : idlePollIntervalMs);
     return () => window.clearInterval(timer);
   }, [popoverFixtureRequested, shown, phase, refreshConversation]);
@@ -473,7 +358,16 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
         }))); })
         .catch(() => {});
     };
-    const unsubscribeControl = subscribeControlEvents((hint) => { if (hint === "connected-folders" || hint === "reset") refreshMentionFolders(true); });
+    const unsubscribeControl = subscribeControlEvents((hint) => {
+      if (hint === "connected-folders" || hint === "reset") {
+        refreshMentionFolders(true);
+        if (historyOpenRef.current) void refreshConversation();
+      }
+      if (hint === "models" || hint === "reset") {
+        void refreshAmpleFileAgentComposer();
+        if (selectionRef.current) void refreshConversationRuntime(selectionRef.current);
+      }
+    });
     const refreshWhenVisible = () => {
       if (document.visibilityState !== "hidden") {
         void refreshConversation();
@@ -490,81 +384,31 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
     };
   }, [popoverFixtureRequested, shown, refreshConversation, refreshConversationRuntime, refreshAmpleFileAgentComposer]);
 
-  const setTranscriptPinned = useCallback((pinned: boolean) => {
-    transcriptPinnedRef.current = pinned;
-    setTranscriptPinnedState(pinned);
-  }, []);
-
-  // Sending, opening a chat, and Latest all return to the newest entry.
-  const followLatest = useCallback((behavior: ScrollBehavior = "auto") => {
-    setTranscriptPinned(true);
-    window.requestAnimationFrame(() => {
-      const transcript = transcriptRef.current;
-      if (transcript) transcript.scrollTo({ top: transcript.scrollHeight, behavior });
-    });
-  }, [setTranscriptPinned]);
-
-  useEffect(() => {
-    setTranscriptPinned(true);
-  }, [conversationId, setTranscriptPinned]);
-
-  // The transcript follows every streamed frame and compact status change only
-  // while the person is at (or near) the bottom. A frame runs after layout so
-  // a growing Markdown reply and the shrinking/growing live tail are measured
-  // at their final height before the scroll is applied. Showing the panel or
-  // coming back from Chats counts too: a hidden transcript loses its place.
-  useEffect(() => {
-    const transcript = transcriptRef.current;
-    if (!transcript || !transcriptPinnedRef.current) return;
-    const frame = window.requestAnimationFrame(() => {
-      if (transcriptPinnedRef.current) transcript.scrollTop = transcript.scrollHeight;
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [messages, phase, streamingAssistant, activity, liveSteps, conversationId, visible, historyOpen]);
-
-  // Size changes that come from outside the chat state follow too: a resized
-  // panel or window, a growing composer, a loaded image, or an opened step.
-  useEffect(() => {
-    const transcript = transcriptElement;
-    if (!transcript) return;
-    let frame: number | null = null;
-    const stick = () => {
-      if (!transcriptPinnedRef.current || frame !== null) return;
-      frame = window.requestAnimationFrame(() => {
-        frame = null;
-        if (transcriptPinnedRef.current) transcript.scrollTop = transcript.scrollHeight;
+  async function loadEarlierMessages() {
+    const displayed = displayedTranscript.current;
+    if (!conversationId || !displayed || displayed.before == null) return;
+    pauseFollowing();
+    try {
+      const view = await readChatTranscript(displayed.path, displayed, true);
+      if (displayedTranscript.current !== displayed) return;
+      displayedTranscript.current = view;
+      setMessages(current => {
+        const seen = new Set(current.map(message => message.id));
+        return view.transcriptRevision === displayed.transcriptRevision
+          ? [...view.messages.filter(message => visibleChatMessage(message) && !seen.has(message.id)), ...current]
+          : compactions.reconcile(conversationId, current, view.messages.filter(visibleChatMessage));
       });
-    };
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(stick);
-    observer?.observe(transcript);
-    transcript.addEventListener("load", stick, true);
-    transcript.addEventListener("toggle", stick, true);
-    return () => {
-      observer?.disconnect();
-      transcript.removeEventListener("load", stick, true);
-      transcript.removeEventListener("toggle", stick, true);
-      if (frame !== null) window.cancelAnimationFrame(frame);
-    };
-  }, [transcriptElement]);
+    } catch (error) {
+      if (displayedTranscript.current === displayed) setBanner(errorText(error));
+    }
+  }
 
-  // The door comes first: whenever the shown popover has nothing that outranks
-  // it — no running work hiding the composer — and focus has not landed
-  // anywhere yet, the composer takes it.
+  // Restore typing focus on window activation without moving it from another control.
   useEffect(() => {
-    if (host !== "panel" || !visible || available !== true) return;
-    const current = requestRef.current;
-    if (current && activePhases.has(current.phase)) return;
-    window.requestAnimationFrame(() => composerRef.current?.focus());
-  }, [host, visible, available]);
-
-  useEffect(() => {
-    if (host !== "popover" || available !== true) return;
-    // `phase` is a dependency so the composer regains focus the moment a
-    // settled request brings it back, not only on the next window focus.
+    if (available !== true) return;
     const focusComposerFirst = () => {
       if (document.visibilityState === "hidden") return;
-      const current = requestRef.current;
-      if (current && activePhases.has(current.phase)) return;
+      if (historyOpen) return;
       const active = document.activeElement;
       if (active && active !== document.body && active !== document.documentElement) return;
       composerRef.current?.focus();
@@ -576,14 +420,13 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
       window.removeEventListener("focus", focusComposerFirst);
       document.removeEventListener("visibilitychange", focusComposerFirst);
     };
-  }, [host, available, phase]);
+  }, [available, historyOpen]);
 
   // Hiding the popover releases focus parked on a button or strip: Chromium
   // keeps DOM focus across hide/show, and a stale button would otherwise
   // swallow both the reopen keystrokes and the composer's first-focus claim.
   // Text entry (the composer) keeps its focus across reopens.
   useEffect(() => {
-    if (host !== "popover") return;
     const releaseStaleFocus = () => {
       if (document.visibilityState !== "hidden") return;
       const active = document.activeElement;
@@ -593,15 +436,38 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
     };
     document.addEventListener("visibilitychange", releaseStaleFocus);
     return () => document.removeEventListener("visibilitychange", releaseStaleFocus);
-  }, [host]);
+  }, []);
 
-  const send = useCallback(async () => {
-    const content = text.trim();
+  const send = useCallback(async (continuing = false) => {
+    const content = continuing ? continueInterruptedTurnMessage : text.trim();
+    const attachments = continuing ? [] : staged.map(item => item.value);
     const currentRequest = requestRef.current;
-    if (!content || sending || loadingChat || stopping || (currentRequest && activePhases.has(currentRequest.phase))) return;
+    if (!content || missingChat || available === false || sending || loadingChat || stopping || (currentRequest && activePhases.has(currentRequest.phase))) return;
+    if (popoverFixtureRequested) {
+      const messageId = clientTurnIdentity("message");
+      const previousId = selectionRef.current;
+      const id = previousId ?? `fixture-${messageId}`;
+      const title = previousId ? chatTitle : content.slice(0, 60);
+      const createdAt = new Date().toISOString();
+      const transcript = [...messages, { id: messageId, role: "user" as const, content, createdAt }];
+      fixtureTranscripts.current.set(id, transcript);
+      setMessages(transcript);
+      const model = ampleFileAgentComposer?.model;
+      setChats((current) => [{ id, title, updatedAt: createdAt, requestState: "done",
+        turnModel: model && { provider: model.provider, model: model.id } }, ...current.filter((chat) => chat.id !== id)]);
+      setChatTitle(title);
+      draftsRef.current.delete(previousId ?? "new");
+      startingNewChatRef.current = false;
+      setStartingNewChat(false);
+      selectionRef.current = id;
+      setChildPath([]);
+      setConversationId(id);
+      if (!continuing) { setStaged([]); setText(""); }
+      followLatest();
+      return;
+    }
     setSending(true);
     setBanner("");
-    setActivity("");
     clearLiveReply();
     followLatest();
     try {
@@ -611,25 +477,21 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
       // rename an addressed Worker between retries of the same message.
       const signature = JSON.stringify({
         content,
-        attachments: staged.map((item) => item.value),
+        attachments,
         newConversation: startingNewChatRef.current,
         conversationId: selectionRef.current,
         continuationTaskId: current?.phase === "needs_you" ? current.taskId : null,
       });
       const identity = pendingSendIdentityRef.current?.signature === signature
         ? pendingSendIdentityRef.current
-        : {
-            signature,
-            requestId: ampleFileAgentTurnIdentity("request"),
-            userMessageId: ampleFileAgentTurnIdentity("message"),
-          };
+        : { signature, ...messageIdentity() };
       pendingSendIdentityRef.current = identity;
       const body: Record<string, unknown> = {
         content,
         requestId: identity.requestId,
         userMessageId: identity.userMessageId,
       };
-      if (staged.length) body.attachments = staged.map((item) => item.value);
+      if (attachments.length) body.attachments = attachments;
       if (addressedConnectedFolderIds.length) body.addressedConnectedFolderIds = addressedConnectedFolderIds;
       if (startingNewChatRef.current) {
         body.newConversation = true;
@@ -646,66 +508,49 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
       setStartingNewChat(false);
       // Clear only what was submitted; keystrokes that landed while the send
       // was in flight stay in the box.
-      setText((current) => (current === text ? "" : current));
-      setStaged([]);
+      if (!continuing) {
+        setText((current) => (current === text ? "" : current));
+        const sent = new Set(attachments);
+        setStaged(current => current.filter(item => !sent.has(item.value)));
+      }
       draftsRef.current.delete(selectionRef.current ?? "new");
       selectionRef.current = result.conversationId;
       setConversationId(result.conversationId);
       await refreshConversation();
     } catch (error) {
       setBanner(errorText(error));
+      if (error instanceof ApiError && error.code === connectAiRequired) void bridge?.ampleFileAgent?.openAiModelsSettings("connect");
     } finally {
       setSending(false);
     }
-  }, [text, staged, sending, loadingChat, stopping, refreshConversation, clearLiveReply, mentionFolders, followLatest]);
+  }, [text, staged, missingChat, available, sending, loadingChat, stopping, refreshConversation, clearLiveReply, mentionFolders, followLatest, popoverFixtureRequested, chatTitle, messages]);
 
   // Enter while the AmpleFile Agent is working reaches its running turn after
   // its current step, the way a Connected Folder Chat steers.
   const steer = useCallback(async () => {
     const content = text.trim();
-    const conversation = selectionRef.current;
-    if (!content || sending || !conversation) return;
-    if (staged.length) {
-      setBanner("Attachments go with your next message, after this work finishes.");
-      return;
-    }
+    if (!content || sending || request?.phase !== "working" || request.conversationId !== selectionRef.current) return;
+    const { conversationId, taskId: turnId } = request;
+    followLatest();
     setSending(true);
     setBanner("");
     try {
-      await api("/api/amplefile-agent/messages", {
-        method: "POST",
-        idempotent: true,
-        body: { content, delivery: "steer", conversationId: conversation, requestId: ampleFileAgentTurnIdentity("request"), userMessageId: ampleFileAgentTurnIdentity("message") },
-      });
+      await steerChat(conversationId, turnId, content, messageIdentity());
       setText((current) => (current === text ? "" : current));
       await refreshConversation();
     } catch (error) {
       setBanner(errorText(error));
+      if (error instanceof ApiError && error.code === connectAiRequired) void bridge?.ampleFileAgent?.openAiModelsSettings("connect");
     } finally {
       setSending(false);
     }
-  }, [text, staged, sending, refreshConversation]);
+  }, [text, sending, request, refreshConversation, followLatest]);
 
-  const activeMention = useMemo(() => mentionFolders.length ? activeFolderMention(text, composerCaret) : null, [composerCaret, mentionFolders.length, text]);
-  const mentionSuggestions = useMemo(() => activeMention ? matchingMentionFolders(mentionFolders, activeMention.query) : [], [activeMention, mentionFolders]);
-  const mentionKey = activeMention ? `${activeMention.start}:${text}` : null;
-  const mentionMenuOpen = mentionSuggestions.length > 0 && mentionKey !== dismissedMentionKey;
-  useEffect(() => { setActiveMentionIndex(0); }, [activeMention?.start, activeMention?.query]);
-  const chooseMentionFolder = (folder: MentionFolderOption) => {
-    if (!activeMention) return;
-    const next = insertFolderMention(text, activeMention, folder);
-    setText(next.value);
-    setComposerCaret(next.caret);
-    window.requestAnimationFrame(() => {
-      composerRef.current?.focus();
-      composerRef.current?.setSelectionRange(next.caret, next.caret);
-    });
-  };
-
-  const selectChat = useCallback((id: string | null) => {
+  const selectChat = useCallback((id: string | null, path: string[] = []) => {
     if (sending || stopping || workState.busy || savingChat) return;
+    setChildPath(path);
+    setChildTitles([]);
     setHistoryOpen(false);
-    setHistoryQuery("");
     if (id === selectionRef.current && (id || startingNewChatRef.current)) {
       window.setTimeout(() => composerRef.current?.focus(), 0);
       return;
@@ -720,39 +565,43 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
     startingNewChatRef.current = id === null;
     pendingSendIdentityRef.current = null;
     setStartingNewChat(id === null);
+    setMissingChat(false);
     setLoadingChat(Boolean(id) && !popoverFixtureRequested);
-    setChatTitle(id ? chats.find((chat) => chat.id === id)?.title || "Untitled chat" : "New Chat");
+    setChatTitle(id ? chats.find((chat) => chat.id === id)?.title || "Untitled Chat" : "New Chat");
     setRequest(null);
     requestRef.current = null;
     setConversationId(id);
     setConversationRuntime(null);
-    setMessages(popoverFixtureRequested && id ? popoverFixtureMessages : []);
-    setActivity("");
+    setMessages(popoverFixtureRequested && id ? fixtureTranscripts.current.get(id) ?? popoverFixtureMessages : []);
     clearLiveReply();
     setBanner("");
     void refreshConversation();
     window.setTimeout(() => composerRef.current?.focus(), 0);
   }, [sending, stopping, workState.busy, savingChat, text, staged, chats, refreshConversation, clearLiveReply]);
-  async function changeChat(action: "rename" | "delete") {
-    if (!chatAction || savingChat) return;
-    const { id } = chatAction;
-    const title = chatAction.title.replace(/\s+/g, " ").trim();
-    if (action === "rename" && !title) return;
+  const navigationBusy = sending || stopping || workState.busy || savingChat;
+  useEffect(() => bridge?.ampleFileAgent?.onShowChat?.((id, path) => setRequestedChat({ id, path })), [bridge]);
+  useEffect(() => {
+    if (!requestedChat || navigationBusy) return;
+    selectChat(requestedChat.id, requestedChat.path);
+    setRequestedChat(null);
+  }, [requestedChat, navigationBusy, selectChat]);
+
+  async function changeChat(id: string, title?: string) {
     setSavingChat(true);
-    setHistoryError("");
     // Invalidate reads started before this mutation so they cannot restore an old title/list.
     refreshGeneration.current++;
     try {
-      if (!popoverFixtureRequested) await api(`/api/amplefile-agent/conversations/${encodeURIComponent(id)}${action === "rename" ? "/title" : ""}`, {
-        method: action === "rename" ? "POST" : "DELETE",
-        ...(action === "rename" ? { body: { title } } : {}),
+      if (!popoverFixtureRequested) await api(`/api/amplefile-agent/conversations/${encodeURIComponent(id)}${title !== undefined ? "/title" : ""}`, {
+        method: title !== undefined ? "POST" : "DELETE",
+        ...(title !== undefined ? { body: { title } } : {}),
       });
-      if (action === "rename") {
+      if (title !== undefined) {
         setChats((current) => current.map((chat) => chat.id === id ? { ...chat, title } : chat));
         if (selectionRef.current === id) setChatTitle(title);
       } else {
         setChats((current) => current.filter((chat) => chat.id !== id));
         draftsRef.current.delete(id);
+        fixtureTranscripts.current.delete(id);
         if (selectionRef.current === id) {
           selectionRef.current = null;
           displayedTranscript.current = null;
@@ -769,36 +618,18 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
           clearReplyText();
         }
       }
-      setChatAction(null);
       await refreshConversation();
-      window.requestAnimationFrame(() => {
-        if (action === "delete") searchRef.current?.focus();
-        else [...document.querySelectorAll<HTMLButtonElement>("[data-chat-actions]")].find((button) => button.dataset.chatActions === id)?.focus();
-      });
-    } catch (error) { setHistoryError(errorText(error)); }
-    finally { setSavingChat(false); }
+    } finally { setSavingChat(false); }
   }
   const startNewChat = useCallback(() => selectChat(null), [selectChat]);
 
   useEffect(() => {
-    if (historyOpen) searchRef.current?.focus();
-  }, [historyOpen]);
-
-  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       // Cancelling an IME composition must not dismiss the surface.
-      if (event.isComposing) return;
-      if (host === "panel") {
-        const target = event.target instanceof Node ? event.target : null;
-        const inside = Boolean(target && (rootRef.current?.contains(target) || controlsTarget?.contains(target)));
-        if (!inside || event.key !== "Escape") return;
-        if (chatAction) { if (!savingChat) setChatAction(null); }
-        else if (historyOpen) { setHistoryOpen(false); window.setTimeout(() => composerRef.current?.focus(), 0); }
-        return;
-      }
+      if (event.isComposing || event.defaultPrevented) return;
       if (event.key === "Escape") {
-        if (chatAction) { if (!savingChat) setChatAction(null); }
-        else if (historyOpen) { setHistoryOpen(false); window.setTimeout(() => composerRef.current?.focus(), 0); }
+        if (historyOpen && savingChat) return;
+        if (historyOpen) { setHistoryOpen(false); window.setTimeout(() => composerRef.current?.focus(), 0); }
         else bridge?.ampleFileAgent?.hide();
       }
       // ⌘N/Ctrl+N mirrors the direct header action.
@@ -809,7 +640,7 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [bridge, host, controlsTarget, startNewChat, historyOpen, chatAction, savingChat]);
+  }, [bridge, startNewChat, historyOpen, savingChat]);
 
   const stop = useCallback(async () => {
     const current = requestRef.current;
@@ -820,7 +651,7 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
         stopped: { ampleFileAgentAborted: boolean; children: Array<{ aborted: boolean }> };
       }>(`/api/amplefile-agent/requests/${encodeURIComponent(current.taskId)}/stop`, { method: "POST", body: {} });
       if (!result.stopped.ampleFileAgentAborted && !result.stopped.children.some((child) => child.aborted)) {
-        setBanner("No running work was stopped. It may have finished just before the request arrived.");
+        setBanner("The work had already ended.");
       }
       await refreshConversation();
     } catch (error) {
@@ -888,15 +719,6 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
     setStaged((current) => current.filter((item) => item.value !== value));
   }, []);
 
-  const elapsedLabel = useMemo(() => {
-    if (!request || request.phase !== "working") return "";
-    const startedAt = Date.parse(request.startedAt);
-    if (!Number.isFinite(startedAt)) return "";
-    const seconds = Math.max(0, Math.round((now - startedAt) / 1000));
-    if (seconds < 60) return `${seconds}s`;
-    return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
-  }, [request, now]);
-
   if (available === null) {
     return <div className="popover popover-loading"><AmpleFileLockup className="popover-loading-brand" animated /><p className="muted">Connecting…</p></div>;
   }
@@ -907,8 +729,9 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
           <h1 className="popover-chat-title">AmpleFile Agent</h1>
         </header>
         <div className="card">
-          <p>The AmpleFile Agent is unavailable.</p>
+          <p role="alert">The AmpleFile Agent is unavailable.</p>
           {unavailableReason ? <p className="muted small">{unavailableReason}</p> : null}
+          <button type="button" onClick={() => void refreshConversation()}>Try Again</button>
         </div>
       </div>
     );
@@ -916,74 +739,45 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
 
   const requestRunning = request !== null && activePhases.has(request.phase);
   const canSteer = request?.phase === "working" && Boolean(conversationId) && !startingNewChat;
-  const composerPlaceholder = canSteer
-    ? "Steer (Enter)"
-    : requestRunning
-    ? "Draft a follow-up"
-    : request?.phase === "needs_you"
-      ? "Reply to AmpleFile"
-      : "Tell AmpleFile what to do";
-  const composerThinking = conversationRuntime && !startingNewChat ? conversationRuntime : ampleFileAgentComposer;
-  const thinkingLevels = composerThinking?.thinkingLevels ?? [];
-  const ampleFileAgentModelLabel = composerThinking?.model?.name || composerThinking?.model?.id || "Choose Model";
+  const lastMessage = messages.at(-1);
+  const resumable = recoverableReply(messages, workState.work,
+    !workState.loaded || requestRunning || request?.phase === "needs_you" || loadingChat || sending || stopping || available !== true);
   const visibleBanner = banner || (available === false ? unavailableReason : "");
   const backgroundChats = chats.filter((chat) => chat.id !== conversationId && (chat.requestState === "working" || chat.requestState === "handed_off"));
-  const filteredChats = chats.filter((chat) => chat.title.toLocaleLowerCase().includes(historyQuery.trim().toLocaleLowerCase()));
-  const chatsByRecency = groupChatsByRecency(filteredChats);
-  const navigationBusy = sending || stopping || workState.busy || savingChat;
+
+  const selectedChat = chats.find(chat => chat.id === conversationId);
+  const links = selectedChat?.children;
+  const visibleTitle = childAt(links, childPath)?.title || childTitles[childPath.length - 1] || chatTitle;
+  const parentTitle = childAt(links, childPath.slice(0, -1))?.title || childTitles[childPath.length - 2] || chatTitle;
+  function openChild(path: string[], title?: string) {
+    crossfadeChat(childChatStack.current?.querySelector<HTMLElement>(childPath.length ? ".child-work-view" : ".child-parent-chat") ?? null);
+    setChildTitles(previous => {
+      const names = previous.slice(0, path.length);
+      if (path.length && title) names[path.length - 1] = title;
+      return names;
+    });
+    setChildPath(path);
+    if (!path.length) window.requestAnimationFrame(() => composerRef.current?.focus());
+  }
 
   const closeHistory = () => {
     setHistoryOpen(false);
     window.setTimeout(() => composerRef.current?.focus(), 0);
   };
 
-  const changeThinkingLevel = async (level: string) => {
-    if (requestRunning || loadingChat || level === composerThinking?.thinkingLevel) return;
-    const selectedId = selectionRef.current;
-    try {
-      if (conversationId && conversationRuntime && !startingNewChat) {
-        const result = await api<{ runtime: ConversationRuntime }>(`/api/amplefile-agent/conversations/${encodeURIComponent(conversationId)}/thinking`, {
-          method: "POST",
-          body: { level },
-        });
-        if (selectionRef.current === selectedId) setConversationRuntime(result.runtime);
-      } else {
-        const result = await api<{ composer: ComposerState }>("/api/agent/thinking", {
-          method: "POST",
-          body: { scope: "agent", level },
-        });
-        setAmpleFileAgentComposer(result.composer);
-      }
-    } catch (error) {
-      if (selectionRef.current === selectedId) setBanner(errorText(error));
-    }
-  };
-
   return (
     <div
-      ref={rootRef}
-      className={`popover${host === "panel" ? " agent-panel-chat" : ""}${dropActive ? " drop-active" : ""}${popoverFixtureRequested && host === "popover" ? " popover-fixture" : ""}`}
+      className={`popover${dropActive ? " drop-active" : ""}${popoverFixtureRequested ? " popover-fixture" : ""}`}
       onDragEnter={onDragEnter}
       onDragOver={(event) => { event.preventDefault(); }}
       onDragLeave={onDragLeave}
       onDrop={onDrop}
     >
-      {host === "panel" ? (controlsTarget ? createPortal(
-        // The panel's chat controls live in the window's top strip, icon only.
-        <>
-          <button className="window-chrome-button" type="button" aria-label={historyOpen ? "Back to Chat" : "Chats"} title={historyOpen ? "Back to Chat" : `Chats · ${chatTitle}`} aria-pressed={historyOpen} aria-controls="agent-chat-history"
-            onClick={() => { setHistoryOpen((open) => !open); void refreshConversation(); }}>
-            <History aria-hidden="true" size={16} />
-          </button>
-          <button className="window-chrome-button" type="button" aria-label="New Chat" title="New Chat" onClick={startNewChat} disabled={navigationBusy}>
-            <SquarePen aria-hidden="true" size={16} />
-          </button>
-        </>,
-        controlsTarget,
-      ) : null) : <header className="popover-header">
+      <header className="popover-header" ref={setChatHeader}>
         {/* As a Chat in the file manager's panel: a back button and the title, icon buttons at the end. */}
-        {historyOpen ? <button type="button" className="popover-capbtn" aria-label="Back to Chat" title="Back" onClick={closeHistory}><ChevronLeft aria-hidden="true" /></button> : null}
-        <h1 className="popover-chat-title" title={historyOpen ? undefined : chatTitle}>{historyOpen ? "Chats" : chatTitle}</h1>
+        {historyOpen ? <button type="button" className="popover-capbtn" aria-label="Back to Chat" title="Back" disabled={savingChat} onClick={closeHistory}><ChevronLeft aria-hidden="true" /></button> : childPath.length ? <button type="button" className="popover-capbtn" aria-label="Back to Parent Chat" title="Back to Parent Chat"
+          onClick={() => openChild(childPath.slice(0, -1))}><ChevronLeft aria-hidden="true" /></button> : null}
+        <h1 className="popover-chat-title" title={historyOpen ? undefined : visibleTitle}>{historyOpen ? "Chats" : visibleTitle}</h1>
         <div className="popover-header-actions">
           {historyOpen ? null : <button className="popover-capbtn" type="button" aria-label="Chats" title="Chats" aria-expanded={historyOpen} aria-controls="agent-chat-history"
             onClick={() => { setHistoryOpen(true); void refreshConversation(); }}>
@@ -1000,237 +794,88 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
             <SquarePen aria-hidden="true" />
           </button>
         </div>
-      </header>}
+        {!historyOpen && !missingChat && !childPath.length && <TurnHarnessMark turnModel={selectedChat?.turnModel}
+          runtime={startingNewChat ? null : conversationRuntime} chosenModel={ampleFileAgentComposer?.model} interruption={lastMessage?.interruption}
+          empty={startingNewChat || (!loadingChat && !messages.length)} />}
+      </header>
 
-      {visibleBanner ? (
-        <div className="agent-banner" role="alert">
-          <span className="agent-banner-text">{visibleBanner}</span>
-          <button className="agent-banner-dismiss" type="button" aria-label="Dismiss" onClick={() => setBanner("")}><X aria-hidden="true" size={13} /></button>
-        </div>
-      ) : null}
+      {missingChat && !historyOpen && <div className="chat-notice" role="status"><span>This Chat is unavailable.</span>
+        <button type="button" className="chat-notice-retry" onClick={() => setHistoryOpen(true)}>Choose Another Chat</button></div>}
+      {visibleBanner && <ChatNotice text={visibleBanner} onDismiss={banner ? () => setBanner("") : undefined}
+        onRetry={available === false ? refreshConversation : undefined} />}
 
-      {historyOpen ? (
-        <section className="agent-chat-history" id="agent-chat-history" aria-label="Saved AmpleFile Agent chats">
-          {host === "panel" ? <div className="agent-history-heading">
-            <button type="button" className="agent-back" aria-label="Back to Chat" onClick={closeHistory}><ArrowLeft aria-hidden="true" /></button>
-            <h1>Chats</h1>
-          </div> : null}
-          <label className="agent-chat-search"><Search aria-hidden="true" size={14} /><input ref={searchRef} type="search" aria-label="Search chats" placeholder="Search Chats" value={historyQuery} onChange={(event) => setHistoryQuery(event.target.value)} /></label>
-          {historyError ? <p className="error-line" role="alert">{historyError} <button type="button" onClick={() => void refreshConversation()}>Try Again</button></p> : null}
-          <div className="agent-chat-list">
-            {draftsRef.current.get("new")?.text || draftsRef.current.get("new")?.staged.length ? <div className="agent-chat-card">
-              <div className="agent-chat-item">
-                <button className="agent-chat-row" type="button" disabled={navigationBusy} onClick={startNewChat}>
-                  <span className="agent-chat-glyph" aria-hidden="true"><Chat16Regular /></span>
-                  <span className="agent-chat-text"><span>New Chat</span><small>Draft</small></span>
-                </button>
-              </div>
-            </div> : null}
-            {chatsByRecency.map(([label, groupedChats]) => <section className="agent-chat-group" key={label} aria-label={label}>
-              <h2>{label}</h2>
-              <div className="agent-chat-card">
-              {groupedChats.map((chat) => {
-                const working = chat.requestState === "working" || chat.requestState === "handed_off";
-                const status = chat.needsAnswer ? "Needs Your Answer" : working ? "Working" : chat.archivedAt ? "Archived" : chat.snoozedUntil && Date.parse(chat.snoozedUntil) > now ? "Snoozed" : draftsRef.current.get(chat.id)?.text || draftsRef.current.get(chat.id)?.staged.length ? "Draft" : null;
-                return (
-                <div key={chat.id} className="agent-chat-item">
-                <button className="agent-chat-row" type="button" aria-current={chat.id === conversationId ? "page" : undefined} disabled={navigationBusy} onClick={() => selectChat(chat.id)}>
-                  <span className="agent-chat-glyph" aria-hidden="true"><Chat16Regular /></span>
-                  <span className="agent-chat-text">
-                    <span title={chat.title || "Untitled chat"}>{chat.title || "Untitled chat"}</span>
-                    <small><time dateTime={chat.updatedAt}>{chatDateLabel(chat.updatedAt)}</time>{status ? <em>{` · ${status}`}</em> : null}</small>
-                  </span>
-                  {/* The file manager's activity dots: pulsing while it works, green when it needs you. */}
-                  {working ? <span className="popover-dot is-run" aria-hidden="true" /> : chat.needsAnswer ? <span className="popover-dot is-done" aria-hidden="true" /> : null}
-                </button>
-                <button className="agent-chat-options" data-chat-actions={chat.id} type="button" aria-label={`Actions for ${chat.title}`} aria-expanded={chatAction?.id === chat.id} disabled={navigationBusy || working} onClick={() => setChatAction(chatAction?.id === chat.id ? null : { id: chat.id, mode: "menu", title: chat.title })}><MoreHorizontal aria-hidden="true" /></button>
-                {chatAction?.id === chat.id ? <div className="agent-chat-actions">
-                  {chatAction.mode === "rename" ? <form onSubmit={(event) => { event.preventDefault(); void changeChat("rename"); }}>
-                    <input aria-label="Chat Title" autoFocus maxLength={80} value={chatAction.title} disabled={savingChat} onChange={(event) => setChatAction({ ...chatAction, title: event.target.value })} />
-                    <button type="submit" className="is-primary" disabled={savingChat || !chatAction.title.trim()}>Save</button>
-                    <button type="button" disabled={savingChat} onClick={() => setChatAction(null)}>Cancel</button>
-                  </form> : <><button type="button" onClick={() => setChatAction({ ...chatAction, mode: "rename" })}>Rename</button><button type="button" onClick={() => void changeChat("delete")}>Delete</button></>}
-                </div> : null}
-                </div>
-                );
-              })}
-              </div>
-            </section>)}
-            {!filteredChats.length ? <p className="agent-history-empty">{historyQuery ? "No chats match your search." : "Your chats will appear here after you send a message."}</p> : null}
-          </div>
-        </section>
-      ) : null}
+      {historyOpen && <AgentChatHistory chats={chats} conversationId={conversationId} busy={navigationBusy}
+        hasDraft={id => {
+          if (id === conversationId) return Boolean(text || staged.length);
+          const draft = draftsRef.current.get(id ?? "new");
+          return Boolean(draft?.text || draft?.staged.length);
+        }}
+        onSelect={selectChat} onChangeChat={changeChat} error={historyError} refresh={refreshConversation} />}
 
-      {backgroundChats.length ? <button type="button" className="agent-background-work" onClick={() => selectChat(backgroundChats[0].id)} disabled={navigationBusy}><span className="popover-dot is-run" aria-hidden="true" /><span>{backgroundChats.length === 1 ? backgroundChats[0].title : `${backgroundChats.length} chats`} · Working</span><ChevronRight aria-hidden="true" size={14} /></button> : null}
+      {!historyOpen && backgroundChats.length ? <button type="button" className="agent-background-work" onClick={() => backgroundChats.length === 1 ? selectChat(backgroundChats[0].id) : setHistoryOpen(true)} disabled={navigationBusy}><span className="popover-dot is-run" aria-hidden="true" /><span>{backgroundChats.length === 1 ? backgroundChats[0].title : `${backgroundChats.length} chats`} · {backgroundChats.some(chat => chat.needsAnswer) ? "Question" : "Working"}</span><ChevronRight aria-hidden="true" size={14} /></button> : null}
 
+      <TranscriptPath.Provider value={conversationId ? `/api/amplefile-agent/conversations/${encodeURIComponent(conversationId)}` : ""}>
+      <div className="child-chat-stack" hidden={historyOpen} ref={childChatStack}>
+      <ChildWorkSurface base={`/api/amplefile-agent/conversations/${encodeURIComponent(conversationId ?? "")}`} path={historyOpen ? [] : childPath}
+        header={historyOpen ? null : chatHeader} parentTitle={parentTitle} links={links} fixture={popoverFixtureRequested} onOpen={openChild} onAnswered={() => {
+          if (popoverFixtureRequested) setChats(current => current.map(chat => chat.id === conversationId ? answerFixtureChild(chat, childPath) : chat));
+          else void refreshConversation();
+        }}>
       <div className="popover-chat" hidden={historyOpen}>
-      <section className="agent-section agent-section-conversation">
+      <section className="agent-section-conversation">
         <section
           className="popover-transcript"
           id="popover-conversation"
-          ref={attachTranscript}
+          ref={viewportRef}
           aria-label="AmpleFile Agent chat"
           tabIndex={-1}
-          onScroll={(event) => {
-            const target = event.currentTarget;
-            // A hidden transcript reports no height; keep its place for when it shows.
-            if (!target.clientHeight) return;
-            const pinned = target.scrollHeight - target.scrollTop - target.clientHeight < 120;
-            if (pinned !== transcriptPinnedRef.current) setTranscriptPinned(pinned);
-          }}
         >
-          {loadingChat ? <p className="agent-chat-loading" role="status">Loading chat…</p> : !messages.length && !streamingAssistant && !request ? <div className="agent-chat-empty"><p>What would you like to work on?</p><span>Pick up a saved chat, or start here.</span></div> : null}
-          {messages.map((message) => <SavedPopoverMessage message={message} key={message.id} />)}
-          {request?.phase === "working" || liveSteps.length ? (
-            <RuntimeContextPreview entries={liveSteps} running={request?.phase === "working"} replyStarted={Boolean(streamingAssistant)} renderText={renderStepText} />
-          ) : null}
-          {streamingAssistant ? (
-            <article className="popover-message assistant streaming" aria-label="amplefile is replying">
-              <div className="popover-message-body">
-                <PopoverMarkdown text={streamingAssistant} />
-              </div>
-            </article>
-          ) : null}
-          {request && request.phase === "handed_off" && !workState.work ? (
-            <article className="popover-entry">
-              <ul className="trail">
-                {request.children.map((child) => (
-                  <li key={child.taskId}>
-                    {child.state === "running" ? <span className="popover-dot is-run" aria-hidden="true" /> : <Tick state={child.state} />}
-                    <span>{child.connectedFolderName}: {childStateLabel(child.state)}</span>
-                  </li>
-                ))}
-              </ul>
-            </article>
-          ) : null}
-          {request && !activePhases.has(request.phase) ? (
-            <ResultEntry request={request} showState={!workState.work} />
-          ) : null}
-          {conversationId && extensionSnapshot?.conversationId === conversationId ? <ExtensionQuestions requests={extensionSnapshot.requests} scope={`agent/${conversationId}`} respond={async (question, value, cancelled = false) => {
-            const selectedId = conversationId;
-            if (!popoverFixtureRequested) await api(`/api/amplefile-agent/conversations/${encodeURIComponent(selectedId)}/extension-ui/${encodeURIComponent(question.id)}`, { method: "POST", body: { value, cancelled } });
-            setExtensionSnapshot((current) => current?.conversationId === selectedId ? { ...current, requests: current.requests.filter((item) => item.id !== question.id) } : current);
-          }} /> : null}
-          <WorkRequest {...workState} showProgress={request?.phase !== "working"} showStop={request?.phase === "needs_you"} />
-          {!transcriptPinned ? (
-            <button className="agent-jump-latest" type="button" onClick={() => followLatest("smooth")}><ArrowDown aria-hidden="true" size={13} />Latest</button>
-          ) : null}
+          {loadingChat ? <p className="agent-chat-loading" role="status">Loading Chat…</p> : null}
+          {displayedTranscript.current?.before != null && <EarlierMessages key={conversationId} load={loadEarlierMessages} />}
+          <TranscriptRows key={conversationId} messages={messages} {...rows}>{message =>
+            <ChatMessageRow message={message} onOpenModels={bridge?.ampleFileAgent && (() => void bridge.ampleFileAgent?.openAiModelsSettings())}
+              onContinue={message === resumable ? () => { composerRef.current?.focus(); void send(true); } : undefined} />
+          }</TranscriptRows>
+          <div className="popover-live-reply">
+            <LiveReplyRow reply={liveReply.reply} running={request?.phase === "working" && !hasRuntimeQuestion} />
+          </div>
+          {!missingChat && <AgentRequestDetails request={request} workState={workState} messages={messages} />}
         </section>
-          <TurnAnnouncer conversationKey={conversationId} status={request && !loadingChat ? popoverTurnStatus[request.phase] : null} who="The AmpleFile Agent" />
-          {request && activePhases.has(request.phase) ? (
-            <div className="agent-tail">
-              {request.phase === "working" ? (
-                // The steps above show what is happening; this line keeps the time.
-                elapsedLabel ? <p className="working-line" aria-live="off"><span className="working-elapsed">{elapsedLabel}</span></p> : null
-              ) : !workState.work ? (
-                <p className="working-line" role="status" aria-live="polite"><span className="popover-dot is-run" aria-hidden="true" /><span className="working-copy">Working in {request.children.filter((child) => child.state === "running").length === 1 ? "a Connected Folder" : "Connected Folders"}…</span></p>
-              ) : null}
-            </div>
+          {!transcriptPinned ? (
+            <button className="agent-jump-latest" type="button" onClick={() => followLatest()}><ArrowDown aria-hidden="true" size={13} />Latest</button>
           ) : null}
+          <TurnAnnouncer conversationKey={conversationId} status={loadingChat || !workState.loaded ? null
+            : workState.work && (!request || workState.work.taskId === request.taskId)
+              ? chatTurnStatus(false, workState.work.state, lastMessage, workState.work.questionCount, hasRuntimeQuestion)
+              : request ? popoverTurnStatus[request.phase] : chatTurnStatus(false, null, lastMessage)} who="The AmpleFile Agent" />
       </section>
 
       {staged.length ? (
-        // Staged material renders even while a turn hides the composer, so a
-        // mid-turn drop is confirmed on screen instead of surfacing later.
-        <ul className="chips">
-          {staged.map((item) => (
-            <li key={item.value} className="chip" title={item.value}>
-              <span className="chip-kind" aria-hidden="true">{item.isLink ? <Link2 size={13} /> : <File size={13} />}</span>
-              <span className="chip-label">{item.label}</span>
-              <button className="chip-remove" aria-label={`Remove ${item.label}`} onClick={() => removeStaged(item.value)}><X size={10} /></button>
-            </li>
-          ))}
+        <ul className="chips" aria-label="Attachments">
+          {staged.map(item => <li key={item.value}>
+            <AttachmentChip path={item.value} name={item.label} link={item.isLink} onRemove={() => removeStaged(item.value)} />
+          </li>)}
         </ul>
       ) : null}
       <section className="agent-composer">
-        <div className="composer-field">
-          <div className="composer-input">
-            {mentionMenuOpen ? (
-              <FolderMentionMenu id="popover-mentions" className="popover-mention-menu" folders={mentionSuggestions} activeIndex={activeMentionIndex} onHover={setActiveMentionIndex} onChoose={chooseMentionFolder} />
-            ) : null}
-            <textarea
-              ref={composerRef}
-              rows={1}
-              aria-label={composerPlaceholder}
-              placeholder={composerPlaceholder}
-              value={text}
-              onChange={(event) => { setText(event.target.value); setComposerCaret(event.target.selectionStart ?? event.target.value.length); }}
-              onSelect={(event) => setComposerCaret(event.currentTarget.selectionStart ?? 0)}
-              onPaste={onComposerPaste}
-              aria-autocomplete="list"
-              aria-expanded={mentionMenuOpen}
-              aria-controls={mentionMenuOpen ? "popover-mentions" : undefined}
-              aria-activedescendant={mentionMenuOpen ? `popover-mentions-${activeMentionIndex}` : undefined}
-              onKeyDown={(event) => {
-                // An IME composition owns Enter, arrows, and Escape until it commits.
-                if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-                const plainKey = !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey;
-                if (mentionMenuOpen && plainKey && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
-                  event.preventDefault();
-                  moveComposerOption("popover-mentions", activeMentionIndex, mentionSuggestions.length, event.key, setActiveMentionIndex);
-                  return;
-                }
-                if (mentionMenuOpen && plainKey && (event.key === "Enter" || event.key === "Tab")) {
-                  event.preventDefault();
-                  const folder = mentionSuggestions[activeMentionIndex];
-                  if (folder) chooseMentionFolder(folder);
-                  return;
-                }
-                if (mentionMenuOpen && event.key === "Escape") {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  setDismissedMentionKey(mentionKey);
-                  return;
-                }
-                // Enter sends when idle and steers while the agent works; while
-                // only delegated work runs, the composer is a safe draft area
-                // and the action stays Stop.
-                if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && (!requestRunning || canSteer)) {
-                  event.preventDefault();
-                  void (requestRunning ? steer() : send());
-                }
-              }}
-            />
-          </div>
-          {/* Send sits inside the field, as in the file manager's message box; it becomes Stop while the agent works. */}
-          <button
-            className={`composer-action${requestRunning ? " composer-stop" : text.trim() ? " primary is-ready" : " primary"}`}
-            type="button"
-            onClick={() => { if (requestRunning) void stop(); else void send(); }}
-            disabled={requestRunning ? stopping : sending || loadingChat || available === false || !text.trim()}
-            aria-label={requestRunning ? (stopping ? "Stopping" : "Stop") : (sending ? "Sending" : "Send Message")}
-          >
-            {requestRunning ? <Square aria-hidden="true" size={10} /> : <ArrowUp aria-hidden="true" size={14} />}
-          </button>
-        </div>
-        {/* The small row under the field: the model, then its reasoning level as a quiet second word. */}
+        <ChatComposer actor="AmpleFile Agent" inputRef={composerRef} value={text} onChange={setText} folders={mentionFolders}
+          onPaste={onComposerPaste} onSend={() => void send()} onStop={requestRunning ? stop : undefined} onStopWaiting={workState.work?.canStop ? () => void workState.act("stop") : undefined} active={shown && !historyOpen && !childPath.length}
+          onSteer={canSteer && !staged.length && !addressedFolderIds(text, mentionFolders).length ? steer : undefined}
+          disabled={missingChat || sending || stopping || loadingChat || available === false} stopping={stopping} />
         <div className="composer-controls">
-          <button
-            className="composer-model"
-            type="button"
-            onClick={() => { if (host === "panel") onOpenModelSettings?.(); else void bridge?.ampleFileAgent?.openAiModelsSettings(); }}
-            title="Change the AmpleFile Agent's model in AI Models"
-            aria-label={`Change the model used by the AmpleFile Agent. Current model: ${ampleFileAgentModelLabel}`}
-          >
-            <span>{ampleFileAgentModelLabel}</span>
-          </button>
-          {thinkingLevels.length >= 2 && composerThinking ? (
-            <span className="composer-thinking-control">
-              <select
-                className="composer-thinking"
-                value={composerThinking.thinkingLevel}
-                disabled={requestRunning}
-                onChange={(event) => { void changeThinkingLevel(event.target.value); }}
-                aria-label={`Reasoning level for this AmpleFile Agent chat: ${composerThinking.thinkingLevel}`}
-              >
-                {thinkingLevels.map((level) => <option key={level} value={level}>{formatThinkingLevel(level)}</option>)}
-              </select>
-              <ChevronDown aria-hidden="true" size={12} />
-            </span>
-          ) : null}
+          <ComposerModelPicker connectedFolderId={null} ownerName="the AmpleFile Agent" fixtureMode={popoverFixtureRequested}
+            revision={composerRead.current} disabled={missingChat || requestRunning || loadingChat} composer={ampleFileAgentComposer}
+            runtime={startingNewChat ? null : conversationRuntime} conversationId={startingNewChat ? null : conversationId}
+            onComposerChange={state => { composerRead.current++; setAmpleFileAgentComposer(state); }} onError={setBanner}
+            onRuntimeChange={runtime => { runtimeUpdateRevision.current++; setConversationRuntime(runtime); }}
+            onOpenModelSettings={page => void bridge?.ampleFileAgent?.openAiModelsSettings(page === "providers" ? "connect" : undefined)}
+            onSaved={() => { void refreshAmpleFileAgentComposer(); if (conversationId) void refreshConversationRuntime(conversationId); }} />
         </div>
       </section>
       </div>
+      </ChildWorkSurface>
+      </div>
+      </TranscriptPath.Provider>
       {dropActive ? (
         <div className="drop-overlay" role="status" aria-live="polite">
           <File aria-hidden="true" />
@@ -1240,152 +885,6 @@ export function AmpleFileAgentChat({ host, fixtureMode = false, controlsTarget =
       ) : null}
     </div>
   );
-}
-
-const popoverRemarkPlugins = [remarkGfm];
-const popoverRehypePlugins = [rehypeSingleLineBreaks];
-// A link opens in the default browser when it is safe and is plain text
-// otherwise: a relative link such as notes.md would replace the popover.
-const popoverMarkdownComponents: Components = {
-  a: ({ href, children }) => <SafeMarkdownAnchor href={href}>{children}</SafeMarkdownAnchor>,
-};
-
-/** Replies and progress notes; memoised so unchanged text is not re-parsed. */
-const PopoverMarkdown = memo(function PopoverMarkdown({ text }: { text: string }) {
-  return <ReactMarkdown remarkPlugins={popoverRemarkPlugins} rehypePlugins={popoverRehypePlugins} components={popoverMarkdownComponents}>{text}</ReactMarkdown>;
-});
-
-/**
- * One saved message. Memoised: a streamed frame or a keystroke in the
- * composer re-renders the popover, but never re-parses a saved reply.
- */
-const SavedPopoverMessage = memo(function SavedPopoverMessage({ message }: { message: AmpleFileAgentMessage }) {
-  const steps = useMemo(() => message.role === "assistant" && message.kind !== "assistant_continuation" ? savedWorkTrailPreviews(message as ChatMessage) : null, [message]);
-  return (
-    <article
-      className={message.kind === "assistant_continuation" || message.kind === "context_compaction" ? "work-continuation" : `popover-message ${message.role}`}
-      title={timestampTitle(message.createdAt)}
-    >
-      {steps ? <RuntimeContextPreview entries={steps} renderText={renderStepText} /> : null}
-      <div className="popover-message-body">
-        {message.kind === "assistant_continuation" ? "Continuing with results or questions from delegated work." : message.role === "assistant"
-          ? <PopoverMarkdown text={message.content} />
-          : message.content}
-      </div>
-    </article>
-  );
-});
-
-/** Progress notes inside the steps render with the same Markdown as replies. */
-function renderStepText(text: string) {
-  return <PopoverMarkdown text={text} />;
-}
-
-/** Today's and yesterday's chats show their time, since the group already names the day; older ones their date. */
-function chatDateLabel(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  const now = new Date();
-  const dayStart = (when: Date) => new Date(when.getFullYear(), when.getMonth(), when.getDate()).getTime();
-  const daysAgo = Math.round((dayStart(now) - dayStart(date)) / 86_400_000);
-  if (daysAgo === 0 || daysAgo === 1) return date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-  return date.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(date.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}) });
-}
-
-/**
- * The settled request's inline conversation entry: its host-recorded outcome,
- * told inside the one narrator.
- */
-function ResultEntry({ request, showState = true }: { request: AmpleFileAgentRequestView; showState?: boolean }) {
-  const showOutcome = request.phase === "failed"
-    || request.phase === "stopped"
-    || request.dispositions.length > 0
-    || request.actions.some((action) => action.command !== "files.add");
-  if (!showOutcome) return null;
-  return (
-    <article className="popover-entry">
-      {showState && request.phase === "failed" ? (
-        <p className="error-line">Couldn't finish{request.error ? `: ${request.error}` : "."}</p>
-      ) : null}
-      {showState && request.phase === "stopped" ? <p>Stopped before it finished.</p> : null}
-      <DispositionTrail request={showState ? request : { ...request, actions: request.actions.filter((action) => action.command !== "chat.send") }} />
-    </article>
-  );
-}
-
-/**
- * Host-recorded trail: dispositions come from explicitly attributed act-lane
- * actions, not the agent's prose. An attachment with no recorded action is shown
- * as exactly that — nothing silently disappears from the story.
- */
-function DispositionTrail({ request }: { request: AmpleFileAgentRequestView }) {
-  const extraActions = request.actions.filter((action) =>
-    action.command === "connected-folders.create" || action.command === "connected-folders.register" || action.command === "chat.send");
-  if (!request.dispositions.length && !extraActions.length) return null;
-  return (
-    <ul className="trail">
-      {request.dispositions.map((disposition) => (
-        <li key={`${disposition.attachment.kind}:${disposition.attachment.target}`}>
-          {disposition.status === "unrecorded" ? <span className="dot" aria-hidden="true" /> : <Tick state="succeeded" />}
-          <span>
-            {disposition.status === "placed"
-              ? <>Copied {disposition.attachment.name} to {disposition.connectedFolderName}{disposition.checkpointId ? <span className="muted small"> · restore point {shortId(disposition.checkpointId)}</span> : null}</>
-              : disposition.status === "registered"
-                ? <>Registered {disposition.attachment.name} as the folder {disposition.connectedFolderName}</>
-                : <>{disposition.attachment.name}: no recorded placement — see the reply below</>}
-          </span>
-        </li>
-      ))}
-      {extraActions.map((action, index) => {
-        const child = action.command === "chat.send"
-          ? request.children.find((candidate) => candidate.taskId === action.taskId)
-          : undefined;
-        const state = child?.state ?? "succeeded";
-        return (
-          <li key={`${action.command}:${action.taskId ?? action.rootPath ?? index}`}>
-            {state === "running" ? <span className="popover-dot is-run" aria-hidden="true" /> : <Tick state={state} />}
-            <span>
-              {action.command === "chat.send"
-                ? <>Work in {action.connectedFolderName}: {childStateLabel(state)}</>
-                : action.command === "connected-folders.create"
-                  ? <>Created the folder {action.connectedFolderName}</>
-                  : <>Registered the folder {action.connectedFolderName}</>}
-              {child?.error ? <span className="muted small"> · {child.error}</span> : null}
-            </span>
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
-function Tick({ state }: { state: "running" | "succeeded" | "failed" | "aborted" | "unknown" }) {
-  if (state === "succeeded") return <span className="tick" aria-hidden="true">✓</span>;
-  if (state === "failed") return <span className="cross" aria-hidden="true">✕</span>;
-  return <span className="dot" aria-hidden="true" />;
-}
-
-function childStateLabel(state: "running" | "succeeded" | "failed" | "aborted" | "unknown"): string {
-  switch (state) {
-    case "running": return "still working";
-    case "succeeded": return "finished";
-    case "failed": return "failed";
-    case "aborted": return "stopped";
-    default: return "state unknown";
-  }
-}
-
-function shortId(value: string): string {
-  return value.length > 8 ? value.slice(0, 8) : value;
-}
-
-function timestampTitle(value: string): string | undefined {
-  const at = Date.parse(value);
-  return Number.isFinite(at) ? new Date(at).toLocaleString() : undefined;
-}
-
-function formatThinkingLevel(level: string): string {
-  return level ? `${level[0]?.toLocaleUpperCase() ?? ""}${level.slice(1)}` : "Reasoning";
 }
 
 function looksLikeLink(value: string): boolean {

@@ -41,7 +41,7 @@ function answers(extra: ApiAnswer = () => undefined): ApiAnswer {
 }
 
 /** What the window keeps on this computer, as a plain map, read through `window.localStorage` and the bare global alike. */
-function keepStorage(t: test.TestContext, kept = new Map<string, string>()) {
+function keepStorage(t: test.TestContext, kept = new Map([["amplefile.file-manager.tour-done.v1", "true"]])) {
   const storage = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => { kept.set(key, value); }, removeItem: (key: string) => { kept.delete(key); } };
   for (const target of [window, globalThis] as object[]) {
     const previous = Object.getOwnPropertyDescriptor(target, "localStorage");
@@ -95,7 +95,7 @@ function stubWindowBridge(t: test.TestContext, onOpenLocation: (callback: (locat
   const activeSent: Array<string | null> = [];
   const scope = window as unknown as { ampleFileDesktop?: unknown };
   scope.ampleFileDesktop = {
-    api: { baseUrl: "http://127.0.0.1:1", getSessionHeaders: async () => ({}) },
+    api: { getConnection: async () => ({ baseUrl: "http://127.0.0.1:1", headers: {} }) },
     app: { platform: "darwin" },
     window: { setTheme() {}, getAccentColor: async () => "#3478f6", onAccentColorChanged: () => () => {} },
     windows: { slot: 2, fresh: true, setLocation() {} },
@@ -113,6 +113,70 @@ function stubWindowBridge(t: test.TestContext, onOpenLocation: (callback: (locat
 }
 
 const conversationPosts = (requests: Array<{ path: string; method: string }>) => requests.filter((request) => request.method === "POST" && request.path.endsWith("/conversations")).map((request) => request.path);
+
+test("the file manager draws its first frame while the desktop API is still starting", async t => {
+  const bootstrap = Promise.withResolvers<unknown>();
+  const { dom } = await createFileManagerHarness(t, answers(path => path === "/api/bootstrap" ? bootstrap.promise : undefined));
+  const storage = keepStorage(t, new Map([["amplefile.file-manager.welcome-done.v1", "true"]]));
+  stubWindowBridge(t, (location, taken) => {
+    location({ place: gardenPlace, path: "", select: null });
+    taken?.();
+    return () => {};
+  });
+  const { App } = await import("../web-local/src/App.js");
+  await dom.render(createElement(App));
+  assert.match(dom.container.textContent ?? "", /Loading your Connected Folders and Workers/);
+  await dom.act(() => bootstrap.resolve(bootstrapAnswer("/api/bootstrap", {})));
+  await dom.waitFor(() => Boolean(dom.container.querySelector('[aria-label="Message the Worker"]')));
+  assert.equal(shown(dom.container).title, "Garden");
+  assert.equal(dom.container.querySelector("#fm-tour-title")?.textContent, "AmpleFile");
+  await dom.act(() => [...dom.container.querySelectorAll("button")].find(button => button.textContent === "Skip")!.click());
+  assert.equal(storage.get("amplefile.file-manager.tour-done.v1"), "true");
+  await dom.render(createElement(App, { key: "next-launch" }));
+  await dom.waitFor(() => shown(dom.container).title === "Garden");
+  assert.equal(dom.container.querySelector(".fm-tour"), null);
+});
+
+test("the Info draft survives an AI status failure and a dismissed setup dialog", async (t) => {
+  let status: "offline" | "needs-setup" | "configured" = "offline";
+  const harness = await createFileManagerHarness(t, answers((path) => {
+    if (path.startsWith("/api/agent/status")) {
+      if (status === "offline") throw new Error("Couldn’t read AI status. Try again.");
+      return { status: { ready: status === "configured", configured: status === "configured", provider: "test", model: "synthetic" } };
+    }
+    if (path.startsWith("/api/agent/apps")) return { harnesses: [] };
+    return bootstrapAnswer(path, {});
+  }));
+  keepStorage(t);
+  stubWindowBridge(t, (location, onTaken) => {
+    location({ place: gardenPlace, path: "", select: null });
+    onTaken?.();
+    return () => {};
+  });
+  const { App } = await import("../web-local/src/App.js");
+  const { dom } = harness;
+  await dom.render(createElement(App));
+  const field = () => dom.container.querySelector<HTMLInputElement>('[aria-label="Message the Worker"]');
+  const sendButton = () => dom.container.querySelector<HTMLButtonElement>("button.fm-send")!;
+  await dom.waitFor(() => Boolean(field()));
+  await send(dom, "Keep my draft");
+  assert.equal(field()?.value, "Keep my draft");
+  assert.equal(sendButton().disabled, false);
+
+  status = "needs-setup";
+  await dom.act(() => sendButton().click());
+  const dialog = () => dom.container.querySelector(".connect-ai-dialog");
+  await dom.waitFor(() => Boolean(dialog()));
+  await dom.act(() => dialog()!.querySelector<HTMLButtonElement>('[aria-label="Close"]')!.click());
+  assert.equal(field()?.value, "Keep my draft");
+  assert.deepEqual(conversationPosts(harness.requests), []);
+
+  status = "configured";
+  await dom.act(() => sendButton().click());
+  await dom.waitFor(() => conversationPosts(harness.requests).length === 1);
+  assert.deepEqual(conversationPosts(harness.requests), ["/api/connected-folders/garden/conversations"]);
+  assert.equal(field(), null);
+});
 
 test("a new window handed a Connected Folder after its first read waits for it, draws only it, and sends to its Worker", async (t) => {
   const harness = await createFileManagerHarness(t, answers(bootstrapAnswer));
@@ -147,67 +211,6 @@ test("a new window handed a Connected Folder after its first read waits for it, 
   assert.deepEqual([...watch.seen].filter((value) => value.includes("Lab")), [], "Lab was never drawn as the folder shown");
   assert.deepEqual(harness.requests.filter((request) => request.method === "POST" && request.path.endsWith("/conversations")).map((request) => request.path), ["/api/connected-folders/garden/conversations"]);
   assert.equal(activeSent.includes("lab"), false, "the window never named Lab as its Connected Folder");
-});
-
-test("a window brought back while a handed folder is slow to find never offers another Worker's message box, however long finding takes", async (t) => {
-  const harness = await createFileManagerHarness(t, answers(bootstrapAnswer));
-  keepStorage(t);
-  // The host's real window registry and folder queue (desktop/src/open-path-drain.ts), with real time: the folder
-  // takes far longer to find than the window's wait checks.
-  const { FileManagerWindows } = await import("../desktop/src/file-manager-windows.js");
-  const { OpenPathDrain } = await import("../desktop/src/open-path-drain.js");
-  const windows = new FileManagerWindows<{ id: number; isDestroyed(): boolean }, HandedLocation>();
-  const hostWindow = { id: 2, isDestroyed: () => false };
-  const found = Promise.withResolvers<HandedLocation | null>();
-  const drain: InstanceType<typeof OpenPathDrain<{ id: number; isDestroyed(): boolean }, HandedLocation>> = new OpenPathDrain({
-    windows,
-    lookUp: () => found.promise,
-    // The windows that were open come back owed a place while the folder is queued, as ensureWindow brings them back.
-    frontWindow: async () => {
-      if (!windows.has(hostWindow)) { windows.add(hostWindow); drain.owe(hostWindow); }
-      return hostWindow;
-    },
-    newWindow: async () => hostWindow,
-    show() {},
-    hand: (target, location) => { windows.handOpenLocation(target, { token: "garden", location }); },
-    notFound() {},
-    overdue() {},
-    lookupLimitMs: 10_000,
-    waitCheckMs: 15,
-  });
-  drain.queue("/Users/ana/Garden");
-  // AmpleFile starts with the folder queued: its window comes back owed a place before its renderer loads.
-  windows.add(hostWindow);
-  drain.owe(hostWindow);
-  const activeSent = stubWindowBridge(t, (callback, onTaken) => {
-    void windows.takeOpenLocation(hostWindow).then((request) => {
-      if (request) callback(request.location);
-      onTaken?.();
-    });
-    return () => {};
-  });
-  const { App } = await import("../web-local/src/App.js");
-  const watch = watchShownNames(harness.dom.container);
-  await harness.dom.render(createElement(App));
-  const running = drain.drain();
-  await harness.dom.waitFor(() => harness.requests.some((request) => request.path === "/api/bootstrap"));
-  // Many wait checks pass while the folder is still being found. A send attempted now has nowhere to go.
-  await harness.dom.act(() => new Promise((resolve) => setTimeout(resolve, 200)));
-  const field = harness.dom.container.querySelector('[aria-label="Message the Worker"]');
-  if (field) await send(harness.dom, "Sent while the folder was still being found");
-  await harness.dom.settle();
-  assert.deepEqual(conversationPosts(harness.requests), [], "nothing was sent to any Worker");
-  assert.equal(field === null, true, "no message box while the window waits for its folder");
-
-  await harness.dom.act(async () => { found.resolve({ place: gardenPlace, path: "", select: null }); await running; });
-  await harness.dom.waitFor(() => shown(harness.dom.container).placeholder !== null);
-  assert.deepEqual(shown(harness.dom.container), { title: "Garden", info: "Garden", placeholder: "Work in Garden" });
-  await send(harness.dom, "Plan the walkthrough");
-  await harness.dom.waitFor(() => conversationPosts(harness.requests).length > 0);
-  watch.stop();
-  assert.deepEqual([...watch.seen].filter((value) => value.includes("Lab")), [], "Lab was never drawn as the folder shown");
-  assert.deepEqual(conversationPosts(harness.requests), ["/api/connected-folders/garden/conversations"]);
-  assert.equal(activeSent.includes("lab"), false);
 });
 
 /** The window as App mounts it once it has taken its place: `connectedFolder` is the one it would otherwise fall back to. */
@@ -263,7 +266,7 @@ test("a window that comes back with kept tabs and is handed a place shows the pl
   await harness.dom.render(windowWithPlace(harness, { id: 9, location: { place: gardenPlace, path: "" }, select: null }, record));
   assert.deepEqual(record.firstFrame, { title: "Garden", info: "Garden", placeholder: "Work in Garden" });
   assert.deepEqual(record.switched, ["garden"]);
-  await harness.dom.waitFor(() => harness.dom.container.querySelectorAll(".fm-folder-tabs [role=\"tab\"]").length === 2);
+  await harness.dom.waitFor(() => harness.dom.container.querySelectorAll('[aria-label="Folder Tabs"] [role="tab"]').length === 2);
   // Back returns the front tab to the folder it was showing.
   await harness.dom.act(() => harness.dom.container.querySelector<HTMLButtonElement>('button[aria-label="Back"]')!.click());
   await harness.dom.waitFor(() => shown(harness.dom.container).title === "Notes");

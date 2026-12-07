@@ -1,7 +1,5 @@
 import type { ChatLifecycleView, ConversationSummary } from "../types";
 
-const hourMs = 60 * 60 * 1_000;
-
 export function conversationLifecycleView(
   conversation: ConversationSummary,
   now = Date.now(),

@@ -172,6 +172,8 @@ test("Update now downloads, performs update-specific shutdown, and forces the ap
   await updater.updateNow();
   await nextTurn();
 
+  assert.equal(adapter.allowPrerelease, false);
+  assert.equal(adapter.allowDowngrade, false);
   assert.equal(adapter.autoDownload, false);
   assert.equal(adapter.autoInstallOnAppQuit, false);
   assert.equal(adapter.autoRunAppAfterInstall, true);

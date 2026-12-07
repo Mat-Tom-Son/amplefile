@@ -22,6 +22,7 @@ export interface AmpleFileAgentPopoverOptions {
   /** macOS gets the native menu material behind the popover. */
   vibrancy: boolean;
   devTools: boolean;
+  quitting: () => boolean;
   configureNavigation: (window: BrowserWindow) => void;
   onError: (message: string) => void;
   /** The main AmpleFile window's bounds, when it exists (Linux display choice). */
@@ -38,6 +39,7 @@ export class AmpleFileAgentPopover {
   #window: BrowserWindow | null = null;
   #options: AmpleFileAgentPopoverOptions;
   #loaded = false;
+  #requestedChat?: { id: string; path: string[] };
   #pendingStaged: AmpleFileAgentStagedItem[] = [];
   #destroyed = false;
   #lastBlurHiddenAt: number | null = null;
@@ -103,6 +105,18 @@ export class AmpleFileAgentPopover {
     } finally {
       this.#pendingShow = null;
     }
+  }
+
+  async showChat(id: string, path: string[], anchor: PopoverAnchor) {
+    this.#requestedChat = { id, path };
+    await this.show(anchor);
+    this.#showRequestedChat();
+  }
+
+  #showRequestedChat() {
+    if (!this.#loaded || !this.#requestedChat) return;
+    this.send("amplefile:agent:show-chat", this.#requestedChat.id, this.#requestedChat.path);
+    this.#requestedChat = undefined;
   }
 
   hide(): void {
@@ -208,7 +222,7 @@ export class AmpleFileAgentPopover {
       this.hide();
     });
     window.on("close", (event) => {
-      if (this.#destroyed) return;
+      if (this.#destroyed || this.#options.quitting()) return;
       event.preventDefault();
       this.hide();
     });
@@ -217,6 +231,7 @@ export class AmpleFileAgentPopover {
     });
     window.webContents.on("did-finish-load", () => {
       this.#loaded = true;
+      this.#showRequestedChat();
       this.#flushStaged();
     });
     try {

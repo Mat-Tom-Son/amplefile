@@ -8,7 +8,7 @@
  * The Worker's tool (recall-tool.ts) is unchanged; this one shares its pointer
  * shape, its bounds, and its coverage wording.
  */
-import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
+import type { HostTool, HostToolContext } from "../engine/host-tools.js";
 
 import type { RecallAcrossFolderRef, RecallAcrossResult } from "../index/recall-across.js";
 import { partialChatCoverageWords } from "../index/embedder-words.js";
@@ -18,9 +18,9 @@ import {
   recallToolDefaultLimit, recallToolMaxLimit, recallToolName, type RecallPointer,
 } from "./recall-tool.js";
 
-export type AgentRecallScope = "everywhere" | "connected-folder" | "my-chats";
+type AgentRecallScope = "everywhere" | "connected-folder" | "my-chats";
 
-export interface AgentRecallToolInput {
+interface AgentRecallToolInput {
   query: string;
   limit: number;
   scope: AgentRecallScope;
@@ -31,7 +31,7 @@ export interface AgentRecallToolInput {
   includeThisChat?: true;
 }
 
-export interface AgentRecallToolResult {
+interface AgentRecallToolResult {
   /** everywhere and connected-folder: the folders' answers. */
   across?: RecallAcrossResult;
   /** my-chats: the Agent's own Chats' answer. */
@@ -51,7 +51,7 @@ export interface AgentRecallToolHost {
   recall(input: AgentRecallToolInput, signal?: AbortSignal): Promise<AgentRecallToolResult>;
 }
 
-export const agentRecallToolDescription = [
+const agentRecallToolDescription = [
   "Find which Worker knows about something, or what was said in your own earlier Chats, by words and by meaning, from the indexes AmpleFile keeps on this computer.",
   "scope \"everywhere\" (default) asks every Connected Folder's index at once and groups hits by Connected Folder with its id, name, root and Role purpose; managed working copies are left out. scope \"connected-folder\" with connectedFolder (an id or a name) asks one. scope \"my-chats\" searches your own earlier Chats (not the one you are in), never a Worker's; with includeThisChat true it also searches this Chat, never the request you are answering now: use it to find something from earlier in this Chat that is no longer in view (for example after the conversation was compacted).",
   "Indexing runs on this computer. Recall gives the calling model file paths or Chat references, short excerpts from the source text, and Role purposes when results are grouped by Connected Folder. Each hit gives its location, match reason, age and freshness.",
@@ -60,7 +60,7 @@ export const agentRecallToolDescription = [
   "A hit with fresh:false changed since it was indexed: read it again. notIndexed names folders never indexed, which is not the same as empty. A missing hit is not proof of absence: coverage says what is not indexed yet.",
 ].join(" ");
 
-export const agentRecallToolParameters = {
+const agentRecallToolParameters = {
   type: "object",
   properties: {
     query: { type: "string", minLength: 1, maxLength: maxQueryCharacters, description: "What to look for, in words or as a description of the meaning." },
@@ -75,7 +75,7 @@ export const agentRecallToolParameters = {
 } as const;
 
 /** Validates the model's arguments into a bounded input; throws a plain message for the model to correct. */
-export function parseAgentRecallToolInput(params: unknown): AgentRecallToolInput {
+function parseAgentRecallToolInput(params: unknown): AgentRecallToolInput {
   const value = (params && typeof params === "object" ? params : {}) as Record<string, unknown>;
   const shared = parseRecallToolInput({ query: value.query, limit: value.limit, kinds: value.kinds }, ["folder"]);
   const connectedFolder = typeof value.connectedFolder === "string" && value.connectedFolder.trim() ? value.connectedFolder.trim() : undefined;
@@ -93,7 +93,7 @@ function agentFolderFields(folder: RecallAcrossFolderRef) {
   return { connectedFolder: folder.id, name: folder.name, root: folder.connectedFolderRoot, ...(folder.rolePurpose ? { role: folder.rolePurpose } : {}) };
 }
 
-export interface AgentRecallPresentation {
+interface AgentRecallPresentation {
   query: string;
   scope: AgentRecallScope;
   /** Connected Folder scopes: hits grouped by owner; paths are relative to each folder's `root`. */
@@ -128,7 +128,7 @@ export function presentAgentRecallResult(input: Pick<AgentRecallToolInput, "scop
  * One line on what a Connected Folder search can be trusted to cover, in the
  * Agent's own words (the Worker's wording is about "this" folder and grep).
  */
-export function agentCoverageLine(scope: "everywhere" | "connected-folder", result: RecallAcrossResult, requested?: string, kinds?: RecallKind[]): string {
+function agentCoverageLine(scope: "everywhere" | "connected-folder", result: RecallAcrossResult, requested?: string, kinds?: RecallKind[]): string {
   const sources = kinds?.length === 1 ? (kinds[0] === "files" ? "files only" : "Worker Chats only") : "files and Worker Chats";
   const sentences: string[] = [];
   const count = (value: number, noun: string) => `${value} ${noun}${value === 1 ? "" : "s"}`;
@@ -184,24 +184,17 @@ export function chatsCoverageLine(hitCount: number, coverage?: RecallCoverage, f
   return sentences.join(" ");
 }
 
-export function createAgentRecallTool(host: AgentRecallToolHost): ToolDefinition<any> {
+export function createAgentRecallTool(host: AgentRecallToolHost): HostTool {
   return {
     name: recallToolName,
-    label: "Recall",
     description: agentRecallToolDescription,
-    promptSnippet: "Find which Worker knows something, or what was said in your own earlier Chats, by words and meaning",
-    promptGuidelines: [
-      "Use recall first to find which Worker (Connected Folder) knows about something, then hand the work there or read the original; use scope my-chats to find what was said or decided in your own earlier Chats.",
-      "A recall hit is a pointer: read the original, or ask that Worker, before relying on or quoting it. notIndexed and coverage gaps are unknown, not empty.",
-    ],
     parameters: agentRecallToolParameters as any,
-    executionMode: "parallel",
-    async execute(_toolCallId: string, params: unknown, signal?: AbortSignal) {
+    async execute(params: unknown, { signal }: HostToolContext) {
       const input = parseAgentRecallToolInput(params);
       const result = await host.recall(input, signal);
       const presented = presentAgentRecallResult(input, result);
       const hits = result.across ? countHits(result.across) : result.chats?.hits.length ?? 0;
       return { content: [{ type: "text" as const, text: JSON.stringify(presented, null, 1) }], details: { scope: input.scope, hits, folders: result.across?.searched ?? 0 } };
     },
-  } as ToolDefinition<any>;
+  } as HostTool;
 }

@@ -1,6 +1,6 @@
-export type ChatTurnStateDecision = "running" | "settle" | "ignore";
+type ChatTurnStateDecision = "running" | "settle" | "ignore";
 
-export interface ChatTurnStateGate {
+interface ChatTurnStateGate {
   observe: (running: boolean) => ChatTurnStateDecision;
 }
 

@@ -2,7 +2,7 @@ import { chatDraftKeyPrefix, chatDraftMaxStoredChars, chatDraftNewConversationId
 import type { ChatMessage } from "../types";
 import { readStoredJsonValue, readStoredValue, writeStoredJsonValue, writeStoredValue } from "./storage";
 
-export interface StoredPendingChatSend {
+interface StoredPendingChatSend {
   version: 1;
   requestId: string;
   userMessageId: string;
@@ -46,7 +46,7 @@ export function clearStoredChatDraft(key: string): void {
   writeStoredValue(key, null);
 }
 
-export function pendingChatSendStorageKey(connectedFolderId: string, conversationId: string): string {
+function pendingChatSendStorageKey(connectedFolderId: string, conversationId: string): string {
   return `amplefile.connected-folder.pending-chat-send:${connectedFolderId}:${conversationId}`;
 }
 
@@ -86,10 +86,6 @@ function normalizePendingChatSend(value: unknown): StoredPendingChatSend | null 
       ? { addressedConnectedFolderIds: record.addressedConnectedFolderIds }
       : {}),
   };
-}
-export function formatTimeAgo(value: string): string {
-  const relative = formatChatListTime(value);
-  return relative === "now" ? "Just now" : `${relative} ago`;
 }
 
 export function chatDisplayTitle({
@@ -135,22 +131,16 @@ export function formatDateTime(value: string): string {
   }).format(new Date(value));
 }
 
-export function formatChatListTime(value: string): string {
-  const timestamp = Date.parse(value);
-  if (!Number.isFinite(timestamp)) return "";
-  const elapsedMs = Math.max(0, Date.now() - timestamp);
-  const minuteMs = 60 * 1000;
-  const hourMs = 60 * minuteMs;
-  const dayMs = 24 * hourMs;
-  if (elapsedMs < minuteMs) return "now";
-  if (elapsedMs < hourMs) return `${Math.floor(elapsedMs / minuteMs)}m`;
-  if (elapsedMs < dayMs) return `${Math.floor(elapsedMs / hourMs)}h`;
-  if (elapsedMs < 7 * dayMs) return `${Math.floor(elapsedMs / dayMs)}d`;
-  if (elapsedMs < 8 * 7 * dayMs) return `${Math.floor(elapsedMs / (7 * dayMs))}w`;
-  return `${Math.max(1, Math.floor(elapsedMs / (30 * dayMs)))}mo`;
-}
 export function formatBytes(value: number): string {
   if (value < 1024) return `${value} B`;
   if (value < 1024 * 1024) return `${(value / 1024).toFixed(value < 10 * 1024 ? 1 : 0)} KB`;
   return `${(value / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export function formatDuration(ms: number): string {
+  const seconds = Math.max(1, Math.round(ms / 1000));
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  return rest ? `${minutes}m ${rest}s` : `${minutes}m`;
 }

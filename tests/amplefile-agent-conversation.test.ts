@@ -1,69 +1,36 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { hold, startFakeEngineChats } from "./support/engine.js";
 
-import {
-  RegisteredConnectedFolderRuntimeProvider,
-  RegisteredConnectedFolderTrustAuthority,
-} from "../src/local/agent/registered-connected-folder-runtime.js";
-import { loadAgentSkillCatalog } from "../src/local/agent/skill-catalog.js";
 import { ampleFileAutomationContractVersion } from "../src/local/automations/automation-declarations.js";
 import { AmpleFileCliError } from "../src/local/cli/index.js";
+import { ampleFileAgentInstructions } from "../src/local/amplefile-agent-instructions.js";
 import { startLocalApi } from "../src/local/server.js";
 import { ampleFileAgentRoot, ampleFileAgentScopeId } from "../src/local/state-paths.js";
 
 test("the AmpleFile Agent runs above all Connected Folders on the shared turn machinery", async () => {
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-agent-test-"));
-  await mkdir(join(sandbox, "agent", "extensions"), { recursive: true });
-  await writeFile(join(sandbox, "agent", "extensions", "hold.ts"), `export default function (pi) {
-    pi.registerCommand("hold", {
-      description: "Hold a test turn",
-      handler: async () => await new Promise((resolve) => setTimeout(resolve, 300)),
-    });
-  }\n`, "utf8");
+  const chats = await startFakeEngineChats(hold(300));
   const api = await startLocalApi({
     port: 0,
     stateBase: join(sandbox, "state"),
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
-    piRuntimeProvider: {
-      async resolveRuntime() {
-        return { agentDir: join(sandbox, "agent") };
-      },
-    },
+    engine: chats.engine,
   });
   try {
     const facade = api.actFacade;
 
-    // Starting the API materializes the AmpleFile Agent scope's app-owned Pi
-    // configuration, and Pi's own loader picks both resources up: the
-    // AGENTS.md context file stays in the session context, and the
-    // manage-connected-folders Skill is a project-scope skill of the management
-    // root — not of the person's everywhere scope.
+    // The AmpleFile Agent's instructions travel with its Chat, so every harness is told the same
+    // thing; nothing is written into its working folder for a harness to find by its own rules.
     const ampleFileAgentRootPath = ampleFileAgentRoot();
-    assert.equal(existsSync(join(ampleFileAgentRootPath, "AGENTS.md")), true);
-    assert.equal(existsSync(join(ampleFileAgentRootPath, ".pi", "skills", "manage-connected-folders", "SKILL.md")), true);
-    // Discovery uses the same trust wrapper the running API applies: the
-    // management root is app-granted, so its project resources load.
-    const catalog = await loadAgentSkillCatalog(ampleFileAgentRootPath, new RegisteredConnectedFolderRuntimeProvider(
-      {
-        async resolveRuntime() {
-          return { agentDir: join(sandbox, "agent") };
-        },
-      },
-      new RegisteredConnectedFolderTrustAuthority([ampleFileAgentRootPath]),
-    ));
-    const ampleFileAgentSkill = catalog.skills.find((skill) => skill.name === "manage-connected-folders");
-    assert.equal(ampleFileAgentSkill?.source.scope, "project", "the management skill must load at project scope");
-    assert.equal(
-      catalog.contextFiles.some((file) => file.path.endsWith("AGENTS.md") && file.content.includes("AmpleFile Agent")),
-      true,
-      "the management AGENTS.md must load as a Pi context file",
-    );
-    const ampleFileAgentContext = catalog.contextFiles.find((file) => file.path.endsWith("AGENTS.md"))?.content ?? "";
+    assert.equal(existsSync(join(ampleFileAgentRootPath, "AGENTS.md")), false);
+    assert.equal(existsSync(join(ampleFileAgentRootPath, ".pi")), false);
+    const ampleFileAgentContext = ampleFileAgentInstructions();
     // The identity line names the AmpleFile Agent while keeping "AmpleFile Agent"
     // as the contract phrase in the same sentence.
     assert.match(ampleFileAgentContext, /You are the AmpleFile Agent — the agent above all Connected Folders in this computer's AmpleFile app\./);
@@ -77,13 +44,12 @@ test("the AmpleFile Agent runs above all Connected Folders on the shared turn ma
     assert.match(ampleFileAgentContext, /`chat compact`/);
     assert.match(ampleFileAgentContext, /history restore --connected-folder <id> --checkpoint <id>/);
     assert.match(ampleFileAgentContext, /history restore-file --connected-folder <id> --path "<p>" --version <sha256>/);
-    assert.match(ampleFileAgentContext, /files move --connected-folder <id> --from "<connected-folder-path>" --to "<connected-folder-folder>"/);
     assert.match(ampleFileAgentContext, /files mkdir --connected-folder <id> --path/);
     assert.match(ampleFileAgentContext, /search --connected-folder <id> --query "<text>" \[--scope files\|chats\|all\]/);
     assert.match(ampleFileAgentContext, /connected-folders rename --connected-folder <id> --name/);
     assert.match(ampleFileAgentContext, /connected-folders unregister --connected-folder <id>/);
     assert.match(ampleFileAgentContext, /connected-folders appearance apply --connected-folder <id> --proposal/);
-    assert.match(ampleFileAgentContext, /tools import-skill --scope everywhere\|connected-folder/);
+    assert.doesNotMatch(ampleFileAgentContext, /capabilities list|tools (import-skill|install|update|remove|enable)|Skills & Extensions/);
     // Nothing teaches Connected Folder app or App Studio verbs.
     assert.doesNotMatch(ampleFileAgentContext, /\bapps (list|invoke|install|grant|revoke|release|uninstall)\b|App Studio|Settings → Apps/);
     // The AmpleFile Agent is never taught desktop-served sharing verbs or a
@@ -224,8 +190,8 @@ test("the AmpleFile Agent runs above all Connected Folders on the shared turn ma
       "the AmpleFile Agent is never taught a gate vocabulary",
     );
 
-    // The manage-connected-folders Skill teaches the same surface and etiquette.
-    const skillContent = await readFile(join(ampleFileAgentRootPath, ".pi", "skills", "manage-connected-folders", "SKILL.md"), "utf8");
+    // The shorter operating summary that follows teaches the same surface and etiquette.
+    const skillContent = ampleFileAgentContext;
     assert.match(skillContent, /Every verb runs on the first call and returns a receipt/);
     assert.match(skillContent, /## Tools/);
     assert.doesNotMatch(skillContent, /\bapps (list|invoke|install|grant|revoke|release|uninstall)\b|App Studio|Settings → Apps/);
@@ -295,9 +261,8 @@ test("the AmpleFile Agent runs above all Connected Folders on the shared turn ma
       (error: unknown) => error instanceof AmpleFileCliError && error.code === "notFound",
     );
 
-    // The first send creates the default AmpleFile Agent and runs a
-    // real turn through the personal-scope /hold extension — proving the
-    // management client loads personal Pi capabilities without any Connected Folder.
+    // The first send creates the default AmpleFile Agent and runs a turn,
+    // and that turn carries the instructions.
     const send = await facade.agentSend({ content: "/hold" });
     assert.ok(send.conversationId);
     assert.ok(send.taskId);
@@ -313,6 +278,7 @@ test("the AmpleFile Agent runs above all Connected Folders on the shared turn ma
 
     const result = await facade.agentTurnResult({ taskId: send.taskId });
     assert.equal(result.message.content, "Command completed.");
+    assert.match(chats.sent()[0]!, /You are the AmpleFile Agent — the agent above all Connected Folders/);
     assert.equal(result.conversationId, send.conversationId);
 
     // The transcript is machine-local application state, not Connected Folder content.
@@ -342,6 +308,7 @@ test("the AmpleFile Agent runs above all Connected Folders on the shared turn ma
     assert.equal((await facade.agentList()).conversations.length, 2);
   } finally {
     await api.close();
+    await chats.close();
     await rm(sandbox, { recursive: true, force: true });
   }
 });

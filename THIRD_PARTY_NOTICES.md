@@ -5,44 +5,11 @@ and the search index's model identified below retain their separate licenses;
 the MIT license does not replace these terms. These notices ship with the application, and the same credits are
 available in Settings → About → Icon Credits.
 
-## Arcticons
+## Electron
 
-The Computer Control, Web, and Documents artwork in
-`web-local/src/components/panes/IncludedToolIcon.tsx` is derived from
-[Arcticons](https://github.com/Arcticons-Team/Arcticons) by the **Arcticons Team
-and contributors**.
-
-The upstream project licenses its icons under **Creative Commons
-Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)**:
-
-- [Upstream license declaration](https://github.com/Arcticons-Team/Arcticons#license)
-- [License and attribution terms](https://creativecommons.org/licenses/by-sa/4.0/)
-- [Full legal code and warranty disclaimer](https://creativecommons.org/licenses/by-sa/4.0/legalcode.en)
-
-The original artwork collection is available in the upstream
-[icons directory](https://github.com/Arcticons-Team/Arcticons/tree/8866512cc4edbc2650a6478c6264d88db778fe8d/icons).
-The Computer Control and Documents originals are respectively
-`icons/white/emoji_desktop_computer.svg` and `icons/white/documents.svg`.
-
-Changes in AmpleFile: SVG markup was converted to React; stroke colors use
-`currentColor`; stroke width was increased to 2.6; and paths were combined,
-rounded, or simplified. **The adapted Arcticons artwork remains licensed under
-CC BY-SA 4.0**, including AmpleFile's modifications to that artwork.
-
-## Boxicons MCP icon
-
-The Service Connections artwork in
-`web-local/src/components/panes/IncludedToolIcon.tsx` is the
-[MCP icon by Boxicons](https://boxicons.com/icons/mcp), licensed under
-**Creative Commons Attribution 4.0 International (CC BY 4.0)**.
-
-- [Boxicons icon license declaration](https://docs.boxicons.com/license/free)
-- [License and attribution terms](https://creativecommons.org/licenses/by/4.0/)
-- [Full legal code and warranty disclaimer](https://creativecommons.org/licenses/by/4.0/legalcode.en)
-
-Changes in AmpleFile: SVG markup was converted to React and fill colors use
-`currentColor`. Boxicons licenses its icon artwork separately from its MIT
-software code; the icon remains under CC BY 4.0.
+AmpleFile uses Electron 43.9.1, copyright Electron contributors and
+2013–2020 GitHub Inc., under the [MIT License](https://github.com/electron/electron/blob/v43.9.1/LICENSE).
+Its Chromium and Node.js components retain their respective licenses.
 
 ## File type icons
 
@@ -85,6 +52,47 @@ The icons are provided without warranties under their respective licenses.
 Brand names and marks belong to their respective owners. Their use identifies
 the relevant tools or technology and does not imply affiliation or endorsement.
 
+## Chat header marks
+
+The Chat header renders these paths in monochrome. Each uses the MIT License
+and the permission and warranty terms reproduced above.
+
+- **Claude Code and Codex** use the ClaudeAI and OpenAI paths from [T3 Code](https://github.com/pingdotgg/t3code/blob/b341950939111e0803ed6e4b4912dcdc303e38f8/apps/web/src/components/Icons.tsx). Copyright (c) 2026 T3 Tools Inc. [License](https://github.com/pingdotgg/t3code/blob/b341950939111e0803ed6e4b4912dcdc303e38f8/LICENSE).
+- **Antigravity** uses the [Lobe Icons outline](https://github.com/lobehub/lobe-icons/blob/master/packages/static-svg/icons/antigravity.svg) in [T3 Code’s Antigravity SVG](https://github.com/pingdotgg/t3code/blob/b341950939111e0803ed6e4b4912dcdc303e38f8/apps/marketing/public/harnesses/antigravity.svg). Copyright (c) 2023 LobeHub. [License](https://github.com/lobehub/lobe-icons/blob/master/LICENSE).
+- **GitHub Copilot** uses GitHub’s [Copilot Octicon](https://github.com/primer/octicons/blob/3373ca66d742139a82ba6cac8e25bde287b79c15/icons/copilot-16.svg). Copyright (c) 2026 GitHub Inc. [License](https://github.com/primer/octicons/blob/3373ca66d742139a82ba6cac8e25bde287b79c15/LICENSE).
+- **Pi** uses the [Pi app logo](https://github.com/earendil-works/pi/blob/105d49e20c246d5d04ffd3ab823a35e3fe00a9eb/apps/p4-mac/App/AppIcon.icon/Assets/pi-logo-on-light.svg). Copyright (c) 2026 Earendil Inc. [License](https://github.com/earendil-works/pi/blob/105d49e20c246d5d04ffd3ab823a35e3fe00a9eb/LICENSE).
+
+## Computer Control
+
+Computer Control's host code (`src/local/computer-control/`) and its helper
+app, AmpleFile Computer (`native/computer-control/`), and the Linux AT-SPI/X11 helper (`desktop/native/linux-computer/`) are adapted from
+**pi-computer-use** 0.5.1 by **Zane Chee**
+([injaneity/pi-computer-use](https://github.com/injaneity/pi-computer-use)),
+used under the **MIT License**. The helper also carries this licence in its
+Resources as `LICENSE`. The Linux helper carries `LICENSE.pi-computer-use` and its Rust dependency notices alongside the executable.
+
+MIT License (pi-computer-use):
+
+> Copyright (c) 2026 Zane Chee
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy
+> of this software and associated documentation files (the "Software"), to deal
+> in the Software without restriction, including without limitation the rights
+> to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+> copies of the Software, and to permit persons to whom the Software is
+> furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all
+> copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+> IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+> FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+> AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+> LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+> SOFTWARE.
+
 ## Search index model
 
 The search index ranks by meaning with **IBM Granite Embedding 107M
@@ -113,6 +121,47 @@ that node-llama-cpp 3.22.4 bundles; node-llama-cpp's own licence also ships
 with its package in the app.
 
 The Linux desktop build patches node-llama-cpp’s probe launcher so Electron’s main process can start its native compatibility check. The shipped probe still tests the library and device before the worker loads the model.
+
+## AmpleFile Engine
+
+The AmpleFile Engine in `Contents/Resources/engine/` on macOS and `resources/engine/` on Linux is built from
+[T3 Code](https://github.com/pingdotgg/t3code)'s server (**MIT License**,
+Copyright (c) 2026 T3 Tools Inc.) at the commit pinned in
+`scripts/build-engine.mjs`, renamed and changed as that script and
+`docs/development.md` describe. Its license ships beside it as `LICENSE`. The
+engine is not T3 Code and is not affiliated with or endorsed by T3 Tools Inc.
+The bundled and file-backed packages are listed with their versions and licenses in
+`THIRD_PARTY_LICENSES.md` in the same folder. AmpleFile's Engine client also
+adapts T3 Code's desktop readiness proof and rotating bootstrap token algorithm.
+The installed Antigravity integration uses T3 Code's native prompt-steering and
+turn-boundary implementations. The Chat’s subagent rows, native child-work view,
+thread hierarchy and parent activity indicators adapt T3 Code’s Chat and sidebar designs.
+
+The Engine also ships the following upstream runtime packages in `engine/node_modules/`.
+Their distributed license files and notices accompany the packages.
+
+| License | Packages |
+| --- | --- |
+| MIT | Undici 8.12.4, Zod, node-pty, node-addon-api, node-gyp-build, bufferutil, utf-8-validate, ffi-rs and its Apple-silicon binding, @ff-labs/fff-node and its Apple-silicon library, transcribe-cpp and its Apple-silicon Metal libraries, Koffi and its Apple-silicon addon |
+| Apache-2.0 | playwright-core |
+| ISC | @statsig/js-client, @statsig/client-core |
+| Cursor SDK license | @cursor/sdk and @cursor/sdk-darwin-arm64 (`@cursor/sdk/LICENSE.md`) |
+
+The engine reaches each AI agent app the way T3 Code does. That includes the
+vendors' own client libraries distributed with T3 Code's server, such as Anthropic's
+Claude Agent SDK and Cursor's SDK, which ship under their vendors' terms, not
+an open-source license. No AI agent app itself ships with AmpleFile: Claude
+Code, Codex, Antigravity, GitHub Copilot, and Pi are installed separately. On request the Engine downloads Codex or Antigravity from its vendor, installs GitHub Copilot through the ACP Registry, or installs Pi through npm.
+
+The engine runs on [Node.js](https://nodejs.org) (**MIT License**, Copyright
+Node.js contributors), the official build for Apple-silicon Macs at the version
+pinned in the same script. Node's license, which also covers the libraries
+built into it, ships beside it as `LICENSE-node`.
+
+The npm CLI from the same archive is copyright npm, Inc. and Contributors
+and licensed under the Artistic License 2.0. Its full license ships as
+`LICENSE-npm` and `lib/node_modules/npm/LICENSE`. Its bundled dependencies
+retain their respective licenses in that directory.
 
 ## Document readers and English OCR
 

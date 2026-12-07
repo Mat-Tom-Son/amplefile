@@ -3,6 +3,8 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type Keyboard
 import "./file-manager-places.css";
 import { ChevronDown16Regular, ChevronUp16Regular } from "@fluentui/react-icons";
 
+import { desktopErrorText } from "./file-manager-view-helpers";
+import { isMacOS } from "../../lib/platform";
 import { api, errorText } from "../../lib/api";
 import { requestConfirm, showToast } from "../../ui/feedback";
 import type { TreeEntry } from "../../types";
@@ -55,15 +57,16 @@ function fixtureTrash(): TrashListing {
  * The list is read again whenever it is shown and when the window comes back,
  * so an item just moved to the Trash is there.
  */
-export function TrashView({ fixtureMode, query, onShow, onSelectionChange, onCount, onError, runDeletion }: {
+export function TrashView({ fixtureMode, query, selection, setSelection, onShow, onSelectionChange, onError, runDeletion }: {
   fixtureMode: boolean;
   /** The toolbar's Search text: the Trash shows the items whose names hold it. */
   query: string;
+  selection: readonly string[];
+  setSelection: (ids: string[]) => void;
   /** Put Back's Show: the item in its folder, selected. */
   onShow: (location: FileManagerLocation, select: string | null) => void;
   onSelectionChange?: (items: TrashItem[]) => void;
-  /** How many items the Trash holds, for the path bar's status. */
-  onCount?: (count: number | null) => void;
+  /** How many items match the current Trash search, for the path bar. */
   onError: (message: string | null) => void;
   /**
    * Runs Empty Trash or Delete Immediately as a file operation, with progress
@@ -75,8 +78,7 @@ export function TrashView({ fixtureMode, query, onShow, onSelectionChange, onCou
   const [listing, setListing] = useState<TrashListing | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState<"empty" | "delete" | "put-back" | null>(null);
-  const [selection, setSelection] = useState<string[]>([]);
-  const anchorRef = useRef<string | null>(null);
+  const anchorRef = useRef<string | null>(selection.at(-1) ?? null);
   const [sort, setSort] = useState<TrashSort>(defaultTrashSort);
   const listRef = useRef<HTMLDivElement | null>(null);
   const rowPrefix = useId();
@@ -84,6 +86,7 @@ export function TrashView({ fixtureMode, query, onShow, onSelectionChange, onCou
 
   const load = useCallback(async () => {
     const request = ++requestRef.current;
+    setLoadError(null);
     if (fixtureMode) { setListing(fixtureTrash()); return; }
     try {
       const next = await api<TrashListing>("/api/trash");
@@ -92,6 +95,8 @@ export function TrashView({ fixtureMode, query, onShow, onSelectionChange, onCou
       setLoadError(null);
     } catch (caught) {
       if (request !== requestRef.current) return;
+      setListing(null);
+      setSelection([]);
       setLoadError(errorText(caught));
     }
   }, [fixtureMode]);
@@ -103,7 +108,7 @@ export function TrashView({ fixtureMode, query, onShow, onSelectionChange, onCou
     window.addEventListener("focus", refresh);
     window.addEventListener(trashChangedEvent, changed);
     document.addEventListener("visibilitychange", refresh);
-    return () => { window.removeEventListener("focus", refresh); window.removeEventListener(trashChangedEvent, changed); document.removeEventListener("visibilitychange", refresh); };
+    return () => { ++requestRef.current; window.removeEventListener("focus", refresh); window.removeEventListener(trashChangedEvent, changed); document.removeEventListener("visibilitychange", refresh); };
   }, [load]);
 
   const shown = useMemo(() => sortTrashItems(filterTrashItems(listing?.items ?? [], query), sort), [listing, query, sort]);
@@ -112,7 +117,6 @@ export function TrashView({ fixtureMode, query, onShow, onSelectionChange, onCou
   const chosen = useMemo(() => shown.filter((item) => selectedIds.has(item.id)), [selectedIds, shown]);
   const chosenIndex = order.indexOf(selection.at(-1) ?? "");
   useEffect(() => { onSelectionChange?.(chosen); }, [chosen]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { onCount?.(listing ? listing.items.length : null); }, [listing]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onSelectionChange?.([]), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   function select(ids: string[], anchor = ids.at(-1) ?? null) {
@@ -242,22 +246,31 @@ export function TrashView({ fixtureMode, query, onShow, onSelectionChange, onCou
   const empty = Boolean(listing && !listing.items.length);
   const unavailable = unavailableTrashNotice(listing?.unavailableVolumes);
 
+  const macFolders = isMacOS() && !fixtureMode ? window.ampleFileDesktop?.standardFolder : null;
+  if (!listing) return <div className="fm-content">
+    {loadError ? <div className="fm-empty">
+      <span className="fm-empty-text" role="alert">Couldn’t load the Trash. {loadError}</span>
+      <div className="fm-trash-recovery">
+        <button type="button" className="fm-btn" onClick={() => void load()}>Try Again</button>
+        {macFolders?.openPath && <button type="button" className="fm-btn" onClick={() => void macFolders.openPath("home", ".Trash", "open").catch(caught => onError(desktopErrorText(errorText(caught))))}>Open Trash in Finder</button>}
+      </div>
+    </div> : <p className="fm-empty" role="status">Loading Trash…</p>}
+  </div>;
   return <div className="fm-trash">
     <div className="fm-trash-bar">
-      <p className="fm-trash-about">{trashDifferenceText}</p>
+      <p className="fm-trash-about">{blocker && chosen.length ? blocker : trashDifferenceText}</p>
       <div className="fm-trash-actions">
-        <button type="button" className="fm-btn" disabled={!chosen.length || Boolean(busy) || Boolean(blocker)} title={blocker ?? "Return the selected items to where they were"} onClick={() => void putBack()}>Put Back</button>
-        <button type="button" className="fm-btn" disabled={!chosen.length || Boolean(busy)} onClick={() => void deleteImmediately()}>Delete Immediately…</button>
-        <button type="button" className="fm-btn is-danger" disabled={!listing || empty || Boolean(busy)} onClick={() => void emptyTrash()}>Empty Trash…</button>
+        {chosen.length > 0 && listing?.putBackAvailable && <button type="button" className="fm-btn" disabled={Boolean(busy) || Boolean(blocker)} title={blocker ?? "Return the selected items to where they were"} onClick={() => void putBack()}>Put Back</button>}
+        {chosen.length > 0 && <button type="button" className="fm-btn" disabled={Boolean(busy)} onClick={() => void deleteImmediately()}>Delete Immediately…</button>}
+        <button type="button" className="fm-btn is-danger" disabled={empty || Boolean(busy)} onClick={() => void emptyTrash()}>Empty Trash…</button>
       </div>
     </div>
     {busy ? <div className="fm-trash-progress" role="status" aria-live="polite">
       <span className="fm-trash-spinner" aria-hidden="true" />
       {busy === "empty" ? "Emptying the Trash…" : busy === "delete" ? "Deleting…" : "Putting back…"}
     </div> : null}
-    {blocker && chosen.length && listing?.putBackAvailable === false ? <p className="fm-trash-note" role="note">{blocker}</p> : null}
     <div className="fm-content is-trash" ref={listRef} tabIndex={0} role="grid" aria-label="Trash contents" aria-multiselectable="true"
-      aria-activedescendant={chosenIndex >= 0 ? rowPrefix + order[chosenIndex] : undefined} onKeyDown={handleKey} onClick={() => select([])}>
+      aria-activedescendant={chosenIndex >= 0 ? rowPrefix + order[chosenIndex] : undefined} onKeyDown={event => { if (event.target === event.currentTarget) handleKey(event); }} onClick={() => select([])}>
       <div className="fm-list-head" role="row">
         {columns.map((column) => <button
           key={column.key}
@@ -272,11 +285,7 @@ export function TrashView({ fixtureMode, query, onShow, onSelectionChange, onCou
           {sort.key === column.key ? (sort.ascending ? <ChevronUp16Regular className="fm-sort-arrow" /> : <ChevronDown16Regular className="fm-sort-arrow" />) : null}
         </button>)}
       </div>
-      {loadError && !listing ? <div className="fm-empty">
-        <span className="fm-empty-text">{loadError}</span>
-        <button type="button" className="fm-text-button" onClick={() => void load()}>Try Again</button>
-      </div> : !listing ? <p className="fm-empty">Loading…</p>
-        : empty ? <p className="fm-empty">{unavailable ? "No items found on the drives AmpleFile checked." : "The Trash is empty."}</p>
+      {empty ? <p className="fm-empty">{unavailable ? "No items found on the drives AmpleFile checked." : "The Trash is empty."}</p>
         : !shown.length ? <p className="fm-empty">No items in the Trash match “{query.trim()}”</p> : null}
       <FileManagerRows items={shown} chosenIndex={chosenIndex} scrollRef={listRef} renderRow={(item, index, top) => {
         const entry: TreeEntry = { name: item.name, path: item.name, kind: item.kind === "folder" ? "folder" : "file" };

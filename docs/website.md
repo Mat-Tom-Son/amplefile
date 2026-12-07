@@ -87,15 +87,13 @@ page, and the Store listing first in the Download menu.
 
 The menu bar that arrives on scroll has two menus: **Download**, with the Mac
 release, the Windows Store listing, the Linux preview, and all releases, and **Help**, with the docs,
-Contributing, Privacy, and the license. The page shows the app's four
-included tools in the order the Skills & Extensions dialog lists them.
+Contributing, Privacy, and the license. The page shows Settings → AI
+Providers with the five AI agent apps in the order Settings lists them, and
+every window it draws has **Settings** at the sidebar's foot.
 
-The build takes the Mac repository from the checked-in update feed stage
-([Update feed](macos-release.md#update-feed)), not from a constant: the
-separate release repository in the `separate-repository` and `bridge`
-stages, and `Mat-Tom-Son/amplefile` in the `source-repository` stage. After a
-stage change, rebuild and deploy; a test fails while `site/public/` still
-links the other repository.
+Download links open the latest release of `Mat-Tom-Son/amplefile`, the
+repository the Mac app checks for updates ([Update feed](macos-release.md#update-feed));
+the build takes it from `scripts/mac-release-feed.cjs`, not from a constant.
 
 To preview, serve the folder over HTTP and open http://127.0.0.1:8080:
 

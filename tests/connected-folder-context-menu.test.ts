@@ -36,30 +36,30 @@ test("the Connected Folder header's native menu rejects malformed requests", () 
   }
 });
 
-test("the file manager's Action menu adds Skills & Extensions and Settings and leaves out Manage", () => {
+test("the file manager's Action menu leaves out Manage and has no Settings, which is at the sidebar's foot", () => {
   const request = parseNativeConnectedFolderMenuRequest({
-    actions: { newChat: false, customize: false, organize: true, reveal: true, skills: true, settings: true, manage: false },
+    actions: { newChat: false, customize: false, organize: true, reveal: true, manage: false },
     point: { x: 10, y: 20 },
   });
   assert.deepEqual(nativeConnectedFolderMenuItems(request).map((item) => item.type === "item" ? item.label : "—"), [
-    "Organize", "Show in Finder", "Skills & Extensions…", "—", "Settings…",
+    "Organize", "Show in Finder",
   ]);
   // A Connected Folder's menu, as the Action button and the sidebar's right-click send it.
   const connectedFolder = (removeDeletes: boolean) => nativeConnectedFolderMenuItems(parseNativeConnectedFolderMenuRequest({
-    actions: { newChat: false, customize: true, organize: true, reveal: true, skills: true, settings: true, manage: false, remove: true, removeDeletes },
+    actions: { newChat: false, customize: true, organize: true, reveal: true, manage: false, remove: true, removeDeletes },
     point: { x: 10, y: 20 },
   })).map((item) => item.type === "item" ? `${item.label} (${item.command})` : "—");
   assert.deepEqual(connectedFolder(false), [
-    "Customize Connected Folder (customize)", "Organize (organize)", "Show in Finder (reveal)", "Skills & Extensions… (skills)", "—", "Disconnect… (remove-connected-folder)", "Settings… (settings)",
+    "Customize Connected Folder (customize)", "Organize (organize)", "Show in Finder (reveal)", "—", "Disconnect… (remove-connected-folder)",
   ]);
-  assert.equal(connectedFolder(true)[5], "Delete Connected Folder… (remove-connected-folder)");
+  assert.equal(connectedFolder(true)[4], "Delete Connected Folder… (remove-connected-folder)");
   // Set Up for Me is offered on its card only, and the menu has no look-only command.
   assert.throws(() => parseNativeConnectedFolderMenuRequest({ actions: { newChat: false, customize: true, setUp: true, reveal: true }, point: { x: 0, y: 0 } }), /invalid/);
   assert.throws(() => parseNativeConnectedFolderMenuRequest({ actions: { newChat: false, customize: true, organize: true, setUp: true, reveal: true }, point: { x: 0, y: 0 } }), /invalid/);
   // Older renderers send only the four header actions and still get Manage Connected Folders.
   const header = parseNativeConnectedFolderMenuRequest({ actions: { newChat: true, customize: true, organize: false, reveal: false }, point: { x: 0, y: 0 } });
   assert.equal(nativeConnectedFolderMenuItems(header).at(-1)?.type === "item" && (nativeConnectedFolderMenuItems(header).at(-1) as { label: string }).label, "Manage Connected Folders");
-  assert.throws(() => parseNativeConnectedFolderMenuRequest({ actions: { newChat: true, customize: true, organize: false, reveal: false, skills: "yes" }, point: { x: 0, y: 0 } }), /invalid/);
+  assert.throws(() => parseNativeConnectedFolderMenuRequest({ actions: { newChat: false, customize: true, organize: true, reveal: true, settings: true, manage: false }, point: { x: 0, y: 0 } }), /invalid/);
 });
 
 test("the file manager's sidebar menus: a Standard Folder's right-click and the + beside Connected Folders", () => {
@@ -70,7 +70,7 @@ test("the file manager's sidebar menus: a Standard Folder's right-click and the 
   assert.deepEqual(labels({ reveal: true, putToWork: true }), ["Show in Finder", "Connect This Folder"]);
   assert.deepEqual(labels({ reveal: true, putToWork: true, removeFromSidebar: true }), ["Show in Finder", "Connect This Folder", "—", "Remove from Sidebar"]);
   assert.deepEqual(labels({ createConnectedFolder: true, useExistingFolder: true }), ["New Connected Folder…", "Connect Folder…"]);
-  assert.deepEqual(labels({ customize: true, settings: true, remove: true }), ["Customize Connected Folder", "—", "Disconnect…", "Settings…"]);
+  assert.deepEqual(labels({ customize: true, remove: true }), ["Customize Connected Folder", "—", "Disconnect…"]);
   // A managed folder is deleted to Recently Deleted, not disconnected.
   assert.deepEqual(labels({ remove: true, removeDeletes: true }), ["Delete Connected Folder…"]);
 });

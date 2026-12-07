@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import test, { type TestContext } from "node:test";
-import { cssBrowserCandidates, dumpCssFixture, findCssBrowser } from "./support/css-browser.js";
+import { dumpCssFixture } from "./support/css-browser.js";
 
 // Each fake browser is a small shell script standing in for Chromium: it
 // prints a page to standard output and then leaves the way a real one might.
@@ -56,13 +56,6 @@ test("a complete result resolves even when the browser then exits with an error"
   assert.ok(args.endsWith(` --user-data-dir=${profile} --dump-dom ${pathToFileURL(fixture).href}`), args);
 });
 
-test("the runner returns a result that still says pending, for the test to reject", async (t) => {
-  const folder = await scratchFolder(t);
-  const browser = await fakeBrowser(folder, "pending", `printf '<pre id="result">pending</pre>'`);
-  const page = await dumpCssFixture(browser, join(folder, "fixture.html"), { profile: join(folder, "profile") });
-  assert.equal(/<pre id="result">([^<]*)<\/pre>/u.exec(page)?.[1], "pending");
-});
-
 test("a browser still running after a complete result is asked to stop and has left when the runner resolves", async (t) => {
   const folder = await scratchFolder(t);
   const pidFile = join(folder, "browser.pid");
@@ -95,29 +88,6 @@ test("a browser that ignores the request to stop is killed after the grace perio
   assert.ok(await processGone(await readPid(pidFile)), "the browser has been killed");
 });
 
-test("a helper holding the output pipe after the browser exits holds up the result only for the grace period", { timeout: 20_000 }, async (t) => {
-  const folder = await scratchFolder(t);
-  const helperPidFile = join(folder, "helper.pid");
-  const browser = await fakeBrowser(folder, "helper", [
-    "sleep 60 &",
-    `echo $! > "${helperPidFile}"`,
-    `printf '<pre id="result">[1]</pre>'`,
-    "exit 0",
-  ].join("\n"));
-  try {
-    const page = await dumpCssFixture(browser, join(folder, "fixture.html"), { profile: join(folder, "profile") });
-    assert.match(page, /<pre id="result">\[1\]<\/pre>/u);
-  } finally {
-    // The helper outlives the fake browser by design; end it while its pid file is still there.
-    const helper = await readPid(helperPidFile).catch(() => 0);
-    if (helper > 0) {
-      try {
-        process.kill(helper);
-      } catch {}
-    }
-  }
-});
-
 test("a browser that ends without a complete result rejects with its exit code and what it said", async (t) => {
   const folder = await scratchFolder(t);
   const browser = await fakeBrowser(folder, "broken", [
@@ -132,15 +102,6 @@ test("a browser that ends without a complete result rejects with its exit code a
       assert.match(error.message, /GPU process isn't usable\. Goodbye\./u);
       return true;
     },
-  );
-});
-
-test("a browser killed by a signal without a complete result rejects with the signal", async (t) => {
-  const folder = await scratchFolder(t);
-  const browser = await fakeBrowser(folder, "crashing", "kill -KILL $$");
-  await assert.rejects(
-    dumpCssFixture(browser, join(folder, "fixture.html"), { profile: join(folder, "profile") }),
-    /^Error: crashing ended \(signal SIGKILL\) before the fixture wrote its result\.$/u,
   );
 });
 
@@ -162,27 +123,3 @@ test("a browser that hangs past the timeout rejects and is stopped", async (t) =
   if (pid > 0) assert.ok(await processGone(pid), "the hung browser has been stopped");
 });
 
-test("a browser that cannot start rejects at once", async (t) => {
-  const folder = await scratchFolder(t);
-  // A monotonic clock, so a wall-clock adjustment cannot move the bound. It
-  // still counts time the Mac spends asleep, as every Node timer does.
-  const started = performance.now();
-  await assert.rejects(
-    dumpCssFixture(join(folder, "missing-browser"), join(folder, "fixture.html"), { profile: join(folder, "profile") }),
-    { code: "ENOENT" },
-  );
-  assert.ok(performance.now() - started < 4_000, "a missing browser is not given the 5 s grace period");
-});
-
-test("the browser comes from AMPLEFILE_CSS_BROWSER first, when it can run", async (t) => {
-  const folder = await scratchFolder(t);
-  const browser = await fakeBrowser(folder, "chosen", "exit 0");
-  assert.equal(await findCssBrowser({ AMPLEFILE_CSS_BROWSER: `  ${browser}\n` }), browser);
-  const notRunnable = join(folder, "not-runnable");
-  await writeFile(notRunnable, "");
-  assert.notEqual(await findCssBrowser({ AMPLEFILE_CSS_BROWSER: notRunnable }), notRunnable);
-  const defaults = cssBrowserCandidates({});
-  assert.deepEqual(cssBrowserCandidates({ AMPLEFILE_CSS_BROWSER: "  " }), defaults);
-  assert.equal(defaults[0], "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome");
-  assert.deepEqual(cssBrowserCandidates({ AMPLEFILE_CSS_BROWSER: "/opt/chromium" }), ["/opt/chromium", ...defaults]);
-});

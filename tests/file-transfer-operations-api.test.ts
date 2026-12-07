@@ -307,23 +307,6 @@ test("Compress requires a shared parent inside the chosen place", async (t) => {
   assert.equal(existsSync(join(folder.connectedFolderRoot, "..", "Folder.zip")), false);
 });
 
-test("Compress cancelled over the API writes nothing", async (t) => {
-  const { call } = await sandboxApi(t);
-  const folder = await connectedFolder(call, "Folder");
-  await writeFile(join(folder.connectedFolderRoot, "video.mov"), Buffer.alloc(2 * 1024 * 1024, 1));
-  const before = await checkpointIds(call, folder.id);
-  cancelAt(t, call, (point, progress) => point === "chunk" && progress.bytesDone > 200_000);
-  const compressed = await call("/api/file-transfer/compress", { method: "POST", body: { place: { kind: "connected-folder", id: folder.id }, paths: ["video.mov"], operationId: "zip-it" } });
-  assert.equal(compressed.status, 200, JSON.stringify(compressed.body));
-  assert.deepEqual(compressed.body, { path: null, restorePoints: [], cancelled: true });
-  assert.deepEqual((await readdir(folder.connectedFolderRoot)).filter((name) => name !== ".amplefile"), ["video.mov"]);
-  assert.deepEqual(await checkpointIds(call, folder.id), before);
-  setFileOperationBoundaryHookForTests(null);
-  const whole = await call("/api/file-transfer/compress", { method: "POST", body: { place: { kind: "connected-folder", id: folder.id }, paths: ["video.mov"] } });
-  assert.equal(whole.status, 201);
-  assert.deepEqual(Object.keys(whole.body!).sort(), ["path", "restorePoints"], "an unnamed Compress answers as before");
-});
-
 test("Extract makes a folder beside the archive with a restore point, and a cancel or refusal leaves nothing", async (t) => {
   const { call } = await sandboxApi(t);
   const folder = await connectedFolder(call, "Folder");

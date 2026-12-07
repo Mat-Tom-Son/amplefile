@@ -1,14 +1,13 @@
 /**
  * job_start, job_output, job_stop: the background job tools every Worker and
- * the AmpleFile Agent carry (docs/background-jobs.md). They sit beside Pi's
- * `bash`, which stays the tool for short commands. The tools know their own
+ * the AmpleFile Agent carry (docs/background-jobs.md). The harness runs short commands itself. The tools know their own
  * turn, Connected Folder, and Chat, so they take no ids or flags; the host behind
  * them is the same job service the `amplefile jobs` verbs use, so both leave
  * the same record.
  */
 import { isAbsolute, join, resolve } from "node:path";
 
-import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
+import type { HostTool } from "../engine/host-tools.js";
 
 import { ampleFileBackgroundJobLimits } from "../../shared/amplefile-limits.js";
 import {
@@ -18,11 +17,11 @@ import {
   type AmpleFileJobRecord,
 } from "../jobs/job-records.js";
 import { describeJobOutputRead, type JobOutputRead } from "../jobs/job-output.js";
-import type { AmpleFileJobShell, AmpleFileJobWaitOutcome } from "../jobs/job-service.js";
+import type { AmpleFileJobWaitOutcome } from "../jobs/job-service.js";
 
 /** What the tools need from the host; one instance per Chat client. */
 export interface BackgroundJobToolHost {
-  start(input: { taskId: string; command: string; name?: string; cwd: string; timeoutSeconds?: number; shell: AmpleFileJobShell; interactive?: boolean; service?: boolean }): Promise<AmpleFileJobRecord>;
+  start(input: { taskId: string; command: string; name?: string; cwd: string; timeoutSeconds?: number; interactive?: boolean; service?: boolean }): Promise<AmpleFileJobRecord>;
   input?(input: { taskId: string; jobId: string; text: string; eof?: boolean }): Promise<AmpleFileJobRecord>;
   /** This Chat's jobs, then running jobs elsewhere in the same scope. */
   list(input: { taskId: string }): { here: AmpleFileJobRecord[]; elsewhere: AmpleFileJobRecord[] };
@@ -31,20 +30,11 @@ export interface BackgroundJobToolHost {
   stop(input: { taskId: string; jobId: string }): Promise<AmpleFileJobRecord>;
 }
 
-export interface BackgroundJobToolsInput {
+interface BackgroundJobToolsInput {
   /** The session's folder: the default place a job runs. */
   root: string;
   host: BackgroundJobToolHost;
-  /** The running turn's task id; tools refuse outside a turn. */
-  taskId: () => string | undefined;
-  /** Pi's shell settings, read when a job starts so a settings change applies. */
-  shell: () => AmpleFileJobShell;
-}
-
-function requireTask(input: BackgroundJobToolsInput): string {
-  const taskId = input.taskId();
-  if (!taskId) throw new Error("Background jobs start and read only inside a running turn.");
-  return taskId;
+  taskId: string;
 }
 
 function optionalSeconds(value: unknown, label: string): number | undefined {
@@ -108,19 +98,11 @@ function resolveCwd(root: string, value: unknown): string {
   return isAbsolute(value) ? value : resolve(join(root, value));
 }
 
-export function createBackgroundJobTools(input: BackgroundJobToolsInput): ToolDefinition<any>[] {
+export function createBackgroundJobTools(input: BackgroundJobToolsInput): HostTool[] {
   const defaultWait = ampleFileBackgroundJobLimits.defaultStartWaitSeconds;
-  const start: ToolDefinition<any> = {
+  const start: HostTool = {
     name: "job_start",
-    label: "Start background job",
     description: `Start a shell command as a background job that keeps running after this call returns. Use it instead of bash for anything that may take more than a couple of minutes — exports, conversions, installs, builds, test suites, servers — or whose partial output decides your next step. Returns the job id and its output so far after waiting up to ${defaultWait} seconds (wait), or as soon as it exits or a line matches until. A command that finishes inside the wait returns like bash. If your turn ends first, AmpleFile brings the job's result back to this Chat once when it ends.`,
-    promptSnippet: "Start a long-running shell command in the background",
-    promptGuidelines: [
-      "Use job_start for anything that may take more than a couple of minutes, or whose partial output decides the next step; use bash for everything else.",
-      "After job_start, keep working, or finish your turn and say what is running: AmpleFile brings a job's result back to this Chat once when it ends. Never poll in a loop or sleep waiting for it. Use job_output's wait or until only when nothing else is left and the result is close, such as a server's ready line.",
-      "Stop servers and watchers you started with job_stop when the work no longer needs them.",
-      "timeout is the maximum lifetime of the whole command in seconds; wait controls how soon this tool returns. For an immediate return set wait:0 and omit timeout, or give the command enough time for model/tool round trips. Never use a tiny timeout to make job_start return quickly.",
-    ],
     parameters: {
       type: "object",
       properties: {
@@ -136,8 +118,8 @@ export function createBackgroundJobTools(input: BackgroundJobToolsInput): ToolDe
       required: ["command"],
       additionalProperties: false,
     } as any,
-    async execute(_toolCallId, params, signal) {
-      const taskId = requireTask(input);
+    async execute(params, { signal }) {
+      const { taskId } = input;
       const value = params as { command?: unknown; name?: unknown; cwd?: unknown; timeout?: unknown; wait?: unknown; until?: unknown; interactive?: boolean; service?: boolean };
       if (typeof value.command !== "string" || !value.command.trim()) throw new Error("job_start needs a command.");
       const timeoutSeconds = optionalSeconds(value.timeout, "timeout");
@@ -152,7 +134,6 @@ export function createBackgroundJobTools(input: BackgroundJobToolsInput): ToolDe
         ...(typeof value.name === "string" && value.name.trim() ? { name: value.name } : {}),
         cwd: resolveCwd(input.root, value.cwd),
         ...(timeoutSeconds !== undefined ? { timeoutSeconds } : {}),
-        shell: input.shell(),
       });
       if (job.state === "failed") {
         return { content: [{ type: "text" as const, text: jobHeader(job, new Date()) }], details: { jobId: job.jobId, state: job.state }, isError: true };
@@ -181,11 +162,9 @@ export function createBackgroundJobTools(input: BackgroundJobToolsInput): ToolDe
     },
   };
 
-  const output: ToolDefinition<any> = {
+  const output: HostTool = {
     name: "job_output",
-    label: "Background job output",
     description: `Read a background job's state and output. Without job, lists this Chat's jobs and any running elsewhere in this folder. By default returns the end of the output (at most ${ampleFileBackgroundJobLimits.readMaxLines} lines or ${ampleFileBackgroundJobLimits.readMaxBytes / 1024} KB); offset and limit page through it from a line, and nextOffset reads only what is new. wait returns early when the job ends; until returns as soon as a line matches.`,
-    promptSnippet: "Read a background job's status and output",
     parameters: {
       type: "object",
       properties: {
@@ -197,8 +176,8 @@ export function createBackgroundJobTools(input: BackgroundJobToolsInput): ToolDe
       },
       additionalProperties: false,
     } as any,
-    async execute(_toolCallId, params, signal) {
-      const taskId = requireTask(input);
+    async execute(params, { signal }) {
+      const { taskId } = input;
       const value = params as { job?: unknown; offset?: unknown; limit?: unknown; wait?: unknown; until?: unknown };
       const now = new Date();
       if (value.job === undefined || value.job === null || value.job === "") {
@@ -225,19 +204,17 @@ export function createBackgroundJobTools(input: BackgroundJobToolsInput): ToolDe
     },
   };
 
-  const stop: ToolDefinition<any> = {
+  const stop: HostTool = {
     name: "job_stop",
-    label: "Stop background job",
     description: `Stop a background job: SIGTERM to its whole process group, then SIGKILL after ${ampleFileBackgroundJobLimits.stopGraceMs / 1000} seconds. Returns its final state and the end of its output.`,
-    promptSnippet: "Stop a background job",
     parameters: {
       type: "object",
       properties: { job: { type: "string", minLength: 1, description: "The job id from job_start." } },
       required: ["job"],
       additionalProperties: false,
     } as any,
-    async execute(_toolCallId, params) {
-      const taskId = requireTask(input);
+    async execute(params) {
+      const { taskId } = input;
       const value = params as { job?: unknown };
       if (typeof value.job !== "string" || !value.job) throw new Error("job_stop needs a job id.");
       await input.host.stop({ taskId, jobId: value.job });
@@ -249,14 +226,14 @@ export function createBackgroundJobTools(input: BackgroundJobToolsInput): ToolDe
     },
   };
 
-  const inputTool: ToolDefinition<any> = {
-    name: "job_input", label: "Terminal input",
+  const inputTool: HostTool = {
+    name: "job_input",
     description: "Send text or control characters to a running interactive terminal job. Include a newline to submit a line; \\u0003 sends Ctrl-C. Input may have effects: inspect output before retrying an uncertain call.",
     parameters: { type: "object", properties: { job: { type: "string" }, text: { type: "string", description: "Exact characters to send, at most 64 KiB." }, eof: { type: "boolean", description: "Close the input stream after this text." } }, required: ["job", "text"], additionalProperties: false } as any,
-    async execute(_id, params) {
+    async execute(params) {
       if (!input.host.input) throw new Error("This host does not support terminal input.");
       const value = params as { job: string; text: string; eof?: boolean };
-      const job = await input.host.input({ taskId: requireTask(input), jobId: value.job, text: value.text, ...(value.eof ? { eof: true } : {}) });
+      const job = await input.host.input({ taskId: input.taskId, jobId: value.job, text: value.text, ...(value.eof ? { eof: true } : {}) });
       return { content: [{ type: "text", text: `Input sent to ${job.jobId}. Read its response with job_output.` }], details: { jobId: job.jobId } };
     },
   };

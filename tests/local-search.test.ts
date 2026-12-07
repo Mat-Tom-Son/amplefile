@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, realpath, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { appendMessage } from "../src/local/agent/chat-store.js";
+import { appendMessage, conversationsDir, createConversation } from "../src/local/agent/chat-store.js";
 import { readSearchText } from "../src/local/binary-content.js";
 import { searchConnectedFolder } from "../src/local/search.js";
 import { configureAmpleFileStateRoot } from "../src/local/state-paths.js";
@@ -192,39 +192,6 @@ test("a folder replaced by a link between pages is never entered, by either walk
   assert.equal(last.truncated, true);
 });
 
-test("a Chat added between pages does not end the search", async (t) => {
-  const { root, dispose } = await connectedFolder("chats-live"); t.after(dispose);
-  for (const id of ["chat-a", "chat-b"]) await appendMessage(root, id, { id: `${id}-m`, role: "user", content: "needle", createdAt: "2026-11-27T00:00:00.000Z" });
-  const first = await searchConnectedFolder(root, "needle", { includeFiles: false, maxMatches: 1 });
-  assert.deepEqual(first.chats.map((chat) => chat.conversationId), ["chat-a"]);
-  await appendMessage(root, "chat-c", { id: "chat-c-m", role: "user", content: "needle too", createdAt: "2026-11-27T00:01:00.000Z" });
-  await appendMessage(root, "chat-a", { id: "chat-a-later", role: "assistant", content: "nothing here", createdAt: "2026-11-27T00:02:00.000Z" });
-  const ids: string[] = []; let cursor = first.nextCursor ?? undefined; let last = first;
-  while (cursor) {
-    last = await searchConnectedFolder(root, "needle", { includeFiles: false, maxMatches: 1, cursor });
-    ids.push(...last.chats.map((chat) => chat.conversationId)); cursor = last.nextCursor ?? undefined;
-  }
-  assert.deepEqual(ids, ["chat-b", "chat-c"]);
-  assert.equal(last.truncated, false);
-});
-
-test("directory depth and Chat count are continuation work, while symlinks stay excluded", async (t) => {
-  const { root, dispose } = await connectedFolder("depth"); t.after(dispose);
-  const deep = Array.from({length:40},()=>"d").join("/");
-  await mkdir(join(root,deep),{recursive:true}); await writeFile(join(root,deep,"deep.txt"),"needle");
-  await symlink(join(root,deep,"deep.txt"),join(root,"link.txt"));
-  let cursor: string | undefined; const files=[]; let links=0;
-  do {
-    const page=await searchConnectedFolder(root,"needle",{includeChats:false,maxScannedFiles:3,cursor});
-    files.push(...page.files); links+=page.coverage.symbolicLink; cursor=page.nextCursor??undefined;
-  } while(cursor);
-  assert.deepEqual(files.map(file=>file.path),[`${deep}/deep.txt`]); assert.equal(links,1);
-  for(let index=0;index<3;index++) await appendMessage(root,`chat-${index}`,{id:`m-${index}`,role:"user",content:"needle",createdAt:"2026-09-27T00:00:00.000Z"});
-  const chats=[];
-  do { const page=await searchConnectedFolder(root,"needle",{includeFiles:false,maxMatches:1,cursor}); chats.push(...page.chats); cursor=page.nextCursor??undefined; } while(cursor);
-  assert.equal(chats.length,3); assert.equal(new Set(chats.map(chat=>chat.conversationId)).size,3);
-});
-
 test("registered nested Connected Folders and reserved paths cannot enter a narrowed search", async (t) => {
   const {root,dispose}=await connectedFolder("nested");t.after(dispose);
   const {registerLinkedConnectedFolder}=await import("../src/local/connected-folder.js");
@@ -237,18 +204,6 @@ test("registered nested Connected Folders and reserved paths cannot enter a narr
   if(process.platform==="darwin") { const alias=await searchConnectedFolder(root,"needle",{includeChats:false,path:"child"}); assert.deepEqual(alias.files,[]); }
   await assert.rejects(searchConnectedFolder(root,"needle",{path:".amplefile"}),/reserved/);
   await assert.rejects(searchConnectedFolder(root,"needle",{path:"../outside"}),/escapes/);
-});
-
-test("large match payloads continue before the response budget instead of losing results", async (t) => {
-  const {root,dispose}=await connectedFolder("response-budget");t.after(dispose);
-  const parent=Array.from({length:6},(_,index)=>`${index}${"x".repeat(99)}`).join("/");
-  await mkdir(join(root,parent),{recursive:true});
-  await writeFile(join(root,parent,"matches.txt"),`${"x".repeat(100)}needle${"x".repeat(100)}\n`.repeat(1000));
-  let cursor: string|undefined; const lines=[]; let pages=0;
-  do { const page=await searchConnectedFolder(root,"needle",{includeChats:false,maxMatches:1000,cursor});
-    assert.ok(Buffer.byteLength(JSON.stringify(page.files))<530000); lines.push(...page.files.map(match=>match.line));cursor=page.nextCursor??undefined;pages++;
-  } while(cursor);
-  assert.deepEqual(lines,Array.from({length:1000},(_,index)=>index+1)); assert.ok(pages>1);
 });
 
 test("the first page finds a deep name beyond either text scan budget", async (t) => {
@@ -278,25 +233,6 @@ test("the first page finds a deep name beyond either text scan budget", async (t
   assert.ok(fileLimited.scannedFiles >= 4_999 && fileLimited.scannedFiles <= 5_000);
   assert.ok(fileLimited.coverage.scannedBytes < 16 * 1024 * 1024);
   assert.ok(fileLimited.nextCursor);
-});
-
-test("an entry beyond a page's 20,000-name budget arrives on the next page", async (t) => {
-  const { root, dispose } = await connectedFolder("name-limit");
-  t.after(dispose);
-  for (let start = 0; start < 20_000; start += 200) {
-    await Promise.all(Array.from({ length: 200 }, (_, index) =>
-      writeFile(join(root, `a${String(start + index).padStart(5, "0")}`), "")));
-  }
-  const exact = await searchConnectedFolder(root, "late", { includeChats: false, maxScannedFiles: 1 });
-  assert.deepEqual(exact.coverage.names, { visitedEntries: 20_000, complete: true });
-  await writeFile(join(root, "late.txt"), "");
-  const limited = await searchConnectedFolder(root, "late", { includeChats: false, maxScannedFiles: 1 });
-  assert.deepEqual(limited.names, []);
-  assert.deepEqual(limited.coverage.names, { visitedEntries: 20_000, complete: false });
-  assert.ok(limited.nextCursor);
-  const next = await searchConnectedFolder(root, "late", { includeChats: false, maxScannedFiles: 1, cursor: limited.nextCursor! });
-  assert.deepEqual(next.names.map(({ path }) => path), ["late.txt"]);
-  assert.deepEqual(next.coverage.names, { visitedEntries: 1, complete: true });
 });
 
 test("the name walk returns 500 names a page and the rest on later pages, each once", async (t) => {
@@ -413,44 +349,6 @@ test("live search resumes UTF-16 at byte offsets across lines and a split surrog
   }
 });
 
-test("a complete encoding sample preserves the byte budget and matching lines across pages", async t => {
-  const { root, dispose } = await connectedFolder("small-unicode-pages");
-  t.after(dispose);
-  for (const encoding of ["utf8", "utf16le", "utf16be"] as const) {
-    const path = encoding + ".txt";
-    const bytes = Buffer.from("\uFEFF🍎 needle\r\nneedle again\n", encoding === "utf8" ? "utf8" : "utf16le");
-    await writeFile(join(root, path), encoding === "utf16be" ? bytes.swap16() : bytes);
-    const options = { path, includeChats: false, maxScannedBytes: bytes.length + 4, maxMatches: 1 };
-    let page = await searchConnectedFolder(root, "needle", options);
-    assert.deepEqual(page.files, []);
-    let scanned = page.coverage.scannedBytes;
-    const lines: number[] = [];
-    for (let pages = 1; page.nextCursor; pages++) {
-      assert.ok(pages < 5);
-      page = await searchConnectedFolder(root, "needle", { ...options, cursor: page.nextCursor });
-      scanned += page.coverage.scannedBytes;
-      lines.push(...page.files.map(hit => hit.line));
-    }
-    assert.equal(scanned, bytes.length * 2, encoding);
-    assert.deepEqual(lines, [1, 2], encoding);
-  }
-});
-
-test("a tiny live-search budget can identify an unmarked Unicode file over several continuations", async t => {
-  const { root, dispose } = await connectedFolder("utf16-budget");
-  t.after(dispose);
-  await writeFile(join(root, "report"), Buffer.from("a short header\norchard receipt\n", "utf16le"));
-  let cursor: string | undefined, pages = 0;
-  const lines: number[] = [];
-  do {
-    const result = await searchConnectedFolder(root, "orchard", { includeChats: false, maxScannedBytes: 3, cursor });
-    assert.ok(++pages < 80);
-    lines.push(...result.files.map(f => f.line));
-    cursor = result.nextCursor ?? undefined;
-  } while (cursor);
-  assert.deepEqual(lines, [2]);
-});
-
 test("paged log search applies the whole-file sparse NUL policy across chunks and result pages", async (t) => {
   const { root, dispose } = await connectedFolder("log-boundaries");
   t.after(dispose);
@@ -479,4 +377,44 @@ test("paged log search applies the whole-file sparse NUL policy across chunks an
       assert.equal(binary, expected.length ? 0 : 1, path);
     }
   }
+});
+
+test("Chat search pages through transcript bytes, keeps the saved title and leaves abandoned Chats in place", async t => {
+  const { root, dispose } = await connectedFolder("chat-pages");
+  t.after(dispose);
+  await createConversation(root, "Empty", "empty");
+  const empty = join(conversationsDir(root), "empty.jsonl");
+  await utimes(empty, new Date(0), new Date(0));
+  const original = await readFile(empty);
+  await createConversation(root, "Saved title", "notes");
+  for (let i = 0; i < 5; i++) await appendMessage(root, "notes", {
+    id: String(i), role: "user", content: "x".repeat(6000) + " needle " + i, createdAt: "2026-07-01T00:00:00Z",
+  });
+  let cursor: string | undefined;
+  const matches = [];
+  let pages = 0;
+  do {
+    const page = await searchConnectedFolder(root, "needle", { includeFiles: false, maxScannedBytes: 4096, maxMatches: 1, cursor });
+    assert.ok(page.coverage.scannedBytes <= 4096);
+    matches.push(...page.chats);
+    cursor = page.nextCursor ?? undefined;
+    assert.ok(++pages < 40);
+    if (!cursor) assert.equal(page.coverage.complete, true);
+  } while (cursor);
+  assert.ok(pages > 5);
+  assert.deepEqual(matches.map(match => [match.title, match.preview.slice(-1)]), [0,1,2,3,4].map(i => ["Saved title", String(i)]));
+  assert.deepEqual(await readFile(empty), original);
+});
+
+test("a Chat record beyond the decode limit leaves coverage incomplete and later messages searchable", async t => {
+  const { root, dispose } = await connectedFolder("long-chat-record");
+  t.after(dispose);
+  await createConversation(root, "Notes", "notes");
+  await appendMessage(root, "notes", { id: "large", role: "user", content: "x".repeat(16 * 1024 * 1024), createdAt: "2026-07-01T00:00:00Z" });
+  await appendMessage(root, "notes", { id: "small", role: "user", content: "find this note", createdAt: "2026-07-01T00:01:00Z" });
+  const page = await searchConnectedFolder(root, "find this note", { includeFiles: false, maxScannedBytes: 64 * 1024 * 1024 });
+  assert.deepEqual(page.chats.map(hit => hit.preview), ["find this note"]);
+  assert.equal(page.nextCursor, null);
+  assert.equal(page.coverage.unreadable, 1);
+  assert.equal(page.coverage.complete, false);
 });

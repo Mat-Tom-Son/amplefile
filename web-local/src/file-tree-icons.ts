@@ -20,7 +20,7 @@ import { fileIconGlyphs, type FileIconGlyph } from "./file-icons-data";
 
 export { fileIconArtworkMarkup } from "./file-icons-data";
 
-export interface FileTreeIconSpec {
+interface FileTreeIconSpec {
   /** Vendored glyph id, for example `vs:file-type-docker`. */
   glyph: string;
   label: string;
@@ -31,8 +31,6 @@ function icon(glyph: string, label: string): FileTreeIconSpec {
 }
 
 const fallbackFileIcon = icon("vs:default-file", "File");
-const closedFolderIcon = icon("vs:default-folder", "Folder");
-const openFolderIcon = icon("vs:default-folder-opened", "Open folder");
 
 // ---------------------------------------------------------------------------
 // Icon kinds. Each kind is one glyph and label; the tables below map

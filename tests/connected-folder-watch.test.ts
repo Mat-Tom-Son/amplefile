@@ -1,17 +1,15 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { mkdtemp, mkdir, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import test from "node:test";
 
 import { canonicalConnectedFolderWatchRoot, subscribeFolderChanges } from "../src/local/connected-folder-watch.js";
-
-const execFileAsync = promisify(execFile);
 
 test("Connected Folder watcher roots are canonicalized and missing roots remain diagnosable", async (t) => {
   const sandbox = await mkdtemp(join(tmpdir(), "Connected Folder watch root "));
@@ -31,7 +29,7 @@ test("Windows 8.3 Connected Folder roots expand before reaching the native watch
   t.after(() => rm(sandbox, { recursive: true, force: true }));
 
   const command = `for %I in ("${root.replaceAll('"', '""')}") do @echo %~sI`;
-  const { stdout } = await execFileAsync(
+  const { stdout } = await promisify(execFile)(
     process.env.ComSpec || "cmd.exe",
     ["/d", "/c", command],
     { windowsVerbatimArguments: true },

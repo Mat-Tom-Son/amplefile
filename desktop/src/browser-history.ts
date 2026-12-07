@@ -4,9 +4,9 @@
  * profile. The address bar suggests from it, the new tab page lists recent
  * pages from it, and the person can clear it.
  */
-import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { mkdir, rename, writeFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
+import { writeFileAtomic } from "../../src/local/agent/turn-store.js";
 import { dirname } from "node:path";
 
 import type { BrowserHistoryEntry } from "../../src/shared/browser.js";
@@ -36,7 +36,7 @@ export class BrowserHistoryStore {
     this.#entries.delete(key);
     this.#entries.set(key, {
       url: key,
-      title: title.trim() || existing?.title || "",
+      title: title.trim().slice(0, 1_000) || existing?.title || "",
       visits: (existing?.visits ?? 0) + 1,
       lastVisitedAt: this.#now().toISOString(),
     });
@@ -47,7 +47,7 @@ export class BrowserHistoryStore {
   /** A page's title arrives after it loads. */
   retitle(url: string, title: string): void {
     const entry = this.#entries.get(historyUrl(url) ?? "");
-    const trimmed = title.trim();
+    const trimmed = title.trim().slice(0, 1_000);
     if (!entry || !trimmed || entry.title === trimmed) return;
     entry.title = trimmed;
     this.#scheduleSave();
@@ -90,7 +90,9 @@ export class BrowserHistoryStore {
     this.#entries.clear();
     if (this.#saveTimer) clearTimeout(this.#saveTimer);
     this.#saveTimer = null;
-    await this.#save();
+    await this.#save().catch((cause) => {
+      throw new Error("Browsing history could not be cleared on disk. Check that AmpleFile can write to its data folder and try again.", { cause });
+    });
   }
 
   /** Writes what is pending now, as the app quits. */
@@ -113,7 +115,7 @@ export class BrowserHistoryStore {
     if (this.#saveTimer) return;
     this.#saveTimer = setTimeout(() => {
       this.#saveTimer = null;
-      void this.#save();
+      void this.#save().catch(() => undefined);
     }, saveDelayMs);
     this.#saveTimer.unref?.();
   }
@@ -122,11 +124,9 @@ export class BrowserHistoryStore {
     const snapshot = { version: 1, entries: [...this.#entries.values()] };
     const write = async () => {
       await mkdir(dirname(this.#path), { recursive: true });
-      const temporary = `${this.#path}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
-      await writeFile(temporary, `${JSON.stringify(snapshot)}\n`, { mode: 0o600 });
-      await rename(temporary, this.#path);
+      await writeFileAtomic(this.#path, JSON.stringify(snapshot) + "\n");
     };
-    this.#writing = this.#writing.then(write, write).catch(() => undefined);
+    this.#writing = this.#writing.then(write, write);
     return this.#writing;
   }
 }
@@ -136,6 +136,8 @@ export function historyUrl(url: string): string | null {
   try {
     const parsed = new URL(url);
     if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
+    parsed.username = "";
+    parsed.password = "";
     parsed.hash = "";
     return parsed.toString();
   } catch {

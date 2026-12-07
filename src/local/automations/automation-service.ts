@@ -1,5 +1,5 @@
+import { containsReservedConnectedFolderPathSegment } from "../connected-folder-path-policy.js";
 import { matchesFolderTargetExtension } from "../../shared/folder-target-path.js";
-import type { AmpleFileResultEnvelope } from "../requests/request-records.js";
 import {
   AmpleFileAutomationFileWatch,
   ampleFileAutomationFileObserverBounds,
@@ -23,7 +23,7 @@ import {
   type AmpleFileSchedulerRunContext,
   type AmpleFileSchedulerRunResult,
   type AmpleFileSchedulerRunState,
-} from "../agent/amplefile-scheduler-service.js";
+} from "./amplefile-scheduler-service.js";
 import {
   ampleFileAutomationBounds,
   normalizeAmpleFileAutomationDeclaration,
@@ -51,8 +51,8 @@ import {
   type AmpleFileAutomationRecord,
   type AmpleFileAutomationRunCause,
   type AmpleFileAutomationStore,
-  type AmpleFileRetiredAutomation,
   ampleFileAutomationAtOccurrenceId,
+  automationNotFoundMessage,
 } from "./automation-store.js";
 
 /**
@@ -97,30 +97,16 @@ export interface AmpleFileAutomationHopContext {
 export interface AmpleFileAutomationChatHopResult {
   conversationId: string;
   turnTaskId: string;
-  outcome: "succeeded" | "failed" | "aborted";
-  /** Selected request result, never turn file-change evidence. Null while waiting. */
-  result?: AmpleFileResultEnvelope | null;
-  /**
-   * The same result, present only when the turn filed it itself with
-   * `chat report` rather than ending with just a reply. Its outcome decides
-   * the step's (docs/automations.md).
-   */
-  reported?: AmpleFileResultEnvelope;
-  error?: string;
+  outcome: "succeeded" | "partial" | "failed" | "aborted";
+  detail?: string;
   preCheckpointId?: string;
   postCheckpointId?: string;
-  /**
-   * Device and inode (`dev:ino`) of each file the turn's own write and edit
-   * tools touched, taken as each call finished: the run's own files, which
-   * never start a follow-up run.
-   */
-  placedFileIds?: string[];
 }
 
 /** An agent hop's own AmpleFile Agent turn; it records no checkpoints and names no Connected Folder. */
 export type AmpleFileAutomationAgentHopResult = Pick<
   AmpleFileAutomationChatHopResult,
-  "conversationId" | "turnTaskId" | "outcome" | "error" | "result" | "reported" | "placedFileIds"
+  "conversationId" | "turnTaskId" | "outcome" | "detail"
 >;
 
 export interface AmpleFileAutomationFilesHopResult {
@@ -152,6 +138,7 @@ export interface AmpleFileAutomationCheckpointManifest {
  * executor resolved host-side from the chat hop's own checkpoint pair.
  */
 export type AmpleFileAutomationResolvedFilesSource =
+  | { kind: "checkpoint"; files: AmpleFileAutomationCheckpointManifestEntry[] }
   | { kind: "paths"; paths: string[] }
   | { kind: "tree"; path: string; recursive: boolean; extensions: string[] };
 
@@ -192,10 +179,7 @@ export interface AmpleFileAutomationHopPorts {
    * it must exist and its provider must be connected. Checked when an
    * automation is enabled, so an unattended run never meets it first.
    */
-  modelProblem?(
-    model: { provider: string; id: string },
-    scope: { connectedFolder: string } | { ampleFileAgent: true },
-  ): Promise<string | null>;
+  modelProblem?(model: { provider: string; id: string }): Promise<string | null>;
 }
 
 /**
@@ -239,8 +223,6 @@ export interface AmpleFileAutomationServiceStatus {
   activeRunCount: number;
   /** Runs found accepted-without-terminal at startup and recorded interrupted, never replayed. */
   recoveredInterruptedRunIds: string[];
-  /** Stored automations left out on load because they use a retired feature. */
-  retiredAutomations?: AmpleFileRetiredAutomation[];
 }
 
 export interface AmpleFileAutomationServiceOptions {
@@ -270,6 +252,7 @@ export interface AmpleFileAutomationServiceOptions {
 }
 
 export interface AmpleFileAutomationProjection extends AmpleFileAutomationRecord {
+  modelProblem?: string;
   fileWatch?: AmpleFileAutomationFileWatchStatus;
   nextScheduledAt?: string;
   /** Present only while a hop-bearing run is genuinely active. */
@@ -289,6 +272,8 @@ interface ActiveRunState {
   runId: string;
   controller: AbortController;
   stopRequested: boolean;
+  /** The terminal receipt is being written. Further Stop requests cannot change it. */
+  settling?: boolean;
   stoppedHopTaskIds: string[];
   stopReceipt?: AmpleFileAutomationActionReceiptContext;
   /**
@@ -299,11 +284,9 @@ interface ActiveRunState {
   working?: { connectedFolderId?: string; turnTaskId?: string };
 }
 
-type RunSummary =
+type StepSummary =
   | { kind: "succeeded"; partial?: true }
-  | { kind: "failed"; failedHopId: string; error: string }
-  | { kind: "stopped" }
-  | { kind: "interrupted"; detail: string };
+  | { kind: "failed"; failedHopId: string; error: string };
 
 /** A terminal skipped receipt was already written for a non-exceptional claim refusal. */
 class PreHopClaimRefusal extends Error {}
@@ -401,12 +384,11 @@ export class AmpleFileAutomationService {
       armedAutomationCount: this.#armed.size,
       activeRunCount: this.#activeRuns.size,
       recoveredInterruptedRunIds: [...this.#recoveredRunIds],
-      ...(store.retiredAutomations ? { retiredAutomations: store.retiredAutomations } : {}),
     };
   }
 
   async listAutomations(): Promise<AmpleFileAutomationProjection[]> {
-    return (await this.#store.list()).map((record) => this.#project(record));
+    return Promise.all((await this.#store.list()).map((record) => this.#project(record)));
   }
 
   async getAutomation(automationId: string): Promise<AmpleFileAutomationProjection | undefined> {
@@ -435,11 +417,8 @@ export class AmpleFileAutomationService {
       if (!this.#observeFiles) throw new Error("folder-change triggers are unavailable in this runtime.");
       await this.#observeFiles(declaration.trigger);
     }
-    for (const step of declaration.steps) {
-      if ((step.kind !== "chat" && step.kind !== "agent") || !step.model || !this.#ports.modelProblem) continue;
-      const problem = await this.#ports.modelProblem(step.model, step.kind === "chat" ? { connectedFolder: step.connectedFolder } : { ampleFileAgent: true });
-      if (problem) throw new Error(`Step "${step.id}": ${problem}`);
-    }
+    const problem = await this.#modelProblem(declaration);
+    if (problem) throw new Error(problem);
     const record = await this.#store.enable(input);
     const automationId = record.declaration.id;
     const trigger = record.declaration.trigger;
@@ -531,7 +510,7 @@ export class AmpleFileAutomationService {
     if (!record) {
       throw new AmpleFileAutomationServiceError(
         "NOT_FOUND",
-        "No automation has this id. A proposal holds no authority; enabling pins the exact declaration before anything runs.",
+        automationNotFoundMessage,
       );
     }
     if (record.health !== "enabled") {
@@ -545,6 +524,8 @@ export class AmpleFileAutomationService {
         { health: record.health },
       );
     }
+    const problem = await this.#modelProblem(record.declaration);
+    if (problem) throw new AmpleFileAutomationServiceError("HEALTH_INVALID", problem);
     const cause: AmpleFileAutomationRunCause = {
       kind: "run-now",
       ...(options.requestId !== undefined ? { requestId: options.requestId } : {}),
@@ -565,7 +546,7 @@ export class AmpleFileAutomationService {
     receiptContext: AmpleFileAutomationActionReceiptContext = {},
   ): { runId: string } | null {
     const active = [...this.#activeRuns.values()].find((run) => run.automationId === automationId);
-    if (!active) return null;
+    if (!active || active.settling) return null;
     active.stopRequested = true;
     active.stopReceipt = { ...receiptContext };
     active.controller.abort(new Error("Automation run was stopped."));
@@ -646,14 +627,14 @@ export class AmpleFileAutomationService {
     this.#automation.resume();
   }
 
-  close(): void {
-    if (this.#closed) return;
+  close(): Promise<void> {
+    if (this.#closed) return this.#automation.close();
     this.#closed = true;
     if (this.#filePollTimer) clearInterval(this.#filePollTimer);
     this.#resetFileWatches(true);
     this.#suspensionDesired = true;
     this.#suspensionGeneration += 1;
-    this.#automation.close();
+    return this.#automation.close();
   }
 
   async #initialize(): Promise<void> {
@@ -743,11 +724,26 @@ export class AmpleFileAutomationService {
     }
   }
 
-  #project(record: AmpleFileAutomationRecord): AmpleFileAutomationProjection {
+  async #modelProblem(declaration: AmpleFileAutomationDeclaration): Promise<string | null> {
+    for (const step of declaration.steps) {
+      if ((step.kind !== "chat" && step.kind !== "agent") || !step.model || !this.#ports.modelProblem) continue;
+      try {
+        const problem = await this.#ports.modelProblem(step.model);
+        if (problem) return `Choose a Model. Step "${step.id}": ${problem}`;
+      } catch (error) {
+        return `Could not check the model for step "${step.id}". ${error instanceof Error ? error.message : String(error)}`;
+      }
+    }
+    return null;
+  }
+
+  async #project(record: AmpleFileAutomationRecord): Promise<AmpleFileAutomationProjection> {
+    const modelProblem = record.health === "enabled" ? await this.#modelProblem(record.declaration) : null;
     const next = this.#automation.nextScheduledAt(this.#jobKey(record.declaration.id));
     const active = [...this.#activeRuns.values()].find((run) => run.automationId === record.declaration.id);
     return {
       ...record,
+      ...(modelProblem ? { modelProblem } : {}),
       ...(this.#fileWatches.has(record.declaration.id) ? { fileWatch: this.#fileWatches.get(record.declaration.id)!.view() } : {}),
       ...(next !== undefined ? { nextScheduledAt: next } : {}),
       ...(active !== undefined ? { activeRunId: active.runId } : {}),
@@ -891,7 +887,7 @@ export class AmpleFileAutomationService {
 
   /**
    * Whether an act or a file write counts as an automation run's own work
-   * right now. `taskId` is the turn it belongs to: the turn whose Pi tool
+   * right now. `taskId` is the turn it belongs to: the turn whose harness
    * wrote, or the turn an act names as `--parent-task`. It counts when a
    * running step's work is there: in the Connected Folder a running chat
    * step's Worker works in, or anywhere in the step's request lineage — any
@@ -922,7 +918,7 @@ export class AmpleFileAutomationService {
   }
 
   /**
-   * Files an AmpleFile verb or a Pi write placed, and files a verb moved
+   * Files an AmpleFile verb or a harness file tool placed, and files a verb moved
    * away or removed (`vacatedFileIds`), by device and inode. When the act
    * counts as a running automation run's own work (`countsAsRunWork`), the
    * placed files are the run's own and never start a follow-up run, and a
@@ -1132,6 +1128,7 @@ export class AmpleFileAutomationService {
     let refusal: string | null = null;
     try {
       record = await this.#store.get(automationId);
+      if (record?.health === "enabled") refusal = await this.#modelProblem(record.declaration);
     } catch (error) {
       refusal = error instanceof Error ? error.message : String(error);
     }
@@ -1234,7 +1231,11 @@ export class AmpleFileAutomationService {
     try {
       // Best-effort bookkeeping for folder catch-up; it never fails a run.
       await this.#holdFileWatchesForRun().catch(() => undefined);
-      const summary = await this.#executeHops(record.declaration, active, cause);
+      const steps = await this.#executeHops(record.declaration, active, cause);
+      active.settling = true;
+      const summary = !controller.signal.aborted ? steps : active.stopRequested
+        ? { kind: "stopped" as const }
+        : { kind: "interrupted" as const, detail: abortReasonText(controller.signal.reason) };
       if (summary.kind === "succeeded") {
         await this.#receipts.append({
           scope: "run", outcome: "succeeded", automationId, runId, cause, ...runReceiptFields(cause, record),
@@ -1301,11 +1302,10 @@ export class AmpleFileAutomationService {
     declaration: AmpleFileAutomationDeclaration,
     active: ActiveRunState,
     cause: AmpleFileAutomationRunCause,
-  ): Promise<RunSummary> {
+  ): Promise<StepSummary> {
     const { automationId, runId, controller } = active;
     const chatResults = new Map<string, AmpleFileAutomationChatHopResult>();
     let failure: { hopId: string; error: string } | null = null;
-    let halted: { kind: "stopped" } | { kind: "interrupted"; detail: string } | null = null;
     let partial = false;
 
     for (const step of declaration.steps) {
@@ -1322,12 +1322,7 @@ export class AmpleFileAutomationService {
         });
         continue;
       }
-      if (halted === null && controller.signal.aborted) {
-        halted = active.stopRequested
-          ? { kind: "stopped" }
-          : { kind: "interrupted", detail: abortReasonText(controller.signal.reason) };
-      }
-      if (halted) {
+      if (controller.signal.aborted) {
         await this.#receipts.append({
           scope: "hop",
           outcome: "skipped",
@@ -1335,7 +1330,7 @@ export class AmpleFileAutomationService {
           runId,
           hopId: step.id,
           hopKind: step.kind,
-          detail: halted.kind === "stopped"
+          detail: active.stopRequested
             ? "The run was stopped before this hop."
             : "The run was interrupted before this hop.",
         });
@@ -1381,8 +1376,6 @@ export class AmpleFileAutomationService {
           let evidence: Partial<AmpleFileAutomationReceiptV1>;
           if (step.kind === "chat") {
             const chat = await this.#ports.chat(step, resolved.message, hopContext);
-            this.#notePlaced(chat.placedFileIds);
-            chatResults.set(step.id, chat);
             result = chat;
             evidence = {
               connectedFolderId: step.connectedFolder,
@@ -1394,43 +1387,28 @@ export class AmpleFileAutomationService {
             };
           } else {
             const agentTurn = await this.#ports.ampleFileAgent(step, resolved.message, hopContext);
-            this.#notePlaced(agentTurn.placedFileIds);
             result = agentTurn;
             evidence = { conversationId: agentTurn.conversationId, taskId: agentTurn.turnTaskId };
           }
-          // A finished turn's step takes the outcome its Worker reported (the
-          // one result shape, docs/collaboration-contract.md): a Worker that
-          // could not do the work fails the step in its own words, and one
-          // that finished partly marks the step and the run partly done.
-          const reported = result.outcome === "aborted" ? null : result.reported ?? null;
-          if (reported?.outcome === "failed") {
-            const error = reported.summary.trim() || (step.kind === "chat"
-              ? "The Worker reported that it could not do this step."
-              : "The AmpleFile Agent reported that it could not do this step.");
-            await this.#receipts.append({
-              scope: "hop", outcome: "failed", automationId, runId, hopId: step.id, hopKind: step.kind, ...evidence, ...filled, detail: error,
-            });
-            failure = { hopId: step.id, error };
-          } else if (result.outcome === "succeeded" || reported?.outcome === "partial") {
-            if (reported?.outcome === "partial") partial = true;
+          if (result.outcome === "succeeded" || result.outcome === "partial") {
+            if (step.kind === "chat") chatResults.set(step.id, result);
+            if (result.outcome === "partial") partial = true;
             await this.#receipts.append({
               scope: "hop", outcome: "succeeded", automationId, runId, hopId: step.id, hopKind: step.kind, ...evidence, ...filled,
-              ...(reported?.summary.trim() ? { detail: reported.summary.trim() } : {}),
-              ...(reported?.outcome === "partial" ? { partial: true as const } : {}),
+              ...(result.detail ? { detail: result.detail } : {}),
+              ...(result.outcome === "partial" ? { partial: true as const } : {}),
             });
           } else if (result.outcome === "aborted" && active.stopRequested) {
             active.stoppedHopTaskIds.push(result.turnTaskId);
             await this.#receipts.append({
               scope: "hop", outcome: "stopped", automationId, runId, hopId: step.id, hopKind: step.kind, ...evidence, ...filled,
             });
-            halted = { kind: "stopped" };
           } else if (result.outcome === "aborted" && controller.signal.aborted) {
             await this.#receipts.append({
               scope: "hop", outcome: "interrupted", automationId, runId, hopId: step.id, hopKind: step.kind, ...evidence, ...filled,
             });
-            halted = { kind: "interrupted", detail: abortReasonText(controller.signal.reason) };
           } else {
-            const error = result.error ?? (step.kind === "chat"
+            const error = result.detail ?? (step.kind === "chat"
               ? `The Worker turn settled ${result.outcome}.`
               : `The AmpleFile Agent's turn settled ${result.outcome}.`);
             await this.#receipts.append({
@@ -1468,7 +1446,8 @@ export class AmpleFileAutomationService {
               hopKind: step.kind,
               fromConnectedFolderId: step.fromConnectedFolder,
               toConnectedFolderId: step.toConnectedFolder,
-              ...(resolved.source.kind === "paths" ? { sourcePaths: [...resolved.source.paths] } : {}),
+              ...(resolved.source.kind === "paths" ? { sourcePaths: resolved.source.paths } : {}),
+              ...(resolved.source.kind === "checkpoint" ? { sourcePaths: resolved.source.files.map(file => file.path) } : {}),
               copiedPaths: [...result.copiedPaths],
               fileCount: result.fileCount,
               totalBytes: result.totalBytes,
@@ -1482,12 +1461,10 @@ export class AmpleFileAutomationService {
           await this.#receipts.append({
             scope: "hop", outcome: "stopped", automationId, runId, hopId: step.id, hopKind: step.kind, ...hopConnectedFolderFields(step), detail: message,
           });
-          halted = { kind: "stopped" };
         } else if (controller.signal.aborted) {
           await this.#receipts.append({
             scope: "hop", outcome: "interrupted", automationId, runId, hopId: step.id, hopKind: step.kind, ...hopConnectedFolderFields(step), detail: message,
           });
-          halted = { kind: "interrupted", detail: message };
         } else {
           // Infrastructure refusals inside a hop — a capability mutation
           // fence, a Connected Folder lock conflict — fail the hop with the
@@ -1503,7 +1480,6 @@ export class AmpleFileAutomationService {
     }
 
     if (failure) return { kind: "failed", failedHopId: failure.hopId, error: failure.error };
-    if (halted) return halted;
     return partial ? { kind: "succeeded", partial: true } : { kind: "succeeded" };
   }
 
@@ -1600,11 +1576,11 @@ export class AmpleFileAutomationService {
         source: { kind: "tree", path: step.from.path, recursive: step.from.recursive, extensions: [...step.from.extensions] },
       };
     }
-    const paths = await this.#resolveCreatedFiles(step, step.from, chatResults);
-    if (paths.length === 0) {
+    const files = await this.#resolveCreatedFiles(step, step.from, chatResults);
+    if (files.length === 0) {
       return { kind: "empty", detail: "The source chat step's turn created or changed no files matching this handoff." };
     }
-    return { kind: "source", source: { kind: "paths", paths } };
+    return { kind: "source", source: { kind: "checkpoint", files } };
   }
 
   /**
@@ -1619,7 +1595,7 @@ export class AmpleFileAutomationService {
     step: AmpleFileAutomationFilesStep,
     source: AmpleFileAutomationStepCreatedFilesSource,
     chatResults: Map<string, AmpleFileAutomationChatHopResult>,
-  ): Promise<string[]> {
+  ): Promise<AmpleFileAutomationCheckpointManifestEntry[]> {
     const created = await this.#createdFiles(source.step, step.fromConnectedFolder, chatResults, source.extensions);
     if (created.length > source.maxFiles) {
       throw new Error(
@@ -1632,7 +1608,7 @@ export class AmpleFileAutomationService {
         `The turn's matching files total ${totalBytes} bytes, more than this handoff's bound of ${source.maxTotalBytes}.`,
       );
     }
-    return created.map((file) => file.path);
+    return created;
   }
 
   /**
@@ -1647,7 +1623,7 @@ export class AmpleFileAutomationService {
     extensions?: string[],
   ): Promise<AmpleFileAutomationCheckpointManifestEntry[]> {
     const chat = chatResults.get(sourceStepId);
-    if (!chat || chat.outcome !== "succeeded") {
+    if (!chat) {
       throw new Error(`The created-files handoff needs chat hop "${sourceStepId}" to have succeeded in this run.`);
     }
     if (chat.preCheckpointId === undefined || chat.postCheckpointId === undefined) {
@@ -1661,13 +1637,14 @@ export class AmpleFileAutomationService {
       const missing = !pre ? chat.preCheckpointId : chat.postCheckpointId;
       throw new Error(`Checkpoint ${missing} is missing from the source Connected Folder's History, so the created files cannot be resolved.`);
     }
-    const matches = (path: string) => !extensions?.length || matchesFolderTargetExtension(path, extensions);
+    const matches = (path: string) => !containsReservedConnectedFolderPathSegment(path)
+      && (!extensions?.length || matchesFolderTargetExtension(path, extensions));
     for (const [label, manifest] of [["pre-turn", pre], ["post-turn", post]] as const) {
       const skipped = manifest.skippedFilePaths.filter(matches);
       if (skipped.length) {
         throw new Error(
           `The ${label} checkpoint skipped ${skipped.length} file(s) matching this handoff (first: ${skipped[0]}), `
-            + "so the created files cannot be proven complete.",
+            + "so the created files cannot be proven complete. Check that path in History or select the source paths explicitly.",
         );
       }
     }

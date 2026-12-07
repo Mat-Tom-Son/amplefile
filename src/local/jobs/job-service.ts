@@ -11,13 +11,12 @@
  */
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
+import { existsSync } from "node:fs";
 import { mkdir, stat, readFile, writeFile } from "node:fs/promises";
 import { constants as osConstants } from "node:os";
-import { delimiter, join } from "node:path";
+import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { promisify } from "node:util";
-
-import { getShellConfig } from "@earendil-works/pi-coding-agent";
 
 import { ampleFileBackgroundJobLimits } from "../../shared/amplefile-limits.js";
 import {
@@ -47,12 +46,18 @@ import type { AmpleFileJobStore } from "./job-store.js";
 
 const execFileAsync = promisify(execFile);
 
-/** Pi's shell settings for the session that starts a job, so it runs the way `bash` would. */
-export interface AmpleFileJobShell {
+/** The shell a job starts in; jobs run in the computer's own shell, and tests name one that cannot start. */
+interface AmpleFileJobShell {
   shellPath?: string;
-  commandPrefix?: string;
-  /** Pi's tool directory, put first on PATH like Pi's own shell environment. */
-  binDir?: string;
+}
+
+/** The shell a job's command runs in: the one named, else bash, else sh. */
+function jobShell(shellPath?: string): { shell: string; args: string[] } {
+  if (shellPath) {
+    if (!existsSync(shellPath)) throw new Error(`Custom shell path not found: ${shellPath}`);
+    return { shell: shellPath, args: ["-c"] };
+  }
+  return { shell: existsSync("/bin/bash") ? "/bin/bash" : "sh", args: ["-c"] };
 }
 
 export interface AmpleFileJobStartInput {
@@ -268,10 +273,7 @@ export class AmpleFileJobService {
   }
 
   async #spawn(accepted: AmpleFileJobRecord, shell: AmpleFileJobShell, releaseStarting: () => void): Promise<AmpleFileJobRecord> {
-    const config = getShellConfig(shell.shellPath);
-    const resolvedCommand = shell.commandPrefix ? `${shell.commandPrefix}\n${accepted.command}` : accepted.command;
-    const fromStdin = (config as { commandTransport?: string }).commandTransport === "stdin";
-    if (accepted.interactive && fromStdin) throw new Error("Interactive jobs require a shell that accepts commands as arguments.");
+    const config = jobShell(shell.shellPath);
     const writer = new JobOutputWriter(this.store.outputDirectory(accepted.jobId), this.#segmentBytes ? { segmentBytes: this.#segmentBytes } : {});
     let resolveSettled!: (record: AmpleFileJobRecord) => void;
     const settled = new Promise<AmpleFileJobRecord>((resolve) => { resolveSettled = resolve; });
@@ -297,11 +299,11 @@ export class AmpleFileJobService {
       const pidFile = join(this.store.outputDirectory(accepted.jobId), "terminal.pid");
       const terminalScript = join(this.store.outputDirectory(accepted.jobId), "terminal.exp");
       if (accepted.interactive) await writeFile(terminalScript, terminalRelayScript, { mode: 0o600 });
-      child = spawn(accepted.interactive ? "/usr/bin/expect" : config.shell, accepted.interactive ? [terminalScript, pidFile, config.shell, ...config.args, resolvedCommand] : fromStdin ? config.args : [...config.args, resolvedCommand], {
+      child = spawn(accepted.interactive ? "/usr/bin/expect" : config.shell, accepted.interactive ? [terminalScript, pidFile, config.shell, ...config.args, accepted.command] : [...config.args, accepted.command], {
         cwd: accepted.cwd,
         detached: process.platform !== "win32",
-        env: jobEnvironment(accepted.jobId, shell.binDir),
-        stdio: [accepted.interactive || fromStdin ? "pipe" : "ignore", "pipe", "pipe"],
+        env: jobEnvironment(accepted.jobId),
+        stdio: [accepted.interactive ? "pipe" : "ignore", "pipe", "pipe"],
         windowsHide: true,
       });
     } catch (error) {
@@ -310,9 +312,6 @@ export class AmpleFileJobService {
     }
     live.child = child;
     child.stdin?.on("error", () => undefined);
-    if (fromStdin && !accepted.interactive) {
-      child.stdin?.end(resolvedCommand);
-    }
     const spawnError = await new Promise<Error | null>((resolve) => {
       if (child.pid) {
         resolve(null);
@@ -369,11 +368,10 @@ export class AmpleFileJobService {
             // it stoppable even if ps cannot observe a very short-lived shell.
             live.terminalGroupId = pid;
             terminal = { terminalPid: pid, terminalGroupId: pid };
-            const identity = await processStartTime(pid);
-            const group = Number((await execFileAsync("ps", ["-o", "pgid=", "-p", String(pid)]).catch(() => ({ stdout: "" }))).stdout.trim());
-            if (identity && group > 1 && group !== process.pid) {
-              live.terminalGroupId = group;
-              terminal = { terminalPid: pid, terminalGroupId: group, terminalProcessStartedAt: identity };
+            const identity = await processIdentity(pid);
+            if (identity && identity.pgid > 1 && identity.pgid !== process.pid) {
+              live.terminalGroupId = identity.pgid;
+              terminal = { terminalPid: pid, terminalGroupId: identity.pgid, terminalProcessStartedAt: identity.startedAt };
             }
             break;
           }
@@ -713,13 +711,8 @@ export async function reapOrphanedJobProcesses(records: readonly AmpleFileJobRec
   return reaped;
 }
 
-function jobEnvironment(jobId: string, binDir: string | undefined): NodeJS.ProcessEnv {
+function jobEnvironment(jobId: string): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env };
-  const pathKey = Object.keys(env).find((key) => key.toLowerCase() === "path") ?? "PATH";
-  if (binDir) {
-    const entries = (env[pathKey] ?? "").split(delimiter).filter(Boolean);
-    if (!entries.includes(binDir)) env[pathKey] = [binDir, ...entries].join(delimiter);
-  }
   // Pi's own session variables describe a turn; a job outlives its turn.
   for (const key of ["PI_SESSION_ID", "PI_SESSION_FILE", "PI_PROVIDER", "PI_MODEL", "PI_REASONING_LEVEL"]) delete env[key];
   env.AMPLEFILE_JOB_ID = jobId;

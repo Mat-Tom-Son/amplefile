@@ -1,28 +1,7 @@
-/* The window's top strip. macOS draws its window buttons there (and
-   styles.css makes it draggable); the browser gets the same strip so the
-   controls sit in one place everywhere. */
+/* Reserve the Mac window controls’ inset in browser previews. */
 
 :root:not([data-desktop]) {
   --amplefile-window-inset-top: 32px;
-  --amplefile-window-gutter-top: 0px;
-}
-
-:root[data-theme] .app-shell .window-chrome-button {
-  width: 28px;
-  height: 26px;
-  display: grid;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: var(--ui-radius-sm);
-  color: var(--ui-text-muted);
-  background: transparent;
-  cursor: default;
-}
-
-:root[data-theme] .app-shell .window-chrome-button:is(:hover, :focus-visible) {
-  color: var(--ui-text);
-  background: var(--ui-surface-hover);
 }
 
 /* The inert previews imitate the Mac window (lib/platform.ts). A browser has

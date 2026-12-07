@@ -19,7 +19,7 @@ export interface AssistantPresentationSegment {
 export interface ChatToolEdit {
   /** A validated Connected Folder–relative path, with portable forward slashes. */
   path: string;
-  /** Pi's display diff at the time of the successful edit; never a runnable patch. */
+  /** The harness's display diff at the time of the successful edit; never a runnable patch. */
   diff: string;
   firstChangedLine?: number;
   truncated: boolean;
@@ -49,17 +49,14 @@ export interface ChatToolImage {
 export const maxTurnToolEditDiffBytes = 64 * 1024;
 
 export interface ChatWorkTrailEntry {
+  child?: import("./chat-child.js").ChatChild;
   kind: "thinking" | "tool";
   text: string;
   detail?: string;
   toolName?: string;
-  /**
-   * What to call a tool whose registered name is not readable (older Chats
-   * saved one for Connected Folder app tools). Display only; `toolName`
-   * stays the identity.
-   */
+  /** Readable label supplied by the harness or host. */
   toolTitle?: string;
-  phase?: "queued" | "running" | "streaming" | "complete" | "error";
+  phase?: "queued" | "running" | "streaming" | "complete" | "error" | "interrupted";
   edit?: ChatToolEdit;
   /** generate_image's picture, on a completed step. */
   image?: ChatToolImage;
@@ -68,7 +65,15 @@ export interface ChatWorkTrailEntry {
   order?: number;
 }
 
+/** A renderer can request this excerpt from its own Chat. Never stored in the portable log. */
+export interface ChatEditDetail {
+  path: string;
+  query: string;
+  firstChangedLine?: number;
+}
+
 export interface ChatLiveWorkTrailEntry extends ChatWorkTrailEntry {
+  editDetail?: ChatEditDetail;
   /** Stable within one turn; never inferred from a renderer's clock. */
   id: string;
   /** Epoch milliseconds for a currently active thinking row. */

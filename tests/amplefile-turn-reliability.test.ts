@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { reply, startFakeEngineChats } from "./support/engine.js";
 
 import { appendMessage } from "../src/local/agent/chat-store.js";
 import { AmpleFileTurnStore } from "../src/local/agent/turn-store.js";
@@ -13,14 +14,9 @@ test("renderer turn acceptance is idempotent across retries and app restarts", a
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-turn-idempotency-"));
   t.after(() => rm(sandbox, { recursive: true, force: true }));
   const stateRoot = join(sandbox, "state");
-  const agentDir = join(sandbox, "agent");
-  await mkdir(join(agentDir, "extensions"), { recursive: true });
-  await writeFile(join(agentDir, "extensions", "reliable.ts"), `export default function (pi) {
-    pi.registerCommand("reliable", { description: "Reliable answer", handler: async () => "Reliable answer." });
-  }\n`, "utf8");
-  const provider = { async resolveRuntime() { return { agentDir }; } };
+  const { engine } = await startFakeEngineChats(reply("Reliable answer."));
 
-  const first = await startLocalApi({ port: 0, stateBase: stateRoot, connectedFolderBase: join(sandbox, "content"), loadEnv: false, piRuntimeProvider: provider });
+  const first = await startLocalApi({ port: 0, stateBase: stateRoot, connectedFolderBase: join(sandbox, "content"), loadEnv: false, engine });
   const created = await json(first.origin, "/api/connected-folders", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -39,7 +35,6 @@ test("renderer turn acceptance is idempotent across retries and app restarts", a
   const body = {
     content: "/reliable",
     contextPaths: [],
-    selectedPath: null,
     requestId: "request-reliable-1",
     userMessageId: "message-reliable-1",
   };
@@ -63,7 +58,7 @@ test("renderer turn acceptance is idempotent across retries and app restarts", a
   });
   await first.close();
 
-  const restarted = await startLocalApi({ port: 0, stateBase: stateRoot, connectedFolderBase: join(sandbox, "content"), loadEnv: false, piRuntimeProvider: provider });
+  const restarted = await startLocalApi({ port: 0, stateBase: stateRoot, connectedFolderBase: join(sandbox, "content"), loadEnv: false, engine });
   try {
     const afterRestart = await json(restarted.origin, messagePath, {
       method: "POST",
@@ -99,7 +94,6 @@ test("startup converts an orphaned running turn into a durable interruption with
   const requestDigest = createHash("sha256").update(JSON.stringify({
     content,
     contextPaths: [],
-    selectedPath: null,
     actorKind: "assistant",
     continuedFromAmpleFileAgentTaskId: null,
     ampleFileAgentAttachments: [],
@@ -123,6 +117,7 @@ test("startup converts an orphaned running turn into a durable interruption with
     requestId,
   });
   await store.markRunning(accepted.record.turnId);
+  await store.setRuntimeQuestionWait(accepted.record.turnId, true);
   await store.checkpoint(accepted.record.turnId, "A partial answer saved before the crash.");
 
   const recovered = await startLocalApi({ port: 0, stateBase: stateRoot, connectedFolderBase: join(sandbox, "content"), loadEnv: false });
@@ -132,6 +127,7 @@ test("startup converts an orphaned running turn into a durable interruption with
     const interruption = transcript.messages.find((message) => message.turnId === accepted.record.turnId && message.role === "assistant");
     assert.equal(interruption.content, "A partial answer saved before the crash.");
     assert.equal(interruption.interruption.reason, "app_interrupted");
+    assert.match(interruption.interruption.message, /The question was not answered/);
     assert.match(interruption.interruption.message, /not run again/i);
 
     const status = await recovered.actFacade.turnStatus({ connectedFolder: created.connectedFolder.id, taskId: accepted.record.turnId });
@@ -141,7 +137,7 @@ test("startup converts an orphaned running turn into a durable interruption with
     const replay = await json(recovered.origin, `${transcriptPath}/messages`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ content, contextPaths: [], selectedPath: null, requestId, userMessageId }),
+      body: JSON.stringify({ content, contextPaths: [], requestId, userMessageId }),
     }) as { taskId: string; replayed: boolean };
     assert.equal(replay.replayed, true);
     assert.equal(replay.taskId, accepted.record.turnId);
@@ -156,11 +152,6 @@ test("an explicit retry resumes a durable acceptance that never reached the tran
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-turn-pre-persist-retry-"));
   t.after(() => rm(sandbox, { recursive: true, force: true }));
   const stateRoot = join(sandbox, "state");
-  const agentDir = join(sandbox, "agent");
-  await mkdir(join(agentDir, "extensions"), { recursive: true });
-  await writeFile(join(agentDir, "extensions", "resume.ts"), `export default function (pi) {
-    pi.registerCommand("resume-once", { description: "Resume accepted turn", handler: async () => "Resumed exactly once." });
-  }\n`, "utf8");
   const initial = await startLocalApi({ port: 0, stateBase: stateRoot, connectedFolderBase: join(sandbox, "content"), loadEnv: false });
   const created = await json(initial.origin, "/api/connected-folders", {
     method: "POST",
@@ -179,7 +170,6 @@ test("an explicit retry resumes a durable acceptance that never reached the tran
     requestDigest: createHash("sha256").update(JSON.stringify({
       content,
       contextPaths: [],
-      selectedPath: null,
       actorKind: "assistant",
       continuedFromAmpleFileAgentTaskId: null,
       ampleFileAgentAttachments: [],
@@ -191,12 +181,13 @@ test("an explicit retry resumes a durable acceptance that never reached the tran
     actorKind: "assistant",
   });
 
+  const chats = await startFakeEngineChats(reply("Done."));
   const recovered = await startLocalApi({
     port: 0,
     stateBase: stateRoot,
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
-    piRuntimeProvider: { async resolveRuntime() { return { agentDir }; } },
+    engine: chats.engine,
   });
   try {
     const result = await json(recovered.origin, `/api/connected-folders/${created.connectedFolder.id}/conversations/${conversation.conversation.id}/messages`, {
@@ -215,23 +206,20 @@ test("an explicit retry resumes a durable acceptance that never reached the tran
     assert.equal(transcript.messages.filter((message) => message.role === "assistant" && message.turnId === accepted.record.turnId).length, 1);
   } finally {
     await recovered.close();
+    await chats.close();
   }
 });
 
 test("Chat event streams replace retained cursor state with a current snapshot after reconnect", async (t) => {
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-turn-stream-replay-"));
   t.after(() => rm(sandbox, { recursive: true, force: true }));
-  const agentDir = join(sandbox, "agent");
-  await mkdir(join(agentDir, "extensions"), { recursive: true });
-  await writeFile(join(agentDir, "extensions", "stream.ts"), `export default function (pi) {
-    pi.registerCommand("stream-result", { description: "Stream result", handler: async () => "Replayable answer." });
-  }\n`, "utf8");
+  const chats = await startFakeEngineChats(reply("Done."));
   const api = await startLocalApi({
     port: 0,
     stateBase: join(sandbox, "state"),
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
-    piRuntimeProvider: { async resolveRuntime() { return { agentDir }; } },
+    engine: chats.engine,
   });
   const controller = new AbortController();
   try {
@@ -267,7 +255,7 @@ test("Chat event streams replace retained cursor state with a current snapshot a
     const pump = pumpSse(response, frames).catch((error: unknown) => {
       if (!(error instanceof DOMException && error.name === "AbortError")) throw error;
     });
-    await waitForAsync(async () => frames.some((frame) => frame.data.type === "extension_ui_snapshot"));
+    await waitForAsync(async () => frames.some((frame) => frame.data.type === "turn_snapshot"));
     controller.abort();
     await pump;
     assert.equal(frames.some((frame) => frame.data.type === "turn_state" && frame.data.running === true), false);
@@ -275,14 +263,12 @@ test("Chat event streams replace retained cursor state with a current snapshot a
     const snapshot = frames.find((frame) => frame.data.type === "turn_snapshot")?.data;
     assert.equal(snapshot?.running, false);
     assert.equal(typeof snapshot?.presentation?.text, "string");
-    assert.deepEqual(snapshot?.presentation?.workTrail, []);
-    assert.equal(frames.filter((frame) => frame.data.type !== "status" && frame.data.type !== "extension_ui_snapshot").every((frame) => (frame.id ?? 0) > 0), true);
-    assert.equal(frames.find((frame) => frame.data.type === "extension_ui_snapshot")?.id, null, "live Extension questions never advance the replay cursor");
     const ids = frames.map((frame) => frame.id).filter((id): id is number => id !== null);
     assert.deepEqual(ids, [...ids].sort((left, right) => left - right));
   } finally {
     controller.abort();
     await api.close();
+    await chats.close();
   }
 });
 

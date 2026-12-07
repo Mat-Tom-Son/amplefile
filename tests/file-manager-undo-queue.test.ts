@@ -68,3 +68,38 @@ test("a second Undo waits while the first Undo is waiting for its delete receipt
   assert.deepEqual(restores, [newer, older]);
   assert.deepEqual(errors, []);
 });
+
+test("overlapping transfers receive their own name-conflict answers in order", async t => {
+  const { dom } = await createFileManagerHarness(t);
+  const { useConflictQuestion } = await import("../web-local/src/components/file-manager/ConflictDialog.js");
+  let dialog: ReturnType<typeof useConflictQuestion>;
+  function Window() {
+    dialog = useConflictQuestion();
+    return dialog.element;
+  }
+  await dom.render(createElement(Window));
+  const item = { kind: "file" as const, sizeBytes: 3, modifiedAt: "2026-10-12T14:00:00Z" };
+  const conflict = { key: "report.txt", name: "report.txt", canMerge: false, source: item, existing: item };
+  const answers: unknown[] = [];
+  await dom.act(() => {
+    void dialog.ask([conflict, { ...conflict, key: "quote.txt", name: "quote.txt" }], "Copying", "Invoices").then(answer => answers.push(answer));
+    void dialog.ask([conflict], "Moving", "Reports").then(answer => answers.push(answer));
+  });
+  const title = () => dom.container.querySelector('[role="dialog"] h2')?.textContent;
+  const choose = (name: string) => dom.act(() => {
+    const button = [...dom.container.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(button => button.textContent === name)!;
+    button.focus();
+    button.click();
+  });
+  assert.match(title()!, /Invoices/);
+  await choose("Replace");
+  assert.match(title()!, /quote\.txt/);
+  assert.equal(document.activeElement?.textContent, "Keep Both");
+  await choose("Keep Both");
+  const invoices = { items: { "report.txt": "replace", "quote.txt": "keep-both" } };
+  assert.deepEqual(answers, [invoices]);
+  assert.match(title()!, /Reports/);
+  await choose("Stop");
+  assert.deepEqual(answers, [invoices, null]);
+  assert.equal(dom.container.querySelector('[role="dialog"]'), null);
+});

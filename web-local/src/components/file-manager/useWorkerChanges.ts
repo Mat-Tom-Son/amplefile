@@ -13,7 +13,7 @@ import { parentPath } from "./file-manager-model";
  * Connected Folder: its "Before turn" restore point compared with its "After
  * turn" one, so nothing changed after the turn is counted.
  */
-export interface WorkerChanges {
+interface WorkerChanges {
   /** The turn's "Before turn" restore point. */
   checkpointId: string;
   /** The turn's "After turn" restore point; absent only in the sample window. */
@@ -73,7 +73,7 @@ export function useWorkerChanges(connectedFolder: ConnectedFolderSummary | null,
       }
       const turn = (fixture.checkpoints[connectedFolderId] ?? []).find((checkpoint) => turnReasons.has(checkpoint.reason) || checkpoint.label === "Before turn");
       if (!turn) return;
-      const preview = fixture.restorePoints[turn.checkpointId]?.preview ?? null;
+      const preview = fixture.restorePoints[turn.checkpointId] ?? null;
       if (cancelled || !preview) return;
       setLatest({ folderId: connectedFolderId, checkpointId: turn.checkpointId, summarize: () => workerChangesFrom(turn, preview) });
     })();
@@ -104,7 +104,7 @@ export function useWorkerChanges(connectedFolder: ConnectedFolderSummary | null,
 }
 
 /** What the host says the last Worker turn here changed (src/local/history.ts, `compareConnectedFolderTurnCheckpoints`). */
-export interface WorkerTurnChanges {
+interface WorkerTurnChanges {
   beforeCheckpointId: string;
   afterCheckpointId: string;
   settledAt: string;
@@ -117,7 +117,7 @@ export interface WorkerTurnChanges {
 }
 
 /** The Worker receipt's Undo: its own restore point (for redo), what it put back, and what it kept because it changed again. */
-export interface WorkerChangesUndo {
+interface WorkerChangesUndo {
   safetyCheckpointId: string;
   undone: string[];
   kept: string[];

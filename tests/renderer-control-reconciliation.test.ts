@@ -48,16 +48,16 @@ test("an external agent hint refreshes draft models while existing Chat sessions
     const path = String(input);
     if (path.endsWith("/api/events")) return new Response(new ReadableStream({ start(controller) { stream = logicalEventController(controller, init); init?.signal?.addEventListener("abort", () => controller.close(), { once: true }); } }), { headers: { "content-type": "text/event-stream" } });
     if (path.includes("/agent/composer")) return Response.json({ composer: { model, thinkingLevel: "off", thinkingLevels: ["off"] } });
-    if (path.includes("/agent/status")) return Response.json({ status: { configured: true, provider: model.provider, model: model.id } });
-    if (path.includes("/agent/models")) return Response.json({ models: [model, nextModel].map((item) => ({ ...item, authConfigured: true })), status: { configured: true, provider: model.provider, model: model.id } });
-    if (path.endsWith("/agent/configure")) {
+    const status = { ready: true, configured: true, provider: model.provider, model: model.id };
+    if (path.includes("/agent/status")) return Response.json({ status });
+    if (path.includes("/agent/models")) return Response.json({ models: [model, nextModel].map((item) => ({ ...item, authConfigured: true })), status });
+    if (path.endsWith("/agent/model-defaults") && init?.method === "PUT") {
       configured = JSON.parse(String(init?.body));
       model = nextModel;
-      return Response.json({ status: { configured: true, provider: model.provider, model: model.id } });
+      return Response.json({});
     }
-    if (path.endsWith("/agent/catalog")) return Response.json({ commands: [], skills: [], extensions: [], diagnostics: [] });
     if (path.endsWith("/conversations")) return Response.json({ conversations: [{ id: "saved", title: "Existing work", createdAt: "2026-09-12T12:00:00.000Z", updatedAt: "2026-09-12T12:00:00.000Z" }] });
-    if (path.endsWith("/saved")) return Response.json({ messages: [{ id: "message", role: "assistant", content: "Saved response", createdAt: "2026-09-12T12:00:00.000Z" }] });
+    if (path.split("?")[0].endsWith("/saved")) return Response.json({ messages: [{ id: "message", role: "assistant", content: "Saved response", createdAt: "2026-09-12T12:00:00.000Z" }] });
     if (path.endsWith("/saved/runtime")) return Response.json({ runtime: {
       sessionId: "saved", model: { provider: "openrouter", id: "old/session", name: "Session Model" },
       usage: { contextTokens: 42, contextWindow: 4096, contextPercent: 1, totalTokens: 42, cost: 0 },
@@ -69,7 +69,7 @@ test("an external agent hint refreshes draft models while existing Chat sessions
   }) as typeof fetch;
   function Chat() {
     const [revision] = useModelConfigurationRevision();
-    const props = { connectedFolder: connectedFolder("workshop"), connectedFolderCustomizations: {}, modelConfigurationRevision: revision, contextPathRequest: null, selectedPath: null, onAgentFinished() {} };
+    const props = { connectedFolder: connectedFolder("workshop"), connectedFolderCustomizations: {}, modelConfigurationRevision: revision, onAgentFinished() {} };
     return createElement("div", null,
       createElement("section", { id: "draft" }, createElement(ChatPanel, { ...props, surfaceTabId: "draft" })),
       createElement("section", { id: "other-draft" }, createElement(ChatPanel, { ...props, surfaceTabId: "other-draft", active: false })),
@@ -97,7 +97,7 @@ test("an external agent hint refreshes draft models while existing Chat sessions
   await dom.act(() => (document.activeElement as HTMLButtonElement).click());
   await dom.waitFor(() => trigger.textContent?.includes("DeepSeek Flash") === true);
   assert.equal(document.activeElement, trigger, "choosing a model keeps focus when its option unmounts");
-  assert.deepEqual(configured, { scope: "connected-folder", connectedFolderId: "workshop", provider: nextModel.provider, model: nextModel.id });
+  assert.deepEqual(configured, { target: { kind: "connected-folder", connectedFolderId: "workshop" }, choice: { provider: nextModel.provider, model: nextModel.id } });
   await dom.act(async () => { stream.enqueue(new TextEncoder().encode('data: {"type":"models"}\n\n')); await new Promise(setImmediate); });
   await dom.waitFor(() => dom.container.querySelector("#other-draft")?.textContent?.includes("DeepSeek Flash") === true);
   assert.doesNotMatch(dom.container.textContent ?? "", /Old GLM/);
@@ -118,48 +118,6 @@ async function loadChatPanel(t: { after: (cleanup: () => void) => void }) {
   t.after(() => assets.deregister());
   return import("../web-local/src/components/chat/ChatPanel.js");
 }
-
-test("attached file references show only the file icon, name and removal control, and deduplicate paths", async (t) => {
-  const { ChatPanel } = await loadChatPanel(t);
-  const dom = await createDomHarness();
-  HTMLElement.prototype.scrollIntoView = () => {};
-  const previousFetch = globalThis.fetch;
-  t.after(async () => { await dom.cleanup(); globalThis.fetch = previousFetch; });
-  const target = connectedFolder("workshop");
-  const path = "Notes/Review.pdf";
-  let attachmentRequests = 0;
-  globalThis.fetch = (async (input, init) => {
-    const url = String(input);
-    if (url === "/api/events") return closedStream(init);
-    if (url.endsWith("/context-attachments")) {
-      attachmentRequests++;
-      return Response.json({ attachment: { sourcePath: path, sourceFileName: "Review.pdf", mode: "path_only_reference", includedInPrompt: false, reason: null, warnings: [] } });
-    }
-    if (url.endsWith("/conversations")) return Response.json({ conversations: [] });
-    if (url.endsWith("/agent/catalog")) return Response.json({ commands: [], skills: [], extensions: [], diagnostics: [] });
-    if (url.includes("/agent/status")) return Response.json({ status: { configured: true, provider: "test", model: "synthetic" } });
-    if (url.includes("/agent/composer")) return Response.json({ composer: { thinkingLevel: "off", thinkingLevels: ["off"] } });
-    throw new Error(`Unexpected request: ${url}`);
-  }) as typeof fetch;
-  const chatProps = {
-    connectedFolder: target, connectedFolderCustomizations: {},
-    selectedPath: null, onAgentFinished() {}, surfaceTabId: "attachment-chat",
-  };
-  const request = (id: number) => ({ id, paths: [path], connectedFolderId: target.id, surfaceTabId: "attachment-chat" });
-  await dom.render(createElement(ChatPanel, { ...chatProps, contextPathRequest: request(1) }));
-  await dom.waitFor(() => dom.container.querySelector(".context-chip-name")?.textContent === "Review.pdf");
-  const chip = dom.container.querySelector<HTMLElement>(".context-chip")!;
-  assert.equal(chip.className, "context-chip", "a normal reference has no error or extraction state styling");
-  assert.equal(chip.title, path);
-  assert.ok(chip.querySelector(".file-icon"));
-  assert.equal(chip.querySelectorAll("button").length, 1, "the only chip action is removal");
-  assert.equal(chip.querySelector(".context-chip-status"), null);
-  await dom.render(createElement(ChatPanel, { ...chatProps, contextPathRequest: request(2) }));
-  assert.equal(dom.container.querySelectorAll(".context-chip").length, 1);
-  assert.equal(attachmentRequests, 1);
-  await dom.act(() => { chip.querySelector<HTMLButtonElement>("button")!.click(); });
-  assert.equal(dom.container.querySelector('[aria-label="Attached files"]'), null);
-});
 
 test("an externally accepted answer is visible during its continuation and an older settlement cannot restore the previous reply", async (t) => {
   const { ChatPanel } = await loadChatPanel(t);
@@ -191,14 +149,13 @@ test("an externally accepted answer is visible during its continuation and an ol
     } }));
     if (path.includes("/agent/composer")) return Response.json({ composer: { thinkingLevel: "off", thinkingLevels: ["off"] } });
     if (path.includes("/agent/status")) return Response.json({ status: { configured: true, provider: "test", model: "synthetic" } });
-    if (path.endsWith("/agent/catalog")) return Response.json({ commands: [], skills: [], extensions: [], diagnostics: [] });
     if (path.endsWith("/conversations")) return Response.json({ conversations: [{ id: "saved", title: "Answers", createdAt: stamp, updatedAt: stamp }] });
-    if (path.endsWith("/saved")) { if (holdNext) { holdNext = false; return new Promise<Response>((resolve) => { finishOld = resolve; }); } return Response.json({ messages }); }
+    if (path.split("?")[0].endsWith("/saved")) { if (holdNext) { holdNext = false; return new Promise<Response>((resolve) => { finishOld = resolve; }); } return Response.json({ messages }); }
     if (path.endsWith("/saved/runtime")) return Response.json({ runtime: { sessionId: "saved", usage: { contextTokens: 42, contextWindow: 4096, contextPercent: 1, totalTokens: 42, cost: 0 }, thinkingLevel: "off", thinkingLevels: ["off"], activeTools: [], isStreaming: false, isCompacting: false } });
     if (path.endsWith("/saved/work")) return Response.json({ work: null });
     throw new Error(`Unexpected request: ${path}`);
   }) as typeof fetch;
-  const chatProps = { connectedFolder: connectedFolder("workshop"), connectedFolderCustomizations: {}, contextPathRequest: null, selectedPath: null, onAgentFinished() {}, surfaceTabId: "saved", targetConversationId: "saved" };
+  const chatProps = { connectedFolder: connectedFolder("workshop"), connectedFolderCustomizations: {}, onAgentFinished() {}, surfaceTabId: "saved", targetConversationId: "saved" };
   await dom.render(createElement(ChatPanel, chatProps));
   await dom.waitFor(() => Boolean(send) && dom.container.textContent?.includes("Previous reply") === true);
   messages = [...messages, { id: "answer", role: "user", content: "Accepted answer: CAD", createdAt: stamp }];
@@ -226,13 +183,16 @@ test("an externally accepted answer is visible during its continuation and an ol
   const { createEventSource } = await import("../web-local/src/lib/api.js");
   let extra!: ReturnType<typeof createEventSource>;
   await dom.act(async () => { extra = createEventSource("/api/connected-folders/workshop/file-events"); });
-  await dom.waitFor(() => dom.container.textContent?.includes("Persisted second continuation") === true && !dom.container.querySelector('[aria-label="Stop Worker"]'));
-  await dom.act(async () => finishSettlement(Response.json({ messages: [{ id: "stale-final", role: "assistant", content: "Late settlement", createdAt: stamp }] })));
-  assert.doesNotMatch(dom.container.textContent ?? "", /Late settlement/);
-  assert.equal(dom.container.querySelector('[aria-label="Stop Worker"]'), null);
-  await dom.waitFor(() => !lastSubscriptions.some((item) => item.path.endsWith("/saved/events")));
-  await dom.act(async () => extra.close());
-  await dom.settle();
+  try {
+    await dom.waitFor(() => dom.container.textContent?.includes("Persisted second continuation") === true && !dom.container.querySelector('[aria-label="Stop Worker"]'));
+    await dom.act(async () => finishSettlement(Response.json({ messages: [{ id: "stale-final", role: "assistant", content: "Late settlement", createdAt: stamp }] })));
+    assert.doesNotMatch(dom.container.textContent ?? "", /Late settlement/);
+    assert.equal(dom.container.querySelector('[aria-label="Stop Worker"]'), null);
+    await dom.waitFor(() => !lastSubscriptions.some((item) => item.path.endsWith("/saved/events")));
+  } finally {
+    await dom.act(async () => extra.close());
+    await dom.settle();
+  }
 });
 
 test("file monitoring re-queries edits made while a multiplex connection drains", async (t) => {

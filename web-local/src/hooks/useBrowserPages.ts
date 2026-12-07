@@ -18,7 +18,7 @@ export function keepKeyboardOutOfFields(): void {
   const active = document.activeElement;
   if (!(active instanceof HTMLElement) || active.closest('[role="dialog"]')) return;
   if (!(active.isContentEditable || active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.tagName === "SELECT")) return;
-  const front = document.querySelector<HTMLElement>('.fm-browser-tab [role="tab"][tabindex="0"]');
+  const front = document.querySelector<HTMLElement>('[aria-label="Browser Tabs"] [role="tab"][tabindex="0"]');
   if (front) front.focus();
   else active.blur();
 }

@@ -8,7 +8,7 @@
 import { readFile, stat } from "node:fs/promises";
 import { extname, isAbsolute, resolve } from "node:path";
 
-import { resizeImage } from "@earendil-works/pi-coding-agent";
+import { resizeImage } from "./image-resize.js";
 
 import {
   accentIdentityFromHex,
@@ -86,7 +86,7 @@ async function encodeBannerImage(rawPath: string, cwd: string): Promise<string> 
     maxBytes: maxBannerEncodedBytes,
     jpegQuality: 85,
   }).catch(() => null);
-  const dataUrl = resized ? normalizeConnectedFolderAppearanceBannerImage(`data:${resized.mimeType};base64,${resized.data}`) : null;
+  const dataUrl = resized ? normalizeConnectedFolderAppearanceBannerImage(`data:${resized.mimeType};base64,${resized.bytes.toString("base64")}`) : null;
   if (!dataUrl) throw new ConnectedFolderAppearancePartsError("usage", "AmpleFile could not turn that file into a banner image. Try a PNG or JPEG.");
   return dataUrl;
 }

@@ -24,9 +24,7 @@ const { shard } = selection;
 
 if (!isSupportedTestNode(process.versions.node)) {
   console.error(
-    `Test host Node ${process.versions.node} is below the supported floor. Use Node 22.19.0+ (matching the package engines field): ` +
-      "the Pi SDK's vendored undici requires it, and older Node fails every SDK-importing suite at module load with " +
-      "\"webidl.util.markAsUncloneable is not a function\".",
+    `Test host Node ${process.versions.node} is below the supported floor. Use Node 24 for contributor checks.`,
   );
   process.exit(1);
 }

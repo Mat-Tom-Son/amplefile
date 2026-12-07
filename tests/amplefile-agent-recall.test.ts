@@ -2,16 +2,15 @@ import { optedInSearch } from "./support/search-preferences.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 
-import { agentRecallToolParameters, parseAgentRecallToolInput } from "../src/local/agent/amplefile-agent-recall-tool.js";
+import { createAgentRecallTool } from "../src/local/agent/amplefile-agent-recall-tool.js";
 import { appendMessage, createConversation } from "../src/local/agent/chat-store.js";
-import { PiConversationClient } from "../src/local/agent/pi-client.js";
-import { recallToolParameters } from "../src/local/agent/recall-tool.js";
+import { createRecallTool } from "../src/local/agent/recall-tool.js";
 import { ampleFileAgentIndexScope, createAmpleFileAgentRecallToolHost } from "../src/local/api/recall.js";
 import type { LocalApiState } from "../src/local/api/state.js";
 import { normalizeVector, type ConnectedFolderIndexEmbedder, type EmbedderInput } from "../src/local/index/embedder.js";
@@ -22,6 +21,27 @@ import { isManagedWorkingCopyRoot, managedWorkingCopiesRoot } from "../src/local
 import { ensureAmpleFileAgentInstructions } from "../src/local/amplefile-agent-instructions.js";
 import { startLocalApi } from "../src/local/server.js";
 import { ampleFileAgentRoot, configureAmpleFileStateRoot } from "../src/local/state-paths.js";
+
+test("Agent startup preserves personal instructions and a Skill reached through a symlink", async () => {
+  const root = await mkdtemp(join(tmpdir(), "amplefile-agent-instructions-"));
+  configureAmpleFileStateRoot(join(root, "state"));
+  try {
+    const agent = ampleFileAgentRoot();
+    const skills = join(root, "shared-skills");
+    const skill = join(skills, "manage-connected-folders", "SKILL.md");
+    await mkdir(dirname(skill), { recursive: true });
+    await mkdir(join(agent, ".pi"), { recursive: true });
+    await writeFile(skill, "My shared Skill");
+    await symlink(skills, join(agent, ".pi", "skills"));
+    await writeFile(join(agent, "AGENTS.md"), "My instructions");
+    await ensureAmpleFileAgentInstructions();
+    assert.equal(await readFile(skill, "utf8"), "My shared Skill");
+    assert.equal(await readFile(join(agent, "AGENTS.md"), "utf8"), "My instructions");
+  } finally {
+    configureAmpleFileStateRoot(undefined);
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 /** The fake embedder the Worker's recall tests use: words map to shared concepts. */
 function conceptEmbedder(): ConnectedFolderIndexEmbedder {
@@ -126,22 +146,15 @@ test("the AmpleFile Agent's recall tool searches every Connected Folder grouped 
   const bread = await agentChat("Weekend baking", ["user", "Banana bread recipe with flour and the oven please."]);
   await writeFile(join(ampleFileAgentRoot(), "stray-notes.md"), "walnut walnut walnut stray note\n");
 
-  // A real AmpleFile Agent session has the tool, built as the desktop builds it.
-  const agentDir = join(base, "agent");
-  await mkdir(join(agentDir, "extensions"), { recursive: true });
-  const provider = { async resolveRuntime() { return { agentDir }; } };
-  const client = new PiConversationClient("agent-recall", ampleFileAgentRoot(), provider, undefined, { role: "amplefile-agent", agentRecall: createAmpleFileAgentRecallToolHost(state, "agent-recall") });
-  t.after(() => client.stop());
-  const catalog = await client.getCatalog();
-  assert.ok(catalog.tools.some((tool) => tool.name === "recall"), "the AmpleFile Agent session lists recall");
-  const session = (client as unknown as { session: { agent: { state: { tools: Array<{ name: string; description: string; execute(id: string, args: unknown, signal?: AbortSignal): Promise<{ content: Array<{ text: string }> }> }> } } } }).session;
-  const tool = session.agent.state.tools.find((candidate) => candidate.name === "recall")!;
+  // The tool an AmpleFile Agent Chat is given, built as the host builds it.
+  const tool = createAgentRecallTool(createAmpleFileAgentRecallToolHost(state, "agent-recall")) as unknown as { name: string; description: string; execute(id: string, args: unknown, signal?: AbortSignal): Promise<{ content: Array<{ text: string }> }> };
+  assert.equal(tool.name, "recall");
   assert.match(tool.description, /which Worker knows about something, or what was said in your own earlier Chats/);
   assert.match(tool.description, /scope "my-chats"/);
   assert.match(tool.description, /Indexing runs on this computer.*calling model.*excerpts.*Role purposes/);
   assert.match(tool.description, /Read the original, or ask that Worker, before relying on or quoting anything/);
   assert.doesNotMatch(tool.description, /nested/, "the Agent has no tree");
-  const call = async (args: unknown) => JSON.parse((await tool.execute(randomUUID(), args)).content[0]!.text) as Record<string, any>;
+  const call = async (args: unknown) => JSON.parse((await tool.execute(args, { signal: new AbortController().signal, cwd: "/" })).content[0]!.text) as Record<string, any>;
 
   // Default scope: every Connected Folder, grouped by folder with each Role; working copies out; never-indexed named and scheduled.
   const everywhere = await call({ query: "agreement awaiting signature" });
@@ -239,31 +252,22 @@ test("the AmpleFile Agent's recall tool searches every Connected Folder grouped 
 });
 
 test("the Agent's recall input is bounded, and the Worker's tool is unchanged", async () => {
-  assert.throws(() => parseAgentRecallToolInput({}), /needs a query/);
-  assert.throws(() => parseAgentRecallToolInput({ query: "x", scope: "tree" }), /scope must be everywhere, connected-folder or my-chats/);
-  assert.throws(() => parseAgentRecallToolInput({ query: "x", scope: "everywhere", connectedFolder: "Kitchen" }), /goes with scope connected-folder/);
-  assert.throws(() => parseAgentRecallToolInput({ query: "x", limit: 0 }), /limit must be/);
-  assert.deepEqual(parseAgentRecallToolInput({ query: "  x ", limit: 500 }), { query: "x", limit: 20, scope: "everywhere" });
-  assert.deepEqual(parseAgentRecallToolInput({ query: "x", connectedFolder: " Kitchen " }), { query: "x", limit: 8, scope: "connected-folder", connectedFolder: "Kitchen" });
-  assert.deepEqual((agentRecallToolParameters.properties.scope as { enum: string[] }).enum, ["everywhere", "connected-folder", "my-chats"]);
+  // What the tool asks its host for, given the model's arguments.
+  const asked: unknown[] = [];
+  const tool = createAgentRecallTool({ recall: async (input) => { asked.push(input); return { chats: { hits: [] } } as never; } });
+  const call = (args: unknown) => tool.execute(args as never, { signal: new AbortController().signal, cwd: "/" });
+  await assert.rejects(call({}), /needs a query/);
+  await assert.rejects(call({ query: "x", scope: "tree" }), /scope must be everywhere, connected-folder or my-chats/);
+  await assert.rejects(call({ query: "x", scope: "everywhere", connectedFolder: "Kitchen" }), /goes with scope connected-folder/);
+  await assert.rejects(call({ query: "x", limit: 0 }), /limit must be/);
+  assert.deepEqual(asked, [], "a refused call never reaches the search");
+  await call({ query: "  x ", limit: 500, scope: "my-chats" });
+  assert.deepEqual(asked.at(-1), { query: "x", limit: 20, scope: "my-chats" });
+  const parameters = tool.parameters as unknown as { properties: Record<string, { enum?: string[] }> };
+  assert.deepEqual(parameters.properties.scope!.enum, ["everywhere", "connected-folder", "my-chats"]);
   // The Worker's own tool keeps its scopes and its folder-or-tree meaning.
-  assert.deepEqual((recallToolParameters.properties.scope as { enum: string[] }).enum, ["folder", "tree"]);
-  assert.equal("connectedFolder" in recallToolParameters.properties, false);
+  const worker = createRecallTool({ recall: async () => { throw new Error("not asked"); } }).parameters as unknown as { properties: Record<string, { enum?: string[] }> };
+  assert.deepEqual(worker.properties.scope!.enum, ["folder", "tree"]);
+  assert.equal("connectedFolder" in worker.properties, false);
 });
 
-test("the AmpleFile Agent is taught to use recall first, for Workers and for its own Chats", async (t) => {
-  const base = await mkdtemp(join(tmpdir(), "amplefile-agent-recall-teaching-"));
-  t.after(() => rm(base, { recursive: true, force: true }));
-  configureAmpleFileStateRoot(join(base, "state"));
-  await ensureAmpleFileAgentInstructions();
-  const text = await readFile(join(ampleFileAgentRoot(), "AGENTS.md"), "utf8");
-  assert.match(text, /- Recall: your own `recall` tool is your way to that same search and to your own memory\. Use it first to find which Worker knows about something/);
-  assert.match(text, /scope `my-chats` to find what was said or decided in your own earlier Chats/);
-  assert.match(text, /A hit is a pointer: read the original, or ask that Worker, before relying on or quoting it/);
-  assert.match(text, /not yet indexed, which is not the same as empty or never said/);
-  assert.match(text, /`amplefile search --everywhere --ranked` command above is the same search for shell agents outside AmpleFile; prefer the tool yourself/);
-  // The command stays documented for outside agents.
-  assert.match(text, /amplefile search --everywhere --ranked --query "<text>"[^\n]*find which Worker knows about something/);
-  const skill = await readFile(join(ampleFileAgentRoot(), ".pi", "skills", "manage-connected-folders", "SKILL.md"), "utf8");
-  assert.match(skill, /use your `recall` tool first \(scope everywhere; scope my-chats for what was said in your own earlier Chats\)\. For shell agents the same search is `amplefile search --everywhere --ranked/);
-});

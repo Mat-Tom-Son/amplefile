@@ -1,11 +1,7 @@
 
-import { ChatAdd20Filled, ChatAdd20Regular, Globe20Filled, Globe20Regular, GlobeAdd20Filled, GlobeAdd20Regular, bundleIcon, type FluentIcon } from "@fluentui/react-icons";
+import { type FluentIcon } from "@fluentui/react-icons";
 import { AlertTriangle, X } from "./icons";
 import type { ConnectedFolderIconOption } from "../../connected-folder-icons";
-
-const NewChatIcon = bundleIcon(ChatAdd20Filled, ChatAdd20Regular);
-const BrowserTabIcon = bundleIcon(Globe20Filled, Globe20Regular);
-const NewBrowserTabIcon = bundleIcon(GlobeAdd20Filled, GlobeAdd20Regular);
 
 function FluentGlyph({
   icon: Icon,

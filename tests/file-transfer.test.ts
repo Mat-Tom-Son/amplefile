@@ -44,10 +44,12 @@ test("a copied folder leaves a Connected Folder's identity behind, and a move la
   const root = await folder(t);
   await mkdir(join(root, "Trip", ".amplefile"), { recursive: true });
   await writeFile(join(root, "Trip", ".amplefile", "connected-folder.json"), "{}");
+  await mkdir(join(root, "Trip", "nested", ".ampleﬁle"), { recursive: true });
   await writeFile(join(root, "Trip", "plan.md"), "plan");
   await mkdir(join(root, "Archive"));
   const copied = await copyInto(join(root, "Trip"), join(root, "Archive"));
   assert.ok(existsSync(join(copied, "plan.md")));
+  assert.equal(existsSync(join(copied, "nested", ".ampleﬁle")), false);
   assert.ok(!existsSync(join(copied, ".amplefile")), "the copy is not the same Connected Folder");
   await writeFile(join(root, "plan.md"), "loose");
   await writeFile(join(root, "Archive", "plan.md"), "kept");
@@ -223,20 +225,14 @@ test("Compress clears working files an interrupted Compress left, never one stil
   await writeFile(join(root, "notes.txt"), "notes");
   const abandoned = join(root, ".AmpleFile-compress-0011223344556677.partial");
   const active = join(root, ".AmpleFile-compress-8899aabbccddeeff.partial");
-  const lookalike = join(root, ".AmpleFile-compress-notes.txt");
+  const lookalike = join(root, ".AmpleFile-compress-notes.partial");
   for (const path of [abandoned, active, lookalike]) await writeFile(path, "partial");
   const old = new Date(Date.now() - abandonedCompressAfterMs - 60_000);
   await utimes(abandoned, old, old);
   await utimes(lookalike, old, old);
   await compressInto([join(root, "notes.txt")], root);
-  assert.deepEqual((await readdir(root)).sort(), [".AmpleFile-compress-8899aabbccddeeff.partial", ".AmpleFile-compress-notes.txt", "notes.txt", "notes.txt.zip"],
+  assert.deepEqual((await readdir(root)).sort(), [".AmpleFile-compress-8899aabbccddeeff.partial", ".AmpleFile-compress-notes.partial", "notes.txt", "notes.txt.zip"],
     "the abandoned working file is gone; one changed recently and anything else stay");
-});
-
-test("the transfer route reads its target as a place and a path inside it", async () => {
-  const source = await import("node:fs/promises").then((fs) => fs.readFile(new URL("../src/local/api/place-routes.ts", import.meta.url), "utf8"));
-  const body = source.slice(source.indexOf("export async function transferFileEntries"));
-  assert.match(body, /transferPlace\(targetRecord\?\.place\)/);
 });
 
 test("a source is still the item a copy read only while nothing in it was written, added, removed, or swapped", async (t) => {
@@ -538,4 +534,15 @@ test("verifyMoveCopyContents accepts POSIX mode differences across filesystems w
   await writeFile(copy, "tampered! bytes");
   await utimes(copy, before.atime, before.mtime);
   assert.equal(await verifyMoveCopyContents(source, copy), null);
+});
+
+test("two simultaneous moves to the same name preserve both files and their contents", async t => {
+  const root = await folder(t);
+  const dest = join(root, "destination");
+  await mkdir(dest);
+  await writeFile(join(root, "left"), "left");
+  await writeFile(join(root, "right"), "right");
+  const paths = await Promise.all(["left", "right"].map(name => renameInto(join(root, name), dest, "report")));
+  assert.deepEqual(paths.slice().sort(), [join(dest, "report"), join(dest, "report copy")]);
+  assert.deepEqual(await Promise.all(paths.map(path => readFile(path, "utf8"))), ["left", "right"]);
 });

@@ -1,13 +1,14 @@
+import type { ReactNode } from "react";
 import { canOpenDirectly } from "../../lib/file-actions";
 import { isExtractableArchive, type FileMenuCapabilities } from "../../../../src/shared/file-menu";
 import type { TreeEntry } from "../../types";
 import type { FileManagerPlace } from "./file-manager-places";
 
 /** One item in the window's own menu (Linux, Windows, and the browser preview); "-" is a separator. */
-export interface QuickMenuItem { label: string; command: string }
+interface QuickMenuItem { children?: QuickMenuItem[]; label: string; description?: string; command: string; disabled?: boolean; checked?: boolean; content?: ReactNode }
 
 /** The window's own menu at a point, and what runs when an item is chosen (null when the menu is dismissed). */
-export interface QuickMenuState { x: number; y: number; items: QuickMenuItem[]; run: (command: string | null) => void }
+export interface QuickMenuState { x: number; y: number; trigger: HTMLElement; items: QuickMenuItem[]; run: (command: string | null) => void }
 
 /** What one row (or the folder shown, when `isItem` is false) offers in its menu. */
 export function itemMenuCapabilities(target: TreeEntry, isItem: boolean, where: { place: FileManagerPlace; fixtureMode: boolean; canPaste: boolean; newWindow?: boolean }): FileMenuCapabilities {
@@ -19,13 +20,13 @@ export function itemMenuCapabilities(target: TreeEntry, isItem: boolean, where: 
   const packaged = isItem && target.kind === "folder" && Boolean(target.package);
   const folder = target.kind === "folder" && !packaged;
   return {
-    open: target.kind === "folder" || canOpenDirectly(target.path),
-    newTab: isItem && folder,
-    newWindow: isItem && folder && Boolean(where.newWindow),
+    open: isItem && (target.kind === "folder" || canOpenDirectly(target.path)),
+    newTab: folder,
+    newWindow: folder && Boolean(where.newWindow),
     attach: false,
-    history: where.place.kind === "connected-folder" && target.kind === "file",
+    history: !where.fixtureMode && where.place.kind === "connected-folder" && target.kind === "file",
     upload: false,
-    rename: Boolean(target.path) && !target.nestedFolder,
+    rename: isItem && Boolean(target.path) && !target.nestedFolder,
     delete: isItem && !target.nestedFolder,
     worker: !where.fixtureMode && folder && !target.nestedFolder && (where.place.kind === "standard" || Boolean(target.path)),
     organize: isItem && !target.nestedFolder,

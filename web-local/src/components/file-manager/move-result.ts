@@ -18,7 +18,7 @@
  *
  * Anything that does not match this shape is ignored rather than guessed at.
  */
-export interface MoveShortfall {
+interface MoveShortfall {
   notRemoved: string[];
   failed: { path: string; error: string } | null;
   failures: Array<{ path: string; error: string }>;
@@ -35,7 +35,7 @@ function reasoned(value: unknown): Array<{ path: string; error: string }> {
   });
 }
 
-export function moveShortfall(result: unknown): MoveShortfall {
+function moveShortfall(result: unknown): MoveShortfall {
   const body = result && typeof result === "object" ? result as Record<string, unknown> : {};
   const notRemoved = Array.isArray(body.notRemoved) ? body.notRemoved.filter((item): item is string => typeof item === "string" && item.length > 0) : [];
   const failed = reasoned([body.failed])[0] ?? null;

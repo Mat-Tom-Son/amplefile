@@ -44,9 +44,9 @@ test("a CLI launch that hands its request to the running app loads only the ligh
     "desktop/src/launch-arguments.ts",
     "desktop/src/linux-launch.ts",
     "desktop/src/linux-password-store.ts",
-    "desktop/src/shell-environment.ts",
     "desktop/src/user-data-path.ts",
     "src/local/cli/protocol.ts",
+    "src/local/path-comparison.ts",
     "src/local/server-dev-options.ts",
     "src/shared/product-identity.ts",
   ]);
@@ -67,13 +67,13 @@ test("everything that must precede ready happens in the early launch, once", asy
   assert.doesNotMatch(earlyLaunch, /codeCache:\s*true/);
   const order = [
     "loadLocalEnvironmentFile(",
+    '"SQLitePersistentCookieStoreEarlyInit"',
     "registerSchemesAsPrivileged(",
     "configureStableUserDataPath(productName);",
     "app.requestSingleInstanceLock(",
     "app.exit(0);",
     'app.on("open-file"',
     'app.on("second-instance"',
-    "prepareLoginShellEnvironment();",
   ].map((marker) => [marker, earlyLaunch.indexOf(marker)] as const);
   for (const [marker, index] of order) assert.notEqual(index, -1, marker);
   for (let index = 1; index < order.length; index += 1) {
@@ -84,26 +84,17 @@ test("everything that must precede ready happens in the early launch, once", asy
   }
   assert.match(main, /const earlyLaunch = beginEarlyLaunch\(\);/, "main.ts run directly still does the early work");
   assert.match(main, /onOpenFile\(\(path\) => \{/);
-  assert.match(main, /\(earlyLaunch\.loginShellEnvironment \?\? prepareLoginShellEnvironment\(\)\)\.apply\(\)/);
 });
 
-test("startup opens independent stores together and keeps the recoveries in order", async () => {
-  const server = await read("src/local/server.ts");
-  const start = server.indexOf("export async function startLocalApi(");
-  const body = server.slice(start, server.indexOf("\n}\n", start));
-  const at = (marker: string) => {
-    const index = body.indexOf(marker);
-    assert.notEqual(index, -1, marker);
-    return index;
-  };
-  // Recently Deleted opens before an interrupted removal is finished, so it lands there (docs/act-ledger.md).
-  assert.ok(at("AmpleFileRecentlyDeletedStore.open(") < at("await recoverPendingConnectedFolderRemovals("));
-  const opens = body.slice(at("await Promise.all(["), at("const pendingConnectedFolderIds"));
-  for (const store of ["listPendingConnectedFolderRemovals()", "ConnectedFolderAppearanceStore.create(", "listConnectedFolders()", "AmpleFileTurnStore.create(", "AmpleFileRequestStore.open(", "AmpleFileJobStore.open(", "AmpleFileAutomationStore.create()", "ensureAmpleFileAgentInstructions()"]) {
-    assert.ok(opens.includes(store), `${store} opens with the others`);
-  }
-  assert.ok(at("await recoverPendingConnectedFolderRemovals(") < at("await Promise.all(["), "removals are recovered before the registry is read");
-  assert.ok(at("await recoverDurableTurnState(state);") < at("state.requests.reconcile("), "turn recovery before the request reconcile");
+test("the first file manager can paint before the shell, Engine, local API or updater starts", async () => {
+  const main = await read("desktop/src/main.ts");
+  const startup = main.slice(main.indexOf("async function startInteractiveApp()"), main.indexOf("function removeLeftoverChromeRegistrationOnce()"));
+  assert.match(startup, /await ensureWindow\(\);\s*await ensureInteractiveLocalApi\(\);[\s\S]*configureUpdater\(\);/);
+  const createWindow = main.slice(main.indexOf("async function createFileManagerWindow("), main.indexOf("function defaultWindowPlacement("));
+  assert.doesNotMatch(createWindow, /ensureInteractiveLocalApi|ensureLoginShellEnvironment|api-base-url/);
+  assert.match(createWindow, /window\.once\("show", \(\) => markFirstWindowShown\(\)\)/);
+  const api = main.slice(main.indexOf("async function ensureInteractiveLocalApi()"), main.indexOf("interface FileManagerWindowOptions"));
+  assert.match(api, /await firstFileManagerWindowShown;[\s\S]+await ensureLoginShellEnvironment\(\);[\s\S]+await startDesktopEngine\([\s\S]+await startLocalApi\(/);
 });
 
 test("events that arrive before main.ts loads are handed over once each, in order, then delivered live", () => {

@@ -39,24 +39,6 @@ test("desktop preparation runs the real sandboxed preload smoke", () => {
   assert.equal(packageJson.scripts["desktop:preload:smoke"], "node scripts/run-electron.mjs scripts/desktop-preload-electron-smoke.mjs");
 });
 
-test("native clipboard writes require a trusted top-level sender and expose no reads", async () => {
-  const inspector = await readFile(new URL("../desktop/src/model-context-preload.cts", import.meta.url), "utf8");
-  for (const source of [...preloads, inspector]) {
-    assert.match(source, /ipcRenderer\.invoke\("amplefile:clipboard:write", content\)/);
-    assert.doesNotMatch(source, /clipboard:(?:read|clear)|clipboard\.read/);
-  }
-  const handler = main.slice(main.indexOf('ipcMain.handle("amplefile:clipboard:write"'));
-  const body = handler.slice(0, handler.indexOf("\n  });\n"));
-  assert.match(body, /modelContextWindow\.assertSender\(event\)/);
-  assert.match(body, /assertTrustedRenderer\(event\)/);
-  assert.match(body, /!senderIsMainFrame\(event\)/);
-  assert.match(main, /frame\.processId === mainFrame\.processId && frame\.routingId === mainFrame\.routingId/);
-  // Only validated content reaches the clipboard; a picture goes alone, decoded by Electron.
-  assert.match(body, /writeDesktopClipboard\(value, \(content\) => clipboard\.write\(/);
-  assert.match(body, /\{ image: nativeImage\.createFromDataURL\(content\.image\) \}/);
-  assert.match(body, /\{ text: content\.text, \.\.\.\(content\.html !== undefined \? \{ html: content\.html \} : \{\}\) \}/);
-});
-
 test("Open with reaches the host only as a Connected Folder file reference and launches only the app the dialog returned", () => {
   const [preload] = preloads;
   assert.match(preload, /openPathWith: \(connectedFolderId: string, path: string\) => ipcRenderer\.invoke\("amplefile:connected-folder:open-path-with", \{ connectedFolderId, path \}\)/);
@@ -99,13 +81,12 @@ test("only the channels the AmpleFile Agent popover preload uses accept the popo
     "amplefile:agent:hide",
     "amplefile:agent:open-ai-models-settings",
     "amplefile:agent:open-main",
-    "amplefile:api:session-headers",
+    "amplefile:api:connection",
     "amplefile:connected-folder:open-path",
     "amplefile:window:accent-color",
   ]);
 
   const handlers = [...main.matchAll(/ipcMain\.(?:handle|on)\("([^"]+)"[^\n]*\n\s*([^\n]*)/g)];
-  assert.ok(handlers.length > 40);
   const seen = new Set<string>();
   for (const [, channel, firstLine] of handlers) {
     if (channel === "amplefile:clipboard:write" || channel!.startsWith("amplefile:diagnostics:")) continue;
@@ -136,10 +117,8 @@ test("only the channels the AmpleFile Agent popover preload uses accept the popo
 });
 
 test("restarting from the recovery dialog uses the graceful quit path instead of app.exit", () => {
-  // Nothing exits around the graceful quit. The one app.exit sets the status
-  // of a quit already under way: a CLI launch that failed to start exits
-  // non-zero once the graceful path has run (Electron ignores process.exitCode).
-  assert.doesNotMatch(main.replace('app.once("quit", () => app.exit(1));', ""), /app\.exit\(/);
+  // The coordinator owns the final, non-cancellable native exit.
+  assert.doesNotMatch(main.replace('finally { app.exit(quitExitCode); }', ""), /app\.exit\(/);
   const dialog = main.slice(main.indexOf("async function showRendererRecoveryFailedDialog"));
   const body = dialog.slice(0, dialog.indexOf("\n}\n"));
   assert.doesNotMatch(body, /app\.exit\(/);

@@ -36,10 +36,6 @@ export function setDiskSpaceProbeForTests(next: Probe | null, nextReserve?: numb
   checkEvery = nextCheckEvery ?? diskSpaceCheckEveryBytes;
 }
 
-export async function freeDiskBytes(path: string): Promise<number | null> {
-  return probe(path);
-}
-
 /**
  * Refuses (507) when `folder`'s disk has less than `bytes` plus the reserve
  * free. `doing` completes "There isn’t enough space on the disk to …".

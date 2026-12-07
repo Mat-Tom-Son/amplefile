@@ -1,20 +1,16 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { buildTurnContextMessage, type PiConnectedFolderTurnContext } from "../src/local/agent/pi-client.js";
-import { appendWorkerInstructions } from "../src/local/agent/pi-runtime-config.js";
-import {
-  appendConnectedFolderOperationsGuide,
-  connectedFolderOperationsGuideForScope,
-  ampleFileConnectedFolderOperationsGuide,
-  ampleFileConnectedFolderOperationsGuideHeading,
-} from "../src/local/agent/connected-folder-operations-guide.js";
+import { buildTurnContextMessage, type ConnectedFolderTurnContext } from "../src/local/agent/chat-turn.js";
+import { appendWorkerInstructions } from "../src/local/agent/worker-instructions.js";
+import { appendConnectedFolderOperationsGuide, connectedFolderOperationsGuideForScope } from "../src/local/agent/connected-folder-operations-guide.js";
 import { buildConnectedFolderTurnContext, connectedFolderTurnAssignmentMaxBytes, connectedFolderTurnHistory, connectedFolderTurnParentHandle } from "../src/local/agent/connected-folder-turn-context.js";
 import { startLocalApi } from "../src/local/server.js";
 import { ampleFileAgentScopeId } from "../src/local/state-paths.js";
+import { startFakeEngineChats } from "./support/engine.js";
 
 /**
  * Connected Folder turns get their own context (docs/collaboration-contract.md):
@@ -111,8 +107,8 @@ test("History turn context reports actual capture coverage and an unavailable ca
 });
 
 test("the operations guide names the verbs and the rules, stays bounded, and follows Connected Folder instructions", () => {
-  const guide = ampleFileConnectedFolderOperationsGuide();
-  assert.ok(guide.startsWith(ampleFileConnectedFolderOperationsGuideHeading));
+  const guide = connectedFolderOperationsGuideForScope("connected-folder-1")!;
+  assert.ok(guide.startsWith("## Working with AmpleFile"));
   for (const verb of [
     "chat report", "chat ask", "chat answer", "chat handoff", "chat wait",
     "files delete", "history list|save|restore", "search", "help collaborate",
@@ -136,22 +132,16 @@ test("the operations guide names the verbs and the rules, stays bounded, and fol
   assert.equal(appended[1], guide);
   assert.match(appended[2]!, /## Worker working files/);
   assert.deepEqual(appendConnectedFolderOperationsGuide([], undefined), [], "management receives no Connected Folder scratch appendix");
-  assert.equal(connectedFolderOperationsGuideForScope("connected-folder-1"), guide);
   assert.equal(connectedFolderOperationsGuideForScope(ampleFileAgentScopeId), undefined);
-  assert.equal(ampleFileConnectedFolderOperationsGuide("wf").includes("`wf help collaborate`"), true, "the executable name substitutes");
+  assert.equal(connectedFolderOperationsGuideForScope("connected-folder-1", "wf")!.includes("`wf help collaborate`"), true, "the executable name substitutes");
 });
 
 test("the local API composes a Connected Folder turn's context from acceptance, never from the AmpleFile Agent's registry", async (t) => {
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-connected-folder-turn-context-"));
   t.after(() => rm(sandbox, { recursive: true, force: true }));
-  await mkdir(join(sandbox, "agent", "extensions"), { recursive: true });
-  await writeFile(join(sandbox, "agent", "extensions", "hold.ts"), `export default function (pi) {
-    pi.registerCommand("hold", {
-      description: "Hold a test turn",
-      handler: async () => await new Promise((resolve) => setTimeout(resolve, 300)),
-    });
-  }\n`, "utf8");
-  const events: Array<{ connectedFolderId: string; conversationId: string; taskId: string; connectedFolderTurn?: PiConnectedFolderTurnContext }> = [];
+  const chats = await startFakeEngineChats();
+  t.after(() => chats.close());
+  const events: Array<{ connectedFolderId: string; conversationId: string; taskId: string; connectedFolderTurn?: ConnectedFolderTurnContext }> = [];
   let releaseAmpleFileAgent!: () => void;
   const ampleFileAgentGate = new Promise<void>((resolve) => { releaseAmpleFileAgent = resolve; });
   // Connected Folder turns are held only while a case needs to act inside a running one.
@@ -166,7 +156,7 @@ test("the local API composes a Connected Folder turn's context from acceptance, 
     stateBase: join(sandbox, "state"),
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
-    piRuntimeProvider: { async resolveRuntime() { return { agentDir: join(sandbox, "agent") }; } },
+    engine: chats.engine,
     async beforeAgentPrompt(event) {
       events.push(event);
       if (event.connectedFolderId === ampleFileAgentScopeId) { await ampleFileAgentGate; return; }
@@ -176,7 +166,7 @@ test("the local API composes a Connected Folder turn's context from acceptance, 
   try {
     const { connectedFolder } = await api.actFacade.createConnectedFolder({ name: "Brief" });
     const other = (await api.actFacade.createConnectedFolder({ name: "Elsewhere" })).connectedFolder;
-    const parent = await api.actFacade.agentSend({ content: "/hold" });
+    const parent = await api.actFacade.agentSend({ content: "Hold on." });
     await waitFor(() => events.some((event) => event.taskId === parent.taskId));
 
     const delegated = await api.actFacade.sendMessage({ connectedFolder: connectedFolder.id, newConversation: true, content: "Adopt the brief.", parentTaskId: parent.taskId });
@@ -189,7 +179,7 @@ test("the local API composes a Connected Folder turn's context from acceptance, 
     if (history?.status === "captured") {
       // The prompt hook can precede the post-turn capture. Read History only
       // once this fixture's turn has released that operation's fence.
-      await waitFor(() => !["accepted", "running"].includes(api.requests.byTaskId(delegated.taskId)!.turns[0]!.state));
+      await waitFor(() => !["accepted", "running"].includes(api.requests.byTaskId(delegated.taskId)!.turns.find((turn) => turn.taskId === delegated.taskId)!.state));
       const checkpoints = await api.actFacade.historyList({ connectedFolder: connectedFolder.id });
       assert.ok(checkpoints.checkpoints.some((checkpoint) => checkpoint.checkpointId === history.checkpointId));
     }
@@ -214,7 +204,7 @@ test("the local API composes a Connected Folder turn's context from acceptance, 
     // open questions, so nothing else in the turn says which one this is
     // (docs/collaboration-contract.md).
     holdConnectedFolderTurns = true;
-    const asking = await api.actFacade.sendMessage({ connectedFolder: connectedFolder.id, newConversation: true, content: "/hold" });
+    const asking = await api.actFacade.sendMessage({ connectedFolder: connectedFolder.id, newConversation: true, content: "Ask which brief." });
     const asked = await api.actFacade.chatAsk({ connectedFolder: connectedFolder.id, taskId: asking.taskId, question: "Which brief?", respondent: "person" });
     await releaseConnectedFolderTurn(asking.taskId);
     await waitFor(() => api.requests.byTaskId(asking.taskId)!.turns[0]!.state !== "accepted"

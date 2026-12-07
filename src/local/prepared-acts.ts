@@ -42,14 +42,8 @@ export interface PreparedActKindDescriptor {
   pins: Readonly<Record<string, PreparedActFieldSpec>>;
 }
 
-const CAPABILITY_SCOPES = ["everywhere", "connected-folder"] as const;
-
 function req(type: PreparedActFieldType, values?: readonly string[]): PreparedActFieldSpec {
   return values ? { type, required: true, values } : { type, required: true };
-}
-
-function opt(type: PreparedActFieldType, values?: readonly string[]): PreparedActFieldSpec {
-  return values ? { type, required: false, values } : { type, required: false };
 }
 
 /**
@@ -58,52 +52,6 @@ function opt(type: PreparedActFieldType, values?: readonly string[]): PreparedAc
  * fail closed, so adding one is a deliberate contract change.
  */
 const KIND_DESCRIPTORS = {
-  "capability.resource.enabled": {
-    parameters: { path: req("string"), kind: req("string", ["extensions", "skills", "prompts", "themes"]), enabled: req("boolean"), scope: req("string", CAPABILITY_SCOPES), connectedFolderId: opt("string") },
-    pins: { path: req("string"), digest: req("string"), scope: req("string", CAPABILITY_SCOPES) },
-  },
-  "capability.package.install": {
-    parameters: {
-      source: opt("string"),
-      catalogId: opt("string"),
-      scope: req("string", CAPABILITY_SCOPES),
-      connectedFolderId: opt("string"),
-    },
-    pins: {
-      packageId: req("string"),
-      version: req("string"),
-      source: req("string"),
-      scope: req("string", CAPABILITY_SCOPES),
-      resourceSummary: req("string"),
-    },
-  },
-  "capability.package.update": {
-    parameters: {
-      source: opt("string"),
-      catalogId: opt("string"),
-      scope: req("string", CAPABILITY_SCOPES),
-      connectedFolderId: opt("string"),
-    },
-    pins: {
-      packageId: req("string"),
-      version: req("string"),
-      source: req("string"),
-      scope: req("string", CAPABILITY_SCOPES),
-      resourceSummary: req("string"),
-    },
-  },
-  "capability.skills.import": {
-    parameters: {
-      source: req("string"),
-      scope: req("string", CAPABILITY_SCOPES),
-      connectedFolderId: opt("string"),
-    },
-    pins: {
-      source: req("string"),
-      contentDigest: req("string"),
-      skillNames: req("string-list"),
-    },
-  },
   "automation.enable": {
     parameters: { automationId: req("string") },
     pins: { automationId: req("string"), declarationDigest: req("string") },
@@ -384,34 +332,6 @@ function fieldsIssue(kind: PreparedActKind, section: FieldSection, value: unknow
     }
     const issue = fieldValueIssue(value[name], fieldSpec, `${section}.${name}`);
     if (issue) return issue;
-  }
-  return crossFieldIssue(kind, section, value as Record<string, PreparedActFieldValue>);
-}
-
-function crossFieldIssue(
-  kind: PreparedActKind,
-  section: FieldSection,
-  fields: Record<string, PreparedActFieldValue>,
-): string | null {
-  if (kind === "capability.package.install" || kind === "capability.package.update") {
-    if (section !== "parameters") return null;
-    if ((fields.source === undefined) === (fields.catalogId === undefined)) {
-      return `${section} must name exactly one of source or catalogId.`;
-    }
-    return scopedConnectedFolderIssue(section, fields);
-  }
-  if ((kind === "capability.skills.import" || kind === "capability.resource.enabled") && section === "parameters") {
-    return scopedConnectedFolderIssue(section, fields);
-  }
-  return null;
-}
-
-function scopedConnectedFolderIssue(section: FieldSection, fields: Record<string, PreparedActFieldValue>): string | null {
-  if (fields.scope === "connected-folder" && fields.connectedFolderId === undefined) {
-    return `${section}.connectedFolderId is required at Connected Folder scope.`;
-  }
-  if (fields.scope === "everywhere" && fields.connectedFolderId !== undefined) {
-    return `${section}.connectedFolderId must be absent at Everywhere scope.`;
   }
   return null;
 }

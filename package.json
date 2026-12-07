@@ -1,9 +1,9 @@
 {
   "name": "amplefile-desktop",
-  "version": "0.3.5",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
-  "description": "A local-first desktop app powered by Pi.",
+  "description": "A local-first file manager with AI Workers for ordinary folders.",
   "desktopName": "amplefile-desktop.desktop",
   "author": "Mat-Tom-Son",
   "license": "MIT",
@@ -21,15 +21,12 @@
     "node": ">=22.19.0"
   },
   "scripts": {
-    "postinstall": "node scripts/normalize-pi-dependencies.mjs && node scripts/prepare-included-tools.mjs",
+    "postinstall": "node scripts/prepare-included-tools.mjs",
     "build": "npm run desktop:prepare",
     "check": "npm run repo:check && npm run local:check && npm run desktop:check && npm run harness:check",
     "repo:check": "node scripts/check-repository.mjs",
     "test": "node scripts/run-tests.mjs",
     "local:api": "tsx src/local/server-dev.ts",
-    "harness:eval": "tsx scripts/harness-eval/run.ts",
-    "harness:autonomous": "tsx scripts/harness-eval/autonomous.ts",
-    "harness:repeat": "tsx scripts/harness-eval/repeat.ts",
     "harness:check": "tsc --noEmit -p tsconfig.harness-eval.json",
     "amplefile:drive": "tsx scripts/amplefile-drive.ts",
     "amplefile:appearance": "tsx scripts/amplefile-appearance.ts",
@@ -42,7 +39,10 @@
     "desktop:check": "tsc --noEmit -p tsconfig.desktop.json",
     "desktop:compile": "node scripts/clean-desktop-dist.mjs && tsc -p tsconfig.desktop.json",
     "desktop:linux-file-picker": "node scripts/build-linux-file-picker.mjs",
-    "desktop:prepare": "npm run desktop:linux-file-picker && npm run desktop:computer-helper && npm run desktop:linux-native-hosts && npm run desktop:index-model && npm run desktop:icons && npm run local:build && npm run desktop:compile && npm run desktop:preload:smoke && npm run desktop:browser:smoke && npm run desktop:preflight",
+    "engine:build": "node scripts/build-engine.mjs",
+    "engine:smoke": "tsx scripts/engine-smoke.ts",
+    "engine:browser:smoke": "electron scripts/engine-browser-electron-smoke.mjs",
+    "desktop:prepare": "npm run desktop:linux-file-picker && npm run desktop:computer-helper && npm run desktop:linux-native-hosts && npm run desktop:index-model && npm run engine:build && npm run desktop:icons && npm run local:build && npm run desktop:compile && npm run desktop:preload:smoke && npm run desktop:browser:smoke && npm run desktop:preflight",
     "desktop:make:mac": "node scripts/build-mac-desktop.mjs --unsigned-smoke",
     "desktop:rc:mac": "node scripts/build-mac-release-candidate.mjs",
     "desktop:make:mac:release": "node scripts/build-mac-desktop.mjs --release",
@@ -71,9 +71,6 @@
     "desktop:index-model": "node scripts/prepare-index-model.mjs"
   },
   "dependencies": {
-    "@earendil-works/pi-ai": "1.6.0",
-    "@earendil-works/pi-coding-agent": "1.6.0",
-    "@injaneity/pi-computer-use": "0.5.1",
     "@mdgate/doc": "0.6.26",
     "@mdgate/email": "0.6.26",
     "@mdgate/epub": "0.6.26",
@@ -87,25 +84,17 @@
     "@napi-rs/canvas": "1.0.9",
     "@tesseract.js-data/eng": "1.0.0",
     "acorn": "8.16.0",
-    "brace-expansion": "5.0.12",
     "cupertino-files": "0.7.0",
-    "docx": "9.7.1",
     "electron-updater": "6.8.9",
     "esearch-ocr": "8.5.2",
-    "exceljs": "4.4.0",
-    "jiti": "2.7.0",
     "jszip": "^3.10.1",
     "node-llama-cpp": "3.22.4",
     "onnxruntime-web": "1.31.1",
     "paddle-ocr-onnx-models": "0.2.0",
     "pdf-lib": "1.17.1",
     "pdfjs-dist": "6.3.289",
-    "pi-web-access": "0.29.0",
-    "pptxgenjs": "4.0.1",
-    "protobufjs": "7.6.5",
     "saxes": "6.0.0",
     "tesseract-wasm": "0.11.0",
-    "undici-pi-reviewed": "npm:undici@8.12.4",
     "utif": "3.1.0",
     "ws": "^8.23.1"
   },
@@ -122,9 +111,11 @@
     "@types/ws": "^8.18.1",
     "@vitejs/plugin-react": "^6.0.1",
     "concurrently": "^9.2.3",
-    "electron": "^42.11.18",
+    "electron": "^43.9.1",
     "electron-builder": "^26.15.3",
+    "exceljs": "4.4.0",
     "jsdom": "^29.1.1",
+    "pptxgenjs": "4.0.1",
     "react": "^19.2.5",
     "react-dom": "^19.2.5",
     "react-markdown": "^10.1.0",
@@ -162,13 +153,9 @@
     "smol-toml": "1.7.1",
     "exceljs": {
       "uuid": "11.1.1"
-    },
-    "@earendil-works/pi-coding-agent": {
-      "undici": "8.12.4"
     }
   },
   "allowScripts": {
-    "@injaneity/pi-computer-use": false,
     "node-llama-cpp": false
   },
   "devEngines": {

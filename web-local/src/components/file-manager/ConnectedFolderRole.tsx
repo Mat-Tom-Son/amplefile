@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { api, errorText } from "../../lib/api";
 import { subscribeControlEvents } from "../../lib/control-events";
@@ -17,7 +17,7 @@ import {
 export const roleTip = "What this folder is for. Other Workers and the AmpleFile Agent read it to decide what to send here. It’s saved in the folder, so it goes wherever the folder goes.";
 
 /** The three lists, in the order Customize shows them, under their Title Case labels. */
-export const roleListLabels: Record<ConnectedFolderRoleListField, string> = {
+const roleListLabels: Record<ConnectedFolderRoleListField, string> = {
   askFor: "Ask It For",
   produces: "Produces",
   accepts: "Accepts",
@@ -34,7 +34,7 @@ function draftOf(role: ConnectedFolderRole | null): Draft {
   return { purpose: role?.purpose ?? "", askFor: [...(role?.askFor ?? [])], produces: [...(role?.produces ?? [])], accepts: [...(role?.accepts ?? [])] };
 }
 
-export function rolePath(connectedFolderId: string): string {
+function rolePath(connectedFolderId: string): string {
   return `/api/connected-folders/${encodeURIComponent(connectedFolderId)}/role`;
 }
 
@@ -70,6 +70,11 @@ function RoleCard({ connectedFolderId, fixtureMode, fixtureRole = null }: RoleCa
   const startRef = useRef<HTMLButtonElement>(null);
   const refocusStart = useRef(false);
   const fieldId = useId();
+  const nextFocus = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (nextFocus.current) document.getElementById(nextFocus.current)?.focus();
+    nextFocus.current = null;
+  }, [draft]);
   const editing = draft !== null;
 
   useEffect(() => {
@@ -107,7 +112,7 @@ function RoleCard({ connectedFolderId, fixtureMode, fixtureRole = null }: RoleCa
       <span className="customize-row-text customize-row-error" role="alert">{readError}</span>
       <button type="button" className="fm-btn is-small" onClick={() => { refocusStart.current = true; setReadAttempt(current => current + 1); }}>Try Again</button>
     </div>
-  </div> : null;
+  </div> : <p className="fm-role-row" role="status">Loading Role…</p>;
   const role = loaded.role;
 
   function begin() {
@@ -183,19 +188,27 @@ function RoleCard({ connectedFolderId, fixtureMode, fixtureRole = null }: RoleCa
             <input
               type="text"
               className="fm-role-input"
+              id={`${fieldId}-${field}-${index}`}
               aria-label={`${label}, entry ${index + 1}`}
               maxLength={connectedFolderRoleLimits.entry}
               value={entry}
               onChange={(event) => setList(field, entries.map((item, at) => at === index ? event.target.value : item))}
             />
-            <button type="button" className="fm-btn is-small" aria-label={`Remove ${label} entry ${index + 1}`} onClick={() => setList(field, entries.filter((_, at) => at !== index))}>Remove</button>
+            <button type="button" className="fm-btn is-small" aria-label={`Remove ${label} entry ${index + 1}`} onClick={() => {
+              nextFocus.current = `${fieldId}-${field}-${entries.length === 1 ? "add" : Math.min(index, entries.length - 2)}`;
+              setList(field, entries.filter((_, at) => at !== index));
+            }}>Remove</button>
           </div>)}
           <button
             type="button"
             className="fm-btn is-small fm-role-add"
             disabled={entries.length >= connectedFolderRoleLimits.listEntries}
             aria-label={`Add ${label} Entry`}
-            onClick={() => setList(field, [...entries, ""])}
+            id={`${fieldId}-${field}-add`}
+            onClick={() => {
+              nextFocus.current = `${fieldId}-${field}-${entries.length}`;
+              setList(field, [...entries, ""]);
+            }}
           >Add Entry</button>
         </fieldset>;
       })}
@@ -214,7 +227,7 @@ function RoleCard({ connectedFolderId, fixtureMode, fixtureRole = null }: RoleCa
         <ul>{role[field]!.map((entry) => <li key={entry}>{entry}</li>)}</ul>
       </div>)}
     </div> : <div className="fm-role-row fm-role-empty">
-      <p className="fm-role-purpose is-empty">No Role yet. A Role says what this Connected Folder is for.</p>
+      <p className="fm-role-purpose is-empty">No Role yet.</p>
       <button type="button" className="fm-btn is-small" ref={startRef} onClick={begin}>Add Role</button>
     </div>}
   </div>;

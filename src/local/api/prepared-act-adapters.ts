@@ -1,16 +1,11 @@
 /**
  * Prepared acts (docs/act-ledger.md) as the local API runs them: the Settings
  * act wrapper, error translation into the CLI's typed vocabulary, the fence
- * over the reservations, and the adapters for Skill import, capability
- * packages, Automation enable, and managed Connected Folder deletion.
+ * over the reservations, and the adapters for Automation enable and managed
+ * Connected Folder deletion.
  */
 
-import { resourceEnableAdapter } from "../agent/resource-enable-act.js";
 import { randomUUID } from "node:crypto";
-import { lstat, readFile } from "node:fs/promises";
-import { basename, isAbsolute } from "node:path";
-import { importPiSkillBundle, piSkillBundleDigestMismatch, type PiSkillBundleImportResult } from "../agent/skill-import.js";
-import { installPiPackage, isPiProjectMutationTrusted, updatePiPackages } from "../agent/pi-runtime-config.js";
 import {
   PreparedActError,
   type PreparedActFence,
@@ -31,49 +26,37 @@ import {
   getConnectedFolder,
   managedConnectedFolderDeletionPinIssue,
   type ConnectedFolderRemovalResult,
-  type ConnectedFolderSummary,
 } from "../connected-folder.js";
 import { removeConnectedFolderRegistrationInternal } from "./connected-folder-routes.js";
 import { errorMessage } from "./http.js";
 import { runCapabilityMutation, runConnectedFolderMutation } from "./reservations.js";
 import type { LocalApiState } from "./state.js";
 
-/**
- * Journal-first wrapper for a mutation initiated from trusted desktop
- * Settings. Automation-domain receipts remain the effect evidence; this global
- * pair records the product verb and the main-window surface exactly as the
- * act lane would. The returned promise lets callers separate durable command
- * acceptance from their own terminal domain result when needed.
- */
-async function beginDesktopSettingsAct<T>(
+/** The journal accepts each invocation once, before any effect. */
+export async function runJournaledAct<T>(
   state: LocalApiState,
-  command: string,
-  operation: (requestId: string) => Promise<{ value: T; detail: string }>,
-): Promise<{ requestId: string; result: Promise<T> }> {
-  const requestId = `settings:${randomUUID()}`;
-  const base = { requestId, command, surface: "main-window" as const };
+  base: { requestId: string; command: string; surface?: AmpleFileCliActSurface; taskId?: string; connectedFolderId?: string },
+  operation: (requestId: string) => Promise<{ value: T; detail?: string }>,
+): Promise<T> {
   if (!await state.actReceipts.append({ ...base, outcome: "accepted" })) {
-    throw new AmpleFileCliError(
-      "failure",
-      "AmpleFile could not journal this Settings action, so nothing was changed.",
-    );
-  }
-  const result = (async () => {
-    try {
-      const applied = await operation(requestId);
-      await state.actReceipts.append({ ...base, outcome: "ok", detail: applied.detail }).catch(() => false);
-      return applied.value;
-    } catch (error) {
-      await state.actReceipts.append({
-        ...base,
-        outcome: "error",
-        ...(error instanceof AmpleFileCliError ? { errorCode: error.code } : {}),
-        detail: errorMessage(error),
-      }).catch(() => false);
-      throw error;
+    if (await state.actReceipts.hasAccepted(base.requestId)) {
+      throw new AmpleFileCliError("conflict", `This action was already accepted. Look up receipt ${base.requestId}.`);
     }
-  })();
-  return { requestId, result };
+    throw new AmpleFileCliError("failure", "AmpleFile could not record this action. Try again.");
+  }
+  try {
+    const applied = await operation(base.requestId);
+    await state.actReceipts.append({ ...base, outcome: "ok", ...(applied.detail ? { detail: applied.detail } : {}) }).catch(() => false);
+    return applied.value;
+  } catch (error) {
+    await state.actReceipts.append({
+      ...base,
+      outcome: "error",
+      ...(error instanceof AmpleFileCliError ? { errorCode: error.code } : {}),
+      detail: errorMessage(error),
+    }).catch(() => false);
+    throw error;
+  }
 }
 
 export async function runDesktopSettingsAct<T>(
@@ -81,8 +64,9 @@ export async function runDesktopSettingsAct<T>(
   command: string,
   operation: (requestId: string) => Promise<{ value: T; detail: string }>,
 ): Promise<{ requestId: string; value: T }> {
-  const started = await beginDesktopSettingsAct(state, command, operation);
-  return { requestId: started.requestId, value: await started.result };
+  const requestId = `settings:${randomUUID()}`;
+  const value = await runJournaledAct(state, { requestId, command, surface: "main-window" }, operation);
+  return { requestId, value };
 }
 
 /** The neutral app-owned root global capability mutations resolve against. */
@@ -164,139 +148,8 @@ export interface AutomationEnableContext extends PreparedActOutcome<AmpleFileAut
  */
 export function createPreparedActAdapters(state: LocalApiState): PreparedActAdapters {
   return {
-    "capability.skills.import": createSkillImportAdapter(state),
-    "capability.package.install": createCapabilityPackageAdapter(state, "install"),
-    "capability.package.update": createCapabilityPackageAdapter(state, "update"),
-    "capability.resource.enabled": resourceEnableAdapter(async (act) => act.parameters.scope === "connected-folder" ? (await getConnectedFolder(String(act.parameters.connectedFolderId))).connectedFolderRoot : ampleFileAgentRoot(), state.runtimeProvider),
     "automation.enable": createAutomationEnableAdapter(state),
     "connected-folder.delete-folder": createManagedConnectedFolderDeletionAdapter(state),
-  };
-}
-
-/**
- * `capability.skills.import` — the one Skill import (importPiSkillBundle),
- * given the pinned digest to verify: the pinned content digest names the exact inspected bytes, and the enumerated
- * skill names are derived from those bytes, so digest equality is the whole
- * identity recheck. Connected Folder scope resolves the Connected Folder's folder; Everywhere scope
- * has no Connected Folder, so it names the same app-owned neutral root the act facade's
- * Everywhere-scope tools verbs resolve against.
- */
-function createSkillImportAdapter(
-  state: LocalApiState,
-): PreparedActAdapter<PreparedActOutcome<PiSkillBundleImportResult> | undefined> {
-  const reload = async (act: PreparedAct): Promise<{ fileName: string; bytes: Uint8Array }> => {
-    try {
-      return await loadSkillBundleForAct(state, act);
-    } catch (caught) {
-      throw new Error(`The skill bundle could not be re-read: ${errorMessage(caught)}`);
-    }
-  };
-  return {
-    async recheckPins(act) {
-      let bundle: { fileName: string; bytes: Uint8Array };
-      try {
-        bundle = await reload(act);
-      } catch (caught) {
-        return errorMessage(caught);
-      }
-      return piSkillBundleDigestMismatch(bundle.bytes, String(act.pins.contentDigest));
-    },
-    async execute(act, context) {
-      // The import refuses bytes that are not the pinned ones.
-      const bundle = await reload(act);
-      const root = act.parameters.scope === "connected-folder"
-        ? (await getConnectedFolder(String(act.parameters.connectedFolderId))).connectedFolderRoot
-        : ampleFileAgentRoot();
-      const result = await importPiSkillBundle(root, {
-        fileName: bundle.fileName,
-        bytes: bundle.bytes,
-        scope: act.parameters.scope === "connected-folder" ? "project" : "user",
-        expectedContentDigest: String(act.pins.contentDigest),
-      }, state.runtimeProvider);
-      if (context) context.outcome = result;
-      const names = result.skills.map((skill) => skill.name).join(", ");
-      return {
-        detail: `Imported ${result.skills.length === 1 ? "skill" : "skills"} ${names} at ${result.scope === "user" ? "Everywhere" : "This Connected Folder"} scope.`,
-        undoRef: { kind: "skill-bundle-path", value: result.bundlePath },
-      };
-    },
-  };
-}
-
-/**
- * Re-reads the exact bundle bytes for `capability.skills.import`. Loading is
- * identity, not trust: the adapter's content-digest recheck decides whether
- * these are the inspected bytes. An absolute path is a file-borne bundle; any
- * other source is an official catalog bundle id, rebuilt through the same
- * registry path the desktop install uses and then digest-checked like every
- * other reload.
- */
-async function loadSkillBundleForAct(
-  state: LocalApiState,
-  act: PreparedAct,
-): Promise<{ fileName: string; bytes: Uint8Array }> {
-  const source = String(act.pins.source ?? act.parameters.source ?? "").trim();
-  if (!source) throw new Error("the bundle source is missing");
-  if (!isAbsolute(source)) {
-    const bundle = await state.capabilityRegistry.buildOfficialSkillBundle(source);
-    return { fileName: bundle.fileName, bytes: bundle.bytes };
-  }
-  const info = await lstat(source);
-  if (info.isSymbolicLink() || !info.isFile()) {
-    throw new Error("the bundle source must be a regular file");
-  }
-  return { fileName: basename(source), bytes: await readFile(source) };
-}
-
-/**
- * `capability.package.install|update` — the same capability-mutation
- * internals as the desktop package routes, executed inside the fence's
- * reservation (Connected Folder scope for a Connected Folder–scoped package, global for Everywhere
- * scope) instead of reserving twice. Project trust is rechecked at effect
- * time so an untrusted Connected Folder refuses instead of loading code.
- */
-function createCapabilityPackageAdapter(
-  state: LocalApiState,
-  operation: "install" | "update",
-): PreparedActAdapter {
-  const scopeOf = (act: PreparedAct): "everywhere" | "connected-folder" =>
-    (act.pins.scope ?? act.parameters.scope) === "connected-folder" ? "connected-folder" : "everywhere";
-  const connectedFolderOf = async (act: PreparedAct): Promise<ConnectedFolderSummary | null> => {
-    const connectedFolderId = act.parameters.connectedFolderId;
-    if (typeof connectedFolderId !== "string") return null;
-    try {
-      return await getConnectedFolder(connectedFolderId);
-    } catch {
-      return null;
-    }
-  };
-  return {
-    async recheckPins(act) {
-      if (scopeOf(act) !== "connected-folder") return null;
-      const connectedFolder = await connectedFolderOf(act);
-      if (!connectedFolder) return "The Connected Folder is no longer registered.";
-      return await isPiProjectMutationTrusted(connectedFolder.connectedFolderRoot, state.runtimeProvider)
-        ? null
-        : "Trust this Connected Folder before changing Connected Folder–scoped capabilities.";
-    },
-    async execute(act) {
-      const scope = scopeOf(act);
-      const connectedFolder = scope === "connected-folder" ? await connectedFolderOf(act) : null;
-      if (scope === "connected-folder" && !connectedFolder) throw new Error("The Connected Folder is no longer registered.");
-      const root = connectedFolder?.connectedFolderRoot ?? ampleFileAgentRoot();
-      const source = String(act.pins.source);
-      const piScope = scope === "connected-folder" ? "project" as const : "user" as const;
-      if (operation === "install") {
-        await installPiPackage(root, source, { scope: piScope, runtimeProvider: state.runtimeProvider });
-      } else {
-        await updatePiPackages(root, source, { scope: piScope, runtimeProvider: state.runtimeProvider });
-      }
-      return {
-        detail: `${operation === "install" ? "Installed" : "Updated"} ${String(act.pins.packageId)}@${String(act.pins.version)} `
-          + `from ${source} at ${piScope === "user" ? "Everywhere" : "This Connected Folder"} scope.`,
-        undoRef: { kind: "package-source", value: source },
-      };
-    },
   };
 }
 

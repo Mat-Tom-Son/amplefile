@@ -28,7 +28,7 @@ async function openSheet(t: test.TestContext, lookup: (path: string) => Promise<
 }
 
 test("Go to Folder discards old completions as soon as the typed path changes", async t => {
-  const sheet = await openSheet(t, async path => path === "/home/R" ? choices : { ...choices, suggestions: [] });
+  const sheet = await openSheet(t, async path => path === "/home/R" ? choices : { suggestions: [], target: null, message: "No file or folder at this path." });
   const { dom, field } = sheet;
   await dom.waitFor(() => !!dom.container.querySelector('[role="option"]'));
   await dom.press("ArrowDown");
@@ -36,6 +36,8 @@ test("Go to Folder discards old completions as soon as the typed path changes", 
   assert.equal(dom.container.querySelectorAll('[role="option"]').length, 0);
   await dom.press("Tab");
   assert.equal(field.value, "/home/Tax");
+  await dom.waitFor(() => dom.container.querySelector('[role="status"]')?.textContent === "No file or folder at this path.");
+  assert.deepEqual(sheet.opened, []);
 });
 
 test("Go to Folder starts Up at the last match, reveals it, and keeps backwards Tab inside the sheet", async t => {
@@ -76,4 +78,24 @@ test("a later Go to Folder submission wins even if the earlier path resolves las
   await settle("New");
   await settle("R");
   assert.deepEqual(sheet.opened, ["New"]);
+});
+
+test("a bad path stays editable and Tab completes a home-relative match before Return opens it", async t => {
+  const sheet = await openSheet(t, async path => {
+    if (path === "~/Re") return choices;
+    if (path === "/home/Receipts/") return { suggestions: [], message: null, target: { place, path: "Receipts", select: null } };
+    return { suggestions: [], message: "There’s no folder or file at that path.", target: null };
+  });
+  await sheet.type("/missing");
+  await sheet.dom.press("Enter");
+  await sheet.dom.waitFor(() => sheet.dom.container.querySelector('[role="status"]')?.textContent?.includes("no folder or file") === true);
+  assert.equal(document.activeElement, sheet.field);
+  assert.equal(sheet.field.value, "/missing");
+  assert.deepEqual(sheet.opened, []);
+  await sheet.type("~/Re");
+  await sheet.dom.waitFor(() => Boolean(sheet.dom.container.querySelector('[role="option"]')));
+  await sheet.dom.press("Tab");
+  assert.equal(sheet.field.value, "/home/Receipts/");
+  await sheet.dom.press("Enter");
+  assert.deepEqual(sheet.opened, ["Receipts"]);
 });

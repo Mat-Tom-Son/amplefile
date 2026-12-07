@@ -453,11 +453,10 @@ test("status and recall leave absent, healthy and old-schema indexes untouched",
   assert.equal(unknown.coverage.indexUnreadable, true);
   assert.deepEqual(unknown.hits, []);
   assert.deepEqual(await indexSnapshot(root), old, "same inode, schema version and rows");
-  // A ranked request is an ordinary trigger: its pass migrates the index in place, and the answer follows.
-  const migrated = await index.recall(folder, "renewal");
-  assert.equal(migrated.hits.length, 1);
-  assert.equal(migrated.coverage.indexUnreadable, undefined);
-  assert.equal((await stat(path)).ino, old.ino);
+  // The next indexing pass rebuilds the derived data.
+  const refreshed = await index.recall(folder, "renewal");
+  assert.equal(refreshed.hits.length, 1);
+  assert.equal(refreshed.coverage.indexUnreadable, undefined);
   assert.equal(index.status(folder).files?.indexed, 1);
 });
 
@@ -529,7 +528,7 @@ test("a not-downloaded row is read when its bytes arrive with unchanged size and
   assert.equal((await recallConnectedFolder(root, "renewal")).hits.length, 1);
 });
 
-test("identical code and Markdown keep separate content and existing vectors migrate in place", async (t) => {
+test("identical code and Markdown keep separate passages and group Markdown duplicates", async (t) => {
   const { root } = await sandbox(t);
   const folder = { id: "lab", connectedFolderRoot: root };
   const embedder = conceptEmbedder();
@@ -539,27 +538,7 @@ test("identical code and Markdown keep separate content and existing vectors mig
   await writeFile(join(root, "a.js"), bytes);
   await writeFile(join(root, "other.md"), "A banana bread recipe.");
   await index.sync(folder);
-  const path = connectedFolderIndexFile(root);
-  const inode = (await stat(path)).ino;
-  const db = new DatabaseSync(path);
-  t.after(() => db.close());
-  // Version 10 used the bare digest for every kind, including the misclassified alias.
-  for (const table of ["files", "contents", "chunks"]) db.exec(`UPDATE ${table} SET sha256 = substr(sha256, 1, 64)`);
-  const digest = db.prepare("SELECT sha256 FROM files WHERE path = 'a.js'").get()!.sha256;
   await writeFile(join(root, "b.md"), bytes);
-  const { size, mtimeMs } = await stat(join(root, "b.md"));
-  db.prepare("INSERT INTO files(path,size,mtime_ms,sha256,status) VALUES ('b.md',?,?,?,'indexed')").run(size, mtimeMs, digest!);
-  db.exec("ALTER TABLE files DROP COLUMN identity; PRAGMA user_version = 10");
-  const healthy = () => db.prepare(`SELECT c.id, v.encoded FROM chunks c LEFT JOIN vectors v ON v.chunk_id = c.id
-    WHERE c.sha256 IN (SELECT sha256 FROM files WHERE path IN ('a.js','other.md')) ORDER BY c.id`).all();
-  const preserved = healthy();
-  assert.ok(preserved.some(row => row.encoded));
-  const calls = t.mock.method(embedder, "embed");
-  await index.sync(folder);
-  assert.deepEqual(healthy(), preserved);
-  assert.equal((await stat(path)).ino, inode);
-  assert.ok(calls.mock.calls.length);
-  assert.ok(calls.mock.calls.flatMap(call => call.arguments[0]).every(input => input.text.includes("renewal")));
   await writeFile(join(root, "copy.md"), bytes);
   await index.sync(folder);
   const hits = (await recallConnectedFolder(root, "renewal")).hits.filter(hit => hit.source === "file");
@@ -568,6 +547,7 @@ test("identical code and Markdown keep separate content and existing vectors mig
   assert.deepEqual(markdown.duplicates, ["copy.md"]);
   assert.deepEqual(markdown.location.headings, ["Renewal"]);
   assert.ok(!hits.find(hit => hit.path === "a.js")!.location.headings);
+  const digest = createHash("sha256").update(bytes).digest("hex");
   assert.deepEqual(hits.map(hit => hit.sha256), [digest, digest]);
   const prose = await recallConnectedFolder(root, "agreement awaiting signature", { embedder });
   assert.ok(prose.hits.some(hit => hit.source === "file" && hit.path === "b.md" && hit.reasons.includes("semantic")));
@@ -1603,6 +1583,16 @@ test("a partial walk evicts known exclusions and preserves unseen eligible rows"
   finally { store.close(); }
 });
 
+test("Smart Search withholds files when its ignore rules exceed the read limit", async t => {
+  const { root } = await sandbox(t);
+  await writeFile(join(root, ".gitignore"), Buffer.alloc(1024 * 1024 + 1, 32));
+  await writeFile(join(root, "notes.txt"), "unpublished notes");
+  const walk = await listIndexableFiles(root);
+  assert.equal(walk.complete, false);
+  assert.deepEqual(walk.files, []);
+  assert.ok(walk.excluded.unreadable);
+});
+
 for (const file of ["ignore.json", ".gitignore"]) {
   test("unreadable " + file + " leaves the walk incomplete and withholds affected files", async (t) => {
     const { root } = await sandbox(t);
@@ -1869,34 +1859,6 @@ test("the Agent Chat index remembers a cut message and a cut byte budget without
   assert.equal((await recallConnectedFolder(root, "sapphire")).hits.length, 1);
 });
 
-test("schema 9 Chat rows acquire an identity once without rebuilding or re-embedding", async (t) => {
-  const { root } = await sandbox(t);
-  const chat = await createConversation(root, "History");
-  await appendMessage(root, chat.id, { id: "first", role: "user", content: "renewal", createdAt: "2025-01-01" });
-  const embedder = conceptEmbedder();
-  const folder = { id: "lab", connectedFolderRoot: root };
-  const index = service(folder, embedder);
-  t.after(() => index.close());
-  await index.sync(folder);
-  const calls = embedder.calls;
-  const path = connectedFolderIndexFile(root);
-  const db = new DatabaseSync(path);
-  t.after(() => db.close());
-  const vectors = () => db.prepare("SELECT chunk_id, hex(encoded) AS bytes FROM vectors").all();
-  const before = vectors();
-  assert.ok(before.length);
-  db.exec(`ALTER TABLE conversations DROP COLUMN identity; ALTER TABLE conversations DROP COLUMN truncated;
-    ALTER TABLE conversations ADD COLUMN size INTEGER NOT NULL DEFAULT 0; ALTER TABLE conversations ADD COLUMN mtime_ms REAL NOT NULL DEFAULT 0;
-    ALTER TABLE files DROP COLUMN identity; PRAGMA user_version = 9`);
-  assert.equal(index.status(folder).files, null);
-  assert.deepEqual((await recallConnectedFolder(root, "renewal")).hits, []);
-  assert.ok(!db.prepare("PRAGMA table_info(conversations)").all().some(row => row.name === "identity"));
-  await index.sync(folder);
-  assert.ok(db.prepare("SELECT identity FROM conversations").get()?.identity);
-  assert.deepEqual(vectors(), before);
-  assert.equal(embedder.calls, calls);
-});
-
 test("a transcript replaced between write slices never certifies the old excerpts", async (t) => {
   const { root } = await sandbox(t);
   const chat = await createConversation(root, "Original");
@@ -2008,26 +1970,6 @@ test("ranked search detects replacement and in-place edits with preserved size a
   }
 });
 
-test("a schema 15 index revalidates unchanged timestamps after reopening", async t => {
-  const { root } = await sandbox(t);
-  const folder = { id: "space-00000000000000a2", connectedFolderRoot: root };
-  const original = service(folder, noEmbedder);
-  const path = join(root, "decision.txt");
-  const timestamp = new Date("2026-11-20T12:00:00Z");
-  await writeFile(path, "invoice approved");
-  await utimes(path, timestamp, timestamp);
-  try { await original.sync(folder); } finally { await original.close(); }
-  const legacy = new DatabaseSync(connectedFolderIndexFile(root));
-  try { legacy.exec("ALTER TABLE files DROP COLUMN identity; PRAGMA user_version = 15"); } finally { legacy.close(); }
-  await writeFile(path, "invoice rejected");
-  await utimes(path, timestamp, timestamp);
-  const index = service(folder, noEmbedder);
-  t.after(() => index.close());
-  await index.sync(folder);
-  assert.equal((await recallConnectedFolder(root, "rejected", { exact: true })).hits[0]?.fresh, true);
-  assert.deepEqual((await recallConnectedFolder(root, "approved", { exact: true })).hits, []);
-});
-
 test("a Connected Folder starts off and ignores passive, sync and recall triggers until it opts in", async t => {
   const { root } = await sandbox(t);
   const folder = { id: "opt-in", connectedFolderRoot: root };
@@ -2049,23 +1991,17 @@ test("a Connected Folder starts off and ignores passive, sync and recall trigger
   assert.ok((await index.recall(folder, "invoice")).hits.length);
 });
 
-test("explicit folder opt-ins survive completed work and restart; legacy background work never opts a folder in", async t => {
+test("explicit folder opt-ins survive completed work and restart", async t => {
   const { base } = await sandbox(t);
   const file = join(base, "smart-search.json");
-  await writeFile(file, JSON.stringify({ automatic: { mode: "on", pictures: true, dirty: true },
-    explicit: { mode: "on", pictures: true, dirty: false }, paused: { mode: "paused", pictures: true }, textOnly: { mode: "on", pictures: false }, off: { mode: "off", pictures: false } }));
   const preferences = new SearchPreferences(file);
-  for (const id of ["new", "automatic", "off"]) assert.equal(preferences.get(id).mode, "off");
+  assert.equal(preferences.get("new").mode, "off");
   assert.equal(preferences.get(ampleFileAgentScopeId).mode, "on");
-  assert.equal(preferences.get("paused").mode, "paused");
-  assert.equal(preferences.get("explicit").mode, "on");
-  assert.deepEqual(preferences.get("textOnly"), { mode: "on", pictures: false, dirty: false });
   preferences.set("new", { mode: "on", dirty: true });
   preferences.set("new", { dirty: false });
   const reopened = new SearchPreferences(file);
   assert.equal(reopened.get("new").mode, "on");
   assert.equal(reopened.get("another").mode, "off");
-  assert.equal(reopened.get("automatic").mode, "off");
   reopened.set("new", { mode: "off" });
   assert.equal(new SearchPreferences(file).get("new").mode, "off");
 });

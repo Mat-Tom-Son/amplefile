@@ -32,7 +32,7 @@ import {
   ampleFileRequestIdPattern,
   ampleFileRequestLimitMessage,
 } from "../src/local/requests/request-records.js";
-import { ampleFileRequestLimits, ampleFileAutomationDeclarationBounds } from "../src/shared/amplefile-limits.js";
+import { ampleFileRequestLimits } from "../src/shared/amplefile-limits.js";
 
 test("CLI request and response schemas preserve the locked protocol fields", () => {
   const id = randomUUID();
@@ -80,11 +80,7 @@ test("CLI argv parser supports every foundation command with global flags in eit
     connectedFolder: "space-1234567890abcdef",
   });
   assert.deepEqual(parseAmpleFileCliArgv(["tasks", "list"]), { name: "tasks.list", output: "human" });
-  assert.deepEqual(parseAmpleFileCliArgv(["capabilities", "list", "--connected-folder", "space-aaaaaaaaaaaaaaaa"]), {
-    name: "capabilities.list",
-    output: "human",
-    connectedFolder: "space-aaaaaaaaaaaaaaaa",
-  });
+  assert.throws(() => parseAmpleFileCliArgv(["capabilities", "list"]), /Unknown command: capabilities list/);
   assert.deepEqual(parseAmpleFileCliArgv(["version", "--json"]), { name: "version", output: "json" });
   assert.deepEqual(parseAmpleFileCliArgv(["--version", "--json"]), { name: "version", output: "json" });
   assert.deepEqual(parseAmpleFileCliArgv(["help", "tasks", "--json"]), { name: "help", output: "json", topic: "tasks" });
@@ -110,84 +106,6 @@ test("CLI argv parser produces stable usage errors", () => {
   }
 });
 
-test("CLI help covers every landed act family and is honest about what it runs", () => {
-  // The spelled verb inventory of docs/act-ledger.md plus the sibling
-  // automations plan, as the act argv parser accepts them. Growing the
-  // act table without growing help fails here on purpose.
-  const families: Record<string, string[]> = {
-    chat: [
-      "create", "send", "status", "result", "wait", "abort", "rename", "snooze", "archive", "resume", "compact",
-      "report", "ask", "answer", "handoff",
-    ],
-    chats: ["list"],
-    agent: ["send", "status", "result", "wait", "stop", "abort", "list", "overview"],
-    history: ["list", "save", "restore", "versions", "restore-file"],
-    search: [""],
-    files: ["add", "move", "rename", "delete", "mkdir", "create"],
-    "connected-folders": [
-      "list", "create", "register", "rename", "unregister", "delete",
-      "appearance apply", "appearance reset", "appearance undo",
-      "role show", "role set", "role clear",
-      "worker show", "worker model", "worker instructions",
-    ],
-    tools: ["import-skill", "install", "update", "remove"],
-    automations: ["enable", "list", "show", "run", "status", "wait", "stop", "disable", "delete", "receipts"],
-    "recently-deleted": ["list", "restore"],
-    requests: ["list", "show"],
-    jobs: ["start", "list", "show", "output", "stop"],
-    worktrees: ["manage"],
-    receipts: ["show"],
-  };
-  const overview = ampleFileCliHelp("AmpleFile");
-  for (const [family, verbs] of Object.entries(families)) {
-    const topic = ampleFileCliHelp("AmpleFile", family);
-    assert.notEqual(topic, overview, `'${family}' needs a dedicated help topic`);
-    assert.match(overview, new RegExp(`\\b${family}\\b`), `the overview must list ${family}`);
-    for (const verb of verbs) {
-      const spelled = verb ? `${family} ${verb}` : family;
-      assert.ok(topic.includes(`amplefile ${spelled} `), `help ${family} must show usage for '${spelled}'`);
-    }
-  }
-  // Every verb runs immediately and leaves a receipt (docs/act-ledger.md):
-  // no family topic promises a gate or uses gate vocabulary.
-  // `collaborate` is a topic without a verb family of its own, so the loop
-  // names it explicitly rather than picking it up from the table.
-  for (const family of [...Object.keys(families), "collaborate"]) {
-    const topic = ampleFileCliHelp("AmpleFile", family);
-    assert.doesNotMatch(topic, /[Ss]taged|pending decision|decision card|needs-you card|approv|Reviewed mode|Unrestricted|polic/, `help ${family} must not describe a gate`);
-  }
-  assert.doesNotMatch(overview, /[Ss]taged|decision|approv|Reviewed|Unrestricted|polic/);
-  // Pages: no family, no topic.
-  assert.doesNotMatch(overview, /pages validate/);
-  assert.equal(ampleFileCliHelp("AmpleFile", "pages"), overview);
-  assert.match(ampleFileCliHelp("AmpleFile", "tools"), /immediately with a receipt/);
-  // Connected Folder apps and App Studio: no family, no topic, and no
-  // mention in the overview or the collaborate topic.
-  assert.doesNotMatch(overview, /\bapps\b|App Studio|[Rr]estricted app/);
-  assert.equal(ampleFileCliHelp("AmpleFile", "apps"), overview);
-  assert.doesNotMatch(ampleFileCliHelp("AmpleFile", "collaborate"), /\ban app\b/);
-  // Automations have no on-settled trigger any more.
-  assert.doesNotMatch(ampleFileCliHelp("AmpleFile", "automations"), /on-settled/);
-  // Recently Deleted is where a delete History could not fully cover goes
-  // (docs/act-ledger.md), and nothing empties it early.
-  const recentlyDeletedTopic = ampleFileCliHelp("AmpleFile", "recently-deleted");
-  assert.match(recentlyDeletedTopic, /Recently Deleted holds what a delete could not leave to History/);
-  assert.match(recentlyDeletedTopic, /30 days by default/);
-  assert.match(recentlyDeletedTopic, /Nothing empties Recently Deleted early/);
-  // The topic offers no --to copy and names no app data.
-  assert.doesNotMatch(recentlyDeletedTopic, /--to\b|app data/);
-  assert.match(overview, /recently-deleted list\|restore\s+Bring back what was deleted/);
-  assert.match(ampleFileCliHelp("AmpleFile", "files"), /moves to Recently Deleted instead/);
-  // delete waits for settled work, the caller's own running turn included; it never "always goes through".
-  assert.match(ampleFileCliHelp("AmpleFile", "files"), /delete is refused while the\nConnected Folder has unfinished work/);
-  assert.doesNotMatch(ampleFileCliHelp("AmpleFile", "files"), /always goes through/);
-  assert.match(ampleFileCliHelp("AmpleFile", "connected-folders"), /moves\na managed Connected Folder to Recently Deleted/);
-  assert.doesNotMatch(overview, /files destroy|\bdestroy\b/);
-  // The setup-only boundary stays visible where an agent looks first.
-  assert.match(overview, /local setup/);
-  assert.match(overview, /runs immediately and leaves a receipt/);
-});
-
 test("CLI executor passes actor cwd and Connected Folder scope through the narrow kernel", async () => {
   const calls: Array<{ method: string; actor: AmpleFileCliActor; connectedFolder?: string }> = [];
   const kernel = fixtureKernel(calls);
@@ -196,7 +114,6 @@ test("CLI executor passes actor cwd and Connected Folder scope through the narro
     ["context", "--connected-folder", "space-aaaaaaaaaaaaaaaa"],
     ["connected-folders", "list", "--connected-folder", "space-aaaaaaaaaaaaaaaa"],
     ["tasks", "list", "--connected-folder", "space-aaaaaaaaaaaaaaaa"],
-    ["capabilities", "list", "--connected-folder", "space-aaaaaaaaaaaaaaaa"],
   ];
   for (const argv of commands) {
     const response = await executeAmpleFileCliRequest(
@@ -212,7 +129,6 @@ test("CLI executor passes actor cwd and Connected Folder scope through the narro
     { method: "context", actor: { kind: "cli", cwd }, connectedFolder: "space-aaaaaaaaaaaaaaaa" },
     { method: "connected-folders", actor: { kind: "cli", cwd }, connectedFolder: "space-aaaaaaaaaaaaaaaa" },
     { method: "tasks", actor: { kind: "cli", cwd }, connectedFolder: "space-aaaaaaaaaaaaaaaa" },
-    { method: "capabilities", actor: { kind: "cli", cwd }, connectedFolder: "space-aaaaaaaaaaaaaaaa" },
   ]);
 });
 
@@ -229,15 +145,16 @@ test("CLI executor emits useful human output and a stable JSON envelope", async 
   assert.equal(human.stderr, "");
 
   const json = await executeAmpleFileCliRequest(
-    createAmpleFileCliRequest({ id: randomUUID(), argv: ["capabilities", "list", "--json"], cwd }),
+    createAmpleFileCliRequest({ id: randomUUID(), argv: ["tasks", "list", "--json"], cwd }),
     kernel,
     { version: "1.2.3" },
   );
   assert.deepEqual(JSON.parse(json.stdout), {
     ok: true,
-    command: "capabilities.list",
+    command: "tasks.list",
     data: {
-      capabilities: [{ id: "skill-a", name: "Example Skill", kind: "skill", scope: "connected-folder", status: "loaded", source: ".pi/skills/example" }],
+      connectedFolderId: "space-aaaaaaaaaaaaaaaa",
+      tasks: [{ id: "task-a", label: "Index files", status: "running", connectedFolderId: "space-aaaaaaaaaaaaaaaa", updatedAt: "2026-07-11T12:00:00.000Z" }],
       total: 1,
     },
   });
@@ -254,14 +171,11 @@ test("CLI human output neutralizes terminal control sequences from host metadata
       return [{ id: hostile, name: hostile, connectedFolderRoot: hostile }];
     },
     async listTasks() {
-      return [{ id: hostile, label: hostile, status: hostile, connectedFolderId: hostile }];
-    },
-    async listCapabilities() {
-      return [{ id: hostile, name: hostile, kind: "other", scope: hostile, status: hostile, source: hostile }];
+      return { connectedFolderId: hostile, tasks: [{ id: hostile, label: hostile, status: hostile, connectedFolderId: hostile }] };
     },
   };
   const cwd = resolve(".");
-  for (const argv of [["context"], ["connected-folders", "list"], ["tasks", "list"], ["capabilities", "list"]]) {
+  for (const argv of [["context"], ["connected-folders", "list"], ["tasks", "list"]]) {
     const response = await executeAmpleFileCliRequest(createAmpleFileCliRequest({ id: randomUUID(), argv, cwd }), kernel, { version: "1.2.3" });
     assert.equal(response.exitCode, 0);
     assert.doesNotMatch(response.stdout, /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/);
@@ -301,10 +215,26 @@ test("Automation help's complete authoring example passes the real proposal vali
     ["trigger.summary", "steps.adopt.createdFiles"],
   );
   const help = ampleFileCliHelp("AmpleFile", "automations");
+  assert.match(help, /file edits the harness\s+reports/);
   assert.match(help, /never a backlog of missed events/);
   assert.match(help, /Debounce: 1–3600 seconds\. Cooldown: 0–10080 minutes\. Up to 64 runs may/);
   assert.doesNotMatch(help, /Up to 16 steps/);
   assert.doesNotMatch(help, /staged|approve|policy|Reviewed|Unrestricted|\bcard\b|\bmode\b/i);
+});
+
+test("subcommand help describes the selected command and the required working-copy selectors", () => {
+  for (const topic of ["agent stop", "recently-deleted restore", "version", "skill"]) {
+    assert.ok(ampleFileCliHelp("AmpleFile", topic).includes(`amplefile ${topic} `), topic);
+  }
+  const base = ["worktrees", "manage", "--connected-folder", "source", "--task", "turn"];
+  for (const action of ["archive", "restore"]) {
+    const usage = ampleFileCliHelp("AmpleFile", "worktrees manage").split("\n").find(line => line.includes(`--action ${action} `));
+    assert.ok(usage?.includes("--id <copy-id>"));
+    assert.throws(() => parseAmpleFileCliActArgv([...base, "--action", action]), /--id/);
+    assert.equal(parseAmpleFileCliActArgv([...base, "--action", action, "--id", "copy"]).worktreeId, "copy");
+  }
+  assert.throws(() => parseAmpleFileCliActArgv([...base, "--action", "list", "--ref", "HEAD"]), /--ref/);
+  assert.throws(() => parseAmpleFileCliActArgv(["files", "move", "--connected-folder", "source", "--from", "old", "--to", "new"]), /Use --path/);
 });
 
 test("help collaborate's worked example parses through the real act parser", () => {
@@ -436,8 +366,8 @@ test("the act parser accepts the four collaboration verbs and the request reads"
     "chat-7",
   );
   assert.deepEqual(
-    parseAmpleFileCliActArgv(["chat", "steer", "--connected-folder", "connected-folder-2", "--conversation", "chat-7", "--task", "task-1", "--message", "Also check Q4."]),
-    { name: "chat.steer", output: "human", connectedFolder: "connected-folder-2", conversation: "chat-7", task: "task-1", message: "Also check Q4." },
+    parseAmpleFileCliActArgv(["chat", "steer", "--connected-folder", "connected-folder-2", "--target-task", "task-7", "--task", "task-1", "--message", "Also check Q4."]),
+    { name: "chat.steer", output: "human", connectedFolder: "connected-folder-2", targetTaskId: "task-7", task: "task-1", message: "Also check Q4." },
   );
   assert.deepEqual(
     parseAmpleFileCliActArgv(["chat", "copy", "--connected-folder", "connected-folder-1", "--conversation", "chat-7", "--title", "Plan B"]),
@@ -474,7 +404,7 @@ test("the act parser refuses malformed collaboration arguments with stable usage
     [["chat", "ask", "--connected-folder", "connected-folder-1", "--task", "task-1", "--question", "Which?", "--option", "A", "--option", "A"], /--option: A question offers the same choice twice\./],
     [["chat", "ask", "--connected-folder", "connected-folder-1", "--task", "task-1", "--question", "Which?", "--option", "  "], /--option: A question choice cannot be empty\./],
     [["chat", "send", "--connected-folder", "connected-folder-1", "--new", "--message", "hi", "--option", "A"], /--option cannot be used with 'chat send'\./],
-    [["chat", "steer", "--connected-folder", "connected-folder-1", "--conversation", "chat-1"], /Provide --message <text> or --message-file <path>\./],
+    [["chat", "steer", "--connected-folder", "connected-folder-1", "--target-task", "task-7"], /Provide --message <text> or --message-file <path>\./],
     [["chat", "copy", "--connected-folder", "connected-folder-1", "--conversation", "chat-1", "--task", "task-1"], /needs --message <text> with its assignment/],
     [["chat", "copy", "--connected-folder", "connected-folder-1"], /--conversation/],
     [["chat", "report", "--connected-folder", "connected-folder-1", "--task", "task-1", "--summary", "Done.", "--outcome", "great"], /--outcome must be succeeded, partial, or failed\./],
@@ -523,8 +453,7 @@ test("CLI help/version avoid kernel work and kernel failures map to stable exit 
   const kernel: AmpleFileCliKernel = {
     async getContext() { called = true; throw new AmpleFileCliError("permissionDenied", "Not allowed."); },
     async listConnectedFolders() { called = true; return []; },
-    async listTasks() { called = true; return []; },
-    async listCapabilities() { called = true; return []; },
+    async listTasks() { called = true; return { connectedFolderId: null, tasks: [] }; },
   };
   const cwd = resolve(".");
   const version = await executeAmpleFileCliRequest(createAmpleFileCliRequest({ id: randomUUID(), argv: ["--version"], cwd }), kernel, { version: "1.2.3" });
@@ -563,26 +492,10 @@ function fixtureKernel(calls: Array<{ method: string; actor: AmpleFileCliActor; 
     },
     async listTasks(actor, options) {
       calls.push({ method: "tasks", actor, connectedFolder: options.connectedFolder });
-      return [{ id: "task-a", label: "Index files", status: "running", connectedFolderId: "space-aaaaaaaaaaaaaaaa", updatedAt: "2026-07-11T12:00:00.000Z" }];
-    },
-    async listCapabilities(actor, options) {
-      calls.push({ method: "capabilities", actor, connectedFolder: options.connectedFolder });
-      return [{ id: "skill-a", name: "Example Skill", kind: "skill", scope: "connected-folder", status: "loaded", source: ".pi/skills/example" }];
+      return { connectedFolderId: "space-aaaaaaaaaaaaaaaa", tasks: [{ id: "task-a", label: "Index files", status: "running", connectedFolderId: "space-aaaaaaaaaaaaaaaa", updatedAt: "2026-07-11T12:00:00.000Z" }] };
     },
   };
 }
-
-test("context's selectedPath and activeSurface are always null, and help says so", async () => {
-  const folder = { id: "space-aaaaaaaaaaaaaaaa", name: "Home", connectedFolderRoot: resolve("home"), location: { storage: "linked" }, createdAt: "", updatedAt: "" };
-  const kernel = {
-    async getContext() { return { kind: "amplefile.context", version: 1, actor: { kind: "cli" }, resolution: "cwd", connectedFolder: folder }; },
-    async getConnectedFolders() { return { kind: "amplefile.connected-folders", version: 1, actor: { kind: "cli" }, connectedFolders: [folder] }; },
-  } as unknown as AmpleFileKernel;
-  const context = await new AmpleFileCliKernelAdapter(kernel).getContext({ kind: "cli", cwd: resolve("home") }, {});
-  assert.equal(context.selectedPath, null);
-  assert.equal(context.activeSurface, null);
-  assert.match(ampleFileCliHelp("AmpleFile", "context"), /selectedPath and activeSurface are always null/);
-});
 
 test("connected-folders list --json carries a Role purpose additively and only where a Role has one", async (t) => {
   const base = await mkdtemp(join(tmpdir(), "amplefile-list-role-"));

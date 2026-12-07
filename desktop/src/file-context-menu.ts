@@ -1,5 +1,5 @@
 import { isAbsolute } from "node:path";
-import { fileMenuItems, type FileMenuCapabilities, type FileMenuCommand, type FileMenuItem } from "../../src/shared/file-menu.js";
+import { fileMenuItems, type FileMenuCommand, type FileMenuItem } from "../../src/shared/file-menu.js";
 import type { NativeFileMenuRequest } from "../../src/shared/desktop-ipc.js";
 
 export type NativeFileMenuCommand = FileMenuCommand;

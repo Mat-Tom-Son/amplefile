@@ -2,30 +2,10 @@ import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { estimateTokens as estimateNativeTokens, type AgentSession } from "@earendil-works/pi-coding-agent";
-import { chatContextBudgetTokens, estimateTokens, type LoadedConversationContextAttachment } from "../conversation-context.js";
-
-/** Admission for app-added material only. Pi still owns history and compaction. */
-export function availableAttachmentTokens(
-  session: Pick<AgentSession, "model" | "messages" | "systemPrompt" | "state" | "getContextUsage" | "settingsManager">,
-  message: string,
-  turnContext: string,
-): number {
-  const window = session.model?.contextWindow;
-  if (!window || !Number.isFinite(window) || window <= 0) return 0;
-  const tools = session.state.tools.map(({ name, description, parameters }) => ({ name, description, parameters }));
-  const estimatedHistory = session.messages.reduce((total, item) => total + estimateNativeTokens(item), 0);
-  const reconstructed = estimatedHistory + estimateTokens(session.systemPrompt) + estimateTokens(JSON.stringify(tools));
-  const occupied = Math.max(reconstructed, session.getContextUsage()?.tokens ?? 0);
-  // Use Pi's configured reserve, scaled for small models. Keep estimation and
-  // serialization headroom, rather than asking an overflow error to fix input.
-  const outputReserve = Math.min(session.model?.maxTokens || window, session.settingsManager.getCompactionSettings().reserveTokens, Math.floor(window / 4));
-  const estimationReserve = Math.min(4096, Math.ceil(window * 0.05));
-  return chatContextBudgetTokens(Math.max(0, Math.floor(window - occupied - outputReserve - estimationReserve - estimateTokens(message) - estimateTokens(turnContext))));
-}
+import { estimateTokens, type LoadedConversationContextAttachment } from "../conversation-context.js";
 
 /** All references survive; only optional inline bodies/images compete for room. */
-export function admitAttachments(
+function admitAttachments(
   attachments: LoadedConversationContextAttachment[],
   budgetTokens: number,
   render: (attachment: LoadedConversationContextAttachment) => string,
@@ -60,14 +40,14 @@ export async function prepareAttachmentContext(
   attachments: LoadedConversationContextAttachment[],
   budgetTokens: number,
   render: (attachment: LoadedConversationContextAttachment) => string,
-  owner: { cwd: string; conversationId: string; taskId?: string; stateRoot?: string; sessionDir?: string },
+  owner: { cwd: string; conversationId: string; taskId?: string; stateRoot?: string },
 ): Promise<{ attachments: LoadedConversationContextAttachment[]; referenceManifest?: AttachmentReferenceManifest }> {
   const admitted = admitAttachments(attachments, budgetTokens, render);
   const cost = admitted.reduce((total, attachment) => total + estimateTokens(render(attachment))
     + (attachment.includedInPrompt && attachment.image ? attachment.estimatedTokens : 0), 0);
   if (!attachments.length || cost <= Math.max(0, budgetTokens)) return { attachments: admitted };
 
-  const storage = owner.stateRoot ?? owner.sessionDir;
+  const storage = owner.stateRoot;
   const base = join(storage ? resolve(storage) : tmpdir(), "attachment-artifacts");
   await mkdir(base, { recursive: true, mode: 0o700 });
   const directory = await mkdtemp(join(base, "turn-"));

@@ -6,7 +6,7 @@ export type NativeConnectedFolderMenuItem =
 
 const requestKeys = new Set(["actions", "point"]);
 const actionKeys = new Set(["newChat", "customize", "organize", "reveal"]);
-const optionalActionKeys = new Set(["skills", "settings", "manage", "putToWork", "removeFromSidebar", "createConnectedFolder", "useExistingFolder", "remove", "removeDeletes", "openInNewTab", "openInNewWindow", "openTerminal"]);
+const optionalActionKeys = new Set(["manage", "putToWork", "removeFromSidebar", "createConnectedFolder", "useExistingFolder", "remove", "removeDeletes", "openInNewTab", "openInNewWindow", "openTerminal"]);
 const pointKeys = new Set(["x", "y"]);
 
 export function parseNativeConnectedFolderMenuRequest(value: unknown): NativeConnectedFolderMenuRequest {
@@ -26,8 +26,6 @@ export function parseNativeConnectedFolderMenuRequest(value: unknown): NativeCon
       customize: actions.customize as boolean,
       organize: actions.organize as boolean,
       reveal: actions.reveal as boolean,
-      ...(actions.skills === true ? { skills: true } : {}),
-      ...(actions.settings === true ? { settings: true } : {}),
       ...(actions.manage === false ? { manage: false } : {}),
       ...(actions.putToWork === true ? { putToWork: true } : {}),
       ...(actions.removeFromSidebar === true ? { removeFromSidebar: true } : {}),
@@ -59,12 +57,10 @@ export function nativeConnectedFolderMenuItems(request: NativeConnectedFolderMen
   if (actions.openTerminal) items.push({ type: "item", label: "Open Terminal Here", command: "open-terminal" });
   if (actions.reveal && platform !== "linux") items.push({ type: "item", label: platform === "darwin" ? "Show in Finder" : platform === "win32" ? "Show in File Explorer" : "Show in File Manager", command: "reveal" });
   if (actions.putToWork) items.push({ type: "item", label: "Connect This Folder", command: "put-to-work" });
-  if (actions.skills) items.push({ type: "item", label: "Skills & Extensions…", command: "skills" });
   const tail: NativeConnectedFolderMenuItem[] = [];
   if (actions.removeFromSidebar) tail.push({ type: "item", label: "Remove from Sidebar", command: "remove-from-sidebar" });
   if (actions.remove) tail.push({ type: "item", label: actions.removeDeletes ? "Delete Connected Folder…" : "Disconnect…", command: "remove-connected-folder" });
   if (actions.manage !== false) tail.push({ type: "item", label: "Manage Connected Folders", command: "manage" });
-  if (actions.settings) tail.push({ type: "item", label: "Settings…", command: "settings" });
   if (items.length && tail.length) items.push({ type: "separator" });
   items.push(...tail);
   return items;

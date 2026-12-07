@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -40,7 +40,6 @@ async function recentlyDeletedHarness(prefix: string): Promise<{
     stateBase: join(sandbox, "state"),
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
-    piRuntimeProvider: { async resolveRuntime() { return {}; } },
   });
   const records: ReceiptEntry[] = [];
   const execute = (argv: string[]) => executeAmpleFileCliActRequest(
@@ -226,90 +225,6 @@ test("recently-deleted restore brings a deleted Connected Folder back with its i
     assert.equal(errorCodeOf(scopedRestore.stderr), "usage");
     const withoutEntry = await h.execute(["recently-deleted", "restore", "--json"]);
     assert.equal(errorCodeOf(withoutEntry.stderr), "usage");
-  } finally {
-    await h.close();
-  }
-});
-
-test("recently-deleted restore takes no --to: nothing is saved out as a copy any more", async () => {
-  const h = await recentlyDeletedHarness("save-copy");
-  try {
-    const created = await h.api.actFacade.createConnectedFolder({ name: "Save Connected Folder" });
-    const connectedFolder = created.connectedFolder;
-    await writeFile(join(connectedFolder.connectedFolderRoot, "big.bin"), "0123456789", "utf8");
-    const deleted = await deleteUncoverable(h, connectedFolder.id, "big.bin");
-    const entryId = (JSON.parse(deleted.stdout) as { data: { recovery: { entryId: string } } }).data.recovery.entryId;
-
-    // `--to` saved app data out as a file; Connected Folder apps are gone, so
-    // the flag is a parse-time usage error that leaves no receipt.
-    h.records.length = 0;
-    const refused = await h.execute([
-      "recently-deleted", "restore", "--entry", entryId, "--to", join(h.sandbox, "copy.json"), "--json",
-    ]);
-    assert.equal(errorCodeOf(refused.stderr), "usage");
-    assert.match(refused.stderr, /--to cannot be used with 'recently-deleted restore'/);
-    assert.deepEqual(h.records, [], "a usage error leaves no receipt");
-    assert.equal((await h.api.recentlyDeleted.list()).entries.length, 1, "a refused restore leaves the item alone");
-  } finally {
-    await h.close();
-  }
-});
-
-/**
- * Earlier builds kept Connected Folder app data, Releases, and App Studio
- * history in Recently Deleted. Those items
- * still list and wait out their window, but nothing can put them back.
- */
-test("an app item an earlier build kept lists as blocked and cannot be restored", async () => {
-  const h = await recentlyDeletedHarness("old-app-item");
-  try {
-    const created = await h.api.actFacade.createConnectedFolder({ name: "Old Apps Connected Folder" });
-    const connectedFolder = created.connectedFolder;
-    const entryId = "trash-20261101120000-0a1b2c3d";
-    const entryPath = join(h.api.recentlyDeleted.rootPath, "entries", entryId);
-    await mkdir(join(entryPath, "payload"), { recursive: true });
-    await writeFile(join(entryPath, "payload", "app-release.json"), "{}\n", "utf8");
-    const deletedAt = new Date().toISOString();
-    await writeFile(join(entryPath, "manifest.json"), JSON.stringify({
-      version: 1,
-      id: entryId,
-      kind: "app-release",
-      reason: "apps.release.delete",
-      connectedFolderId: connectedFolder.id,
-      connectedFolderName: connectedFolder.name,
-      displayName: "Quotes 1.0.0",
-      originalPath: `project_1/sha256:${"a".repeat(64)}`,
-      sizeBytes: 3,
-      deletedAt,
-      restoreBy: new Date(Date.parse(deletedAt) + 30 * 86_400_000).toISOString(),
-      receiptId: null,
-      payload: {
-        kind: "app-release",
-        projectId: "project_1",
-        releaseDigest: `sha256:${"a".repeat(64)}`,
-        displayVersion: "1.0.0",
-        sourceConnectedFolderId: connectedFolder.id,
-      },
-      complete: true,
-    }), "utf8");
-
-    const listed = await h.execute(["recently-deleted", "list", "--json"]);
-    assert.equal(listed.exitCode, 0, listed.stderr);
-    const listedJson = JSON.parse(listed.stdout) as { data: { entries: Array<Record<string, unknown>> } };
-    const entry = listedJson.data.entries.find((item) => item.id === entryId);
-    assert.ok(entry, "the old item still lists");
-    assert.equal(entry.kind, "app-release");
-    assert.equal(entry.reason, "apps.release.delete");
-    assert.equal(entry.restorable, "blocked");
-
-    const human = await h.execute(["recently-deleted", "list"]);
-    assert.match(human.stdout, new RegExp(`${entryId} — old app item "[^"]*" from Old Apps Connected Folder`));
-    assert.match(human.stdout, /can't be put back/);
-    assert.doesNotMatch(human.stdout, /saved as a copy|--to /);
-
-    const restored = await h.execute(["recently-deleted", "restore", "--entry", entryId, "--json"]);
-    assert.notEqual(restored.exitCode, 0, "nothing can bring an old app item back");
-    assert.ok((await h.api.recentlyDeleted.list()).entries.some((item) => item.id === entryId), "a refused restore leaves the item alone");
   } finally {
     await h.close();
   }

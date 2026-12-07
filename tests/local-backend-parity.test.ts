@@ -5,10 +5,11 @@ import { get } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { startFakeEngineChats } from "./support/engine.js";
 
 import JSZip from "jszip";
 
-import { loadConversationContextAttachmentsForTurn, previewConversationContextAttachment } from "../src/local/conversation-context.js";
+import { readableAttachmentText } from "../src/local/conversation-context.js";
 import { createConnectedFolderCheckpoint, listFileVersions, restoreFileVersion } from "../src/local/history.js";
 import { startLocalApi } from "../src/local/server.js";
 import { configureAmpleFileStateRoot, connectedFolderConversationDir, connectedFolderManifestFile, connectedFolderStateDir } from "../src/local/state-paths.js";
@@ -60,11 +61,9 @@ test("linked Connected Folders keep portable identity in .amplefile while a .wor
     "</w:document>",
   ].join(""));
   await writeFile(join(root, "Plan.docx"), await docx.generateAsync({ type: "nodebuffer" }));
-  const preview = await previewConversationContextAttachment(root, { path: "Plan.docx" });
-  assert.equal(preview.mode, "full_extracted_text");
-  assert.equal(preview.includedInPrompt, true);
-  const [attachment] = await loadConversationContextAttachmentsForTurn(root, ["Plan.docx"]);
-  assert.match(attachment?.text ?? "", /Quarterly planning notes/);
+  const extracted = await readableAttachmentText("Plan.docx", await readFile(join(root, "Plan.docx")));
+  assert.equal(extracted.mode, "full_extracted_text");
+  assert.match(extracted.text, /Quarterly planning notes/);
 
   const info = await getConnectedFolderEntryInfo(root, "Plan.docx");
   assert.equal(info.officeDocument, true);
@@ -84,6 +83,7 @@ test("local API exposes path-safe file operations, undo checkpoints, chat rename
     stateBase: join(sandbox, "state"),
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
+    engine: (await startFakeEngineChats()).engine,
     onHistoryCheckpoint: (event) => historyEvents.push(event),
   });
   t.after(async () => {

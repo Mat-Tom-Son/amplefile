@@ -21,7 +21,14 @@ Folder's own Worker with that Connected Folder's own authority; the executor
 itself stays deterministic.
 
 Enabling an Automation is one receipted call that pins the declaration digest.
-**Settings → Automations** is the management surface.
+**Settings → Automations** is the management surface. While the page is
+visible, it refreshes the list and the selected Automation's recent runs,
+including runs that start after the page opens. An enabled Automation whose
+step names an unavailable model shows **Choose a Model** with the step and
+reason. Update the declaration and enable it again to change a pin. Manual
+and scheduled runs check all pins before the first step. The store leaves
+out individual declarations using a retired Check step, settled trigger, or
+findings placeholder and loads the remaining declarations normally.
 
 ## The rule this design enforces
 
@@ -114,8 +121,7 @@ The files a run placed itself are absorbed too, matched by device and inode as
 each was placed, so a later rename or a differently typed name still matches.
 A run's work is each running step's whole request lineage: the request its
 turn joined, every turn of it, every request handed work from it, and the
-Connected Folders where those still have work. In it, what Pi's own `write`
-and `edit` tools touched counts, and a picture AmpleFile's `generate_image`
+Connected Folders where those still have work. In it, what the harness's file edits touched counts, and a picture AmpleFile's `generate_image`
 saved into a Connected Folder, as does what a files step copied (everything
 inside a copied folder too) and what an AmpleFile verb placed —
 `amplefile files` `add`, `move`, `rename`, `create`, and `mkdir`,
@@ -128,8 +134,8 @@ person, an outside agent, or a Chat no step started — is an ordinary change
 and can start a follow-up run. The one exception: a verb an outside caller
 aims at a folder where a step's work is running, while it runs, counts as that
 work. A file placed by anything AmpleFile does not record as the run's work —
-a raw shell command, an Extension's own tool such as the Documents tool's
-`document_run` scripts, or a built-in browser download, for example — counts
+a raw shell command, an Extension's own tool, or a built-in browser
+download, for example — counts
 as new: it can start one follow-up run of each Automation watching that
 folder, its own or another's. Whatever arrives while a follow-up run works is
 absorbed, so nothing chains beyond that one hop. A run that was stopped — by
@@ -374,17 +380,21 @@ Steps execute strictly in declaration order. Three kinds:
   AmpleFile Agent on a cadence deliberately. An agent hop records no History
   checkpoints and is never a created-files source.
 
+Stop and Quit let an admitted files step finish its copy and save its restore point.
+The step keeps its successful receipt. The run records `stopped` on Stop and
+`interrupted` on Quit. A stopped Chat or Agent step waits for its request’s
+turns and background jobs to finish cleanup, including History capture.
+
 **Per-step model.** A `chat` or `agent` step may name its own model,
 `"model": {"provider": "<provider>", "id": "<model id>"}`, in any declaration
-version. It applies only to the new Chat that step starts: the host sets it on
-that session before the first turn, so the Chat's later answers and
-continuations keep it, and no Connected Folder's, the AmpleFile Agent's, or
-Pi's default model changes. A step without one uses the Connected Folder's (or
+version. The host saves the model with the new Chat's machine-local identity
+before its first turn. Later answers and continuations keep it across app restarts. A step without one uses the Connected Folder's (or
 the AmpleFile Agent's) model. Enabling refuses a step whose model AmpleFile does
 not know or whose provider is not connected, naming the step, so an unattended
 run never meets that first. `amplefile automations models` lists the connected
-models and whether each accepts images, so an automation that looks at
-screenshots, photos, or scans can name one that sees them. The AmpleFile Agent
+models. Each model's `seesImages` field is true or false when its harness
+reports the capability, or null when it is unknown. A step that reads
+screenshots, photos, or scans can choose a model that reports image support. The AmpleFile Agent
 is told to check this and to ask the person when the choice matters. Settings
 → Automations and `automations show` say which model a step uses.
 
@@ -393,13 +403,12 @@ instruction, and the Worker reports back in the one result shape
 ([the collaboration contract](collaboration-contract.md)). Its turn context
 names the Automation that sent the message, says nobody is watching while it
 runs, and asks it to finish with `chat report`: a summary, the files it made or
-changed, and an outcome. The step takes that outcome. A reported `failed`
-fails the step in the Worker's own words, and so the run, like any failed hop.
-A reported `partial` keeps the step and the run `succeeded` but marks both
-`partial`, shown as **Partly done**. The reported summary becomes the step
-receipt's detail. A turn that ends with only a reply keeps the turn's own
-outcome, so a Worker that answers with a question instead of doing the work
-does not read as done. An `agent` step gets the same unattended framing; the
+changed, and an outcome. The step follows the settled request. A failed request
+fails the run and skips later steps, even if the Worker filed a partial report
+before its harness failed. A partial request lets later steps run and marks
+the step and run **Partly done**. A report matching the request outcome
+supplies the step receipt’s detail. A request waiting for an answer ends
+the run at that step. An `agent` step gets the same unattended framing; the
 AmpleFile Agent has no report verb, so its final reply is the record.
 
 ### Placeholders and the created-files handoff
@@ -437,8 +446,10 @@ The other declared exception is the **declared created-files handoff**: a
 source (`{"kind": "step-created-files", "step": "<id>"}` plus mandatory bounds
 — `maxFiles` and `maxTotalBytes` required, extension filters optional). It
 resolves host-side and deterministically as the manifest diff between that
-turn's own pre/post checkpoints, filtered by the declared bounds; no model
-output is parsed. Fail-closed edges: a missing checkpoint of the pair, or a
+turn's own pre/post checkpoints. It copies the selected bytes from History
+by their post-turn hashes, even if the source paths subsequently change. Both the
+copy and the message placeholder exclude reserved Connected Folder metadata
+such as `.amplefile/` and `.pi/` from their file selection. Fail-closed edges: a missing checkpoint of the pair, or a
 filter-matching file the capture skipped (oversized or unreadable), fails the
 hop with a typed error naming the gap — a partial handoff is never silently
 delivered.
@@ -466,11 +477,16 @@ checkpoint diff.
 
 ## Ready-made Automations
 
-The file manager's Info panel, at a Connected Folder's top level, lists a small
-fixed set a person can switch on for that Connected Folder: **Organize New
-Files**, **Give New Files Clear Names**, **Keep Screenshots Together**, and
-**Weekly Tidy-Up** (`src/shared/automation-templates.ts`; the host builds their
-declarations in `src/local/automations/automation-templates.ts`). Each is one
+At a Connected Folder’s top level, Info shows its existing Automations first,
+including any ready-made ones already added. Alongside the suggested requests,
+the folder’s model chooses which remaining templates fit and orders them by
+relevance. Until an answer arrives, or when the model is unavailable, Info
+offers the whole set. Choosing templates changes only which switches appear.
+
+The ready-made Automations are **Organize New Files**, **Give New Files Clear
+Names**, **Keep Screenshots Together**, and **Weekly Tidy-Up**. The catalog
+lives in `src/shared/automation-templates.ts` and the host builds their
+declarations in `src/local/automations/automation-templates.ts`. Each is one
 `chat` step to that Connected Folder's own Worker, in plain words that tell it
 never to delete anything, on a version 6 folder-change trigger over the
 Connected Folder's top level with `"ifMissed": "run"` (or, for the tidy-up, a
@@ -488,6 +504,9 @@ the same Automation, and Settings → Automations lists it like any other.
 | Automation-run and hop receipts | AmpleFile application state, append-only journal with rotation | Contains Connected Folder names, paths, and ids across Connected Folders |
 | Saved folder snapshot and running marker (`"ifMissed": "run"` only) | AmpleFile application state (`automations/folder-snapshots/`), one file per automation | File metadata from a Connected Folder, kept so a catch-up has something to compare with; never portable and never file contents |
 | Effects inside Connected Folders | Ordinary Connected Folder records: a new Chat transcript, copied files, a History restore point | The only portable traces are in a single Connected Folder, ordinary, and restorable |
+
+AmpleFile validates each stored declaration before arming any trigger. An
+invalid record leaves the store disabled and available for inspection.
 
 ## The executor
 
@@ -578,7 +597,7 @@ execute it twice under one run id.
    *changed* declaration is a fresh receipt that first stops any run still
    executing the previous one, because revocation must stop stale work before
    the change reads as complete. The digest pins the declaration, not the
-   referenced Connected Folders' capabilities: a chat step runs with whatever
+   referenced Connected Folders' configuration: a chat step runs with whatever
    Worker authority its Connected Folder holds at run time. The declaration
    write and the enablement commit are one logical operation; a failure may
    leave an inert declaration, never undeclared or digest-mismatched
@@ -619,10 +638,9 @@ AmpleFile Agent's working folder — no subfolders, at most 1,000
 with the proposal schema, and lists the ones not already stored at the same
 digest under **Ready to Turn On**, each with its title, trigger, and a **Turn
 On** button. A file that does not validate, names an unregistered Connected
-Folder, or has a one-time instant outside the enablement horizon shows only its
-file name, with the problem as a tooltip and no button; when every file is
-invalid the section is titled **Automation Files** so the repair reason stays
-visible. Turn On re-reads that exact file — the path must resolve directly
+Folder, or has a one-time instant outside the enablement horizon shows its
+file name and the problem beneath it. When every file is invalid the
+section is titled **Automation Files**. Turn On re-reads that exact file — the path must resolve directly
 inside the AmpleFile Agent's working folder. Reads reject symbolic links and
 files that change while being read, and never admit more than 64 MiB. The
 action takes the same enable path as `automations enable --proposal`
@@ -638,9 +656,9 @@ list client-side by the Connected Folders each automation's trigger and steps
 name. It is a view over the one list, not a per–Connected Folder place:
 automations stay above Connected Folders.
 
-A Connected Folder's Info panel in the file manager shows the automations that
-touch it at its top level, each with an on/off switch, followed by the
-ready-made ones it has not turned on. The renderer reads
+A Connected Folder's Info panel shows how many of its Automations are on.
+Open **Automations** to see the switches for the Automations that touch it
+and its ready-made Automations. A read failure offers **Try Again**. The renderer reads
 `GET /api/connected-folders/:id/automations` and caches the list per Connected
 Folder; changes in Settings or the Info panel refresh it at once. The switches
 take the same enable and disable path as Settings. The session-authenticated
@@ -698,14 +716,14 @@ machine-wide count, step-count, or exact-path-count quota.
 - Declaration and proposal schema — `src/local/automations/automation-declarations.ts`; `tests/amplefile-automation-declarations.test.ts`.
 - Automation store and receipts journal — `src/local/automations/automation-store.ts`; `tests/amplefile-automation-store.test.ts`.
 - Executor service and the `automation_run` kernel kind — `src/local/automations/automation-service.ts`, `src/local/amplefile-kernel.ts`; `tests/amplefile-automation-service.test.ts`, `tests/amplefile-kernel.test.ts`.
-- Scheduling, including one-time triggers — `src/local/agent/amplefile-scheduler-service.ts`; `tests/amplefile-scheduler-service.test.ts`.
+- Scheduling, including one-time triggers — `src/local/automations/amplefile-scheduler-service.ts`; `tests/amplefile-scheduler-service.test.ts`.
 - Revocation when a Connected Folder is removed — `src/local/connected-folder.ts`; `tests/local-connected-folder.test.ts`.
 - Act-lane verbs — `src/local/cli/act-commands.ts`, `src/local/cli/act-facade.ts`; `tests/amplefile-cli-act-protocol.test.ts`, `tests/amplefile-act-facade.test.ts`, `tests/amplefile-cli-automations-show.test.ts`.
 - AmpleFile Agent instruction teaching — `src/local/amplefile-agent-instructions.ts`; `tests/amplefile-agent-conversation.test.ts`.
 - Settings surface and pending proposals — `src/local/automations/automation-proposal-scan.ts`, the `automationSettings` facade in `src/local/api/automation-settings.ts`, the `amplefile:automations:*` channels in `desktop/src/`, `web-local/src/components/modals/AutomationsPane.tsx`; `tests/amplefile-automation-proposal-scan.test.ts`, `tests/automations-settings-api.test.ts`, `tests/automations-settings-ui.test.ts`.
 - Per–Connected Folder view and trigger summaries — `src/shared/automation-presentation.ts` (the one trigger summary Settings, the Info panel, and the route share), `ampleFileAutomationConnectedFolderRoles` in `src/local/automations/automation-declarations.ts`, the `/api/connected-folders/:id/automations` routes in `src/local/api/automation-settings.ts`, `web-local/src/hooks/useFolderAutomations.ts`, `web-local/src/components/file-manager/file-manager-automations.ts`; `tests/folder-automations.test.ts`.
 - Ready-made Automations — `src/shared/automation-templates.ts`, `src/local/automations/automation-templates.ts`.
-- Folder watching across runs — the change rule, the comparison after runs, placed-file identities, and the follow-up set in `src/local/automations/automation-file-observer.ts`; the pause, which acts are a run's work, and the follow-up cause in `src/local/automations/automation-service.ts`; what acts and Pi's write and edit tools placed, moved, or removed is recorded through `src/local/api/automation-attribution.ts`, from `src/local/api/act-lane.ts` and every Chat client (`src/local/agent/pi-client.ts` reports each Pi write), a files step's copies from `src/local/api/automation-hops.ts`, and a step's request lineage from `src/local/server.ts`; `tests/amplefile-automation-file-observer.test.ts`, `tests/amplefile-automation-service.test.ts`, `tests/amplefile-automation-run-attribution.test.ts`, `tests/connected-folder-file-verbs.test.ts`.
+- Folder watching across runs — `src/local/automations/automation-file-observer.ts` compares folder changes and detects follow-up arrivals. `src/local/automations/automation-service.ts` owns the pause, run attribution, and follow-up decisions. `src/local/api/automation-attribution.ts` records effects from the act lane, AmpleFile Engine file events, and files steps with their request lineage. Coverage lives in `tests/amplefile-automation-file-observer.test.ts`, `tests/amplefile-automation-service.test.ts`, `tests/amplefile-automation-run-attribution.test.ts`, and `tests/connected-folder-file-verbs.test.ts`.
 - Folder catch-up — `ifMissed` in `src/local/automations/automation-declarations.ts`, the comparison and owed set in `src/local/automations/automation-file-observer.ts`, saved snapshots and running markers in `src/local/automations/automation-file-snapshots.ts`, load/save and the pre-run comparison in `src/local/automations/automation-service.ts`; `tests/amplefile-automation-folder-catch-up.test.ts`.
 
 ## Deliberately not in this design
@@ -737,9 +755,9 @@ machine-wide count, step-count, or exact-path-count quota.
 - **A newer-than-last-successful-run filter on `files` steps.** Recopying
   unchanged selector matches is safe by construction (additive,
   collision-renamed, restore-pointed), just noisy.
-- **Re-enablement when a referenced Connected Folder's capabilities change.**
+- **Re-enablement when a referenced Connected Folder's configuration changes.**
   The enablement digest pins the declaration; the Connected Folders it names
-  govern their own capabilities. `automations show` and Settings → Automations
+  govern their own configuration. `automations show` and Settings → Automations
   state this rather than policing it with re-review machinery.
 - **Portable or shared automations.** Declarations never enter `.amplefile/`,
   sync, export, or any distribution lane.

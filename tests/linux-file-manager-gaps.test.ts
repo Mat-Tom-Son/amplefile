@@ -42,6 +42,9 @@ test("Open Terminal Here prefers the desktop selection, then TERMINAL, then inst
   await rm(custom);
   const fallback = await linuxTerminalLaunchPlan(folder, env);
   assert.equal(fallback.command, ghostty);
+  const setupScript = join(folder, "Claude Code.command");
+  const setup = await linuxTerminalLaunchPlan(folder, env, setupScript);
+  assert.deepEqual(setup.args, [`--working-directory=${folder}`, "-e", setupScript]);
   assert.deepEqual(fallback.args, [`--working-directory=${folder}`]);
   await assert.rejects(linuxTerminalLaunchPlan("../Photos", env), /Choose a folder/);
 });

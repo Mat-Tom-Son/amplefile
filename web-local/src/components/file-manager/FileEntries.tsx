@@ -35,8 +35,8 @@ export type EntriesLayout = (ListGeometry & { stickyTop: number; itemHeight: num
 
 /** List rows are this tall until one is measured (the stylesheet's 26px at the default size). */
 const defaultRowHeight = 26;
-/** An icon tile until one is measured: its padding, icon, gap, and one line of name. */
-const defaultTileHeight = 106;
+/** An icon tile until one is measured: its padding, icon, gap, and two lines of name. */
+const defaultTileHeight = 122;
 const tileRowGap = 12;
 const tileColumnGap = 6;
 /** What a view whose height is not known yet (not laid out) is taken to show. */
@@ -291,13 +291,6 @@ const FileTile = memo(function FileTile({ entry, column, selected, dropTarget, m
     onDragStart={(event) => handlers.dragStart(entry, event)}
   >
     <span className={`fm-tile-icon${thumbnail ? " has-thumbnail" : ""}`}>{thumbnail ? <img className="fm-tile-thumb" src={thumbnail} alt="" draggable={false} /> : <EntryIcon entry={entry} tint={entryTint(tintColor, tintSymbol)} />}</span>
-    <span className="fm-tile-name" title={entry.name}>{marked ? changedDot : null}{middleTruncate(entry.name)}</span>
+    <span className="fm-tile-caption"><span className="fm-tile-name" title={entry.name}>{marked ? changedDot : null}{entry.name}</span></span>
   </div>;
 });
-
-/** Finder keeps both ends of a long name in icon view so the extension stays visible. */
-function middleTruncate(name: string, limit = 22): string {
-  if (name.length <= limit) return name;
-  const tail = Math.min(8, Math.floor(limit / 2) - 1);
-  return `${name.slice(0, limit - tail - 1)}…${name.slice(-tail)}`;
-}

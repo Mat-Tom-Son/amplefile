@@ -15,7 +15,9 @@ export function groupChatsByRecency<T extends { updatedAt: string }>(chats: T[],
       : day.getTime() === startOfYesterday.getTime() ? "Yesterday"
         : day >= startOfWeek ? "Earlier This Week"
           : day >= startOfLastWeek ? "Last Week" : "Older";
-    groups.set(label, [...(groups.get(label) ?? []), chat]);
+    const group = groups.get(label);
+    if (group) group.push(chat);
+    else groups.set(label, [chat]);
   }
   return Array.from(groups.entries());
 }

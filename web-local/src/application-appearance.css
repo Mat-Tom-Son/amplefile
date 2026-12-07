@@ -5,18 +5,9 @@
   color: var(--ui-text);
   font-size: var(--amplefile-font-size);
   --amplefile-accent: var(--ui-accent);
-  --amplefile-accent-soft: var(--ui-accent-soft);
   --amplefile-readable-line-height: var(--amplefile-reading-leading);
   --pop-bg: var(--ui-canvas);
-  --pop-surface: var(--ui-surface);
-  --pop-surface-2: var(--ui-surface-subtle);
   --pop-text: var(--ui-text);
-  --pop-text-muted: var(--ui-text-muted);
-  --pop-border: var(--ui-border);
-  --pop-accent: var(--ui-accent);
-  --pop-accent-text: var(--ui-on-accent);
-  --pop-accent-bg: var(--ui-accent-soft);
-  --pop-accent-strong: var(--ui-accent);
 }
 
 :root[data-appearance-palette] body {
@@ -27,19 +18,9 @@
 
 :root[data-appearance-palette][data-theme="light"] {
   --pop-danger: #b3251f;
-  --pop-danger-border: #b3251f66;
-  --pop-success: #157a4e;
-  --pop-warning-bg: #fdf2d4;
-  --pop-warning-text: #7d5600;
-  --pop-success-bg: #e2f6ea;
 }
 :root[data-appearance-palette][data-theme="dark"] {
   --pop-danger: #ff9b92;
-  --pop-danger-border: #ff9b9266;
-  --pop-success: #56d99a;
-  --pop-warning-bg: #3b300e;
-  --pop-warning-text: #f8c95c;
-  --pop-success-bg: #0b3b2a;
 }
 
 :root[data-appearance-palette] .app-shell {
@@ -50,19 +31,10 @@
 
 /* A text accent is not a button fill: its companion foreground was solved
    specifically against the solid role, including arbitrary custom accents. */
-:root[data-appearance-palette] .popover button.primary:not(:disabled),
-:root[data-appearance-palette] :is(.app-shell, .popover) :is(.work-primary-button, .extension-answer) {
+:root[data-appearance-palette] .popover button.primary:not(:disabled) {
   color: var(--ui-on-accent);
   background: var(--ui-accent-solid);
   border-color: var(--ui-accent-solid);
-}
-
-:root[data-appearance-palette] :is(.app-shell, .popover) :is(.work-request, .extension-question) {
-  --work-accent: var(--ui-accent);
-  --text-muted: var(--ui-text-muted);
-  --surface: var(--ui-surface);
-  --surface-hover: var(--ui-surface-hover);
-  --border: var(--ui-border);
 }
 
 :root[data-appearance-palette] .popover button.primary:is(:hover, :focus-visible):not(:disabled) {
@@ -73,13 +45,7 @@
   filter: none;
 }
 
-:root[data-appearance-palette] .capabilities-hierarchy-glyph g.active rect {
-  fill: var(--ui-accent-solid);
-  stroke: var(--ui-accent-solid);
-}
-:root[data-appearance-palette] .capabilities-hierarchy-glyph g.active text { fill: var(--ui-on-accent); }
-
-:root[data-appearance-palette] .app-shell :is(.right-rail, .chat-panel, .file-details-pane, .connected-folder-surface-body-empty) {
+:root[data-appearance-palette] .app-shell .chat-panel {
   color: var(--ui-text);
   background: var(--ui-surface);
 }
@@ -89,9 +55,9 @@
   background: var(--ui-surface);
   border-color: var(--ui-border);
 }
-:root[data-appearance-palette] .app-shell :is(.composer textarea, .file-tree-search input, .file-details-title h2, .file-details-meta dd) { color: var(--ui-text); }
-:root[data-appearance-palette] .app-shell :is(.composer textarea, .file-tree-search input)::placeholder { color: var(--ui-text-muted); }
-:root[data-appearance-palette] .app-shell :is(.file-details-title p, .file-details-loading, .chat-empty-state, .chat-empty-state p) { color: var(--ui-text-muted); }
+:root[data-appearance-palette] .app-shell .composer textarea { color: var(--ui-text); }
+:root[data-appearance-palette] .app-shell .composer textarea::placeholder { color: var(--ui-text-muted); }
+:root[data-appearance-palette] .app-shell :is(.chat-empty-state, .chat-empty-state p) { color: var(--ui-text-muted); }
 :root[data-appearance-palette] .app-shell .chat-empty-state strong { color: var(--ui-text); }
 
 /* Reading is separate from control typography. Enlarged text reflows Markdown
@@ -106,8 +72,7 @@
   max-width: var(--amplefile-chat-measure);
   margin-inline: auto;
 }
-:root[data-appearance-palette] .app-shell .chat-panel .message-body,
-:root[data-appearance-palette] .popover .popover-message-body {
+:root[data-appearance-palette] .app-shell .chat-panel .message-body {
   font-family: var(--amplefile-reading-font);
   font-size: var(--amplefile-reading-size);
   line-height: var(--amplefile-reading-leading);
@@ -120,14 +85,12 @@
 :root[data-appearance-palette] .app-shell .chat-panel .message-body h2 { font-size: 1.25em; }
 :root[data-appearance-palette] .app-shell .chat-panel .message-body h3 { font-size: 1.12em; }
 :root[data-appearance-palette] .app-shell .chat-panel .message-body :is(h4, h5, h6) { font-size: 1em; }
-:root[data-appearance-palette] :is(.message-body, .popover-message-body) > :is(p, ul, ol, blockquote, .message-code-block, .message-table-scroll):not(:last-child) {
+:root[data-appearance-palette] .message-body > :is(p, ul, ol, blockquote, .message-code-block, .message-table-scroll):not(:last-child) {
   margin-bottom: var(--amplefile-paragraph-gap);
 }
 :root[data-appearance-palette] .app-shell .chat-panel .message-body blockquote { color: var(--ui-text-muted); }
-:root[data-appearance-palette] .app-shell .chat-panel .message-body table,
-:root[data-appearance-palette] .popover .popover-message-body table { font-size: 0.92em; }
-:root[data-appearance-palette] :is(.message-body, .popover-message-body) :is(code, pre),
-:root[data-appearance-palette] .app-shell :is(.file-preview-text, .markdown-preview pre, .markdown-preview code) {
+:root[data-appearance-palette] .app-shell .chat-panel .message-body table { font-size: 0.92em; }
+:root[data-appearance-palette] .message-body :is(code, pre) {
   font-family: var(--amplefile-monospace-font);
 }
 :root[data-appearance-palette] .app-shell .chat-panel .message-body :is(code, th, td, .message-table-scroll, .message-code-block, .connected-folder-file-link-code) { border-color: var(--ui-border); }
@@ -170,15 +133,13 @@
 :root[data-appearance-palette][data-appearance-messages="quiet"] .app-shell .message.user :is(.message-image-external, .message-image-unavailable) { color: var(--ui-text); }
 
 /* Density changes row padding, not glyph scale or content hierarchy. */
-:root[data-appearance-palette] .app-shell :is(.file-row, .chat-connected-folder-row-shell),
 :root[data-appearance-palette] .app-shell .settings-window .settings-tab,
 :root[data-appearance-palette] .popover .agent-chat-row {
   min-height: var(--amplefile-list-height);
   padding-block: var(--amplefile-list-padding);
 }
-:root[data-appearance-palette] .app-shell .chat-connected-folder-row-title { color: var(--ui-text); }
-:root[data-appearance-palette] .app-shell .chat-connected-folder-row-time { color: var(--ui-text-muted); }
-:root[data-appearance-palette] .app-shell .settings-window :is(.settings-tab, .settings-field input, .settings-field select, .settings-section p, .context-meta-grid dt, .context-meta-grid dd) { font-size: var(--amplefile-type-sm); }
+
+:root[data-appearance-palette] .app-shell .settings-window :is(.settings-tab, .settings-field input, .settings-field select, .settings-section p) { font-size: var(--amplefile-type-sm); }
 
 :root[data-appearance-palette] .app-shell .send-button:not(.stop-send-button):not(:disabled) {
   background: var(--connected-folder-accent-solid, var(--ui-accent-solid));
@@ -211,8 +172,7 @@
 :root[data-appearance-transparency="opaque"] .popover { background: var(--fm-panel); }
 :root[data-appearance-transparency="opaque"] :is(.context-menu, .composer-command-menu, .drop-overlay) { backdrop-filter: none; background: var(--ui-surface); }
 
-:root[data-appearance-contrast="more"] .app-shell :is(.message-time, .message-copy-button, .chat-connected-folder-row-actions),
-:root[data-appearance-contrast="more"] .popover .working-elapsed { opacity: 1; color: var(--ui-text-muted); }
+:root[data-appearance-contrast="more"] .app-shell :is(.message-time, .message-copy-button) { opacity: 1; color: var(--ui-text-muted); }
 :root[data-appearance-contrast="more"] :is(button, input, select, textarea):focus-visible { outline-width: 3px; outline-style: solid; }
 
 :root[data-appearance-motion="reduce"] *,
@@ -241,7 +201,6 @@
 }
 
 @media (pointer: coarse) {
-  :root[data-appearance-palette] .app-shell :is(.file-row, .chat-connected-folder-row-shell),
   :root[data-appearance-palette] .app-shell .settings-window .settings-tab,
   :root[data-appearance-palette] .popover .agent-chat-row { min-height: max(44px, var(--amplefile-list-height)); }
 }

@@ -14,8 +14,30 @@
   overflow: hidden;
 }
 
+/* With the browser beside the folder, the path bar waits below the folder's
+   contents and rises while the pointer is over them or a crumb has focus.
+   A running search keeps it up, since it carries the search's progress. */
+.fm-main[data-browser="split"] .fm-files { position: relative; }
+.fm-main[data-browser="split"] .fm-files > .fm-pathbar {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 2;
+  background: var(--fm-window);
+  transform: translateY(100%);
+  opacity: 0;
+  transition: transform var(--amplefile-motion-base) var(--amplefile-ease-smooth), opacity var(--amplefile-motion-base) var(--amplefile-ease-smooth);
+}
+.fm-main[data-browser="split"] .fm-files:is(:hover, :focus-within) > .fm-pathbar,
+.fm-main[data-browser="split"] .fm-files > .fm-pathbar:has(.fm-status) {
+  transform: none;
+  opacity: 1;
+}
+:root[data-appearance-motion="reduce"] .fm-main[data-browser="split"] .fm-files > .fm-pathbar { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .fm-main[data-browser="split"] .fm-files > .fm-pathbar { transition: none; }
+}
+
 .fm-browser {
-  --fm-browser-bar-height: 38px;
   display: flex;
   flex: none;
   flex-direction: column;
@@ -27,8 +49,18 @@
 }
 
 .fm-browser[data-layout="collapsed"] {
-  height: var(--fm-browser-bar-height);
+  height: var(--fm-tab-bar-height);
 }
+
+/* Turned on, the pane rises from the window's foot; turned off, it sinks back. */
+@starting-style {
+  .fm-browser { height: 0; }
+}
+.fm-browser[data-leaving] {
+  height: 0;
+}
+
+
 
 /* The slider's share of the height under the toolbar; the folder keeps 132px and the browser 180px. */
 .fm-browser[data-layout="split"] {
@@ -105,202 +137,15 @@
   user-select: none;
 }
 
-/* The tab strip: always there while a tab is open. */
-
-.fm-browser-bar {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 4px;
-  height: var(--fm-browser-bar-height);
-  padding: 0 10px 0 8px;
-  background: var(--fm-stripe);
-}
-
-.fm-browser-tabs {
-  position: relative;
-  display: flex;
-  flex: 0 1 auto;
-  align-items: center;
-  gap: 2px;
-  min-width: 0;
-  height: 100%;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.fm-browser-tabs::-webkit-scrollbar {
-  display: none;
-}
-
-/* More tabs than fit: the strip scrolls, and fades at the edge that holds more. */
-.fm-browser-tabs[data-more="end"] {
-  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
-  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
-}
-
-.fm-browser-tabs[data-more="start"] {
-  -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 28px), transparent);
-  mask-image: linear-gradient(to left, #000 calc(100% - 28px), transparent);
-}
-
-.fm-browser-tabs[data-more="both"] {
-  -webkit-mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent);
-  mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent);
-}
-
-/* The tab in front keeps room for its name however many tabs share the strip. */
-.fm-browser-tab.is-on {
-  min-width: min(132px, 100%);
-}
-
-/* The frame behind the tab in front; lib/tab-chrome-motion.ts slides it to the tab chosen. */
-.fm-browser-tab-chrome {
-  position: absolute;
-  z-index: 0;
-  visibility: hidden;
-  border-radius: 7px;
-  background: var(--fm-btn);
-  box-shadow: var(--fm-btn-shadow);
-  pointer-events: none;
-}
-
-/* Tabs share the strip: each takes up to 200px and gives way as more open. */
-.fm-browser-tab {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex: 0 1 200px;
-  align-items: center;
-  box-sizing: border-box;
-  width: 200px;
-  min-width: 38px;
-  max-width: 200px;
-  height: 28px;
-  border-radius: 7px;
-  animation: fm-browser-tab-in 200ms var(--amplefile-ease-smooth);
-}
-
-@keyframes fm-browser-tab-in {
-  from { flex-basis: 0; width: 0; min-width: 0; max-width: 0; opacity: 0; }
-}
-
-.fm-browser-tab:hover:not(.is-on) {
-  background: var(--fm-hover);
-}
-
-/* Until the sliding frame is placed, the tab in front draws its own. */
-.fm-browser-tabs:not([data-active-chrome]) .fm-browser-tab.is-on {
-  background: var(--fm-btn);
-  box-shadow: var(--fm-btn-shadow);
-}
-
-.fm-browser-tab-main {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-  height: 100%;
-  padding: 0 4px 0 9px;
-  border: 0;
-  border-radius: inherit;
-  background: transparent;
-  color: var(--fm-text2);
-  font-size: calc(12px * var(--fm-scale));
-  text-align: left;
-}
-
-.fm-browser-tab.is-on .fm-browser-tab-main {
-  color: var(--fm-text);
-}
-
-.fm-browser-tab-icon {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 16px;
-  height: 16px;
-}
-
-.fm-browser-tab-icon img {
-  width: 16px;
-  height: 16px;
-  border-radius: 3px;
-}
-
-.fm-browser-tab-icon svg {
-  width: 15px;
-  height: 15px;
-}
-
-/* A long title fades out at the tab's edge instead of ending in dots. */
-.fm-browser-tab-title {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 14px), transparent);
-  mask-image: linear-gradient(to right, #000 calc(100% - 14px), transparent);
-}
-
-.fm-browser-tab-sound {
+.fm-browser-sound,
+.fm-browser-popup-held {
   flex: none;
   width: 13px;
   height: 13px;
 }
 
-/* A pop-up the site tried to open is held on this tab. */
-.fm-browser-tab-held {
+.fm-browser-popup-held {
   color: var(--ui-attention, #c26a00);
-}
-
-.fm-browser-tab-close {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  margin-right: 5px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--fm-text2);
-  opacity: 0;
-  transition: opacity 110ms ease-out, background-color 110ms ease-out;
-}
-
-.fm-browser-tab:hover .fm-browser-tab-close,
-.fm-browser-tab.is-on .fm-browser-tab-close,
-.fm-browser-tab-close:focus-visible {
-  opacity: 1;
-}
-
-.fm-browser-tab-close:hover {
-  background: var(--fm-cap2);
-  color: var(--fm-text);
-}
-
-.fm-browser-tab-close svg {
-  width: 10px;
-  height: 10px;
-}
-
-/* A tab too narrow for both shows its icon, not its close button over the icon; the tab in front always has room. */
-.fm-browser-tab {
-  container-type: inline-size;
-  container-name: fm-browser-tab;
-}
-
-@container fm-browser-tab (max-width: 72px) {
-  .fm-browser-tab-close {
-    display: none;
-  }
-
-  .fm-browser-tab-main {
-    padding-right: 9px;
-  }
 }
 
 .fm-browser-spinner {
@@ -320,38 +165,6 @@
 .fm-dot.is-ask {
   background: var(--ui-attention, #c26a00);
   animation: fm-pop-in 240ms var(--amplefile-ease-pop);
-}
-
-.fm-browser-tool {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--fm-text2);
-  transition: background-color 110ms ease-out, color 110ms ease-out, scale 160ms var(--amplefile-ease-smooth);
-}
-
-.fm-browser-tool:hover:not(:disabled) {
-  background: var(--fm-cap2);
-  color: var(--fm-text);
-}
-
-.fm-browser-tool:active:not(:disabled) {
-  scale: 0.94;
-}
-
-.fm-browser-tool:disabled {
-  opacity: 0.35;
-}
-
-.fm-browser-tool svg {
-  width: 16px;
-  height: 16px;
 }
 
 .fm-browser-bar-space {
@@ -416,9 +229,6 @@
   color: var(--fm-text2);
 }
 
-.fm-browser-address:focus-within {
-  box-shadow: 0 0 0 3px var(--fm-accent-soft), inset 0 0 0 1px var(--fm-accent);
-}
 
 /* While a page loads, a line runs along the foot of the address field. */
 .fm-browser-address.is-loading::after {
@@ -446,14 +256,15 @@
   color: var(--fm-text);
   font: inherit;
   outline: none;
-  -webkit-user-select: text;
   user-select: text;
 }
 
-/* One ring: the field's capsule draws it, so the input inside draws none. */
-.fm-shell .fm-browser-address input:focus-visible,
-.fm-shell .fm-browser-strip.is-find input:focus-visible {
+/* One ring: the field's capsule draws it, so the input inside draws none,
+   whatever the app-wide focus rules say. */
+:root[data-theme] .app-shell .fm-shell .fm-browser-address input:focus-visible,
+:root[data-theme] .app-shell .fm-shell .fm-browser-strip.is-find input:focus-visible {
   outline: none;
+  box-shadow: none;
 }
 
 .fm-browser-address input::placeholder {
@@ -512,7 +323,6 @@
   box-sizing: border-box;
   border-radius: 10px;
   background: color-mix(in srgb, var(--fm-window) 92%, transparent);
-  -webkit-backdrop-filter: blur(24px) saturate(1.6);
   backdrop-filter: blur(24px) saturate(1.6);
   box-shadow: 0 12px 34px rgba(0, 0, 0, 0.22), 0 0 0 0.5px var(--fm-line);
   animation: amplefile-menu-in 150ms var(--amplefile-ease-smooth);
@@ -639,12 +449,12 @@
   text-overflow: ellipsis;
 }
 
-.fm-browser-worker > .fm-browser-tool {
+.fm-browser-worker > .fm-round-tool {
   width: 24px;
   height: 24px;
 }
 
-.fm-browser-worker:not(:has(.fm-browser-tool)) {
+.fm-browser-worker:not(:has(.fm-round-tool)) {
   padding-right: 10px;
 }
 

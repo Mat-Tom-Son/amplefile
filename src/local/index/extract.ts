@@ -13,10 +13,11 @@
  * before anything else is awaited.
  */
 
+import { resolveConnectedFolderPath } from "../connected-folder.js";
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
-import { basename, extname, join } from "node:path";
+import { basename, extname } from "node:path";
 import { readerFormat } from "./document-formats.js";
 import { readSearchText } from "../binary-content.js";
 import { indexFileVersion } from "../file-version.js";
@@ -160,7 +161,7 @@ export async function extractIndexableFile(
   const digest = createHash("sha256");
   let handle: Awaited<ReturnType<typeof open>> | undefined;
   try {
-    handle = await open(join(connectedFolderRoot, path), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    handle = await open(resolveConnectedFolderPath(connectedFolderRoot, path), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     const opened = await handle.stat({ bigint: true });
     const before = indexFileVersion(opened);
     if (!opened.isFile()) return { status: "unreadable", sha256: null };

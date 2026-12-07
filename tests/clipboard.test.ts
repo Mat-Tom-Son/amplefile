@@ -23,15 +23,6 @@ test("desktop copies both formats without accessing the focus-sensitive browser 
   assert.deepEqual(writes, [content, { text: "/Folder with spaces/file.txt" }]);
 });
 
-test("inspector uses its narrow native writer and native failures never fall back or report success", async (t) => {
-  const failure = new Error("Native write failed");
-  globals(t, {
-    window: { ampleFileDiagnostics: { clipboard: { write: async () => { throw failure; } } } },
-    navigator: { get clipboard() { assert.fail("Must not turn a native failure into a second clipboard operation"); } },
-  });
-  await assert.rejects(copyToClipboard({ text: "diagnostic" }), (error) => error === failure);
-});
-
 test("browser retains formatted copy and falls back to exact plain text when rich writes are rejected", async (t) => {
   const writes: unknown[] = [];
   let rejectRich = false;

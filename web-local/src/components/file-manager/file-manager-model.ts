@@ -1,4 +1,5 @@
 import { desktopPlatform } from "../../lib/platform";
+import { tourCopy } from "./product-tour-copy";
 import type { TreeEntry } from "../../types";
 import { macPackageKind } from "../../../../src/shared/mac-packages";
 import { descendantFolders, folderAncestors, folderTreeRows, type NestableFolder } from "../../../../src/shared/folder-nesting";
@@ -96,7 +97,7 @@ export function fileKindLabel(entry: Pick<TreeEntry, "kind" | "name" | "package"
   return kindByExtension[extension] ?? `${extension.toUpperCase()} file`;
 }
 
-export interface FileManagerIcon { className: string; label: string }
+interface FileManagerIcon { className: string; label: string }
 
 const iconByExtension: Record<string, { kind: "doc" | "img" | "media" | "box"; tag?: string; label?: string }> = {
   pdf: { kind: "doc", tag: "pdf", label: "PDF" },
@@ -157,7 +158,7 @@ export function formatFileManagerDate(value: string | undefined, now: Date = new
  * it opens nothing here); `nativePath` is where it is on this computer, which
  * clicking it copies. A collapsed run of folders is one "…" item.
  */
-export interface FileManagerCrumb { label: string; path: string | null; nativePath: string; hidden?: string[] }
+interface FileManagerCrumb { label: string; path: string | null; nativePath: string; hidden?: string[] }
 
 /**
  * Finder's path bar: the disk, every folder down to the place, the folders
@@ -245,7 +246,7 @@ export function typeSelectMatch(entries: readonly TreeEntry[], typed: string, cu
   return entries.find(startsWith)?.path ?? null;
 }
 
-export type HistoryDay = "Today" | "Yesterday" | "This Week" | "Earlier";
+type HistoryDay = "Today" | "Yesterday" | "This Week" | "Earlier";
 
 /** History groups by day, the week starting Monday, as in the mockup. */
 export function historyDay(value: string, now: Date = new Date()): HistoryDay {
@@ -262,8 +263,7 @@ export function historyDay(value: string, now: Date = new Date()): HistoryDay {
 
 /**
  * When a History row happened, in Finder's words: "Today at 1:39 AM",
- * "Yesterday at …", the weekday this week, else the date. History lists
- * changes and Chats in two sections rather than under day headings, so each
+ * "Yesterday at …", the weekday this week, else the date. Each
  * row carries its own day.
  */
 export function historyTimeLabel(value: string, now: Date = new Date()): string {
@@ -284,25 +284,15 @@ export function fileManagerStatusText(total: number, selected: number, options: 
   return `${shown} ${total === 1 && !options.partial ? "item" : "items"}`;
 }
 
-/**
- * The suggested messages above the message box on the Info tab, as the
- * design shows them: up to four, or two when the folder already has
- * Automations on. These are the plain suggestions: with nothing selected, the
- * ones useFolderSuggestions has the model write replace them once they arrive.
- */
-export function fileManagerSuggestions(input: { selection: ReadonlyArray<{ kind: "file" | "folder" }>; inSubfolder: boolean; automationsOn?: boolean }): string[] {
-  const { selection } = input;
-  let suggestions: string[];
-  if (selection.length > 1) suggestions = ["Summarize each", "Put these in a folder", "Give them clearer names"];
-  else if (selection.length === 1 && selection[0]!.kind === "folder") suggestions = ["What’s in here?", "Organize this folder"];
-  else if (selection.length === 1) suggestions = ["Summarize", "Give it a clearer name", "Where should this go?"];
-  else if (input.inSubfolder) suggestions = ["What’s in here?", "Organize this folder", "What changed this week?"];
-  else suggestions = ["What’s in here?", "What changed this week?", "Organize this folder", "Find duplicate files"];
-  return suggestions.slice(0, !selection.length && input.automationsOn ? 2 : 4);
+/** Two short prompts for the items the message will carry. */
+export function fileManagerSuggestions(selection: ReadonlyArray<{ kind: "file" | "folder" }>): string[] {
+  if (selection.length > 1) return [...tourCopy.suggestions.multiple];
+  if (selection[0]?.kind === "file") return [...tourCopy.suggestions.file];
+  return [...tourCopy.suggestions.folder];
 }
 
 /** One Connected Folder row in the sidebar's tree. */
-export interface SidebarConnectedFolderRow<T extends NestableFolder> {
+interface SidebarConnectedFolderRow<T extends NestableFolder> {
   connectedFolder: T;
   depth: number;
   /** Every Connected Folder inside it, at any depth: a caret shows when there is one. */
@@ -328,7 +318,7 @@ export function closedSidebarParents(connectedFolder: NestableFolder, connectedF
 }
 
 /** Where a navigation starts or ends: a place (by its key) and a folder path inside it. */
-export interface NavigationStop { placeKey: string; path: string }
+interface NavigationStop { placeKey: string; path: string }
 
 /** Which side a folder you go to comes in from: deeper or forward from the right, up or back from the left. */
 export function navigationSide(from: NavigationStop, to: NavigationStop, history: "push" | "back" | "forward"): "left" | "right" | "none" {

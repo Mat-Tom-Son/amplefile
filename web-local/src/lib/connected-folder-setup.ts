@@ -1,17 +1,17 @@
 /**
  * Set Up for Me: one click asks the Connected Folder's Worker to look the
- * folder over and set it up, through the included set-up-connected-folder
- * Skill: it organizes the folder, writes Worker instructions, and gives it a
- * look. It is offered once, on a card in the panel right after a folder is
+ * folder over and set it up, following AmpleFile's set-up guide
+ * (resources/guides): it organizes the folder, writes Worker instructions, and
+ * gives it a look. It is offered once, on a card in the panel right after a folder is
  * connected.
  */
 import { readStoredJsonValue, writeStoredJsonValue } from "./storage";
 
-/** The message Set Up for Me sends; the Skill does the rest. */
+/** The message Set Up for Me sends; the Worker's guide does the rest. */
 export const connectedFolderSetUpMessage = "Set up this Connected Folder for me.";
 
 /** Connected Folders just added whose set-up card is still showing; either button removes one for good. */
-export const connectedFolderSetUpOffersKey = "amplefile.connected-folder.setup-offers.v1";
+const connectedFolderSetUpOffersKey = "amplefile.connected-folder.setup-offers.v1";
 
 export function readConnectedFolderSetUpOffers(): string[] {
   return readStoredJsonValue(

@@ -1,4 +1,3 @@
-import { stopComputerSharingForScope } from "./api/computer-sharing.js";
 /**
  * The local API's entry. `startLocalApi` builds the shared `LocalApiState`,
  * constructs the services that close over it, and serves requests;
@@ -7,8 +6,8 @@ import { stopComputerSharingForScope } from "./api/computer-sharing.js";
  */
 
 import { isAmpleFileRequestSettled } from "./requests/request-records.js";
-import { shutdownIncludedToolHost } from "./agent/included-tool-setup.js";
-import { ModelContextInspector } from "./agent/model-context-inspector.js";
+import { createComputerControl } from "./computer-control/index.js";
+import { installWorkerGuides } from "./agent/worker-guides.js";
 import { observeAmpleFileAutomationFiles } from "./automations/automation-file-observer.js";
 import { lstat, rm, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
@@ -16,21 +15,9 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { PiRuntimeProvider } from "./agent/pi-client.js";
 import { AmpleFileTurnStore } from "./agent/turn-store.js";
 import { TurnCheckpointWriter } from "./agent/turn-checkpoint-writer.js";
-import {
-  RoutedPiExtensionUiBridge,
-  type PiExtensionUiEvent,
-  type PiExtensionUiRequest,
-  type PiExtensionUiSettled,
-} from "./agent/extension-ui.js";
-import { RemoteCapabilityRegistry } from "./agent/capability-registry.js";
-import {
-  RegisteredConnectedFolderRuntimeProvider,
-  RegisteredConnectedFolderTrustAuthority,
-} from "./agent/registered-connected-folder-runtime.js";
-import { ProviderSignIns } from "./agent/provider-sign-in.js";
+import { ImageProviderKeyFile, imageProviderKeysPath } from "./agent/image-provider-keys.js";
 import { ImageModelPreference, imageModelPreferencePath } from "./agent/image-model-preference.js";
 import { GeneratedImageStore } from "./agent/generated-image-store.js";
 import { AmpleFileRequestStore } from "./requests/request-store.js";
@@ -47,7 +34,6 @@ import { AmpleFileAutomationService } from "./automations/automation-service.js"
 import { AmpleFileAutomationStore } from "./automations/automation-store.js";
 import {
   configureAmpleFileStateRoot,
-  ampleFileAgentRoot,
   ampleFileAgentScopeId,
   ampleFileStateRoot,
   ampleFileRequestsRoot,
@@ -59,12 +45,12 @@ import { AmpleFileKernel } from "./amplefile-kernel.js";
 import { AmpleFileCliActReceipts } from "./cli/act-receipts.js";
 import type { AmpleFileActFacade } from "./cli/act-facade.js";
 import { createLocalDevelopmentApiOptions, loadLocalEnvironmentFile } from "./server-dev-options.js";
-import { getConnectedFolder, listConnectedFolders, listPendingConnectedFolderRemovals, registeredConnectedFolderOutline } from "./connected-folder.js";
+import { getConnectedFolder, listPendingConnectedFolderRemovals, registeredConnectedFolderOutline } from "./connected-folder.js";
 import { SearchPreferences } from "./index/preferences.js";
 import { ConnectedFolderIndexService } from "./index/indexer.js";
 import { globalCapabilityMutationKey } from "./api/reservations.js";
 import { createAmpleFileActFacade } from "./api/act-lane.js";
-import { handleAiModelRoutes, handleModelContextRoutes } from "./api/ai-model-routes.js";
+import { handleAiModelRoutes } from "./api/ai-model-routes.js";
 import { handleConnectedFolderRoleRoutes } from "./api/role-routes.js";
 import { handleAmpleFileAgentRoutes, resolveAmpleFileAgentLineageParent } from "./api/amplefile-agent-routes.js";
 import { createAutomationHopPorts } from "./api/automation-hops.js";
@@ -74,15 +60,17 @@ import {
   handleConnectedFolderAutomationRoutes,
 } from "./api/automation-settings.js";
 import { createBackgroundJobService, settleBackgroundJobOnRequest } from "./api/background-jobs.js";
-import { closeMcpSetups, handleCapabilityRoutes } from "./api/capability-routes.js";
+import { handleComputerControlRoutes } from "./api/computer-control-routes.js";
+import { handleModelDefaultsRoutes } from "./api/model-defaults-routes.js";
+import { outstanding, readDelegatedOutcome } from "./engine/delegated-tasks.js";
+import { handleChildRoutes } from "./api/chat-children.js";
 import { handleChatRoutes } from "./api/chat-routes.js";
 import {
   handleConnectedFolderAppearanceRoutes,
   handleConnectedFolderRegistryRoutes,
   recoverPendingConnectedFolderRemovals,
 } from "./api/connected-folder-routes.js";
-import { chatEventLog, flushAllTurnCheckpoints, handleEventStreamRoutes, publishControlHint } from "./api/event-streams.js";
-import { handleExtensionUiRoutes, publishExtensionSnapshot, routeExtensionEvent, routeExtensionRequest } from "./api/extension-ui.js";
+import { chatStreamState, flushAllTurnCheckpoints, handleEventStreamRoutes, publishControlHint } from "./api/event-streams.js";
 import { clearRankedWork, handleFileRoutes, handleSearchRoutes } from "./api/file-routes.js";
 import { handleHistoryRoutes } from "./api/history-routes.js";
 import { authorize, closeServer, errorMessage, listen, notFound, numberFromEnv, sendError, setCorsHeaders } from "./api/http.js";
@@ -91,11 +79,11 @@ import { forgetOpenLocalApi, handlePlaceRoutes, rememberOpenLocalApi } from "./a
 import { createPreparedActAdapters, createPreparedActFence } from "./api/prepared-act-adapters.js";
 import { handleSettingsRoutes } from "./api/recently-deleted-routes.js";
 import { handleRequestRoutes } from "./api/request-routes.js";
-import { ampleFileAgentIndexScope, removeLegacyAmpleFileAgentIndex, scheduleAmpleFileAgentChatIndex } from "./api/recall.js";
+import { ampleFileAgentIndexScope, scheduleAmpleFileAgentChatIndex } from "./api/recall.js";
 import { handleThumbnailRoutes } from "./api/thumbnail-routes.js";
 import { handleVolumeAndTrashRoutes } from "./api/volume-trash-routes.js";
 import type { LocalApiOptions, LocalApiRequest, LocalApiState } from "./api/state.js";
-import { recoverDurableTurnState, yieldBackgroundCompaction } from "./api/turn-run.js";
+import { recoverDurableTurnState } from "./api/turn-run.js";
 
 export type {
   AmpleFileAutomationSettingsOutcome,
@@ -112,7 +100,7 @@ export type {
   AmpleFileBatchMoveResult,
 } from "./api/file-changes.js";
 export { transferFileEntries } from "./api/place-routes.js";
-export type { AmpleFileRecentlyDeletedEntryView, AmpleFileRecentlyDeletedRestoreResult } from "./api/recently-deleted-routes.js";
+export type { AmpleFileRecentlyDeletedRestoreResult } from "./api/recently-deleted-routes.js";
 export type { LocalFolderGrantProvider, LocalApiOptions } from "./api/state.js";
 
 export interface LocalApiHandle {
@@ -150,44 +138,18 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
     ? createLocalDevelopmentApiOptions()
     : null;
   configureAmpleFileStateRoot(options.stateBase ?? developmentDefaults?.stateBase);
+  // Written before any Chat can be told where they are.
+  await installWorkerGuides(ampleFileStateRoot());
   // Recently deleted opens before anything can destroy: an interrupted Connected Folder
   // deletion finished by startup recovery below must reach Recently deleted rather
   // than an erase (docs/act-ledger.md).
   const recentlyDeleted = options.recentlyDeletedStore ?? await AmpleFileRecentlyDeletedStore.open({ rootPath: ampleFileRecentlyDeletedRoot() });
   const host = options.host ?? "127.0.0.1";
   const requestedPort = options.port ?? developmentDefaults?.port ?? numberFromEnv("AMPLEFILE_LOCAL_API_PORT", 4327);
-  const extensionUi = options.extensionUiBridge ?? new RoutedPiExtensionUiBridge();
-  const modelContextInspector = new ModelContextInspector();
-  const extensionRuntimeProvider: PiRuntimeProvider = {
-    async resolveRuntime(connectedFolderRoot) {
-      const runtime = await options.piRuntimeProvider?.resolveRuntime(connectedFolderRoot) ?? {};
-      return {
-        ...runtime,
-        extensionUi,
-        modelContextInspector,
-      };
-    },
-    ...(options.piRuntimeProvider?.setPreferredModel ? {
-      setPreferredModel: (connectedFolderRoot, model) => options.piRuntimeProvider!.setPreferredModel!(connectedFolderRoot, model),
-    } : {}),
-    ...(options.piRuntimeProvider?.getWorkerInstructions ? {
-      getWorkerInstructions: (connectedFolderRoot) => options.piRuntimeProvider!.getWorkerInstructions!(connectedFolderRoot),
-    } : {}),
-    ...(options.piRuntimeProvider?.setWorkerInstructions ? {
-      setWorkerInstructions: (connectedFolderRoot, instructions) => options.piRuntimeProvider!.setWorkerInstructions!(connectedFolderRoot, instructions),
-    } : {}),
-    ...(options.piRuntimeProvider?.refreshModelCatalog ? {
-      refreshModelCatalog: (providerId) => options.piRuntimeProvider!.refreshModelCatalog!(providerId),
-    } : {}),
-    ...(options.piRuntimeProvider?.listModelCatalogs ? {
-      listModelCatalogs: () => options.piRuntimeProvider!.listModelCatalogs!(),
-    } : {}),
-  };
   const recoveredRemovals = await recoverPendingConnectedFolderRemovals(
     options.connectedFolderRemovalIo ?? {},
     recentlyDeleted,
   );
-  const recoveredConnectedFolderRoots = recoveredRemovals.connectedFolderRoots;
   // With removals recovered, the rest of startup's stores open together: each
   // reads its own files, and none depends on another until the recoveries
   // below (turn recovery before the request reconcile).
@@ -195,7 +157,6 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
   const [
     pendingConnectedFolderRemovals,
     appearance,
-    registeredConnectedFolders,
     turnStore,
     requestStore,
     jobStore,
@@ -205,7 +166,6 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
     options.appearanceStore ?? ConnectedFolderAppearanceStore.create({
       normalize: { allowedBannerNames: new Set(connectedFolderAppearanceBannerNames) },
     }),
-    options.connectedFolderTrustAuthority ? null : listConnectedFolders(),
     options.turnStore ?? AmpleFileTurnStore.create({ stateRoot: ampleFileStateRoot() }),
     // The durable request graph beside the turn journal it aggregates. It is
     // reconciled against that journal after startup recovery below.
@@ -219,17 +179,7 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
     }),
   ]);
   const pendingConnectedFolderIds = pendingConnectedFolderRemovals.map((intent) => intent.connectedFolderId);
-  const connectedFolderTrustAuthority = options.connectedFolderTrustAuthority
-    ?? new RegisteredConnectedFolderTrustAuthority((registeredConnectedFolders ?? []).map((connectedFolder) => connectedFolder.connectedFolderRoot));
-  for (const rootPath of recoveredConnectedFolderRoots) connectedFolderTrustAuthority.revoke(rootPath);
-  // The AmpleFile Agent scope's root is app-owned state, so authorizing its
-  // runtime is an application decision rather than a registration ceremony.
-  // The only project configuration under it is what AmpleFile itself
-  // materializes here: the AmpleFile Agent's AGENTS.md context file and the
-  // manage-connected-folders Skill.
-  connectedFolderTrustAuthority.grant(ampleFileAgentRoot());
-  const runtimeProvider = new RegisteredConnectedFolderRuntimeProvider(extensionRuntimeProvider, connectedFolderTrustAuthority);
-  const kernel = options.kernel ?? new AmpleFileKernel({ runtimeProvider });
+  const kernel = options.kernel ?? new AmpleFileKernel();
   // The AmpleFile Agent's one ledger: the same act-receipts journal the desktop CLI host
   // appends. Both instances write the identical state-root path, so prepared
   // acts land in the journal the act lane already audits.
@@ -238,17 +188,15 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
   const state: LocalApiState = {
     appMode,
     ...(options.browser ? { browser: options.browser } : {}),
+    ...(options.computerControl ? { computerControl: createComputerControl(options.computerControl) } : {}),
+    ...(options.engine ? { engine: options.engine } : {}),
     connectedFolderBase: options.connectedFolderBase ? resolve(options.connectedFolderBase) : undefined,
     allowedOrigins: options.allowedOrigins ?? ["http://127.0.0.1:5173", "http://localhost:5173"],
     listenHost: host,
     sessionToken: options.sessionToken,
     maxBodyBytes: options.maxBodyBytes ?? numberFromEnv("AMPLEFILE_LOCAL_MAX_BODY_BYTES", 100 * 1024 * 1024),
-    runtimeProvider,
-    extensionUi,
-    modelContextInspector,
-    piOAuthHooks: options.piOAuthHooks,
-    providerSignIns: new ProviderSignIns(),
-    capabilityRegistry: options.capabilityRegistry ?? new RemoteCapabilityRegistry(),
+    imageKeys: options.imageKeys ?? new ImageProviderKeyFile(imageProviderKeysPath(ampleFileStateRoot())),
+    ...(options.workerInstructions ? { workerInstructions: options.workerInstructions } : {}),
     appearance,
     kernel,
     actReceipts,
@@ -258,7 +206,6 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
     // listens; their fences and hop ports close over this state object.
     preparedActs: undefined as unknown as PreparedActExecutor,
     automations: undefined as unknown as AmpleFileAutomationService,
-    connectedFolderTrustAuthority,
     ampleFileAgentInstructionsError,
     localFolderGrantProvider: options.localFolderGrantProvider,
     connectedFolderRemovalIo: options.connectedFolderRemovalIo ?? {},
@@ -275,15 +222,13 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
     controlStreams: new Set(),
     localEventStreams: new Set(),
     localEventConnections: new Map(),
-    chatEventListeners: new Map(),
-    chatEventLogs: new Map(),
+    chatStreamStates: new Map(),
     activeTurnIdsByKey: new Map(),
-    steeredMessages: new Map(),
     steeringInFlight: new Map(),
     turnCheckpointWriter: new TurnCheckpointWriter({
       activeTask: (key) => state.activeTurnIdsByKey.get(key),
       activeTasks: () => state.activeTurnIdsByKey,
-      currentText: (key) => chatEventLog(state, key).assistantText,
+      currentText: (key) => chatStreamState(state, key).assistantText,
       writeCheckpoint: (taskId, text) => turnStore.checkpoint(taskId, text),
       reportFailure: (error, operation) => {
         console.error(`Could not ${operation === "checkpoint" ? "persist" : "flush"} agent stream checkpoint: ${errorMessage(error)}`);
@@ -297,7 +242,6 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
     cancelledTurnTasks: new Set(),
     settledTurns: new Map(),
     compactingConversations: new Set(),
-    backgroundCompactions: new Map(),
     queuedMessages: new Map(),
     queueRevisions: new Map(),
     lastQueueRevision: 0,
@@ -305,8 +249,6 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
     clientsToRefresh: new Set(),
     imageModelPreference: new ImageModelPreference(imageModelPreferencePath(ampleFileStateRoot())),
     generatedImages: new GeneratedImageStore(join(ampleFileStateRoot(), "generated-images")),
-    connectedFolderIdsByRoot: new Map(),
-    extensionRequests: new Map(),
     fileStreams: new Map(),
     turnCheckpointListeners: new Set(),
     activeTurns: 0,
@@ -421,7 +363,7 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
   state.refreshIndexFolders();
   // The AmpleFile Agent's Chat index catches up with the Chats as they are now (a Chat deleted or
   // removed while the app was not running leaves it), when that index exists.
-  void removeLegacyAmpleFileAgentIndex().then(() => scheduleAmpleFileAgentChatIndex(state));
+  scheduleAmpleFileAgentChatIndex(state);
   // A settled turn may have changed files and added Chat messages.
   state.turnCheckpointListeners.add((event) => {
     if (event.reason !== "post_turn") return;
@@ -467,6 +409,17 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
   }
   // Strictly after turn recovery: reconciliation consumes the journal's
   // already-repaired outcomes. It settles requests; it never dispatches one.
+  if (state.engine) {
+    for (const record of state.requests.list()) {
+      const child = record.engineChild;
+      if (!child || record.turns[0]?.settledAt) continue;
+      // The engine can commit its result just before the host exits. Read it once.
+      const seen = await readDelegatedOutcome(state.engine.rpc, child).catch(() => undefined);
+      if (seen && !outstanding(seen.status)) {
+        await state.requests.observeEngineChild(child.taskId, seen.status, seen.model, seen.summary, seen.usage);
+      }
+    }
+  }
   const reconciled = await state.requests.reconcile({ turns: state.turnStore.list() });
   if (reconciled.settled || reconciled.expired) {
     console.info(`AmpleFile reconciled ${reconciled.settled} request turn${reconciled.settled === 1 ? "" : "s"} against the turn journal (${reconciled.expired} ran out of time).`);
@@ -486,14 +439,6 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
   // A large expired tree must not delay the port becoming available.
   trackRetention(recentlyDeleted.purgeExpired(), "AmpleFile could not clean Recently deleted at startup");
   trackRetention(state.requests.purgeExpiredIfDue(), "AmpleFile could not tidy its request records at startup");
-
-  const requestListener = (request: PiExtensionUiRequest) => routeExtensionRequest(state, request);
-  const eventListener = (event: PiExtensionUiEvent) => routeExtensionEvent(state, event);
-  const settledListener = (event: PiExtensionUiSettled) => {
-    const request = state.extensionRequests.get(event.id);
-    state.extensionRequests.delete(event.id);
-    if (request) publishExtensionSnapshot(state, request);
-  };
 
   const server = createServer(async (request, response) => {
     try {
@@ -519,11 +464,9 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
     trackRetention(state.jobs.store.purgeExpired(), "AmpleFile could not tidy its background job records");
   }, 60 * 60 * 1_000);
   retentionTimer.unref();
-  extensionUi.on("request", requestListener);
-  extensionUi.on("event", eventListener);
-  extensionUi.on("settled", settledListener);
   const address = server.address() as AddressInfo;
   rememberOpenLocalApi(state);
+  let closing: Promise<void> | undefined;
   return {
     origin: `http://${host}:${address.port}`,
     port: address.port,
@@ -535,8 +478,13 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
     automations: state.automations,
     automationSettings: createAmpleFileAutomationSettingsFacade(state),
     recentlyDeleted,
-    close: async () => {
+    close: () => closing ??= (async () => {
       state.acceptingTurns = false;
+      // Stop new connections before ending event streams. A renderer that
+      // reconnects after the stream sweep would keep server.close() waiting.
+      const listenerClosed = closeServer(server);
+      const stoppingClients = Promise.allSettled([...state.clients.values()].map(client => client.abort()));
+      const stoppingAutomations = state.automations.close();
       forgetOpenLocalApi(state);
       // The indexer stops at its next step and its index worker process ends.
       await indexChange.catch(() => undefined);
@@ -544,19 +492,8 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
       // Withdraw the cadence before any await; already-admitted filesystem
       // cleanup remains owned until the close promise settles below.
       clearInterval(retentionTimer);
-      state.modelContextInspector.setEnabled(false);
-      await closeMcpSetups(state);
       for (const response of state.localEventStreams) response.close();
       for (const response of state.controlStreams) response.close();
-      extensionUi.off("request", requestListener);
-      extensionUi.off("event", eventListener);
-      extensionUi.off("settled", settledListener);
-      extensionUi.cancelAll();
-      // Stop the automation executor first: it aborts active runs (they settle
-      // with honest interrupted/stopped receipts through their own domains),
-      // and the drained turn promises below carry any aborted chat hops to
-      // their settled records.
-      state.automations.close();
       // Quitting stops every background job and records it interrupted; only
       // an explicit stop or quit ends one (docs/background-jobs.md).
       await state.jobs.close().catch((error: unknown) => console.warn("Background jobs could not all stop:", errorMessage(error)));
@@ -568,20 +505,20 @@ export async function startLocalApi(options: LocalApiOptions = {}): Promise<Loca
       await state.requestSettleChain.catch(() => undefined);
       // So may any other acceptance already past the flag (acceptConversationTurn).
       await Promise.allSettled([...state.turnAcceptances]);
-      await Promise.allSettled([...state.backgroundCompactions.keys()].map((key) => yieldBackgroundCompaction(state, key)));
       await Promise.allSettled([...state.clients.values()].map((client) => client.stop()));
       await Promise.allSettled([...state.activeTurnPromises]);
-      await stopComputerSharingForScope(state, ampleFileAgentRoot()).catch(() => {});
-      await shutdownIncludedToolHost(ampleFileAgentRoot(), state.runtimeProvider).catch((error) => console.warn("Computer helper shutdown:", errorMessage(error)));
+      await stoppingClients;
+      await stoppingAutomations;
+      await state.computerControl?.shutdown().catch((error) => console.warn("Computer helper shutdown:", errorMessage(error)));
       await state.requestSettleChain.catch(() => undefined);
       await flushAllTurnCheckpoints(state);
       await state.turnStore.flush();
       await state.appearance.flush();
-      await closeServer(server);
+      await listenerClosed;
       // In particular, startup retention may still be writing its
       // durable lastPurgeAt even when no turn has ever run.
       await drainRetention();
-    },
+    })(),
   };
 }
 
@@ -598,7 +535,6 @@ async function handleRequest(state: LocalApiState, req: IncomingMessage, res: Se
   const request: LocalApiRequest = { state, req, res, url, method };
 
   // Route groups are tried in this order; the first one that owns the request answers it.
-  if (await handleModelContextRoutes(request)) return;
   if (await handleConnectedFolderRegistryRoutes(request)) return;
   if (await handleConnectedFolderAutomationRoutes(request)) return;
   if (await handleConnectedFolderAppearanceRoutes(request)) return;
@@ -609,15 +545,16 @@ async function handleRequest(state: LocalApiState, req: IncomingMessage, res: Se
   if (await handleVolumeAndTrashRoutes(request)) return;
   if (await handleFileRoutes(request)) return;
   if (await handleHistoryRoutes(request)) return;
+  if (await handleModelDefaultsRoutes(request)) return;
   if (await handleAiModelRoutes(request)) return;
-  if (await handleCapabilityRoutes(request)) return;
+  if (await handleComputerControlRoutes(request)) return;
+  if (await handleChildRoutes(request)) return;
   if (await handleChatRoutes(request)) return;
   if (await handleAmpleFileAgentRoutes(request)) return;
   if (await handleRequestRoutes(request)) return;
   if (await handleEventStreamRoutes(request)) return;
   if (await handleOverviewRoutes(request)) return;
   if (await handleSettingsRoutes(request)) return;
-  if (await handleExtensionUiRoutes(request)) return;
 
   throw notFound("Not found.");
 }

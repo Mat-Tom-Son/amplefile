@@ -8,6 +8,8 @@ import type {
   AutomationConnectedFolderRef,
 } from "../../../src/shared/automation-settings-view";
 import type { RecentlyDeletedResponse } from "../components/modals/RecentlyDeletedPane";
+import { harnessApps, type AppSetupState, type HarnessApp, type ManagedApp, type SetupRequest } from "../../../src/shared/harness-setup";
+import type { AgentHarness } from "../types";
 import type { DesktopUpdateStatus } from "../../../src/shared/desktop-ipc";
 
 /**
@@ -25,7 +27,7 @@ export const fixtureAvailableVersion: string = fixtureAppVersion.replace(/(\d+)$
 
 /** The update phases the preview can show with `&update=<phase>`. */
 export const fixtureUpdatePhases = ["not_available", "available", "downloading", "ready", "installing", "error"] as const satisfies readonly DesktopUpdateStatus["phase"][];
-export type FixtureUpdatePhase = typeof fixtureUpdatePhases[number];
+type FixtureUpdatePhase = typeof fixtureUpdatePhases[number];
 
 /** The `&update=` phase in a preview URL's query, or null when it names none of them. */
 export function fixtureUpdatePhaseFromQuery(search: string): FixtureUpdatePhase | null {
@@ -70,7 +72,6 @@ const keptUntil = (deletedAt: string, retentionDays = 30) => new Date(Date.parse
 export function buildFixtureRecentlyDeleted(): RecentlyDeletedResponse {
   const chatDeletedAt = "2026-11-03T21:14:00.000Z";
   const fileDeletedAt = "2026-11-01T16:42:00.000Z";
-  const skillDeletedAt = "2026-10-27T09:05:00.000Z";
   const connectedFolderDeletedAt = "2026-10-02T14:20:00.000Z";
   return {
     retentionDays: 30,
@@ -106,21 +107,6 @@ export function buildFixtureRecentlyDeleted(): RecentlyDeletedResponse {
         restorable: "in-place",
       },
       {
-        id: "trash-20261027090500-0c9b4f63",
-        kind: "skill",
-        reason: "skills.remove",
-        connectedFolderId: "amplefile-agent",
-        connectedFolderName: "Everywhere",
-        scope: "everywhere",
-        originalPath: "skills/meal-planner",
-        name: "meal-planner",
-        sizeBytes: 12_288,
-        deletedAt: skillDeletedAt,
-        restoreBy: keptUntil(skillDeletedAt),
-        receiptId: null,
-        restorable: "in-place",
-      },
-      {
         id: "trash-20261002142000-d83a6b05",
         kind: "connected-folder",
         reason: "connected-folders.delete",
@@ -149,7 +135,7 @@ const trip: AutomationConnectedFolderRef = { connectedFolderId: "fixture-trip", 
  * is on and watches Home projects, and "Budget check-in" is off and has not
  * run. One file the AmpleFile Agent wrote is ready to turn on.
  */
-export interface FixtureAutomationReads {
+interface FixtureAutomationReads {
   list: () => Promise<AutomationsResponse>;
   proposals: () => Promise<AutomationProposalsResponse>;
   show: (automationId: string) => Promise<AutomationDetailResponse>;
@@ -270,4 +256,79 @@ export function createFixtureAutomationReads(): FixtureAutomationReads {
       return history;
     },
   };
+}
+
+/** The AI agent apps the browser preview shows: two ready, one signed out, one not installed. */
+export function fixtureAiReady(): boolean {
+  return fixtureHarnesses().some(app => app.ready);
+}
+
+let defaultModel = { provider: "claudeAgent", id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5" };
+export function fixtureDefaultModel() { return defaultModel; }
+export function setFixtureDefaultModel(provider: string, id: string) {
+  const model = fixtureHarnesses().find(app => app.id === provider && app.ready)?.models.find(item => item.id === id);
+  if (model) defaultModel = { provider, id, name: model.name };
+}
+
+interface FixtureSetup { updating?: number; updated?: boolean; installed?: boolean; ready?: boolean; started: number; state?: AppSetupState }
+const setups = new WeakMap<Window, Map<HarnessApp, FixtureSetup>>();
+function fixtureOperations() {
+  const map = setups.get(window) ?? new Map<HarnessApp, FixtureSetup>();
+  setups.set(window, map);
+  return map;
+}
+
+export function changeFixtureSetup(app: ManagedApp, request: SetupRequest) {
+  const map = fixtureOperations();
+  const entry = map.get(app) ?? { started: 0 };
+  if (request.action === "cancel" || request.action === "submitCode") {
+    if (request.id !== entry.state?.id) return;
+    if (request.action === "submitCode") entry.ready = true;
+    entry.state = undefined;
+  } else if (!entry.state) {
+    entry.started = Date.now();
+    entry.state = { action: request.action, phase: "working", id: crypto.randomUUID() };
+  }
+  map.set(app, entry);
+}
+
+export function changeFixtureUpdate(app: HarnessApp, cancelId?: string) {
+  const map = fixtureOperations();
+  const entry = map.get(app) ?? { started: 0 };
+  if (cancelId === undefined) entry.updating ??= Date.now();
+  else if ((app === "codex" || app === "antigravity") && String(entry.updating) === cancelId) entry.updating = undefined;
+  map.set(app, entry);
+}
+
+export function fixtureHarnesses(): AgentHarness[] {
+  const none = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("ai") === "none";
+  const map = typeof window !== "undefined" ? fixtureOperations() : undefined;
+  const models: Record<string, Array<[string, string]>> = {
+    claudeAgent: [["claude-opus-5-5", "Claude Opus 5.5"], ["claude-sonnet-5-5", "Claude Sonnet 5.5"], ["claude-haiku-5-5", "Claude Haiku 5.5"]],
+    codex: [["gpt-5.5", "GPT-5.5"], ["gpt-5.5-mini", "GPT-5.5 Mini"]],
+    antigravity: [["gemini-pro", "Gemini Pro"]],
+    copilot: [["gpt-5.5", "GPT-5.5"]],
+    pi: [["claude-sonnet-5-5", "Claude Sonnet 5.5"]],
+  };
+  return Object.entries(harnessApps).map(([id, app]) => {
+    const entry = map?.get(id as ManagedApp);
+    if (entry?.updating && Date.now() - entry.updating >= 3000) { entry.updated = true; entry.updating = undefined; }
+    const setup = entry?.state;
+    if (entry && setup) {
+      const elapsed = Date.now() - entry.started;
+      if (setup.action === "install") {
+        if (id !== "copilot" && id !== "pi") setup.percent = Math.min(100, Math.floor(elapsed / 100));
+        if (elapsed >= 10_000) { entry.installed = true; entry.state = undefined; }
+      } else if (id === "antigravity") setup.phase = "code";
+      else if (elapsed >= 5000) { entry.ready = true; entry.state = undefined; }
+    }
+    const installed = entry?.installed ?? (none ? id === "antigravity" : id === "claudeAgent" || id === "codex");
+    const ready = entry?.ready ?? (installed && !none && (id === "codex" || id === "claudeAgent"));
+    const offer = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("appUpdates")?.split(",").includes(id);
+    const update = installed && offer && !entry?.updated ? { phase: entry?.updating ? "working" as const : "available" as const, version: "3.1.4",
+      cancelId: entry?.updating && (id === "codex" || id === "antigravity") ? String(entry.updating) : undefined } : undefined;
+    return { id, ...app, installed, ready, update, signedIn: installed ? ready : null, setup: entry?.state && { ...entry.state },
+      version: installed ? ({ claudeAgent: "2.4.1", codex: "0.61.0", antigravity: "1.3.0" }[id] ?? null) : null,
+      message: null, models: (models[id] ?? []).map(([id, name]) => ({ id, name })) };
+  });
 }

@@ -15,7 +15,7 @@ export type SearchPause = "stopped" | "limit";
 /** How many results one run gathers before it pauses: far more than a real search finds. */
 export const searchResultsPerRun = 10_000;
 
-export interface SearchProgress {
+interface SearchProgress {
   status: "searching" | "done";
   paused: SearchPause | null;
   /** Results found so far. */

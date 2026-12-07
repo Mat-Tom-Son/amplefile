@@ -1,9 +1,8 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
 import { homedir } from "node:os";
-import { createReadStream, existsSync, lstatSync, type Dirent, type Stats } from "node:fs";
+import { constants, createReadStream, existsSync, lstatSync, type Dirent, type Stats } from "node:fs";
 import {
-  copyFile,
   mkdir,
   lstat,
   open,
@@ -41,6 +40,7 @@ import { isAlwaysHiddenConnectedFolderEntry, isConnectedFolderIgnored, readConne
 import { containsReservedConnectedFolderPathSegment } from "./connected-folder-path-policy.js";
 import { isHomeFolder, isSystemHiddenEntry } from "./hidden-entries.js";
 import { usualMacPath, withoutMacDataVolumeName } from "./mac-data-volume.js";
+import { comparableContains, comparableForms, comparablePath, comparableSpelling, existingRealPath } from "./path-comparison.js";
 import { productIdentity } from "../shared/product-identity.js";
 import { copyItemTo, freeDestination, isInside as isInsideTransfer } from "./file-transfer.js";
 import { isMacPackageName } from "../shared/mac-packages.js";
@@ -372,7 +372,7 @@ export async function beginConnectedFolderRemoval(
         throw new Error("A Connected Folder removal with a different folder disposition is already in progress.");
       }
       if (existing.storage === "managed" && existing.folderDisposition !== "preserve") {
-        assertNoNestedConnectedFolderDeletion(registry, existing.connectedFolderId, existing.connectedFolderRoot);
+        await assertNoNestedConnectedFolderDeletion(registry, existing.connectedFolderId, existing.connectedFolderRoot);
       }
       return structuredClone(existing);
     }
@@ -385,7 +385,7 @@ export async function beginConnectedFolderRemoval(
     // deletion machinery has nothing to act on.
     const preserveManagedFolder = connectedFolder.location.storage === "managed" && requestedDisposition === "preserve";
     const base = connectedFolder.location.storage === "managed" && !preserveManagedFolder ? resolve(managedBase) : null;
-    if (base) assertNoNestedConnectedFolderDeletion(registry, connectedFolder.id, connectedFolderRoot);
+    if (base) await assertNoNestedConnectedFolderDeletion(registry, connectedFolder.id, connectedFolderRoot);
     if (base && (samePath(connectedFolderRoot, base) || !pathContains(base, connectedFolderRoot))) {
       throw new Error("AmpleFile will only delete a managed Connected Folder inside its registered managed-content folder.");
     }
@@ -431,7 +431,7 @@ export async function finalizeConnectedFolderRemoval(
     }
     validateConnectedFolderRemovalIntent(intent);
     if (intent.storage === "managed" && intent.folderDisposition !== "preserve") {
-      assertNoNestedConnectedFolderDeletion(registry, intent.connectedFolderId, intent.connectedFolderRoot);
+      await assertNoNestedConnectedFolderDeletion(registry, intent.connectedFolderId, intent.connectedFolderRoot);
     }
     const operations = removalIo(io);
     let deleted = false;
@@ -732,7 +732,7 @@ export interface ConnectedFolderFilePreview {
   sizeBytes: number;
 }
 
-export async function getConnectedFolderFilePreview(connectedFolderRoot: string, relativePath: string): Promise<ConnectedFolderFilePreview> {
+export async function getConnectedFolderFilePreview(connectedFolderRoot: string, relativePath: string, maxTextBytes = previewTextByteLimit): Promise<ConnectedFolderFilePreview> {
   const root = ensureSafeConnectedFolderRoot(connectedFolderRoot);
   const path = resolveConnectedFolderPath(root, relativePath);
   const info = await stat(path).catch(() => null);
@@ -751,17 +751,19 @@ export async function getConnectedFolderFilePreview(connectedFolderRoot: string,
       ? { kind: "pdf", sizeBytes: info.size }
       : { kind: "none", reason: "too-large", sizeBytes: info.size };
   }
-  const handle = await open(path, "r");
+  const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
-    const bytes = Buffer.alloc(Math.min(info.size, previewTextByteLimit));
+    const opened = await handle.stat();
+    if (!opened.isFile()) return { kind: "none", reason: "binary", sizeBytes: 0 };
+    const bytes = Buffer.alloc(Math.min(opened.size, maxTextBytes, previewTextByteLimit));
     const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0);
     const head = bytes.subarray(0, bytesRead);
-    if (previewLooksBinary(head)) return { kind: "none", reason: "binary", sizeBytes: info.size };
-    const truncated = info.size > previewTextByteLimit;
+    if (previewLooksBinary(head)) return { kind: "none", reason: "binary", sizeBytes: opened.size };
+    const truncated = opened.size > bytesRead;
     // A bounded read can split a UTF-8 sequence; drop the dangling
     // replacement character rather than rendering it as content.
     const content = truncated ? head.toString("utf8").replace(/�+$/, "") : head.toString("utf8");
-    return { kind: "text", content, truncated, sizeBytes: info.size };
+    return { kind: "text", content, truncated, sizeBytes: opened.size };
   } finally {
     await handle.close();
   }
@@ -1171,10 +1173,11 @@ async function registerConnectedFolderIdentity(input: Omit<ConnectedFolderSummar
   return withRegistryOwnershipMutation(() => registrationRoots(connectedFolderRoot), async (claim) => {
     claim(connectedFolderRoot);
     const registry = await readRegistry();
-    if (registry.pendingRemovals.some((intent) => intent.storage === "managed"
-      && intent.folderDisposition !== "preserve" && !samePath(intent.connectedFolderRoot, connectedFolderRoot)
-      && pathContains(intent.connectedFolderRoot, connectedFolderRoot))) {
-      throw Object.assign(new Error("This folder belongs to a Connected Folder that is still being removed. Wait for its cleanup before registering it."), { status: 409, statusCode: 409 });
+    for (const intent of registry.pendingRemovals) {
+      if (intent.storage === "managed" && intent.folderDisposition !== "preserve" && !samePath(intent.connectedFolderRoot, connectedFolderRoot)
+        && (await pathsInsideFolder(intent.connectedFolderRoot, [connectedFolderRoot])).length) {
+        throw Object.assign(new Error("This folder belongs to a Connected Folder that is still being removed. Wait for its cleanup before registering it."), { status: 409, statusCode: 409 });
+      }
     }
     const existing = registry.connectedFolders.find((connectedFolder) => samePath(connectedFolder.connectedFolderRoot, connectedFolderRoot));
     if (existing) {
@@ -1479,11 +1482,15 @@ const activeOwnershipClaims = new Set<HistoryGateClaim & { kind: "ownership" }>(
 type HistoryGateClaim = { kind: "history"; roots: string[] } | { kind: "ownership"; roots: string[] };
 const historyGateWaiters: Array<{ claim: HistoryGateClaim; grant: () => void }> = [];
 
+async function historyClaimPaths(roots: readonly string[]): Promise<string[]> {
+  return [...new Set((await Promise.all(roots.map(root => comparableForms(root)))).flat())];
+}
+
 /** A capture or restore on `historyRoot` reads the registrations nested in it,
  * so a registration change conflicts with History on a root that contains one
  * of its roots, sits inside one, or is one. */
 function ownershipOverlapsHistory(roots: readonly string[], historyRoot: string): boolean {
-  return roots.some((root) => pathContains(root, historyRoot) || pathContains(historyRoot, root));
+  return roots.some(root => comparableContains(root, historyRoot) || comparableContains(historyRoot, root));
 }
 
 /** History on one root runs one at a time and beside History on other roots;
@@ -1570,7 +1577,7 @@ export async function withConnectedFolderHistoryOperation<T>(connectedFolderRoot
  */
 export async function withConnectedFolderHistoryOperations<T>(connectedFolderRoots: readonly string[], operation: () => Promise<T>): Promise<T> {
   const held = historyContext.getStore();
-  const roots = [...new Set(connectedFolderRoots.map((root) => resolve(root)))].filter((root) => !held?.has(root));
+  const roots = (await historyClaimPaths(connectedFolderRoots)).filter(root => !held?.has(root));
   if (!roots.length) return operation();
   const claim: HistoryGateClaim = { kind: "history", roots };
   if (held?.size || ownershipContext.getStore()) {
@@ -1607,7 +1614,7 @@ async function withRegistryOwnershipMutation<T>(
       if (!claimed.some((item) => samePath(item, root))) throw new OwnershipClaimTooNarrow(resolve(root));
     };
     try {
-      return await withOwnershipClaim({ kind: "ownership", roots: claimed }, () => operation(claimRoot));
+      return await withOwnershipClaim({ kind: "ownership", roots: await historyClaimPaths(claimed) }, () => operation(claimRoot));
     } catch (error) {
       if (!(error instanceof OwnershipClaimTooNarrow) || attempt >= 4) {
         if (error instanceof OwnershipClaimTooNarrow) throw historyBusyError("Connected Folder registrations kept changing. Try again.");
@@ -1629,8 +1636,9 @@ async function withOwnershipClaim<T>(claim: HistoryGateClaim & { kind: "ownershi
   finally { releaseHistoryClaim(claim); }
 }
 
-function assertNoNestedConnectedFolderDeletion(registry: ConnectedFolderRegistry, connectedFolderId: string, connectedFolderRoot: string): void {
-  if (registry.connectedFolders.some((nested) => nested.id !== connectedFolderId && pathContains(connectedFolderRoot, nested.connectedFolderRoot))) {
+async function assertNoNestedConnectedFolderDeletion(registry: ConnectedFolderRegistry, connectedFolderId: string, connectedFolderRoot: string): Promise<void> {
+  const others = registry.connectedFolders.filter(folder => folder.id !== connectedFolderId).map(folder => folder.connectedFolderRoot);
+  if ((await pathsInsideFolder(connectedFolderRoot, others)).length) {
     throw Object.assign(new Error("Remove the nested Connected Folder registrations before deleting this Connected Folder."), { status: 409, statusCode: 409 });
   }
 }
@@ -1654,7 +1662,7 @@ export async function registeredConnectedFolderOutline(): Promise<Array<{ id: st
  * registered Connected Folder, or on anything inside one: that content belongs to the
  * nested Connected Folder's own Worker and History.
  */
-async function assertOutsideNestedFolders(connectedFolderRoot: string, relativePath: string): Promise<void> {
+export async function assertOutsideNestedFolders(connectedFolderRoot: string, relativePath: string): Promise<void> {
   const path = comparableRelative(relativePath);
   if (!path) return;
   for (const nested of await nestedRegisteredConnectedFolderPaths(connectedFolderRoot)) {
@@ -1702,15 +1710,33 @@ function boundaryKeys(boundaries: ReadonlySet<string>): Set<string> {
 
 export function comparableRelative(value: string): string {
   const normalized = normalizeRelative(value).split("/").filter((part) => part && part !== ".").join("/");
-  return process.platform === "darwin" || process.platform === "win32" ? normalized.toLocaleLowerCase() : normalized;
+  return comparableSpelling(normalized);
 }
 
 /** Includes pending removals: their content is still separately owned. */
 export async function nestedRegisteredConnectedFolderPaths(connectedFolderRoot: string): Promise<string[]> {
-  const root = resolve(connectedFolderRoot);
   const registry = await readRegistry();
-  return registry.connectedFolders.filter((connectedFolder) => !samePath(root, connectedFolder.connectedFolderRoot) && pathContains(root, connectedFolder.connectedFolderRoot))
-    .map((connectedFolder) => normalizeRelative(relative(root, connectedFolder.connectedFolderRoot)));
+  return (await pathsInsideFolder(connectedFolderRoot, registry.connectedFolders.map(folder => folder.connectedFolderRoot))).filter(Boolean);
+}
+
+/** Relative paths owned by the root as written or resolved, including the empty path for the root itself. */
+async function pathsInsideFolder(connectedFolderRoot: string, candidates: string[]): Promise<string[]> {
+  if (!candidates.length) return [];
+  const root = resolve(connectedFolderRoot);
+  const realRoot = await existingRealPath(root);
+  function boundary(parent: string, child: string): string[] {
+    const from = comparablePath(parent);
+    const to = comparablePath(child);
+    if (!comparableContains(from, to)) return [];
+    // Keep the nested folder's name as written even when its parent's spelling differs.
+    const depth = parent.split(sep).filter(Boolean).length;
+    return [child.split(sep).filter(Boolean).slice(depth).join("/")];
+  }
+  const paths = await Promise.all(candidates.map(async nested => [
+    ...boundary(root, nested),
+    ...boundary(realRoot, await existingRealPath(nested)),
+  ]));
+  return [...new Set(paths.flat())];
 }
 
 /** Moves only this product's machine-local state. A marker makes a crash before

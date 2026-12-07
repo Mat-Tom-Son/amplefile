@@ -13,7 +13,6 @@ import {
   type AmpleFileRecentlyDeletedManifest,
   type AmpleFileRecentlyDeletedStoreOptions,
 } from "../src/local/recently-deleted-store.js";
-import { configureAmpleFileStateRoot, ampleFileStateRoot, ampleFileRecentlyDeletedRoot } from "../src/local/state-paths.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -52,53 +51,6 @@ async function rejectsRecentlyDeletedError(promise: Promise<unknown>, code: Ampl
   return caught;
 }
 
-/**
- * Plants an entry the way an earlier build kept Connected Folder app data, a
- * Release, or App Studio history: a complete manifest beside its payload file
- * or folder.
- */
-async function plantOldAppEntry(
-  root: string,
-  id: string,
-  kind: "app-storage" | "app-retained" | "app-release" | "app-studio",
-  restoreBy = "2099-01-01T00:00:00.000Z",
-): Promise<string> {
-  const entryPath = join(root, "recently-deleted", "entries", id);
-  await mkdir(join(entryPath, "payload"), { recursive: true });
-  const appData = {
-    kind: "app-data", appId: "quotes", appDigest: "a".repeat(64), featureInstallationId: "feature-installation_test",
-    runtimeInstanceId: "runtime-instance_test", dataNamespaceId: "data-namespace_test", sourceConnectedFolderId: "connected-folder_source",
-    projectId: "project_quotes", releaseDigest: null,
-  };
-  const payload = kind === "app-release"
-    ? { kind: "app-release", projectId: "project_quotes", releaseDigest: `sha256:${"c".repeat(64)}`, displayVersion: "1.0.0", sourceConnectedFolderId: "connected-folder-1" }
-    : kind === "app-studio"
-      ? { kind: "app-studio", connectedFolderId: "connected-folder-1", projectId: "project_quotes" }
-      : kind === "app-retained" ? { ...appData, retainedDataId: "retained-data_1" } : appData;
-  if (kind === "app-studio") {
-    await mkdir(join(entryPath, "payload", "app-studio"), { recursive: true });
-    await writeFile(join(entryPath, "payload", "app-studio", "studio.json"), "{}");
-  } else {
-    await writeFile(join(entryPath, "payload", kind === "app-release" ? "app-release.json" : "app-data.json"), "{}");
-  }
-  await writeManifest(entryPath, {
-    version: 1, id, kind,
-    reason: kind === "app-release" ? "apps.release.delete" : kind === "app-studio" ? "apps.connected-folder.removed" : kind === "app-retained" ? "apps.retained.purge" : "apps.storage.clear",
-    connectedFolderId: "connected-folder-1", originalPath: "quotes/data-namespace_test", sizeBytes: 2,
-    deletedAt: "2026-11-01T00:00:00.000Z", restoreBy, receiptId: null, payload, complete: true,
-  });
-  return entryPath;
-}
-
-test("ampleFileTrashRoot lives under the state root", () => {
-  configureAmpleFileStateRoot("/tmp/amplefile-recently-deleted-state-root");
-  try {
-    assert.equal(ampleFileRecentlyDeletedRoot(), join(ampleFileStateRoot(), "recently-deleted"));
-  } finally {
-    configureAmpleFileStateRoot(undefined);
-  }
-});
-
 test("identity-preserving restores refuse a destination occupied while queued and keep the recovery entry", async (t) => {
   const root = await sandbox(t);
   const store = await openStore(root);
@@ -124,59 +76,6 @@ test("identity-preserving restores refuse a destination occupied while queued an
   const kept = await store.get(second.id);
   assert.ok(kept);
   assert.equal(await readFile(kept.payloadPath, "utf8"), "second transcript\n");
-});
-
-test("a removed Skill is kept as a whole folder with its scope, survives reopen, and goes back as an identity", async (t) => {
-  const root = await sandbox(t);
-  const store = await openStore(root);
-  const skillDir = join(root, "skills", "pack", "writer");
-  await mkdir(join(skillDir, "scripts"), { recursive: true });
-  await writeFile(join(skillDir, "SKILL.md"), "---\nname: writer\n---\n");
-  await writeFile(join(skillDir, "scripts", "run.sh"), "#!/bin/sh\n");
-
-  await rejectsRecentlyDeletedError(store.moveTreeToRecentlyDeleted({
-    kind: "skill", reason: "skills.remove", sourcePath: skillDir, connectedFolderId: "amplefile-agent",
-    originalPath: "pack/writer", receiptId: null,
-  }), "INPUT_INVALID", /names the scope/);
-  await rejectsRecentlyDeletedError(store.moveTreeToRecentlyDeleted({
-    kind: "folder", reason: "skills.remove", sourcePath: skillDir, connectedFolderId: "amplefile-agent",
-    originalPath: "pack/writer", receiptId: null, skill: { scope: "everywhere", skillName: "writer" },
-  }), "INPUT_INVALID", /names the scope/);
-  assert.equal(existsSync(join(skillDir, "SKILL.md")), true, "a refused move leaves the Skill in place");
-
-  const entry = await store.moveTreeToRecentlyDeleted({
-    kind: "skill", reason: "skills.remove", sourcePath: skillDir, connectedFolderId: "amplefile-agent", connectedFolderName: "Everywhere",
-    displayName: "writer", originalPath: "pack/writer", receiptId: "settings:test", skill: { scope: "everywhere", skillName: "writer" },
-  });
-  assert.equal(existsSync(skillDir), false);
-  assert.deepEqual(entry.payload, { kind: "skill", scope: "everywhere", name: "writer", skillName: "writer" });
-  assert.equal(entry.payloadPath, join(entry.entryPath, "payload", "writer"));
-  assert.equal(entry.sizeBytes, "---\nname: writer\n---\n".length + "#!/bin/sh\n".length);
-  assert.equal((await readManifest(entry.entryPath)).kind, "skill");
-
-  const reopened = await openStore(root);
-  const listed = await reopened.get(entry.id);
-  assert.deepEqual(listed?.payload, entry.payload);
-
-  // Something already at the path is never collision-renamed into a second Skill.
-  await mkdir(skillDir, { recursive: true });
-  await rejectsRecentlyDeletedError(reopened.restoreTree(entry.id, { absolutePath: skillDir, onConflict: "error" }), "MOVE_FAILED", /already exists/);
-  await rm(skillDir, { recursive: true });
-  await rm(dirname(skillDir), { recursive: true });
-  const restored = await reopened.restoreTree(entry.id, { absolutePath: skillDir, onConflict: "error" });
-  assert.deepEqual(restored, { restoredPath: skillDir, renamed: false });
-  assert.equal(await readFile(join(skillDir, "scripts", "run.sh"), "utf8"), "#!/bin/sh\n");
-  assert.equal(await reopened.get(entry.id), null);
-
-  // A damaged Skill payload is reported, never guessed at.
-  const damaged = await reopened.moveTreeToRecentlyDeleted({
-    kind: "skill", reason: "skills.remove", sourcePath: skillDir, connectedFolderId: "connected-folder-test",
-    originalPath: "pack/writer", receiptId: null, skill: { scope: "connected-folder", skillName: "writer" },
-  });
-  await writeManifest(damaged.entryPath, { ...(await readManifest(damaged.entryPath)), payload: { kind: "skill", scope: "nowhere", name: "writer", skillName: "writer" } });
-  const listing = await reopened.list();
-  assert.deepEqual(listing.entries, []);
-  assert.match(listing.damaged[0]?.error ?? "", /invalid Skill payload/);
 });
 
 test("open creates the layout with default retention, keeps it across reopen, and bounds retention changes", async (t) => {
@@ -488,10 +387,7 @@ test("restoreTree puts a tree back, collision-renames, and removes the entry", a
   assert.deepEqual(renamedFolder, { restoredPath: join(connectedFolder, "drafts-2"), renamed: true });
   assert.equal(await readFile(join(connectedFolder, "drafts-2", "one.txt"), "utf8"), "one");
 
-  // App data an older build kept cannot be restored as a tree; relative destinations are refused before anything moves.
-  await plantOldAppEntry(root, "trash-20261101000000-0000a0d0", "app-storage");
-  await rejectsRecentlyDeletedError(store.restoreTree("trash-20261101000000-0000a0d0", { absolutePath: join(connectedFolder, "app.json") }), "INPUT_INVALID", /Connected Folder app/);
-  await rejectsRecentlyDeletedError(store.restoreTree("trash-20261101000000-0000a0d0", { absolutePath: "relative/path" }), "INPUT_INVALID", /absolute path/);
+  await rejectsRecentlyDeletedError(store.restoreTree(file.id, { absolutePath: "relative/path" }), "INPUT_INVALID", /absolute path/);
 });
 
 test("a failing restore leaves the entry intact", async (t) => {
@@ -583,37 +479,6 @@ test("a cross-device restore keeps a destination occupied while it was copying",
   assert.deepEqual((await store.list()).entries, []);
 });
 
-test("entries older builds kept for Connected Folder apps still list, expire, and delete now, but never restore", async (t) => {
-  const root = await sandbox(t);
-  const store = await openStore(root, { now: () => new Date("2026-11-08T00:00:00.000Z") });
-  const ids = {
-    "app-storage": "trash-20261101000000-0000a001",
-    "app-retained": "trash-20261101000000-0000a002",
-    "app-release": "trash-20261101000000-0000a003",
-    "app-studio": "trash-20261101000000-0000a004",
-  } as const;
-  const paths: Record<string, string> = {};
-  for (const [kind, id] of Object.entries(ids)) {
-    paths[kind] = await plantOldAppEntry(root, id, kind as keyof typeof ids, kind === "app-retained" ? "2026-11-02T00:00:00.000Z" : "2099-01-01T00:00:00.000Z");
-  }
-
-  const listing = await store.list();
-  assert.deepEqual(listing.damaged, [], "an old app entry never reads as damaged");
-  assert.deepEqual(listing.entries.map((entry) => entry.kind).sort(), ["app-release", "app-retained", "app-storage", "app-studio"]);
-  const studio = listing.entries.find((entry) => entry.kind === "app-studio")!;
-  assert.equal(studio.payloadPath, join(paths["app-studio"]!, "payload", "app-studio"));
-  for (const id of Object.values(ids)) {
-    await rejectsRecentlyDeletedError(store.restoreTree(id, { absolutePath: join(root, "anywhere") }), "INPUT_INVALID", /cannot be restored/);
-  }
-  assert.equal(existsSync(join(paths["app-storage"]!, "payload", "app-data.json")), true, "a refused restore keeps the files");
-
-  // Delete now still works, and retention still removes what expired.
-  assert.deepEqual(await store.remove(ids["app-release"]), { removed: true });
-  const purged = await store.purgeExpired(new Date("2026-11-08T00:00:00.000Z"));
-  assert.deepEqual(purged.purged, [ids["app-retained"]]);
-  assert.deepEqual((await store.list()).entries.map((entry) => entry.id).sort(), [ids["app-storage"], ids["app-studio"]]);
-});
-
 test("retention purge erases only expired entries, keeps held entries, and runs once per interval", async (t) => {
   const root = await sandbox(t);
   let clock = new Date("2026-09-10T00:00:00.000Z");
@@ -698,24 +563,6 @@ test("a tree the store cannot fully list is held by retention and by Delete now"
   } finally {
     for (const path of locked) await chmod(path, 0o700).catch(() => undefined);
   }
-});
-
-test("a hold reason this build does not record loads without its hold", async (t) => {
-  const root = await sandbox(t);
-  const store = await openStore(root);
-  const connectedFolder = join(root, "connected-folder");
-  await mkdir(join(connectedFolder, "kept"), { recursive: true });
-  await writeFile(join(connectedFolder, "kept", "work.txt"), "work");
-  const entry = await store.moveTreeToRecentlyDeleted({ kind: "folder", reason: "files.delete", sourcePath: join(connectedFolder, "kept"), connectedFolderId: "connected-folder-1", originalPath: "kept", receiptId: null });
-  // An earlier build could record this reason; it holds nothing now.
-  await writeManifest(entry.entryPath, { ...await readManifest(entry.entryPath), held: { reason: "legacy-metadata", noticedAt: entry.deletedAt } });
-
-  const listing = await store.list();
-  assert.deepEqual(listing.damaged, []);
-  assert.deepEqual(listing.entries.map((item) => item.id), [entry.id]);
-  assert.equal(listing.entries[0]!.held, undefined);
-  assert.deepEqual(await store.remove(entry.id), { removed: true });
-  assert.equal(existsSync(entry.entryPath), false);
 });
 
 test("a Connected Folder's folder travels with its History state and both come back", async (t) => {
@@ -927,4 +774,40 @@ test("entry ids are validated before any path is touched", async (t) => {
   await rejectsRecentlyDeletedError(store.moveTreeToRecentlyDeleted({
     kind: "file", reason: "files.delete", sourcePath: join(root, "x"), connectedFolderId: "connected-folder-1", originalPath: "x", receiptId: null, uncovered: [{ path: "x", reason: "gone" as never }],
   }), "INPUT_INVALID");
+});
+
+test("a cross-volume deletion keeps an original edited while its copy is being made", async (t) => {
+  const root = await sandbox(t);
+  const source = join(root, "drafts");
+  await mkdir(source);
+  await writeFile(join(source, "chapter"), "first");
+  const store = await openStore(root, {
+    io: {
+      async rename(from, to) {
+        if (from === source) throw exdevError();
+        await rename(from, to);
+      },
+      async cp(from, to, options) {
+        await cp(from, to, options);
+        await writeFile(join(from, "chapter"), "revised");
+      },
+    },
+  });
+  await rejectsRecentlyDeletedError(store.moveTreeToRecentlyDeleted({
+    kind: "folder", reason: "files.delete", sourcePath: source, connectedFolderId: "notes", originalPath: "drafts", receiptId: null,
+  }), "MOVE_FAILED", /could not be verified/);
+  assert.equal(await readFile(join(source, "chapter"), "utf8"), "revised");
+  assert.deepEqual((await store.list()).entries, []);
+});
+
+test("opening Recently Deleted leaves content outside a linked staging directory alone", async t => {
+  const root = await sandbox(t);
+  const outside = join(root, "ordinary-folder");
+  const store = await openStore(root);
+  await mkdir(outside);
+  await writeFile(join(outside, "notes.txt"), "keep");
+  await rm(join(store.rootPath, "incoming"), { recursive: true });
+  await symlink(outside, join(store.rootPath, "incoming"));
+  await rejectsRecentlyDeletedError(openStore(root), "STORE_DAMAGED", /ordinary folder/);
+  assert.equal(await readFile(join(outside, "notes.txt"), "utf8"), "keep");
 });

@@ -26,14 +26,12 @@ organizing metaphor.
 | **Files** | The ordinary folder contents shown for a Connected Folder. | Files are not a separate container or proprietary format. |
 | **Chats** | Conversations grounded in one Connected Folder. | A Chat does not automatically receive every file in the Connected Folder. |
 | **History** | Restore points and recoverable changes for a Connected Folder. | It is distinct from Chat history. |
-| **Worker** | The Pi-powered helper in a Connected Folder. | Provider connections are configured in Settings and stay machine-local; model choices are saved separately for each Connected Folder and for the AmpleFile Agent, apart from Connected Folder content. |
+| **Worker** | The AI helper in a Connected Folder, run by an AI agent app on this Mac (Claude Code, Codex, Antigravity, GitHub Copilot, or Pi). | Each app keeps its own sign-in; model choices are saved separately for each Connected Folder and for the AmpleFile Agent, apart from Connected Folder content. |
 | **Role** | What a Connected Folder is for: a one-line purpose and, optionally, what to ask it for, what it produces, and what it accepts. A person or the Worker writes it, and the AmpleFile Agent and a parent's Worker read it to route work. | It lives in the folder's own `.amplefile/role.json`, so it is portable, and it is the one thing a Connected Folder says about itself for others to read. It describes the folder; a person's lasting preferences for how to work there stay in Worker instructions, and a Role grants no access to anything. |
-| **Skills & Extensions** | One dialog, opened from the Action menu, to discover and manage what the Workers and the AmpleFile Agent can do. | It groups Skills and Extensions and is pinned to the Connected Folder it was opened from. |
-| **Skill** | A reusable way of working that helps the agent approach a task. | A Skill may contain executable scripts and is not merely a document. |
-| **Extension** | An executable capability or connection available to the agent. | It has a stronger trust implication than an ordinary file. |
+| **Computer Control** | Seeing the screen and using the mouse and keyboard, for a Worker or the AmpleFile Agent, once the person allows it in Settings → Computer Control. | It is not a continuous recorder, and its setup never happens inside a Chat. |
 | **AmpleFile Agent** | The agent above all Connected Folders: one conversation scope, shown in the menu-bar popover. | It is not a Connected Folder or a second Worker ([what it is](amplefile-agent-and-cli.md#what-the-amplefile-agent-is)). |
 | **Automation** | A declared, inert-until-enabled set of deterministic steps that move work between Connected Folders on a reviewed trigger. | App code runs it, never a Worker conversation, and nothing Automation-shaped is written into any Connected Folder. |
-| **Recently Deleted** | The machine-local holding place for anything AmpleFile removed that History could not restore (files, folders, a managed Connected Folder's folder, a deleted Chat, and a removed imported Skill), kept for a retention window and restorable from Settings or the CLI. | It is not a Connected Folder, not portable, not a backup, and never empties on a verb; only retention purges it. It is not the computer's Trash either: what is moved to the Trash from a Standard Folder, an other folder, or any app is in the window's **Trash**, which the person can empty. |
+| **Recently Deleted** | The machine-local holding place for anything AmpleFile removed that History could not restore (files, folders, a managed Connected Folder's folder, and a deleted Chat), kept for a retention window and restorable from Settings or the CLI. | It is not a Connected Folder, not portable, not a backup, and never empties on a verb; only retention purges it. It is not the computer's Trash either: what is moved to the Trash from a Standard Folder, an other folder, or any app is in the window's **Trash**, which the person can empty. |
 
 ## The file manager window
 
@@ -53,16 +51,18 @@ other surface.
 - **Window:** a sidebar, a toolbar (Back and Forward, the folder's name,
   Icons or List, Action, the **Browser** button, Search, and the panel
   button), the folder's contents, and Finder's path bar (the disk down to
-  the selected item) with an item count and the space available on the
-  folder's drive ("12 items, 40.2 GB available"), then the Browser pane while a
+  the selected item), which carries no counts and shows only a search's
+  progress; while the browser is split it waits under the folder and rises
+  when the pointer is over the folder. Then the Browser pane while a
   browser tab is open, and the right panel. The panel button is the
   toolbar's last control, to the right of Search and nearest the panel: it
   hides the panel (**Hide Panel**) and shows it again (**Show Panel**). The
   toolbar's **Action** button (⋯) and right-clicking a Connected Folder in
   the sidebar offer **Customize Connected Folder**, **Organize**, **Show in
-  Finder** on Mac, **Skills & Extensions…**, **Disconnect…** (or **Delete Connected
-  Folder…** for a managed one), and **Settings…**. The sidebar menu also
-  offers **Open Terminal Here**. **Organize** opens the
+  Finder**, and **Disconnect…** (or **Delete Connected
+  Folder…** for a managed one); the sidebar's also
+  offers **Open Terminal Here**. The Action button shows for a Connected
+  Folder; **Settings** is a row at the sidebar's foot. **Organize** opens the
   panel and starts a Chat asking that Connected Folder's Worker to organize
   it, going to that Connected Folder first when another is shown. Dragging the edge beside the
   sidebar or the panel resizes it (double-click resets it; the widths are
@@ -82,19 +82,46 @@ other surface.
   **Standard Folders** (Desktop, Documents,
   Downloads, Pictures, the home folder by the account's name, and iCloud
   Drive), then **Connected Folders**, each drawn as a folder in its own color
-  with its chosen icon, then **Drives** (see **Drives**). A Standard Folder that is a Connected Folder appears
-  only under Connected Folders. Each heading has a **+** at its far right:
+  with its chosen icon, then **Drives** and **Chats**. A Standard Folder that is a Connected Folder appears
+  only under Connected Folders. The folder headings have a **+** at the far right:
   beside Standard Folders it adds any folder through the folder picker (kept
   on this computer only); beside Connected Folders it offers **New Connected
   Folder…** and **Connect Folder…**. Right-clicking a Standard Folder offers
-  **Open Terminal Here**, Show in Finder on Mac, **Connect This Folder**, and,
-  for one added with +, Remove from Sidebar. A Connected Folder's dot pulses while its Worker runs and
-  turns green when a Chat has a reply nobody has read; the same dots mark
-  History's Chat rows and the History tab.
-- **Update indicator:** while an update needs the person, the foot of the
-  sidebar holds one button with a dot in the window's accent. The foot sits
-  below the scrolling lists, in a band level with the path bar. It shows one
-  of these:
+  **Open Terminal Here**, Show in Finder, **Connect This Folder**, and, for one added with +, Remove
+  from Sidebar. The Recents, Trash, and drive sidebar menus also offer **Open in New Tab**. A Connected Folder's dot pulses while its Worker runs and
+  turns green when a Chat has an unread reply.
+- **Chats** sits below Drives and lists up to six Worker Chats across Connected
+  Folders. Each row leads with its Connected Folder’s chosen symbol in the folder’s
+  color, or a plain tinted folder when no symbol is chosen. The Chat title and
+  folder name sit beside it. **Question**, **New Reply**, and **Working** add a
+  badge at the icon’s lower right.
+  The detail line shows the status in color, then a middle dot and the folder
+  name. A Chat without a status shows just the folder name. The row’s tooltip
+  and accessible name spell out **Asked You a Question**. Chats appear in that order,
+  newest first within each group, followed by the other Chats by recency.
+  While the pointer or keyboard focus is inside Chats, status updates appear
+  in place. Rows glide into their new order once both have left.
+  **Show All** expands the list in place. Folding the section shows the
+  number of Chats with questions or unread replies; the window remembers
+  the disclosure on this computer. The section appears with the first Chat.
+  Click a Chat to open its panel in a tab showing its Connected Folder. If
+  no tab shows that folder, the front tab goes to its root. The **+** starts
+  a message in the Connected Folder shown. A row’s **⋯** or right-click
+  menu offers **Rename…** and **Delete…**. Confirming deletion moves the Chat
+  to Recently Deleted.
+- **Settings:** the foot of the sidebar, below the scrolling lists, ends
+  with a **Settings** row with a gear, drawn as the rows above it are and
+  starting at the section headings' inset. It opens Settings. No rule is
+  drawn above the foot.
+- **AI agent app updates** appear in the sidebar foot, one row per installed
+  app with an available update. **Update Claude Code**, for example, runs
+  the update in place. The row shows progress, offers **Try Again** after a
+  failure, and leaves when the update finishes. The × that appears on hover
+  hides that version's row on this computer until a newer version arrives;
+  Settings still offers the update. The sidebar asks the AI agent apps for
+  new versions shortly after launch and every 30 minutes.
+- **AmpleFile’s update** sits directly above Settings, below the AI agent app
+  updates. Its button shows one of these:
   - **Update Available** with the version. A click downloads the update, and
     AmpleFile then restarts into it on its own.
   - **Downloading** with its progress. A click opens Settings → About.
@@ -117,8 +144,8 @@ other surface.
   keeps what it showed before. A screen reader hears when an update becomes
   available, becomes ready, or fails. At the sidebar's narrowest the label
   shortens (Update, Restart, Restarting, Failed). While AmpleFile is up to
-  date or has no updater, the sidebar shows nothing there. **AmpleFile >
-  Check for Updates…** and Settings → About are where to check.
+  date or has no updater, its own row is hidden. **AmpleFile >
+  Check for Updates…** and Settings → About are where to check. If About cannot read the updater’s status, **Try Again** reads it again.
 - **Nested Connected Folders:** a Connected Folder registered inside another
   sits under it, indented, behind a caret in the left gutter. The caret (or
   the arrow keys) shows and hides the Connected Folders inside, the sidebar
@@ -150,7 +177,7 @@ other surface.
   opens by its path from the disk, which the path bar names first. Opening a
   folder that is a Standard Folder shows that Standard Folder. An other folder
   has no sidebar row, so no row is highlighted; Back and Forward, the path
-  bar, the toolbar's title, and the item count work as anywhere else.
+  bar, and the toolbar's title work as anywhere else.
   Nothing is registered and nothing is kept about it: the panel offers
   **Connect This Folder** for the folder shown (never for the
   disk itself), in a card under Info. The path policy is the same as everywhere: no path through
@@ -209,7 +236,7 @@ other surface.
   still in the Trash. The list is read again each
   time it is shown, when the window comes back, and when this window moves
   something to the Trash. Search filters it by name. On a Mac the list needs
-  Full Disk Access and says so when it is missing; macOS keeps no record of
+  Full Disk Access. If the list cannot be read, **Try Again** reads it again and the Mac app offers **Open Trash in Finder**. The list headings and deletion controls appear after a successful read. macOS keeps no record of
   where an item came from that AmpleFile can read, so Put Back there points
   to Finder and the rest works. There a drive's Trash is read from a disk,
   never from a network share, and the list and the Empty Trash result name
@@ -222,8 +249,9 @@ other surface.
   (from the top of a place, the folder above it, down to the disk),
   Command-Delete, Return to rename, typing to jump to a name, and the
   Copy, Cut, Paste, and Duplicate keys under **Finder's file actions**).
+  Icon view wraps names to two lines and expands a selected name in full.
   On desktops with the built-in Preview, it follows the selected file and
-  reloads when the listing reports a change in its size or modification time.
+  reloads when the listing reports a change in its size or modification time. **Try Again** rereads a file whose preview failed.
   Shift–Arrow extends or shrinks the selection from its starting item. Repeating
   a letter cycles through matching names when no filename starts with the longer prefix.
   Double-click opens a folder here and a file in its default app; an
@@ -257,7 +285,9 @@ other surface.
   top, **Trash**, or **Recents**); two tabs on different folders of the same
   name each add as few of the folders above as tell them apart, as **Notes —
   Lab** and **Notes — Work**, and the full path is its tooltip. Tabs reorder
-  by dragging within their own window. Items dropped on a tab move or copy into its folder under the
+  by dragging within their own window. Right-click a tab for **Close Tab**,
+  **Close Other Tabs**, or **Close Tabs to the Right**. With the strip focused, Left and Right
+  select adjacent tabs and Home and End select the first and last. Items dropped on a tab move or copy into its folder under the
   same rules as dropping on the list, and items held over a tab bring it to
   the front. The tabs, their folders, Back and Forward, and the one in front
   come back when the window reopens, from this computer only, each window
@@ -287,8 +317,11 @@ other surface.
   shown when nothing is selected.
 - **Folder sizes:** Info measures the folder it describes (a selected folder,
   a folder selected in Search, or the folder shown), saying **Calculating…** meanwhile,
-  then its size and how many items it holds. **Recalculate** measures that folder
-  again. Other selections can reuse a recent measurement. The host
+  then its size and how many items it holds. At the top of a Connected Folder
+  or Standard Folder, or in an other folder, **Calculate Size** beside the item
+  count starts the measurement, and the size takes its place. A size measured
+  this session stays when the person leaves Info and returns, and other
+  selections reuse it; a failed measurement offers **Try Again**. The host
   stops after 10 seconds or a million items; then Info says "At least …" and
   "More than … items". Why the figure is a minimum, and that some items could
   not be read or another drive attached inside is not counted, is on the Size
@@ -420,6 +453,8 @@ other surface.
     **Keep Both** (the " copy" name), **Skip**, **Replace**, or for two
     folders **Merge** (with what to do about same-named items inside), with
     **Apply to All** while more wait, and **Stop**, which does nothing.
+    If two transfers encounter a taken name, the window presents their
+    questions in order. Each answer applies only to its transfer.
     Apply to All never replaces a folder with a file or a file with a
     folder; those are replaced only when chosen for that item. Duplicate
     always keeps both with the " copy" name. An item that is, holds, or sits
@@ -510,7 +545,8 @@ other surface.
       checked, nothing is in two places, and nothing is set aside in
       Recently Deleted. An item that cannot leave its folder (the folder,
       or the item when it is a folder, cannot be changed) stays where it
-      was, whole, and the others still move.
+      was, whole, and the others still move. A drive that cannot claim the
+      destination name safely leaves the original in place.
     - **Across disks, it is copied, and then the original goes.** An item
       History could not keep all of, where the copy did not carry the rest
       or the rest is a Connected Folder's identity, leaves its Connected
@@ -611,13 +647,15 @@ other surface.
     damaged or password-protected archive says so.
 - **Path bar and Go to Folder:** clicking an item in the path bar copies its
   path; double-clicking a folder opens it, above the place's top too, where
-  it lives (see **Other folders**); a long path keeps the disk and its
+  it lives (see **Other folders**). A folder segment within the current place
+  offers **Open in New Tab** and, in the desktop app, **Open in New Window**.
+  A long path keeps the disk and its
   last four items whole with "…" between. The button at the bar's start, or
   ⇧⌘G, opens Go to Folder as Finder has it: a path field (a full path, "~/…",
   or a name inside the folder shown) over the names that complete it; Tab
   completes a suggestion, the arrow keys choose, and Return opens the chosen
   path. Escape dismisses the sheet even during a lookup. Editing the path
-  discards its old suggestions. A file's path opens its
+  discards its old suggestions and shows the result of the new lookup as it arrives. A file's path opens its
   folder with the file selected. It opens any folder or file on the
   computer, completes names in any folder, and says so plainly when nothing
   is at the path or it is hidden AmpleFile or Pi data.
@@ -663,12 +701,12 @@ other surface.
   person remembers; Return with nothing chosen does the same.
 - **Browser pane:** the built-in browser's tabs, under the folder's contents
   ([Built-in browser](built-in-browser.md#the-browser-pane)). The toolbar's
-  **Browser** button opens it with a new tab and shows or folds it afterward;
-  with no tab open the window has no pane. Its tab strip is always there
-  while a tab is open, and two buttons at the strip's end share the area: a
-  slider sets how much the folder and the browser each take, **Hide Folder**
-  gives the page the whole area, and **Hide Browser** folds the browser down
-  to its tab strip. The tabs belong to no Connected Folder: the sidebar and
+  **Browser** button turns it on, with a new tab if none is open, and off,
+  which puts it away with its tabs still open; with no tab open the window
+  has no pane. Three buttons at the strip's end choose its size, the one in
+  use pressed: **Hide Folder** gives the page the whole area, **Split View**
+  shows the folder above it with a slider between, and **Hide Browser** folds
+  the browser down to its tab strip. The tabs belong to no Connected Folder: the sidebar and
   the panel keep the Connected Folder shown, so a Chat can be watched beside
   the page its Worker is using. A tab a Worker opens arrives as the strip
   alone, with the running dot; the page shows a **Worker in …** marker that
@@ -680,21 +718,35 @@ other surface.
   larger thumbnail, an SVG shows itself; files show Where, Modified, and
   Size; folders add their measured size, see **Folder sizes**; a file of a
   Connected Folder adds up to five **Related** files from the index when it
-  has any). On Linux, Info also reads Created when the filesystem records it,
-  Permissions, Owner, and Group for the selected item. Info shows the Trash
-  item chosen in the Trash, or, at a Connected Folder's top
-  level, two tiles side by side, **Smart Search** (its state as one
+  has any). On Linux, Info also shows Created when available, Permissions, Owner, and Group. Items without a thumbnail show their icon beside their name and kind.
+  In Recents and Trash, Info describes the place or the selected item. Their
+  lists and search results have a fixed list view. A background click in these
+  lists offers no commands for the folder previously shown.
+  At a Connected Folder's top level its large icon, name, and a quiet line with
+  the item count (and its size once measured) sit centered above
+  two tiles side by side, **Smart Search** (its state as one
   mark: a green check when up to date, amber while it works, waits, or needs
   the person, red when search cannot open, gray when off) and **Customize**,
-  followed by its Automations with their
-  on/off switches, followed by the ready-made ones it has not turned on
-  ([Automations](automations.md)). Smart Search starts off. Choosing its tile enables indexing
+  followed by **Automations**: the folder's switches, including its ready-made
+  Automations ([Automations](automations.md)), open by default. Its heading
+  closes and opens them with a short animation, and AmpleFile remembers a
+  closed section on this computer. Smart Search starts off. Choosing its tile enables indexing
   for that folder. Once enabled, choosing the tile opens Smart Search in Customize.
-  **History** lists the Connected Folder's changes, then its Chats, newest
-  first, each row carrying its own day and time; each section shows its five
-  newest until **Show More**. A Chat row opens that Chat at its newest
-  messages. **Load Earlier Messages** shows another 50 at a time and
-  keeps the reader's place. A change offers **Undo** (a "Before …" restore
+  **History** lists file changes, newest first, with their dates and times.
+  **Show More** expands a long list, and **Try Again** retries a failed read.
+  Left and Right switch between focused panel tabs. In a Chat, the title
+  menu lists this Connected Folder’s Chats, newest first, with their activity
+  and the current Chat checked. **New Chat** opens the message box.
+  Back returns focus to the panel tab. In the window and the AmpleFile Agent popover,
+  a small grey mark at the right of the Chat header identifies the AI agent app
+  the Chat runs on: the running turn's app while a turn runs, otherwise the app of
+  the chosen model, so it changes with the model selector; with no chosen model it
+  shows the last turn's app. Hover over it for the app’s name. A delegated Chat
+  shows its own. The mark appears only when the app is known. Both the Worker Chat and the AmpleFile Agent popover read the newest
+  50 messages first. Opening or returning to either Chat follows the latest message
+while rows finish loading. Scrolling back reveals **Latest** to return to the
+end. **Load Earlier Messages** reads the preceding page
+  and keeps the reader's place. A change offers **Undo** (a "Before …" restore
   point) or **Restore**; with one
   file selected, History lists that file's versions, marks the **Current**
   one, and offers **Restore** on the others. Each runs at once and leaves its
@@ -714,15 +766,19 @@ other surface.
   message box: a card under Info says so and offers **Connect This Folder** for the folder
   shown (never the disk itself, or the Trash) and, with no AI connected,
   **Set Up AI…**.
-- **Suggested messages:** push buttons above the message box, on Info only,
-  that send at once: up to four, or two when the folder already has an
-  Automation on. With AI connected, they are written by the Connected
-  Folder's own model from the names in the folder shown and its recent Chat
-  titles, kept for 30 minutes or until those change; plain ones cover a
-  selection and the wait.
+- **Suggested requests** appear above the message box on Info. With nothing
+  selected, the Connected Folder’s chosen model (or the Worker Model) writes
+  up to four requests in the person’s words. The AmpleFile Engine gives it
+  names and kinds from the folder shown, short excerpts from up to three text
+  files, recent Chat titles and latest requests, the Role, and a bounded part
+  of the Worker instructions. The same call chooses ready-made Automations
+  for the card at the Connected Folder’s top level. Info waits briefly for
+  navigation to settle and keeps the answer for that folder path and model
+  during the session. Plain requests cover the wait, an unavailable model,
+  and a selection. Choosing a request sends it to the Worker.
 - **What the Worker changed:** after a Worker reply (an Automation's Chat
   step included), the files it added, moved, or changed carry a small dot in
-  the list. With no selection, the Connected Folder's **History** tab shows a
+  the list and icon view. With no selection, the Connected Folder's **History** tab shows a
   receipt above its changes, listing the first few filenames with **Undo** and
   **Done**. The receipt compares the turn's own "Before turn" and "After
   turn" restore points, so nothing changed after the reply (a paste, a move
@@ -740,7 +796,7 @@ other surface.
   sent. A folder
   connected while the window is open brings the panel to Info, so the card
   is in view.
-- **A message needs AI:** with no AI connected, sending from the message box,
+- **A message needs AI:** With no AI connected, sending from the message box,
   a suggestion, Organize, or Set Up for Me opens Set Up AI first and then
   sends.
 - **Notices:** one card for everything the window says, errors included: an
@@ -753,20 +809,21 @@ other surface.
   right-click menu offers Disconnect…; a linked folder and its files stay
   where they are, a managed one moves to Recently Deleted, and the host still
   refuses while its work needs it.
-- **Settings and dialogs:** Settings (⌘, or the Action menu), Skills &
-  Extensions, Connect AI, and the other dialogs open over the file manager in
+- **Settings and dialogs:** Settings (⌘, or the sidebar's Settings row), Connect AI,
+  and the other dialogs open over the file manager in
   its own look. The Settings window is a sidebar of pages beside grouped
   white cards on gray: line icons, a gray pill for the page shown, the page's
   name as its toolbar, groups as headings over white cards, and choices as
   the file manager's pop-up buttons, fields, switches, and segmented
-  controls; Skills & Extensions follows the same look. Settings →
+  controls. Settings →
   Appearance restyles the file manager (see
   [Application appearance](application-appearance.md)), and Settings'
   buttons open their targets in the file manager: a result file is shown
   selected where it lives. Shortcut Keys lists the file manager's keys.
 - **Customize Connected Folder** has the Connected Folder's Name, Icon, and
-  Color; its **Worker**, the model for new Chats and the Worker instructions
-  Settings → AI Models keeps for This Worker; its **Role** ([Roles](#roles));
+  Color; its **Worker**, the model for the Worker's next message (the same choice
+  Settings → AI Models shows in that Connected Folder's row) and the Worker
+  instructions; its **Role** ([Roles](#roles));
   and its **Smart Search**. It is drawn as Settings is, a heading over a card
   for each section. A chosen icon is stamped on the Connected Folder's folder
   as macOS draws a symbol on a folder
@@ -831,41 +888,57 @@ from the start. **New Connected Folder** is ⌥⌘N (Ctrl+Alt+N).
 
 ### First run
 
-A fresh profile opens on a short first run: a
-welcome that says what AmpleFile is, **Connect Your AI**, **Let Your Worker
-Use Your Mac** when the app includes Computer Control or the command line
-and something is not yet set up, and **Pick a Folder to Start
-With**, which offers Desktop, Documents, Downloads, and Pictures in one
-click beside Connect Folder and New Connected Folder. Every step has
-**Browse Files**, which leaves the welcome for good and opens the file
-manager at the home folder with nothing connected. Connecting a folder ends
-it too. A folder handed to AmpleFile by Finder or the Dock, a launcher, or
-the Linux file manager integration is shown at once, first run or not.
+The product tour opens once per profile over the file manager, including on
+the first launch after an update from a build without the tour. A folder
+handed to the app opens beneath it. **Skip**, Escape, or **Done** records
+completion on this computer. **Settings → About → Take the Tour** replays it.
+
+The tour starts with **AmpleFile**, which says what the app is, then **Connect
+Any Folder**, which explains that connecting a folder gives it a Worker and
+leaves its files where they are. With a Connected Folder already present, it
+highlights **Connected Folders** in the sidebar. With none, **Try a Folder**
+opens Documents. **Make the Folder** creates an ordinary folder named AmpleFile
+there, or selects the existing folder. Double-click the folder to open it,
+then click **Connect This Folder** in Info to register it in place as a linked
+Connected Folder. The tour points to its sidebar row. Its Chats travel with it
+in `.amplefile/conversations/`; model choices and History stay on this Mac.
+
+**Choose Another Folder…** offers other Standard Folders and **Choose a
+Folder…**. Open one and connect it through Info. **New Folder…** opens the
+usual form for creating a managed Connected Folder. The same choices are
+available if Documents can’t be opened or the folder can’t be made.
+
+**AI Agent Apps** shows a searchable **Worker Model** chooser, the model every
+Worker uses unless its Connected Folder has its own, above one bordered list
+with a line per app, the ready apps first. Each line is the app's name and its
+account, then at the right its status or a green **Ready**, then its own
+**Update**, **Install**, or **Sign In**. Hover over the account for the full
+sentence, over the name for the installed version, and over **Update** for the
+new one. Pi waits under **Other AI Agent Apps** until it is installed. With
+no app ready the chooser is absent and **Check Again** rechecks. The whole
+step fits a 1280 × 720 window without scrolling. Status refreshes while setup
+is open. Choose **Set Up Later** to continue without signing in. At **Message the Worker**,
+clicking a suggestion ends the tour and sends the request if an app is ready.
+The last four stops show **Chats**, **History**, **Browser**, and **Settings**.
 
 With no Connected Folder the window is still a whole file manager: the
 sidebar's Recents, Trash, Standard Folders, and Drives, every other folder,
 Search, Info, Thumbnails, and folder sizes work as anywhere else; the
 Connected Folders heading keeps its **+**, and a card under Info offers
-**Connect This Folder** and **Set Up AI…**.
-Skills & Extensions, which belongs to a Connected Folder, says to connect
-one first. Disconnecting the last Connected Folder leaves the window open,
+**Connect This Folder** and, until a Worker Model is chosen, **Set Up AI…**.
+Disconnecting the last Connected Folder leaves the window open,
 at the home folder.
 
-Connect Your AI offers ChatGPT, Claude, and OpenRouter first, signing in
-where the app can run the provider's sign-in and taking a key otherwise,
-plus **Another provider**, a search over the rest of Pi's catalog (Azure and
-providers that need more than a key go to AI Models). The step is skipped
-when a provider is already connected and can be skipped by the person; a
-Connected Folder is still a useful folder without AI. The same picker opens
-as a dialog from **Set Up AI** under the message box and before Set Up for
-Me, which then carries on once a provider is connected; it also leads AI
-Models while nothing is connected. Connecting a provider when no usable
-default model is saved saves a recommended one for that provider as Pi's
-default (OpenAI and ChatGPT: GPT-6.1 Sol; Claude: Claude Opus 4.8;
-OpenRouter: GPT-6 Luna; Google: Gemini 3.1 Pro; otherwise the provider's
-first model), so every Worker without its own choice and the status agree on
-the model in use. ChatGPT sign-in defaults to the direct OpenAI connection.
-The included tools' setup works with or without a Connected Folder.
+Connect Your AI asks for no provider and no key: it lists the AI agent apps
+on this Mac (Claude Code, Codex, Antigravity, GitHub Copilot, Pi). One that is ready is a
+single button, such as **Use Claude Code**, which saves its first model as
+the Worker Model. Workers and the AmpleFile Agent follow the Worker Model
+until given a model of their own. One that is not
+ready shows the same setup action as Settings. With none ready the first app's
+step is already open. The list checks again when the window gets focus back. **Set Up AI** under the message box opens this dialog.
+Sending with no ready AI agent app opens the same setup and keeps the draft.
+The CLI returns the setup instruction before accepting a turn.
+Computer Control's setup works with or without a Connected Folder.
 
 ### Set Up for Me
 
@@ -875,15 +948,15 @@ was connected: New Connected Folder, Connect Folder, Connect This Folder, or
 first run. A folder that already carries its identity is not offered it
 again: one moved and connected at its new path, or disconnected and
 connected again, had its offer when the identity was made. It starts a new Chat in the panel with one message, and the
-included `set-up-connected-folder` Skill does the rest: it looks the folder
+Worker follows AmpleFile's `set-up-connected-folder` guide, a file its standing
+instructions name and whichever harness runs the Chat reads: it looks the folder
 over, organizes it when that helps (moves and renames only, never deletes,
 each through a restore-pointed `amplefile files` verb that refuses to
 overwrite; a deliberate structure stays; projects, app-managed folders, and
 hidden files are left as they are), writes the Connected Folder's Worker
 instructions, and sets an icon and a color. The Chat's own reply says what
-changed and how to undo it. The Skill is listed under **Everywhere** as
-Included with AmpleFile; it can be turned off but not removed. A request in
-any Chat uses it too: "set up this folder" for the whole pass, or asking
+changed and how to undo it. A request in
+any Chat uses the guide too: "set up this folder" for the whole pass, or asking
 only for a look, which sets the banner, icon, and color and never touches a
 file.
 
@@ -902,6 +975,10 @@ turn's transcript read fails, the Chat keeps its reply and steps while
 retrying transient failures and shows the Worker as idle; only a successful
 read for the same conversation and turn replaces the preview.
 
+The message box in Info keeps its draft and staged file references with the
+tab and folder where they were entered, until a Chat takes the message.
+A failed AI status check or closing **Connect Your AI** leaves the draft in Info.
+
 A Chat is **Active**, **Snoozed** (deferred until a future local time, when it
 returns to Active), or **Archived** (kept as reference). Snoozing or archiving
 never deletes or rewrites the transcript; the state is an append-only
@@ -912,47 +989,47 @@ Lifecycle changes are unavailable while its turn or compaction is active. A
 deleted Chat's transcript moves to Recently Deleted and can be restored from
 there; the delete refuses while the Chat has a running turn or unfinished
 request work. A copy of a Chat starts a new Chat in the same Connected Folder
-with that Chat's history as of its last finished reply; the original is never
-changed. Snooze, archive, resume, rename, copy, and delete are act verbs
+with that Chat's history as of its last finished reply. When a copied or moved Chat has no local Engine session, its next turn includes the settled portable transcript. Snooze, archive, resume, rename, copy, and delete are act verbs
 ([the act ledger](act-ledger.md#chats)).
 
 When a Worker reply mentions a file, the Chat checks its path in the Connected Folder.
 Reopening the Chat checks again so a file moved within the folder can open from its new location when the name still matches.
 
-A new Chat begins as **New Chat**. After its first successful turn, AmpleFile asks that Chat's active Pi model for a short title
-based on the first request and reply, then saves it so it stays stable across
-restarts and machines. The title request uses the same authenticated Pi model
-transport as the turn, including live provider catalogs and stored Azure
-endpoint, key, and deployment settings. For reasoning models it prefers the
-lowest ordinary reasoning level Pi exposes, avoiding `minimal` when another
-level is available because some providers reject it. If that one bounded
-request fails, the Chat stays **New Chat** rather than presenting its first
+A new Chat begins as **New Chat**. The engine titles it from the person's first message with the Chat's own harness and model,
+and AmpleFile saves the title when it arrives. A queued turn can start while the title is pending. If no title
+arrives, the Chat stays **New Chat** rather than presenting its first
 message as a generated title; naming never fails an otherwise successful
-turn, and a failed attempt is not repeated. A saved title stays
+turn. A saved title stays
 authoritative, and a person-authored rename always wins, including an
 intentional rename to **New Chat**. Title and lifecycle summaries may be
 cached in machine-local application state; those caches are disposable and
 versioned apart from the portable append-only transcript.
 
-The composer's model label names the provider and model, never the product,
-and the reasoning level shares that chip and its menu (for example "GPT-6.1
-Sol High"). The menu pins the Connected Folder's saved model first and adds
-search when more than eight connected models are available. While a change
-to provider settings refreshes the menu, its previous choices are hidden. A selection
-saves the Connected Folder's default for new Chats; existing Chat sessions
-keep their model. Its **Model Settings** link opens **Settings → AI Models**
-scoped to that Connected Folder. The Reasoning row lists only the levels the
-model supports, filled before the first send from Pi's saved default; once
-the Chat exists it reads **Reasoning for This Chat**, and its live Pi session
-is authoritative. `/thinking` does the same from the composer.
+The composer's model chip shows the model and reasoning level. **Model for
+Next Message** lists the Connected Folder's saved model first among matching models and adds search
+when more than eight models are available. The menu refreshes after AI
+settings change. A selection
+saves the Connected Folder's choice, and a Chat reads it before every
+message. When a Chat's saved model is gone, the model chip shows the available
+default that will run its next message. A Worker that follows the default shows its model under
+**Default**; one with a model of its own is offered **Use Default**, which
+gives it up. AI agent apps that are not ready are listed quietly below the
+models with their status, and choosing one opens **Settings → AI Providers**.
+These links and **Use Default** stay available when no app offers models.
+Its **Model Settings** link opens **Settings → AI Models** at that Connected
+Folder's row. The Reasoning row lists only the levels the
+model supports. Before the first send it saves a preference for that
+Connected Folder and model, including when the folder follows the default. Once
+the Chat exists it reads **Reasoning for This Chat**, and a level set there
+holds for that Chat and model until the app restarts.
 
-The context circle updates during a turn as text and tool results arrive,
-using Pi's context estimate and its estimator for a response still
-streaming; finalized provider usage replaces that estimate. It opens a
+The **Context** button shows a circle that updates from what the harness reports after each step.
+Its tooltip and accessible name give the reported usage. Choosing another model clears the meter until that model reports its usage. It opens a
 **Context** popover with the share used, tokens of the window, tokens
 processed in the Chat, and **Compact Chat**, which takes the same route as
-`/compact` and waits for the turn to end. After a successful manual,
-automatic, or background compaction, a quiet saved notice says that earlier
+`/compact`. It is available when the harness advertises compaction and waits for the
+harness to confirm it. While a manual compaction runs, the meter says **Compacting…** and the next message waits in the composer. Pi accepts optional instructions when its command offers them. After a compaction, asked for by hand or made by
+the harness, a quiet saved notice says that earlier
 messages were summarized and the Chat history is still available. Cancelled
 or failed compactions never claim success. An unknown count is never shown
 as zero.
@@ -961,9 +1038,14 @@ The Worker's steps show in the order they happened while a turn runs, with
 the active one shimmering and live reasoning in a short panel; once the reply
 starts, they fold into one plain line such as "Read a file, edited a file,
 ran commands" that opens on click, and a "Thought" row opens its reasoning.
+The folded line names completed effects and reports failed or stopped steps.
+A single step appears once. A command label shows the command inside a
+recognized shell launcher, or “a shell script” when its quoting is ambiguous.
+Expand the step to read the command as recorded. With no final answer, progress
+text stays visible with the steps. A stopped reply ends with **Response Stopped**.
 Reasoning a model keeps hidden still shows as "Thought for 3s". Successful
 and interrupted Worker messages save their bounded tool trail with terminal
-states, so a relaunch restores it without a ghost spinner or replay. A saved
+states. A step still running at settlement is saved as interrupted. A saved
 reply keeps every text segment the turn produced, joined as paragraphs in the
 order it streamed. A finished reply ends with the files its write and edit
 tools changed, each labelled **Saved** or **Edited** with its folder and
@@ -971,9 +1053,8 @@ opening on click; files that no longer exist are left out, and past five,
 **Show all** reveals the rest. A Markdown hard line break in a reply is one
 line break.
 
-Provider failures use Pi's bounded retry path, keeping completed tool
-results; exhausted retries, setup failures, stops, terminal failures, and
-recovery append typed, user-safe results. Startup never reruns a Worker turn
+A harness retries provider failures by its own rules; setup failures, stops,
+and terminal failures append typed, user-safe results. Startup never reruns a Worker turn
 that reached the runtime. The portable transcript is the content authority,
 and the local journal supplies acceptance dedup and reconciliation.
 
@@ -990,27 +1071,27 @@ them, the same explicit act as dropping them. A pasted screenshot lands in
 `Dropped/` the same way. Documents and other non-image files are not
 extracted into the prompt: the Worker is told which paths the person
 attached and inspects the originals with its file or document tools.
-Attached PNG, JPEG, GIF, or WebP files reach the model as image content
-through Pi's bounded vision pipeline. Missing files and invalid paths are
+Attached PNG, JPEG, GIF, or WebP files are handed to the engine and reach
+the model as image content. Missing files and invalid paths are
 errors, never a successful chip.
 
-**Steering and queued messages.** Enter during a turn delivers the message
-through Pi's steering queue; the agent reads it after its current step, and
-the transcript records it as sent mid-turn. If the turn settles first, the
-message becomes the queued draft instead. ⌘Enter queues one follow-up message
-behind the running turn as a visible, cancellable draft that sends when the
-turn settles; Stop returns it to the composer. The app, not the window, holds
-that queued draft (`PUT`/`DELETE …/conversations/:id/queue`, a
+**Steering and queued messages.** **Steer** (Return) during a turn delivers a plain-text message
+to the turn shown in the Chat. The agent reads it after its current step,
+and the transcript records it as sent mid-turn. If that turn ends before the
+message reaches it, the message stays in the composer. **Queue** (⌘Return) queues one
+follow-up message behind the running turn as a visible, editable draft
+that sends when the turn settles. **Edit** or Up Arrow in the empty message box brings it back to the composer. The app
+holds the queued draft (`PUT`/`DELETE …/conversations/:id/queue`, a
 `queued_message` Chat event): every window on the Chat shows it, it outlives
 the window that queued it, and the app sends it as an ordinary turn when the
 running turn ends, with the files staged when it was queued and the Workers
-it addresses with @. A Stop from any surface holds it instead (shown as not
-sent); no later turn sends a held message, and Cancel hands it back to the
-composer. The app numbers every queue change, and a window applies only a
-change newer than any it has applied or made, so an echo can neither erase
-newer text nor restore a cancelled message. Quitting AmpleFile drops it. The
+it addresses with @. Stop in the current Chat returns the queued words to its composer. A message held by a Stop elsewhere appears as **Held After Stop** until the person edits it. The app numbers every queue change. A window sends the revision it
+saw as `expectedRevision` when it replaces or cancels a draft. If another
+window or the running turn changed the draft first, the host returns HTTP 409
+with the current draft and revision. Windows also use the revision to discard
+older events. Quitting AmpleFile drops it. The
 AmpleFile Agent's running turn takes steering the same way in the popover;
-attachments wait for the next message.
+a draft with attachments or addressed Workers stays in its composer for the next message. In a Worker Chat, **Queue** or Return queues such a draft. Shift-Return inserts a line break in either Chat.
 
 **Addressing Workers.** Typing `@` in a Chat or in the AmpleFile Agent's
 popover offers Connected Folder Workers (nested Connected Folders first) and
@@ -1028,19 +1109,33 @@ unfinished work. This applies in the window and on the CLI, including a
 Worker deleting from its own running turn; a busy refusal must not be
 bypassed with raw filesystem tools.
 
-**Long tasks.** Workers can recover their own completed tool observations and
-saved findings through `progress` after compaction or an answer. The host
-keeps evidence references and file freshness apart from the request's
-checklist; a done item remains an agent claim. If compaction removes a Worker
-answer continuation's hidden context, the host restates that request's
-original assignment separately from its latest answer. Workers keep temporary
+**Long tasks.** A Worker keeps a checklist for its request, which the host
+hands back at the start of every later turn of that request; a done item
+remains an agent claim. Workers keep temporary
 working files in an ordinary `.worker/<task-id>/` folder, created only when
 needed, and deliver requested files outside it; it follows normal file,
 Search, History, and attachment rules and is not hidden metadata or an
 automatic cleanup area. Workers can also use structured collaboration calls,
 ask asynchronous questions while independent work continues, send input to
-terminal jobs, create managed Git working copies, and run focused read-only
-helpers ([Worker tools](worker-tools.md)).
+terminal jobs, and create managed Git working copies
+([Worker tools](worker-tools.md)).
+
+A Worker or the AmpleFile Agent can ask a question in its Chat using its
+harness’s question tool. The Chat shows **Question**. Choose the requested
+options or type an answer where offered, then select **Send Answer**. The
+same turn continues. Stop ends it. If AmpleFile or the Engine restarts while
+the question is open, the Chat says the question was not answered.
+
+### Child Chats
+
+When a Worker uses subagents, each has a row in the parent’s work trail.
+Click to read its assignment, progress and result, or answer its question.
+**Back to Parent Chat** returns one level. The disclosure beside a Chat in
+the sidebar and Chat title menu shows the children beneath it. It starts
+folded. A child’s Question or Working status stays visible on its parent.
+The AmpleFile Agent offers the same child views in the menu-bar popover.
+A delegated child uses the selected harness and model in the parent’s folder.
+Its file changes belong to that Worker turn’s History and receipt.
 
 ## A Connected Folder is a view of a folder, not a new file format
 
@@ -1057,15 +1152,16 @@ its folder moves, and `.amplefile/conversations/` keeps its Chats with it.
 The file list, History, and search hide this directory. Folders used with an
 earlier app may also contain a `.work-fold/` folder, which AmpleFile hides
 the same way and never reads. Provider credentials, the Connected Folder
-registry, History objects, Pi sessions, ignore rules, and other
-machine-specific state stay in application storage. Executable Pi
-configuration stays separate under `.pi/`. Creating or connecting the
-Connected Folder is the person's authorization for AmpleFile to load that
-local configuration; disconnecting it revokes that authorization.
+registry, History objects, harness sessions, ignore rules, and other
+machine-specific state stay in application storage. A harness's project
+configuration, such as `.pi/` or `.claude/`, is the person's own and stays
+separate; what a harness loads from the folder it works in is the harness's
+own behavior. Creating or connecting the Connected Folder is what lets Chats
+run there, and a disconnected folder gets no more.
 
-A new AmpleFile profile starts empty. Pi's personal resources and
-authentication may be shared at the configured Pi root, but AmpleFile
-sessions are kept under `sessions/amplefile/`.
+A new AmpleFile profile starts empty. Each AI agent app keeps its own sign-in,
+image-provider API keys stay in AmpleFile's own credential store, and the
+engine keeps its sessions in its own folder under the app's state root.
 
 Deleting a managed Connected Folder moves its folder into Recently Deleted
 and unregisters it; disconnecting a linked Connected Folder only
@@ -1082,11 +1178,17 @@ not the same as direct Google Drive API integration.
 
 ## Settings
 
-Settings has **Appearance**, **AI Models**, **Search**, **Automations**, **Command
-Line**, **File Manager** (Linux only), **Recently Deleted**, **Shortcut
-Keys**, and **About**. Automations
-carries **Limits**, collapsed by default under a disclosure; **Closing the
-window** lives in Appearance → Interface; updates live in About. **Command
+Settings has **Appearance**, **AI Providers**, **AI Models**, **Computer
+Control**, **Search**, **Automations**, **Command Line**, **Recently
+Deleted**, **Shortcut Keys**, and **About**. It opens from the **Settings**
+row at the sidebar's foot and with ⌘,. Automations
+carries **Limits**, collapsed by default under a disclosure that opens to
+named groups of label and value rows; **Closing the window** lives in
+Appearance → Interface. **About** shows the app's icon, name, and version
+centered, then one card with **Version**, **License**, and **Updates** (its
+status, and its action when there is one), then **Take the Tour** and the
+folded **Icon Credits**. Every disclosure in Settings and the tour is a row
+with a chevron that points right while closed and turns down as it opens. **Command
 Line** adds the `amplefile` command to Terminal and writes the Skill for
 Claude Code or Codex, so other AI agents can use AmpleFile
 ([details](amplefile-agent-and-cli.md#other-ai-agents-settings--command-line)).
@@ -1098,112 +1200,86 @@ AmpleFile** (the default folder app), and **Choose Files in Other Apps**
 turns off from the same place, giving back what was there
 ([details](linux-build.md#amplefile-as-the-file-manager)).
 
-**Search** holds the computer-wide **Smart Search** switch, on by default. Each Connected Folder starts off until the person chooses **Smart Search** in Info. Turning it off removes this computer’s search indexes. Ordinary name and file-text search stays available.
+**Search** holds the computer-wide **Smart Search** switch, on by default. Each Connected Folder starts off until the person chooses **Smart Search** in Info. Settings lists folders with an index. **Pause All** appears while work is running or scheduled, and **Resume All** appears for indexes the person paused. Turning the switch off removes this computer’s search indexes. Ordinary name and file-text search stays available.
 
-**AI Models** groups per-scope model and Worker instructions separately from
-shared provider connections. Its scope is chosen with two distinct cards,
-**This Worker**, naming the Connected Folder, and **AmpleFile Agent**. The
-model is a dropdown: closed, it shows the chosen model; open, it starts with a
-search box and groups every connected provider's chat models by provider and
-vendor (for OpenRouter, the vendor prefix of the model name), and choosing a
-model closes it and saves immediately. **Provider Connections** comes first under
-the scope selector in both views. Connected providers start collapsed. Choose a
-row to manage it or **+ Connect Provider** in the heading to add a connection.
-A saved Foundry connection that needs repair opens its setup form automatically. Connection setup leaves
-the active model selection alone, including Azure endpoint and deployment setup.
-Unsaved instruction and Foundry drafts survive page and scope changes while
-Settings stays open; credentials are not cached across scope changes. Accepted
-saves keep their completion if Settings closes, so reopening waits for their
-result. External settings changes refresh clean forms and offer an explicit
-reload when drafts are present. An **Image Model** section holds one
-machine-wide choice for every Worker and the AmpleFile Agent, with **Automatic**
-first ([Image generation](image-generation.md)).
+**AI Providers** is what can run a Chat and what can make a picture.
+**AI Agent Apps** lists Claude Code, Codex, Antigravity, GitHub Copilot, and Pi, one
+row each with dividers between: the name over a line naming its account, then
+at the right one status (a green **Ready**, or **Sign In Needed**, **Not
+Installed**, or **Not Ready**), then its action in one column of equal-width
+buttons. Hovering over the name shows the installed version.
+**Install** downloads Codex or Antigravity through the Engine. An installed
+app can go straight to **Sign In**. The row shows download progress and
+offers **Cancel**. Codex and Antigravity sign in through the system browser. Codex receives the ChatGPT
+callback on this Mac. When Google gives a code, enter it in the Antigravity row.
+GitHub Copilot’s **Install** uses the ACP Registry and the Engine’s npm.
+Its row shows **Installing…** and **Cancel** while npm runs. **Sign In** opens
+the installed Copilot CLI in Terminal.
+Claude Code’s **Install** opens Anthropic’s native installer in Terminal.
+**Sign In** opens Claude Code there. The browser preview offers **Copy** for
+Terminal actions. Under **Other AI Agent Apps**, Pi’s **Install** uses the
+Engine’s npm. Once installed, Pi joins the main list and **Sign In** opens
+Pi in Terminal. Settings and the tour offer **Update** for an installed app
+when its installer offers a compatible release; hovering over it shows the
+version. The button shows progress.
+Managed Codex and Antigravity downloads also offer **Cancel** and keep the
+running version available. The Engine waits for running work before an in-place update. Rows refresh
+automatically and on return to the window.
+**Image Providers** comes
+next and serves only image generation: one row each for Google and OpenAI in
+the same layout, saying **API Key Saved** (in green) or **Not Connected**,
+with **Add Key** or **Change Key**. **Change Key** opens the key field with
+**Remove Key**, **Cancel**, and **Save Key**. A key is optional while Codex is Ready, because Codex
+makes pictures for a Chat on any AI agent app under its own sign-in
+([Image generation](image-generation.md#pictures-through-codex)). A key is pasted once, kept encrypted on this computer,
+and never shown again ([Image generation](image-generation.md#models-and-providers)).
+Image keys and the Image Model remain available while the AmpleFile Engine
+is unavailable.
 
-**Customize Connected Folder** shows the same This Worker model and Worker
-instructions in its **Worker** section, read and saved through the same routes
-and the same save lock. Choosing a suggested replacement for an unavailable
-model saves it for new Chats. A background refresh preserves a newer save. Provider
-connections, the AmpleFile Agent's model, and the Image Model stay in
-Settings → AI Models, which the section opens for that Connected Folder.
+**AI Models** shows what runs on which model. The **Worker Model** comes
+first: every Connected Folder's Worker uses it unless that folder has a model
+of its own. The **AmpleFile Agent** follows it too until given its own. Under
+a **Connected Folders** heading, each Connected Folder has a row with its
+symbol and color as the sidebar shows them. Each row says whether it follows
+the Worker Model or uses its own model; choosing a model gives that row its
+own, and **Use Default** gives it up. Giving one row its own model leaves
+every other row where it was; the Worker Model changes only in its own row,
+the tour, or Connect Your AI. Each model is
+a dropdown: closed, it shows the chosen model; open, it starts with a search
+box and lists the models of every AI agent app that is ready under the app's
+name, and choosing one closes it and saves immediately. A row whose app has
+since signed out keeps naming its model under that app's status. With no app
+ready, or when nothing can make a picture, the page offers **Open AI Providers**.
+The **Image Model** row closes the page. It holds one machine-wide choice
+for every Worker and the AmpleFile Agent: **Automatic** first, then **Codex ·
+ChatGPT sign-in** while Codex is Ready, then the models of each image provider
+with a key. A sentence under it says what Automatic uses now: an API-key
+model when a key is saved, otherwise Codex
+([Image generation](image-generation.md)). Changes in app readiness and model choices
+refresh the open model settings and Chat controls in other windows. Connecting,
+renaming, or removing a Connected Folder refreshes the table.
+
+**Customize Connected Folder** shows the same model for that Connected Folder
+and its Worker instructions in its **Worker** section. Its model picker saves
+through the same route as AI Models. If the model becomes unavailable, the
+section names it and offers any available replacements in the same picker.
+Worker instructions are edited only here, including while the Engine is
+unavailable. Leaving Instructions or pressing ⌘Return saves the edit. Return adds a line. A background refresh preserves a draft or newer save.
 
 Credentials are shared machine-wide, while model choices and Worker
 instructions are machine-local preferences keyed by portable Connected Folder
 identity; the AmpleFile Agent has its own model choice but no editable Worker
-instructions. A model change becomes the default for new Chats, because a
-live Pi session keeps its session model. A Worker-instruction change reloads
+instructions. A model change reaches a Chat's next message. A Worker-instruction change reloads
 that Connected Folder's idle clients and applies to subsequent turns,
 including existing Chats. Worker instructions are also where a Worker
 remembers: when the person states a lasting preference about working in that
 folder, the Worker or the AmpleFile Agent adds it as one line with
 `connected-folders worker instructions --append`, which keeps what is already
-there and skips an exact repeat, and says what it saved. OpenRouter has an
-explicit live refresh backed by its tool-capable text-model API; the last
-good result is cached outside every Connected Folder, and Pi's built-in
-catalog is the fallback.
+there and skips an exact repeat, and says what it saved.
 
-AI Models lists Pi's complete provider catalog and uses its advertised
-sign-in methods and labels. Providers with no chat models can connect
-without changing the Worker's model. Guided setup runs Pi's native
-credential prompts, including provider-specific configuration and cloud
-credential choices. ChatGPT sign-in uses the installation UUID Pi saves in
-global settings, never a project identity. A browser sign-in (in AI Models or
-Connect Your AI) opens the provider's page and completes on its own when the
-browser returns to this Mac; while it waits, the place that started it says
-**Finish signing in to … in your browser** with **Cancel**, and **Paste Link**
-for the rare browser that cannot return the sign-in. No dialog asks for the
-callback link, and where Pi offers a choice of sign-in method the app takes
-browser sign-in. Starting another sign-in cancels one left waiting. Connections keep the complete
-credential in encrypted machine-local storage; only non-secret connection
-status and model metadata reach Settings. Settings also offers **OpenAI
-(Codex subscription)** as a distinct connection for Codex models and account
-and usage details; choosing it never silently replaces a working model.
-
-Microsoft Foundry setup offers **Microsoft Foundry / Azure (OpenAI)**,
-**Microsoft Foundry (Chat Completions)**, and **Microsoft Foundry
-(Anthropic)**. They can be connected together; each keeps its own endpoint,
-API key, and deployment names (separated by commas or new lines). The
-Azure/OpenAI provider keeps Pi's per-model Responses or Chat Completions
-choice; the separate Chat Completions connection selects that format
-explicitly. Names become the available model choices without a catalog-model
-selection or mapping. An optional **Deployment model details** disclosure
-lets the person choose a base model from Pi's catalog when a custom
-deployment name hides its context, image, or reasoning capabilities; until
-then, Chat Completions and Anthropic deployments get Pi's generic limits,
-labeled as default limits. Native Pi `models.json` definitions and overrides
-remain available for models outside the base-model picker. A base-model id
-missing from the catalog makes only that deployment unavailable; Settings
-stays usable to repair or remove it. Pi owns provider auth, streaming, and
-tool-call parsing. One deployment is selected separately for each Connected
-Folder and the AmpleFile Agent. Resource or full inference URLs normalize to
-`/openai/v1` or `/anthropic` for the selected connection. Saving configures
-existing chat deployments; it does not test inference, sign in to Azure, or
-discover deployments. This setup uses API keys; Microsoft Entra ID
-authentication and non-chat model operations are separate work.
-
-For a direct OpenAI account connection, native Pi validates and keeps the
-sign-in ID token and its narrow identity metadata in the protected
-credential. AI Models shows the kept email even when OIDC UserInfo returns
-only a subject. A direct connection saved without identity shows a one-time
-reconnect action rather than claiming that OpenAI did not provide the email.
-A refresh that returns no ID token keeps the verified identity; an optional
-identity-check failure after token rotation clears that identity while
-keeping the replacement auth credential, so model access does not break.
-
-The direct ChatGPT-plan grant does not authorize Codex workspace or usage
-reads. **Codex Connection** selects the distinct **OpenAI (Codex)** entry; a
-person signs in explicitly to that connection. Its details read the selected
-workspace name and plan and the provider's actual usage windows, used
-percentages, reset timestamps, and available reset count. Reads pin the
-workspace header and refuse usage whose returned account id differs or is
-missing. They never infer a workspace from email, a user id, an API
-organization, or a client id, and never substitute a default workspace. No
-reset is consumed by this display. Usage refreshes every minute while the
-details are open and on window focus; **Refresh** also updates it without
-changing the model. Fields not returned by a sign-in (such as workspace on a
-direct OpenAI sign-in) are omitted; a failed read explains that account details
-are unavailable. **Usage** opens the provider's usage page. Account details
-stay in Settings, outside Chat, CLI snapshots, portable Connected Folder
-records, and model prompts.
+**Image Providers** never changes what runs a Chat. AmpleFile keeps the keys
+itself, in encrypted machine-local storage; only whether each provider has a
+key reaches Settings. Removing a key updates the encrypted settings and their recovery copy.
 
 [Application appearance](application-appearance.md) covers editable presets,
 palettes and accent, interface and conversation typography, reading width and
@@ -1215,15 +1291,12 @@ icon.
 
 ## Context is explicit
 
-Connecting a folder is also the host authorization for its existing local Pi
-configuration. Agent context, new package installation, and external
-connections stay separate:
+Connecting a folder is what lets Chats run in it. Agent context stays separate:
 
 | Action | What changes | What does not happen implicitly |
 |---|---|---|
-| Connect a folder | The folder appears in AmpleFile and its local Pi configuration may load. | Files are not uploaded or converted, and local code is not certified as safe. |
+| Connect a folder | The folder appears in AmpleFile, and a harness that runs a Chat there may load the folder's own project configuration. | Files are not uploaded or converted, and local code is not certified as safe. |
 | Attach a file to a Chat | That file is made available to the conversation. | Other Connected Folder files are not included automatically. |
-| Install an Everywhere Skill or Extension | It becomes available through the person's Pi scope. | It is not copied into every Connected Folder. |
 | Delete a file or folder | AmpleFile records a safety restore point; anything the restore point cannot cover moves into Recently Deleted with a manifest naming its Connected Folder, path, size, deleted-at, restore-by, and receipt. | Nothing is permanent at the moment it happens; `.amplefile/` and `.pi/` are never valid endpoints. |
 | Restore from Recently Deleted | AmpleFile puts the entry back at its recorded path, or registers a deleted managed Connected Folder again, and receipts the restore. | Only the retention clock empties Recently Deleted; no agent or CLI verb does. |
 | Enable an Automation | AmpleFile records an exact-digest grant over one reviewed declaration in a single receipted call. | Proposing, registering, and running once never enable standing behavior; an edited declaration returns to proposed. |
@@ -1234,104 +1307,54 @@ execute" must never collapse into one invisible state.
 
 ## Agent model
 
-AmpleFile hosts Pi instead of recreating an agent framework. Pi owns model
-and provider behavior, built-in tools, standard resource discovery, packages,
-Skills, Extensions, and project trust mechanics. AmpleFile supplies the
-desktop experience: setup, catalog surfaces, secure credential storage,
-folder selection, the registered Connected Folder authorization override,
-Extension UI bridges, and clear execution and permission explanations.
-
-Native Extension questions stay inline in their owning Chat, including the
-AmpleFile Agent's, with transient reconnect recovery and Stop. They are live
-Pi callbacks rather than durable agent questions. Included capabilities use
-the same native Extension path; inclusion describes AmpleFile's maintenance
-responsibility, not another trust or runtime tier. See
-[Extensions and computer work](extension-foundation.md).
+AmpleFile hosts agent harnesses instead of recreating an agent framework. A
+Chat runs on Claude Code, Codex, Antigravity, GitHub Copilot, or Pi through the AmpleFile
+Engine, and the harness owns its model behavior and its own file and shell
+tools. AmpleFile supplies the desktop experience: setup, secure credential
+storage, folder selection, the Connected Folder registry, and
+the tools it adds to every Chat whichever harness runs it. There is no surface
+for installing or managing Skills, Extensions, or packages.
 
 The [tool feedback contract](tool-feedback.md) applies across general
-computer work: native tools return observations, and the agent uses Pi's
-ordinary loop to verify or correct its result. Context inspection is a
-developer-only local diagnostic, outside ordinary Chats and Settings.
+computer work: tools return observations, and the agent uses its ordinary
+loop to verify or correct its result.
 
-There are two capability scopes:
+**Computer Control.** A Worker or the AmpleFile Agent can see the screen and
+use the mouse and keyboard once the person allows it. Setup is in
+**Settings → Computer Control** with one **Allow Computer
+Control** button, a checklist for Accessibility and Screen Recording that
+names **AmpleFile Computer**, and **Check**. Its status is one word (Ready,
+Setup Needed, Unavailable, Not Checked, or Last Check Passed), drawn from what
+the helper actually reported. Opening Settings never launches the helper.
+Check observes; helper repair is a separate explicit setup operation that
+refuses while accepted work runs
+([Computer Control](extension-foundation.md#computer-control)).
 
-- **Everywhere** (everywhere scope): available to the AmpleFile Agent and
-  every Connected Folder from the person's Pi agent directory.
-- **This Connected Folder only** (project scope): portable configuration
-  stored under the Connected Folder's `.pi/` directory and authorized while
-  the folder is connected.
-
-The **Skills & Extensions** dialog unifies discovery and management without
-erasing the distinctions that matter. Its Installed view starts with the
-**Included with AmpleFile** strip, then shows **Everywhere** and **This
-Connected Folder only** side by side; a row opens its details on click, and
-adding starts from one Add dialog that asks **Where should it live?** first.
-It identifies whether an item is a Skill or Extension, Everywhere or This
-Connected Folder only, active or merely available, imported directly or
-provided by a package, and healthy or failing diagnostics. Installed items
-can be searched, filtered by type and scope, and sorted by name, type, scope,
-or source. Discover results can be searched, filtered, and sorted by
-first-party or reference status, downloads, recency, or name.
-
-Packages can distribute Skills, Extensions, prompts, themes, and related Pi
-resources. They are installation and lifecycle plumbing; the primary UI
-describes the capability a person is gaining, shows inspected resource types
-and lifecycle scripts when registry metadata is available, and labels
-unavailable details as unknown rather than absent. A package that includes
-Extensions or install scripts is a code-execution decision and is never
-presented as a harmless Skill-only import. See
-[Skills & Extensions](skills-and-extensions.md).
-
-Native Pi Extensions are AmpleFile's executable capability lane: standard Pi
-package and resource locations, with full current-user execution after an
-Everywhere install or a Connected Folder connection. An Extension may add Pi
-tools, commands, providers, events, and a static `surface.json` contribution
-([Declarative Extension surfaces](extension-surfaces.md)); its code owns its
-network and operating-system access.
-
-**Included tools.** The four included tools (Computer Control, Web,
-Documents, and Service Connections) show observed readiness separately from
-native loading. The Skills & Extensions dialog refreshes cold host status
-automatically; opening it never launches a helper or connects a server.
-Successful use can supply readiness evidence. A computer-permission check
-stays visible as Last Check Passed with its timestamp, while Documents proof
-belongs to the running build. Service Connections says No Connections or
-Configured and leaves actual health to each connection. Check observes; helper repair is a separate
-explicit setup operation and never silently disposes idle Chats
-([the extension contract](extension-foundation.md#readiness-and-lifecycle)).
-
-**Documents checking.** A Worker checks a document before it calls the work
-done: it renders Word and PowerPoint files to pages and looks at them,
-recalculates a copy of a workbook and reads its results, fixes what is wrong,
-and says in one line what it checked. Checking needs LibreOffice, which
-AmpleFile does not bundle or install, so the **Documents** tile says **Setup
-Needed** while it is missing; on a Mac without it, a Worker still previews
-page 1 of a Word file and any slide of a deck with Quick Look. A Worker
-installs an engine only when the person asks. See
-[Document verification](document-verification.md).
+**Worker guides.** For a job the window offers, such as Set Up for Me and
+Organize, AmpleFile writes a guide: a Markdown file under the app's state
+root that the Worker's standing instructions name. The Worker reads it with
+its own tools before starting that work
+([Worker guides](extension-foundation.md#worker-guides)).
 
 **Built-in browser.** Every Worker and the AmpleFile Agent can use AmpleFile's
 own browser through the `browser_*` tools, with one persistent machine-local
 profile apart from any other browser on the Mac and from every Connected
 Folder. It is how an agent uses the web interactively. The person sees
 and uses the same pages in the file manager window's Browser pane, where they
-sign in to a site and answer a site's question. The tools come with the app
-and are not one of the four included tools. See
+sign in to a site and answer a site's question. The tools come with the app. See
 [Built-in browser](built-in-browser.md).
 
 ## Shared semantic layer
 
 `AmpleFileKernel` is the shared in-process read authority above the
-individual screens, so the renderer, command line, scripts, and Pi
+individual screens, so the renderer, command line, and scripts
 understand the same product. It resolves actor context to the most specific
 Connected Folder, exposes versioned snapshots of registered Connected
-Folders and running agent work, and projects Pi's authoritative capability
-catalog without creating another registry.
+Folders and running agent work.
 
 The installed `amplefile` command is an adapter over that layer. Its read
-lane reports context, Connected Folders, active agent turns and compactions,
-and available Skills, Extensions, tools, packages, prompts, themes, and
-commands in human or stable JSON form, and carries no file contents, Chat text, or results; its one person-written text is each Connected Folder's Role purpose. A separately
+lane reports context, Connected Folders, and active agent turns and
+compactions in human or stable JSON form, and carries no file contents, Chat text, or results; its one person-written text is each Connected Folder's Role purpose. A separately
 versioned act lane, authenticated per app launch and recorded with durable
 receipts, gives a shell-capable agent the product's verbs while the app is
 running: Connected Folder lifecycle and appearance, per–Connected Folder
@@ -1339,8 +1362,8 @@ model defaults and instructions, Chats and their lifecycle, History restore
 points and restores, restore-pointed file operations, content search,
 Recently Deleted, background jobs, the collaboration verbs and request reads,
 and the AmpleFile Agent itself. Act commands reuse the same trust, conflict,
-History, and task rules as the window. Acts that make bytes runnable, widen a
-standing power, or destroy run immediately through the same prepare, pin,
+History, and task rules as the window. Acts that widen a
+standing power or destroy run immediately through the same prepare, pin,
 journal-first, fenced execution path and return a receipt; destruction is
 reversible through History or Recently Deleted. Provider credentials, window
 state, and other application settings stay outside it. See
@@ -1349,15 +1372,15 @@ state, and other application settings stay outside it. See
 
 The **AmpleFile Agent** is one conversation scope above all Connected
 Folders and the door through which material enters them. Its transcript is
-machine-local, and its Pi session loads Everywhere capabilities plus two
-app-materialized instructions. It is a full-trust agent with ordinary local
+machine-local, and AmpleFile sends its instructions with its Chat. It is a full-trust agent with ordinary local
 tools, taught to prefer receipted `amplefile` commands for work that touches
 Connected Folders. It is reached through `amplefile agent …` and the
-menu-bar popover. The popover is drawn as a Chat in the file manager's
-panel, in the same design tokens, so Settings → Appearance restyles both:
-the person's messages are soft accent-tinted bubbles on the right and agent
-replies are unboxed on the left. Its header shows the current Chat title
-over a hairline, with icon buttons for **Chats** and **New Chat**; **Chats**
+menu-bar popover. The popover and the file manager's Chat panel share
+the same styling, and Settings → Appearance applies to both. The person's
+messages are soft accent-tinted bubbles on the right and agent replies are
+unboxed on the left. Progress appears alongside tool steps, and the final
+reply folds the steps above it. The header shows the current Chat title
+over a hairline, with icon buttons for **Chats** and **New Chat**. **Chats**
 replaces the title with a back button and lists saved Chats by day in
 grouped cards, with the file manager's pulsing dot for a working Chat and
 its green dot for one that needs an answer. **New Chat** makes a clean
@@ -1365,8 +1388,9 @@ slate, creates a saved transcript on first send, and never deletes a prior
 transcript. The message box is the file manager's: a rounded field with
 Send inside, and the model and reasoning level in a small row beneath it.
 Dragging files, folders, or links over it stages inert reference chips; the
-person adds an instruction, and sending stays the explicit act. Its model
-label opens **Settings → AI Models** scoped to the AmpleFile Agent. While a
+person adds an instruction, and sending stays the explicit act. The model
+button opens **Model for Next Message** with the AmpleFile Agent's models
+and reasoning levels. **Model Settings** opens its row in **Settings → AI Models**. While a
 turn runs, the send action becomes **Stop** and the draft stays usable. A request whose delegated
 Connected Folder turn is still running shows **handed off**, never done; a
 failed child fails the request, Stop names every recorded child it aborts,
@@ -1390,8 +1414,8 @@ the outcome across however many turns and Connected Folders it takes
 agent hands a piece of it to a Connected Folder's Worker, the Worker hands
 one result shape back (a plain-language summary, optional structured
 details, the files it chose, and whether it finished, finished partly, or
-failed), and either side can ask a question instead of guessing. A question
-stops that task rather than the person's day: the turn ends, the request says
+failed), and either side can ask a collaboration question. Its asking turn
+ends, the request says
 it is waiting, and one accepted answer starts exactly one continuation turn
 carrying it. A parent turn never sits on a waiting child; it finishes and
 says what is outstanding, and when the work it handed out settles, AmpleFile
@@ -1413,8 +1437,7 @@ on the CLI, with the same receipts and the same named limits.
   own ([Windows](#windows)). File → **Refresh** (⌘R) reads the folder shown
   again in any place (a Connected Folder, a Standard Folder, the disk, or
   any other folder) with the sidebar's Connected Folders and Standard
-  Folders; **New Chat** and **Skills & Extensions** wait for a Connected
-  Folder.
+  Folders; **New Chat** waits for a Connected Folder.
 - Closing one of several windows closes only it. Closing the last window
   keeps AmpleFile running; the Dock icon brings the windows back. **Quit**
   exits cleanly. Closing a window never stops an accepted turn.
@@ -1449,17 +1472,17 @@ properties:
    filesystem or package-manager jargon.
 4. **Explicit context:** people can tell what the agent can see in the
    current Chat.
-5. **Layered authorization:** connecting a folder authorizes local Pi
-   configuration; package installation, connections, and Chat context stay
-   explicit and separately revocable.
-6. **Pi compatibility:** use standard Pi behavior and formats instead of
-   parallel AmpleFile-only systems.
-7. **Capability transparency:** show source, scope, status, and diagnostics
-   for executable additions.
+5. **Layered authorization:** connecting a folder is what lets Chats run in
+   it; an AI agent app's sign-in, provider secrets, Computer Control's macOS
+   permissions, and Chat context stay explicit and separate.
+6. **Harness compatibility:** use each harness's standard behavior and
+   formats instead of parallel AmpleFile-only systems.
+7. **Tool transparency:** show Computer Control's status from what its
+   helper actually reported, never from a setting alone.
 8. **Provider neutrality:** cloud and model integrations use replaceable
    adapters rather than shape the core model.
 9. **Receipts, not gates:** every verb executes on first call, journaled
-   before and receipted after; verbs that make bytes runnable, widen a power,
+   before and receipted after; verbs that widen a power
    or destroy keep their identity pins, effect-time rechecks, and
    at-most-once execution as attribution and recovery. No surface offers an
    authority mode, a standing rule, or an approval card
@@ -1614,20 +1637,19 @@ not a complete or transactional backup.
   modification time cannot be told apart from a download. A file the turn
   added at the size of an online-only file it removed is treated the same
   way, since it may be that file moved.
-- Configure a Pi provider and model with an API key or an advertised Pi
-  provider sign-in and use Pi's built-in tools.
-- Discover installed Skills, prompts, Extension commands, and supported
-  built-ins from the composer, and see the active model and context-window
-  pressure during a conversation.
-- Discover, search, import, install, update, and remove Skills, Extensions,
-  and Pi packages at Everywhere or This Connected Folder only scope, with
-  accurate source, scope, load state, and diagnostics, and browse curated
-  first-party and community packages with explicit provenance.
+- Run Chats on an AI agent app already on the Mac (Claude Code, Codex,
+  Antigravity, GitHub Copilot, or Pi) with its own sign-in and tools, and choose the model
+  for everything, the AmpleFile Agent, or one Connected Folder.
+- Make pictures in a Chat on any AI agent app through Codex's own picture
+  tool under its sign-in, or with an OpenAI or Google API key.
+- See the active model and context-window pressure during a conversation.
+- Let a Worker or the AmpleFile Agent see the screen and use the mouse and
+  keyboard, after allowing it in Settings → Computer Control.
 - Customize each Connected Folder's name, colors, and icon; inert proposal
   import and export keep the same typed contract available to people, Codex,
   and Claude Code.
 - Inspect context, registered Connected Folders, active agent and compaction
-  tasks, and Pi capabilities through `AmpleFileKernel` and the `amplefile`
+  tasks through `AmpleFileKernel` and the `amplefile`
   read lane, and operate the product from any shell-capable agent through
   the act lane while the app is running.
 - Talk to the AmpleFile Agent through `amplefile agent …` and the menu-bar
@@ -1635,29 +1657,19 @@ not a complete or transactional backup.
   trail, and machine-local saved transcripts.
 - Steer a running turn, queue one follow-up message, choose the reasoning
   level, and attach images and dropped files.
-- Run an agent turn without a wall-clock cap, as native Pi does; Pi's HTTP
-  idle timeout still catches a provider that stops answering, and a host may
-  set an explicit cap with `AMPLEFILE_PI_TURN_TIMEOUT_MS`. A single model
-  response that sends no text, thinking, or tool input for three minutes
-  (keep-alive pings do not count) ends as a retryable stream timeout, keeping
-  its partial response, and Pi's own retry sends it again.
-  `AMPLEFILE_PI_STREAM_STALL_MS` changes that silence, and `0` turns it off.
+- Run an agent turn without a wall-clock cap.
 - Give the agent's shell tools the person's real login-shell environment: a
   Dock, Finder, Spotlight, or `open` launch asks the login shell for its
-  environment once at startup (profile-provided `PATH` entries such as
-  Homebrew or nvm included) before any Pi session exists, while a terminal
+  environment once the file manager window appears (profile-provided `PATH` entries such as
+  Homebrew or nvm included) before any Chat runs, while a terminal
   launch keeps the environment it was given;
   `AMPLEFILE_DISABLE_LOGIN_SHELL_ENV=1` opts out.
-- Reach model providers through the same transport as the Pi CLI: Pi's
-  `httpProxy` setting and `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY` are
-  honored, Pi's HTTP idle timeout applies to headers and bodies, and the
-  guarded dispatcher is installed before the first provider request.
 - Declare deterministic Automations between Connected Folders (a schedule or
   an explicitly designated folder change driving fixed Chat, files, and agent
   steps on a separate eight-slot scheduler with per-hop receipts and
   host-resolved placeholders), and read the overview through
   `amplefile agent overview --json`.
-- Drive one real Pi turn through the local API with the `amplefile:drive`
+- Drive one real turn through the local API with the `amplefile:drive`
   test driver.
 - Build, Developer ID-sign, notarize, and publish the Apple-silicon Mac app,
   DMG, ZIP, blockmap, and update metadata.
@@ -1665,10 +1677,8 @@ not a complete or transactional backup.
 ### Next product layer
 
 - Show full-width Chats inside the file manager window.
-- Make Connected Folder location, storage ownership, History coverage, and
-  executable capability class easier to inspect at a glance.
-- Add named-pack selection for Anthropic marketplace bundles instead of
-  importing every discovered Skill in an archive.
+- Make Connected Folder location, storage ownership, and History coverage
+  easier to inspect at a glance.
 - Add Chat-scoped grants and headless execution to the act lane only if it
   ever outgrows the per-launch single-user token.
 - Extend Automation triggers only through deliberate contracts for any new
@@ -1681,9 +1691,6 @@ not a complete or transactional backup.
 
 ### Later adapters
 
-- Verify and document supported provider sign-in flows account tier by
-  account tier in packaged releases; do not turn Pi's generic OAuth hook
-  support into a blanket compatibility claim.
 - Add direct cloud-storage integrations behind a provider-neutral model with
   stable remote ids, offline behavior, explicit conflicts, and no surprise
   deletion.
@@ -1695,11 +1702,11 @@ section when a capability moves between layers.
 
 Before adding a new top-level concept, ask:
 
-1. Can it fit cleanly as Connected Folder content, a Chat, a Skill, or an
-   Extension?
+1. Can it fit cleanly as Connected Folder content, a Chat, or a tool every
+   harness can use?
 2. Is its scope obvious: everywhere, one Connected Folder, or one Chat?
 3. Can a person understand what it can read, change, or execute?
-4. Does it keep normal folders and standard Pi compatibility?
+4. Does it keep normal folders and each harness's standard formats?
 5. Would it still make sense for non-coding computer work?
 
 If those answers are unclear, the feature needs a sharper mental model before

@@ -1,10 +1,10 @@
 import { Children, cloneElement, createContext, isValidElement, memo, useContext, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { Checkmark20Regular, Copy20Regular, Sparkle20Regular } from "@fluentui/react-icons";
+import { Sparkle20Regular } from "@fluentui/react-icons";
 
-import { copyToClipboard } from "../../lib/clipboard";
-import { requestConnectAi } from "../../lib/connect-ai";
+import { MessageCopyButton } from "./MessageCopyButton";
+import type { LiveReply } from "./live-reply-model";
 import { formatDateTime } from "../../lib/format";
 import { resolveMessageImageSource } from "../../lib/message-images";
 import { assistantTurnView, savedWorkTrailPreviews } from "../../lib/chat-work-trail";
@@ -15,54 +15,51 @@ import { FluentGlyph } from "../chrome/common";
 import { FileTypeIcon } from "../tree/FileTypeIcon";
 import { RuntimeContextPreview, turnChangedFiles, type TurnChangedFile, type ConnectedFolderPathLinkResolver } from "./activity";
 import { GeneratedImages, turnGeneratedImages } from "./GeneratedImages";
-import { interruptionCopy } from "./interruption-copy";
+import { InterruptedTurn, replyContent } from "./InterruptedTurn";
 import { SafeMarkdownAnchor } from "./SafeMarkdownAnchor";
 
 export type { ConnectedFolderPathLinkResolver };
 
 interface ChatMessageRowProps {
   message: ChatMessage;
-  copied: boolean;
-  showLanding: boolean;
-  suppressEnterAnimation: boolean;
-  showRuntimePreview: boolean;
-  runtimePreviews: RuntimePreviewEntry[];
-  connectedFolderId: string;
-  connectedFolderRoot: string;
+  showLanding?: boolean;
+  suppressEnterAnimation?: boolean;
+  runtimePreviews?: RuntimePreviewEntry[];
+  connectedFolderId?: string;
+  connectedFolderRoot?: string;
   onOpenConnectedFolderFile?: (path: string) => void;
   resolveConnectedFolderPathLinks?: ConnectedFolderPathLinkResolver;
-  onCopyMessage: (messageId: string, content: string) => void | Promise<void>;
   /** Present only on the Chat's last message while nothing runs: an interrupted reply can be continued. */
   onContinue?: () => void;
+  onSetUp?: () => void;
+  onOpenProviders?: () => void;
+  onOpenModels?: () => void;
 }
 
 export const ChatMessageRow = memo(function ChatMessageRow({
   message,
-  copied,
   showLanding,
   suppressEnterAnimation,
-  showRuntimePreview,
   runtimePreviews,
   connectedFolderId,
   connectedFolderRoot,
   onOpenConnectedFolderFile,
   resolveConnectedFolderPathLinks,
-  onCopyMessage,
-  onContinue,
+  onContinue, onSetUp, onOpenProviders, onOpenModels,
 }: ChatMessageRowProps) {
+  const popover = !connectedFolderId;
   // A mounted reply owns its file links. Reopening a Chat checks the folder again.
   const resolveLinks = message.role === "assistant" && onOpenConnectedFolderFile ? resolveConnectedFolderPathLinks : undefined;
   const [resolvedLinks, setResolvedLinks] = useState<{
-    folderId: string; messageId: string; content: string; resolver: ConnectedFolderPathLinkResolver; links: Map<string, string>;
+    folderId?: string; messageId: string; content: string; resolver: ConnectedFolderPathLinkResolver; links: Map<string, string>;
   } | null>(null);
-  const connectedFolderLinks = resolvedLinks?.folderId === connectedFolderId && resolvedLinks.messageId === message.id
-    && resolvedLinks.content === message.content && resolvedLinks.resolver === resolveLinks ? resolvedLinks.links : null;
-  const messageTime = message.createdAt ? formatDateTime(message.createdAt) : "";
+  const messageTime = Number.isFinite(Date.parse(message.createdAt)) ? formatDateTime(message.createdAt) : "";
   const savedRuntimePreviews = savedWorkTrailPreviews(message);
-  const visibleRuntimePreviews = showRuntimePreview && runtimePreviews.length
-    ? runtimePreviews
-    : savedRuntimePreviews;
+  const visibleRuntimePreviews = runtimePreviews ?? savedRuntimePreviews;
   const turnView = assistantTurnView(message.content, message.role === "assistant" ? message.assistantPresentation : undefined, visibleRuntimePreviews);
+  const answer = replyContent(turnView.answer, message.interruption);
+  const connectedFolderLinks = resolvedLinks && resolvedLinks.folderId === connectedFolderId && resolvedLinks.messageId === message.id
+    && resolvedLinks.content === answer && resolvedLinks.resolver === resolveLinks ? resolvedLinks.links : null;
   const generatedImages = message.role === "assistant" ? turnGeneratedImages(visibleRuntimePreviews) : [];
   const changedFiles = message.role === "assistant" && onOpenConnectedFolderFile && resolveConnectedFolderPathLinks
     ? turnChangedFiles(visibleRuntimePreviews, connectedFolderRoot)
@@ -70,95 +67,79 @@ export const ChatMessageRow = memo(function ChatMessageRow({
 
   useEffect(() => {
     if (!resolveLinks) return;
-    const candidates = collectConnectedFolderPathCandidates(message.content);
+    const candidates = collectConnectedFolderPathCandidates(answer);
     if (!candidates.length) return;
     const controller = new AbortController();
-    const { id, content } = message;
     void resolveLinks(candidates, controller.signal).then(links => {
-      if (!controller.signal.aborted) setResolvedLinks({ folderId: connectedFolderId, messageId: id, content, resolver: resolveLinks, links });
+      if (!controller.signal.aborted) setResolvedLinks({ folderId: connectedFolderId, messageId: message.id, content: answer, resolver: resolveLinks, links });
     }).catch(() => undefined);
     return () => controller.abort();
-  }, [message.content, message.id, connectedFolderId, resolveLinks]);
+  }, [answer, message.id, connectedFolderId, resolveLinks]);
 
   if (message.kind === "assistant_continuation") return <p className="work-continuation" role="note">Continuing with results or questions from delegated work.</p>;
   if (message.kind === "context_compaction") return <p className="work-continuation" role="note">{message.content}</p>;
 
+  const popoverUser = popover && message.role === "user";
   return (
-    <article className={`message ${message.role}${suppressEnterAnimation ? " settled" : ""}`}>
+    <article className={`${popoverUser ? "popover-user-row" : popover ? "popover-message" : "message"} ${message.role}${suppressEnterAnimation ? " settled" : ""}`}>
       {message.role === "user" && message.attachments?.length ? <SentAttachments attachments={message.attachments} onOpenConnectedFolderFile={onOpenConnectedFolderFile} /> : null}
-      <div className="message-surface">
+      <div className={popoverUser ? "message-surface popover-message user" : "message-surface"}>
         {turnView.steps.length ? (
           <RuntimeContextPreview
             entries={turnView.steps}
+            replyStarted={Boolean(answer)}
             connectedFolderRoot={connectedFolderRoot}
             onOpenConnectedFolderFile={message.role === "assistant" ? onOpenConnectedFolderFile : undefined}
             resolveConnectedFolderPathLinks={message.role === "assistant" ? resolveConnectedFolderPathLinks : undefined}
             renderText={(content, links) => <MarkdownMessage content={content} connectedFolderLinks={links} onOpenConnectedFolderFile={onOpenConnectedFolderFile} />}
           />
         ) : null}
-        {turnView.answer ? <MarkdownMessage
-          content={turnView.answer}
+        {answer ? <MarkdownMessage
+          content={answer}
           connectedFolderLinks={message.role === "assistant" ? connectedFolderLinks : null}
           onOpenConnectedFolderFile={message.role === "assistant" ? onOpenConnectedFolderFile : undefined}
         /> : null}
-        {generatedImages.length ? <GeneratedImages images={generatedImages} connectedFolderId={connectedFolderId} onOpenConnectedFolderFile={onOpenConnectedFolderFile} /> : null}
+        {generatedImages.length && connectedFolderId ? <GeneratedImages images={generatedImages} connectedFolderId={connectedFolderId} onOpenConnectedFolderFile={onOpenConnectedFolderFile} /> : null}
         {changedFiles.length && onOpenConnectedFolderFile && resolveConnectedFolderPathLinks
           ? <TurnFiles files={changedFiles} resolveConnectedFolderPathLinks={resolveConnectedFolderPathLinks} onOpenConnectedFolderFile={onOpenConnectedFolderFile} />
           : null}
         {message.role === "assistant" && showLanding && message.landing ? <TurnLanding landing={message.landing} /> : null}
-        {message.role === "assistant" && message.interruption ? <InterruptedTurn interruption={message.interruption} steps={savedRuntimePreviews.some((entry) => entry.kind === "tool")} onContinue={onContinue} /> : null}
+        {message.role === "assistant" && message.interruption ? <InterruptedTurn content={message.content} interruption={message.interruption} onContinue={onContinue} onSetUp={onSetUp} onOpenProviders={onOpenProviders} onOpenModels={onOpenModels} /> : null}
       </div>
-      <footer className="message-footer">
+      {replyContent(message.content, message.interruption).trim() && <footer className="message-footer">
         <span className="message-footer-meta">
-          <MessageActions
-            copied={copied}
-            onCopy={() => void onCopyMessage(message.id, message.content)}
-          />
+          <MessageCopyButton kind="Message" text={message.content} />
           {message.createdAt && messageTime ? (
-            <time className="message-time" dateTime={message.createdAt} title={formatDateTime(message.createdAt)}>
+            <time className="message-time" dateTime={message.createdAt} title={messageTime}>
               {messageTime}
             </time>
           ) : null}
           {message.role === "user" && message.delivery === "steer" ? (
-            <span className="message-delivery" title="Sent while the Worker was working; it applied after the step in progress.">Sent Mid-Turn</span>
+            <span className="message-delivery" title="Delivered during the running turn.">Sent Mid-Turn</span>
           ) : null}
         </span>
-      </footer>
+      </footer>}
     </article>
   );
-}, areChatMessageRowPropsEqual);
+});
 
-function areChatMessageRowPropsEqual(previous: ChatMessageRowProps, next: ChatMessageRowProps): boolean {
-  const previousMessage = previous.message;
-  const nextMessage = next.message;
-  const sameMessage = previousMessage === nextMessage || (
-    previousMessage.id === nextMessage.id
-    && previousMessage.role === nextMessage.role
-    && previousMessage.content === nextMessage.content
-    && previousMessage.createdAt === nextMessage.createdAt
-    && previousMessage.kind === nextMessage.kind
-    && previousMessage.landing === nextMessage.landing
-    && previousMessage.workTrail === nextMessage.workTrail
-    && previousMessage.assistantPresentation === nextMessage.assistantPresentation
-    && previousMessage.interruption === nextMessage.interruption
-    && previousMessage.attachments === nextMessage.attachments
-    && previousMessage.delivery === nextMessage.delivery
-  );
-  const sameRuntimePreview = !previous.showRuntimePreview && !next.showRuntimePreview
-    ? true
-    : previous.runtimePreviews === next.runtimePreviews;
-  return sameMessage
-    && previous.copied === next.copied
-    && previous.showLanding === next.showLanding
-    && previous.suppressEnterAnimation === next.suppressEnterAnimation
-    && previous.showRuntimePreview === next.showRuntimePreview
-    && sameRuntimePreview
-    && previous.connectedFolderId === next.connectedFolderId
-    && previous.connectedFolderRoot === next.connectedFolderRoot
-    && previous.onOpenConnectedFolderFile === next.onOpenConnectedFolderFile
-    && previous.resolveConnectedFolderPathLinks === next.resolveConnectedFolderPathLinks
-    && previous.onCopyMessage === next.onCopyMessage
-    && previous.onContinue === next.onContinue;
+/** The same ordered progress and final answer are used during streaming and after paging back. */
+export function LiveReplyRow({ reply, running, connectedFolderRoot, onOpenConnectedFolderFile, resolveConnectedFolderPathLinks }:
+  Pick<ChatMessageRowProps, "connectedFolderRoot" | "onOpenConnectedFolderFile" | "resolveConnectedFolderPathLinks"> & {
+    reply: LiveReply;
+    running: boolean;
+  }) {
+  const view = assistantTurnView(reply.text, reply.canonical.metadata, reply.steps, {
+    canonicalText: reply.canonical.text, pendingOrder: reply.pendingOrder,
+  });
+  return <>
+    {(!view.answer || view.steps.length > 0) && <RuntimeContextPreview entries={view.steps} running={running} replyStarted={view.hasFinal}
+      connectedFolderRoot={connectedFolderRoot} onOpenConnectedFolderFile={onOpenConnectedFolderFile}
+      resolveConnectedFolderPathLinks={resolveConnectedFolderPathLinks}
+      renderText={(content, links) => <MarkdownMessage content={content} connectedFolderLinks={links} onOpenConnectedFolderFile={onOpenConnectedFolderFile} />} />}
+    {reply.truncated && <p className="work-step-evidence-note" role="note">Earlier activity will appear in the saved reply.</p>}
+    {view.answer && <MarkdownMessage content={view.answer} />}
+  </>;
 }
 
 /** How many changed files a reply lists before "Show all". */
@@ -238,23 +219,7 @@ function SentAttachments({ attachments, onOpenConnectedFolderFile }: {
   );
 }
 
-export function MessageActions({ copied, onCopy }: { copied: boolean; onCopy: () => void }) {
-  return (
-    <div className="message-actions">
-      <button
-        className={copied ? "message-copy-button is-copied" : "message-copy-button"}
-        type="button"
-        onClick={onCopy}
-        aria-label={copied ? "Copied Message" : "Copy Message"}
-        title={copied ? "Copied" : "Copy Message"}
-      >
-        {copied ? <FluentGlyph icon={Checkmark20Regular} size={14} /> : <FluentGlyph icon={Copy20Regular} size={14} />}
-      </button>
-    </div>
-  );
-}
-
-export function TurnLanding({ landing }: { landing: ChatMessageLanding }) {
+function TurnLanding({ landing }: { landing: ChatMessageLanding }) {
   return (
     <section className="turn-landing" aria-label="Turn Summary">
       <div className="turn-landing-heading">
@@ -269,38 +234,6 @@ export function TurnLanding({ landing }: { landing: ChatMessageLanding }) {
           {landing.nextActions.map((action) => <li key={action}>{action}</li>)}
         </ul>
       ) : null}
-    </section>
-  );
-}
-
-/** The message a Continue click sends: the person's own words, shown in the Chat like any message. */
-export const continueInterruptedTurnMessage = "Continue where you left off.";
-
-function ContinueButton({ onContinue }: { onContinue?: () => void }) {
-  if (!onContinue) return null;
-  return <button className="ui-control turn-interruption-continue" type="button" onClick={onContinue}>Continue</button>;
-}
-
-function InterruptedTurn({ interruption, steps, onContinue }: { interruption: NonNullable<ChatMessage["interruption"]>; steps: boolean; onContinue?: () => void }) {
-  const copy = interruptionCopy(interruption, { steps, canContinue: Boolean(onContinue) });
-  if (interruption.reason === "setup_error") {
-    return (
-      <section className="turn-interruption turn-interruption--setup" role="status" aria-label="Worker setup needed">
-        <strong>{copy.heading}</strong>
-        <span>{copy.text}</span>
-        <button className="ui-control ui-control--primary" type="button" onClick={() => requestConnectAi()}>Connect AI</button>
-      </section>
-    );
-  }
-  const label = interruption.reason === "assistant_error" ? "Failed Worker response"
-    : interruption.reason === "cancelled" ? "Stopped Worker response"
-    : interruption.reason === "app_interrupted" ? "Worker response interrupted by app close"
-    : "Interrupted Worker response";
-  return (
-    <section className="turn-interruption" role="status" aria-label={label}>
-      <strong>{copy.heading}</strong>
-      <span>{copy.text}</span>
-      {interruption.reason === "cancelled" ? null : <ContinueButton onContinue={onContinue} />}
     </section>
   );
 }
@@ -420,11 +353,10 @@ function MessageTable({ children }: { children: ReactNode }) {
       observer?.disconnect();
     };
   }, []);
-  return <div className="message-table-scroll" data-more={more ?? undefined} ref={scroller}><table>{children}</table></div>;
+  return <div className="message-table-scroll" data-more={more ?? undefined} ref={scroller} tabIndex={more ? 0 : undefined} role={more ? "region" : undefined} aria-label={more ? "Scrollable Table" : undefined}><table>{children}</table></div>;
 }
 
 function MarkdownCodeBlock({ children }: { children: ReactNode }) {
-  const [copied, setCopied] = useState(false);
   const text = reactNodeText(children).replace(/\n$/, "");
   const codeElement = Children.toArray(children).find((child) => isValidElement(child)) as ReactElement<{ className?: string }> | undefined;
   const language = codeElement?.props.className?.match(/(?:^|\s)language-([\w-]+)/)?.[1] ?? "";
@@ -432,24 +364,11 @@ function MarkdownCodeBlock({ children }: { children: ReactNode }) {
   // Prose wraps; code keeps its lines.
   const wraps = /^(text|txt|plaintext|md|markdown)$/i.test(language);
 
-  async function copyCode() {
-    try {
-      await copyToClipboard({ text });
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
-    } catch {
-      setCopied(false);
-    }
-  }
-
   return (
     <div className={`message-code-block${wraps ? " wraps" : ""}`}>
       <div className="message-code-toolbar">
         <span>{label}</span>
-        <button className={copied ? "is-copied" : undefined} type="button" onClick={() => void copyCode()} aria-label={copied ? "Copied Code" : "Copy Code"} title={copied ? "Copied" : "Copy Code"}>
-          <FluentGlyph icon={copied ? Checkmark20Regular : Copy20Regular} size={13} />
-          <span>{copied ? "Copied" : "Copy"}</span>
-        </button>
+        <MessageCopyButton kind="Code" text={text} />
       </div>
       <pre>{children}</pre>
     </div>
@@ -509,48 +428,6 @@ function reactNodeText(children: ReactNode): string {
   }).join("");
 }
 
-export async function copyMarkdownToClipboard(content: string): Promise<void> {
-  await copyToClipboard({ text: content, html: markdownToClipboardHtml(content) });
-}
-
-function markdownToClipboardHtml(markdown: string): string {
-  const blocks = markdown.trim().split(/\n{2,}/).filter((block) => block.trim());
-  const html = blocks.map((block) => {
-    const trimmed = block.trim();
-    const codeFence = /^```[^\n]*\n([\s\S]*?)\n```$/.exec(trimmed);
-    if (codeFence) return `<pre><code>${escapeHtml(codeFence[1] ?? "")}</code></pre>`;
-    const heading = /^(#{1,3})\s+(.+)$/.exec(trimmed);
-    if (heading) {
-      const level = Math.min(3, heading[1]?.length ?? 1);
-      return `<h${level}>${inlineMarkdownToHtml(heading[2] ?? "")}</h${level}>`;
-    }
-    const lines = trimmed.split(/\r?\n/);
-    if (lines.every((line) => /^[-*]\s+/.test(line.trim()))) {
-      return `<ul>${lines.map((line) => `<li>${inlineMarkdownToHtml(line.trim().replace(/^[-*]\s+/, ""))}</li>`).join("")}</ul>`;
-    }
-    if (lines.every((line) => /^\d+[.)]\s+/.test(line.trim()))) {
-      return `<ol>${lines.map((line) => `<li>${inlineMarkdownToHtml(line.trim().replace(/^\d+[.)]\s+/, ""))}</li>`).join("")}</ol>`;
-    }
-    return `<p>${inlineMarkdownToHtml(lines.join("\n"))}</p>`;
-  }).join("");
-  return `<div>${html}</div>`;
-}
-
-function inlineMarkdownToHtml(value: string): string {
-  return escapeHtml(value)
-    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-    .replace(/`([^`]+)`/g, "<code>$1</code>")
-    .replace(/\n/g, "<br>");
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
 const codeLanguageNames: Record<string, string> = {
   text: "Plain Text", txt: "Plain Text", plaintext: "Plain Text", md: "Markdown", markdown: "Markdown",
   js: "JavaScript", jsx: "JavaScript", javascript: "JavaScript", mjs: "JavaScript", cjs: "JavaScript",
@@ -562,7 +439,7 @@ const codeLanguageNames: Record<string, string> = {
 };
 
 /** A code block's language as people name it ("Python", "Plain Text"), not shouted in capitals. */
-export function codeLanguageName(language: string): string {
+function codeLanguageName(language: string): string {
   const key = language.trim().toLowerCase();
   return codeLanguageNames[key] ?? key.charAt(0).toUpperCase() + key.slice(1);
 }

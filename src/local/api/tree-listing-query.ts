@@ -14,7 +14,7 @@ import { badRequest } from "./http.js";
  *   entries, at most `maxOneLevelTreeEntries`, instead of the usual bound;
  *   `truncated` still says when the folder holds more.
  */
-export interface TreeListingQuery {
+interface TreeListingQuery {
   includeLinks?: true;
   includeHidden?: true;
   maxEntries?: number;

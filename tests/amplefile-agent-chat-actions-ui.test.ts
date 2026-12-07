@@ -60,7 +60,7 @@ test("management history renames the selected chat and handles deletion failure 
   // While Chats is open the header says Chats; the renamed row shows the new title.
   await dom.waitFor(() => [...dom.container.querySelectorAll(".agent-chat-row")].some((row) => row.textContent?.includes("Workshop plan")));
   await click('[aria-label="Actions for Workshop plan"]');
-  const deleteButton = () => [...dom.container.querySelectorAll<HTMLButtonElement>(".agent-chat-actions button")].find((el) => el.textContent === "Delete")!;
+  const deleteButton = () => [...dom.container.querySelectorAll<HTMLButtonElement>(".agent-chat-actions button")].find((el) => el.textContent === "Delete Chat")!;
   await dom.act(() => deleteButton().click());
   await dom.waitFor(() => dom.container.textContent?.includes("Chat is busy.") === true);
   assert.equal(chats.length, 1);

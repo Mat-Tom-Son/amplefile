@@ -11,12 +11,8 @@ const packageJson = JSON.parse(readFileSync(join(rootDir, "package.json"), "utf8
 const identity = JSON.parse(readFileSync(join(rootDir, "src", "shared", "product-identity.json"), "utf8"));
 const appPath = process.env.AMPLEFILE_MAC_APP_PATH || `/Applications/${identity.productName}.app`;
 const expectedVersion = argumentValue("--version") || String(packageJson.version || "").trim();
-// By default the installed copy must check the feed this checkout packages.
-// `--feed owner/repo` names another, for a lower version installed before a
-// feed change: the copy an updater proof starts from.
-const expectedFeed = argumentValue("--feed")
-  ? feedModule.parseRepository(argumentValue("--feed"))
-  : feedModule.resolveMacReleaseFeed(identity).packaged;
+// The installed copy must check the feed this checkout packages.
+const expectedFeed = feedModule.macReleaseRepository(identity);
 const expectedOwner = expectedFeed.owner;
 const expectedRepo = expectedFeed.repo;
 const expectedTeamId = stringValue(process.env.AMPLEFILE_MAC_TEAM_ID) || "464JD5K8DC";

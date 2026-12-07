@@ -29,7 +29,6 @@ function argumentValue(name: string): string {
   }
 }
 
-const apiBaseUrl = argumentValue("api-base-url");
 const appVersion = argumentValue("app-version");
 const productName = argumentValue("product-name");
 const internalProtocol = argumentValue("internal-protocol");
@@ -46,8 +45,7 @@ contextBridge.exposeInMainWorld("ampleFileDesktop", {
     write: (content: ClipboardContent) => ipcRenderer.invoke("amplefile:clipboard:write", content),
   },
   api: {
-    baseUrl: apiBaseUrl,
-    getSessionHeaders: () => ipcRenderer.invoke("amplefile:api:session-headers"),
+    getConnection: () => ipcRenderer.invoke("amplefile:api:connection"),
   },
   app: {
     name: productName,
@@ -57,7 +55,6 @@ contextBridge.exposeInMainWorld("ampleFileDesktop", {
     iconUrl: internalProtocol ? `${internalProtocol}://app/_desktop-assets/icon-32.png` : "",
   },
   runtime: {
-    getHealth: () => ipcRenderer.invoke("amplefile:runtime:health"),
     onRendererRecovered: (callback: () => void) => {
       const listener = () => callback();
       ipcRenderer.on("amplefile:runtime:renderer-recovered", listener);
@@ -90,7 +87,7 @@ contextBridge.exposeInMainWorld("ampleFileDesktop", {
       }) => ipcRenderer.invoke("amplefile:connected-folder:popup-tab-menu", request),
       popupHeaderMenu: (request: {
         actions: {
-          newChat: boolean; customize: boolean; organize: boolean; reveal: boolean; skills?: boolean; settings?: boolean; manage?: boolean;
+          newChat: boolean; customize: boolean; organize: boolean; reveal: boolean; settings?: boolean; manage?: boolean;
           putToWork?: boolean; removeFromSidebar?: boolean; createConnectedFolder?: boolean; useExistingFolder?: boolean; remove?: boolean;
         };
         point: { x: number; y: number };
@@ -149,6 +146,7 @@ contextBridge.exposeInMainWorld("ampleFileDesktop", {
   },
   // Open Terminal Here: a terminal window in the folder.
   ...(process.platform === "darwin" || process.platform === "linux" ? {
+    openHarnessTerminal: (app: "claudeAgent" | "copilot" | "pi", action: "install" | "signIn") => ipcRenderer.invoke("amplefile:setup:open-terminal", app, action),
     openTerminal: (location: Pick<WindowLocation, "place" | "path">) => ipcRenderer.invoke("amplefile:place:open-terminal", location),
   } : {}),
   fileClipboard: {
@@ -181,9 +179,10 @@ contextBridge.exposeInMainWorld("ampleFileDesktop", {
         return "";
       }
     },
+    openPopover: (id: string, path: string[]) => ipcRenderer.invoke("amplefile:agent:open-popover", id, path),
     openAmpleFileAgentDraft: (text: string) => ipcRenderer.invoke("amplefile:agent:open-agent-draft", text),
-    onOpenSettings: (callback: (scope?: "agent") => void) => {
-      const listener = (_event: unknown, scope: unknown) => callback(scope === "agent" ? "agent" : undefined);
+    onOpenSettings: (callback: (scope?: "agent" | "connect") => void) => {
+      const listener = (_event: unknown, scope: unknown) => callback(scope === "agent" || scope === "connect" ? scope : undefined);
       ipcRenderer.on("amplefile:agent:open-settings", listener);
       return () => ipcRenderer.removeListener("amplefile:agent:open-settings", listener);
     },

@@ -1,4 +1,5 @@
 import type { AppTypographyFont } from "../types";
+import { requestedFixture } from "./fixture";
 
 type DesktopPlatform = NodeJS.Platform | undefined;
 
@@ -14,10 +15,8 @@ function desktopPlatform(): DesktopPlatform {
  * `&platform=browser` the plain browser rendering.
  */
 function previewPlatform(): DesktopPlatform {
-  if (typeof window === "undefined" || window.ampleFileDesktop) return undefined;
+  if (typeof window === "undefined" || window.ampleFileDesktop || !requestedFixture()) return undefined;
   const params = new URLSearchParams(window.location.search);
-  const fixture = params.get("fixture");
-  if (fixture !== "connected-folder" && fixture !== "agent") return undefined;
   const requested = params.get("platform");
   if (requested === "browser") return undefined;
   if (requested === "linux") return "linux";

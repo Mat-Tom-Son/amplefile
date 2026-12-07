@@ -110,16 +110,6 @@
   font-size: 120px;
 }
 
-.fm-preview-card-name {
-  max-width: 100%;
-  margin-top: 12px;
-  overflow: hidden;
-  font-size: calc(15px * var(--fm-scale));
-  font-weight: 600;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
 .fm-preview-card-meta,
 .fm-preview-card-note {
   margin-top: 4px;

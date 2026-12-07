@@ -30,6 +30,3 @@ export async function officeDocumentLockPresent(absolutePath: string): Promise<b
   }
   return false;
 }
-
-export const OFFICE_OPEN_DOCUMENT_READ_NOTE =
-  "This document appears to be open in an Office application. Attached content reflects the latest saved version; unsaved edits are not visible yet.";

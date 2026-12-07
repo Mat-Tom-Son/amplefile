@@ -7,7 +7,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 
-import { presentAgentRecallResult } from "../src/local/agent/amplefile-agent-recall-tool.js";
+import { reply, startFakeEngineChats } from "./support/engine.js";
+
+import { createAgentRecallTool } from "../src/local/agent/amplefile-agent-recall-tool.js";
 import { appendMessage, conversationsDir, createConversation } from "../src/local/agent/chat-store.js";
 import { ampleFileAgentIndexScope, createAmpleFileAgentRecallToolHost, forgetAmpleFileAgentChatInIndex, scheduleAmpleFileAgentChatIndex } from "../src/local/api/recall.js";
 import type { LocalApiState } from "../src/local/api/state.js";
@@ -70,7 +72,7 @@ test("a deleted Agent Chat's text is never returned while the indexer is busy, a
   t.after(() => index.close());
   const state = { connectedFolderIndex: index } as unknown as LocalApiState;
   const host = createAmpleFileAgentRecallToolHost(state, current);
-  const ask = async () => presentAgentRecallResult({ scope: "my-chats", query: "zanzibar merger" }, await host.recall({ scope: "my-chats", query: "zanzibar merger", limit: 8 }));
+  const ask = async () => JSON.parse((await createAgentRecallTool(host).execute({ scope: "my-chats", query: "zanzibar merger" } as never, { signal: new AbortController().signal, cwd: "/" })).content[0]!.text as string) as { hits?: Array<{ chat?: string }>; coverage: string };
   await index.sync(scope);
   const before = await ask();
   assert.deepEqual(before.hits?.map((hit) => hit.chat), ["Secret plan"], "the Chat in progress is left out by default");
@@ -153,19 +155,16 @@ test("indexing is best-effort: a failing index never fails a delete or a restore
   }
 });
 
-test("through the API: the Agent session has recall, its index catches up at startup and after a turn, and a hit can be read", async (t) => {
+test("through the API: the Agent's Chat has recall, its index catches up at startup and after a turn, and a hit can be read", async (t) => {
   const base = await mkdtemp(join(tmpdir(), "amplefile-agent-recall-api-"));
   const stateBase = join(base, "state");
   configureAmpleFileStateRoot(stateBase);
-  const toolsOut = join(base, "tools.json");
-  await mkdir(join(base, "agent", "extensions"), { recursive: true });
-  await writeFile(join(base, "agent", "extensions", "tools.ts"), `import { writeFileSync } from "node:fs";
-export default function (pi) {
-  pi.registerCommand("tools", {
-    description: "List the tools this session has",
-    handler: async () => { writeFileSync(${JSON.stringify(toolsOut)}, JSON.stringify(pi.getAllTools().map((tool) => tool.name))); },
+  // The harness lists the tools its Chat was given, then answers.
+  let tools: string[] | undefined;
+  const chats = await startFakeEngineChats(async (messageId, send, turn) => {
+    tools = await turn.listTools();
+    reply("Listed.")(messageId, send, turn);
   });
-}\n`, "utf8");
   const root = ampleFileAgentRoot();
   const planning = await chat(root, "Planning", ["user", "Should we chase the renewal?"], ["assistant", "Yes, chase the renewal on Friday."]);
   const gone = await chat(root, "Gone", ["user", "Sunday note about the offsite."]);
@@ -180,18 +179,16 @@ export default function (pi) {
   await rm(join(conversationsDir(root), `${gone}.jsonl`));
   const api = await startLocalApi({
     port: 0, stateBase, connectedFolderBase: join(base, "content"), loadEnv: false,
-    piRuntimeProvider: { async resolveRuntime() { return { agentDir: join(base, "agent") }; } },
+    engine: chats.engine,
     connectedFolderIndex: { embedder: slowEmbedder(0), extract: { pdf: null }, delays: { shownMs: 60_000, changedMs: 25, turnMs: 25, retryMs: 60_000 } },
   });
-  t.after(async () => { await api.close(); await rm(base, { recursive: true, force: true }); });
+  t.after(async () => { await api.close(); await chats.close(); await rm(base, { recursive: true, force: true }); });
   await until(() => messages() === 2, "the startup sync to drop the removed Chat");
 
   // The real Agent session built by the API has the Agent's recall.
-  await api.actFacade.agentSend({ content: "/tools", newConversation: true });
-  await until(() => existsSync(toolsOut), "the Agent's session to list its tools");
-  const { readFile } = await import("node:fs/promises");
-  const tools = JSON.parse(await readFile(toolsOut, "utf8")) as string[];
-  assert.ok(tools.includes("recall"), "the AmpleFile Agent's session through the API has recall");
+  await api.actFacade.agentSend({ content: "What tools do you have?", newConversation: true });
+  await until(() => tools !== undefined, "the Agent's Chat to list its tools");
+  assert.ok(tools!.includes("recall"), "the AmpleFile Agent's Chat through the API has recall");
   // Its turn added a Chat, indexed shortly after the turn settles, with no search asked for.
   await until(() => messages() >= 3, "the turn's messages to be indexed");
 

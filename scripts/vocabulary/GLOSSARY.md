@@ -17,7 +17,7 @@ in labels and in sentences, like **Worker**.
 | Role | `role`, `Role` | `role` (file `.amplefile/role.json`, CLI `connected-folders role`) |
 | Recall | `recall`, `Recall` | `recall` |
 | Everywhere | `everywhere` | `everywhere` |
-| Skills & Extensions | `capability` (the internal umbrella) | `capabilities`, `tools` (CLI families) |
+| Computer Control | `computerControl`, `ComputerControl` | `computer-control` |
 
 Words that are not product vocabulary and keep their ordinary meaning:
 

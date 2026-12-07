@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import test from "node:test";
@@ -39,8 +39,8 @@ test("an interrupted reply's row shows Continue as soon as it is offered, and ca
     interruption: { reason: "app_interrupted", message: "AmpleFile closed before this turn finished.", retryAttempts: 0, provider: null, model: null, activities: [] },
   } as ChatMessage;
   const props = {
-    message, copied: false, showLanding: false, suppressEnterAnimation: true, showRuntimePreview: false, runtimePreviews: [],
-    connectedFolderId: "space-0123456789abcdef", connectedFolderRoot: "/tmp/connected-folder", onCopyMessage: () => {},
+    message, showLanding: false, suppressEnterAnimation: true,
+    connectedFolderId: "space-0123456789abcdef", connectedFolderRoot: "/tmp/connected-folder",
   };
   const continueButton = () => [...dom.container.querySelectorAll("button")].find((button) => button.textContent === "Continue");
 
@@ -55,35 +55,52 @@ test("an interrupted reply's row shows Continue as soon as it is offered, and ca
   assert.deepEqual(calls, ["second"], "the row never keeps an old handler");
 });
 
-test("a stopped reply's card claims a saved reply only when the record marks one, and names kept steps on their own", async (t) => {
+test("Stop shows one status and preserves the actual partial reply and recorded command", async (t) => {
   const ChatMessageRow = await loadChatMessageRow(t);
   const dom = await createDomHarness();
   t.after(() => dom.cleanup());
   const stopped = { reason: "cancelled" as const, message: "The agent was stopped before it completed this response.", retryAttempts: 0, provider: null, model: null, activities: [] };
   const row = (message: Partial<ChatMessage>) => createElement(ChatMessageRow, {
     message: { id: "stopped-1", role: "assistant", content: "The agent was stopped before it completed a response.", createdAt: "2026-10-27T12:00:00.000Z", interruption: stopped, ...message } as ChatMessage,
-    copied: false, showLanding: false, suppressEnterAnimation: true, showRuntimePreview: false, runtimePreviews: [],
-    connectedFolderId: "space-0123456789abcdef", connectedFolderRoot: "/tmp/connected-folder", onCopyMessage: () => {},
+    showLanding: false, suppressEnterAnimation: true,
+    connectedFolderId: "space-0123456789abcdef", connectedFolderRoot: "/tmp/connected-folder",
   });
-  const card = () => dom.container.querySelector(".turn-interruption")!.textContent!;
-
+  const stoppedCount = () => dom.container.textContent?.split("Response Stopped").length! - 1;
   await dom.render(row({}));
-  assert.match(card(), /You stopped the Worker before it finished\./);
-  assert.doesNotMatch(card(), /saved the response|reply so far|steps it took/, "no text and no steps: nothing is claimed as kept");
+  assert.equal(stoppedCount(), 1);
+  assert.doesNotMatch(dom.container.textContent!, /The agent was stopped/);
 
-  await dom.render(row({ workTrail: [{ kind: "tool", text: "Ran sleep 90", toolName: "bash", phase: "complete" }] }));
-  assert.match(card(), /The steps it took are kept above\./);
-  assert.doesNotMatch(card(), /reply so far/);
-
-  await dom.render(row({ content: "I moved the first two notes and", interruption: { ...stopped, partialResponse: true } }));
-  assert.match(card(), /Its reply so far is kept above\./);
+  const command = "/bin/zsh -lc 'sleep 60'";
+  await dom.render(row({ content: "I found two notes.", interruption: { ...stopped, partialResponse: true },
+    workTrail: [{ kind: "tool", text: "Running", toolName: "bash", detail: command, phase: "interrupted" }] }));
+  assert.equal(stoppedCount(), 1);
+  assert.match(dom.container.textContent!, /I found two notes/);
+  assert.equal(dom.container.querySelectorAll('[aria-label="Stopped sleep 60"]').length, 1);
+  await dom.act(() => dom.container.querySelector<HTMLButtonElement>('button[aria-label="Stopped sleep 60"]')!.click());
+  assert.equal(dom.container.querySelector("pre")?.textContent, command);
 });
 
-test("Continue sends without the files staged for the person's draft", async () => {
-  const chatPanel = await readFile(resolve("web-local/src/components/chat/ChatPanel.tsx"), "utf8");
-  assert.match(chatPanel, /sendMessageRef\.current\(continueInterruptedTurnMessage, \{ withoutAttachments: true \}\)/);
-  // The file manager's message box hands its own references in (`options.attachments`); Continue still sends none.
-  assert.match(chatPanel, /const attachmentsForSend = options\.withoutAttachments \? \[\] : options\.attachments \?\? contextAttachments;/);
-  assert.match(chatPanel, /contextPaths: attachmentsForSend\.map/);
-  assert.doesNotMatch(chatPanel, /contextPaths: contextAttachments\.map\(\(attachment\) => attachment\.sourcePath\),\n\s*transientConversation/);
+test("setup, sign-in and missing-model replies each offer the action for their cause", async t => {
+  const ChatMessageRow = await loadChatMessageRow(t);
+  const dom = await createDomHarness();
+  t.after(dom.cleanup);
+  for (const [reason, detail, heading, action] of [
+    ["setup_error", "The AmpleFile Engine could not start.", "The Engine Couldn’t Start", "Try Again"],
+    ["provider_error", "Authentication failed (HTTP 401).", "Sign In Needed", "Open AI Providers"],
+    ["provider_error", "This model does not exist.", "Model Unavailable", "Open AI Models"],
+  ] as const) {
+    let chosen = "";
+    await dom.render(createElement(ChatMessageRow, {
+      message: { id: "reply", role: "assistant", createdAt: "2026-10-27T12:00:00Z", content: detail,
+        interruption: { reason, message: detail, activities: [], retryAttempts: 0, provider: null, model: null } },
+      onContinue: () => { chosen = "Try Again"; }, onOpenProviders: () => { chosen = "Open AI Providers"; },
+      onOpenModels: () => { chosen = "Open AI Models"; },
+    }));
+    assert.equal(dom.container.querySelector("h3")?.textContent, heading);
+    assert.ok(!dom.container.textContent!.includes(detail));
+    const button = [...dom.container.querySelectorAll("button")].find(b => b.textContent === action);
+    assert.ok(button);
+    await dom.act(() => button.click());
+    assert.equal(chosen, action);
+  }
 });

@@ -15,6 +15,7 @@ export const H = 760;
 const sv = (body, sw = 1.5, vb = "0 0 16 16") => `<svg viewBox="${vb}" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 
 export const glyph = {
+  gear: sv('<circle cx="8" cy="8" r="2.25"/><path d="M8 1.75v1.6M8 12.65v1.6M1.75 8h1.6M12.65 8h1.6M3.58 3.58l1.13 1.13M11.29 11.29l1.13 1.13M3.58 12.42l1.13-1.13M11.29 4.71l1.13-1.13"/><circle cx="8" cy="8" r="4.75"/>', 1.1),
   chevL: sv('<path d="M10 3.5 5.5 8l4.5 4.5"/>', 1.7),
   chevR: sv('<path d="M6 3.5 10.5 8 6 12.5"/>', 1.7),
   chevD: sv('<path d="M3.5 6 8 10.5 12.5 6"/>', 1.5),
@@ -127,9 +128,10 @@ function dot(kind, a) { return `<i class="mw-dot ${kind}${a && a.in != null ? " 
 /**
  * The sidebar. std: [{id, cur, at}], con: [{name, cur, depth, open, dots: [[kind, at]], at}].
  * iCloud Drive is a Mac's alone; Drives starts with the computer's disk, named as each system names it. A window too
- * short to show Drives whole leaves it out (`drives: false`) rather than cut it off.
+ * short to show Drives whole leaves it out (`drives: false`) rather than cut it off, and Settings at the foot with it.
+ * settings: when the pointer presses Settings.
  */
-function sidebar({ std, con, drives = true }) {
+function sidebar({ std, con, drives = true, settings }) {
   const s = std.map(({ id, cur, at: a }) => `<li class="mw-si${cur ? " cur" : ""}${a && a.in != null ? " a-row" : ""}${id === "icloud" ? " on-mac" : ""}"${at(a)}><span class="ic">${glyph[id]}</span><span class="nm">${STD[id]}</span></li>`).join("");
   const c = con.map(({ name, cur, depth = 0, open, dots = [], at: a, curAt }) => {
     const pad = depth ? ` style="--depth:${depth}"` : "";
@@ -142,11 +144,12 @@ function sidebar({ std, con, drives = true }) {
 <ul class="mw-sl top"><li class="mw-si"><span class="ic">${glyph.recents}</span><span class="nm">Recents</span></li><li class="mw-si"><span class="ic">${glyph.trash}</span><span class="nm">Trash</span></li></ul>
 <div class="mw-sh"><span>Standard Folders</span>${glyph.plus}</div><ul class="mw-sl">${s}</ul>
 <div class="mw-sh"><span>Connected Folders</span>${glyph.plus}</div><ul class="mw-sl">${c}</ul>
-${drives ? `<div class="mw-sh"><span>Drives</span></div><ul class="mw-sl">${disk("Macintosh HD", "on-mac")}${disk("File System", "on-linux")}<li class="mw-si"><span class="ic">${glyph.usb}</span><span class="nm">Backup</span><span class="mw-ej">${glyph.eject}</span></li></ul>` : ""}</aside>`;
+${drives ? `<div class="mw-sh"><span>Drives</span></div><ul class="mw-sl">${disk("Macintosh HD", "on-mac")}${disk("File System", "on-linux")}<li class="mw-si"><span class="ic">${glyph.usb}</span><span class="nm">Backup</span><span class="mw-ej">${glyph.eject}</span></li></ul>
+<div class="mw-foot"><span class="mw-si"${at(settings)}><span class="ic">${glyph.gear}</span><span class="nm">Settings</span></span></div>` : ""}</aside>`;
 }
 
 /** The Action menu's items for a Connected Folder; null is the separator. */
-const ACTIONS = ["Customize Connected Folder", "Organize", "Skills & Extensions…", null, "Disconnect…", "Settings…"];
+const ACTIONS = ["Customize Connected Folder", "Organize", null, "Disconnect…"];
 /** The Action menu, open from step `open` until `choose`, when the pointer chooses `item`. */
 const actionMenu = ({ open, choose, item }) => `<div class="mw-menu a-menu"${at({ in: open, out: choose })}>${ACTIONS.map((t) => (t == null ? '<i class="sep"></i>' : `<span class="mi"${t === item ? at({ press: choose }) : ""}>${t.replace("&", "&amp;")}</span>`)).join("")}</div>`;
 
@@ -390,11 +393,11 @@ export function viewAsk({ h = 620 } = {}) {
   return win({ label: "Three quotes selected in Home Renovation and a request to compare them; the Worker answers in the Chat and writes Quote Comparison.docx", h, steps, start: "30,96", body });
 }
 
-// ---------- Home Renovation: Skills & Extensions ----------
+// ---------- Home Renovation: Settings → AI Providers ----------
 
-/** The Action menu opens Skills & Extensions: the tools every Worker has, then what's installed everywhere and for this Connected Folder. */
-export function viewSkills({ h = 680 } = {}) {
-  // 1 press Action, and its menu opens; 2 choose Skills & Extensions…, and the dialog rises over the dimmed window.
+/** Settings opens from the sidebar's foot on AI Providers: the AI agent apps on this computer that run the Chats, then the providers that make pictures. */
+export function viewProviders({ h = 680 } = {}) {
+  // 1 press Settings at the sidebar's foot; 2 the dialog rises over the dimmed window.
   const steps = [1100, 1000];
   const list = [
     { n: "budget.xlsx", k: "xlsx", d: "Yesterday at 7:02 PM", s: "30 KB" },
@@ -407,26 +410,21 @@ export function viewSkills({ h = 680 } = {}) {
     { n: "quote-ridgeline.pdf", k: "pdf", d: "Nov 2, 2026 at 5:50 PM", s: "234 KB" },
     { n: "tile-sample.png", k: "img", d: "Oct 27, 2026 at 6:33 PM", s: "2.3 MB" },
   ];
-  const side = sidebar({ std: STD_ALL.map((id) => ({ id })), con: CON.map((name) => ({ name, cur: name === "Home Renovation" })) });
-  const menu = actionMenu({ open: 1, choose: 2, item: "Skills & Extensions…" });
+  const side = sidebar({ std: STD_ALL.map((id) => ({ id })), con: CON.map((name) => ({ name, cur: name === "Home Renovation" })), settings: { press: 1 } });
   const info = `<div class="mw-pane info">${tabs("Info")}<div class="mw-pscroll">${pv("Home Renovation", "9 items", "--cf-2")}${automations()}</div>${infoComp({ placeholder: "Work in Home Renovation" })}</div>`;
-  const seg = (items, on) => `<span class="se-seg">${items.map((t) => `<span${t === on ? ' class="on"' : ""}>${t}</span>`).join("")}</span>`;
-  const tile = (icon, name, status, tone, setup = false) => `<div class="se-tile"><span class="ic">${glyph[icon]}</span><b>${name}</b><span class="se-st ${tone}"><i></i>${status}</span>${setup ? `<span class="se-set">Set Up${glyph.chevR}</span>` : ""}</div>`;
-  const heading = (title, sub, count) => `<div class="se-hd"><span><b>${title}</b>${sub ? `<small>${sub}</small>` : ""}</span>${count ? `<i class="se-ct">${count}</i>` : ""}</div>`;
-  const item = (icon, name, kind, detail) => `<div class="se-row"><span class="ki">${glyph[icon]}</span><span class="cp"><span class="tl"><b>${name}</b><span class="se-kind">${kind}</span></span><span class="dt">${detail}</span></span><span class="chev">${glyph.chevR}</span></div>`;
-  const more = (icon, name, count) => `<div class="se-sum">${glyph.chevR}${glyph[icon]}<span>${name}</span><small>${count}</small></div>`;
+  const pages = ["Appearance", "AI Providers", "AI Models", "Computer Control", "Search", "Automations", "Command Line", "Recently Deleted", "Shortcut Keys", "About"];
+  const heading = (title, sub, action) => `<div class="se-hd"><span><b>${title}</b>${sub ? `<small>${sub}</small>` : ""}</span>${action ? `<span class="se-set">${action}</span>` : ""}</div>`;
+  const app = (name, status, tone, detail) => `<div class="se-app"><span class="se-st ${tone}"><i></i></span><b>${name}</b><span class="se-kind">${status}</span><span class="se-sp"></span><small>${detail}</small></div>`;
   const dialog = `<div class="mw-dim a-fade"${at({ in: 2 })}></div>
-<div class="se a-dlg"${at({ in: 2 })}><header class="se-h"><span class="se-t">Skills &amp; Extensions</span>${seg(["Installed", "Discover"], "Installed")}<span class="se-sp"></span><span class="mw-btn se-add">${glyph.plus}<span>Add Custom</span></span><span class="se-x">${glyph.x}</span></header>
-<div class="se-b"><div class="se-tools"><span class="se-search">${glyph.search}<span>Search installed tools</span></span>${seg(["All", "Skills", "Extensions"], "All")}</div>
-${heading("Included with AmpleFile")}<div class="se-grid">${tile("desktop", "Computer Control", "Ready", "ok")}${tile("globe", "Web", "Ready", "ok")}${tile("pages", "Documents", "Ready", "ok")}${tile("connect", "Service Connections", "No Connections", "warn", true)}</div>
-<div class="se-cols"><section>${heading("Everywhere", "AmpleFile Agent and all Workers", 2)}<div class="se-card">${item("skill", "Meeting Notes", "Skill", "Turns rough notes into decisions, owners, and next steps.")}${item("plug", "Calendar helper", "Extension", "1 tool · 1 command")}</div></section>
-<section>${heading("This Connected Folder only", "Home Renovation", 1)}<div class="se-card">${item("skill", "Quote Check", "Skill", "Compares contractor quotes line by line and flags what’s missing.")}</div></section></div>
-${heading("Tools and Packages", "Pi’s built-in tools and the Pi packages installed through it")}<div class="se-card">${more("code", "Built-In Tools", 7)}${more("box", "Packages", 1)}</div></div></div>`;
-  const body = `${side}${main({ title: "Home Renovation", icon: folderTitle("Home Renovation"), more: { press: 1 }, menu, lists: rows(list), path: HR_PATH, count: "9 items" })}<aside class="mw-panel">${info}</aside>`;
-  return win({ label: "Skills & Extensions for Home Renovation: Computer Control, Web, Documents, and Service Connections are included with AmpleFile, with a Skill and an Extension installed everywhere and one Skill for this Connected Folder", h, steps, start: "40,46", body, extra: dialog });
+<div class="se a-dlg"${at({ in: 2 })}><header class="se-h"><span class="se-t">Settings</span><span class="se-sp"></span><span class="se-x">${glyph.x}</span></header>
+<div class="se-two"><nav class="se-nav">${pages.map((t) => `<span${t === "AI Providers" ? ' class="on"' : ""}>${t}</span>`).join("")}</nav>
+<div class="se-b"><div class="se-pt">AI Providers</div>
+${heading("AI Agent Apps", "Your Workers and the AmpleFile Agent run on these", "Check Again")}<div class="se-card">${app("Claude Code", "Ready", "ok", "Signed in")}${app("Codex", "Ready", "ok", "Signed in")}${app("Antigravity", "Sign In Needed", "warn", "Sign in from Terminal")}${app("GitHub Copilot", "Not Installed", "", "Install")}${app("Pi", "Not Installed", "", "Install it in Terminal")}</div>
+${heading("Image Providers", "Only for generating pictures", "Connect Provider")}<div class="se-card">${app("ChatGPT", "Account", "ok", "Connected")}</div></div></div></div>`;
+  const body = `${side}${main({ title: "Home Renovation", icon: folderTitle("Home Renovation"), lists: rows(list), path: HR_PATH, count: "9 items" })}<aside class="mw-panel">${info}</aside>`;
+  return win({ label: "Settings for AmpleFile, opened from the foot of the sidebar on AI Providers: Claude Code and Codex are ready, Antigravity needs a sign-in, and GitHub Copilot and Pi are not installed; ChatGPT is connected for generating pictures", h, steps, start: "40,46", body, extra: dialog });
 }
 
-// ---------- Home Renovation: a Worker in the Browser pane ----------
 
 /** A Worker opens a supplier's page in the built-in browser; its tab arrives as the strip alone, and Show Browser brings the page up beside the folder. */
 export function viewBrowser({ h = 720 } = {}) {
@@ -901,7 +899,7 @@ html:not(.os-mac) .mw-side { padding-top:12px; }
 .mw-pill svg { width:13px; height:13px; color:#8792a3; }
 .mw-pill svg:last-child { width:11px; height:11px; color:#9aa4b2; }
 
-/* The Action menu, and Skills & Extensions over the dimmed window (styles.css, file-manager-dialogs.css) */
+/* The Action menu, and Settings over the dimmed window (styles.css, file-manager.css) */
 .mw-anchor { position:relative; }
 .mw-menu { position:absolute; z-index:5; top:calc(100% + 4px); left:3px; box-sizing:border-box; width:228px; padding:5px; border-radius:10px; background:rgba(252,252,253,.96); box-shadow:0 12px 34px rgba(0,0,0,.22), 0 0 0 .5px rgba(0,0,0,.08); font-weight:400; transform-origin:0 0; }
 .mw-menu .mi { display:flex; align-items:center; height:24px; padding:0 10px; border-radius:5px; white-space:nowrap; }
@@ -912,51 +910,32 @@ html:not(.os-mac) .mw-side { padding-top:12px; }
 .se svg { display:block; flex:none; }
 .se-h { box-sizing:border-box; flex:none; height:53px; display:flex; align-items:center; gap:10px; padding:0 14px 0 24px; border-bottom:.5px solid rgba(0,0,0,.08); }
 .se-t { margin-right:6px; font-size:15px; font-weight:600; white-space:nowrap; }
-.se-seg { display:inline-flex; flex:none; padding:2px; border-radius:8px; background:var(--fm-cap); }
-.se-seg span { display:inline-flex; align-items:center; height:24px; padding:0 12px; border-radius:6px; font-weight:500; white-space:nowrap; }
-.se-seg .on { background:#fff; box-shadow:0 1px 2px rgba(0,0,0,.14); }
 .se-sp { flex:1; }
-.mw-btn.se-add { height:28px; padding:0 12px 0 9px; border-radius:6px; gap:6px; }
-.se-add svg { width:14px; height:14px; }
+.mw-foot { flex:none; margin-top:auto; padding-top:6px; }
+.mw-foot .mw-si { padding-left:7px; }
+.se-two { flex:1; min-height:0; display:flex; }
+.se-nav { box-sizing:border-box; flex:none; width:178px; display:flex; flex-direction:column; gap:2px; padding:14px 10px; border-right:.5px solid rgba(0,0,0,.08); }
+.se-nav span { display:flex; align-items:center; height:28px; padding:0 10px; border-radius:7px; white-space:nowrap; }
+.se-nav .on { background:var(--fm-cap2); font-weight:500; }
+.se-pt { font-size:17px; font-weight:600; }
+.se-app { box-sizing:border-box; display:flex; align-items:center; gap:8px; height:44px; margin-bottom:-.5px; padding:0 14px; border-bottom:.5px solid var(--fm-card-line); white-space:nowrap; }
+.se-app small { color:var(--fm-text2); font-size:12px; }
 .se-x { width:28px; height:28px; display:grid; place-items:center; border-radius:50%; background:var(--fm-cap); color:var(--fm-text2); }
 .se-x svg { width:12px; height:12px; }
 .se-b { flex:1; min-height:0; overflow:hidden; padding:18px 24px; }
-.se-tools { display:flex; gap:12px; }
-.se-search { box-sizing:border-box; flex:1; min-width:0; display:flex; align-items:center; gap:8px; height:28px; padding:0 10px; border:.5px solid rgba(0,0,0,.14); border-radius:7px; background:#fff; color:var(--fm-text3); white-space:nowrap; }
-.se-search svg { width:14px; height:14px; color:var(--fm-text2); }
 .se-hd { display:flex; align-items:center; margin:20px 2px 7px; }
 .se-hd > span { flex:1; min-width:0; display:flex; flex-direction:column; gap:1px; }
 .se-hd b { white-space:nowrap; }
+.se-hd > .se-set { flex:none; }
 .se-hd small { color:var(--fm-text2); font-size:11px; white-space:nowrap; }
-.se-ct { box-sizing:border-box; flex:none; min-width:19px; height:18px; display:grid; place-items:center; padding:0 6px; border-radius:4px; background:var(--fm-cap); color:var(--fm-text2); font-size:11px; font-style:normal; font-weight:500; }
-.se-grid { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:10px; }
-.se-tile { box-sizing:border-box; height:127px; display:flex; flex-direction:column; align-items:flex-start; gap:6px; padding:12px; border:.5px solid var(--fm-card-line); border-radius:10px; background:#fff; }
-.se-tile .ic { width:32px; height:32px; margin-bottom:2px; display:grid; place-items:center; border-radius:8px; background:#f5f5f7; }
-.se-tile .ic svg { width:18px; height:18px; }
-.se-tile b { white-space:nowrap; }
 .se-st { display:flex; align-items:center; gap:6px; color:var(--fm-text2); font-size:12px; white-space:nowrap; }
 .se-st i { width:8px; height:8px; border-radius:50%; background:#66666c; }
 .se-st.ok i { background:var(--fm-green); }
 .se-st.warn i { background:#c26a00; }
 .se-set { display:inline-flex; align-items:center; gap:3px; color:var(--fm-accent); font-size:12px; font-weight:500; }
 .se-set svg { width:10px; height:10px; }
-.se-cols { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); align-items:start; gap:0 20px; }
 .se-card { overflow:hidden; border:.5px solid var(--fm-card-line); border-radius:10px; background:#fff; }
-.se-row { box-sizing:border-box; display:flex; align-items:flex-start; gap:10px; min-height:59px; margin-bottom:-.5px; padding:10px 12px; border-bottom:.5px solid var(--fm-card-line); }
-.se-row .ki { flex:none; width:20px; height:20px; display:grid; place-items:center; color:var(--fm-text2); }
-.se-row .ki svg { width:17px; height:17px; }
-.se-row .cp { flex:1; min-width:0; display:flex; flex-direction:column; gap:3px; }
-.se-row .tl { display:flex; align-items:center; gap:6px; }
-.se-row .tl b { white-space:nowrap; }
 .se-kind { display:inline-flex; align-items:center; height:18px; padding:0 6px; border-radius:4px; background:var(--fm-cap); color:var(--fm-text2); font-size:11px; font-weight:500; }
-.se-row .dt { overflow:hidden; color:var(--fm-text2); font-size:12px; white-space:nowrap; text-overflow:ellipsis; }
-.se-row .chev { flex:none; align-self:center; color:var(--fm-text3); }
-.se-row .chev svg { width:12px; height:12px; }
-.se-sum { box-sizing:border-box; display:flex; align-items:center; gap:8px; height:40px; margin-bottom:-.5px; padding:0 12px; border-bottom:.5px solid var(--fm-card-line); }
-.se-sum svg { width:12px; height:12px; color:var(--fm-text2); }
-.se-sum svg + svg { width:15px; height:15px; }
-.se-sum span { flex:1; }
-.se-sum small { color:var(--fm-text2); font-size:12px; font-weight:500; }
 
 /* The Browser pane under the folder's contents (file-manager-browser.css), and a web page inside it */
 .bp-divide { flex:none; box-sizing:border-box; height:9px; border-top:1px solid var(--fm-line); border-bottom:1px solid var(--fm-line); background:#f5f5f7; }

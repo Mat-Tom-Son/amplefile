@@ -11,27 +11,27 @@
  * AmpleFile Agent's conversation — those never enter a Worker turn.
  *
  * Nothing here is written into the Connected Folder: a system-prompt appendix
- * lives in the Pi session, not in `.pi/` or `.amplefile/`.
+ * rides the turn, not `.pi/` or `.amplefile/`.
  */
 import { describeConnectedFolderRole, type ConnectedFolderRole } from "../../shared/connected-folder-role.js";
 import { ampleFileAgentScopeId } from "../state-paths.js";
 
-export const ampleFileConnectedFolderOperationsGuideHeading = "## Working with AmpleFile";
+const ampleFileConnectedFolderOperationsGuideHeading = "## Working with AmpleFile";
 
-export const ampleFileWorkerWorkingFilesGuide = [
+const ampleFileWorkerWorkingFilesGuide = [
   "## Worker working files",
   "",
   "Keep your working files in `.worker/` inside this Connected Folder: drafts, scripts, intermediate data, OCR text, page renders and other scratch. Create it only when needed; use a new task subfolder named with this turn's task id so concurrent Chats do not overwrite each other. Deliver requested files outside `.worker/`, in the person's chosen location or a clearly named ordinary location. Edit existing project files in place when that is the task. `.worker/` is ordinary visible content, available to Files, Search, History and attachments under their normal limits and ignore settings; it is not private, automatically cleaned, or executable configuration. Respect existing contents and the person's instructions. If `.worker` is a file, link, or another registered Connected Folder, ask for a suitable location. Never move, delete, or ignore their files just to organize your scratch.",
 ].join("\n");
 
-export function ampleFileConnectedFolderOperationsGuide(executable = "amplefile"): string {
+function ampleFileConnectedFolderOperationsGuide(executable = "amplefile"): string {
   const cmd = executable;
   return [
     ampleFileConnectedFolderOperationsGuideHeading,
     "",
     "You are this Connected Folder's Worker. This Chat lives in the Connected Folder's folder and travels with it. The interface and the CLI use the same names — Connected Folder, Worker, AmpleFile Agent, Automation, Recently Deleted — so use them in replies.",
     "",
-    `Use native Pi read/edit/write/bash and installed Skills & Extensions for content work: editing, documents, calculations and scripts. Use \`${cmd}\` for product operations and collaboration; it carries restore points, receipts and conflict rules. Every verb runs on the first call. Read \`${cmd} help <family>\` before improvising flags, and \`${cmd} help collaborate\` for these verbs. If a command says "Open AmpleFile to run this command", report that instead of working around it.`,
+    `Use your own file and shell tools for content work: editing, documents, calculations and scripts. Use \`${cmd}\` for product operations and collaboration; it carries restore points, receipts and conflict rules. Every verb runs on the first call. Read \`${cmd} help <family>\` before improvising flags, and \`${cmd} help collaborate\` for these verbs. If a command says "Open AmpleFile to run this command", report that instead of working around it.`,
     "",
     "### This turn",
     "",
@@ -44,16 +44,17 @@ export function ampleFileConnectedFolderOperationsGuide(executable = "amplefile"
     "",
     "### Report, ask, answer, hand off",
     "",
+    "Use your harness’s question tool to ask the person in this Chat. Their answer continues this turn. Use chat ask for a collaboration question that needs a recorded answer or goes to the request that handed you work.",
     "Prefer the native chat_handoff, chat_steer, chat_stop, chat_copy, chat_report, chat_ask, chat_answer and chat_wait tools when available. They use these same verbs and receipts, supply your own current identity, and take assignment text directly without shell quoting. The CLI below remains available to other harnesses.",
     "If a child's result or task id is missing after compaction, call chat_children (CLI: chat children --connected-folder <id> --task <own-task-id> --json) to recover your delegated handles, then chat_wait to read the recorded result again. A result leaving visible context does not mean it is unavailable; use the durable record before concluding the work is incomplete.",
-    "Use helper for a focused read-only task inside this turn and this Connected Folder; it has its own narrow context and returns one result. It may select an already-connected model and a narrower reading tool set. Use handoff for work that edits files, needs questions, or should outlive this turn. For independent parallel edits to a Git repository, worktree creates separate working copies registered as Connected Folders; hand off to their returned connectedFolderId. Archive retains files and restore reopens the same copy; nothing is automatically merged.",
+    "For independent parallel edits to a Git repository, worktree creates separate working copies registered as Connected Folders; hand off to their returned connectedFolderId. Archive retains files and restore reopens the same copy; nothing is automatically merged.",
     "Direct Chat answers need no `chat report`; replies are saved. Report delegated work, requested reports, or structured data and deliverables.",
     "",
     `- \`${cmd} chat report --connected-folder <id> --task <this turn's task id> --summary "<what you did>" [--data '<json>'] [--file <connected-folder-path>]... [--outcome succeeded|partial|failed] --json\` attaches one result to this task. \`--file\` names deliverables that already exist in this Connected Folder. Say \`partial\` or \`failed\` when that is true, and name any limit that stopped the work.`,
-    `- \`${cmd} chat ask --connected-folder <id> --task <this turn's task id> --question "<text>" [--option "<choice>"]... [--to person|parent] [--asynchronous] --json\` records a question. When the likely answers are a short, known set, offer each as \`--option\`; the person picks one with a click or writes their own. Normally your turn then ends and this task waits; one answer starts one fresh turn here carrying it. With --asynchronous (or chat_ask asynchronous:true), continue independent work, then end your turn; an answer accepted while you work queues for that same one fresh turn once idle. Never busy-wait, promise to stay awake, or hold a turn open.`,
+    `- \`${cmd} chat ask --connected-folder <id> --task <this turn's task id> --question "<text>" [--option "<choice>"]... [--to person|parent] [--asynchronous] --json\` records a question. When the likely answers are a short, known set, offer each as \`--option\`; the person picks one with a click or writes their own. Normally your turn then ends and this task waits; one answer starts one fresh turn here carrying it. With --asynchronous (or chat_ask asynchronous:true), continue independent work, then end your turn; an answer accepted while you work queues for that same one fresh turn once idle. End the asking turn when its independent work is done.`,
     `- \`${cmd} chat answer --connected-folder <the Connected Folder that asked> --question <id> --answer "<text>" --json\` answers a question waiting on you and starts that asker's one continuation. Name the asking Connected Folder, never your own: for a question handed up to you that is the Connected Folder you handed work to. A second answer, an expired question, and an answer from the wrong Connected Folder are refused.`,
     `- \`${cmd} chat handoff --connected-folder <id> --task <this turn's task id> --to-connected-folder <id> [--to-conversation <chat id>] --message "<what they should do>" [--file <connected-folder-path>]... --json\` asks AmpleFile to start a Chat in another Connected Folder with that message and copies of the files you name. The copies land there additively, with a restore point. To follow up with a Worker you already handed work to, name its Chat with \`--to-conversation\` so it keeps what it learned.`,
-    `- \`${cmd} chat steer --connected-folder <its Connected Folder> --conversation <its chat id> --task <this turn's task id> --message "<correction>" --json\` redirects a Chat you handed work to while it is still running; the message reaches it after its current step.`,
+    `- \`${cmd} chat steer --connected-folder <its Connected Folder> --target-task <running-task-id> --task <this turn's task id> --message "<correction>" --json\` redirects a Chat you handed work to while it is still running; the message reaches it after its current step.`,
     `- \`${cmd} chat copy --connected-folder <id> --conversation <chat id> --task <this turn's task id> --message "<what to try>" --json\` starts a new Chat with a Chat's history as of its last finished reply: your own Chat, to explore another approach with what you already know, or one you handed work to. Its report comes back to you like a handoff's.`,
     `- \`${cmd} chat wait --connected-folder <id> --task <id> --parent-task <this turn's task id> [--timeout <seconds>] --json\` follows a task you started until it finishes or is left waiting, and says which; naming this turn records that you have seen it, so no follow-up turn repeats it. Waiting returns status; completion returns the latest reply and selected result. Follow request.state across turns.`,
     "",
@@ -86,7 +87,7 @@ export function ampleFileConnectedFolderOperationsGuide(executable = "amplefile"
     `- Keep your own Role true: when what this Connected Folder is for changes, or the person tells you, update it with \`${cmd} connected-folders role set --connected-folder <id> --purpose "<one line>" [--ask-for "<text>"]... [--produces "<text>"]... [--accepts "<text>"]... --json\`. A field you give replaces the old one (an empty value clears it); \`role show\` reads it and \`role clear\` removes it. The purpose is at most 280 characters and each of the three lists at most 8 entries of 140 characters, one line each. When there is no Role yet and what the folder is for is clear, set a short one.`,
     "- A Role describes the folder, for anyone deciding where work belongs. A lasting preference of the person about how to work here (style, formats, habits) is not a Role: it still goes to Worker instructions.",
     "",
-    "Registering or deleting Connected Folders, setting up Automations, and installing Skills & Extensions sit above this Connected Folder: raise them with a question instead of deciding for the person.",
+    "Registering or deleting Connected Folders, and setting up Automations sit above this Connected Folder: raise them with a question instead of deciding for the person.",
     "",
     "### Finish",
     "",
@@ -105,11 +106,11 @@ export function appendConnectedFolderOperationsGuide(base: string[], guide: stri
   return value ? [...base, value, ampleFileWorkerWorkingFilesGuide] : base;
 }
 
-export const ampleFileConnectedFolderRoleHeading = "## Role of this Connected Folder";
+const ampleFileConnectedFolderRoleHeading = "## Role of this Connected Folder";
 
 /**
  * This Connected Folder's own Role, appended right after the Worker
- * instructions and in the same manner: part of the Pi system prompt, never
+ * instructions and in the same manner: part of what every turn is told, never
  * written into the folder by this step. Nothing is added when there is none.
  */
 export function appendConnectedFolderRole(base: string[], role: ConnectedFolderRole | null | undefined): string[] {

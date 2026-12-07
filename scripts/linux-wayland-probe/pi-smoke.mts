@@ -1,4 +1,4 @@
-/** Real Pi/client/host/portal/input acceptance on the private GNOME fixture.
+/** AmpleFile Engine, external Pi, host tools and portal/input acceptance on the private GNOME fixture.
  * The loopback provider scripts tool calls; it is not real-model acceptance. */
 import assert from "node:assert/strict";
 import { spawn, execFile } from "node:child_process";
@@ -9,10 +9,13 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
-import { FileCredentialStore, ModelRuntime, SettingsManager } from "@earendil-works/pi-coding-agent";
+import { installFixturePi, configureFixtureModel } from "../linux-smoke-pi.mjs";
+import { createComputerControl } from "../../src/local/computer-control/index.js";
+import { createConversation } from "../../src/local/agent/chat-store.js";
+import { startDevEngineChats } from "../../src/local/engine/dev-engine.js";
+import { EngineConversationClient } from "../../src/local/engine/engine-conversation-client.js";
 import { ComputerSessionService } from "../../src/local/agent/computer-session.js";
 import { NativeWaylandTransport } from "../../src/local/agent/wayland-transport.js";
-import { PiConversationClient } from "../../src/local/agent/pi-client.js";
 
 assert.equal(process.env.AMPLEFILE_ISOLATED_GNOME_TEST, "1");
 assert.equal(process.env.XDG_RUNTIME_DIR, "/tmp/amplefile-runtime");
@@ -33,20 +36,22 @@ const events = async () => JSON.parse(await readFile("/tmp/amplefile-input-fixtu
 await until(async () => existsSync("/tmp/amplefile-input-fixture/events.json") && (await events()).mapped);
 const service = new ComputerSessionService({ launch: () => NativeWaylandTransport.launch("/work/out/included-tools/wayland-helper/amplefile-wayland") });
 const conversationId = `chat-${randomUUID()}`;
-const owner = { scope: "management" as const, conversationId, connectedFolderRoot };
+await createConversation(connectedFolderRoot, "Private desktop acceptance", conversationId);
 const failures: Error[] = [];
 const semanticText = "café / cafe\u0301 — Grüße; 日本語; 你好; العربية; हिन्दी; 👩🏽‍💻";
 let phase: "semantic" | "visual" = "semantic";
 let semanticRoot: string | undefined;
 let requests = 0, imageRequests = 0;
+const searches = new Set<string>();
 const server = createServer(async (request, response) => {
   try {
     let bytes = "";
     for await (const chunk of request) { bytes += chunk; assert.ok(bytes.length < 40 * 1024 * 1024); }
     const payload = JSON.parse(bytes);
+    const names = new Set<string>(payload.tools.map((tool: any) => tool.function.name));
     assert.ok(++requests <= (phase === "semantic" ? 8 : 4), "Unexpected Pi model loop");
     if (bytes.includes("data:image/png;base64,")) imageRequests++;
-    const results = payload.messages.filter((message: any) => message.role === "tool");
+    const results = payload.messages.filter((message: any) => message.role === "tool" && message.name !== "tool_search");
     const last = JSON.stringify(results.at(-1)?.content ?? "");
     let tool: { name: string; arguments: object } | undefined;
     if (phase === "semantic") {
@@ -81,6 +86,20 @@ const server = createServer(async (request, response) => {
       ] } };
     }
     if (phase === "visual" && requests === 4) assert.match(last, /Input sent; verify/);
+    if (tool) {
+      const nativeName = `mcp__amplefile-engine__${tool.name}`;
+      if (names.has(nativeName)) {
+        const instructions = payload.messages.filter((item: any) => item.role === "user").map((item: any) => typeof item.content === "string" ? item.content : item.content.map((part: any) => part.text ?? "").join(" ")).join("\n");
+        const offeredCall = [...instructions.matchAll(/Start amplefileCall at "([a-f0-9-]+)000001"/g)].at(-1);
+        assert.ok(offeredCall, "The accepted turn must carry a host tool call identity.");
+        tool = { name: nativeName, arguments: { ...tool.arguments, amplefileCall: offeredCall[1] + String(requests).padStart(6, "0") } };
+      } else {
+        assert.ok(names.has("tool_search") && !searches.has(nativeName), `Pi cannot discover ${nativeName} among ${[...names].join(", ")}`);
+        searches.add(nativeName);
+        tool = { name: "tool_search", arguments: { query: nativeName } };
+        --requests;
+      }
+    }
     response.writeHead(200, { "content-type": "text/event-stream", connection: "close" });
     const send = (delta: object, reason: string | null) => response.write(`data: ${JSON.stringify({
       id: `fixture-${requests}`, object: "chat.completion.chunk", created: 1, model: "wayland-fixture",
@@ -92,21 +111,22 @@ const server = createServer(async (request, response) => {
       send({}, "tool_calls");
     } else { send({ role: "assistant", content: phase === "semantic" ? "Semantic fixture completed." : "Shared-screen fixture completed." }, null); send({}, "stop"); }
     response.end("data: [DONE]\n\n");
-  } catch (error) { failures.push(error as Error); response.writeHead(500); response.end("Fixture rejected unexpected tool behavior"); }
+  } catch (error) { console.error(error); failures.push(error as Error); response.writeHead(500); response.end("Fixture rejected unexpected tool behavior"); }
 });
 await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
 const port = (server.address() as { port: number }).port;
-const credentials = FileCredentialStore.inMemory();
-const modelRuntime = await ModelRuntime.create({ credentials, modelsPath: null });
-await modelRuntime.registerProvider("wayland-fixture", { api: "openai-completions", baseUrl: `http://127.0.0.1:${port}/v1`, apiKey: "synthetic",
-  models: [{ id: "wayland-fixture", name: "Wayland scripted fixture", reasoning: false, input: ["text", "image"],
-    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 131072, maxTokens: 1024 }] });
-const client = new PiConversationClient(conversationId, connectedFolderRoot, { resolveRuntime: async () => ({
-  agentDir, credentials, modelRuntime,
-  settingsManager: SettingsManager.inMemory({ defaultProvider: "wayland-fixture", defaultModel: "wayland-fixture", defaultThinkingLevel: "off", retry: { enabled: false } }),
-  includedTools: { rootPath: "/work/resources/included-tools", stateRoot,
-    helperAppPath: "/work/out/included-tools/computer-helper/linux-bridge", computerSession: service },
-}) });
+const engineHome = join(stateRoot, "engine");
+await installFixturePi(engineHome);
+process.env.PI_CODING_AGENT_DIR = agentDir;
+process.env.AMPLEFILE_ENGINE_HARNESS = "pi";
+process.env.AMPLEFILE_ENGINE_MODEL = await configureFixtureModel(agentDir, {
+  provider: "wayland-fixture", model: "wayland-fixture", baseUrl: `http://127.0.0.1:${port}/v1`, input: ["text", "image"],
+});
+const engine = await startDevEngineChats(engineHome);
+const computer = createComputerControl({ helperAppPath: "/work/out/included-tools/computer-helper/linux-bridge", stateRoot, computerSession: service });
+const client = new EngineConversationClient(conversationId, connectedFolderRoot, engine.chats, {
+  connectedFolderId: "amplefile-agent", computer,
+});
 try {
   const semanticResponse = await client.prompt("Edit and save the disposable editor using its exact accessibility controls.", { ampleFileAgentTaskId: `task-${randomUUID()}` });
   assert.deepEqual(failures, []); assert.equal(requests, 8); assert.equal(imageRequests, 0);
@@ -118,8 +138,8 @@ try {
   assert.equal(semanticEvents.text, "", "The semantic reset prepares the independent physical-input test");
   assert.equal(semanticEvents.clicks, 0); assert.deepEqual(semanticEvents.presses, []); assert.deepEqual(semanticEvents.releases, []);
   assert.equal(service.status().state, "idle", "Semantic text entry does not open a portal or acquire the physical seat");
-  console.log("PASS actual Pi semantic tools → owned AT-SPI editor → exact multilingual saved bytes, including combining accents and emoji; no portal or physical input. Provider responses are scripted.");
-  phase = "visual"; requests = 0;
+  console.log("PASS AmpleFile Engine semantic tools through external Pi → owned AT-SPI editor → exact multilingual saved bytes, including combining accents and emoji; no portal or physical input. Provider responses are scripted.");
+  phase = "visual"; searches.clear(); requests = 0;
   const sharing = service.start();
   await Promise.all([sharing, ui("choose-input")]);
   const accepted = `task-${randomUUID()}`;
@@ -135,9 +155,9 @@ try {
   assert.equal(service.status().controlInUse, false);
   await service.stop();
   assert.equal(service.status().state, "idle", "Explicit Stop ends app-wide sharing");
-  console.log("PASS real Pi client → included Pi tools → host accepted-turn lease → native portal → PipeWire image → provider request → libei input → exact saved bytes → turn release → idle Chat teardown preserves sharing → explicit Stop. Provider responses are scripted.");
+  console.log("PASS AmpleFile Engine → external Pi → AmpleFile host tools → host accepted-turn lease → native portal → PipeWire image → provider request → libei input → exact saved bytes → turn release → idle Chat teardown preserves sharing → explicit Stop. Provider responses are scripted.");
 } finally {
-  await client.stop().catch(() => {}); await service.close();
+  await client.stop().catch(() => {}); await computer.shutdown(); await engine.stop();
   await new Promise<void>(resolve => server.close(() => resolve()));
   fixture.kill("SIGTERM");
   await new Promise<void>(resolve => { if (fixture.exitCode !== null) resolve(); else fixture.once("exit", () => resolve()); });

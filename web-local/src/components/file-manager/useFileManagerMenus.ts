@@ -1,27 +1,27 @@
 import { useState, type MouseEvent } from "react";
 
 import { errorText } from "../../lib/api";
-import { revealInFileManagerLabel } from "../../lib/file-actions";
+import { nativeConnectedFolderMenuItems } from "../../../../desktop/src/connected-folder-context-menu";
+import { nativeTabMenuItems } from "../../../../desktop/src/tab-context-menu";
+import { showToast } from "../../ui/feedback";
 import { desktopPlatform } from "../../lib/platform";
+import type { NativeConnectedFolderMenuRequest } from "../../../../src/shared/desktop-ipc";
 import { fileMenuItems } from "../../../../src/shared/file-menu";
 import type { ConnectedFolderSummary, TreeEntry } from "../../types";
 import { parentPath } from "./file-manager-model";
 import type { FileManagerLocation, FileManagerPlace, StandardFolderSummary } from "./file-manager-places";
-import { itemMenuCapabilities, selectionMenuCapabilities, type QuickMenuItem, type QuickMenuState } from "./file-manager-menus";
+import { itemMenuCapabilities, selectionMenuCapabilities, type QuickMenuState } from "./file-manager-menus";
 import type { PlaceFileBridge } from "./file-manager-view-helpers";
 
-/** The Action menu's Connected Folder (null for the place shown when it is not one) and where the window's own copy of it is drawn. */
-export interface ActionMenuState { target: ConnectedFolderSummary | null; x: number; y: number; /** Opened from the sidebar, which offers Open in New Tab (and Open in New Window where the desktop has windows). */ sidebar?: boolean; newWindow?: boolean; terminal?: boolean }
-
 /** What the menus' items do; each is the window's own action, run as if its button or key had been used. */
-export interface FileManagerMenuActions {
+interface FileManagerMenuActions {
   openEntry: (entry: TreeEntry) => Promise<void>;
   /** Open in New Tab: a folder row, or a sidebar place's top. */
   openEntryInNewTab: (entry: TreeEntry) => void;
   openEntryInNewWindow: (entry: TreeEntry) => void;
   /** Show Package Contents: the window goes inside a Mac package. */
   showPackageContents: (entry: TreeEntry) => Promise<void>;
-  openPlaceInNewTab: (place: FileManagerPlace) => void;
+  openSidebarTab: (target: FileManagerLocation | "recents" | "trash") => void;
   /** Open in New Window, where the desktop can open another window (null elsewhere). */
   openInNewWindow: ((where: FileManagerLocation) => void) | null;
   openLocal: (path: string, action: "reveal" | "open" | "open-native" | "open-with") => Promise<void>;
@@ -45,17 +45,15 @@ export interface FileManagerMenuActions {
   groupSelection: (entries?: TreeEntry[]) => Promise<void>;
   canPaste: () => Promise<boolean>;
   // The Action menu and the sidebar's menus.
-  openSettings: () => void;
   customize: (target: ConnectedFolderSummary) => void;
   removeConnectedFolder: (target: ConnectedFolderSummary) => Promise<void>;
-  openSkills: (target: ConnectedFolderSummary) => void;
   organize: (target: ConnectedFolderSummary) => void;
   removeStandardFolder: (folder: StandardFolderSummary) => Promise<void>;
   createConnectedFolder: () => void;
   connectFolder: () => void;
 }
 
-export interface FileManagerMenusContext {
+interface FileManagerMenusContext {
   mac: boolean;
   fixtureMode: boolean;
   place: FileManagerPlace;
@@ -80,43 +78,67 @@ export interface FileManagerMenusContext {
 export function useFileManagerMenus(context: FileManagerMenusContext) {
   const { mac, fixtureMode, place, location, placeName, bridge, selection, selected, byPath, select, actions, onError, folderShown = true } = context;
   const [quickMenu, setQuickMenu] = useState<QuickMenuState | null>(null);
-  const [actionMenu, setActionMenu] = useState<ActionMenuState | null>(null);
   const desktop = window.ampleFileDesktop;
-  const terminal = !fixtureMode && Boolean(desktop?.openTerminal);
+  const nativePopup = mac && desktop?.connectedFolder?.popupHeaderMenu;
+  const terminal = fixtureMode ? mac : Boolean(desktop?.openTerminal);
 
   /** A small menu at the pointer: the native one on the Mac, the in-window one elsewhere. */
-  async function popupMenu(event: MouseEvent<HTMLElement>, menuActions: Partial<Record<"reveal" | "putToWork" | "removeFromSidebar" | "createConnectedFolder" | "useExistingFolder" | "openInNewTab" | "openInNewWindow" | "openTerminal", boolean>>, fallback: QuickMenuItem[], run: (command: string | null) => void) {
+  async function popupMenu(event: MouseEvent<HTMLElement>, menuActions: Partial<NativeConnectedFolderMenuRequest["actions"]>, run: (command: string | null) => void) {
     event.preventDefault();
     event.stopPropagation();
     const anchor = event.currentTarget.getBoundingClientRect();
     const point = event.type === "contextmenu"
       ? { x: Math.round(event.clientX), y: Math.round(event.clientY) }
       : { x: Math.round(anchor.left), y: Math.round(anchor.bottom + 4) };
-    const popup = window.ampleFileDesktop?.connectedFolder.popupHeaderMenu;
-    if (mac && popup) {
-      try { run(await popup({ actions: { newChat: false, customize: false, organize: false, reveal: false, manage: false, ...menuActions }, point })); }
+    const request = { actions: { newChat: false, customize: false, organize: false, reveal: false, manage: false, ...menuActions }, point };
+    if (nativePopup) {
+      try { run(await nativePopup(request)); }
       catch (caught) { onError(errorText(caught)); }
       return;
     }
-    setQuickMenu({ x: Math.min(point.x, window.innerWidth - 240), y: Math.min(point.y, window.innerHeight - 160), items: fallback, run });
+    const items = nativeConnectedFolderMenuItems(request, desktopPlatform())
+      .map(item => item.type === "separator" ? { command: "-", label: "" } : item);
+    setQuickMenu({ ...point, trigger: event.currentTarget, items, run });
+  }
+
+  /** Folder tabs use the tab strip's commands from the same menu the desktop presents. */
+  async function openTabMenu(event: MouseEvent<HTMLDivElement>, hasOthers: boolean, hasRight: boolean, run: (command: string | null) => void) {
+    event.preventDefault();
+    event.stopPropagation();
+    const point = { x: event.clientX, y: event.clientY };
+    const request = { tab: { hasOthers, hasRight, canReopen: false }, point };
+    if (mac && desktop?.connectedFolder?.popupTabMenu) {
+      try { run(await desktop.connectedFolder.popupTabMenu(request)); }
+      catch (caught) { onError(errorText(caught)); }
+      return;
+    }
+    const items = nativeTabMenuItems(request).flatMap(item => {
+      if (item.type === "separator") return [{ label: "", command: "-", disabled: false }];
+      if (item.type === "item") return [{ label: item.label, command: item.command, disabled: item.enabled === false }];
+      return [];
+    });
+    setQuickMenu({ ...point, trigger: event.currentTarget.querySelector<HTMLButtonElement>('[role="tab"]') ?? event.currentTarget, items, run });
+  }
+
+  /** Sidebar places and path segments can open in another tab or window. */
+  function openPlaceTabMenu(target: FileManagerLocation | "recents" | "trash", event: MouseEvent<HTMLElement>) {
+    void popupMenu(event, { openInNewTab: true, openInNewWindow: typeof target !== "string" && Boolean(actions.openInNewWindow) }, command => {
+      if (command === "open-in-new-tab") actions.openSidebarTab(target);
+      else if (command === "open-in-new-window" && typeof target !== "string") actions.openInNewWindow?.(target);
+    });
   }
 
   /** Right-clicking a Standard Folder: Show in Finder, Connect This Folder, and Remove from Sidebar for one added with +. */
   function openStandardFolderMenu(folder: StandardFolderSummary, event: MouseEvent<HTMLElement>) {
     const target: FileManagerPlace = { kind: "standard", id: folder.id };
-    const revealLabel = revealInFileManagerLabel();
-    void popupMenu(event, { openInNewTab: true, openInNewWindow: Boolean(actions.openInNewWindow), ...(terminal ? { openTerminal: true } : {}), reveal: true, putToWork: true, removeFromSidebar: Boolean(folder.added) }, [
-      { label: "Open in New Tab", command: "open-in-new-tab" },
-      ...(actions.openInNewWindow ? [{ label: "Open in New Window", command: "open-in-new-window" }] : []),
-      ...(terminal ? [{ label: "Open Terminal Here", command: "open-terminal" }] : []),
-      ...(revealLabel ? [{ label: revealLabel, command: "reveal" }] : []),
-      { label: "Connect This Folder", command: "put-to-work" },
-      ...(folder.added ? [{ label: "Remove from Sidebar", command: "remove-from-sidebar" }] : []),
-    ], (command) => {
-      if (command === "open-in-new-tab") actions.openPlaceInNewTab(target);
+    void popupMenu(event, { openInNewTab: true, openInNewWindow: Boolean(actions.openInNewWindow), ...(terminal ? { openTerminal: true } : {}), reveal: Boolean(desktop?.standardFolder?.openPath || fixtureMode && mac), putToWork: true, removeFromSidebar: Boolean(folder.added) }, (command) => {
+      if (command === "open-in-new-tab") actions.openSidebarTab({ place: target, path: "" });
       else if (command === "open-in-new-window") actions.openInNewWindow?.({ place: target, path: "" });
       else if (command === "open-terminal") void actions.openTerminal({ place: target, path: "" });
-      else if (command === "reveal") void window.ampleFileDesktop?.standardFolder?.openPath(folder.id, "", "reveal").catch((caught) => onError(errorText(caught)));
+      else if (command === "reveal") {
+        if (fixtureMode) showToast({ text: "Show in Finder is unavailable in the preview", tone: "info" });
+        else void desktop?.standardFolder?.openPath(folder.id, "", "reveal").catch(caught => onError(errorText(caught)));
+      }
       else if (command === "put-to-work") void actions.putToWork("", target);
       else if (command === "remove-from-sidebar") void actions.removeStandardFolder(folder);
     });
@@ -124,10 +146,7 @@ export function useFileManagerMenus(context: FileManagerMenusContext) {
 
   /** The + beside Connected Folders: New Connected Folder or Connect Folder. */
   function openAddConnectedFolderMenu(event: MouseEvent<HTMLElement>) {
-    void popupMenu(event, { createConnectedFolder: true, useExistingFolder: true }, [
-      { label: "New Connected Folder…", command: "create-connected-folder" },
-      { label: "Connect Folder…", command: "use-existing-folder" },
-    ], (command) => {
+    void popupMenu(event, { createConnectedFolder: true, useExistingFolder: true }, (command) => {
       if (command === "create-connected-folder") actions.createConnectedFolder();
       else if (command === "use-existing-folder") actions.connectFolder();
     });
@@ -135,44 +154,29 @@ export function useFileManagerMenus(context: FileManagerMenusContext) {
 
   /**
    * Finder's Action menu (the toolbar's ⋯, and right-clicking a Connected Folder in
-   * the sidebar): the Connected Folder's own commands, then Settings. From the
+   * the sidebar): the Connected Folder's own commands. From the
    * sidebar it starts with Open in New Tab.
    */
-  async function openActionMenu(target: ConnectedFolderSummary | null, event: MouseEvent<HTMLElement>, options: { sidebar?: boolean } = {}) {
-    const sidebar = Boolean(options.sidebar && target);
-    event.preventDefault();
-    event.stopPropagation();
-    const anchor = event.currentTarget.getBoundingClientRect();
-    const point = event.type === "contextmenu"
-      ? { x: Math.round(event.clientX), y: Math.round(event.clientY) }
-      : { x: Math.round(anchor.left), y: Math.round(anchor.bottom + 4) };
-    const popup = window.ampleFileDesktop?.connectedFolder.popupHeaderMenu;
-    if (mac && popup) {
-      try {
-        const command = await popup({
-          actions: { ...(sidebar ? { openInNewTab: true, openInNewWindow: Boolean(actions.openInNewWindow), ...(terminal ? { openTerminal: true } : {}) } : {}), newChat: false, customize: Boolean(target), organize: Boolean(target) && !fixtureMode, reveal: Boolean(bridge) || Boolean(target), skills: Boolean(target), settings: true, manage: false, remove: Boolean(target), removeDeletes: target?.location.storage === "managed" },
-          point,
-        });
-        runActionCommand(command, target);
-      } catch (caught) { onError(errorText(caught)); }
-      return;
-    }
-    const height = sidebar ? (terminal ? 248 : 224) : 200;
-    setActionMenu({ target, x: Math.min(point.x, window.innerWidth - 240), y: Math.min(point.y, window.innerHeight - height), terminal: sidebar && terminal, ...(sidebar ? { sidebar, newWindow: Boolean(actions.openInNewWindow) } : {}) });
+  function openActionMenu(target: ConnectedFolderSummary, event: MouseEvent<HTMLElement>, options: { sidebar?: boolean } = {}) {
+    const sidebar = Boolean(options.sidebar);
+    const newWindow = sidebar && Boolean(actions.openInNewWindow);
+    const removeDeletes = target.location.storage === "managed";
+    void popupMenu(event, {
+      ...(sidebar ? { openInNewTab: true, openInNewWindow: newWindow, ...(terminal ? { openTerminal: true } : {}) } : {}),
+      customize: true, organize: !fixtureMode || !nativePopup, reveal: Boolean(desktop?.connectedFolder?.revealFolder || fixtureMode && mac), remove: true, removeDeletes,
+    }, command => runActionCommand(command, target));
   }
 
-  function runActionCommand(command: string | null, target: ConnectedFolderSummary | null) {
-    if (command === "settings") actions.openSettings();
-    else if (command === "open-in-new-tab" && target) actions.openPlaceInNewTab({ kind: "connected-folder", id: target.id });
-    else if (command === "open-in-new-window" && target) actions.openInNewWindow?.({ place: { kind: "connected-folder", id: target.id }, path: "" });
-    else if (command === "open-terminal" && target) void actions.openTerminal({ place: { kind: "connected-folder", id: target.id }, path: "" });
-    else if (command === "customize" && target) actions.customize(target);
-    else if (command === "remove-connected-folder" && target) void actions.removeConnectedFolder(target);
-    else if (command === "skills" && target) actions.openSkills(target);
-    else if (command === "organize" && target) actions.organize(target);
+  function runActionCommand(command: string | null, target: ConnectedFolderSummary) {
+    if (command === "open-in-new-tab") actions.openSidebarTab({ place: { kind: "connected-folder", id: target.id }, path: "" });
+    else if (command === "open-in-new-window") actions.openInNewWindow?.({ place: { kind: "connected-folder", id: target.id }, path: "" });
+    else if (command === "open-terminal") void actions.openTerminal({ place: { kind: "connected-folder", id: target.id }, path: "" });
+    else if (command === "customize") actions.customize(target);
+    else if (command === "remove-connected-folder") void actions.removeConnectedFolder(target);
+    else if (command === "organize") actions.organize(target);
     else if (command === "reveal") {
-      if (target) void window.ampleFileDesktop?.connectedFolder.revealFolder(target.id).catch((caught) => onError(errorText(caught)));
-      else void actions.openLocal("", "reveal");
+      if (fixtureMode) { showToast({ text: "Show in Finder is unavailable in the preview", tone: "info" }); return; }
+      void desktop?.connectedFolder?.revealFolder(target.id).catch(caught => onError(errorText(caught)));
     }
   }
 
@@ -185,6 +189,8 @@ export function useFileManagerMenus(context: FileManagerMenusContext) {
   async function openContextMenu(entry: TreeEntry | null, event: MouseEvent<HTMLElement>) {
     event.preventDefault();
     event.stopPropagation();
+    if (!folderShown) return;
+    const trigger = event.currentTarget;
     let paths = [...selection];
     if (entry && !selected.has(entry.path)) { paths = [entry.path]; select(paths); }
     if (!entry) { paths = []; select([]); }
@@ -213,10 +219,9 @@ export function useFileManagerMenus(context: FileManagerMenusContext) {
       // Open With needs the desktop's app chooser.
       .filter((item) => item.type === "separator" || item.command !== "open-with" || (!fixtureMode && Boolean(bridge?.openWith)))
       .map((item) => item.type === "separator" ? { label: "", command: "-" } : { label: item.label, command: item.command });
-    const height = items.reduce((total, item) => total + (item.command === "-" ? 11 : 24), 12);
     setQuickMenu({
-      x: Math.min(point.x, window.innerWidth - 260),
-      y: Math.max(8, Math.min(point.y, window.innerHeight - height - 8)),
+      ...point,
+      trigger,
       items,
       run: (command) => { void run(command); },
     });
@@ -258,7 +263,5 @@ export function useFileManagerMenus(context: FileManagerMenusContext) {
     else if (command === "new-folder-with-selection") await actions.groupSelection([target]);
   }
 
-  return { quickMenu, setQuickMenu, actionMenu, setActionMenu, popupMenu, openStandardFolderMenu, openAddConnectedFolderMenu, openActionMenu, runActionCommand, openContextMenu };
+  return { quickMenu, showMenu: setQuickMenu, closeMenu: () => setQuickMenu(null), openStandardFolderMenu, openAddConnectedFolderMenu, openActionMenu, openContextMenu, openPlaceTabMenu, openTabMenu };
 }
-
-export type FileManagerMenus = ReturnType<typeof useFileManagerMenus>;

@@ -1,4 +1,4 @@
-import { apiUrl } from "./api";
+import { fetchApi } from "./api";
 
 /** A Files row removed from the tree while its Undo is offered; the host deletes it when that window closes. */
 export interface PendingDelete {
@@ -16,7 +16,7 @@ export interface PendingDelete {
  * present when History could not keep a copy of everything, so the entry is
  * waiting in Settings → Recently Deleted instead of being gone.
  */
-export interface DeleteLocalFileResult {
+interface DeleteLocalFileResult {
   recentlyDeleted?: { entryId: string; restoreBy: string; uncoveredCount: number };
 }
 
@@ -24,7 +24,7 @@ export interface DeleteLocalFileResult {
  * Several rows under one History restore point. `failed` is set when a row
  * failed after earlier rows were deleted; the rows after it were left alone.
  */
-export interface DeleteLocalFilesResult {
+interface DeleteLocalFilesResult {
   deleted: Array<{ path: string; kind: "file" | "folder" } & DeleteLocalFileResult>;
   safetyCheckpointId: string;
   failed?: { path: string; error: string };
@@ -44,12 +44,11 @@ export async function deleteLocalFilesRequest(connectedFolderId: string, paths: 
   return result;
 }
 
-/** Deletes use fetch rather than `api()` so keepalive can carry them while the window closes. */
+/** Keepalive carries deletes while the window closes. */
 async function sendDeleteRequest<T>(path: string, body: unknown, keepalive: boolean): Promise<T | null> {
-  const sessionHeaders = await window.ampleFileDesktop?.api.getSessionHeaders?.();
-  const response = await fetch(apiUrl(path), {
+  const response = await fetchApi(path, {
     method: "DELETE",
-    headers: { "content-type": "application/json", ...(sessionHeaders ?? {}) },
+    headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
     keepalive,
   });

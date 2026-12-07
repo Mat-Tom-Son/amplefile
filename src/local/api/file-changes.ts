@@ -71,10 +71,19 @@ export async function addExternalFilesInternal(
     }
     sources.push(source);
   }
+  return copyFilesWithHistory(connectedFolder, toDir, sources);
+}
+
+/** Copy a batch and record its single restore point. An Automation may supply one History object at a time. */
+export async function copyFilesWithHistory(
+  connectedFolder: ConnectedFolderSummary,
+  toDir: string,
+  sources: Iterable<string> | AsyncIterable<string>,
+): Promise<{ copied: string[]; checkpointId: string | null }> {
   const copied: string[] = [];
   try {
     await withConnectedFolderTouchBatch(async () => {
-      for (const source of sources) copied.push(await copyPathIntoConnectedFolder(source, connectedFolder.connectedFolderRoot, toDir));
+      for await (const source of sources) copied.push(await copyPathIntoConnectedFolder(source, connectedFolder.connectedFolderRoot, toDir));
     });
   } catch (error) {
     // A mid-batch failure must not strand earlier copies without a restore
@@ -90,7 +99,7 @@ export async function addExternalFilesInternal(
   return { copied, checkpointId: safety?.checkpointId ?? null };
 }
 
-export interface AmpleFileEntryChange {
+interface AmpleFileEntryChange {
   safetyCheckpointId: string;
   historySkippedPaths: string[];
 }

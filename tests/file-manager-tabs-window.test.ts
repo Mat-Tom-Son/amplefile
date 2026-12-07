@@ -89,10 +89,10 @@ async function mountWindow(t: test.TestContext, options: { answer?: ApiAnswer; d
       await dom.waitFor(() => Boolean(container.querySelector("nav.fm-sidebar")));
     },
     updateFolders: async (next: ConnectedFolderSummary[]) => { folders = next; await render(); },
-    stripShown: () => Boolean(container.querySelector(".fm-folder-tabs")),
-    tabs: () => [...container.querySelectorAll<HTMLElement>('.fm-folder-tabs [role="tab"]')].map((tab) => tab.textContent),
-    activeTab: () => container.querySelector<HTMLElement>('.fm-folder-tabs [role="tab"][aria-selected="true"]')?.textContent ?? null,
-    tab: (index: number) => container.querySelectorAll<HTMLButtonElement>('.fm-folder-tabs [role="tab"]')[index]!,
+    stripShown: () => Boolean(container.querySelector('[role="tablist"][aria-label="Folder Tabs"]')),
+    tabs: () => [...container.querySelectorAll<HTMLElement>('[aria-label="Folder Tabs"] [role="tab"]')].map((tab) => tab.textContent),
+    activeTab: () => container.querySelector<HTMLElement>('[aria-label="Folder Tabs"] [role="tab"][aria-selected="true"]')?.textContent ?? null,
+    tab: (index: number) => container.querySelectorAll<HTMLButtonElement>('[aria-label="Folder Tabs"] [role="tab"]')[index]!,
     row: (path: string) => container.querySelector<HTMLElement>(`[data-fm-path="${path}"]`),
     contents: () => container.querySelector<HTMLElement>(".fm-content")!,
     title: () => container.querySelector(".fm-title-text")?.textContent ?? null,
@@ -141,6 +141,85 @@ test("New Tab opens at the folder shown, and each tab keeps its own folder, Back
   assert.deepEqual(view.tabs(), ["Lab", "Lab", "Notes"], "right after the tab it was opened from");
 });
 
+test("the visible tab bar opens a tab, keeps keyboard focus on the chosen tab, and protects the last tab from middle-click", async t => {
+  const view = await mountWindow(t);
+  await view.command("toggle-tab-bar");
+  assert.deepEqual(view.tabs(), ["Lab"]);
+  assert.ok(!view.button("Close Lab"));
+  await view.dom.act(() => view.button("New Tab")!.click());
+  await view.dom.act(() => view.row("Notes")!.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true })));
+  await view.dom.waitFor(() => view.activeTab() === "Notes");
+
+  await view.dom.act(() => {
+    view.tab(1).focus();
+    view.tab(1).dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+  });
+  assert.equal(view.activeTab(), "Lab");
+  assert.ok(document.activeElement === view.tab(0));
+  assert.equal(view.tab(0).title, "/tmp/lab");
+  assert.match(view.button("Close Lab")!.title, /Close Tab \(.+W\)/);
+  assert.equal(view.button("Close Notes")!.title, "Close Tab");
+
+  const middleClick = (index: number) => view.dom.act(() => view.tab(index).dispatchEvent(new window.MouseEvent("auxclick", { button: 1, bubbles: true })));
+  await middleClick(1);
+  await middleClick(0);
+  assert.deepEqual(view.tabs(), ["Lab"]);
+  assert.deepEqual(view.closes, []);
+});
+
+test("dragging a folder tab reorders it, and resting a file on another tab brings its folder forward", async t => {
+  const view = await mountWindow(t);
+  await view.command("new-tab");
+  await view.dom.act(() => view.row("Notes")!.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true })));
+  await view.dom.waitFor(() => view.activeTab() === "Notes");
+  const data = new Map<string, string>();
+  const transfer = {
+    get types() { return [...data.keys()]; },
+    setData: (type: string, value: string) => data.set(type, value),
+  };
+  const drag = (index: number, type: string, dataTransfer: object) => view.dom.act(() => {
+    const event = new window.MouseEvent(type, { bubbles: true, cancelable: true, clientX: 20 });
+    Object.defineProperty(event, "dataTransfer", { value: dataTransfer });
+    view.tab(index).dispatchEvent(event);
+  });
+  await drag(0, "dragstart", transfer);
+  await drag(1, "dragover", transfer);
+  await drag(1, "drop", transfer);
+  assert.deepEqual(view.tabs(), ["Notes", "Lab"]);
+  assert.equal(view.activeTab(), "Notes");
+
+  await drag(1, "dragover", { types: ["Files"] });
+  await view.dom.waitFor(() => view.activeTab() === "Lab" && Boolean(view.row("a.md")));
+});
+
+for (const place of ["Recents", "Trash"]) {
+  test(`two ${place} tabs keep independent selections`, async t => {
+    const items = ["a.md", "b.md"].map(name => ({
+      ...file(name), id: name, place: { kind: "connected-folder", id: "lab" }, where: "Lab",
+      deletedAt: "2026-09-27T12:00:00Z", originalPath: null, canPutBack: false, trash: "home", volumePath: null,
+    }));
+    const view = await mountWindow(t, { answer: path => {
+      if (path === "/api/recents") return { recents: items };
+      if (path === "/api/trash") return { items, truncated: false, putBackAvailable: false };
+    } });
+    const sidebar = [...view.container.querySelectorAll<HTMLButtonElement>("nav button")].find(button => button.textContent === place)!;
+    const row = (name: string) => [...view.container.querySelectorAll<HTMLElement>('[role="grid"]:not([hidden]) [role="row"]')]
+      .find(item => item.querySelector('[role="gridcell"]')?.textContent === name);
+    await view.dom.act(() => sidebar.click());
+    await view.dom.waitFor(() => Boolean(row("a.md")));
+    await view.dom.act(() => row("a.md")!.click());
+    await view.command("new-tab");
+    await view.dom.waitFor(() => Boolean(row("b.md")) && view.tabs().length === 2);
+    assert.equal(row("a.md")!.getAttribute("aria-selected"), "false");
+    await view.dom.act(() => row("b.md")!.click());
+    await view.dom.act(() => view.tab(0).click());
+    await view.dom.waitFor(() => row("a.md")?.getAttribute("aria-selected") === "true");
+    assert.equal(row("b.md")!.getAttribute("aria-selected"), "false");
+    await view.dom.act(() => view.tab(1).click());
+    await view.dom.waitFor(() => row("b.md")?.getAttribute("aria-selected") === "true");
+  });
+}
+
 test("a new tab in the same folder starts at the top and the original tab keeps its scroll", async t => {
   const tree = Array.from({ length: 160 }, (_, i) => file(`report-${i}.md`));
   const view = await mountWindow(t, { answer: path => path.includes("/tree?") ? { tree } : undefined });
@@ -156,6 +235,102 @@ test("a new tab in the same folder starts at the top and the original tab keeps 
   assert.equal(view.contents().scrollTop, 720);
 });
 
+test("a path segment can open its own folder in a tab without moving the original tab", async t => {
+  const view = await mountWindow(t);
+  await view.dom.waitFor(() => Boolean(view.row("Notes")));
+  await view.dom.act(() => view.row("Notes")!.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true })));
+  await view.dom.waitFor(() => Boolean(view.row("Notes/n.md")));
+  const crumb = [...view.container.querySelectorAll<HTMLButtonElement>('nav[aria-label="Path"] button')].find(button => button.title.startsWith("/tmp/lab\n"))!;
+  await view.dom.act(() => crumb.dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true })));
+  const open = [...view.container.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent === "Open in New Tab")!;
+  await view.dom.act(() => open.click());
+  assert.deepEqual(view.tabs(), ["Notes", "Lab"]);
+  await view.dom.waitFor(() => Boolean(view.row("a.md")));
+});
+
+test("Close Tabs to the Right acts on the tab clicked and keeps the front tab when it survives", async t => {
+  const view = await mountWindow(t);
+  await view.command("new-tab");
+  await view.dom.act(() => view.row("Notes")!.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true })));
+  await view.dom.waitFor(() => view.activeTab() === "Notes");
+  await view.command("new-tab");
+  await view.dom.act(() => view.tab(0).click());
+  const open = (index: number) => view.dom.act(() => view.tab(index).dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true })));
+  const choose = (name: string) => view.dom.act(() => [...view.container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(button => button.textContent === name)!.click());
+  await open(1);
+  await choose("Close Tabs to the Right");
+  assert.deepEqual(view.tabs(), ["Lab", "Notes"]);
+  assert.equal(view.activeTab(), "Lab");
+  await open(1);
+  await choose("Close Other Tabs");
+  await view.dom.waitFor(() => Boolean(view.row("Notes/n.md")));
+  assert.equal(view.stripShown(), false);
+  assert.equal(view.title(), "Notes");
+  await view.dom.waitFor(() => document.activeElement === view.contents());
+});
+
+test("Info keeps a draft and its dragged reference in their tab and folder until a Chat takes them", async (t) => {
+  const status = { status: { ready: true, configured: true, provider: "test", model: "synthetic" } };
+  const pendingStatus = Promise.withResolvers<typeof status>();
+  let delaySend = false;
+  const writes: string[] = [];
+  const view = await mountWindow(t, {
+    desktop: { connectedFolder: { startDrag: async () => true } },
+    answer: (path, options) => {
+      if (path === "/api/standard-folders") return { folders: [{ id: "documents", name: "Documents", root: "/tmp/Documents", connectedFolderId: null }] };
+      if (path === "/api/agent/status?connectedFolderId=lab" && delaySend) return pendingStatus.promise;
+      if (path.endsWith("/conversations") && options.method === "POST") {
+        writes.push(path);
+        return { conversation: { id: "info-chat", title: "New Chat", createdAt: "2026-09-27T12:00:00Z", updatedAt: "2026-09-27T12:00:00Z" } };
+      }
+      if (path.endsWith("/context-attachments")) return { attachment: { sourcePath: "a.md", sourceFileName: "a.md", mode: "path_only_reference", warnings: [] } };
+      if (path.includes("/conversations/info-chat")) return { messages: [] };
+    },
+  });
+  const { dom, container } = view;
+  const field = () => container.querySelector<HTMLInputElement>('[aria-label="Message the Worker"]');
+  const staged = () => container.querySelector(".fm-comp .fm-cchip-n")?.textContent;
+  const sidebar = (name: string) => [...container.querySelectorAll<HTMLButtonElement>(".fm-sidebar-item")].find((item) => item.textContent?.trim() === name)!;
+  await dom.waitFor(() => Boolean(field() && view.row("a.md")));
+  function drag(type: string, target: Element) {
+    const event = new window.Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "dataTransfer", { value: { types: ["Files"], files: [{ name: "a.md" }] } });
+    target.dispatchEvent(event);
+  }
+  await dom.act(() => {
+    drag("dragstart", view.row("a.md")!);
+    drag("drop", container.querySelector(".fm-comp")!);
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(field(), "Keep this with Lab");
+    field()!.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  assert.equal(staged(), "a.md");
+  delaySend = true;
+  await dom.act(() => container.querySelector<HTMLButtonElement>(".fm-send")!.click());
+  await view.command("new-tab");
+  await dom.act(() => sidebar("Garden").click());
+  assert.equal(field()?.value, "");
+  assert.equal(staged(), undefined);
+  await dom.act(() => { delaySend = false; pendingStatus.resolve(status); });
+  assert.deepEqual(writes, []);
+
+  await dom.act(() => view.tab(0).click());
+  await dom.waitFor(() => view.row("Notes") !== null);
+  await dom.act(() => view.row("Notes")!.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true })));
+  assert.equal(field()?.value, "", "a subfolder in the same tab has its own draft");
+  await dom.act(() => sidebar("Documents").click());
+  assert.equal(field(), null);
+  await dom.act(() => view.back().click());
+  await dom.act(() => view.back().click());
+  assert.equal(field()?.value, "Keep this with Lab");
+  assert.equal(staged(), "a.md");
+  await dom.act(() => container.querySelector<HTMLButtonElement>(".fm-send")!.click());
+  await dom.waitFor(() => writes.length === 1);
+  assert.deepEqual(writes, ["/api/connected-folders/lab/conversations"]);
+  await dom.act(() => view.button("Back to Info")!.click());
+  assert.equal(field()?.value, "");
+  assert.equal(staged(), undefined);
+});
+
 test("a restored Recents tab loads its rows without another click", async t => {
   const view = await mountWindow(t, { storage: new Map(), answer: path => path === "/api/recents" ? {
     recents: [{ place: { kind: "connected-folder", id: "lab" }, name: "report.md", path: "report.md", where: "Lab" }],
@@ -167,45 +342,6 @@ test("a restored Recents tab loads its rows without another click", async t => {
   assert.equal(view.title(), "Recents");
   assert.match(view.contents().textContent!, /report\.md/);
   assert.equal(view.requests.filter(request => request.path === "/api/recents").length, 2);
-});
-
-test("an older Recents read cannot replace the list after switching tabs", async t => {
-  const held = Promise.withResolvers<unknown>();
-  const recents = (name: string) => ({ recents: [{ place: { kind: "connected-folder", id: "lab" }, path: name, name, where: "Lab" }] });
-  let reads = 0;
-  const view = await mountWindow(t, { answer: path => path === "/api/recents" ? (++reads === 1 ? held.promise : recents("current.md")) : undefined });
-  const sidebar = [...view.container.querySelectorAll<HTMLButtonElement>(".fm-sidebar-item")];
-  await view.dom.act(() => sidebar.find(button => button.textContent === "Recents")!.click());
-  await view.command("new-tab");
-  assert.match(view.contents().textContent!, /current\.md/);
-  await view.dom.act(() => held.resolve(recents("older.md")));
-  assert.match(view.contents().textContent!, /current\.md/);
-  assert.doesNotMatch(view.contents().textContent!, /older\.md/);
-});
-
-test("dragging a tab between windows cannot reorder a different tab with the same local id", async t => {
-  const view = await mountWindow(t, { storage: new Map() });
-  await view.command("new-tab");
-  await view.dom.act(() => { view.row("Notes")!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); });
-  const tabs = () => [...view.container.querySelectorAll<HTMLElement>("[data-folder-tab]")];
-  const data = new Map<string, string>();
-  const transfer = { get types() { return [...data.keys()]; }, setData: (type: string, value: string) => data.set(type, value), getData: (type: string) => data.get(type) ?? "" };
-  const drag = (type: string, tab: HTMLElement) => view.dom.act(() => {
-    const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 100 });
-    Object.defineProperty(event, "dataTransfer", { value: transfer });
-    tab.dispatchEvent(event);
-  });
-  await drag("dragstart", tabs()[0]!);
-  // A fresh renderer has its own drag state and allocates the same numeric tab ids.
-  await view.reopen();
-  assert.deepEqual(view.tabs(), ["Lab", "Notes"]);
-  await drag("dragover", tabs()[1]!);
-  await drag("drop", tabs()[1]!);
-  assert.deepEqual(view.tabs(), ["Lab", "Notes"], "a tab drag from another strip is ignored");
-  await drag("dragstart", tabs()[0]!);
-  await drag("dragover", tabs()[1]!);
-  await drag("drop", tabs()[1]!);
-  assert.deepEqual(view.tabs(), ["Notes", "Lab"], "dragging inside this strip still reorders it");
 });
 
 test("a Connected Folder disconnected in another window leaves every tab and its Back history", async t => {

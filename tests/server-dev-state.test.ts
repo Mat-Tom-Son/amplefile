@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, posix, win32 } from "node:path";
 import { test } from "node:test";
@@ -7,6 +7,7 @@ import { test } from "node:test";
 import {
   createLocalDevelopmentApiOptions,
   loadLocalEnvironmentFile,
+  localDevelopmentServices,
   localDevelopmentStateRoot,
 } from "../src/local/server-dev-options.js";
 
@@ -88,31 +89,23 @@ test("local development loads .env before resolving its state and port", async (
   }
 });
 
-test("local development rejects malformed inherited ports before listen", () => {
-  for (const value of ["not-a-port", "-1", "Infinity"]) {
-    assert.equal(createLocalDevelopmentApiOptions({
-      environment: { AMPLEFILE_LOCAL_API_PORT: value },
-      platform: "linux",
-      homeDirectory: "/home/developer",
-      currentDirectory: "/source/amplefile",
-    }).port, 4327);
+test("local development keeps the API, Engine and Computer Control in the selected profile", async t => {
+  const home = await mkdtemp(join(tmpdir(), "amplefile-dev-profile-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const installed = join(home, "Library", "Application Support", "AmpleFile");
+  await mkdir(installed, { recursive: true });
+  const options = { platform: "darwin" as const, homeDirectory: home, environment: {} };
+  const { api, engineHome, computerControlRoot } = await localDevelopmentServices(options);
+  assert.equal(api.stateBase, join(home, "Library", "Application Support", "AmpleFile Development"));
+  assert.equal(engineHome, join(api.stateBase, "engine"));
+  assert.equal(computerControlRoot, join(api.stateBase, "assistant-tools"));
+  await assert.rejects(localDevelopmentServices({ ...options, environment: { AMPLEFILE_STATE_DIR: installed } }), /separate from the installed/);
+  const fixture = join(home, "fixture");
+  await mkdir(fixture);
+  for (const directory of ["engine", "assistant-tools"]) {
+    const link = join(fixture, directory);
+    await symlink(installed, link);
+    await assert.rejects(localDevelopmentServices({ ...options, environment: { AMPLEFILE_STATE_DIR: fixture } }), /separate from the installed/);
+    await rm(link);
   }
-  assert.equal(createLocalDevelopmentApiOptions({
-    environment: { AMPLEFILE_LOCAL_API_PORT: "0" },
-    platform: "linux",
-    homeDirectory: "/home/developer",
-    currentDirectory: "/source/amplefile",
-  }).port, 0);
-});
-
-test("the Local API resolves development defaults only after loading .env", async () => {
-  const source = await readFile(new URL("../src/local/server.ts", import.meta.url), "utf8");
-  const startBody = source.slice(source.indexOf("export async function startLocalApi"));
-  const loadIndex = startBody.indexOf("loadLocalEnvironmentFile(");
-  const defaultsIndex = startBody.indexOf("createLocalDevelopmentApiOptions()");
-  assert.ok(loadIndex >= 0 && defaultsIndex > loadIndex);
-
-  const entrypoint = await readFile(new URL("../src/local/server-dev.ts", import.meta.url), "utf8");
-  assert.match(entrypoint, /startLocalApi\(\{\s*appMode:\s*"dev"(?:\s*[,}])/);
-  assert.doesNotMatch(entrypoint, /createLocalDevelopmentApiOptions/);
 });

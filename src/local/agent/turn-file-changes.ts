@@ -1,6 +1,6 @@
 import { changedSinceOnlineOnly, type ConnectedFolderCheckpoint } from "../history.js";
 
-export const maxTurnFileChanges = 64;
+const maxTurnFileChanges = 64;
 export interface AmpleFileTurnFileChanges {
   beforeCheckpointId: string;
   afterCheckpointId: string;
@@ -41,7 +41,7 @@ export function parseTurnFileChanges(value: unknown): AmpleFileTurnFileChanges {
   return { beforeCheckpointId: data.beforeCheckpointId as string, afterCheckpointId: data.afterCheckpointId as string, files, truncated: data.truncated };
 }
 
-export function safeTurnFilePath(value: unknown): value is string {
+function safeTurnFilePath(value: unknown): value is string {
   return typeof value === "string" && value.length > 0 && value.length <= 2048 && !/[\\\u0000-\u001f\u007f]/u.test(value)
     && !value.split("/").some((part) => !part || part === "." || part === ".." || [".amplefile", ".pi"].includes(part.toLowerCase()));
 }

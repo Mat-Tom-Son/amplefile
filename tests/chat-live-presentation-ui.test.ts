@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { createRequire, registerHooks } from "node:module";
 import { createElement } from "react";
+import { measureTranscript } from "./support/transcript-layout.js";
 import { createDomHarness } from "./support/dom.js";
 import type { ChatMessage, ChatStreamEvent, ConversationRuntime, LocalEventStream, ConnectedFolderSummary } from "../web-local/src/types.js";
 
@@ -10,7 +11,7 @@ const userMessage: ChatMessage = { id: "request", role: "user", content: "Update
 const runtime: ConversationRuntime = {
   sessionId: "chat", model: { provider: "fixture", id: "chat", name: "Fixture" },
   usage: { contextTokens: 1000, contextWindow: 10000, contextPercent: 10, totalTokens: 1000, cost: 0 },
-  thinkingLevel: "off", activeTools: [], isStreaming: false, isCompacting: false,
+  thinkingLevel: "off", activeTools: [], isStreaming: false, isCompacting: false, canCompact: true,
 };
 
 async function chatHarness(t: TestContext, readTranscript = async () => ({ messages: [userMessage] }), overrideApi?: (path: string, options: { method?: string; body?: unknown }) => unknown, targetConversationId: string | null = "chat") {
@@ -18,10 +19,12 @@ async function chatHarness(t: TestContext, readTranscript = async () => ({ messa
   const realApi = await import("../web-local/src/lib/api.js");
   const streams = new Map<string, LocalEventStream>();
   const api = async (path: string, options: { method?: string; body?: unknown } = {}) => {
+    const url = new URL(path, "http://local");
     const overridden = overrideApi?.(path, options);
     if (overridden !== undefined) return overridden;
     if (path === "/api/connected-folders/folder/conversations") return { conversations: [{ id: "chat", title: "Notes", updatedAt: "2026-09-27T12:00:00Z" }] };
-    if (path.endsWith("/conversations/chat")) return readTranscript();
+    if (url.pathname.endsWith("/conversations/removed-chat")) return { messages: [], before: null, transcriptRevision: null };
+    if (url.pathname.endsWith("/conversations/chat")) return readTranscript();
     if (path.endsWith("/conversations/chat/messages")) {
       const body = options.body as { userMessageId: string; requestId: string; content: string };
       return { accepted: true, message: { ...userMessage, id: body.userMessageId, content: body.content, requestId: body.requestId } };
@@ -58,8 +61,8 @@ async function chatHarness(t: TestContext, readTranscript = async () => ({ messa
   HTMLElement.prototype.scrollIntoView = () => {};
   HTMLElement.prototype.scrollTo = () => {};
   const { ChatPanel } = await import("../web-local/src/components/chat/ChatPanel.js");
-  const render = (target: string | null, active = true, modelConfigurationRevision = 0) => dom.render(createElement(ChatPanel, { surfaceTabId: "chat-tab", active, modelConfigurationRevision, connectedFolder: { id: "folder", name: "Notes", connectedFolderRoot: "/folder" } as ConnectedFolderSummary,
-    connectedFolderCustomizations: {}, targetConversationId: target, contextPathRequest: null, selectedPath: null, onAgentFinished() {} }));
+  const render = (target: string | null, active = true, modelConfigurationRevision = 0, more: { onOpenModelSettings?: (page?: "providers") => void; onUploadDroppedFiles?: (transfer: DataTransfer) => Promise<string[]> } = {}) => dom.render(createElement(ChatPanel, { ...more, surfaceTabId: "chat-tab", active, modelConfigurationRevision, connectedFolder: { id: "folder", name: "Notes", connectedFolderRoot: "/folder" } as ConnectedFolderSummary,
+    connectedFolderCustomizations: {}, targetConversationId: target, onAgentFinished() {} }));
   await render(targetConversationId);
   if (targetConversationId) await dom.waitFor(() => streams.has("/api/connected-folders/folder/conversations/chat/events"));
   const stream = streams.get("/api/connected-folders/folder/conversations/chat/events")!;
@@ -67,29 +70,105 @@ async function chatHarness(t: TestContext, readTranscript = async () => ({ messa
   return { dom, stream, streams, emit, render };
 }
 
+test("a failed Chat read can be retried in place", async t => {
+  let ready = false;
+  const { dom } = await chatHarness(t, async () => {
+    if (!ready) throw new Error("Could not read this Chat.");
+    return { messages: [userMessage] };
+  });
+  await dom.waitFor(() => !!dom.container.querySelector('[role="alert"]'));
+  assert.match(dom.container.querySelector('[role="alert"]')!.textContent!, /Could not read this Chat/);
+  const retry = [...dom.container.querySelectorAll("button")].find(button => button.textContent === "Try Again");
+  ready = true;
+  await dom.act(() => retry!.click());
+  await dom.waitFor(() => dom.container.textContent!.includes("Update the notes"));
+  assert.equal(dom.container.querySelector('[role="alert"]'), null);
+});
+
+test("selecting an unavailable Chat clears the previous reply and gives a way back", async t => {
+  const { dom, render } = await chatHarness(t);
+  await dom.waitFor(() => dom.container.textContent!.includes("Update the notes"));
+  await render("removed-chat");
+  await dom.waitFor(() => dom.container.textContent!.includes("This Chat is unavailable."));
+  assert.match(dom.container.textContent!, /Choose another Chat in the sidebar/);
+  assert.doesNotMatch(dom.container.textContent!, /Update the notes|Loading Chat/);
+  assert.ok(dom.container.querySelector<HTMLButtonElement>('button[aria-label="Send Message"]')?.disabled);
+  await render("chat");
+  await dom.waitFor(() => dom.container.textContent!.includes("Update the notes"));
+});
+
 test("long Worker Chats open at the newest 50 messages and keep revealed history through a refresh", async t => {
   const messages = Array.from({ length: 120 }, (_, index) => ({ ...userMessage, id: String(index), content: `Saved message ${index}.` }));
-  const { dom, stream, render } = await chatHarness(t, async () => ({ messages }), path => {
-    if (path.endsWith("/conversations/other")) return { messages: messages.map(message => ({ ...message, content: `Other ${message.content}` })) };
+  const pages: string[] = [];
+  const { dom, streams, render } = await chatHarness(t, undefined, path => {
+    const url = new URL(path, "http://local");
+    if (url.searchParams.has("page")) {
+      const cursor = url.searchParams.get("page")!;
+      pages.push(cursor);
+      const end = cursor === "latest" ? messages.length : Number(cursor);
+      const first = Math.max(0, end - 50);
+      return { messages: messages.slice(first, end).map((message, index) => ({ ...message, byteOffset: first + index, content: url.pathname.endsWith("/other") ? `Other ${message.content}` : message.content })),
+        before: first || null, transcriptRevision: String(messages.length) };
+    }
     if (path.endsWith("/conversations")) return { conversations: ["chat", "other"].map(id => ({ id, title: id, updatedAt: userMessage.createdAt })) };
-  });
-  const rows = () => dom.container.querySelectorAll(".message-list article.message");
-  const earlier = () => dom.container.querySelector<HTMLButtonElement>(".chat-earlier-messages");
-  await dom.waitFor(() => rows().length === 50);
-  assert.match(rows()[0]!.textContent!, /Saved message 70\./);
-  await dom.act(() => earlier()!.click());
-  assert.equal(rows().length, 100);
-  assert.match(rows()[0]!.textContent!, /Saved message 20\./);
+  }, null);
+  const list = dom.container.querySelector<HTMLElement>(".message-list")!;
+  const resize = measureTranscript(t, list);
+  const latest = () => [...dom.container.querySelectorAll("button")].find(button => button.textContent?.trim() === "Latest");
+  const row = (id: number) => list.querySelector<HTMLElement>(`[data-chat-message="${id}"]`);
+  const atBottom = () => list.scrollTop + list.clientHeight === list.scrollHeight;
+  const scrollTo = (top: number) => dom.act(() => { list.scrollTop = top; list.dispatchEvent(new Event("scroll")); });
+
+  await render("chat");
+  await dom.waitFor(() => !!row(119));
+  assert.ok(atBottom());
+  assert.equal(latest(), undefined);
+  assert.ok(pages.every(page => page === "latest"));
+  assert.ok(list.querySelectorAll("article.message").length < 20);
+  await dom.act(() => resize(row(119)!, 420)); // A picture acquired its natural height.
+  assert.ok(atBottom());
+  assert.equal(latest(), undefined);
+
+  await scrollTo(17);
+  const anchorTop = row(70)!.getBoundingClientRect().top;
+  assert.ok(latest());
+  await dom.act(() => [...list.querySelectorAll("button")].find(button => button.textContent === "Load Earlier Messages")!.click());
+  await dom.waitFor(() => pages.includes("70") && !!row(69));
+  assert.equal(row(70)!.getBoundingClientRect().top, anchorTop);
+  await dom.act(() => resize(row(69)!, 240));
+  assert.equal(row(70)!.getBoundingClientRect().top, anchorTop, "an earlier picture settling keeps the visible message in place");
+
   messages.push({ ...userMessage, id: "120", content: "Saved message 120." });
+  const readsBeforeRefresh = pages.length;
+  const stream = streams.get("/api/connected-folders/folder/conversations/chat/events")!;
   await dom.act(() => stream.onopen?.());
-  await dom.waitFor(() => rows().length === 101);
-  assert.match(rows()[0]!.textContent!, /Saved message 20\./);
-  await dom.act(() => earlier()!.click());
-  assert.equal(rows().length, 121);
-  assert.equal(earlier(), null);
+  await dom.waitFor(() => pages.length > readsBeforeRefresh);
+  assert.equal(row(70)!.getBoundingClientRect().top, anchorTop);
+  await scrollTo(0);
+  assert.match(row(20)!.textContent!, /Saved message 20\./);
+  await dom.act(() => latest()!.click());
+  assert.ok(atBottom());
+  assert.match(row(120)!.textContent!, /Saved message 120\./);
+  assert.equal(latest(), undefined);
+
+  await scrollTo(0);
+  await dom.act(() => stream.onmessage?.({ data: JSON.stringify({ type: "turn_snapshot", conversationId: "chat",
+    turnId: "current", running: true, text: "", presentation: { text: "", truncated: false,
+      workTrail: [{ id: "sleep", kind: "tool", toolName: "bash", detail: "sleep 60", text: "Running", phase: "running" }] } }) }));
+  assert.ok(latest(), "incoming work leaves the reader in history");
+  await render("chat", false);
+  assert.ok(row(120), "the background Chat keeps its newest saved message mounted");
+  assert.ok(list.querySelectorAll("[data-chat-message]").length < 20, "the background Chat mounts only a slice of its history");
+  await render("chat");
+  assert.ok(atBottom(), "returning to the running Chat shows the current step");
+  assert.ok(row(120));
+  assert.ok(list.querySelector('button[aria-label="Running sleep 60"]'));
+  assert.equal(latest(), undefined);
+  await scrollTo(0);
   await render("other");
-  await dom.waitFor(() => rows()[0]?.textContent?.includes("Other Saved message 71.") === true);
-  assert.equal(rows().length, 50);
+  await dom.waitFor(() => !!row(120)?.textContent?.includes("Other Saved message 120."));
+  assert.ok(atBottom(), "switching Chats opens the other Chat at its end");
+  assert.equal(latest(), undefined);
 });
 
 test("reactivating an idle Chat reads a background compaction notice saved while its stream was closed", async t => {
@@ -114,7 +193,7 @@ test("switching Chats cannot carry a previous Chat's compaction notices into the
     if (path === "/api/connected-folders/folder/conversations") return { conversations: [
       { id: "chat", title: "Notes", updatedAt: "2026-09-27T12:00:00Z" }, { id: "other", title: "Other", updatedAt: "2026-09-27T11:00:00Z" },
     ] };
-    if (path.endsWith("/conversations/other")) return { messages: [{ ...userMessage, id: "other-request", content: "Chat B request" }] };
+    if (path.split("?")[0].endsWith("/conversations/other")) return { messages: [{ ...userMessage, id: "other-request", content: "Chat B request" }] };
   });
   await dom.waitFor(() => !!dom.container.querySelector('[role="note"]'));
   await emit({ type: "context_compacted", chatMessage: notice });
@@ -132,28 +211,29 @@ test("context usage updates during a turn and late runtime reads cannot restore 
   await emit({ type: "turn_state", running: true, turnId: "live" });
   await emit({ type: "runtime", runtime: { ...runtime, isStreaming: true, usage: { ...runtime.usage, contextTokens: 9000, contextPercent: 90 } } });
   const meter = () => dom.container.querySelector<HTMLElement>(".conversation-context-meter")!;
-  assert.match(meter().title, /Estimated 9k of 10k context/);
+  assert.match(meter().title, /90% used · 9k of 10k tokens/);
   assert.ok(meter().classList.contains("warning"));
   assert.equal(meter().querySelector(".value")!.getAttribute("stroke-dasharray"), "90 100");
   await dom.act(async () => { reads.splice(0).forEach(resolve => resolve({ runtime })); });
-  assert.match(meter().title, /Estimated 9k/);
+  assert.match(meter().title, /90% used/);
   await emit({ type: "runtime", runtime: { ...runtime, isCompacting: true } });
   assert.match(meter().title, /Compacting conversation context/);
   await emit({ type: "runtime", runtime: { ...runtime, usage: { ...runtime.usage, contextTokens: null, contextPercent: null } } });
   assert.equal(meter().querySelector(".value"), null, "old pressure clears after compaction");
-  assert.match(meter().title, /recalculates after the next model reply/);
+  assert.match(meter().title, /updates after the next reply/);
   // Reconnect without a new turn must refresh context too.
   await dom.act(() => stream.onopen?.());
   await dom.act(async () => { reads.splice(0).forEach(resolve => resolve({ runtime })); });
-  assert.match(meter().title, /Estimated 1k/);
+  assert.match(meter().title, /1k of 10k tokens/);
 });
 
 test("the context ring opens its own popover, and Compact Chat compacts this Chat", async (t) => {
   const full = { ...runtime, usage: { ...runtime.usage, contextTokens: 9000, contextPercent: 90, totalTokens: 42000 } };
   const compacts: Array<string | undefined> = [];
+  const compacting = Promise.withResolvers<{ compacted: boolean }>();
   const { dom, emit } = await chatHarness(t, undefined, (path, options) => {
     if (path.endsWith("/runtime")) return { runtime: full };
-    if (path.endsWith("/conversations/chat/compact")) { compacts.push(options.method); return { compacted: true }; }
+    if (path.endsWith("/conversations/chat/compact")) { compacts.push(options.method); return compacting.promise; }
   });
   await emit({ type: "runtime", runtime: full });
   const meter = dom.container.querySelector<HTMLButtonElement>(".conversation-context-meter")!;
@@ -166,8 +246,14 @@ test("the context ring opens its own popover, and Compact Chat compacts this Cha
   assert.equal(dom.container.querySelector(".composer-model-menu"), null, "the model menu stays closed");
   const compact = [...popover.querySelectorAll("button")].find(button => button.textContent === "Compact Chat")!;
   await dom.act(async () => { compact.click(); await Promise.resolve(); });
-  await dom.settle();
+  await dom.waitFor(() => compacts.length > 0);
   assert.deepEqual(compacts, ["POST"]);
+  assert.equal(meter.getAttribute("aria-label"), "Context. Compacting conversation context");
+  assert.equal(dom.container.querySelector('[aria-label="Stop Worker"]'), null);
+  assert.doesNotMatch(dom.container.querySelector(".turn-announcer")!.textContent!, /working/i);
+  await dom.act(() => compacting.resolve({ compacted: true }));
+  await dom.waitFor(() => meter.textContent!.includes("Context"));
+  assert.doesNotMatch(dom.container.querySelector(".turn-announcer")!.textContent!, /replied/i);
 });
 
 test("compaction notices appear once, survive delayed transcript reads, and reopen from storage", async (t) => {
@@ -249,11 +335,12 @@ test("composer menus choose the available side and follow window resizing", asyn
 test("reasoning levels are one Tab stop that arrow keys move through without choosing", async (t) => {
   const levels: ConversationRuntime = { ...runtime, thinkingLevel: "low", thinkingLevels: ["off", "low", "high"] };
   const writes: string[] = [];
-  const { dom, emit } = await chatHarness(t, undefined, (path, options) => {
+  const { dom, emit, render } = await chatHarness(t, undefined, (path, options) => {
     if (path.endsWith("/runtime")) return { runtime: levels };
     if (path.startsWith("/api/agent/models")) return { models: [], status: { ready: true, configured: true } };
     if (options.method === "POST") { writes.push(path); return {}; }
   });
+  await render("chat", true, 0, { onOpenModelSettings: () => {} });
   await emit({ type: "runtime", runtime: levels });
   await dom.act(() => dom.container.querySelector<HTMLButtonElement>(".composer-model-chip")!.click());
   const radios = [...dom.container.querySelectorAll<HTMLButtonElement>('.composer-reasoning-levels [role="radio"]')];
@@ -276,53 +363,6 @@ test("reasoning levels are one Tab stop that arrow keys move through without cho
   await press("End");
   await dom.act(() => dom.container.querySelector<HTMLButtonElement>(".composer-model-settings")!.focus());
   assert.deepEqual(tabStops(), [-1, 0, -1], "leaving the group returns the Tab stop to the chosen level");
-});
-
-test("a long multi-line command reaches its step as a one-line record marked as cut short, shown to read and not to copy", async (t) => {
-  // The command goes through the runtime's own projection of a tool call and
-  // then through the Chat's own handling of the event it emits.
-  const { mkdtemp, rm } = await import("node:fs/promises");
-  const { tmpdir } = await import("node:os");
-  const { join } = await import("node:path");
-  const { PiConversationClient } = await import("../src/local/agent/pi-client.js");
-  const root = await mkdtemp(join(tmpdir(), "amplefile-step-record-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const client = new PiConversationClient("chat", root);
-  const emitted: Array<Record<string, unknown>> = [];
-  client.on("event", (event) => emitted.push(event));
-  const command = [
-    // The key sits inside the part the record keeps, so the redaction check
-    // below cannot pass merely because the cut removed it.
-    "cd ~/Projects/site && export API_KEY=sk-live-0123456789abcdef",
-    "# rebuild from scratch",
-    `rm -rf "/Users/me/Documents/Clients/Northwind Traders/site/dist" "/Users/me/Documents/Clients/Northwind Traders/tmp" && npm run build`,
-  ].join("\n");
-  assert.ok(command.length > 160);
-  (client as unknown as { handleSessionEvent(event: unknown): void }).handleSessionEvent({ type: "tool_execution_start", toolCallId: "bash-1", toolName: "bash", args: { command } });
-  const { conversationId: _conversationId, raw: _raw, ...toolEvent } = emitted.find((event) => event.type === "tool")!;
-  const record = String(toolEvent.detail);
-  assert.ok(record.length <= 160 && record.length >= 150, "the record stays within its existing bound");
-  assert.ok(record.endsWith("…"), "a record that was cut says so");
-  assert.doesNotMatch(record, /\n/);
-  assert.doesNotMatch(record, /sk-live-0123456789abcdef/);
-  assert.match(record, /API_KEY=\[redacted\]/, "the key is redacted in the kept part, not merely cut off");
-  assert.notEqual(record, command);
-  // A command that fits is recorded whole, with no mark.
-  (client as unknown as { handleSessionEvent(event: unknown): void }).handleSessionEvent({ type: "tool_execution_start", toolCallId: "bash-2", toolName: "bash", args: { command: "ls -la" } });
-  assert.equal(emitted.filter((event) => event.type === "tool").at(-1)!.detail, "ls -la");
-
-  const { dom, emit } = await chatHarness(t);
-  await emit({ type: "turn_snapshot", running: true, turnId: "turn-one", text: "", presentation: { text: "", workTrail: [], truncated: false } });
-  await emit({ ...(toolEvent as Omit<ChatStreamEvent, "conversationId">), turnId: "turn-one" });
-  const row = dom.container.querySelector<HTMLButtonElement>(".work-step.tool .work-step-toggle")!;
-  assert.equal(row.querySelector(".work-step-target.command")!.textContent, record, "the closed row shows the record");
-  await dom.act(() => row.click());
-  const opened = dom.container.querySelector(".work-step-command")!;
-  assert.equal(opened.querySelector(".work-step-command-bar")!.textContent, "Recorded Command");
-  assert.equal(opened.querySelector("pre")!.textContent, record, "the opened row shows the same record, not the command that ran");
-  assert.ok(opened.querySelector("pre")!.textContent!.endsWith("…"));
-  assert.equal(opened.querySelector("button"), null, "nothing offers the shortened record to copy and run");
-  assert.equal(dom.container.querySelector('[aria-label="Copy Command"]'), null);
 });
 
 test("Chat reconnect replaces stable steps, resumes their updates, and clears a different turn", async (t) => {
@@ -364,6 +404,144 @@ function savedReply(text: string): ChatMessage {
   return { id: "saved-reply", role: "assistant", content: text, createdAt: "2026-09-27T12:00:01Z",
     workTrail: [{ kind: "tool", toolName: "read", text: "Read", detail: "notes.txt", phase: "complete", order: 1 }] };
 }
+
+test("a saved edit loads only when View Edit opens and reuses the captured excerpt", async t => {
+  const query = "edit=200&step=0&digest=fixture";
+  const message = savedReply("Finished.");
+  message.workTrail = [{ kind: "tool", toolName: "edit", text: "Edited", phase: "complete", detail: "notes.txt",
+    editDetail: { path: "notes.txt", query, firstChangedLine: 3 } }];
+  const reads: string[] = [];
+  const { dom } = await chatHarness(t, async () => ({ messages: [userMessage, message] }), path => {
+    if (!path.includes("?edit=")) return;
+    reads.push(path);
+    return { edit: { path: "notes.txt", diff: "+A saved change", firstChangedLine: 3, truncated: false } };
+  });
+  await dom.waitFor(() => dom.container.textContent!.includes("View Edit at Line 3"));
+  const toggle = dom.container.querySelector<HTMLElement>(".work-step-edit summary")!;
+  assert.equal(toggle.textContent, "View Edit at Line 3");
+  assert.deepEqual(reads, []);
+  await dom.act(() => toggle.click());
+  await dom.waitFor(() => !!dom.container.querySelector(".work-step-edit code")?.textContent?.includes("+A saved change"));
+  await dom.act(() => toggle.click());
+  await dom.waitFor(() => !dom.container.querySelector(".work-step-edit code"));
+  await dom.act(() => toggle.click());
+  await dom.waitFor(() => !!dom.container.querySelector(".work-step-edit code"));
+  assert.deepEqual(reads, ["/api/connected-folders/folder/conversations/chat?" + query]);
+});
+
+test("a follow-up entered while a new Chat is being created stays with that Chat", async t => {
+  const creation = Promise.withResolvers<unknown>();
+  const { dom, streams, render } = await chatHarness(t, undefined, (path, options) => {
+    if (path.endsWith("/conversations") && options.method === "POST") return creation.promise;
+  }, null);
+  const textarea = dom.container.querySelector("textarea")!;
+  const type = (value: string) => dom.act(() => {
+    textarea.focus();
+    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")!.set!.call(textarea, value);
+    textarea.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  await type("Start here");
+  await dom.press("Enter");
+  await type("Check the dates");
+  await dom.press("Enter", { metaKey: true });
+  await dom.waitFor(() => !!dom.container.querySelector(".queued-send-bubble"));
+  await dom.act(async () => {
+    creation.resolve({ conversation: { id: "chat", title: "Notes", updatedAt: userMessage.createdAt } });
+    await render("chat");
+  });
+  await dom.waitFor(() => streams.has("/api/connected-folders/folder/conversations/chat/events"));
+  assert.match(dom.container.querySelector(".queued-send-bubble")!.textContent!, /Check the dates/);
+});
+
+test("a refused first Send keeps the draft and the Engine recovery instructions in the Chat", async t => {
+  const { ApiError } = await import("../web-local/src/lib/api.js");
+  const recovery = "The AmpleFile Engine could not start. Quit and reopen AmpleFile, then send your message again. If it still fails, reinstall AmpleFile.";
+  const creation = Promise.withResolvers<unknown>();
+  const { dom, streams, render } = await chatHarness(t, async () => ({ messages: [] }), (path, options) => {
+    if (path.endsWith("/conversations") && options.method === "POST") return creation.promise;
+    if (path.endsWith("/messages")) throw new ApiError(503, recovery);
+  }, null);
+  const composer = dom.container.querySelector("textarea")!;
+  const draft = "Update my notes";
+  await dom.act(() => {
+    composer.focus();
+    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")!.set!.call(composer, draft);
+    composer.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  await dom.press("Enter");
+  await dom.act(async () => {
+    creation.resolve({ conversation: { id: "chat", title: "New Chat", updatedAt: userMessage.createdAt } });
+    await render("chat");
+  });
+  const stream = streams.get("/api/connected-folders/folder/conversations/chat/events")!;
+  await dom.act(() => stream.onopen?.());
+  await dom.settle();
+  assert.ok(dom.container.querySelector('[role="alert"]')?.textContent?.includes(recovery));
+  assert.equal(composer.value, draft);
+  assert.equal(dom.container.querySelector("article.message"), null);
+});
+
+test("a Worker steer names the displayed turn and a late refusal stays in the composer", async (t) => {
+  const { ApiError } = await import("../web-local/src/lib/api.js");
+  const writes: Array<{ path: string; body: unknown }> = [];
+  const steerResponse = Promise.withResolvers<unknown>();
+  const { dom, emit } = await chatHarness(t, undefined, (path, options) => {
+    if (options.method !== "POST" && options.method !== "PUT") return;
+    writes.push({ path, body: options.body });
+    return steerResponse.promise;
+  });
+  await emit({ type: "turn_state", running: true, turnId: "turn-one" });
+  const viewport = dom.container.querySelector<HTMLElement>(".message-list")!;
+  Object.defineProperties(viewport, { clientHeight: { value: 200 }, scrollHeight: { value: 1500 } });
+  viewport.scrollTop = 100;
+  await dom.act(() => viewport.dispatchEvent(new Event("scroll")));
+  await emit({ type: "assistant_delta", conversationId: "chat", turnId: "turn-one", text: "Checking." });
+  assert.equal(dom.container.querySelector(".streaming")?.textContent, "Checking.");
+  assert.equal(viewport.scrollTop, 100);
+  assert.ok([...dom.container.querySelectorAll("button")].some(button => button.textContent?.trim() === "Latest"));
+  const composer = dom.container.querySelector<HTMLTextAreaElement>(".composer textarea")!;
+  await dom.act(() => {
+    composer.focus();
+    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")!.set!.call(composer, "Use the second note.");
+    composer.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  await dom.act(() => dom.container.querySelector<HTMLButtonElement>('button[aria-label="Steer Message"]')!.click());
+  assert.ok(viewport.scrollTop + viewport.clientHeight >= viewport.scrollHeight);
+  assert.equal(writes[0]?.path, "/api/connected-folders/folder/conversations/chat/messages");
+  assert.partialDeepStrictEqual(writes[0]?.body, { content: "Use the second note.", delivery: "steer", turnId: "turn-one" });
+  await dom.act(() => {
+    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")!.set!.call(composer, "Check the date.");
+    composer.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  await emit({ type: "turn_state", running: true, turnId: "turn-two" });
+  await dom.act(() => steerResponse.reject(new ApiError(409, "That turn has ended. Send a new message to continue.", "turn_settled")));
+  await dom.waitFor(() => composer.value === "Use the second note.\nCheck the date.");
+  assert.equal(writes.length, 1);
+  assert.equal(dom.container.querySelector(".queued-send-row"), null);
+});
+
+test("reopening the model menu reads the current catalog and Use Default state", async (t) => {
+  let folderHasChoice = true;
+  const { dom, emit } = await chatHarness(t, undefined, (path) => {
+    if (path.endsWith("/runtime")) return { runtime };
+    if (path.startsWith("/api/agent/models")) return {
+      models: [{ ...runtime.model, name: folderHasChoice ? "Previous Catalog Model" : "Current Catalog Model", authConfigured: true }],
+      status: { ready: true, configured: true, provider: runtime.model?.provider, model: runtime.model?.id },
+      harnessOwnChoice: folderHasChoice,
+    };
+  });
+  await emit({ type: "runtime", runtime });
+  const trigger = () => dom.container.querySelector<HTMLButtonElement>(".composer-model-chip")!;
+  const menuText = () => dom.container.querySelector(".composer-model-menu")?.textContent ?? "";
+  await dom.act(() => trigger().click());
+  await dom.waitFor(() => menuText().includes("Previous Catalog Model"));
+  assert.match(menuText(), /Use Default/);
+  await dom.act(() => trigger().click());
+  folderHasChoice = false;
+  await dom.act(() => trigger().click());
+  await dom.waitFor(() => menuText().includes("Current Catalog Model"));
+  assert.doesNotMatch(menuText(), /Previous Catalog Model|Use Default/);
+});
 
 test("a failed settlement read preserves the reply and steps, ends running state, and retries into the saved transcript", async (t) => {
   let read = async (): Promise<{ messages: ChatMessage[] }> => ({ messages: [userMessage] });
@@ -488,49 +666,6 @@ test("a turn that ends without its done frame keeps the hidden reasoning's real 
   assert.match(thought[0]!, /^Thought for 3[0-2]s$/);
 });
 
-test("Shift–Return and backwards Tab stay with the draft while slash suggestions are open", async t => {
-  const commands = ["alpha", "beta", "gamma"].map(name => ({ name, source: "extension", description: name }));
-  const { dom } = await chatHarness(t, undefined, path => path.includes("/agent/catalog") ? { commands } : undefined);
-  const box = dom.container.querySelector<HTMLTextAreaElement>('[aria-label="Message Worker"]')!;
-  await dom.act(() => {
-    box.focus();
-    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")!.set!.call(box, "/");
-    box.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  await dom.waitFor(() => !!dom.container.querySelector('[aria-label="Commands and Skills"]'));
-  for (const key of ["Tab", "Enter"]) {
-    const event = new KeyboardEvent("keydown", { key, shiftKey: true, bubbles: true, cancelable: true });
-    await dom.act(() => { box.dispatchEvent(event); });
-    assert.equal(event.defaultPrevented, false, key + " with Shift keeps its normal editing behavior");
-    assert.equal(box.value, "/");
-  }
-});
-
-test("the Worker composer identifies and reveals the active slash command before accepting it", async t => {
-  const commands = Array.from({ length: 12 }, (_, i) => ({ name: "note" + i, source: "extension", description: "Take notes" }));
-  const { dom } = await chatHarness(t, undefined, path => path.includes("/agent/catalog") ? { commands } : undefined);
-  const box = dom.container.querySelector<HTMLTextAreaElement>('[aria-label="Message Worker"]')!;
-  await dom.act(() => {
-    box.focus();
-    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")!.set!.call(box, "/");
-    box.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  const menu = () => dom.container.querySelector<HTMLElement>('[aria-label="Commands and Skills"]');
-  await dom.waitFor(() => !!menu());
-  assert.equal(box.getAttribute("aria-expanded"), "true");
-  assert.ok(menu()!.id && box.getAttribute("aria-controls") === menu()!.id);
-  const last = [...menu()!.querySelectorAll<HTMLElement>('[role="option"]')].at(-1)!;
-  let revealed = false;
-  last.scrollIntoView = () => { revealed = true; };
-  await dom.press("ArrowUp");
-  assert.equal(box.getAttribute("aria-activedescendant"), last.id);
-  await dom.waitFor(() => revealed);
-  const expected = last.querySelector(".composer-command-name")!.textContent;
-  await dom.press("Tab");
-  assert.equal(box.value.trim(), expected);
-  assert.equal(document.activeElement?.getAttribute("aria-label"), "Message Worker");
-});
-
 test("a closed Worker model picker does no catalog work during drafting and composition cannot choose a model", async t => {
   let catalogReads = 0;
   let saves = 0;
@@ -540,7 +675,7 @@ test("a closed Worker model picker does no catalog work during drafting and comp
   const { dom, render } = await chatHarness(t, undefined, (path, options) => {
     if (path.endsWith("/runtime")) return { runtime };
     if (path.includes("/agent/models?")) return { models, status: { configured: true, provider: "fixture", model: "chat" } };
-    if (path === "/api/agent/configure" && options.method === "POST") { saves++; return { status: { configured: true, provider: "fixture", model: "opt-5" } }; }
+    if (path === "/api/agent/model-defaults" && options.method === "PUT") { saves++; return {}; }
     return undefined;
   });
   await render("chat", true, 8);
@@ -550,6 +685,14 @@ test("a closed Worker model picker does no catalog work during drafting and comp
   const filter = () => dom.container.querySelector<HTMLInputElement>(".composer-model-filter")!;
   await dom.waitFor(() => !!filter());
   assert.ok(catalogReads >= models.length);
+  const options = () => [...dom.container.querySelectorAll<HTMLButtonElement>('[role="option"]')];
+  assert.equal(options().filter(button => button.tabIndex === 0).length, 1);
+  await dom.act(() => filter().focus());
+  await dom.press("ArrowDown");
+  await dom.press("ArrowDown");
+  assert.equal(document.activeElement, options()[1]);
+  assert.deepEqual(options().filter(button => button.tabIndex === 0), [options()[1]]);
+  assert.equal(saves, 0);
   await dom.act(() => {
     filter().focus();
     Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(filter(), "Choice 5");
@@ -591,4 +734,152 @@ test("a catalog refresh removes the previous model choices while the new provide
   assert.deepEqual(options(), [], "the old provider list cannot be chosen while it is being replaced");
   await dom.act(() => finish!());
   assert.deepEqual(options(), ["New choice"]);
+});
+
+test("on the engine the model picker names the default, offers Use Default to a Worker with its own model, and sends a provider that is not ready to AI Providers", async t => {
+  const model = (provider: string, providerName: string, id: string, name: string) => ({ provider, providerName, id, name, group: providerName, authConfigured: true });
+  const harness = (id: string, name: string, state: "ready" | "signed-out" | "missing") => ({
+    id, name, installed: state !== "missing", ready: state === "ready", signedIn: state === "ready" ? true : state === "signed-out" ? false : null,
+    version: null, message: null, setupUrl: "https://example.test", installCommand: "install", signInCommand: "sign-in", models: [],
+  });
+  const models = [model("claudeAgent", "Claude Code", "sonnet", "Sonnet"), model("claudeAgent", "Claude Code", "opus", "Opus"), model("codex", "Codex", "deep", "Deep")];
+  let signedOut = false;
+  const harnesses = () => [
+    harness("claudeAgent", "Claude Code", signedOut ? "signed-out" : "ready"),
+    harness("codex", "Codex", signedOut ? "signed-out" : "ready"),
+    harness("antigravity", "Antigravity", "signed-out"),
+    harness("pi", "Pi", "missing"),
+  ].map((app) => ({ ...app, models: app.ready ? models.filter((model) => model.provider === app.id) : [] }));
+  // The Worker starts with its own model, Codex's; the default is Claude Code's Sonnet.
+  let own: { provider: string; model: string } | null = { provider: "codex", model: "deep" };
+  const settings = () => ({ models: signedOut ? [] : models, harnesses: harnesses(), harnessOwnChoice: own !== null, status: { ready: !signedOut, configured: true, provider: own?.provider ?? "claudeAgent", model: own?.model ?? "sonnet" } });
+  const writes: Array<{ path: string; body: unknown }> = [];
+  const opened: unknown[] = [];
+  const { dom, render } = await chatHarness(t, undefined, (path, options) => {
+    if (path.endsWith("/runtime")) return { runtime: { ...runtime, model: { provider: "codex", id: "deep", name: "Deep" } } };
+    if (path.startsWith("/api/agent/models?")) return settings();
+    if (options.method === "PUT" && path === "/api/agent/model-defaults") {
+      writes.push({ path, body: options.body });
+      own = (options.body as { choice: typeof own }).choice;
+      return {};
+    }
+  });
+  await render("chat", true, 1, { onOpenModelSettings: page => { opened.push(page); } });
+  const trigger = () => dom.container.querySelector<HTMLButtonElement>(".composer-model-chip")!;
+  await dom.waitFor(() => !!trigger());
+  const open = async () => { await dom.act(() => trigger().click()); await dom.waitFor(() => !!dom.container.querySelector(".composer-model-options [role=option]")); };
+  const options = () => [...dom.container.querySelectorAll<HTMLElement>(".composer-model-options [role=option]")].map(option => option.textContent);
+  const headings = () => [...dom.container.querySelectorAll<HTMLElement>(".composer-model-options .composer-model-provider")].map(heading => heading.textContent);
+  const option = (text: string) => [...dom.container.querySelectorAll<HTMLButtonElement>(".composer-model-options [role=option]")].find(item => item.textContent === text)!;
+
+  await open();
+  assert.deepEqual(headings(), ["Current", "Claude Code"]);
+  assert.deepEqual(options(), ["Deep", "Use Default", "Sonnet", "Opus", "AntigravitySign In Needed", "PiNot Installed"]);
+
+  // A provider that cannot run a Chat is a way to its setup, never a choice.
+  await dom.act(() => option("AntigravitySign In Needed").click());
+  assert.deepEqual([opened, writes], [["providers"], []]);
+  assert.equal(dom.container.querySelector(".composer-model-menu"), null);
+
+  await open();
+  await dom.act(() => option("Use Default").click());
+  await dom.waitFor(() => writes.length === 1);
+  const target = { kind: "connected-folder", connectedFolderId: "folder" };
+  assert.deepEqual(writes, [{ path: "/api/agent/model-defaults", body: { target, choice: null } }]);
+
+  // Following the default: the current model is headed Default, and there is nothing to give up.
+  await open();
+  assert.deepEqual(headings(), ["Default", "Claude Code", "Codex"]);
+  assert.deepEqual(options(), ["Sonnet", "Opus", "Deep", "AntigravitySign In Needed", "PiNot Installed"]);
+
+  // Selecting the inherited model pins it as this Worker's own.
+  await dom.act(() => option("Sonnet").click());
+  await dom.waitFor(() => writes.length === 2);
+  assert.deepEqual(writes[1], { path: "/api/agent/model-defaults", body: { target, choice: { provider: "claudeAgent", model: "sonnet" } } });
+  await open();
+  assert.ok(options().includes("Use Default"));
+
+  // When all apps sign out, both recovery paths are still available.
+  signedOut = true;
+  await render("chat", true, 2, { onOpenModelSettings: page => { opened.push(page); } });
+  await dom.waitFor(() => Boolean(option("Claude CodeSign In Needed")));
+  assert.equal(dom.container.querySelector(".composer-command-menu-heading")?.textContent, "Model for Next Message");
+  assert.ok(option("Use Default"));
+  await dom.act(() => option("Claude CodeSign In Needed").click());
+  assert.deepEqual(opened, ["providers", "providers"]);
+  await open();
+  await dom.act(() => option("Use Default").click());
+  await dom.waitFor(() => own === null);
+});
+
+test("when another window changes the queue, a stale edit keeps the new words and a stale Cancel takes nothing back", async t => {
+  const { ChatQueueConflict } = await import("../web-local/src/lib/api.js");
+  const changes: Array<{ method?: string; body?: unknown }> = [];
+  const { dom, emit } = await chatHarness(t, undefined, (path, options) => {
+    if (!path.endsWith("/queue")) return;
+    changes.push(options);
+    throw new ChatQueueConflict("Review the current draft.", { revision: changes.length + 7, queued: { content: "Newest draft " + changes.length } });
+  });
+  await emit({ type: "turn_state", running: true, turnId: "running" });
+  await emit({ type: "queued_message", revision: 7, queued: { content: "First draft", updatedAt: userMessage.createdAt } });
+  const textarea = dom.container.querySelector("textarea")!;
+  await dom.act(() => {
+    textarea.focus();
+    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")!.set!.call(textarea, "My addition");
+    textarea.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  await dom.act(() => dom.container.querySelector<HTMLButtonElement>('button[aria-label="Queue Message"]')!.click());
+  await dom.waitFor(() => textarea.value === "My addition");
+  assert.partialDeepStrictEqual(changes[0], { method: "PUT", body: { expectedRevision: 7, content: "First draft\nMy addition" } });
+  assert.match(dom.container.querySelector(".queued-send-bubble")!.textContent!, /Newest draft 1/);
+  await dom.act(() => dom.container.querySelector<HTMLButtonElement>('[aria-label="Edit Queued Message"]')!.click());
+  await dom.waitFor(() => !!dom.container.querySelector(".queued-send-bubble")?.textContent?.includes("Newest draft 2"));
+  assert.deepEqual(changes[1], { method: "DELETE", body: { expectedRevision: 8 } });
+  assert.equal(textarea.value, "My addition");
+});
+
+for (const edit of ["Up Arrow", "Edit Queued Message"]) test(`${edit} returns the queued words to the focused Worker composer`, async t => {
+  const content = "Review the remaining notes.";
+  const { dom, emit } = await chatHarness(t, undefined, (path, options) => {
+    if (path.endsWith("/queue") && options.method === "DELETE") return { revision: 2, queued: { content } };
+  });
+  await emit({ type: "turn_state", running: true, turnId: "current" });
+  await emit({ type: "queued_message", revision: 1, queued: { content, updatedAt: userMessage.createdAt } });
+  assert.ok(dom.container.textContent!.includes(`Queued${content}`));
+  const composer = dom.container.querySelector<HTMLTextAreaElement>('[aria-label="Message Worker"]')!;
+  await dom.act(() => {
+    if (edit === "Up Arrow") {
+      composer.focus();
+      composer.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+    } else dom.container.querySelector<HTMLButtonElement>('[aria-label="Edit Queued Message"]')!.click();
+  });
+  await dom.waitFor(() => composer.value === content && document.activeElement === composer);
+  assert.equal(dom.container.querySelector('[aria-label="Edit Queued Message"]'), null);
+});
+
+test("a file dropped into one Worker Chat cannot attach to the next Chat shown", async t => {
+  const upload = Promise.withResolvers<string[]>();
+  let started = false;
+  const admissions: unknown[] = [];
+  const { dom, render } = await chatHarness(t, undefined, (path, options) => {
+    if (path === "/api/connected-folders/folder/conversations") return { conversations: [
+      { id: "chat", title: "Notes" }, { id: "other", title: "Invoices" },
+    ] };
+    if (path.split("?")[0].endsWith("/conversations/other")) return { messages: [{ ...userMessage, content: "Review the invoices" }] };
+    if (path.endsWith("/context-attachments")) {
+      admissions.push(options.body);
+      return { attachment: { sourcePath: "Dropped/notes.png", sourceFileName: "notes.png" } };
+    }
+  });
+  const handles = { onUploadDroppedFiles: () => { started = true; return upload.promise; } };
+  await render("chat", true, 0, handles);
+  const drop = new window.Event("drop", { bubbles: true, cancelable: true });
+  Object.defineProperty(drop, "dataTransfer", { value: { types: ["Files"] } });
+  await dom.act(() => { dom.container.querySelector('[aria-label="Message Worker"]')!.dispatchEvent(drop); });
+  assert.ok(started);
+  await render("other", true, 0, handles);
+  await dom.waitFor(() => dom.container.textContent!.includes("Review the invoices"));
+  await dom.act(() => upload.resolve(["Dropped/notes.png"]));
+  assert.deepEqual(admissions, []);
+  assert.doesNotMatch(dom.container.textContent!, /notes.png|Attaching/);
 });

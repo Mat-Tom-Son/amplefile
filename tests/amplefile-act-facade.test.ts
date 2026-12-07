@@ -4,6 +4,7 @@ import { chmod, lstat, mkdir, mkdtemp, readFile, readlink, rm, symlink, writeFil
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { holdOrFail, startFakeEngineChats } from "./support/engine.js";
 
 import { appendMessage } from "../src/local/agent/chat-store.js";
 import { AmpleFileCliError } from "../src/local/cli/index.js";
@@ -16,23 +17,13 @@ import { setConnectedFolderIgnoreState } from "../src/local/connected-folder-ign
 
 test("the act facade drives Connected Folder, conversation, and file-addition lifecycles with CLI semantics", async () => {
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-act-facade-test-"));
-  await mkdir(join(sandbox, "agent", "extensions"), { recursive: true });
-  await writeFile(join(sandbox, "agent", "extensions", "hold.ts"), `export default function (pi) {
-    pi.registerCommand("hold", {
-      description: "Hold a test turn",
-      handler: async () => await new Promise((resolve) => setTimeout(resolve, 300)),
-    });
-  }\n`, "utf8");
+  const chats = await startFakeEngineChats(holdOrFail(300));
   const api = await startLocalApi({
     port: 0,
     stateBase: join(sandbox, "state"),
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
-    piRuntimeProvider: {
-      async resolveRuntime() {
-        return { agentDir: join(sandbox, "agent") };
-      },
-    },
+    engine: chats.engine,
   });
   try {
     const facade = api.actFacade;
@@ -106,7 +97,7 @@ test("the act facade drives Connected Folder, conversation, and file-addition li
     assert.equal(result.messages.some((message) => message.content === "/hold"), true);
     assert.equal(result.state, "idle");
 
-    // A failing turn (no provider is configured, so a plain prompt fails)
+    // A failing turn (the harness fails the run)
     // settles as failed for its own task and saves a sanitized agent
     // result instead of leaving an older success looking current.
     const failing = await facade.sendMessage({
@@ -125,9 +116,9 @@ test("the act facade drives Connected Folder, conversation, and file-addition li
       (error: unknown) => error instanceof AmpleFileCliError && error.code === "failure",
     );
     const failedTail = await facade.conversationResult({ connectedFolder: createdConnectedFolder.connectedFolder.id, conversationId: conversation.conversation.id });
-    assert.match(failedTail.lastAssistant ?? "", /Settings → AI Models/);
+    assert.match(failedTail.lastAssistant ?? "", /The model provider failed or could not be reached/);
     assert.equal(failedTail.messages.at(-1)?.interrupted, true);
-    assert.doesNotMatch(JSON.stringify(failedTail), /No API key|node_modules|providers\.md/);
+    assert.doesNotMatch(JSON.stringify(failedTail), /overloaded|node_modules/, "the harness's own words stay out of the Chat");
     await assert.rejects(
       () => facade.conversationResult({ connectedFolder: createdConnectedFolder.connectedFolder.id, conversationId: "chat-missing" }),
       (error: unknown) => error instanceof AmpleFileCliError && error.code === "notFound",
@@ -223,29 +214,20 @@ test("the act facade drives Connected Folder, conversation, and file-addition li
     }
   } finally {
     await api.close();
+    await chats.close();
     await rm(sandbox, { recursive: true, force: true });
   }
 });
 
 test("the act facade drives Chat lifecycle and History families with ledger conflict rules", async () => {
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-act-fold-test-"));
-  await mkdir(join(sandbox, "agent", "extensions"), { recursive: true });
-  await writeFile(join(sandbox, "agent", "extensions", "hold.ts"), `export default function (pi) {
-    pi.registerCommand("hold", {
-      description: "Hold a test turn",
-      handler: async () => await new Promise((resolve) => setTimeout(resolve, 400)),
-    });
-  }\n`, "utf8");
+  const chats = await startFakeEngineChats(holdOrFail(400));
   const api = await startLocalApi({
     port: 0,
     stateBase: join(sandbox, "state"),
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
-    piRuntimeProvider: {
-      async resolveRuntime() {
-        return { agentDir: join(sandbox, "agent") };
-      },
-    },
+    engine: chats.engine,
   });
   try {
     const facade = api.actFacade;
@@ -430,6 +412,7 @@ test("the act facade drives Chat lifecycle and History families with ledger conf
     );
   } finally {
     await api.close();
+    await chats.close();
     await rm(sandbox, { recursive: true, force: true });
   }
 });
@@ -437,16 +420,13 @@ test("the act facade drives Chat lifecycle and History families with ledger conf
 test("the act facade drives file and search families with ledger safety rules", async () => {
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-act-files-test-"));
   await mkdir(join(sandbox, "agent"), { recursive: true });
+  const chats = await startFakeEngineChats(holdOrFail(300));
   const api = await startLocalApi({
     port: 0,
     stateBase: join(sandbox, "state"),
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
-    piRuntimeProvider: {
-      async resolveRuntime() {
-        return { agentDir: join(sandbox, "agent") };
-      },
-    },
+    engine: chats.engine,
   });
   try {
     const facade = api.actFacade;
@@ -609,29 +589,20 @@ test("the act facade drives file and search families with ledger safety rules", 
     assert.equal(existsSync(join(connectedFolder.connectedFolderRoot, "orphan")), false);
   } finally {
     await api.close();
+    await chats.close();
     await rm(sandbox, { recursive: true, force: true });
   }
 });
 
-test("the act facade drives Connected Folder rename, appearance, and tools families with ledger rules", async () => {
+test("the act facade drives Connected Folder rename and appearance families with ledger rules", async () => {
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-act-studio-test-"));
-  await mkdir(join(sandbox, "agent", "extensions"), { recursive: true });
-  await writeFile(join(sandbox, "agent", "extensions", "hold.ts"), `export default function (pi) {
-    pi.registerCommand("hold", {
-      description: "Hold a test turn",
-      handler: async () => await new Promise((resolve) => setTimeout(resolve, 300)),
-    });
-  }\n`, "utf8");
+  const chats = await startFakeEngineChats(holdOrFail(500));
   const api = await startLocalApi({
     port: 0,
     stateBase: join(sandbox, "state"),
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
-    piRuntimeProvider: {
-      async resolveRuntime() {
-        return { agentDir: join(sandbox, "agent") };
-      },
-    },
+    engine: chats.engine,
   });
   try {
     const facade = api.actFacade;
@@ -733,32 +704,6 @@ test("the act facade drives Connected Folder rename, appearance, and tools famil
         && /changed outside the act lane/.test(error.message),
     );
 
-    // Tools removal reuses the desktop capability fencing unchanged: personal
-    // scope is fenced against any running agent work, Connected Folder scope against
-    // that Connected Folder's work.
-    const conversation = await facade.createConversation({ connectedFolder: connectedFolder.id });
-    const holding = await facade.sendMessage({
-      connectedFolder: connectedFolder.id,
-      conversationId: conversation.conversation.id,
-      content: "/hold",
-    });
-    await assert.rejects(
-      () => facade.toolsRemove({ scope: "everywhere", source: "./missing-tool-pkg" }),
-      (error: unknown) => error instanceof AmpleFileCliError && error.code === "conflict",
-    );
-    await assert.rejects(
-      () => facade.toolsRemove({ scope: "connected-folder", connectedFolder: connectedFolder.id, source: "./missing-tool-pkg" }),
-      (error: unknown) => error instanceof AmpleFileCliError && error.code === "conflict",
-    );
-    await waitForAsync(async () =>
-      (await facade.turnStatus({ connectedFolder: connectedFolder.id, taskId: holding.taskId })).task.state !== "running");
-    for (const selection of [{ scope: "everywhere" }, { scope: "connected-folder", connectedFolder: connectedFolder.id }] as const) {
-      await assert.rejects(
-        () => facade.toolsRemove({ ...selection, source: "./missing-tool-pkg" }),
-        (error: unknown) => error instanceof AmpleFileCliError && error.code === "notFound" && /installed package/.test(error.message),
-      );
-    }
-
     // Unregistering removes the registration while the folder and its
     // portable identity remain; re-registering restores the same Connected Folder id.
     const linkedRoot = join(sandbox, "linked-fold");
@@ -798,29 +743,20 @@ test("the act facade drives Connected Folder rename, appearance, and tools famil
 
   } finally {
     await api.close();
+    await chats.close();
     await rm(sandbox, { recursive: true, force: true });
   }
 });
 
 test("the direct act path executes formerly gated verbs behind fences, receipts, and honest refusals", async () => {
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-act-direct-test-"));
-  await mkdir(join(sandbox, "agent", "extensions"), { recursive: true });
-  await writeFile(join(sandbox, "agent", "extensions", "hold.ts"), `export default function (pi) {
-    pi.registerCommand("hold", {
-      description: "Hold a test turn",
-      handler: async () => await new Promise((resolve) => setTimeout(resolve, 500)),
-    });
-  }\n`, "utf8");
+  const chats = await startFakeEngineChats(holdOrFail(4000));
   const api = await startLocalApi({
     port: 0,
     stateBase: join(sandbox, "state"),
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
-    piRuntimeProvider: {
-      async resolveRuntime() {
-        return { agentDir: join(sandbox, "agent") };
-      },
-    },
+    engine: chats.engine,
   });
   try {
     const facade = api.actFacade;
@@ -863,16 +799,6 @@ test("the direct act path executes formerly gated verbs behind fences, receipts,
       (await facade.turnStatus({ connectedFolder: held.connectedFolder.id, taskId: heldTurn.taskId })).task.state !== "running");
     assert.deepEqual((await api.kernel.getTasks({ kind: "system" })).tasks, []);
 
-    // A skill import runs at once at Personal scope and reports where the
-    // bundle landed; the result is the effect, not a pending record.
-    await writeFile(join(sandbox, "SKILL.md"), "---\nname: notes\n---\n# Notes\n", "utf8");
-    const imported = await facade.toolsImportSkill({ scope: "everywhere", from: "SKILL.md", cwd: sandbox, requestId: "req-import-1" });
-    assert.deepEqual(imported.skillNames, ["notes"]);
-    assert.equal(imported.scope, "everywhere");
-    assert.ok(imported.bundlePath, "the effect names the imported bundle");
-    assert.equal(existsSync(imported.bundlePath), true);
-    assert.equal("staged" in imported, false);
-
     // Needs you means questions: the overview carries no decision items.
     const overview = await facade.agentOverview();
     assert.equal(overview.kind, "amplefile.overview.experimental");
@@ -880,18 +806,20 @@ test("the direct act path executes formerly gated verbs behind fences, receipts,
     assert.ok(overview.changes.every((item) => (item.kind as string) !== "decision-recorded"));
   } finally {
     await api.close();
+    await chats.close();
     await rm(sandbox, { recursive: true, force: true });
   }
 });
 
 test("Connected Folder unregister suspends automation authority", async () => {
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-act-unregister-test-"));
+  const chats = await startFakeEngineChats(holdOrFail(50));
   const api = await startLocalApi({
     port: 0,
     stateBase: join(sandbox, "state"),
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
-    piRuntimeProvider: { async resolveRuntime() { return {}; } },
+    engine: chats.engine,
   });
   try {
     const facade = api.actFacade;
@@ -933,29 +861,20 @@ test("Connected Folder unregister suspends automation authority", async () => {
     assert.deepEqual(noted?.suspension?.reRegisteredConnectedFolderIds, [registered.connectedFolder.id]);
   } finally {
     await api.close();
+    await chats.close();
     await rm(sandbox, { recursive: true, force: true });
   }
 });
 
 test("automation runs drive live chat hops with receipts, stop honestly, and refuse after shutdown", async () => {
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-act-automation-run-test-"));
-  await mkdir(join(sandbox, "agent", "extensions"), { recursive: true });
-  await writeFile(join(sandbox, "agent", "extensions", "hold.ts"), `export default function (pi) {
-    pi.registerCommand("hold", {
-      description: "Hold a test turn",
-      handler: async () => await new Promise((resolve) => setTimeout(resolve, 4000)),
-    });
-  }\n`, "utf8");
+  const chats = await startFakeEngineChats(holdOrFail(0));
   const api = await startLocalApi({
     port: 0,
     stateBase: join(sandbox, "state"),
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
-    piRuntimeProvider: {
-      async resolveRuntime() {
-        return { agentDir: join(sandbox, "agent") };
-      },
-    },
+    engine: chats.engine,
   });
   let closed = false;
   try {
@@ -1056,6 +975,7 @@ test("automation runs drive live chat hops with receipts, stop honestly, and ref
 
     closed = true;
     await api.close();
+    await chats.close();
     await assert.rejects(
       () => api.automations.runNow(automationId),
       (error: unknown) => (error as { code?: string }).code === "SERVICE_DAMAGED"
@@ -1070,12 +990,13 @@ test("automation runs drive live chat hops with receipts, stop honestly, and ref
 
 test("automation enablement executes on one call with one request identity", async () => {
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-act-enable-test-"));
+  const chats = await startFakeEngineChats(holdOrFail(0));
   const api = await startLocalApi({
     port: 0,
     stateBase: join(sandbox, "state"),
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
-    piRuntimeProvider: { async resolveRuntime() { return {}; } },
+    engine: chats.engine,
   });
   try {
     const facade = api.actFacade;
@@ -1181,6 +1102,7 @@ test("automation enablement executes on one call with one request identity", asy
     assert.equal((await api.automations.listAutomations()).length, 1, "a refused declaration arms nothing");
   } finally {
     await api.close();
+    await chats.close();
     await rm(sandbox, { recursive: true, force: true });
   }
 });
@@ -1196,22 +1118,16 @@ async function waitForAsync(predicate: () => Promise<boolean>, timeoutMs = 10_00
 
 test("the act facade's status documents say what a task is waiting on, and a stale task id is refused by name", async () => {
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-act-facade-waiting-test-"));
-  await mkdir(join(sandbox, "agent", "extensions"), { recursive: true });
-  await writeFile(join(sandbox, "agent", "extensions", "hold.ts"), `export default function (pi) {
-    pi.registerCommand("hold", {
-      description: "Hold a test turn",
-      handler: async () => await new Promise((resolve) => setTimeout(resolve, 50)),
-    });
-  }\n`, "utf8");
   const gates: Array<{ taskId: string; release: () => void }> = [];
   const held = new Set<string>();
   let draining = false;
+  const chats = await startFakeEngineChats(holdOrFail(0));
   const api = await startLocalApi({
     port: 0,
     stateBase: join(sandbox, "state"),
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
-    piRuntimeProvider: { async resolveRuntime() { return { agentDir: join(sandbox, "agent") }; } },
+    engine: chats.engine,
     beforeAgentPrompt: async (event) => {
       if (draining || !held.has(event.connectedFolderId)) return;
       await new Promise<void>((release) => gates.push({ taskId: event.taskId, release }));
@@ -1283,6 +1199,7 @@ test("the act facade's status documents say what a task is waiting on, and a sta
     draining = true;
     for (const gate of gates.splice(0)) gate.release();
     await api.close();
+    await chats.close();
     await rm(sandbox, { recursive: true, force: true });
   }
 });

@@ -1,14 +1,12 @@
 import { optedInSearch, turnOnFolderSearch } from "./support/search-preferences.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
 import { connectedFolderOperationsGuideForScope } from "../src/local/agent/connected-folder-operations-guide.js";
-import { createHelperRecallTool } from "../src/local/agent/helper-tool.js";
-import { PiConversationClient } from "../src/local/agent/pi-client.js";
 import { coverageLine, createRecallTool, parseRecallToolInput, presentRecallResult, recallToolMaxLimit, type RecallToolHost } from "../src/local/agent/recall-tool.js";
 import { createRecallToolHost } from "../src/local/api/recall.js";
 import type { LocalApiState } from "../src/local/api/state.js";
@@ -19,9 +17,8 @@ import { ConnectedFolderIndexService, type IndexedConnectedFolder } from "../src
 import { folderPrefix, recallAcrossConnectedFolders, type RecallAcrossResult } from "../src/local/index/recall-across.js";
 import type { RecallHit } from "../src/local/index/recall.js";
 import { isManagedWorkingCopyRoot, managedWorkingCopiesRoot } from "../src/local/managed-worktrees.js";
-import { ensureAmpleFileAgentInstructions } from "../src/local/amplefile-agent-instructions.js";
+import { ampleFileAgentInstructions } from "../src/local/amplefile-agent-instructions.js";
 import { startLocalApi } from "../src/local/server.js";
-import { ampleFileAgentRoot, configureAmpleFileStateRoot } from "../src/local/state-paths.js";
 
 /**
  * Words map to a few shared concepts, so "agreement awaiting signature" lands
@@ -71,8 +68,7 @@ async function writeRole(root: string, purpose: string): Promise<void> {
 
 /**
  * A parent with two nested Connected Folders at different depths, each with a
- * Role, and a third that was never indexed. The Worker's `recall` tool is
- * built into a real Pi session, as the desktop builds it.
+ * Role, and a third that was never indexed.
  */
 test("a Worker's recall tool searches its folder, and with tree scope its nested folders grouped by owner with Roles", async (t) => {
   const base = await mkdtemp(join(tmpdir(), "amplefile-recall-tree-"));
@@ -110,25 +106,15 @@ test("a Worker's recall tool searches its folder, and with tree scope its nested
   };
   const state = { connectedFolderIndex: watched } as unknown as LocalApiState;
 
-  // A real Worker session gets the tool beside the collaboration tools.
-  const agentDir = join(base, "agent");
-  await mkdir(join(agentDir, "extensions"), { recursive: true });
-  const provider = { async resolveRuntime() { return { agentDir }; } };
-  const client = new PiConversationClient("recall", parentRoot, provider, undefined, {
-    operationsGuide: connectedFolderOperationsGuideForScope(parent.id)!,
-    recall: createRecallToolHost(state, parent.id),
-  });
-  t.after(() => client.stop());
-  const catalog = await client.getCatalog();
-  assert.ok(catalog.tools.some((tool) => tool.name === "recall"), "the Worker session lists recall");
-  const session = (client as unknown as { session: { agent: { state: { tools: Array<{ name: string; description: string; execute(id: string, args: unknown, signal?: AbortSignal): Promise<{ content: Array<{ text: string }> }> }> } }; resourceLoader: { getAppendSystemPrompt(): string[] } } }).session;
-  const tool = session.agent.state.tools.find((candidate) => candidate.name === "recall")!;
+  // The tool as a Worker's Chat is given it.
+  const tool = createRecallTool(createRecallToolHost(state, parent.id)) as unknown as { name: string; description: string; execute(id: string, args: unknown, signal?: AbortSignal): Promise<{ content: Array<{ text: string }> }> };
+  assert.equal(tool.name, "recall");
   assert.match(tool.description, /Indexing runs on this computer.*calling model.*excerpts.*Role purposes/);
   assert.match(tool.description, /Read the original before relying on or quoting anything/);
   assert.match(tool.description, /fresh:false/);
   assert.match(tool.description, /coverage says what is not indexed yet/);
   assert.match(tool.description, /which nested Worker holds something[\s\S]*chat_handoff/);
-  const call = async (args: unknown) => JSON.parse((await tool.execute(randomUUID(), args)).content[0]!.text) as Record<string, any>;
+  const call = async (args: unknown) => JSON.parse((await tool.execute(args, { signal: new AbortController().signal, cwd: "/" })).content[0]!.text) as Record<string, any>;
 
   // Folder scope: this folder's own index only; a nested folder keeps its own.
   const own = await call({ query: "agreement awaiting signature" });
@@ -198,14 +184,8 @@ test("a Worker's recall tool searches its folder, and with tree scope its nested
   assert.equal(folderPrefix("", "Clients"), "Clients");
   await assert.rejects(() => call({ query: "x", path: "../elsewhere", scope: "tree" }), /stay inside the Connected Folder/);
 
-  // The read-only helper's recall is folder scope only.
-  const helperRecall = createHelperRecallTool(createRecallToolHost(state, parent.id));
-  assert.equal("scope" in (helperRecall.parameters.properties as object), false);
-  const helperResult = JSON.parse((await helperRecall.execute({ query: "agreement awaiting signature", scope: "tree" }, new AbortController().signal)).content[0]!.text);
-  assert.deepEqual(helperResult.hits, [], "the helper never reaches nested folders' indexes");
-
-  // The teaching reaches the real session's prompt.
-  const guide = session.resourceLoader.getAppendSystemPrompt().join("\n");
+  // The Worker's guide teaches the same.
+  const guide = connectedFolderOperationsGuideForScope(parent.id)!;
   assert.match(guide, /- Smart Search: when asked which files mention a word or phrase, call `recall` with that text, exact:true/);
   assert.match(guide, /Read the original before relying on or quoting anything\. A hit with fresh:false changed since it was indexed/);
   assert.match(guide, /coverage line says what the index has not read yet/);
@@ -234,7 +214,7 @@ test("the recall tool's input and output are bounded", async () => {
   });
   const host: RecallToolHost = { async recall(input) { asked = input; return result(input.limit); } };
   const tool = createRecallTool(host);
-  const output = await tool.execute("call-1", { query: "budget", limit: 50 }, undefined, undefined, undefined as never);
+  const output = await tool.execute({ query: "budget", limit: 50 }, { signal: new AbortController().signal, cwd: "/" });
   assert.deepEqual(asked, { query: "budget", limit: 20, scope: "folder" });
   const presented = JSON.parse((output.content[0] as { text: string }).text) as { hits: Array<Record<string, any>>; coverage: string };
   assert.equal(presented.hits.length, 20);
@@ -346,12 +326,8 @@ test("everywhere search groups by Connected Folder with Roles, leaves out workin
   assert.match(both.stderr, /leave out --connected-folder/);
 });
 
-test("the AmpleFile Agent is taught to find the Worker with everywhere search, then hand the work there", async (t) => {
-  const base = await mkdtemp(join(tmpdir(), "amplefile-recall-agent-"));
-  t.after(() => rm(base, { recursive: true, force: true }));
-  configureAmpleFileStateRoot(join(base, "state"));
-  await ensureAmpleFileAgentInstructions();
-  const text = await readFile(join(ampleFileAgentRoot(), "AGENTS.md"), "utf8");
+test("the AmpleFile Agent is taught to find the Worker with everywhere search, then hand the work there", () => {
+  const text = ampleFileAgentInstructions();
   assert.match(text, /amplefile search --everywhere --ranked --query "<text>"[^\n]*find which Worker knows about something/);
   assert.match(text, /read the original \(or ask that Worker\) before relying on or quoting anything/);
   assert.match(text, /`ranked\.notIndexed` and `ranked\.coverage` as what was not searched yet, never as empty/);

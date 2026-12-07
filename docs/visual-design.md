@@ -13,9 +13,11 @@ AmpleFile uses a quiet desktop-tool aesthetic. The interface should feel native,
 ## Information hierarchy
 
 - The window is the file manager; see the [product model](product-model.md#the-file-manager-window).
-- The sidebar lists **Standard Folders**, then **Connected Folders**; selecting one shows its contents. A **Connected Folder** is a root folder, not a peer navigation surface.
+- Selecting a Standard Folder or Connected Folder in the sidebar shows its contents. Below **Drives**, each top-level **Chats** row leads with its Connected Folder’s symbol in the folder’s color, or a plain tinted folder when no symbol is chosen. An activity badge sits at the icon’s lower right. Beside the icon, the detail line under the Chat title shows the colored status first, followed by a middle dot and the folder name, which takes the ellipsis. On hover or focus, the **⋯** button overlays the trailing edge of the text.
+- Child Chats sit beneath their parent in the sidebar and the Chat title menu. A neutral branch mark leads each row. Status and model share the detail line, which wraps when space is tight. The tooltip and accessible name include the harness. Working and Question carry color.
+- A child opens as a Chat. The header names it, the breadcrumb names its parent, and the metadata shows status, harness, model, and elapsed time when available. The assignment, steps, reply, and question use the same components as a Worker Chat. Both the breadcrumb and the header chevron return one level.
 - The contents list the folder's Files. The Worker panel beside them holds **Info**, the Chats a person opens from it, and **History**, with the message box for the folder or file shown.
-- Skills & Extensions and Settings open from the toolbar's Action (⋯) menu as dialogs; provider, model, and authentication controls live in Settings → AI Models.
+- Settings opens as a dialog from the **Settings** row at the sidebar's foot: a gear in the sidebar's icon style, at the section headings' inset, with no rule above it or above the update indicator over it. Sign-ins and keys live in Settings → AI Providers; model choices live in Settings → AI Models.
 
 ## Iconography
 
@@ -23,7 +25,7 @@ AmpleFile uses a quiet desktop-tool aesthetic. The interface should feel native,
 - Use regular icons at rest and the matching filled icon for a selected navigation item.
 - Use 16px icons for inline actions, 20px for section markers, and no more than 24px for empty states.
 - Material file-type icons retain their familiar type colors; other shell controls retain Fluent icons.
-- Keep icon-library exceptions limited to those named controls. The Connected Folder glyph appears only where it identifies the folder: stamped on its tinted folder in the sidebar and lists.
+- Keep icon-library exceptions limited to those named controls. Connected Folders carry their symbol stamped on their tinted folder. In sidebar Chats the symbol stands alone.
 - Connected Folder color may appear as the folder's tint, a small accent, or an active indicator, never as a frame around the application.
 
 ## Typography and spacing
@@ -43,12 +45,12 @@ AmpleFile uses a quiet desktop-tool aesthetic. The interface should feel native,
 ## Layout
 
 - Color and icon identity follow the Connected Folder that owns the content. Content belonging to another Connected Folder carries that Connected Folder's own identity rather than the one shown.
-- The Skills & Extensions Installed view places the Included with AmpleFile strip above Everywhere and This Connected Folder only, which sit side by side and stack on narrow widths; rows open their details on click.
-- Skills & Extensions uses compact view tabs beside Add Custom and one aligned search/filter toolbar. Discover listings have text-only names, types, descriptions, provenance and source links, with the same gutters as their heading and search. Installed rows use neutral type glyphs; the four included tools keep their recognizable icons and palette-derived tile borders.
 - Hover fills the existing control or row hit area in 110ms without lifting, scaling, or adding an outline. Pressed fills are stronger, and a button settles to 96% while it is held; keyboard focus retains its independent outline. Selected rows deepen their Connected Folder tint on hover. Neutral and primary states resolve through the selected application palette and accent; Send retains its owning Connected Folder accent. Disabled controls do not react.
 - Floating menus have an opaque palette surface and one shared shadow. Settings groups use spacing instead of nested frames; editable fields and data tables keep their visible boundaries.
-- Settings → AI Models chooses its scope with two distinct icon cards (**This Worker**, naming the Connected Folder, and **AmpleFile Agent**) rather than radio circles; its model is a dropdown that shows the chosen model closed, opens with a search box at the top and vendor headings, closes again on a choice, and saves immediately. Settings → Automations keeps Limits collapsed under a disclosure by default.
-- Settings → Appearance starts with a labeled Preview, followed by Presets, without a reserved success-notice strip. AI Models places shared Provider Connections above Model in both scopes. Provider rows start collapsed, and **+ Connect Provider** sits at the right of the heading. Worker Instructions sit below Model in This Worker. Missing account fields are omitted.
+- Settings → AI Models is rows of a name on the left and its model on the right: the **Worker Model** and the AmpleFile Agent in one card, then a **Connected Folders** heading over a card with each Connected Folder drawn with its symbol and color as in the sidebar, then the Image Model. A muted line under each name says whether it follows the Worker Model or uses its own model; a row with its own model has **Use Default** beside its model. Each model is a dropdown that shows the chosen model closed, opens with a search box at the top and provider headings, closes again on a choice, and saves immediately. Settings → Automations keeps Limits collapsed under a disclosure by default.
+- AI Providers and the tour's AI Agent Apps step share one row: the name with its account (under it in Settings, beside it in the tour), the status at the right with **Ready** in green, then the action in one column of equal-width buttons. Image Providers uses the same row.
+- Every disclosure (Limits, Icon Credits, Other AI Agent Apps, Technical Details, an Automation's runs) is the shared `Disclosure`: a chevron that points right while closed and turns down as it opens, its label to the right, the row lighting on hover, and the body sliding open, as the Info panel's Automations heading does.
+- Settings → Appearance starts with a labeled Preview, followed by Presets, without a reserved success-notice strip. AI Providers places AI Agent Apps above Image Providers. Each AI agent app shows its name and status, with its version available on hover. An app that needs setup shows the next step beneath it. Image Providers lists Google and OpenAI with key status and **Add Key** or **Change Key** and **Remove**. The key field opens beneath the row.
 - In the panel and the menu-bar popover a person's Chat bubble is a soft tint of the accent (14 percent in light mode, 30 percent in dark) with the window's own text color on it; **Your Messages: Quiet** draws it as a neutral card with a hairline. Copy sits at the right edge beneath the user bubble, with its timestamp revealed to its left on hover or keyboard focus. Agent message headers are text-only and do not repeat a decorative agent avatar.
 - Forms use stacked labels and hints with an explicit action row.
 - Notices use `icon | copy | action` and stack only when their own pane becomes narrow.
@@ -63,8 +65,20 @@ Motion confirms what happened and where things went; it never decorates. Entranc
 - Dialogs: the backdrop fades in while the window rises 8px and scales up from 97%; on close the window settles back as it fades in 150ms. Menus and popovers grow from the side of the control they open from in 150ms and fade out in 110ms.
 - Notices slide out to the right and the stack closes the gap.
 - A Worker's dot pops in when its turn starts; when the reply lands it pops once and sends out one ring. Copied checks pop once. Settings pages fade up as they open.
-- The file manager says where things came from: nested Connected Folders grow in under their parent one after another and collapse away; the Info/History thumb slides to the chosen tab and the pane comes in from that side; a Chat pushes in from the right and Back slides the panel in from the left; a folder you go to slides in from the right going deeper or forward and from the left going up or back, once its items are loaded; first-run steps slide the same way; the Worker's receipt rises in and collapses away on Done; suggestions rise one after another; the Go to Folder sheet drops in and fades out; dots pop in; buttons answer a press. Each uses the motion tokens and both reduce-motion switches remove it.
-- Streamed replies and background refreshes never animate. A leaving element is an inert copy excluded from focus, clicks, and the shell's live-element queries, and a replacement (such as the next confirmation) swaps at once. Application Reduce Motion and the operating system preference both remove every animation, including scripted effects already running, and remove existing leaving copies; no new leaving copy is made.
+- The file manager says where things came from: nested Connected Folders grow in under their parent one after another and collapse away; the Info/History thumb slides to the chosen tab and the pane comes in from that side; a Chat pushes in from the right and Back slides the panel in from the left; a folder you go to slides in from the right going deeper or forward and from the left going up or back, once its items are loaded; the Worker's receipt rises in and collapses away on Done; suggestions rise one after another; the Go to Folder sheet drops in and fades out; dots pop in; buttons answer a press. Each uses the motion tokens and both reduce-motion switches remove it.
+- The Chats disclosure, its child branches, and Show All resize in place. A child disclosure rotates as its rows fade. Opening a child or returning to its parent uses the Chat cross-fade. Rows and their selection highlight glide to their new positions, status changes fade, and opening a different Chat cross-fades the panel content.
+- The product tour overlays the file manager. One cutout and an accent ring
+  identify the real control. A small card points to it with the control’s name,
+  a literal description, progress dots, and Skip. When the tour asks the person
+  to open a folder or click Connect This Folder, the highlighted item takes
+  the action and the card waits. Its opening
+  card uses the AmpleFile lockup. The AI setup card fits within half the window
+  height. The ring glides and resizes with the layout. Each card takes its new
+  size and position as the previous contents fade. Either Reduce Motion setting
+  makes the change instant. Keyboard focus starts in the card and Escape skips.
+  Edit the card text, action labels, and suggestion chips in
+  [product-tour-copy.ts](../web-local/src/components/file-manager/product-tour-copy.ts).
+- Streamed replies and unchanged background refreshes never animate. A leaving element is an inert copy excluded from focus, clicks, and the shell's live-element queries, and a replacement (such as the next confirmation) swaps at once. Application Reduce Motion and the operating system preference both stop spatial movement and scripted effects already running, and remove existing leaving copies; no new leaving copy is made.
 
 ## macOS chrome
 
@@ -108,8 +122,8 @@ For Electron-integrated changes, repeat a packaged-app pass that confirms sideba
   Icon, Color, Worker, Role, and Smart Search sections scroll. Color offers labeled accent swatches
   and a Custom Color row. Icons start with a small Popular selection and add Nature, Life, Creative,
   Travel, Work, and All filters. Keep utility copy short. The Worker section edits the Connected
-  Folder–scoped model and instructions in place and links to Settings → AI Models for provider
-  connections.
+  Folder–scoped model and instructions in place and links to Settings → AI Models for every other
+  model choice.
 - Malformed stored values are rejected.
 - Every Connected Folder appearance control updates the preview, saves immediately, and offers Undo and Reset. Import/export uses the same typed, code-free proposal format as the agent harness.
 - Layout order, native chrome, permission UI, target sizes, and non-colour state indicators are invariants, not customization options.

@@ -1,3 +1,5 @@
+@import "../components/chat/composer.css";
+
 /*
  * The menu-bar popover: the AmpleFile Agent's chat, drawn as a Chat in the
  * file manager's panel (file-manager.css): a back button and title over a
@@ -5,50 +7,22 @@
  * bubble, and a rounded message box with Send inside and the model under it.
  * Colors, sizes, and font come from the file manager's own tokens
  * (components/file-manager/file-manager-tokens.css), so Settings →
- * Appearance restyles both the same way. The --pop-* roles below stay for
- * the states the file manager has no token for: errors, warnings, success.
+ * Appearance restyles both the same way.
  */
 :root {
   --pop-bg: #f2f4ef;
-  --pop-surface: #fbfcf9;
-  --pop-surface-2: #e7ebe1;
   --pop-text: #1c2530;
-  --pop-text-muted: #5b6472;
-  --pop-border: rgba(16, 35, 60, 0.13);
-  --pop-accent: #0b6fd6;
-  --pop-accent-text: #ffffff;
   --pop-danger: #b3251f;
-  --pop-danger-border: rgba(179, 37, 31, 0.4);
-  --pop-success: #157a4e;
-  --pop-warning-bg: #fdf2d4;
-  --pop-warning-text: #7d5600;
-  --pop-accent-bg: #e3f0fd;
-  --pop-accent-strong: #0a4c92;
-  --pop-success-bg: #e2f6ea;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
     --pop-bg: #0f1622;
-    --pop-surface: #17202f;
-    --pop-surface-2: #232f43;
     --pop-text: #e9eef7;
-    --pop-text-muted: #a5b0c2;
-    --pop-border: rgba(255, 255, 255, 0.14);
-    --pop-accent: #1ea0ff;
-    --pop-accent-text: #06233c;
     --pop-danger: #ff9b92;
-    --pop-danger-border: rgba(255, 155, 146, 0.4);
-    --pop-success: #56d99a;
-    --pop-warning-bg: #3b300e;
-    --pop-warning-text: #f8c95c;
-    --pop-accent-bg: #123a5c;
-    --pop-accent-strong: #8eccff;
-    --pop-success-bg: #0b3b2a;
   }
 }
 
-@keyframes pop-spin { to { transform: rotate(360deg); } }
 @keyframes pop-pulse {
   0%, 100% { opacity: 1; transform: scale(1); }
   50% { opacity: 0.35; transform: scale(0.75); }
@@ -79,8 +53,8 @@
 /* Stable, inert capture surface for product screenshots. Production popovers
    still fill their native BrowserWindow exactly as before. */
 :scope.popover-fixture {
-  width: 400px;
-  height: 560px;
+  width: min(400px, 100%);
+  height: min(560px, 100%);
 }
 
 /* The header: as a Chat in the panel, the title over a hairline, with a back
@@ -132,31 +106,7 @@
 .popover-loading-brand { --amplefile-lockup-height: 30px; }
 :scope.popover-loading p { margin: 0; }
 
-.agent-banner {
-  flex: none;
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-  margin: 10px 12px 0;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: var(--pop-warning-bg);
-  color: var(--pop-warning-text);
-  font-size: calc(12px * var(--fm-scale));
-  user-select: text;
-}
-.agent-banner-text { flex: 1; }
-.agent-banner-dismiss {
-  flex: none;
-  margin: -4px -6px -4px 0;
-  padding: 4px 6px;
-  border: none;
-  background: none;
-  color: var(--pop-warning-text);
-}
-.agent-banner-dismiss svg { width: 13px; height: 13px; display: block; }
-.agent-banner-dismiss:hover { color: var(--fm-text); }
+.chat-notice { flex: none; max-height: 22vh; overflow-y: auto; margin: 8px 12px 0; user-select: text; }
 
 /* The unavailable notice: a grouped card, as in the panel's Info. */
 .card {
@@ -175,28 +125,6 @@
 .small { font-size: calc(12px * var(--fm-scale)); }
 .error-line { color: var(--pop-danger); }
 
-.working-line {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  color: var(--fm-text2);
-  font-size: calc(12px * var(--fm-scale));
-}
-.working-copy { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.working-elapsed { flex: none; margin-left: auto; color: var(--fm-text3); font-variant-numeric: tabular-nums; }
-
-.spinner {
-  width: 12px;
-  height: 12px;
-  flex: none;
-  border: 2px solid var(--fm-line);
-  border-top-color: var(--fm-accent);
-  border-radius: 50%;
-  animation: pop-spin 0.9s linear infinite;
-}
-
 /* The file manager's activity dots: pulsing while work runs, green when it needs you. */
 .popover-dot {
   flex: none;
@@ -211,33 +139,22 @@
 .popover-dot.is-done { background: var(--fm-green); }
 
 @media (prefers-reduced-motion: reduce) {
-  .spinner { animation: none; border-top-color: var(--fm-line); }
   .popover-dot.is-run { animation: none; }
 }
 
-.trail { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.trail { overflow-wrap: anywhere; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .trail li { display: flex; align-items: baseline; gap: 8px; }
-.trail li > .popover-dot { align-self: center; }
-.tick { color: var(--fm-green); font-weight: 600; }
-.cross { color: var(--pop-danger); font-weight: 600; }
-.dot { width: 6px; height: 6px; border-radius: 50%; background: var(--fm-text3); flex: none; align-self: center; }
+.trail li > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.trail-workers li { justify-content: space-between; }
+.trail-workers li > :last-child { color: var(--fm-text2); text-align: end; }
 
-/* Conversation details expand in place. */
-.agent-section { display: flex; flex-direction: column; }
 .agent-section-conversation { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-
-/* The active request gets one quiet live line, leaving the popover to the Chat. */
-.agent-tail { padding: 0 16px 4px; }
-/* An inline narrator entry inside the conversation (handed-off trail or
-   settled result), separated like a message. */
-.popover-entry { display: flex; flex-direction: column; gap: 8px; }
-.popover-entry p { margin: 0; }
 
 /* The transcript, as the panel's message list: plain replies, 14px apart. */
 .popover-transcript {
   /* The panel is narrow: its Chat reads two pixels under the Reading Size chosen in Appearance. */
   --amplefile-reading-size: var(--fm-reading-size);
-  min-height: 90px;
+  min-height: 0;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -248,11 +165,8 @@
   user-select: text;
 }
 .popover-transcript:focus { outline: none; }
-/* Sticks to the bottom of the transcript while the person reads scrollback. */
 .agent-jump-latest {
-  position: sticky;
-  bottom: 4px;
-  z-index: 1;
+  margin: 0 auto 4px;
   align-self: center;
   flex: none;
   display: inline-flex;
@@ -302,30 +216,48 @@
   color: var(--fm-text);
   line-height: 1.4;
 }
+.popover-user-row { align-self: flex-end; min-width: 0; max-width: 85%; }
+.popover-user-row .popover-message.user { max-width: 100%; }
+.message-footer { min-height: 20px; margin-top: 2px; opacity: 0; }
+:is(.popover-user-row, .popover-message):is(:hover, :focus-within) .message-footer { opacity: 1; }
+.message-footer-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; color: var(--fm-text2); font-size: var(--amplefile-type-xs); }
+.popover-user-row .message-footer-meta { flex-direction: row-reverse; }
+.message-copy-button { display: grid; place-items: center; width: 22px; height: 20px; color: var(--fm-text2); }
+.message-copy-button:hover { background: var(--fm-hover); }
+@media (hover: none) { .message-footer { opacity: 1; } }
 .popover-message.assistant {
   align-self: flex-start;
   width: 100%;
 }
-.popover-message-body { white-space: pre-wrap; overflow-wrap: anywhere; }
-.popover-message.assistant .popover-message-body { white-space: normal; }
-.popover-message-body > :first-child { margin-top: 0; }
-.popover-message-body > :last-child { margin-bottom: 0; }
-.popover-message-body p { margin: 0 0 8px; }
-.popover-message-body :is(ul, ol) { margin: 6px 0; padding-left: 20px; }
-.popover-message-body li + li { margin-top: 3px; }
-.popover-message-body li::marker { color: var(--fm-text3); }
-.popover-message-body :is(h1, h2) { margin: 0.9em 0 0.4em; font-size: 1.15em; font-weight: 600; letter-spacing: 0; }
-.popover-message-body :is(h3, h4, h5, h6) { margin: 0.8em 0 0.3em; font-size: 1em; font-weight: 600; letter-spacing: 0; }
-.popover-message-body pre { max-width: 100%; margin: 8px 0; padding: 8px 10px; overflow-x: auto; border: 0.5px solid var(--fm-card-line); border-radius: 8px; background: var(--fm-card); }
-.popover-message-body code { padding: 1px 4px; border-radius: 4px; background: var(--fm-cap); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .9em; }
-.popover-message-body pre code { padding: 0; background: transparent; }
-.popover-message-body table { width: 100%; margin: 8px 0; border-collapse: collapse; font-size: calc(12px * var(--fm-scale)); }
-.popover-message-body th, .popover-message-body td { padding: 5px 6px; border: 0.5px solid var(--fm-card-line); text-align: left; vertical-align: top; }
-.popover-message-body a { color: var(--fm-link); text-decoration: none; }
-.popover-message-body a:hover { text-decoration: underline; text-underline-offset: 2px; }
-.popover-message.user .popover-message-body code { color: inherit; }
-/* On the tint a link is mixed toward the text color, as in the panel, to stay above 4.5:1. */
-.popover-message.user .popover-message-body a { color: color-mix(in srgb, var(--fm-link) 68%, var(--fm-text)); }
+.message-body {
+  overflow-wrap: anywhere;
+  font-family: var(--amplefile-reading-font);
+  font-size: var(--amplefile-reading-size);
+  line-height: var(--amplefile-reading-leading);
+}
+.message-body > :first-child { margin-top: 0; }
+.message-body > :last-child { margin-bottom: 0; }
+.message-body p { margin: 0 0 8px; }
+.message-body :is(ul, ol) { margin: 6px 0; padding-left: 20px; }
+.message-body li + li { margin-top: 3px; }
+.message-body li::marker { color: var(--fm-text3); }
+.message-body :is(h1, h2) { margin: 0.9em 0 0.4em; font-size: 1.15em; font-weight: 600; letter-spacing: 0; }
+.message-body :is(h3, h4, h5, h6) { margin: 0.8em 0 0.3em; font-size: 1em; font-weight: 600; letter-spacing: 0; }
+.message-body pre { max-width: 100%; margin: 8px 0; padding: 8px 10px; overflow-x: auto; border: 0.5px solid var(--fm-card-line); border-radius: 8px; background: var(--fm-card); }
+.message-body code { padding: 1px 4px; border-radius: 4px; background: var(--fm-cap); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .9em; }
+.message-body pre code { padding: 0; background: transparent; }
+.message-body table { width: 100%; margin: 8px 0; border-collapse: collapse; font-size: 0.92em; }
+.message-body th, .message-body td { padding: 5px 6px; border: 0.5px solid var(--fm-card-line); text-align: left; vertical-align: top; }
+.message-body a { color: var(--fm-link); text-decoration: none; }
+.message-body a:hover { text-decoration: underline; text-underline-offset: 2px; }
+.popover-live-reply:empty { display: none; }
+.popover-live-reply > .message-body { margin-top: 6px; }
+.message-table-scroll { max-width: 100%; overflow-x: auto; }
+.message-code-block.wraps pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.message-code-toolbar { display: flex; align-items: center; justify-content: space-between; }
+.message-image { max-width: 100%; }
+.message-attachments { display: flex; flex-wrap: wrap; gap: 4px; padding: 0; margin: 0 0 5px; list-style: none; }
+.message-attachments li { min-width: 0; max-width: 100%; }
 
 /* The message box, as the file manager's: on the panel's own ground, a
    rounded field with Send inside, and the model in a small row beneath. */
@@ -358,13 +290,14 @@
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
-  max-height: 82px;
+  max-height: min(82px, 16vh);
   margin: 0;
   padding: 10px 12px 0;
   overflow-y: auto;
 }
+.chips > li { min-width: 0; max-width: 100%; }
 .chips + .agent-composer { padding-top: 8px; }
-.chip {
+.context-chip {
   display: inline-flex;
   flex: 0 1 auto;
   align-items: center;
@@ -379,10 +312,13 @@
   font-size: calc(11px * var(--fm-scale));
   white-space: nowrap;
 }
-.chip-kind { display: inline-flex; flex: none; color: var(--fm-text2); }
-.chip-kind svg { width: 13px; height: 13px; }
-.chip-label { min-width: 0; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chip-remove {
+.context-chip-main { display: inline-flex; min-width: 0; align-items: center; gap: 5px; color: inherit; }
+.context-chip-main :is(svg, .file-icon) { width: 13px; height: 13px; }
+.context-chip-main .file-icon-glyph-dark { display: none; }
+:root[data-theme="dark"] :scope .context-chip-main .file-icon-glyph-light { display: none; }
+:root[data-theme="dark"] :scope .context-chip-main .file-icon-glyph-dark { display: inline; }
+.context-chip-name { min-width: 0; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.context-chip-remove {
   display: grid;
   flex: none;
   place-items: center;
@@ -394,10 +330,10 @@
   background: transparent;
   color: var(--fm-text2);
 }
-.chip-remove svg { width: 10px; height: 10px; display: block; }
-.chip-remove:hover { background: var(--fm-cap2); color: var(--fm-text); }
+.context-chip-remove svg { width: 10px; height: 10px; display: block; }
+.context-chip-remove:hover { background: var(--fm-cap2); color: var(--fm-text); }
 
-textarea {
+.composer-field textarea {
   flex: 1;
   width: 100%;
   min-width: 0;
@@ -414,11 +350,11 @@ textarea {
   /* Starts as one line, grows with the draft, then scrolls. */
   field-sizing: content;
   min-height: 28px;
-  max-height: 140px;
+  max-height: min(140px, 22vh);
   overflow-y: auto;
 }
-textarea::placeholder { color: var(--fm-text3); }
-textarea:focus { outline: none; }
+.composer-field textarea::placeholder { color: var(--fm-text3); }
+.composer-field textarea:focus { outline: none; }
 
 /* Send: a small circle inside the field, grey until there is something to send. */
 .composer-action {
@@ -446,61 +382,57 @@ textarea:focus { outline: none; }
   height: 20px;
   margin: 6px 9px 0 8px;
 }
-.composer-model,
-.composer-thinking {
-  font-family: inherit;
-  font-size: calc(11px * var(--fm-scale));
-  font-weight: 500;
-  line-height: 1.2;
-  letter-spacing: normal;
-}
-.composer-model {
-  flex: 0 1 auto;
-  min-width: 0;
-  height: 20px;
+.composer-model-control { position: relative; min-width: 0; max-width: 100%; }
+.composer-model-chip {
   display: inline-flex;
   align-items: center;
-  padding: 0 4px 0 6px;
+  gap: 4px;
+  max-width: 100%;
+  min-height: 22px;
+  padding: 1px 5px;
   border: 0;
   border-radius: 5px;
   background: transparent;
   color: var(--fm-text2);
+  font: 500 calc(11px * var(--fm-scale))/1.2 var(--fm-font);
 }
-.composer-model span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.composer-thinking-control {
-  position: relative;
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  color: var(--fm-text3);
-}
-.composer-thinking-control > svg {
+.composer-model-chip:hover, .composer-model-chip.active { background: var(--fm-hover); }
+.conversation-context-model { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composer-model-reasoning { color: var(--fm-text3); }
+.composer-model-caret { width: 12px; height: 12px; flex: none; }
+.composer-model-menu {
   position: absolute;
-  right: 4px;
-  width: 11px;
-  height: 11px;
-  pointer-events: none;
+  bottom: calc(100% + 5px);
+  left: 0;
+  z-index: 6;
+  display: grid;
+  gap: 4px;
+  width: min(300px, var(--composer-menu-room-rightward, 85vw));
+  max-height: var(--composer-menu-available-height, 65vh);
+  padding: 6px;
+  overflow-y: auto;
+  border: 1px solid var(--fm-line);
+  border-radius: 9px;
+  background: var(--fm-panel);
+  box-shadow: 0 4px 20px rgb(0 0 0 / 16%);
 }
-.composer-thinking {
-  flex: none;
-  height: 20px;
-  padding: 0 18px 0 4px;
+[data-menu-placement="below"] > .composer-model-menu { top: calc(100% + 5px); bottom: auto; }
+.composer-model-menu button {
+  padding: 4px 7px;
   border: 0;
   border-radius: 5px;
-  appearance: none;
   background: transparent;
-  color: var(--fm-text3);
-  field-sizing: content;
-}
-.composer-model:hover,
-.composer-model:focus-visible,
-.composer-thinking:hover,
-.composer-thinking:focus-visible {
-  background: var(--fm-hover);
   color: var(--fm-text);
+  font: inherit;
+  text-align: left;
 }
-.composer-thinking:disabled { opacity: 0.55; }
-
+.composer-model-menu button:hover { background: var(--fm-hover); }
+.composer-model-menu button:is([aria-selected="true"], [aria-checked="true"]) { background: var(--fm-accent-soft); }
+.composer-model-options button { width: 100%; overflow-wrap: anywhere; }
+.composer-command-menu-heading, .composer-model-provider { padding: 3px 7px; color: var(--fm-text2); font-size: calc(11px * var(--fm-scale)); }
+.composer-model-filter { min-width: 0; width: 100%; }
+.composer-reasoning-levels { display: flex; flex-wrap: wrap; }
+.composer-model-settings { border-top: 1px solid var(--fm-line); }
 /* The @ menu: Connected Folder Workers in their nested order, above the box. */
 .popover-mention-menu {
   position: absolute;
@@ -508,7 +440,7 @@ textarea:focus { outline: none; }
   right: -34px;
   bottom: calc(100% + 14px);
   z-index: 5;
-  max-height: 220px;
+  max-height: min(220px, 42vh);
   overflow: auto;
   display: flex;
   flex-direction: column;
@@ -561,8 +493,6 @@ button.primary:not(:disabled):active { filter: brightness(0.92); }
 /* Send waits in grey until there is something to send, as the file manager's does. */
 button.composer-action.primary:disabled { opacity: 1; background: var(--fm-cap2); color: var(--fm-text2); }
 
-/* The live tail's status lines are readable output — let them be copied. */
-.agent-tail { user-select: text; }
 
 .drop-overlay {
   position: fixed;
@@ -587,17 +517,11 @@ button.composer-action.primary:disabled { opacity: 1; background: var(--fm-cap2)
 [hidden] { display: none !important; }
 .popover-chat { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .agent-chat-loading { margin: 0; color: var(--fm-text2); font-size: calc(12px * var(--fm-scale)); }
-.agent-chat-empty { margin: auto; padding: 20px 10px; text-align: center; }
-.agent-chat-empty p { margin: 0 0 4px; font-size: calc(13px * var(--fm-scale)); font-weight: 600; }
-.agent-chat-empty span, .agent-history-empty { color: var(--fm-text2); font-size: calc(12px * var(--fm-scale)); }
+.agent-history-empty { color: var(--fm-text2); font-size: calc(12px * var(--fm-scale)); }
 
 /* Chats: the search pill of the file manager's toolbar, then the chats
    grouped by day in the cards History uses. */
 .agent-chat-history { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 12px; padding: 12px 12px 0; }
-.agent-history-heading { display: flex; align-items: center; gap: 8px; }
-.agent-history-heading h1 { margin: 0; font-size: calc(13px * var(--fm-scale)); font-weight: 600; }
-.agent-back { display: grid; place-items: center; padding: 6px; border: none; background: none; }
-.agent-back svg { width: 16px; height: 16px; }
 .agent-chat-search {
   flex: none;
   display: flex;
@@ -614,7 +538,6 @@ button.composer-action.primary:disabled { opacity: 1; background: var(--fm-cap2)
 .agent-chat-search svg { width: 14px; height: 14px; flex: none; }
 .agent-chat-search input { width: 100%; min-width: 0; padding: 0; outline: none; border: none; background: none; color: var(--fm-text); font: inherit; }
 .agent-chat-search input::placeholder { color: var(--fm-text3); }
-.agent-chat-search input::-webkit-search-cancel-button { display: none; }
 .agent-chat-list { flex: 1; min-height: 0; margin: 0 -12px; padding: 0 12px 12px; overflow-y: auto; }
 .agent-chat-list > .agent-chat-card { margin-bottom: 16px; }
 .agent-chat-group + .agent-chat-group { margin-top: 16px; }
@@ -657,8 +580,6 @@ button.composer-action.primary:disabled { opacity: 1; background: var(--fm-cap2)
   transition: background-color 110ms ease-out;
 }
 .agent-chat-item:has(> .agent-chat-row:hover), .agent-chat-item:has(> .agent-chat-row[aria-current]) { background: var(--fm-hover); }
-.agent-chat-glyph { display: grid; flex: none; place-items: center; color: var(--fm-text2); }
-.agent-chat-glyph svg { width: 15px; height: 15px; }
 .agent-chat-text { display: flex; flex: 1; flex-direction: column; gap: 1px; min-width: 0; }
 .agent-chat-text > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-chat-text small { overflow: hidden; color: var(--fm-text2); font-size: calc(11px * var(--fm-scale)); text-overflow: ellipsis; white-space: nowrap; }
@@ -667,7 +588,8 @@ button.composer-action.primary:disabled { opacity: 1; background: var(--fm-cap2)
 .agent-chat-options { display: grid; place-items: center; flex: 0 0 28px; width: 28px; height: 26px; margin-right: 6px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--fm-text2); }
 .agent-chat-options:hover, .agent-chat-options[aria-expanded="true"] { background: var(--fm-cap2); color: var(--fm-text); }
 .agent-chat-options svg { width: 16px; height: 16px; }
-.agent-chat-actions { flex-basis: 100%; display: flex; gap: 6px; padding: 2px 12px 10px 37px; }
+.agent-chat-actions { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 12px 10px; }
+.agent-chat-actions > .error-line { flex-basis: 100%; margin: 0; overflow-wrap: anywhere; }
 .agent-chat-actions button { height: 24px; padding: 0 10px; border-radius: 6px; background: var(--fm-btn); box-shadow: var(--fm-btn-shadow); font-size: calc(12px * var(--fm-scale)); }
 .agent-chat-actions button:not(:disabled):hover { background: var(--fm-btn-hover); }
 .agent-chat-actions button.is-primary { background: var(--fm-accent); box-shadow: none; color: var(--fm-on-accent); }
@@ -696,3 +618,5 @@ button.composer-action.primary:disabled { opacity: 1; background: var(--fm-cap2)
 @media (prefers-reduced-motion: reduce) { .agent-chat-row, .popover-capbtn { transition: none; } }
 
 }
+
+.agent-child-row { display: flex; align-items: center; flex: 0 0 100%; box-sizing: border-box; animation: fm-fade-in var(--amplefile-motion-base) ease-out; }

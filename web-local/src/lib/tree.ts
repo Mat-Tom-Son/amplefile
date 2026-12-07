@@ -21,7 +21,7 @@ export function fileExtension(path: string): string {
   return match ? match[0].toLowerCase() : "";
 }
 
-export function parentFolderPath(path: string): string {
+function parentFolderPath(path: string): string {
   const parts = path.split("/").filter(Boolean);
   parts.pop();
   return parts.join("/");

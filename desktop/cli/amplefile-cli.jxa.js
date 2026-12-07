@@ -20,7 +20,7 @@ function run(rawArguments) {
     ];
     const appPath = configuredAppPath || bundledAppPaths.find((path) => fileManager.fileExistsAtPath($(path))) || bundledAppPaths[0];
     if (!fileManager.fileExistsAtPath($(appPath))) {
-      throw new Error(`AmpleFile executable was not found at ${appPath}.`);
+      throw cliFailure("unavailable", 6, `AmpleFile executable was not found at ${appPath}. Open AmpleFile and add the command again in Settings → Command Line.`);
     }
 
     const homeDirectory = environmentValue("HOME") || ObjC.unwrap($.NSHomeDirectory());
@@ -46,11 +46,10 @@ function run(rawArguments) {
       const actToken = readActToken(cliRoot);
       if (!actToken) throw cliFailure("unavailable", 6, ACT_UNAVAILABLE_MESSAGE);
       const waitPlan = parseWaitCommand(argumentsList);
-      const automationWaitPlan = waitPlan ? null : parseAutomationWaitCommand(argumentsList);
       if (waitPlan) {
-        exitCode = runWaitLoop(context, waitPlan, actToken);
-      } else if (automationWaitPlan) {
-        exitCode = runAutomationWaitLoop(context, automationWaitPlan, actToken);
+        exitCode = waitPlan.group === "automations"
+          ? runAutomationWaitLoop(context, waitPlan, actToken)
+          : runWaitLoop(context, waitPlan, actToken);
       } else {
         const prepared = prepareActArguments(argumentsList);
         const outcome = performRequest(context, prepared.argv, actToken, prepared.payload, prepared.requestId);
@@ -80,41 +79,37 @@ function isActCommand(argumentsList) {
   if (argumentsList.includes("--help") || argumentsList.includes("-h")) return false;
   const positional = argumentsList.filter((token) => token !== "--json");
   const group = positional[0] || "";
-  const actGroups = ["chat", "chats", "files", "agent", "history", "search", "tools", "automations", "recently-deleted", "requests", "jobs", "worktrees", "receipts"];
+  const actGroups = ["chat", "chats", "files", "agent", "history", "search", "automations", "recently-deleted", "requests", "jobs", "worktrees", "receipts"];
   if (actGroups.includes(group)) return true;
   return group === "connected-folders" && positional[1] !== "list";
 }
 
 function parseWaitCommand(argumentsList) {
-  const positional = argumentsList.filter((token) => token !== "--json");
-  const group = positional[0];
-  if ((group !== "chat" && group !== "agent") || positional[1] !== "wait") return null;
-  const json = argumentsList.includes("--json");
-  let connectedFolder = "";
-  let task = "";
-  let parentTask = "";
-  let timeoutSeconds = 3600;
-  for (let index = 0; index < argumentsList.length; index += 1) {
-    const token = argumentsList[index];
-    if (token === "--connected-folder") { connectedFolder = argumentsList[index + 1] || ""; index += 1; }
-    else if (token === "--task") { task = argumentsList[index + 1] || ""; index += 1; }
-    else if (token === "--parent-task") { parentTask = argumentsList[index + 1] || ""; index += 1; }
-    else if (token === "--timeout") {
-      timeoutSeconds = Number(argumentsList[index + 1]);
-      index += 1;
-      if (!Number.isInteger(timeoutSeconds) || timeoutSeconds < 1 || timeoutSeconds > MAX_WAIT_SECONDS) {
-        throw usageFailure(`--timeout must be an integer between 1 and ${MAX_WAIT_SECONDS} seconds.`);
-      }
-    } else if (token === group || token === "wait" || token === "--json") {
-      // command tokens
-    } else {
-      throw usageFailure(`Unknown option for ${group} wait: ${token}`);
-    }
+  const [group, verb, ...options] = argumentsList.filter(token => token !== "--json");
+  if (!["chat", "agent", "automations"].includes(group) || verb !== "wait") return null;
+  const allowed = group === "automations" ? ["--automation", "--run", "--timeout"] : ["--task", "--parent-task", "--timeout"];
+  if (group === "chat") allowed.push("--connected-folder");
+  const values = new Map();
+  for (let index = 0; index < options.length; index += 1) {
+    const [name, ...inline] = options[index].split("=");
+    if (!allowed.includes(name)) throw usageFailure(`Unknown option for ${group} wait: ${name}. Run 'amplefile help ${group}' for usage.`);
+    if (values.has(name)) throw usageFailure(`${name} may be provided only once.`);
+    const value = inline.length ? inline.join("=") : options[++index];
+    if (!value || value.startsWith("--")) throw usageFailure(`Provide a value for ${name}.`);
+    values.set(name, value);
   }
-  if (group === "chat" && !connectedFolder) throw usageFailure("Act commands require an explicit --connected-folder <id-or-name>.");
-  if (group === "agent" && connectedFolder) throw usageFailure("The AmpleFile Agent sits above Connected Folders, so 'agent wait' takes no --connected-folder.");
-  if (!task) throw usageFailure(`Provide --task <id> from ${group} send.`);
-  return { group, connectedFolder, task, parentTask, timeoutSeconds, json };
+  const timeoutSeconds = Number(values.get("--timeout") || 3600);
+  if (!Number.isInteger(timeoutSeconds) || timeoutSeconds < 1 || timeoutSeconds > MAX_WAIT_SECONDS) {
+    throw usageFailure(`--timeout must be an integer between 1 and ${MAX_WAIT_SECONDS} seconds.`);
+  }
+  const plan = { group, timeoutSeconds, json: argumentsList.includes("--json") };
+  if (group === "automations") {
+    if (!values.has("--automation") || !values.has("--run")) throw usageFailure("Provide --automation <id> and --run <id> from automations run.");
+    return Object.assign(plan, { automation: values.get("--automation"), run: values.get("--run") });
+  }
+  if (group === "chat" && !values.has("--connected-folder")) throw usageFailure("Provide --connected-folder <id-or-name> for the Chat.");
+  if (!values.has("--task")) throw usageFailure(`Provide --task <id> from ${group} send.`);
+  return Object.assign(plan, { connectedFolder: values.get("--connected-folder"), task: values.get("--task"), parentTask: values.get("--parent-task") });
 }
 
 function runWaitLoop(context, plan, actToken) {
@@ -136,18 +131,8 @@ function runWaitLoop(context, plan, actToken) {
       emitOutcome(status);
       return status.exitCode;
     }
-    let state = "";
-    let waiting = null;
-    let requestState = "";
-    try {
-      const data = JSON.parse(status.stdout).data;
-      state = data.task.state;
-      waiting = data.waiting || null;
-      requestState = data.requestGraph ? data.requestGraph.state : data.request ? data.request.state : "";
-    } catch (error) {
-      throw new Error("AmpleFile returned an unreadable task status.");
-    }
-    if (waiting || requestState === "waiting") {
+    const waitState = parseReplyJson(status.stdout)?.data?.waitState;
+    if (waitState === "waiting") {
       if (plan.json) {
         emitOutcome(status);
         return 0;
@@ -156,9 +141,10 @@ function runWaitLoop(context, plan, actToken) {
       emitOutcome(humanStatus);
       return humanStatus.exitCode;
     }
-    if (requestState ? requestState !== "working" && requestState !== "handed_off" : state !== "accepted" && state !== "running") break;
+    if (waitState === "settled") break;
+    if (waitState !== "running") throw protocolFailure("AmpleFile returned an unreadable task status.");
     if (Date.now() >= deadline) {
-      throw cliFailure("timeout", 7, `${plan.group} wait timed out after ${plan.timeoutSeconds}s.`);
+      throw cliFailure("timeout", 7, `${plan.group} wait timed out after ${plan.timeoutSeconds}s. Run the same wait again to keep following the work.`);
     }
     $.NSThread.sleepForTimeInterval(2);
   }
@@ -167,34 +153,6 @@ function runWaitLoop(context, plan, actToken) {
   const result = performRequest(context, resultArgv, actToken, null);
   emitOutcome(result);
   return result.exitCode;
-}
-
-function parseAutomationWaitCommand(argumentsList) {
-  const positional = argumentsList.filter((token) => token !== "--json");
-  if (positional[0] !== "automations" || positional[1] !== "wait") return null;
-  const json = argumentsList.includes("--json");
-  let automation = "";
-  let run = "";
-  let timeoutSeconds = 3600;
-  for (let index = 0; index < argumentsList.length; index += 1) {
-    const token = argumentsList[index];
-    if (token === "--automation") { automation = argumentsList[index + 1] || ""; index += 1; }
-    else if (token === "--run") { run = argumentsList[index + 1] || ""; index += 1; }
-    else if (token === "--timeout") {
-      timeoutSeconds = Number(argumentsList[index + 1]);
-      index += 1;
-      if (!Number.isInteger(timeoutSeconds) || timeoutSeconds < 1 || timeoutSeconds > MAX_WAIT_SECONDS) {
-        throw usageFailure(`--timeout must be an integer between 1 and ${MAX_WAIT_SECONDS} seconds.`);
-      }
-    } else if (token === "automations" || token === "wait" || token === "--json") {
-      // command tokens
-    } else {
-      throw usageFailure(`Unknown option for automations wait: ${token}`);
-    }
-  }
-  if (!automation) throw usageFailure("Provide --automation <id>.");
-  if (!run) throw usageFailure("Provide --run <id> from automations run.");
-  return { automation, run, timeoutSeconds, json };
 }
 
 function runAutomationWaitLoop(context, plan, actToken) {
@@ -209,20 +167,16 @@ function runAutomationWaitLoop(context, plan, actToken) {
       emitOutcome(status);
       return status.exitCode;
     }
-    let run = null;
-    try {
-      run = JSON.parse(status.stdout).data.run;
-    } catch (error) {
-      throw new Error("AmpleFile returned an unreadable automation run status.");
-    }
-    if (run && run.state === "settled") {
+    const run = parseReplyJson(status.stdout)?.data?.run;
+    if (!run || !["queued", "running", "settled"].includes(run.state)) throw protocolFailure("AmpleFile returned an unreadable Automation run status.");
+    if (run.state === "settled") {
       const shown = plan.json ? status : performRequest(context, statusArgv.slice(0, -1), actToken, null);
       emitOutcome(shown);
       if (shown.exitCode !== 0) return shown.exitCode;
       return run.outcome === "success" ? 0 : 1;
     }
     if (Date.now() >= deadline) {
-      throw cliFailure("timeout", 7, `automations wait timed out after ${plan.timeoutSeconds}s.`);
+      throw cliFailure("timeout", 7, `automations wait timed out after ${plan.timeoutSeconds}s. Run the same wait again to keep following the work.`);
     }
     $.NSThread.sleepForTimeInterval(2);
   }
@@ -320,10 +274,10 @@ function performRequest(context, argv, actToken, payload, actRequestId) {
     if (actToken && payload) request.payload = payload;
     writeText(temporaryRequestPath, JSON.stringify(request));
     if (!fileManager.moveItemAtPathToPathError($(temporaryRequestPath), $(requestPath), null)) {
-      throw new Error("AmpleFile CLI request could not be committed.");
+      throw new Error("AmpleFile CLI request could not be committed. Check that AmpleFile’s profile is writable, then try again.");
     }
     temporaryRequestPath = "";
-    return awaitResponse(context, requestId, responsePath, actToken ? actRequestId || requestId : null);
+    return awaitResponse(context, requestId, requestPath, responsePath, actToken ? actRequestId || requestId : null);
   } finally {
     for (const path of [temporaryRequestPath, requestPath, responsePath]) {
       if (path && fileManager.fileExistsAtPath($(path))) fileManager.removeItemAtPathError($(path), null);
@@ -335,7 +289,7 @@ function performRequest(context, argv, actToken, payload, actRequestId) {
  * Hands the committed request id to the app and waits for its answer.
  * `actId` is the id an act is journaled under, named when the wait runs out.
  */
-function awaitResponse(context, requestId, responsePath, actId) {
+function awaitResponse(context, requestId, requestPath, responsePath, actId) {
   const fileManager = context.fileManager;
   const task = $.NSTask.alloc.init;
   task.executableURL = $.NSURL.fileURLWithPath($(context.appPath));
@@ -348,9 +302,12 @@ function awaitResponse(context, requestId, responsePath, actId) {
   task.standardInput = nullDevice;
   task.standardOutput = nullDevice;
   task.standardError = nullDevice;
-  if (!task.launchAndReturnError(null)) throw new Error("AmpleFile executable could not be launched.");
+  if (!task.launchAndReturnError(null)) throw cliFailure("unavailable", 6, "AmpleFile could not launch. Open the app and add the command again in Settings → Command Line.");
 
-  const deadline = Date.now() + context.timeoutMs;
+  const started = Date.now();
+  // The broker moves the request as soon as it accepts it. Long-running acts
+  // keep their full response deadline after that point.
+  const pickupMs = Math.min(10000, context.timeoutMs);
   while (!fileManager.fileExistsAtPath($(responsePath))) {
     // A launch that hands the id to the running app exits 0, and the wait
     // goes on. One that failed leaves no app to answer, so the wait ends,
@@ -362,24 +319,32 @@ function awaitResponse(context, requestId, responsePath, actId) {
         ? `AmpleFile ${failure} before answering act ${actId}. 'amplefile receipts show --id ${actId}' tells whether it ran.`
         : `AmpleFile ${failure} before answering CLI request ${requestId}.`);
     }
-    if (Date.now() >= deadline) {
+    const elapsed = Date.now() - started;
+    if ((elapsed >= pickupMs && fileManager.fileExistsAtPath($(requestPath))) || elapsed >= context.timeoutMs) {
+      const waited = elapsed >= context.timeoutMs ? context.timeoutMs : pickupMs;
       // An act may still run after this wait ends; its receipt says whether it did.
       throw transportTimeout(actId
-        ? `AmpleFile did not answer act ${actId} within ${context.timeoutMs} ms. 'amplefile receipts show --id ${actId}' tells whether it ran.`
-        : `AmpleFile did not answer CLI request ${requestId} within ${context.timeoutMs} ms.`);
+        ? `AmpleFile did not answer act ${actId} within ${waited} ms. 'amplefile receipts show --id ${actId}' tells whether it ran.`
+        : `AmpleFile did not answer CLI request ${requestId} within ${waited} ms. Open AmpleFile and check for a dialog, then try again.`);
     }
     $.NSThread.sleepForTimeInterval(0.05);
   }
 
-  const response = JSON.parse(readText(responsePath));
-  if (response.protocolVersion !== 1) throw new Error(`AmpleFile returned unsupported CLI protocol version ${response.protocolVersion}.`);
-  if (response.id !== requestId) throw new Error("AmpleFile returned a CLI response with the wrong request id.");
-  if (!Number.isInteger(response.exitCode)) throw new Error("AmpleFile returned an invalid CLI exit code.");
-  return {
-    exitCode: response.exitCode,
-    stdout: typeof response.stdout === "string" ? response.stdout : "",
-    stderr: typeof response.stderr === "string" ? response.stderr : "",
-  };
+  const response = parseReplyJson(readText(responsePath));
+  if (response?.protocolVersion !== 1) throw protocolFailure("AmpleFile returned an unsupported CLI response version.");
+  if (response.id !== requestId) throw protocolFailure("AmpleFile returned a CLI response with the wrong request id.");
+  if (!Number.isInteger(response.exitCode) || response.exitCode < 0 || response.exitCode > 8) throw protocolFailure("AmpleFile returned an invalid CLI exit code.");
+  if (typeof response.stdout !== "string" || typeof response.stderr !== "string") throw protocolFailure("AmpleFile returned unreadable CLI output.");
+  return response;
+}
+
+function parseReplyJson(text) {
+  try { return JSON.parse(text); }
+  catch { throw protocolFailure("AmpleFile returned unreadable JSON."); }
+}
+
+function protocolFailure(message) {
+  return cliFailure("protocolError", 8, `${message} Add the command again from the running app in Settings → Command Line.`);
 }
 
 /** How a launched executable that is no longer running failed, or "" when it exited 0. */

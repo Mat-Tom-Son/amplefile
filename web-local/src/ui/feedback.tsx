@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckmarkCircle16Filled, ErrorCircle16Filled, Info16Filled } from "@fluentui/react-icons";
 import { X } from "../components/chrome/icons";
-import { useModalDialog } from "../hooks/useModalDialog";
+import { ModalShell } from "./ModalShell";
 
-export type ConfirmTone = "default" | "danger";
+type ConfirmTone = "default" | "danger";
 
 export interface ConfirmDialogOptions {
   title: string;
@@ -14,17 +14,17 @@ export interface ConfirmDialogOptions {
   signal?: AbortSignal;
 }
 
-export interface ConfirmDialogRequest extends ConfirmDialogOptions {
+interface ConfirmDialogRequest extends ConfirmDialogOptions {
   id: number;
   resolve: (confirmed: boolean) => void;
   returnFocusTo: HTMLElement | null;
 }
 
-export type ToastTone = "info" | "success" | "error";
+type ToastTone = "info" | "success" | "error";
 
-export type ToastCloseReason = "action" | "dismiss" | "timeout";
+type ToastCloseReason = "action" | "dismiss" | "timeout";
 
-export interface ToastOptions {
+interface ToastOptions {
   text: string;
   tone?: ToastTone;
   actionLabel?: string;
@@ -33,7 +33,7 @@ export interface ToastOptions {
   onClose?: (reason: ToastCloseReason) => void;
 }
 
-export interface ToastEntry extends ToastOptions {
+interface ToastEntry extends ToastOptions {
   id: number;
   tone: ToastTone;
 }
@@ -108,25 +108,16 @@ function ConfirmationDialog({ request: activeRequest, onSettle }: { request: Con
   const cancelButtonRef = useRef<HTMLButtonElement | null>(null);
   const confirmButtonRef = useRef<HTMLButtonElement | null>(null);
   const danger = activeRequest.tone === "danger";
-  const dialogRef = useModalDialog({ onClose: () => onSettle(false), initialFocusRef: danger ? cancelButtonRef : confirmButtonRef, restoreFocus: false });
 
   const titleId = `confirm-dialog-title-${activeRequest.id}`;
 
   return (
-    <div className="modal-backdrop confirm-dialog-backdrop" role="presentation" onMouseDown={() => onSettle(false)}>
-      <section
-        ref={dialogRef}
-        tabIndex={-1}
-        className={danger ? "confirm-dialog confirm-dialog-danger" : "confirm-dialog"}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        onMouseDown={(event) => event.stopPropagation()}
-      >
+    <ModalShell labelledBy={titleId} describedBy={activeRequest.body ? `${titleId}-body` : undefined} className={danger ? "confirm-dialog confirm-dialog-danger" : "confirm-dialog"}
+      backdropClassName="confirm-dialog-backdrop" onClose={() => onSettle(false)} initialFocusRef={danger ? cancelButtonRef : confirmButtonRef} restoreFocus={false}>
         <div className="modal-title confirm-dialog-title">
           <div>
             <h2 id={titleId}>{activeRequest.title}</h2>
-            {activeRequest.body ? <p>{activeRequest.body}</p> : null}
+            {activeRequest.body ? <p id={`${titleId}-body`}>{activeRequest.body}</p> : null}
           </div>
         </div>
         <div className="confirm-dialog-footer">
@@ -142,8 +133,7 @@ function ConfirmationDialog({ request: activeRequest, onSettle }: { request: Con
             {activeRequest.confirmLabel}
           </button>
         </div>
-      </section>
-    </div>
+    </ModalShell>
   );
 }
 
@@ -197,7 +187,7 @@ export function ToastHost() {
   );
 }
 
-export function ToastItem({ toast, onDismiss }: { toast: ToastEntry; onDismiss: () => void }) {
+function ToastItem({ toast, onDismiss }: { toast: ToastEntry; onDismiss: () => void }) {
   // An error stays long enough to read; anything else leaves after four and a half seconds unless it says otherwise.
   const remainingMsRef = useRef(toast.durationMs ?? (toast.tone === "error" ? 9000 : 4500));
   const startedAtRef = useRef(0);

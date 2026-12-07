@@ -7,7 +7,7 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
-export interface ImageModelChoice {
+interface ImageModelChoice {
   provider: string;
   id: string;
 }

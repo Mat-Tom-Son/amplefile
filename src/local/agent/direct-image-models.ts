@@ -1,29 +1,22 @@
 /**
- * Image generation straight from providers whose image models Pi's catalog
- * does not list yet: OpenAI (GPT Image, through the Images API) and Google
- * (Nano Banana, through the Gemini Interactions API). AmpleFile calls them
- * with the credential Pi already holds for that provider
- * (`ModelRuntime.getAuth`) and never changes the provider's chat models. A
- * provider whose image models Pi lists natively is always reached through Pi
- * instead (docs/image-generation.md).
+ * Making a picture straight from a provider's own HTTP API with the API key
+ * the person saved in Settings → AI Providers: OpenAI (GPT Image, through the
+ * Images API) and Google (Nano Banana, through the Gemini Interactions API).
+ * See docs/image-generation.md.
  */
-import type { AssistantImages } from "@earendil-works/pi-ai";
+import { sniffImageMimeType } from "../conversation-context.js";
+import type { ImageProviderId } from "./image-provider-keys.js";
 
-export type DirectImageApi = "openai-images" | "google-interactions-images";
-export type DirectImageShape = "wide" | "square" | "tall";
+export type ImageShape = "wide" | "square" | "tall";
 
 export interface DirectImageModel {
-  type: "image";
-  direct: true;
-  provider: "openai" | "google";
+  provider: ImageProviderId;
   id: string;
   name: string;
-  api: DirectImageApi;
-  output: ["image"];
 }
 
-const openAI = (id: string, name: string): DirectImageModel => ({ type: "image", direct: true, provider: "openai", id, name, api: "openai-images", output: ["image"] });
-const google = (id: string, name: string): DirectImageModel => ({ type: "image", direct: true, provider: "google", id, name, api: "google-interactions-images", output: ["image"] });
+const openAI = (id: string, name: string): DirectImageModel => ({ provider: "openai", id, name });
+const google = (id: string, name: string): DirectImageModel => ({ provider: "google", id, name });
 
 /** Model ids as each provider's own API names them (checked against their documentation, October 2026). */
 export const directImageModels: readonly DirectImageModel[] = [
@@ -39,20 +32,16 @@ export const directImageModels: readonly DirectImageModel[] = [
   google("gemini-2.5-flash-image", "Nano Banana (Gemini 2.5 Flash Image)"),
 ];
 
-export const directImageDefaultBaseUrls: Record<DirectImageModel["provider"], string> = {
+const baseUrls: Record<ImageProviderId, string> = {
   openai: "https://api.openai.com/v1",
   google: "https://generativelanguage.googleapis.com/v1beta",
 };
-
-export function isDirectImageModel(model: unknown): model is DirectImageModel {
-  return Boolean(model && typeof model === "object" && (model as { direct?: unknown }).direct === true);
-}
 
 /**
  * GPT Image 2 and later take a custom size (multiples of 16, at most 3:1);
  * GPT Image 1 models take only their three fixed sizes.
  */
-export function openAIImageSize(modelId: string, shape: DirectImageShape): string {
+function openAIImageSize(modelId: string, shape: ImageShape): string {
   const classic = modelId.startsWith("gpt-image-1");
   if (shape === "square") return "1024x1024";
   if (shape === "tall") return "1024x1536";
@@ -60,28 +49,18 @@ export function openAIImageSize(modelId: string, shape: DirectImageShape): strin
 }
 
 /** Ratios every Nano Banana model accepts. */
-const googleAspectRatios: Record<DirectImageShape, string> = { wide: "16:9", square: "1:1", tall: "9:16" };
+const googleAspectRatios: Record<ImageShape, string> = { wide: "16:9", square: "1:1", tall: "9:16" };
 
 export async function generateDirectImage(input: {
   model: DirectImageModel;
   prompt: string;
-  shape: DirectImageShape;
+  shape: ImageShape;
   apiKey: string;
-  baseUrl: string;
-  headers?: Record<string, string>;
   signal?: AbortSignal;
-}): Promise<AssistantImages> {
-  const base = input.baseUrl.replace(/\/+$/, "");
-  const result = (stopReason: AssistantImages["stopReason"], output: AssistantImages["output"], errorMessage?: string): AssistantImages => ({
-    api: input.model.api,
-    provider: input.model.provider,
-    model: input.model.id,
-    output,
-    stopReason,
-    ...(errorMessage ? { errorMessage } : {}),
-    timestamp: Date.now(),
-  });
-  const request: { url: string; headers: Record<string, string>; body: unknown } = input.model.api === "openai-images"
+}): Promise<{ bytes: Buffer; mimeType: string }> {
+  const base = baseUrls[input.model.provider];
+  const openai = input.model.provider === "openai";
+  const request: { url: string; headers: Record<string, string>; body: unknown } = openai
     ? {
       url: `${base}/images/generations`,
       headers: { authorization: `Bearer ${input.apiKey}` },
@@ -100,72 +79,44 @@ export async function generateDirectImage(input: {
   try {
     response = await fetch(request.url, {
       method: "POST",
-      headers: { "content-type": "application/json", ...input.headers, ...request.headers },
+      redirect: "error",
+      headers: { "content-type": "application/json", ...request.headers },
       body: JSON.stringify(request.body),
       ...(input.signal ? { signal: input.signal } : {}),
     });
-  } catch (error) {
-    if (input.signal?.aborted) return result("aborted", []);
-    return result("error", [], `Could not reach ${input.model.provider === "openai" ? "OpenAI" : "Google"}: ${error instanceof Error ? error.message : String(error)}`);
+  } catch {
+    if (input.signal?.aborted) throw new Error("Image generation stopped.");
+    throw new Error(`Could not reach ${openai ? "OpenAI" : "Google"}. Check the connection and try again.`);
+  }
+  if (!response.ok) {
+    let recovery = "Try again later.";
+    if (response.status === 401) recovery = "Update the API key in Settings → AI Providers.";
+    else if (response.status === 403) recovery = "Check that the provider account has access to this image model.";
+    else if (response.status === 429) recovery = "Check the provider account’s quota and try again later.";
+    else if (response.status === 400) recovery = "Revise the image description and try again.";
+    throw new Error(`${input.model.name} refused the request (HTTP ${response.status}). ${recovery}`);
   }
   const payload = await response.json().catch(() => null) as Record<string, unknown> | null;
-  if (!response.ok) {
-    const message = errorText(payload) ?? `${response.status} ${response.statusText}`.trim();
-    return result("error", [], `${input.model.name} refused the request: ${message}`);
-  }
-  const images = input.model.api === "openai-images" ? openAIImages(payload) : googleImages(payload);
-  const text = input.model.api === "google-interactions-images" ? googleText(payload) : "";
-  return result("stop", [
-    ...images.map((image) => ({ type: "image" as const, data: image.data, mimeType: image.mimeType })),
-    ...(text ? [{ type: "text" as const, text }] : []),
-  ]);
+  const data = openai ? openAIImageData(payload) : googleImageData(payload);
+  if (!data) throw new Error(`${input.model.name} returned no image. Try another description or image model.`);
+  const bytes = Buffer.from(data, "base64");
+  const mimeType = sniffImageMimeType(bytes);
+  if (!mimeType) throw new Error(`${input.model.name} returned an unsupported picture format. Try another image model.`);
+  return { bytes, mimeType };
 }
 
-function errorText(payload: Record<string, unknown> | null): string | undefined {
-  const error = payload?.error;
-  if (typeof error === "string") return error;
-  if (error && typeof error === "object" && typeof (error as { message?: unknown }).message === "string") return (error as { message: string }).message;
-  return undefined;
+function openAIImageData(payload: Record<string, unknown> | null): string | undefined {
+  if (!Array.isArray(payload?.data)) return;
+  return payload.data.find(item => typeof item?.b64_json === "string" && item.b64_json)?.b64_json;
 }
 
-function openAIImages(payload: Record<string, unknown> | null): Array<{ data: string; mimeType: string }> {
-  const data = Array.isArray(payload?.data) ? payload!.data as Array<Record<string, unknown>> : [];
-  return data.flatMap((item) => typeof item.b64_json === "string" && item.b64_json
-    ? [{ data: item.b64_json, mimeType: sniffImageType(item.b64_json) ?? "image/png" }]
-    : []);
-}
-
-/** Image blocks from an interaction: each model_output step's content, then the output_image convenience field. */
-function googleImages(payload: Record<string, unknown> | null): Array<{ data: string; mimeType: string }> {
-  const found: Array<{ data: string; mimeType: string }> = [];
-  const take = (block: unknown) => {
-    if (!block || typeof block !== "object") return;
-    const value = block as Record<string, unknown>;
-    if (value.type !== "image" || typeof value.data !== "string" || !value.data) return;
-    const declared = typeof value.mime_type === "string" ? value.mime_type : typeof value.mimeType === "string" ? value.mimeType : undefined;
-    found.push({ data: value.data, mimeType: declared ?? sniffImageType(value.data) ?? "image/png" });
-  };
-  for (const step of Array.isArray(payload?.steps) ? payload!.steps as Array<Record<string, unknown>> : []) {
-    for (const block of Array.isArray(step.content) ? step.content : []) take(block);
-  }
-  if (!found.length) take({ type: "image", ...(payload?.output_image as Record<string, unknown> | undefined) });
-  return found;
-}
-
-function googleText(payload: Record<string, unknown> | null): string {
-  const parts: string[] = [];
-  for (const step of Array.isArray(payload?.steps) ? payload!.steps as Array<Record<string, unknown>> : []) {
-    for (const block of Array.isArray(step.content) ? step.content as Array<Record<string, unknown>> : []) {
-      if (block.type === "text" && typeof block.text === "string") parts.push(block.text);
+/** Each model_output step's image content, then the output_image convenience field. */
+function googleImageData(payload: Record<string, unknown> | null): string | undefined {
+  for (const step of Array.isArray(payload?.steps) ? payload.steps : []) {
+    for (const block of Array.isArray(step?.content) ? step.content : []) {
+      if (block?.type === "image" && typeof block.data === "string" && block.data) return block.data;
     }
   }
-  return parts.join(" ").trim();
-}
-
-export function sniffImageType(base64: string): string | undefined {
-  if (base64.startsWith("iVBOR")) return "image/png";
-  if (base64.startsWith("/9j/")) return "image/jpeg";
-  if (base64.startsWith("UklGR")) return "image/webp";
-  if (base64.startsWith("R0lGOD")) return "image/gif";
-  return undefined;
+  const output = payload?.output_image as { data?: unknown } | undefined;
+  return typeof output?.data === "string" ? output.data : undefined;
 }

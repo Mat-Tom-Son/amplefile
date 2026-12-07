@@ -13,9 +13,9 @@ With a prepared acceptance image, run:
 podman run --rm --init --shm-size=1g --userns keep-id:uid=1000,gid=1000 --user 1000:1000 --security-opt label=disable -v "$PWD:/work:ro" -e HOME=/tmp/amplefile-gnome-home -e AMPLEFILE_ISOLATED_GNOME_TEST=1 ACCEPTANCE_IMAGE bash -euc 'mkdir -p "$HOME"; bash /work/scripts/linux-wayland-probe/acceptance.sh'
 ```
 
-Build the helpers and install npm dependencies first. The fixture exercises
+Build the native helpers and the AmpleFile Engine and install npm dependencies first. The test installs its pinned external Pi harness under its disposable state directory. The fixture exercises
 100% and 125% scaling, PNG capture, real input, exact saved bytes, stale and
 wrong-owner rejection, seat exclusion, native screen-lock revocation, and
 Stop during a chooser. It then runs semantic multilingual AT-SPI text entry
-and a real Pi client using scripted provider responses. Login services are
+and exercises the AmpleFile Engine with the external Pi harness and a scripted loopback image-capable provider. Login services are
 simulated inside the container; this is not physical desktop qualification.

@@ -8,7 +8,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { PiConversationClient, isPiTurnNotRunningError } from "../agent/pi-client.js";
+import { SteerRefusedError } from "../agent/chat-turn.js";
 import { AmpleFileTurnReplayConflictError, type AmpleFileDurableTurnRecord } from "../agent/turn-store.js";
 import {
   appendMessage,
@@ -30,16 +30,18 @@ import {
 import { ampleFileRequestLimits } from "../../shared/amplefile-limits.js";
 import { ampleFileAgentScopeId } from "../state-paths.js";
 import { resolveConnectedFolderPath } from "../connected-folder.js";
+import { EngineStartError } from "../engine/engine-supervisor.js";
+import { engineNotRunning } from "./engine-models.js";
 import { broadcast, publishControlHint, resetChatEventTurn, turnStateEvent } from "./event-streams.js";
-import { badRequest, errorMessage, httpError, notFound } from "./http.js";
+import { badRequest, errorMessage, httpError, notFound, unavailable } from "./http.js";
 import { assertNoCapabilityMutationForTurn } from "./reservations.js";
 import { clientKey, type LocalApiState, type QueuedChatMessage, streamKey } from "./state.js";
-import { runAgentTurn, yieldBackgroundCompaction } from "./turn-run.js";
+import { assistantFailurePublicDetail, runAgentTurn } from "./turn-run.js";
 
 /**
  * Shared turn-acceptance path for the renderer route and the CLI act facade.
  * Owns the conflict checks, runningTurns bookkeeping, kernel task record, user
- * message persistence with rollback, and the detached Pi turn start, so every
+ * message persistence with rollback, and the detached turn start, so every
  * caller obeys identical concurrency and persistence rules.
  */
 /**
@@ -99,6 +101,8 @@ async function admitConversationTurn(
     requestId?: string;
     /** Stable optimistic message identity supplied by renderer clients. */
     userMessageId?: string;
+    /** Claims the queued draft synchronously with the Chat reservation, after asynchronous reads. */
+    claimQueuedDraft?: () => void;
     /** Host-composed selected reports already present in this continuation message. */
     releasedChildTaskIds?: string[];
     /** Which durable request this turn creates or joins (docs/collaboration-contract.md). */
@@ -108,7 +112,6 @@ async function admitConversationTurn(
   },
 ): Promise<{ message: { id: string; role: "user"; content: string; createdAt: string; attachments?: ChatMessageAttachmentRef[] }; taskId: string; replayed: boolean }> {
   const turnKey = clientKey(connectedFolder.id, conversationId);
-  await yieldBackgroundCompaction(state, turnKey);
   const fileAttachments = connectedFolder.id === ampleFileAgentScopeId ? [] : contextPathAttachments(connectedFolder.connectedFolderRoot, input.contextPaths);
   const attachmentFields = fileAttachments.length ? { attachments: fileAttachments } : {};
   const existing = await readConversationSummary(connectedFolder.connectedFolderRoot, conversationId);
@@ -117,8 +120,17 @@ async function admitConversationTurn(
   const requestDigest = assistantTurnRequestDigest(input);
   const prior = state.turnStore.findRequest(connectedFolder.id, conversationId, requestId);
   let durable: AmpleFileDurableTurnRecord | null = null;
+  if (prior && prior.requestDigest !== requestDigest) throw httpError(409, "This turn request id was already used for different input.");
+  if (!prior?.userMessagePersisted) {
+    try {
+      if (!state.engine) throw engineNotRunning();
+      await state.engine.choices?.chosen(connectedFolder.id);
+    } catch (error) {
+      if (error instanceof EngineStartError) throw unavailable(assistantFailurePublicDetail(error));
+      throw error;
+    }
+  }
   if (prior) {
-    if (prior.requestDigest !== requestDigest) throw httpError(409, "This turn request id was already used for different input.");
     if (!prior.userMessagePersisted) {
       if (state.runningTurns.has(turnKey)) throw httpError(409, "This turn is still being accepted.");
       durable = await state.turnStore.resumeUnpersisted(prior.turnId);
@@ -163,6 +175,7 @@ async function admitConversationTurn(
   if (!existsSync(join(conversationsDir(connectedFolder.connectedFolderRoot), `${conversationId}.jsonl`))) {
     throw notFound("Conversation not found.");
   }
+  input.claimQueuedDraft?.();
   state.runningTurns.add(turnKey);
   // Clear the settled turn's retained stream state in the same synchronous
   // admission step that marks this Chat running. A reconnect can never observe
@@ -439,79 +452,49 @@ async function answerPersonQuestionsWithReply(state: LocalApiState, questionIds:
   }
 }
 
-/**
- * Delivers a message into the Chat's running turn through Pi's steering queue
- * and records it in the transcript as part of that turn. When no turn is
- * running (or it settles first) the caller receives 409 and sends normally;
- * nothing is appended in that case.
- */
+/** A steer belongs to the turn the caller observed. Its saved message is its delivery receipt. */
 export async function steerConversationTurn(
   state: LocalApiState,
   connectedFolder: { id: string; connectedFolderRoot: string },
   conversationId: string,
-  input: { content: string; requestId?: string; userMessageId?: string },
+  input: { content: string; taskId: string; requestId: string; userMessageId?: string },
 ): Promise<{ message: ChatMessage; taskId: string; replayed: boolean }> {
   const key = clientKey(connectedFolder.id, conversationId);
-  const taskId = state.activeTurnIdsByKey.get(key);
-  const client = state.clients.get(key);
-  if (!taskId || !client || !state.runningTurns.has(key)) {
-    throw httpError(409, "No turn is running in this Chat; send the message normally.");
-  }
-  const requestId = turnIdentity(input.requestId ?? `steer-${randomUUID()}`, "request id");
+  const { taskId, requestId, content } = input;
   const replayKey = `${key}\u0000${requestId}`;
-  const prior = state.steeredMessages.get(replayKey);
-  if (prior) return { message: prior, taskId, replayed: true };
   const inFlight = state.steeringInFlight.get(replayKey);
-  if (inFlight) return { message: await inFlight, taskId, replayed: true };
-  const delivery = deliverSteer(state, connectedFolder, conversationId, client, taskId, requestId, replayKey, input);
-  state.steeringInFlight.set(replayKey, delivery);
-  try {
-    return { message: await delivery, taskId, replayed: false };
-  } finally {
-    state.steeringInFlight.delete(replayKey);
-  }
-}
-
-async function deliverSteer(
-  state: LocalApiState,
-  connectedFolder: { id: string; connectedFolderRoot: string },
-  conversationId: string,
-  client: PiConversationClient,
-  taskId: string,
-  requestId: string,
-  replayKey: string,
-  input: { content: string; userMessageId?: string },
-): Promise<ChatMessage> {
-  const message: ChatMessage = {
-    id: turnIdentity(input.userMessageId ?? `message-${randomUUID()}`, "user message id"),
-    role: "user",
-    content: input.content,
-    createdAt: new Date().toISOString(),
-    turnId: taskId,
-    requestId,
-    delivery: "steer",
+  const deliver = async () => {
+    const messages = await readConversation(connectedFolder.connectedFolderRoot, conversationId);
+    if (!messages.length) throw notFound("Chat not found.");
+    const prior = messages.find(message => message.delivery === "steer" && message.requestId === requestId);
+    if (prior) return { message: prior, replayed: true };
+    if (state.activeTurnIdsByKey.get(key) !== taskId) throw new SteerRefusedError("turn_settled");
+    const client = state.clients.get(key);
+    if (!client) throw new SteerRefusedError("steer_unavailable", "That turn is starting. Try again in a moment.");
+    const message: ChatMessage = {
+      id: input.userMessageId ?? randomUUID(), role: "user", content,
+      createdAt: new Date().toISOString(), turnId: taskId, requestId, delivery: "steer",
+    };
+    await client.steer(content, taskId, requestId);
+    await appendMessage(connectedFolder.connectedFolderRoot, conversationId, message, false);
+    broadcast(state, key, { type: "status", conversationId, turnId: taskId, message: "Your message will reach the agent after its current step." });
+    return { message, replayed: false };
   };
+  const delivery = inFlight ?? deliver();
+  if (!inFlight) state.steeringInFlight.set(replayKey, delivery);
   try {
-    await client.steer(input.content);
+    const { message, replayed } = await delivery;
+    if (message.turnId !== taskId || message.content !== content || (input.userMessageId && message.id !== input.userMessageId)) {
+      throw httpError(409, "That steering request ID was used for a different message. Use a new request ID.");
+    }
+    return { message, taskId, replayed: replayed || Boolean(inFlight) };
   } catch (error) {
-    if (isPiTurnNotRunningError(error)) throw httpError(409, errorMessage(error));
+    if (error instanceof SteerRefusedError) throw Object.assign(httpError(409, error.message), { apiCode: error.code });
     throw error;
+  } finally {
+    if (!inFlight) state.steeringInFlight.delete(replayKey);
   }
-  await appendMessage(connectedFolder.connectedFolderRoot, conversationId, message);
-  state.steeredMessages.set(replayKey, message);
-  if (state.steeredMessages.size > maxRememberedSteeredMessages) {
-    const oldest = state.steeredMessages.keys().next().value;
-    if (oldest !== undefined) state.steeredMessages.delete(oldest);
-  }
-  broadcast(state, streamKey(connectedFolder.id, conversationId), {
-    type: "status",
-    conversationId,
-    message: "Your message will reach the agent after its current step.",
-  });
-  return message;
 }
-
-const maxRememberedSteeredMessages = 500;
 
 function assistantTurnRequestDigest(input: {
   content: string;
@@ -526,8 +509,6 @@ function assistantTurnRequestDigest(input: {
   return createHash("sha256").update(JSON.stringify({
     content: input.content,
     contextPaths: input.contextPaths,
-    // Kept constant so digests from before the selected path was dropped still match.
-    selectedPath: null,
     actorKind: input.actorKind ?? null,
     continuedFromAmpleFileAgentTaskId: input.continuedFromAmpleFileAgentTaskId ?? null,
     ampleFileAgentAttachments: (input.ampleFileAgentAttachments ?? []).map((attachment) => ({
@@ -542,7 +523,7 @@ export function optionalTurnIdentity(value: unknown, label: string): string | un
   return value === undefined ? undefined : turnIdentity(value, label);
 }
 
-function turnIdentity(value: unknown, label: string): string {
+export function turnIdentity(value: unknown, label: string): string {
   if (typeof value !== "string" || value.length < 1 || value.length > 160 || !/^[A-Za-z0-9._:-]+$/.test(value)) {
     throw badRequest(`${label} is invalid.`);
   }
@@ -550,7 +531,7 @@ function turnIdentity(value: unknown, label: string): string {
 }
 
 /** Every change to a Chat's queued message goes through here and gets the next number. */
-export function changeQueuedMessage(state: LocalApiState, key: string, next: QueuedChatMessage | null): number {
+function changeQueuedMessage(state: LocalApiState, key: string, next: QueuedChatMessage | null): number {
   state.lastQueueRevision += 1;
   state.queueRevisions.set(key, state.lastQueueRevision);
   if (next) state.queuedMessages.set(key, next);
@@ -571,21 +552,31 @@ export function queuedMessageEvent(state: LocalApiState, connectedFolderId: stri
   };
 }
 
-/**
- * Replaces a Chat's queued message while its turn runs. A Chat with no running
- * turn is refused (409) so the caller sends the message now instead.
- */
-export function queueChatMessage(
-  state: LocalApiState,
-  connectedFolderId: string,
-  conversationId: string,
-  input: { content: string; contextPaths: string[]; addressedConnectedFolderIds: string[] },
-): { queued: { content: string; updatedAt: string }; revision: number } {
+export function holdQueuedMessage(state: LocalApiState, connectedFolderId: string, conversationId: string): void {
   const key = clientKey(connectedFolderId, conversationId);
-  if (!state.runningTurns.has(key)) throw httpError(409, "No turn is running in this Chat; send the message now.");
+  const queued = state.queuedMessages.get(key);
+  if (!queued || queued.held) return;
+  changeQueuedMessage(state, key, { ...queued, held: true });
+  broadcast(state, streamKey(connectedFolderId, conversationId), queuedMessageEvent(state, connectedFolderId, conversationId));
+}
+
+/** A window can replace or take back only the draft it saw. */
+export function editQueuedMessage(state: LocalApiState, connectedFolderId: string, conversationId: string,
+  expectedRevision: unknown, input: { content: string; contextPaths: string[]; addressedConnectedFolderIds: string[] } | null) {
+  const key = clientKey(connectedFolderId, conversationId);
+  const current = queuedMessageEvent(state, connectedFolderId, conversationId);
+  if (!Number.isSafeInteger(expectedRevision) || (expectedRevision as number) < 0) {
+    throw badRequest("Include the queued draft’s expectedRevision and try again.");
+  }
+  if (expectedRevision !== current.revision) return {
+    error: "The queued message changed. Review the current draft before editing it again.",
+    code: "queue_conflict", revision: current.revision, queued: current.queued,
+  };
+  if (!input) return cancelQueuedMessage(state, connectedFolderId, conversationId);
+  if (!state.runningTurns.has(key)) throw httpError(409, "No turn is running in this Chat. Send the message now.");
   const queued: QueuedChatMessage = { ...input, updatedAt: new Date().toISOString() };
   const revision = changeQueuedMessage(state, key, queued);
-  broadcast(state, streamKey(connectedFolderId, conversationId), queuedMessageEvent(state, connectedFolderId, conversationId));
+  broadcast(state, key, queuedMessageEvent(state, connectedFolderId, conversationId));
   return { queued: { content: queued.content, updatedAt: queued.updatedAt }, revision };
 }
 
@@ -607,24 +598,27 @@ export function cancelQueuedMessage(state: LocalApiState, connectedFolderId: str
 export async function sendQueuedMessage(state: LocalApiState, connectedFolderId: string, connectedFolderRoot: string, conversationId: string, queued: QueuedChatMessage): Promise<void> {
   const key = clientKey(connectedFolderId, conversationId);
   if (!state.acceptingTurns || state.queuedMessages.get(key) !== queued) return;
-  // Leaves the queue as it becomes the Chat's message, so no window shows both.
-  changeQueuedMessage(state, key, null);
-  broadcast(state, streamKey(connectedFolderId, conversationId), queuedMessageEvent(state, connectedFolderId, conversationId, queued));
+  let claimedRevision: number | undefined;
   try {
     const agentScope = connectedFolderId === ampleFileAgentScopeId;
     await acceptConversationTurn(state, { id: connectedFolderId, connectedFolderRoot }, conversationId, {
+      claimQueuedDraft() {
+        if (state.queuedMessages.get(key) !== queued) throw httpError(409, "The queued message changed before it could be sent.");
+        claimedRevision = changeQueuedMessage(state, key, null);
+      },
       content: queued.content,
       contextPaths: agentScope ? [] : queued.contextPaths,
       actorKind: agentScope ? "renderer" : "assistant",
       ...(agentScope ? { ampleFileAgentAttachments: [] } : {}),
       ...(queued.addressedConnectedFolderIds.length ? { addressedConnectedFolderIds: queued.addressedConnectedFolderIds } : {}),
     });
+    broadcast(state, key, queuedMessageEvent(state, connectedFolderId, conversationId, queued));
   } catch (error) {
-    console.warn(`A queued message stays queued: ${errorMessage(error)}`);
-    if (!state.queuedMessages.has(key)) {
+    if (claimedRevision !== undefined && state.queueRevisions.get(key) === claimedRevision) {
       changeQueuedMessage(state, key, queued);
-      broadcast(state, streamKey(connectedFolderId, conversationId), queuedMessageEvent(state, connectedFolderId, conversationId));
+      broadcast(state, key, queuedMessageEvent(state, connectedFolderId, conversationId));
     }
+    if (state.queuedMessages.get(key) === queued) console.warn(`A queued message stays queued: ${errorMessage(error)}`);
   }
 }
 

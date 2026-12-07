@@ -4,7 +4,6 @@ import {
   AmpleFileCliExitCode,
   createAmpleFileCliResponse,
   type AmpleFileCliActor,
-  type AmpleFileCliCapabilitySummary,
   type AmpleFileCliCommandName,
   type AmpleFileCliContextSnapshot,
   type AmpleFileCliJson,
@@ -14,7 +13,7 @@ import {
   type AmpleFileCliRequestV1,
   type AmpleFileCliResponseV1,
   type AmpleFileCliConnectedFolderSummary,
-  type AmpleFileCliTaskSummary,
+  type AmpleFileCliTasksSnapshot,
 } from "./protocol.js";
 import { outsideAgentSkill } from "../../shared/outside-agent-skill.js";
 import { ampleFileAutomationAuthoringGuideLines } from "../automations/automation-authoring-guide.js";
@@ -34,7 +33,6 @@ const commandPatterns: Array<{ tokens: string[]; name: AmpleFileCliCommandName }
   { tokens: ["context"], name: "context" },
   { tokens: ["connected-folders", "list"], name: "connected-folders.list" },
   { tokens: ["tasks", "list"], name: "tasks.list" },
-  { tokens: ["capabilities", "list"], name: "capabilities.list" },
 ];
 
 export function parseAmpleFileCliArgv(argv: readonly string[]): AmpleFileCliParsedCommand {
@@ -87,7 +85,7 @@ export function parseAmpleFileCliArgv(argv: readonly string[]): AmpleFileCliPars
     return { name: "version", output };
   }
   if (!positional.length) {
-    if (connectedFolder !== undefined) throw usageError("--connected-folder must be used with context, connected-folders list, tasks list, or capabilities list.");
+    if (connectedFolder !== undefined) throw usageError("--connected-folder must be used with context, connected-folders list, or tasks list.");
     return { name: "help", output };
   }
   if (positional[0] === "help") {
@@ -158,9 +156,9 @@ export function ampleFileCliHelp(productName = "AmpleFile", topic?: string): str
   const executable = "amplefile";
   const normalizedTopic = topic?.trim().toLocaleLowerCase();
   const header = `${terminalText(productName)} CLI`;
+  if (normalizedTopic === "version" || normalizedTopic === "skill") return `${header}\n\nUsage: ${executable} ${normalizedTopic} [--json]\n`;
   if (normalizedTopic === "context") return `${header}\n\nUsage: ${executable} context [--connected-folder <id-or-name>] [--json]\n\nShow the resolved Connected Folder and host context for this working directory.\nselectedPath and activeSurface are always null: no command reports what a\nperson is looking at in AmpleFile's windows.\n`;
-  if (normalizedTopic === "tasks" || normalizedTopic === "tasks list") return `${header}\n\nUsage: ${executable} tasks list [--connected-folder <id-or-name>] [--json]\n\nList host-managed tasks, optionally for one Connected Folder.\n`;
-  if (normalizedTopic === "capabilities" || normalizedTopic === "capabilities list") return `${header}\n\nUsage: ${executable} capabilities list [--connected-folder <id-or-name>] [--json]\n\nList Skills & Extensions, everywhere and for one Connected Folder.\n`;
+  if (normalizedTopic === "tasks" || normalizedTopic === "tasks list") return `${header}\n\nUsage: ${executable} tasks list [--connected-folder <id-or-name>] [--json]\n\nList active Worker turns and Chat compactions in the Connected Folder containing this directory. Outside every Connected Folder, pass --connected-folder <id-or-name>.\n`;
   if (normalizedTopic === "chat" || normalizedTopic?.startsWith("chat ")) {
     return [
       header,
@@ -177,8 +175,9 @@ export function ampleFileCliHelp(productName = "AmpleFile", topic?: string): str
       `       ${executable} chat resume --connected-folder <id-or-name> --conversation <id> [--json]`,
       `       ${executable} chat compact --connected-folder <id-or-name> --conversation <id> [--json]`,
       `       ${executable} chat children --connected-folder <id> --task <own-task-id> --json`,
-      `       ${executable} chat steer --connected-folder <id-or-name> --conversation <id> [--task <own-task-id>] (--message <text> | --message-file <path>) [--json]`,
-      `       ${executable} chat copy --connected-folder <id-or-name> --conversation <id> [--title <title>] [--task <own-task-id>] [--message <text> | --message-file <path>] [--json]`,
+      `       ${executable} chat steer --connected-folder <id-or-name> --target-task <running-task-id> [--task <own-task-id>] (--message <text> | --message-file <path>) [--json]`,
+      `       ${executable} chat copy --connected-folder <id-or-name> --conversation <id> [--title <title>] [--message <text> | --message-file <path>] [--json]`,
+      `       ${executable} chat copy --connected-folder <id-or-name> --conversation <id> --task <own-task-id> (--message <text> | --message-file <path>) [--title <title>] [--json]`,
       `       ${executable} chat report --connected-folder <id-or-name> --task <id> (--summary <text> | --summary-file <path>) [--data <json-or-@path>] [--file <connected-folder-path>]... [--outcome <succeeded|partial|failed>] [--json]`,
       `       ${executable} chat ask --connected-folder <id-or-name> --task <id> (--question <text> | --question-file <path>) [--option <choice>]... [--asynchronous] [--to <person|parent>] [--json]`,
       `       ${executable} chat answer --connected-folder <id-or-name> --question <id> (--answer <text> | --answer-file <path>) [--json]`,
@@ -212,7 +211,7 @@ export function ampleFileCliHelp(productName = "AmpleFile", topic?: string): str
       `       ${executable} chat answer --connected-folder <id-or-name> --question <id> (--answer <text> | --answer-file <path>) [--json]`,
       `       ${executable} chat handoff --connected-folder <id-or-name> --task <own-task-id> --to-connected-folder <id-or-name> [--to-conversation <id>] (--message <text> | --message-file <path>) [--file <connected-folder-path>]... [--json]`,
       `       ${executable} chat wait --connected-folder <id-or-name> --task <id> [--parent-task <own-task-id>] [--timeout <seconds>] [--json]`,
-      `       ${executable} chat steer --connected-folder <id-or-name> --conversation <id> --task <own-task-id> (--message <text> | --message-file <path>) [--json]`,
+      `       ${executable} chat steer --connected-folder <id-or-name> --target-task <running-task-id> --task <own-task-id> (--message <text> | --message-file <path>) [--json]`,
       `       ${executable} chat copy --connected-folder <id-or-name> --conversation <id> --task <own-task-id> (--message <text> | --message-file <path>) [--title <title>] [--json]`,
       `       ${executable} agent ask --task <own-task-id> (--question <text> | --question-file <path>) [--option <choice>]... [--asynchronous] [--json]`,
       `       ${executable} agent answer --question <id> (--answer <text> | --answer-file <path>) [--json]`,
@@ -367,7 +366,15 @@ export function ampleFileCliHelp(productName = "AmpleFile", topic?: string): str
     ].join("\n");
   }
   if (normalizedTopic === "worktrees" || normalizedTopic?.startsWith("worktrees ")) {
-    return ["Managed Git working copies", "", `Usage: ${executable} worktrees manage --connected-folder <source-id> --task <own-task-id> --action create|list|archive|restore [--ref <committed-ref>] [--id <copy-id>] --json`, "", "Creation pins a committed revision and registers an isolated Connected Folder. Archive retains every file and Git history; restore re-registers the same copy. Active work refuses archive. Changes are never automatically merged."].join("\n");
+    const manage = `${executable} worktrees manage --connected-folder <source-id> --task <own-task-id>`;
+    return [header, "",
+      `Usage: ${manage} --action create [--ref <committed-ref>] [--json]`,
+      `       ${manage} --action list [--json]`,
+      `       ${manage} --action archive --id <copy-id> [--json]`,
+      `       ${manage} --action restore --id <copy-id> [--json]`, "",
+      "Create a Connected Folder at a committed Git ref. List shows the working copy ids.",
+      "Archive refuses active work. Restore reconnects the same copy. Changes are never automatically merged.",
+    ].join("\n");
   }
   if (normalizedTopic === "jobs" || normalizedTopic?.startsWith("jobs ")) {
     return [
@@ -409,7 +416,7 @@ export function ampleFileCliHelp(productName = "AmpleFile", topic?: string): str
     ].join("\n");
   }
   if (normalizedTopic === "chats" || normalizedTopic === "chats list") return `${header}\n\nUsage: ${executable} chats list --connected-folder <id-or-name> [--json]\n\nList a Connected Folder's Chats. Needs the AmpleFile app running.\n`;
-  if (normalizedTopic === "agent" || normalizedTopic?.startsWith("manage ")) {
+  if (normalizedTopic === "agent" || normalizedTopic?.startsWith("agent ")) {
     return [
       header,
       "",
@@ -452,11 +459,11 @@ export function ampleFileCliHelp(productName = "AmpleFile", topic?: string): str
       `       ${executable} connected-folders unregister --connected-folder <id-or-name> [--json]`,
       `       ${executable} connected-folders delete --connected-folder <id-or-name> [--json]`,
       `       ${executable} connected-folders appearance apply --connected-folder <id-or-name> --proposal <path> [--json]`,
-      `       ${executable} connected-folders appearance apply --connected-folder <id-or-name> [--banner-image <path>] [--icon <name>] [--color <#rrggbb>] [--json]`,
+      `       ${executable} connected-folders appearance apply --connected-folder <id-or-name> (--banner-image <path> | --icon <name> | --color <#rrggbb>)... [--json]`,
       `       ${executable} connected-folders appearance reset --connected-folder <id-or-name> [--json]`,
       `       ${executable} connected-folders appearance undo --connected-folder <id-or-name> [--json]`,
       `       ${executable} connected-folders role show --connected-folder <id-or-name> [--json]`,
-      `       ${executable} connected-folders role set --connected-folder <id-or-name> [--purpose <text>] [--ask-for <text>]... [--produces <text>]... [--accepts <text>]... [--json]`,
+      `       ${executable} connected-folders role set --connected-folder <id-or-name> (--purpose <text> | --ask-for <text> | --produces <text> | --accepts <text>)... [--json]`,
       `       ${executable} connected-folders role clear --connected-folder <id-or-name> [--json]`,
       `       ${executable} connected-folders worker show --connected-folder <id-or-name> [--json]`,
       `       ${executable} connected-folders worker model --connected-folder <id-or-name> --provider <id> --model <id> [--json]`,
@@ -479,7 +486,7 @@ export function ampleFileCliHelp(productName = "AmpleFile", topic?: string): str
       "while worker instructions affect subsequent turns; --append adds one",
       "line after the current instructions and skips an exact repeat.",
       "Provider connections",
-      "and credentials stay in Settings → AI Models.",
+      "and credentials stay in Settings → AI Providers.",
       "",
     ].join("\n");
   }
@@ -488,7 +495,7 @@ export function ampleFileCliHelp(productName = "AmpleFile", topic?: string): str
       header,
       "",
       `Usage: ${executable} files add --connected-folder <id-or-name> --from <path> [--from <path>...] [--to <folder-in-connected-folder>] [--json]`,
-      `       ${executable} files move --connected-folder <id-or-name> --from <connected-folder-path> --to <folder-in-connected-folder> [--json]`,
+      `       ${executable} files move --connected-folder <id-or-name> --path <connected-folder-path> --to <folder-in-connected-folder> [--json]`,
       `       ${executable} files rename --connected-folder <id-or-name> --path <connected-folder-path> --name <new-name> [--json]`,
       `       ${executable} files delete --connected-folder <id-or-name> --path <connected-folder-path> [--json]`,
       `       ${executable} files mkdir --connected-folder <id-or-name> --path <folder-in-connected-folder> [--json]`,
@@ -579,32 +586,6 @@ export function ampleFileCliHelp(productName = "AmpleFile", topic?: string): str
       "",
     ].join("\n");
   }
-  if (normalizedTopic === "tools" || normalizedTopic?.startsWith("tools ")) {
-    return [
-      header,
-      "",
-      `Usage: ${executable} tools import-skill --scope <everywhere|connected-folder> [--connected-folder <id-or-name>] --from <skill-path> [--json]`,
-      `       ${executable} tools install --scope <everywhere|connected-folder> [--connected-folder <id-or-name>] (--id <catalog-id> | --source <package-source>) [--json]`,
-      `       ${executable} tools enable|disable --scope <everywhere|connected-folder> [--connected-folder <id-or-name>] --kind <extensions|skills|prompts|themes> --path <resource-path> [--json]`,
-      `       ${executable} tools update --scope <everywhere|connected-folder> [--connected-folder <id-or-name>] --source <package-source> [--json]`,
-      `       ${executable} tools remove-skill --scope <everywhere|connected-folder> [--connected-folder <id-or-name>] --path <installed-skill-path> [--json]`,
-      `       ${executable} tools remove --scope <everywhere|connected-folder> [--connected-folder <id-or-name>] --source <package-source> [--json]`,
-      "",
-      "Manage Skills & Extensions. --scope everywhere puts them in every",
-      "Connected Folder and the AmpleFile Agent (Everywhere) and forbids",
-      "--connected-folder; --scope connected-folder keeps them in one Connected Folder (This",
-      "Connected Folder only) and requires an explicit --connected-folder. import-skill",
-      "copies in a Skill; install adds a package by catalog id or source;",
-      "enable and disable turn one installed extension, skill, prompt, or",
-      "theme on or off by its path without removing it; update refreshes a",
-      "package; remove uninstalls an installed package by source.",
-      "remove-skill moves one imported Skill to Recently Deleted. Use the installed",
-      "SKILL.md path at the end of the Skill id in capabilities list --json, or",
-      "the folder that contains that file.",
-      "Every verb runs immediately with a receipt. Needs the AmpleFile app running.",
-      "",
-    ].join("\n");
-  }
   if (normalizedTopic === "automations" || normalizedTopic?.startsWith("automations ")) {
     return [
       header,
@@ -644,8 +625,8 @@ export function ampleFileCliHelp(productName = "AmpleFile", topic?: string): str
       "or modification time, never metadata, a rename, or a removal. Observers pause",
       "during automation runs; afterward, new files that arrived meanwhile start one",
       "follow-up run. Edits and renames made during a run start nothing, and neither",
-      "do files a run places itself anywhere in a step's request: Pi's write and",
-      "edit tools, generated images, a files step, and AmpleFile verbs in the",
+      "do files a run places itself anywhere in a step's request: file edits the harness",
+      "reports, generated images, a files step, and AmpleFile verbs in the",
       "folders that work runs in. A file placed by anything AmpleFile does not",
       "record as the run's work, such as a raw shell command, an Extension's tool,",
       "or a browser download, can start one follow-up run of each watching",
@@ -676,7 +657,7 @@ export function ampleFileCliHelp(productName = "AmpleFile", topic?: string): str
       "",
     ].join("\n");
   }
-  if (normalizedTopic === "recently-deleted" || normalizedTopic?.startsWith("trash ")) {
+  if (normalizedTopic === "recently-deleted" || normalizedTopic?.startsWith("recently-deleted ")) {
     return [
       header,
       "",
@@ -685,12 +666,11 @@ export function ampleFileCliHelp(productName = "AmpleFile", topic?: string): str
       "",
       "Recently Deleted holds what a delete could not leave to History: files",
       "and folders History could not keep a copy of, deleted managed",
-      "Connected Folders, and removed imported Skills. list shows what is",
+      "Connected Folders, and deleted Chats. list shows what is",
       "waiting and when it will be removed (30 days by default; change that in",
       "Settings → Recently Deleted). restore puts an item back where it came",
-      "from, renaming it if something else now has that name; a Skill goes back",
-      "to its own scope and path, and waits while a Skill of the same name is",
-      "installed there. An item that cannot be put back says why in list.",
+      "from, renaming it if something else now has that name. An item that",
+      "cannot be put back says why in list.",
       "Nothing empties Recently Deleted early. Needs the AmpleFile app running.",
       "",
     ].join("\n");
@@ -698,7 +678,7 @@ export function ampleFileCliHelp(productName = "AmpleFile", topic?: string): str
   return [
     header,
     "",
-    `Usage: ${executable} [--json] <command> [--connected-folder <id-or-name>]`,
+    `Usage: ${executable} [--json] <command> [options]`,
     "",
     "With --json, successful replies go to stdout and errors go to stderr.",
     "",
@@ -706,8 +686,7 @@ export function ampleFileCliHelp(productName = "AmpleFile", topic?: string): str
     "  context             Show the resolved Connected Folder and host context",
     "  connected-folders list",
     "                      List Connected Folders",
-    "  tasks list          List host-managed tasks",
-    "  capabilities list   List Skills & Extensions, everywhere and per Connected Folder",
+    "  tasks list          List active tasks in one Connected Folder",
     "  version             Show the installed AmpleFile version",
     "  skill               Print the skill file that teaches another AI agent this command",
     "  help [command]      Show command help",
@@ -715,7 +694,7 @@ export function ampleFileCliHelp(productName = "AmpleFile", topic?: string): str
     "Act commands (need the AmpleFile app running; Connected Folder commands take --connected-folder):",
     "  chat create|send|status|result|wait|abort|rename|snooze|archive|resume|compact",
     "                      Start, continue, follow, curate, or compact a Worker Chat",
-    "  chat report|ask|answer|handoff",
+    "  chat report|ask|answer|handoff|children|steer|copy",
     "                      Hand results, questions, answers, and work between Connected Folders",
     "  chats list          List a Connected Folder's Chats",
     "  agent send|ask|answer|status|result|wait|stop|abort|list|overview",
@@ -730,9 +709,7 @@ export function ampleFileCliHelp(productName = "AmpleFile", topic?: string): str
     "  connected-folders role show|set|clear",
     "  connected-folders worker show|model|instructions",
     "                      Create, manage, restyle, or configure Connected Folders and their Workers",
-    "  tools import-skill|install|enable|disable|update|remove|remove-skill",
-    "                      Manage Skills & Extensions",
-    "  automations enable|list|show|run|status|wait|stop|disable|delete|receipts",
+    "  automations enable|list|show|models|run|status|wait|stop|disable|delete|receipts",
     "                      Declared steps that run across Connected Folders on a trigger",
     "  recently-deleted list|restore",
     "                      Bring back what was deleted",
@@ -745,8 +722,8 @@ export function ampleFileCliHelp(productName = "AmpleFile", topic?: string): str
     "Every act verb runs immediately and leaves a receipt in the act",
     "journal, under the command's request id. Send a command under your own",
     `id with --request-id <uuid> to read its receipt later ('${executable} help receipts').`,
-    "Mutating act verbs accept --parent-task <id> to record which",
-    "AmpleFile Agent request they belong to. Act tokens and provider",
+    "An act reply gives its receiptId in JSON or its Receipt in Terminal.",
+    "Act tokens and provider",
     "credentials are local setup: this CLI refuses them.",
     "",
     "Options:",
@@ -795,8 +772,6 @@ async function runCommand(
       return { command: command.name, data: connectedFoldersJson(await kernel.listConnectedFolders(actor, { connectedFolder: command.connectedFolder })) };
     case "tasks.list":
       return { command: command.name, data: tasksJson(await kernel.listTasks(actor, { connectedFolder: command.connectedFolder })) };
-    case "capabilities.list":
-      return { command: command.name, data: capabilitiesJson(await kernel.listCapabilities(actor, { connectedFolder: command.connectedFolder })) };
   }
 }
 
@@ -815,9 +790,7 @@ function humanOutput(result: AmpleFileCliCommandResult, options: AmpleFileCliExe
     case "connected-folders.list":
       return humanConnectedFolders((result.data as unknown as { connectedFolders: AmpleFileCliConnectedFolderSummary[] }).connectedFolders);
     case "tasks.list":
-      return humanTasks((result.data as unknown as { tasks: AmpleFileCliTaskSummary[] }).tasks);
-    case "capabilities.list":
-      return humanCapabilities((result.data as unknown as { capabilities: AmpleFileCliCapabilitySummary[] }).capabilities);
+      return humanTasks(result.data as unknown as AmpleFileCliTasksSnapshot);
     default:
       return `${options.productName ?? "AmpleFile"}\n`;
   }
@@ -836,30 +809,17 @@ function connectedFoldersJson(values: AmpleFileCliConnectedFolderSummary[]): Amp
   return { connectedFolders: values.map(connectedFolderJson), total: values.length };
 }
 
-function tasksJson(values: AmpleFileCliTaskSummary[]): AmpleFileCliJson {
+function tasksJson({ connectedFolderId, tasks }: AmpleFileCliTasksSnapshot): AmpleFileCliJson {
   return {
-    tasks: values.map((item) => ({
+    connectedFolderId,
+    tasks: tasks.map((item) => ({
       id: item.id,
       label: item.label,
       status: item.status,
       connectedFolderId: item.connectedFolderId ?? null,
       updatedAt: item.updatedAt ?? null,
     })),
-    total: values.length,
-  };
-}
-
-function capabilitiesJson(values: AmpleFileCliCapabilitySummary[]): AmpleFileCliJson {
-  return {
-    capabilities: values.map((item) => ({
-      id: item.id,
-      name: item.name,
-      kind: item.kind,
-      scope: item.scope,
-      status: item.status ?? null,
-      source: item.source ?? null,
-    })),
-    total: values.length,
+    total: tasks.length,
   };
 }
 
@@ -892,14 +852,10 @@ function humanConnectedFolders(values: AmpleFileCliConnectedFolderSummary[]): st
   return `${values.map((item) => `- ${terminalText(item.name)} [${terminalText(item.id)}]${item.connectedFolderRoot ? ` — ${terminalText(item.connectedFolderRoot)}` : ""}${item.active ? " (active)" : ""}${item.rolePurpose ? ` — ${terminalText(item.rolePurpose)}` : ""}`).join("\n")}\n`;
 }
 
-function humanTasks(values: AmpleFileCliTaskSummary[]): string {
-  if (!values.length) return "No tasks found.\n";
-  return `${values.map((item) => `- ${terminalText(item.label)} [${terminalText(item.status)}] (${terminalText(item.id)})${item.connectedFolderId ? ` — Connected Folder ${terminalText(item.connectedFolderId)}` : ""}`).join("\n")}\n`;
-}
-
-function humanCapabilities(values: AmpleFileCliCapabilitySummary[]): string {
-  if (!values.length) return "No capabilities found.\n";
-  return `${values.map((item) => `- ${terminalText(item.name)} [${terminalText(item.kind)}, ${terminalText(item.scope)}${item.status ? `, ${terminalText(item.status)}` : ""}]${item.source ? ` — ${terminalText(item.source)}` : ""}`).join("\n")}\n`;
+function humanTasks({ connectedFolderId, tasks }: AmpleFileCliTasksSnapshot): string {
+  if (!connectedFolderId) return "This directory is outside every Connected Folder. Pass --connected-folder <id-or-name> to list its tasks.\n";
+  if (!tasks.length) return `No active tasks in Connected Folder ${terminalText(connectedFolderId)}.\n`;
+  return `${tasks.map((item) => `- ${terminalText(item.label)} [${terminalText(item.status)}] (${terminalText(item.id)})${item.connectedFolderId ? ` — Connected Folder ${terminalText(item.connectedFolderId)}` : ""}`).join("\n")}\n`;
 }
 
 function terminalText(value: unknown): string {

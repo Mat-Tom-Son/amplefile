@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 
-import type { AmpleFileSchedulerClock } from "../src/local/agent/amplefile-scheduler-service.js";
+import type { AmpleFileSchedulerClock } from "../src/local/automations/amplefile-scheduler-service.js";
 import {
   normalizeAmpleFileAutomationDeclaration,
   ampleFileAutomationBounds,
@@ -142,18 +142,13 @@ class FakeFolder {
 
 class FakePorts implements AmpleFileAutomationHopPorts {
   readonly messages: Array<{ automationId: string; message: string }> = [];
-  /**
-   * Runs inside the chat hop, before it settles; a test can edit the folder
-   * here, and return the device and inode of files the turn's own write tool
-   * placed.
-   */
-  onChat: (context: AmpleFileAutomationHopContext) => Promise<string[] | void> | string[] | void = () => undefined;
+  /** Runs inside the chat hop, before it settles; a test can edit the folder here. */
+  onChat: (context: AmpleFileAutomationHopContext) => Promise<void> | void = () => undefined;
 
   async chat(_step: AmpleFileAutomationChatStep, message: string, context: AmpleFileAutomationHopContext): Promise<AmpleFileAutomationChatHopResult> {
     this.messages.push({ automationId: context.automationId, message });
-    const placed = await this.onChat(context);
+    await this.onChat(context);
     return {
-      ...(placed?.length ? { placedFileIds: placed } : {}),
       conversationId: `conversation-${context.runId}`,
       turnTaskId: `turn-${context.runId}`,
       outcome: context.signal.aborted ? "aborted" : "succeeded",
@@ -653,9 +648,9 @@ test("a run that starts before the first look still leaves the catch-up owed, wi
   });
   harness.ports.onChat = (context) => {
     if (context.automationId !== "automation-other-writer") return;
-    // Pi's write tool: the step reports the file as its own.
+    // The harness's write tool: the host notes the file as the run's own while the step runs.
     harness.folder.write("Screenshots/chart-from-another-run.png");
-    return [harness.folder.id("Screenshots/chart-from-another-run.png")];
+    harness.service.notePlacedFiles({ connectedFolderId: connectedFolderA, fileIds: [harness.folder.id("Screenshots/chart-from-another-run.png")] });
   };
 
   harness.quit();

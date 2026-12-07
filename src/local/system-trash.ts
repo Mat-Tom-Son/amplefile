@@ -1,10 +1,12 @@
 import { createHmac, randomBytes } from "node:crypto";
-import { constants } from "node:fs";
-import { link, lstat, mkdir, open, readdir, readFile, readlink, realpath, rename, rmdir, symlink, unlink } from "node:fs/promises";
+import { constants, type Stats } from "node:fs";
+import { lstat, mkdir, open, readdir, readFile, realpath, rmdir, unlink } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 
-import { copyInto, freeDestination, placeFolderWithoutReplacing, removeOwnedItem } from "./file-transfer.js";
+import { withOrdinaryDirectory } from "./ordinary-directory.js";
+import { renameWithoutReplacing } from "./exclusive-rename.js";
+import { copyItemTo, freeDestination, renameInto, removeOwnedItem, verifyRecoveryCopy, checkedMoveCopyUnchanged } from "./file-transfer.js";
 import { isAlwaysHiddenConnectedFolderEntry } from "./connected-folder-ignore.js";
 import { isFileOperationCancelled, untrackedFileOperation, type FileOperationControl } from "./file-operations.js";
 import { listMacTrashTops, mountCalls, parseMountInfo, type MountCalls } from "./volumes.js";
@@ -133,8 +135,8 @@ export class TrashError extends Error {
 
 const idKey = randomBytes(32);
 
-function trashItemId(root: string, trashName: string): string {
-  return `trash-${createHmac("sha256", idKey).update(`${root}\0${trashName}`).digest("base64url").slice(0, 27)}`;
+function trashItemId(root: string, trashName: string, info: Stats): string {
+  return `trash-${createHmac("sha256", idKey).update(`${root}\0${trashName}\0${info.dev}:${info.ino}:${info.birthtimeMs}`).digest("base64url").slice(0, 27)}`;
 }
 
 function currentUid(options: TrashOptions): number {
@@ -332,7 +334,8 @@ async function trashEntries(directory: TrashDirectory, limit: number): Promise<{
     const trashName = entry.name.slice(0, -".trashinfo".length);
     if (!trashName || trashName === "." || trashName === ".." || trashName.includes("/") || trashName.includes("�")) continue;
     if (entries.length >= limit) { truncated = true; break; }
-    entries.push({ directory, trashName, id: trashItemId(directory.root, trashName) });
+    const info = await lstat(join(directory.root, "files", trashName)).catch(() => null);
+    if (info) entries.push({ directory, trashName, id: trashItemId(directory.root, trashName, info) });
   }
   return { entries, truncated };
 }
@@ -432,7 +435,7 @@ async function describeEntry(entry: TrashEntry, sizes: Map<string, { size: numbe
     sizeBytes = cached && infoTime !== null && cached.mtime === infoTime ? cached.size : await measureFolder(itemPath, budget);
   }
   return {
-    id: entry.id,
+    id: trashItemId(entry.directory.root, entry.trashName, info),
     name: parsed.originalPath ? basename(parsed.originalPath) : entry.trashName,
     originalPath: parsed.originalPath,
     deletedAt: parsed.deletedAt,
@@ -541,7 +544,7 @@ async function listMacTrash(options: TrashOptions): Promise<TrashListing> {
       const stats = await lstat(itemPath).catch(() => null);
       if (!stats) continue;
       items.push({
-        id: trashItemId(source.root, name.name),
+        id: trashItemId(source.root, name.name, stats),
         name: name.name,
         originalPath: null,
         deletedAt: null,
@@ -562,6 +565,7 @@ async function listMacTrash(options: TrashOptions): Promise<TrashListing> {
 
 /** A Trash item found again by its id, with its record. */
 export interface FoundTrashItem {
+  id: string;
   directory: TrashDirectory;
   trashName: string;
   itemPath: string;
@@ -582,11 +586,11 @@ export async function findTrashItem(id: string, givenOptions: TrashOptions = {})
     if (!entry) continue;
     const itemPath = join(directory.root, "files", entry.trashName);
     const stats = await lstat(itemPath).catch(() => null);
-    if (!stats) return null;
+    if (!stats || trashItemId(directory.root, entry.trashName, stats) !== id) return null;
     const infoPath = join(directory.root, "info", `${entry.trashName}.trashinfo`);
     const text = await readInfoFile(infoPath);
     const info = text === null ? { originalPath: null, deletedAt: null, problem: "Its Trash record can’t be read." } : parseTrashInfo(text, directory.base);
-    return { directory, trashName: entry.trashName, itemPath, infoPath, info, kind: kindOf(stats) };
+    return { id, directory, trashName: entry.trashName, itemPath, infoPath, info, kind: kindOf(stats) };
   }
   return null;
 }
@@ -699,17 +703,7 @@ export interface PutBackResult {
   recreatedFolders: string[];
 }
 
-/** Codes that mean the filesystem cannot make hard links (FAT, exFAT, some network shares). */
-const noHardLinks = new Set(["EPERM", "ENOTSUP", "EOPNOTSUPP", "EMLINK", "ENOSYS", "EACCES"]);
-
-/**
- * Moves the item to its planned place without ever replacing anything: a
- * folder by claiming its name first, a file by a hard link that fails on a
- * taken name. On a disk without hard links, a file is renamed to a name found
- * free a moment before. When the item's place is on another disk, it is
- * copied whole and only then leaves the Trash. Its record goes last, so a
- * failure leaves it in the Trash as it was.
- */
+/** Restore to an unoccupied name. Remove the Trash record only after the item is back. */
 export async function performPutBack(item: FoundTrashItem, plan: PutBackPlan): Promise<PutBackResult> {
   const recreatedFolders: string[] = [];
   try {
@@ -717,6 +711,7 @@ export async function performPutBack(item: FoundTrashItem, plan: PutBackPlan): P
       await mkdir(folder);
       recreatedFolders.push(folder);
     }
+    if (trashItemId(item.directory.root, item.trashName, await lstat(item.itemPath)) !== item.id) throw new TrashError(409, "The Trash item changed. Refresh the Trash and choose it again.");
     const destination = await placeWithoutReplacing(item, plan);
     // The item is back; its record goes now (a leftover record is ignored by every Trash reader).
     await unlink(item.infoPath).catch(() => undefined);
@@ -729,92 +724,25 @@ export async function performPutBack(item: FoundTrashItem, plan: PutBackPlan): P
 }
 
 async function placeWithoutReplacing(item: FoundTrashItem, plan: PutBackPlan): Promise<string> {
-  const current = await lstat(item.itemPath);
-  if (current.isSymbolicLink()) return placeLinkWithoutReplacing(item, plan);
-  if (current.isDirectory()) {
-    try {
-      return await placeFolderWithoutReplacing(item.itemPath, plan.parent, plan.name);
-    } catch (error) {
-      if ((error as { code?: string }).code !== "EXDEV") throw error;
-      return copyOutOfTrash(item, plan);
-    }
+  try {
+    return await renameInto(item.itemPath, plan.parent, plan.name);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
+    return copyOutOfTrash(item, plan);
   }
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    const destination = await freeDestination(plan.parent, plan.name);
-    try {
-      await link(item.itemPath, destination);
-    } catch (error) {
-      const code = (error as { code?: string }).code ?? "";
-      if (code === "EEXIST") continue;
-      if (code === "EXDEV") return copyOutOfTrash(item, plan);
-      if (!noHardLinks.has(code)) throw error;
-      // No hard links on this disk: the name was free a moment ago.
-      if (await lstat(destination).then(() => true, () => false)) continue;
-      await rename(item.itemPath, destination);
-      return destination;
-    }
-    await unlink(item.itemPath).catch(async (error) => {
-      // The item is in both places; take back the new name so it stays one item in the Trash.
-      await unlink(destination).catch(() => undefined);
-      throw error;
-    });
-    return destination;
-  }
-  throw new TrashError(409, `There are too many copies of “${plan.name}” there already.`);
 }
 
-/**
- * A link is made again where it goes, pointing where it did, then leaves the
- * Trash. Making a link claims its name as a hard link does (a taken name fails
- * with EEXIST), and it never follows the link: a Mac's link() would, and give
- * back a second name for whatever the link points to.
- */
-async function placeLinkWithoutReplacing(item: FoundTrashItem, plan: PutBackPlan): Promise<string> {
-  const target = await readlink(item.itemPath);
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    const destination = await freeDestination(plan.parent, plan.name);
-    try {
-      await symlink(target, destination);
-    } catch (error) {
-      if ((error as { code?: string }).code === "EEXIST") continue;
-      throw error;
-    }
-    await unlink(item.itemPath).catch(async (error) => {
-      // The link is in both places; take back the new one so it stays one item in the Trash.
-      await unlink(destination).catch(() => undefined);
-      throw error;
-    });
-    return destination;
-  }
-  throw new TrashError(409, `There are too many copies of “${plan.name}” there already.`);
-}
-
-/**
- * Across disks: the item is renamed, inside the Trash, into a working folder
- * under its own name, copied whole to its place, and only then removed from
- * the Trash. A failed copy is taken back and the item returns to its name in
- * the Trash.
- */
+/** Across disks the original remains in its Trash slot until the complete copy is verified. */
 async function copyOutOfTrash(item: FoundTrashItem, plan: PutBackPlan): Promise<string> {
-  const working = join(item.directory.root, "files", `.AmpleFile-put-back-${randomBytes(6).toString("hex")}`);
-  await mkdir(working);
-  const staged = join(working, plan.name);
+  const destination = await freeDestination(plan.parent, plan.name);
+  await copyItemTo(item.itemPath, destination, { withIdentity: true });
   try {
-    await rename(item.itemPath, staged);
+    const checked = await verifyRecoveryCopy(item.itemPath, destination);
+    if (!await checkedMoveCopyUnchanged(checked)) throw new Error("The Trash item changed during the copy.");
+    await removeOwnedItem(item.itemPath);
   } catch (error) {
-    await rmdir(working).catch(() => undefined);
-    throw error;
+    throw new TrashError(409, `Put Back left a copy at ${destination}. Check that copy and the original in the Trash before trying again. ${deletionMessage(error)}`);
   }
-  let destination: string;
-  try {
-    destination = await copyInto(staged, plan.parent, { withIdentity: true });
-  } catch (error) {
-    await rename(staged, item.itemPath).catch(() => undefined);
-    await rmdir(working).catch(() => undefined);
-    throw error;
-  }
-  await removeOwnedItem(staged).catch(() => undefined);
-  await rmdir(working).catch(() => undefined);
   return destination;
 }
 
@@ -825,7 +753,7 @@ async function copyOutOfTrash(item: FoundTrashItem, plan: PutBackPlan): Promise<
  */
 export async function returnToTrash(item: FoundTrashItem, result: PutBackResult, recordText: string): Promise<boolean> {
   // An item copied from another disk stays where it was put back; the caller says so.
-  if (!await rename(result.path, item.itemPath).then(() => true, () => false)) return false;
+  if (!await lstat(result.path).then((info) => renameWithoutReplacing(result.path, item.itemPath, info)).then(() => true, () => false)) return false;
   const handle = await open(item.infoPath, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600).catch(() => null);
   if (handle) {
     try { await handle.writeFile(recordText, "utf8"); } finally { await handle.close().catch(() => undefined); }
@@ -901,9 +829,6 @@ interface TrashSlot {
   infoPath: string | null;
 }
 
-/** Working folders Put Back uses inside a trash folder; deletion leaves them alone. */
-const putBackWorkingPrefix = ".AmpleFile-put-back-";
-
 async function linuxSlots(options: TrashOptions, includeUnrecorded: boolean): Promise<{ slots: TrashSlot[]; strayRecords: string[] }> {
   const slots: TrashSlot[] = [];
   const strayRecords: string[] = [];
@@ -927,8 +852,10 @@ async function linuxSlots(options: TrashOptions, includeUnrecorded: boolean): Pr
     if (!includeUnrecorded) continue;
     // Emptying takes everything in files/, recorded or not, and any record a reader could not pair.
     for (const name of await readdir(holder).catch(() => [] as string[])) {
-      if (recorded.has(name) || name.startsWith(putBackWorkingPrefix) || name.includes("�")) continue;
-      slots.push({ id: trashItemId(directory.root, name), name, originalPath: null, root: directory.root, holder, holderReal, itemName: name, infoPath: null });
+      if (recorded.has(name) || name.includes("�")) continue;
+      const info = await lstat(join(holder, name)).catch(() => null);
+      if (!info) continue;
+      slots.push({ id: trashItemId(directory.root, name, info), name, originalPath: null, root: directory.root, holder, holderReal, itemName: name, infoPath: null });
       const record = join(directory.root, "info", `${name}.trashinfo`);
       if (await lstat(record).then(() => true, () => false)) slots[slots.length - 1]!.infoPath = record;
     }
@@ -947,10 +874,12 @@ async function macSlots(options: TrashOptions): Promise<{ slots: TrashSlot[]; un
   const home = resolve(options.home ?? homedir());
   const uid = currentUid(options);
   const slots: TrashSlot[] = [];
-  const add = (root: string, holderReal: string, names: readonly string[]) => {
+  const add = async (root: string, holderReal: string, names: readonly string[]) => {
     for (const name of names) {
       if (name === ".DS_Store" || name.includes("�")) continue;
-      slots.push({ id: trashItemId(root, name), name, originalPath: null, root, holder: root, holderReal, itemName: name, infoPath: null });
+      const info = await lstat(join(holderReal, name)).catch(() => null);
+      if (!info) continue;
+      slots.push({ id: trashItemId(root, name, info), name, originalPath: null, root, holder: root, holderReal, itemName: name, infoPath: null });
     }
   };
   const homeRoot = join(home, ".Trash");
@@ -965,13 +894,13 @@ async function macSlots(options: TrashOptions): Promise<{ slots: TrashSlot[]; un
       }
     }
     const holderReal = names && await realpath(homeRoot).catch(() => null);
-    if (names && holderReal) add(homeRoot, holderReal, names);
+    if (names && holderReal) await add(homeRoot, holderReal, names);
   }
   const unavailableVolumes: string[] = [];
   for (const top of options.macVolumeTops ?? await listMacTrashTops()) {
     const read = await readMacVolumeTrash(top, uid, options.mountCalls ?? mountCalls);
     if (!read) unavailableVolumes.push(basename(top));
-    else if (read.value) add(read.value.root, read.value.holderReal, read.value.names.map((entry) => entry.name));
+    else if (read.value) await add(read.value.root, read.value.holderReal, read.value.names.map((entry) => entry.name));
   }
   return { slots, unavailableVolumes };
 }
@@ -985,16 +914,20 @@ async function stillInTrash(slot: TrashSlot): Promise<boolean> {
   if (!await realDirectory(slot.root) || !await realDirectory(slot.holder)) return false;
   if (await realpath(slot.holder).catch(() => null) !== slot.holderReal) return false;
   if (dirname(join(slot.holder, slot.itemName)) !== slot.holder) return false;
-  return lstat(join(slot.holder, slot.itemName)).then(() => true, () => false);
+  return true;
 }
 
-async function removeSlot(slot: TrashSlot): Promise<void> {
-  const path = join(slot.holder, slot.itemName);
-  // Removes a link as a link, and a folder whatever its modes; nothing below it is followed.
-  await removeOwnedItem(path);
-  if (await lstat(path).then(() => true, () => false)) throw new TrashError(500, "Part of it could not be removed.");
-  // The record goes after its item, so an interrupted removal never leaves an item without one.
-  if (slot.infoPath) await unlink(slot.infoPath).catch((error: { code?: string }) => { if (error.code !== "ENOENT") throw error; });
+async function removeSlot(slot: TrashSlot): Promise<boolean> {
+  if (!await stillInTrash(slot)) return false;
+  return withOrdinaryDirectory(slot.holderReal, [], async directory => {
+    const path = join(directory, slot.itemName);
+    const info = await lstat(path).catch((error: NodeJS.ErrnoException) => { if (error.code === "ENOENT") return null; throw error; });
+    if (!info || trashItemId(slot.root, slot.itemName, info) !== slot.id) return false;
+    await removeOwnedItem(path);
+    if (await lstat(path).then(() => true, () => false)) throw new TrashError(500, "Part of it could not be removed.");
+    if (slot.infoPath) await unlink(slot.infoPath).catch((error: NodeJS.ErrnoException) => { if (error.code !== "ENOENT") throw error; });
+    return true;
+  });
 }
 
 function deletionMessage(error: unknown): string {
@@ -1019,10 +952,9 @@ async function deleteSlots(slots: readonly TrashSlot[], operation: FileOperation
     }
     operation.current(slot.name);
     try {
-      if (!await stillInTrash(slot)) {
+      if (!await removeSlot(slot)) {
         result.notFound.push(slot.id);
       } else {
-        await removeSlot(slot);
         result.removed.push({ id: slot.id, name: slot.name, originalPath: slot.originalPath });
       }
     } catch (error) {

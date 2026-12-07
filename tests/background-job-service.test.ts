@@ -7,14 +7,12 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 
-import { DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES } from "@earendil-works/pi-coding-agent";
 
-import { ampleFileBackgroundJobLimits } from "../src/shared/amplefile-limits.js";
 import { describeJobState, AmpleFileJobLimitError, type AmpleFileJobRecord } from "../src/local/jobs/job-records.js";
 import { JobOutputWriter, readJobOutputPage, sanitizeJobOutput } from "../src/local/jobs/job-output.js";
 import { reapOrphanedJobProcesses, AmpleFileJobService, type AmpleFileJobServicePorts } from "../src/local/jobs/job-service.js";
 import { AmpleFileJobStore } from "../src/local/jobs/job-store.js";
-import { backgroundJobsForTurn } from "../src/local/api/background-jobs.js";
+import { backgroundJobsForTurn, evaluateTurnAndJobs } from "../src/local/api/background-jobs.js";
 import type { LocalApiState } from "../src/local/api/state.js";
 
 /**
@@ -84,9 +82,34 @@ function alive(pid: number): boolean {
   }
 }
 
-test("the read bounds are Pi's own bash bounds", () => {
-  assert.equal(ampleFileBackgroundJobLimits.readMaxLines, DEFAULT_MAX_LINES);
-  assert.equal(ampleFileBackgroundJobLimits.readMaxBytes, DEFAULT_MAX_BYTES);
+test("a turn ending during a job's History capture leaves its request working", async t => {
+  const capturing = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const jobsSettledThisRun = new Set<string>();
+  const h = await harness(t, { ports: {
+    captureHistory: async () => {
+      capturing.resolve();
+      await release.promise;
+      return { status: "captured", checkpointId: "post-job", fileCount: 0, skippedFileCount: 0, skippedByReason: {} };
+    },
+    afterSettle: job => { jobsSettledThisRun.add(job.jobId); },
+  } });
+  const job = await start(h, "exit 0");
+  const request = { requestId: job.requestId, owner: job, jobs: [{ jobId: job.jobId, state: "running" }] };
+  const state = { jobs: h.service, jobsSettledThisRun, requests: {
+    byTaskId: () => request, list: () => [request], continuationsEnabled: () => false,
+    settleJob: async (_id: string, result: { state: string }) => { request.jobs[0]!.state = result.state; },
+  } } as unknown as LocalApiState;
+  await capturing.promise;
+  try {
+    assert.equal(h.service.get(job.jobId)?.state, "exited");
+    await evaluateTurnAndJobs(state, job.taskId);
+    assert.equal(request.jobs[0]!.state, "running");
+  } finally { release.resolve(); }
+  await h.service.wait(job.jobId, { seconds: 10 });
+  jobsSettledThisRun.clear(); // The delivery window elapsed before the owning turn finished.
+  await evaluateTurnAndJobs(state, job.taskId);
+  assert.notEqual(request.jobs[0]!.state, "running");
 });
 
 test("a job runs in its folder, records its exit, captures History, and settles once", async (t) => {

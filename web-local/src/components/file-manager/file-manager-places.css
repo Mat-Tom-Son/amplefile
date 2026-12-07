@@ -64,6 +64,7 @@
   line-height: 1.4;
 }
 
+.fm-trash-recovery,
 .fm-trash-actions {
   display: flex;
   flex: none;
@@ -74,8 +75,7 @@
   color: var(--ui-danger, #d70015);
 }
 
-.fm-trash-progress,
-.fm-trash-note {
+.fm-trash-progress {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -114,6 +114,12 @@
   .fm-content.is-trash { --fm-columns: minmax(0, 1fr) 150px 74px; }
   .fm-content.is-trash .fm-col-where { display: none; }
 }
+
+@container fm-main (max-width: 460px) {
+  .fm-content.is-trash { --fm-columns: minmax(0, 1fr) 140px; }
+  .fm-content.is-trash .fm-col-size { display: none; }
+}
+
 
 /* A picture or PDF in its icon tile: the tile keeps its size, so windowing keeps its math. */
 .fm-tile-icon.has-thumbnail {
@@ -166,9 +172,4 @@
 /* The folder's list stays mounted while the Trash takes its place. */
 .fm-content[hidden] {
   display: none;
-}
-
-/* First run's Browse Files sits at the far left, before Back; the welcome can always be left for the file manager. */
-.fm-welcome-browse:not(:has(+ .fm-welcome-back)) {
-  margin-right: auto;
 }

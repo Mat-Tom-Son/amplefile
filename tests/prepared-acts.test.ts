@@ -18,18 +18,15 @@ const deletion = () => prepareAct({
 });
 
 test("prepareFoldAct refuses unknown kinds, unknown or malformed fields, and mismatched identities", () => {
-  // The closed vocabulary: the six kinds behind every verb that installs
-  // code, widens a power, or destroys data. There is no permanent file
+  // The closed vocabulary: the kinds behind every verb that widens a standing
+  // power or destroys data. There is no permanent file
   // deletion, desktop-served exposure, online page publishing, or Connected
   // Folder app act.
   assert.deepEqual([...PREPARED_ACT_KINDS].sort(), [
     "automation.enable",
-    "capability.package.install",
-    "capability.package.update",
-    "capability.resource.enabled",
-    "capability.skills.import",
     "connected-folder.delete-folder",
   ]);
+  assert.equal(PREPARED_ACT_KINDS.some((kind) => kind.startsWith("capability.")), false);
   assert.equal((PREPARED_ACT_KINDS as readonly string[]).includes("files.destroy"), false);
   assert.equal((PREPARED_ACT_KINDS as readonly string[]).includes("publish.viewer.expose"), false);
   assert.equal((PREPARED_ACT_KINDS as readonly string[]).includes("page.publish"), false);
@@ -58,19 +55,11 @@ test("prepareFoldAct refuses unknown kinds, unknown or malformed fields, and mis
     "INPUT_INVALID",
     /must name the same identity/,
   );
+  refused({ kind: "capability.skills.import" as never, parameters: {}, pins: {} }, "KIND_UNKNOWN", /fail closed/);
   refused(
-    {
-      kind: "capability.skills.import",
-      parameters: { source: "/skills/pack", scope: "connected-folder", connectedFolderId: "connected-folder-1" },
-      pins: { source: "/skills/pack", contentDigest: "d".repeat(64), skillNames: [] },
-    },
+    { kind: "automation.enable", parameters: { automationId: "automation-a" }, pins: { automationId: "automation-a" } },
     "INPUT_INVALID",
-    /pins\.skillNames must list 1-256 entries/,
-  );
-  refused(
-    { kind: "capability.package.install", parameters: { scope: "connected-folder" }, pins: { packageId: "p", version: "1", source: "npm:p", scope: "connected-folder", resourceSummary: "r" } },
-    "INPUT_INVALID",
-    /exactly one of source or catalogId/,
+    /pins\.declarationDigest is required/,
   );
 
   const act = deletion();
@@ -106,18 +95,13 @@ test("the executor fences, rechecks pins, wraps execution in one fold_act task, 
     },
     adapters: {
       "connected-folder.delete-folder": {
-        fenceScope: () => null,
-        recheckPins: () => null,
-        execute: async () => ({ detail: "deleted" }),
-      },
-      "capability.skills.import": {
         recheckPins: (_act, context) => (context as { mismatch?: string } | undefined)?.mismatch ?? null,
         execute: async (_act, context) => {
-          (context as { ran?: boolean }).ran = true;
-          return { detail: "imported" };
+          if (context) (context as { ran?: boolean }).ran = true;
+          return { detail: "deleted" };
         },
       },
-      "capability.package.install": {
+      "automation.enable": {
         recheckPins: () => null,
         execute: async () => {
           throw new Error("boom");
@@ -129,54 +113,48 @@ test("the executor fences, rechecks pins, wraps execution in one fold_act task, 
   // A Connected Folder–scoped act reserves the Connected Folder fence by default, rechecks its
   // pins inside it, and runs inside one fold_act task that is finished on
   // the way out; the effect names the task.
-  const skillsImport = prepareAct({
-    kind: "capability.skills.import",
-    parameters: { source: "/skills/pack", scope: "connected-folder", connectedFolderId: "connected-folder-1" },
-    pins: { source: "/skills/pack", contentDigest: "d".repeat(64), skillNames: ["tidy-notes"] },
-  });
   const context: { ran?: boolean } = {};
-  const effect = await executor.run({ act: skillsImport, requestId: "req-1", context });
-  assert.equal(effect.detail, "imported");
+  const effect = await executor.run({ act: deletion(), requestId: "req-1", context });
+  assert.equal(effect.detail, "deleted");
   assert.equal(effect.taskId, "task-1");
   assert.equal(context.ran, true);
   assert.deepEqual(scopes, [{ scope: "connected-folder", connectedFolderId: "connected-folder-1" }]);
-  assert.deepEqual(started, [{ requestId: "req-1", kind: "capability.skills.import", connectedFolderId: "connected-folder-1" }]);
+  assert.deepEqual(started, [{ requestId: "req-1", kind: "connected-folder.delete-folder", connectedFolderId: "connected-folder-1" }]);
   assert.deepEqual(finished, ["task-1"]);
 
   // A pin mismatch refuses before execute and starts no task.
-  const mismatch: { mismatch: string; ran?: boolean } = { mismatch: "the skill pack changed" };
+  const mismatch: { mismatch: string; ran?: boolean } = { mismatch: "the folder moved" };
   await assert.rejects(
-    () => executor.run({ act: skillsImport, requestId: "req-2", context: mismatch }),
-    (error: unknown) => error instanceof PreparedActError && error.code === "PIN_MISMATCH" && /skill pack changed/.test(error.message),
+    () => executor.run({ act: deletion(), requestId: "req-2", context: mismatch }),
+    (error: unknown) => error instanceof PreparedActError && error.code === "PIN_MISMATCH" && /folder moved/.test(error.message),
   );
   assert.equal(mismatch.ran, undefined);
   assert.equal(started.length, 1);
   assert.equal(scopes.length, 2, "the recheck happens inside the reserved fence");
 
-  // A null fence scope means the execution reserves its own fence.
-  await executor.run({ act: deletion(), requestId: "req-3" });
+  // A null fence scope means the execution reserves its own fence; a kind with no adapter refuses before anything runs.
+  const selfFenced = new PreparedActExecutor({
+    kernel,
+    fence: { async run(scope, operation) { scopes.push(scope); return await operation(); } },
+    adapters: { "connected-folder.delete-folder": { fenceScope: () => null, recheckPins: () => null, execute: async () => ({ detail: "deleted" }) } },
+  });
+  await selfFenced.run({ act: deletion(), requestId: "req-3" });
   assert.equal(scopes.length, 2);
   assert.deepEqual(started.at(-1), { requestId: "req-3", kind: "connected-folder.delete-folder", connectedFolderId: "connected-folder-1" });
 
-  // A connected-folder-less act reserves the global fence, and a throwing execution
+  // An act that names no Connected Folder reserves the global fence, and a throwing execution
   // still finishes its task.
-  const install = prepareAct({
-    kind: "capability.package.install",
-    parameters: { source: "npm:x", scope: "everywhere" },
-    pins: { packageId: "x", version: "1.0.0", source: "npm:x", scope: "everywhere", resourceSummary: "1 skill(s)" },
-  });
-  await assert.rejects(() => executor.run({ act: install, requestId: "req-4" }), /boom/);
-  assert.deepEqual(scopes.at(-1), { scope: "global" });
-  assert.equal(finished.length, started.length, "every started task is finished, including after a throw");
-
-  // An unbound kind refuses before anything runs.
   const enable = prepareAct({
     kind: "automation.enable",
     parameters: { automationId: "automation-weekly-handoff" },
     pins: { automationId: "automation-weekly-handoff", declarationDigest: "d".repeat(64) },
   });
+  await assert.rejects(() => executor.run({ act: enable, requestId: "req-4" }), /boom/);
+  assert.deepEqual(scopes.at(-1), { scope: "global" });
+  assert.equal(finished.length, started.length, "every started task is finished, including after a throw");
+
   await assert.rejects(
-    () => executor.run({ act: enable, requestId: "req-5" }),
+    () => selfFenced.run({ act: enable, requestId: "req-5" }),
     (error: unknown) => error instanceof PreparedActError && error.code === "EXECUTION_UNAVAILABLE",
   );
   assert.equal(started.length, 3);

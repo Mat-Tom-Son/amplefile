@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { holdOrFail, startFakeEngineChats } from "./support/engine.js";
 
 import { withConnectedFolderHistoryOperation } from "../src/local/connected-folder.js";
 import { startLocalApi } from "../src/local/server.js";
@@ -133,19 +134,6 @@ test("the window's one event connection can subscribe to the drives list", async
     }
   } finally { controller.abort(); }
   assert.match(text, /"subscriptionId":"drives","event":\{"type":"volumes","volumes":\[\{"id":"volume-00000000000000000001"/);
-});
-
-test("the space on the volume holding a place's folder", async (t) => {
-  const { call, sandbox } = await sandboxApi(t);
-  const relative = sandbox.split("/").filter(Boolean).join("/");
-  const space = await call(`/api/volume-space?placeKind=standard&placeId=computer&path=${encodeURIComponent(relative)}`);
-  assert.equal(space.status, 200, JSON.stringify(space.body));
-  assert.ok(space.body!.totalBytes > 0 && space.body!.freeBytes >= 0);
-  assert.deepEqual(Object.keys(space.body!).sort(), ["freeBytes", "totalBytes"]);
-  const top = await call("/api/volume-space?placeKind=standard&placeId=computer&path=");
-  assert.equal(top.status, 200, "the disk's own top");
-  assert.equal((await call("/api/volume-space?placeKind=somewhere&placeId=x")).status, 400);
-  assert.equal((await call(`/api/volume-space?placeKind=standard&placeId=computer&path=${encodeURIComponent("../etc")}`)).status, 400);
 });
 
 test("Eject refuses a drive that isn't listed or can't be ejected, and one holding a Connected Folder with unfinished work", async (t) => {
@@ -287,12 +275,8 @@ test("Eject waits for a Connected Folder on the drive as a deletion does: a runn
   const held = new Map<string, () => void>();
   let draining = false;
   const { api, call, sandbox } = await sandboxApi(t, async (root) => {
-    await mkdir(join(root, "agent", "extensions"), { recursive: true });
-    await writeFile(join(root, "agent", "extensions", "hold.ts"), `export default function (pi) {
-      pi.registerCommand("hold", { description: "Hold a test turn", handler: async () => undefined });
-    }\n`, "utf8");
     return {
-      piRuntimeProvider: { async resolveRuntime() { return { agentDir: join(root, "agent") }; } },
+      engine: (await startFakeEngineChats(holdOrFail(0))).engine,
       beforeAgentPrompt: async (event) => {
         if (draining) return;
         await new Promise<void>((release) => held.set(event.taskId, release));

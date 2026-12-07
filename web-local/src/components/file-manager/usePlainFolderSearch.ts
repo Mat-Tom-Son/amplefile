@@ -19,7 +19,7 @@ import { searchResultsPerRun, type SearchPause } from "./file-manager-search-pro
 
 export type FolderSearchStop = "matches" | "files" | "bytes" | "entries" | "time" | "results";
 
-export interface FolderSearchPage {
+interface FolderSearchPage {
   query: string;
   names: Array<{ path: string; name: string; kind: "file" | "folder"; sizeBytes?: number; updatedAt?: string; hidden?: true }>;
   files: Array<{ path: string; line: number; preview: string; sizeBytes: number; updatedAt: string; hidden?: true }>;
@@ -31,7 +31,7 @@ export interface FolderSearchPage {
   coverage: { stoppedBy: FolderSearchStop | null; complete: boolean; unreadable: number; changed?: number; visitedEntries: number; scannedBytes: number };
 }
 
-export interface PlainFolderSearchState {
+interface PlainFolderSearchState {
   results: FileManagerSearchResult[];
   status: "idle" | "searching" | "done" | "error";
   error: string | null;

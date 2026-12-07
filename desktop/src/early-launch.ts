@@ -9,12 +9,10 @@ import { loadLocalEnvironmentFile } from "../../src/local/server-dev-options.js"
 import {
   ampleFileCliInstanceData,
   ampleFileCliRequestIdFromArgv,
-  ampleFileInspectContextFromArgv,
 } from "./launch-arguments.js";
 import { linuxX11RelaunchArguments } from "./linux-launch.js";
 import { configureLinuxPasswordStore } from "./linux-password-store.js";
 import { HeldEvents } from "./held-events.js";
-import { prepareLoginShellEnvironment, type PreparedLoginShellEnvironment } from "./shell-environment.js";
 import {
   ampleFileDesktopStateOverride,
   ampleFileDesktopUserDataPath,
@@ -40,7 +38,7 @@ import {
 /** The local API's address; it listens on loopback only. */
 export const localApiHost = "127.0.0.1";
 
-export interface EarlyLaunch {
+interface EarlyLaunch {
   productName: string;
   /** An ad hoc Mac smoke build: its own name and data, never the production updater. */
   localMacSmokeBuild: boolean;
@@ -48,12 +46,8 @@ export interface EarlyLaunch {
   initialCliRequestId: string | null;
   /** The CLI launch arguments could not be read; the primary reports it once ready. */
   initialCliArgumentError: unknown;
-  /** The launch asked for the context inspector. */
-  initialInspectContext: boolean;
   /** This process holds the single-instance lock. Otherwise it has handed its launch over and is exiting. */
   ownsInstance: boolean;
-  /** The login-shell query, started early in the primary; applied when the app is ready (main.ts). */
-  loginShellEnvironment: PreparedLoginShellEnvironment | null;
 }
 
 let launch: EarlyLaunch | null = null;
@@ -79,6 +73,11 @@ export function beginEarlyLaunch(): EarlyLaunch {
   // so a third window's first request would wait forever behind two windows' streams. The limit is lifted for the
   // local API's loopback address alone (it never listens elsewhere; src/local/server.ts).
   app.commandLine.appendSwitch("ignore-connections-limit", localApiHost);
+
+  // The default session keeps the windows' localStorage across launches. Opening it must
+  // not speculatively load the encrypted cookie database, even on an existing profile.
+  const disabledFeatures = app.commandLine.getSwitchValue("disable-features");
+  app.commandLine.appendSwitch("disable-features", [disabledFeatures, "SQLitePersistentCookieStoreEarlyInit"].filter(Boolean).join(","));
 
   const localMacSmokeBuild = process.platform === "darwin" && app.isPackaged && packagedBuildChannel() === "mac-local-smoke";
   const productName = localMacSmokeBuild ? productIdentity.macSmokeProductName : productIdentity.productName;
@@ -110,18 +109,14 @@ export function beginEarlyLaunch(): EarlyLaunch {
   } catch (error) {
     initialCliArgumentError = error;
   }
-  const initialInspectContext = initialCliRequestId === null && initialCliArgumentError === null
-    && ampleFileInspectContextFromArgv(process.argv);
-  const ownsInstance = app.requestSingleInstanceLock(ampleFileCliInstanceData(initialCliRequestId, initialInspectContext))
+  const ownsInstance = app.requestSingleInstanceLock(ampleFileCliInstanceData(initialCliRequestId))
     && !relaunchedUnderX11(productName);
   launch = {
     productName,
     localMacSmokeBuild,
     initialCliRequestId,
     initialCliArgumentError,
-    initialInspectContext,
     ownsInstance,
-    loginShellEnvironment: null,
   };
   // Chromium has delivered the request to the primary. This forwarding process
   // owns no windows, workers or state to drain through interactive shutdown.
@@ -140,10 +135,6 @@ export function beginEarlyLaunch(): EarlyLaunch {
   app.on("second-instance", (_event, argv, workingDirectory, additionalData) => {
     secondInstances.deliver(argv, workingDirectory, additionalData);
   });
-  // Dock, Finder, Spotlight, and `open` launches need the person's login-shell
-  // environment before any Pi session starts. The shell starts now, so its
-  // profile runs while the rest of the app loads; main.ts applies its answer.
-  launch.loginShellEnvironment = prepareLoginShellEnvironment();
   return launch;
 }
 

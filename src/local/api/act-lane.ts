@@ -4,10 +4,9 @@
  */
 
 import { disabledRecall } from "../index/recall.js";
-import { prepareResourceEnable } from "../agent/resource-enable-act.js";
 import { randomUUID } from "node:crypto";
-import { lstat, readFile, stat } from "node:fs/promises";
-import { basename, isAbsolute, join, resolve } from "node:path";
+import { stat } from "node:fs/promises";
+import { basename, isAbsolute, resolve } from "node:path";
 import {
   createConversation,
   listConversations,
@@ -17,21 +16,9 @@ import {
   updateConversationLifecycle,
   type ConversationSummary,
 } from "../agent/chat-store.js";
-import { piSkillBundleContentDigest, type PiSkillBundleImportResult } from "../agent/skill-import.js";
-import { normalizeWorkerInstructions } from "../agent/model-preferences.js";
-import {
-  getPiWorkerInstructions,
-  getPiSetupStatus,
-  isPiProjectMutationTrusted,
-  listPiModels,
-  listPiPackages,
-  removePiPackage,
-  resolvePiRuntime,
-  setPiDefaultModel,
-} from "../agent/pi-runtime-config.js";
+import { normalizeWorkerInstructions } from "../agent/worker-instructions.js";
 import { AmpleFileRequestLineageError, ampleFileAnswerMatchesRecorded, type AmpleFileQuestionRecord } from "../requests/request-records.js";
 import { isAmpleFileJobTerminalState } from "../jobs/job-records.js";
-import type { AmpleFileJobShell } from "../jobs/job-service.js";
 import { parseUntilPattern } from "../agent/job-tools.js";
 import {
   createConnectedFolderCheckpoint,
@@ -55,9 +42,10 @@ import {
 } from "../../shared/connected-folder-appearance.js";
 import { prepareAct, type PreparedActFields, type PreparedActKind } from "../prepared-acts.js";
 import { ampleFileAutomationReferencedConnectedFolderIds } from "../automations/automation-declarations.js";
-import { ampleFileAgentRoot, ampleFileAgentScopeId } from "../state-paths.js";
+import { ampleFileAgentScopeId } from "../state-paths.js";
 import { ampleFileRecentlyDeletedEntryIdPattern } from "../recently-deleted-store.js";
 import { AmpleFileCliError } from "../cli/protocol.js";
+import { engineChoices, engineModelSettings } from "./engine-models.js";
 import type { AmpleFileActFacade, AmpleFileActRecentlyDeletedEntry } from "../cli/act-facade.js";
 import { resolveAmpleFileCliConnectedFolderSelector } from "../amplefile-cli-adapter.js";
 import {
@@ -71,10 +59,7 @@ import {
 import {
   appearanceCustomizationRef,
   appearanceCustomizationsEqual,
-  capabilityResourceSummary,
   classifyActAmpleFileAgentAttachments,
-  enumerateSkillBundleNames,
-  npmSourceIdentity,
   readConnectedFolderAppearanceProposalFile,
   recordFacadeAction,
   recordLandedAction,
@@ -86,13 +71,12 @@ import {
   toActConversationRef,
   toActFileVersionRef,
 } from "./act-support.js";
-import { saveWorkerInstructions } from "./ai-model-routes.js";
+import { saveWorkerInstructions, workerInstructions } from "./ai-model-routes.js";
 import { removeConnectedFolderRole, saveConnectedFolderRole } from "./role-routes.js";
 import { readConnectedFolderRole } from "../connected-folder-role.js";
 import {
   ampleFileAgentRequestView,
   ampleFileAgentScope,
-  ampleFileAgentScopeForRoutes,
   assertAmpleFileAgentInstructionsReady,
   assertAmpleFileAgentParentAccepting,
   resolveAmpleFileAgentConversation,
@@ -104,7 +88,7 @@ import {
   toActAutomationSummary,
 } from "./automation-receipts.js";
 import { connectedFolderFileIds, isAutomationRunWork, noteAutomationRunFiles } from "./automation-attribution.js";
-import { enableStoredAutomationDeclaration, readAutomationStagingFile } from "./automation-settings.js";
+import { enableStoredAutomationDeclaration, readAutomationStagingFile, requireAutomation } from "./automation-settings.js";
 import {
   createBackgroundJobToolHost,
   deliverBackgroundJobs,
@@ -131,7 +115,7 @@ import {
   renameConnectedFolderEntryWithHistory,
 } from "./file-changes.js";
 import { errorMessage } from "./http.js";
-import { type PreparedActOutcome, runPreparedActOperation } from "./prepared-act-adapters.js";
+import { type PreparedActOutcome, runJournaledAct, runPreparedActOperation } from "./prepared-act-adapters.js";
 import { recentlyDeletedEntryView, restoreRecentlyDeletedEntry } from "./recently-deleted-routes.js";
 import {
   assertCallerHandedWorkTo,
@@ -143,7 +127,6 @@ import {
   noteChildQuestionsSeenByRunningParent,
   readReportDataFile,
   requestDetailView,
-  requestLimitRefusalMessage,
   requestSummaryView,
   resolveHandoffSource,
   resolveReportFiles,
@@ -152,15 +135,14 @@ import {
   toActRequestRefForConnectedFolder,
   turnResultForScope,
   turnStatusFor,
+  turnWaitStatus,
   waitingRefForTask,
 } from "./request-records.js";
-import { removeImportedSkill } from "./capability-routes.js";
 import { canQueueAnswerWhileBusy, queueConversationRequestEvaluation, stopAmpleFileAgentRequest } from "./request-routes.js";
 import { recallEverywhere } from "./recall.js";
-import { assertNoCapabilityMutationForTurn, runCapabilityMutation, runHistoryRestore } from "./reservations.js";
+import { assertNoCapabilityMutationForTurn, runHistoryRestore } from "./reservations.js";
 import { clientKey, conversationRuntimeState, type LocalApiState, streamKey } from "./state.js";
 import { acceptConversationTurn, steerConversationTurn } from "./turn-acceptance.js";
-import { yieldBackgroundCompaction } from "./turn-run.js";
 
 /**
  * The act facade is the CLI act lane's in-process authority. Every method
@@ -204,7 +186,7 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
     conversationId: string,
   ): Promise<ConversationSummary> => {
     const summary = await runActOperation(() => readConversationSummary(connectedFolderRoot, conversationId));
-    if (!summary) throw new AmpleFileCliError("notFound", "Conversation not found.");
+    if (!summary) throw new AmpleFileCliError("notFound", "Conversation not found. Use 'chats list --connected-folder <id>' to find the Chat.");
     return summary;
   };
   const chatAsk = async (connectedFolder: Pick<ConnectedFolderSummary, "id" | "name" | "connectedFolderRoot">, input: Omit<Parameters<AmpleFileActFacade["chatAsk"]>[0], "connectedFolder">) => {
@@ -244,7 +226,7 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
     return runActOperation(async () => {
       const question = state.requests.question(questionId);
       if (!question) {
-        throw new AmpleFileCliError("notFound", `Question not found. Requests are kept for ${state.requests.retentionDays()} days.`);
+        throw new AmpleFileCliError("notFound", `Question not found. Use the question id from the waiting task’s status. Requests are kept for ${state.requests.retentionDays()} days.`);
       }
       const record = state.requests.get(question.requestId);
       if (!record) throw new AmpleFileCliError("notFound", "The request that asked this question is no longer on record.");
@@ -266,7 +248,7 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
       }
       if (question.state === "cancelled") throw new AmpleFileCliError("conflict", "That request was stopped, so its question is closed.");
       if (!resuming && (question.state === "expired" || (question.expiresAt !== null && Date.now() >= Date.parse(question.expiresAt)))) {
-        throw new AmpleFileCliError("conflict", requestLimitRefusalMessage("questionLifetime"));
+        throw new AmpleFileCliError("conflict", "This request has expired.");
       }
       if ((record.owner.connectedFolderId ?? ampleFileAgentScopeId) !== connectedFolder.id) {
         const owner = record.owner.connectedFolderName ?? record.owner.connectedFolderId ?? "the AmpleFile Agent";
@@ -277,7 +259,7 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
         throw new AmpleFileCliError("conflict", "That request was stopped, so its question is closed.");
       }
       if (root.state === "expired" || record.state === "expired") {
-        throw new AmpleFileCliError("conflict", requestLimitRefusalMessage("questionLifetime"));
+        throw new AmpleFileCliError("conflict", "This request has expired.");
       }
       // Every fence acceptance would apply is checked before the question
       // flips, so a refusal leaves it open and answerable later: a busy
@@ -285,7 +267,6 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
       const answerKey = clientKey(connectedFolder.id, record.owner.conversationId);
       const queuesWhileBusy = () => canQueueAnswerWhileBusy(state, answerKey, question)
         && (state.runningTurns.has(answerKey) || state.compactingConversations.has(answerKey));
-      await yieldBackgroundCompaction(state, answerKey);
       if (!queuesWhileBusy()) assertChatMutable(connectedFolder.id, record.owner.conversationId);
       assertNoCapabilityMutationForTurn(state, connectedFolder.id);
       const summary = await requireConversationSummary(connectedFolder.connectedFolderRoot, record.owner.conversationId);
@@ -393,12 +374,6 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
     }));
     return requestId;
   };
-  /** Connected Folder–scoped capability changes require the Connected Folder's project trust, exactly as the desktop routes do. */
-  const assertConnectedFolderCapabilityTrust = async (connectedFolder: ConnectedFolderSummary): Promise<void> => {
-    if (!await isPiProjectMutationTrusted(connectedFolder.connectedFolderRoot, state.runtimeProvider)) {
-      throw new AmpleFileCliError("permissionDenied", "Trust this Connected Folder before changing Connected Folder–scoped capabilities.");
-    }
-  };
   /**
    * Whole–Connected Folder restore replaces the working set running work may be reading,
    * so the act lane refuses concurrency the desktop still leaves to a confirm
@@ -421,46 +396,39 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
   return {
     async workerShow(input) {
       const connectedFolder = await resolveConnectedFolder(input.connectedFolder);
-      const [status, instructions, models] = await Promise.all([
-        runActOperation(() => getPiSetupStatus(connectedFolder.connectedFolderRoot, state.runtimeProvider)),
-        runActOperation(() => getPiWorkerInstructions(connectedFolder.connectedFolderRoot, state.runtimeProvider)),
-        runActOperation(() => listPiModels(connectedFolder.connectedFolderRoot, state.runtimeProvider)),
+      const choices = engineChoices(state);
+      // A Worker's model is a harness's: the provider is the harness, and the choices are what is ready on this Mac.
+      const [settings, instructions] = await Promise.all([
+        runActOperation(() => engineModelSettings(choices, connectedFolder.id)),
+        runActOperation(() => workerInstructions(state, connectedFolder.connectedFolderRoot)),
       ]);
       return {
         connectedFolder: toActConnectedFolderRef(connectedFolder),
-        model: status.provider && status.model ? { provider: status.provider, id: status.model } : null,
-        availableModels: models
-          .filter((model) => model.authConfigured)
-          .map((model) => ({ provider: model.provider, id: model.id, name: model.name, reasoning: model.reasoning })),
+        model: settings.status.provider && settings.status.model ? { provider: settings.status.provider, id: settings.status.model } : null,
+        availableModels: settings.models.filter((model) => model.authConfigured).map((model) => ({ provider: model.provider, id: model.id, name: model.name })),
         instructions,
       };
     },
     async workerSetModel(input) {
       assertAmpleFileAgentParentAccepting(state, input.parentTaskId);
       const connectedFolder = await resolveConnectedFolder(input.connectedFolder);
-      const selected = await runActOperation(() => runCapabilityMutation(state, connectedFolder, "project", async () => {
-        const match = (await listPiModels(connectedFolder.connectedFolderRoot, state.runtimeProvider))
-          .find((model) => model.provider === input.provider.trim() && model.id === input.model.trim());
-        if (!match) throw new AmpleFileCliError("usage", "The selected model is not available in this Connected Folder.");
-        if (!match.authConfigured) {
-          throw new AmpleFileCliError("permissionDenied", "Connect this provider in Settings → AI Models before assigning its model.");
-        }
-        await setPiDefaultModel(
-          connectedFolder.connectedFolderRoot,
-          { provider: match.provider, id: match.id },
-          state.runtimeProvider,
-        );
-        return match;
-      }, { requireProjectTrust: false }));
+      const choices = engineChoices(state);
+      const choice = { id: input.provider.trim(), model: input.model.trim() };
+      try {
+        await choices.choose(connectedFolder.id, choice);
+      } catch (error) {
+        throw new AmpleFileCliError("usage", error instanceof Error ? error.message : String(error));
+      }
+      publishControlHint(state, "models");
       await recordFacadeAction(state, input.parentTaskId, { command: "connected-folders.worker.model", connectedFolder });
-      return { connectedFolder: toActConnectedFolderRef(connectedFolder), model: { provider: selected.provider, id: selected.id } };
+      return { connectedFolder: toActConnectedFolderRef(connectedFolder), model: { provider: choice.id, id: choice.model } };
     },
     async workerSetInstructions(input) {
       assertAmpleFileAgentParentAccepting(state, input.parentTaskId);
       const connectedFolder = await resolveConnectedFolder(input.connectedFolder);
       let instructions: string;
       let appended: boolean | undefined;
-      const saved = input.append ? await runActOperation(() => getPiWorkerInstructions(connectedFolder.connectedFolderRoot, state.runtimeProvider)) : "";
+      const saved = input.append ? await runActOperation(() => workerInstructions(state, connectedFolder.connectedFolderRoot)) : "";
       try {
         if (input.append) {
           const line = normalizeWorkerInstructions(input.instructions);
@@ -529,7 +497,7 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
     async conversationStatus(input) {
       const connectedFolder = await resolveConnectedFolder(input.connectedFolder);
       const summary = await runActOperation(() => readConversationSummary(connectedFolder.connectedFolderRoot, input.conversationId));
-      if (!summary) throw new AmpleFileCliError("notFound", "Conversation not found.");
+      if (!summary) throw new AmpleFileCliError("notFound", "Conversation not found. Use 'chats list --connected-folder <id>' to find the Chat.");
       return {
         connectedFolder: toActConnectedFolderRef(connectedFolder),
         conversation: toActConversationRef(summary),
@@ -568,6 +536,7 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
       return {
         connectedFolder: toActConnectedFolderRef(connectedFolder),
         task,
+        ...turnWaitStatus(state, task, owned ? record : null, waiting),
         waiting,
         request: owned ? toActRequestRefForConnectedFolder(state, record) : null,
       };
@@ -585,7 +554,7 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
       const connectedFolder = await resolveConnectedFolder(input.connectedFolder);
       const taskId = input.taskId.trim();
       if (!taskId) throw new AmpleFileCliError("usage", "Provide --task <own-task-id>.");
-      return runActOperation(async () => {
+      const report = (receiptId: string) => runActOperation(async () => {
         const record = assertOwnTask(state, connectedFolder.id, taskId);
         const data = input.dataPath !== undefined
           ? await readReportDataFile(input.dataPath, input.cwd ?? connectedFolder.connectedFolderRoot)
@@ -596,7 +565,7 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
           result = await state.requests.recordResult({
             requestId: record.requestId,
             taskId,
-            receiptId: input.requestId ?? `direct-${randomUUID()}`,
+            receiptId,
             envelope: {
               summary: input.summary,
               ...(data !== undefined ? { data } : {}),
@@ -621,6 +590,9 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
           request: toActRequestRefForConnectedFolder(state, state.requests.get(record.requestId) ?? record),
         };
       });
+      if (input.requestId) return report(input.requestId);
+      return runJournaledAct(state, { command: "chat.report", requestId: randomUUID(), taskId, connectedFolderId: connectedFolder.id },
+        async id => ({ value: await report(id) }));
     },
     async chatChildren(input) {
       const connectedFolder = await resolveConnectedFolder(input.connectedFolder);
@@ -667,7 +639,7 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
         // that Worker keeps everything it learned.
         const followUpId = input.toConversationId?.trim();
         if (followUpId) {
-          if (!(await readConversationSummary(destination.connectedFolderRoot, followUpId))) throw new AmpleFileCliError("notFound", "Conversation not found.");
+          if (!(await readConversationSummary(destination.connectedFolderRoot, followUpId))) throw new AmpleFileCliError("notFound", "Conversation not found. Use 'chats list --connected-folder <id>' to find the Chat.");
           assertCallerHandedWorkTo(state, taskId, { connectedFolderId: destination.id, conversationId: followUpId });
           const key = clientKey(destination.id, followUpId);
           if (state.runningTurns.has(key) || state.compactingConversations.has(key)) {
@@ -715,26 +687,19 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
     async chatSteer(input) {
       assertAmpleFileAgentParentAccepting(state, input.parentTaskId);
       const connectedFolder = await resolveConnectedFolder(input.connectedFolder);
-      const conversationId = input.conversationId.trim();
+      const taskId = input.targetTaskId.trim();
+      const owner = state.requests.byTaskId(taskId)?.owner;
+      if (owner?.connectedFolderId !== connectedFolder.id) throw new AmpleFileCliError("notFound", "That task is not on record in this Connected Folder.");
+      const { conversationId } = owner;
       const content = input.message.trim();
       if (!content) throw new AmpleFileCliError("usage", "Message content is required.");
       return runActOperation(async () => {
-        if (!(await readConversationSummary(connectedFolder.connectedFolderRoot, conversationId))) throw new AmpleFileCliError("notFound", "Conversation not found.");
         const callerTaskId = input.taskId?.trim();
         if (callerTaskId) assertCallerHandedWorkTo(state, callerTaskId, { connectedFolderId: connectedFolder.id, conversationId });
-        const running = state.runningTurns.has(clientKey(connectedFolder.id, conversationId));
-        let steered: Awaited<ReturnType<typeof steerConversationTurn>>;
-        try {
-          steered = await steerConversationTurn(state, connectedFolder, conversationId, { content, ...(input.requestId ? { requestId: input.requestId } : {}) });
-        } catch (error) {
-          if ((error as { statusCode?: unknown })?.statusCode === 409) {
-            throw new AmpleFileCliError("conflict", running
-              ? "That Chat's turn is starting or finishing and cannot take a message right now. Try again in a moment, or follow up once it ends."
-              : "That Chat has no turn running. Follow up with chat handoff --to-conversation, or chat send.");
-          }
-          throw error;
-        }
-        await recordFacadeAction(state, input.parentTaskId, { command: "chat.steer", connectedFolder, conversationId, taskId: steered.taskId });
+        const steered = await steerConversationTurn(state, connectedFolder, conversationId, {
+          content, taskId, requestId: input.requestId,
+        });
+        if (!steered.replayed) await recordFacadeAction(state, input.parentTaskId, { command: "chat.steer", connectedFolder, conversationId, taskId: steered.taskId });
         return { connectedFolder: toActConnectedFolderRef(connectedFolder), conversationId, taskId: steered.taskId, messageId: steered.message.id, replayed: steered.replayed };
       });
     },
@@ -790,7 +755,11 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
         .filter((record) => record.requestId === record.rootId)
         .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
       return {
-        requests: roots.map((record) => requestSummaryView(state, record)),
+        requests: roots.map(record => {
+          const delegatedChildren = state.requests.rootDescendants(record.rootId).flatMap(child => child.engineChild
+            ? [{ requestId: child.requestId, parentRequestId: child.parentRequestId, ...child.engineChild }] : []);
+          return { ...requestSummaryView(state, record), ...(delegatedChildren.length ? { delegatedChildren } : {}) };
+        }),
         truncated: false,
       };
     },
@@ -799,7 +768,7 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
       const requestId = input.request.trim();
       const record = requestId ? state.requests.get(requestId) : null;
       if (!record) {
-        throw new AmpleFileCliError("notFound", `Request not found. Requests are kept for ${state.requests.retentionDays()} days.`);
+        throw new AmpleFileCliError("notFound", `Request not found. Use 'amplefile requests list' to find a retained request. Requests are kept for ${state.requests.retentionDays()} days.`);
       }
       return { request: await requestDetailView(state, record) };
     },
@@ -809,13 +778,6 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
       const connectedFolder = await resolveConnectedFolder(input.connectedFolder);
       assertOwnTask(state, connectedFolder.id, input.taskId);
       const cwd = input.cwd?.trim() ? resolve(connectedFolder.connectedFolderRoot, input.cwd) : connectedFolder.connectedFolderRoot;
-      // The Connected Folder's own Pi shell settings, so a job runs the way its bash would.
-      const runtime = await resolvePiRuntime(connectedFolder.connectedFolderRoot, state.runtimeProvider, { requestProjectTrust: false }).catch(() => null);
-      const shell: AmpleFileJobShell | undefined = runtime ? {
-        ...(runtime.settingsManager.getShellPath() ? { shellPath: runtime.settingsManager.getShellPath() } : {}),
-        ...(runtime.settingsManager.getShellCommandPrefix() ? { commandPrefix: runtime.settingsManager.getShellCommandPrefix() } : {}),
-        binDir: join(runtime.agentDir, "bin"),
-      } : undefined;
       const job = await runJobOperation(() => startBackgroundJob(state, {
         taskId: input.taskId,
         command: input.command,
@@ -825,7 +787,6 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
         cwd,
         ...(input.timeoutSeconds !== undefined ? { timeoutSeconds: input.timeoutSeconds } : {}),
         surface: "cli",
-        ...(shell ? { shell } : {}),
       }));
       return { connectedFolder: toActConnectedFolderRef(connectedFolder), job: toActJobRef(job) };
     },
@@ -904,7 +865,6 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
       return runActOperation(() => runConversationMutation(state, connectedFolder.id, input.conversationId, async () => {
         const summary = await requireConversationSummary(connectedFolder.connectedFolderRoot, input.conversationId);
         const conversation = await runActOperation(() => renameConversation(connectedFolder.connectedFolderRoot, input.conversationId, title));
-        state.clients.get(clientKey(connectedFolder.id, input.conversationId))?.setSessionName(conversation.title);
         await recordFacadeAction(state, input.parentTaskId, { command: "chat.rename", connectedFolder, conversationId: conversation.id });
         return {
           connectedFolder: toActConnectedFolderRef(connectedFolder),
@@ -981,10 +941,9 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
         // `compaction` task lifecycle — started before the compaction and
         // finished on every outcome, so no ghost task survives a failure.
         if (!(await readConversation(connectedFolder.connectedFolderRoot, input.conversationId)).length) {
-          throw new AmpleFileCliError("notFound", "Conversation not found.");
+          throw new AmpleFileCliError("notFound", "Conversation not found. Use 'chats list --connected-folder <id>' to find the Chat.");
         }
         const key = clientKey(connectedFolder.id, input.conversationId);
-        await yieldBackgroundCompaction(state, key);
         assertNoCapabilityMutationForTurn(state, connectedFolder.id);
         assertChatMutable(connectedFolder.id, input.conversationId);
         state.compactingConversations.add(key);
@@ -1467,35 +1426,6 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
       await recordFacadeAction(state, input.parentTaskId, { command: "connected-folders.role.clear", connectedFolder });
       return { connectedFolder: toActConnectedFolderRef(connectedFolder), role: null, previousRole: change.previousRole, changed: change.changed };
     },
-    async toolsRemove(input) {
-      assertAmpleFileAgentParentAccepting(state, input.parentTaskId);
-      const source = input.source.trim();
-      if (!source) throw new AmpleFileCliError("usage", "A package source is required.");
-      const connectedFolder = input.scope === "connected-folder" ? await resolveConnectedFolder(input.connectedFolder ?? "") : undefined;
-      const target = connectedFolder ?? { id: ampleFileAgentScopeId, connectedFolderRoot: ampleFileAgentRoot() };
-      await runActOperation(() => runCapabilityMutation(state, target, connectedFolder ? "project" : "global", async () => {
-        const removed = await removePiPackage(target.connectedFolderRoot, source, {
-          scope: connectedFolder ? "project" : "user",
-          runtimeProvider: state.runtimeProvider,
-        });
-        if (!removed) {
-          throw new AmpleFileCliError("notFound", "Provide the source of an installed package in this scope, or use 'tools remove-skill' for an imported Skill.");
-        }
-      }));
-      await recordFacadeAction(state, input.parentTaskId, { command: "tools.remove", connectedFolder });
-      return { scope: input.scope, ...(connectedFolder ? { connectedFolder: toActConnectedFolderRef(connectedFolder) } : {}), source, removed: true };
-    },
-    async toolsRemoveSkill(input) {
-      assertAmpleFileAgentParentAccepting(state, input.parentTaskId);
-      const connectedFolder = input.scope === "connected-folder" ? await resolveConnectedFolder(input.connectedFolder ?? "") : undefined;
-      const target = connectedFolder ?? { id: ampleFileAgentScopeId, name: "Everywhere", connectedFolderRoot: ampleFileAgentRoot() };
-      // The capabilities list names the file. Single-Skill imports also return
-      // the folder containing it, which addresses the same installed Skill.
-      const skillPath = basename(input.path).toLowerCase() === "skill.md" ? input.path : join(input.path, "SKILL.md");
-      const removed = await runActOperation(() => removeImportedSkill(state, target, connectedFolder ? "project" : "global", skillPath, { receiptId: input.requestId }));
-      await recordFacadeAction(state, input.parentTaskId, { command: "tools.remove-skill", connectedFolder });
-      return { scope: input.scope, ...(connectedFolder ? { connectedFolder: toActConnectedFolderRef(connectedFolder) } : {}), removed: true, path: removed.removedPath, skillName: removed.skillName, recentlyDeleted: removed.recentlyDeleted };
-    },
     async connectedFoldersDelete(input) {
       assertAmpleFileAgentParentAccepting(state, input.parentTaskId);
       const connectedFolder = await resolveConnectedFolder(input.connectedFolder);
@@ -1524,209 +1454,6 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
         recentlyDeleted: context.outcome?.recentlyDeleted ?? null,
       };
     },
-    async toolsImportSkill(input) {
-      assertAmpleFileAgentParentAccepting(state, input.parentTaskId);
-      const connectedFolder = input.scope === "connected-folder" ? await resolveConnectedFolder(input.connectedFolder ?? "") : undefined;
-      const source = isAbsolute(input.from) ? resolve(input.from) : resolve(input.cwd, input.from);
-      const info = await lstat(source).catch(() => null);
-      if (!info || info.isSymbolicLink() || !info.isFile()) {
-        throw new AmpleFileCliError("notFound", "The skill bundle must be a regular file on this machine.");
-      }
-      if (info.size > 100 * 1024 * 1024) {
-        throw new AmpleFileCliError("usage", "The skill bundle exceeds the 100 MB archive limit.");
-      }
-      const bytes = await readFile(source);
-      const contentDigest = piSkillBundleContentDigest(bytes);
-      const skillNames = await enumerateSkillBundleNames(basename(source), bytes);
-      if (connectedFolder) await assertConnectedFolderCapabilityTrust(connectedFolder);
-      const scopedConnectedFolder: PreparedActFields = connectedFolder ? { connectedFolderId: connectedFolder.id } : {};
-      const context: PreparedActOutcome<PiSkillBundleImportResult> = {};
-      await runPreparedAct({
-        kind: "capability.skills.import",
-        parameters: { source, scope: input.scope, ...scopedConnectedFolder },
-        pins: { source, contentDigest, skillNames },
-        requestId: input.requestId,
-        context,
-      });
-      await recordFacadeAction(state, input.parentTaskId, { command: "tools.import-skill", ...(connectedFolder ? { connectedFolder } : {}) });
-      return {
-        scope: input.scope,
-        ...(connectedFolder ? { connectedFolder: toActConnectedFolderRef(connectedFolder) } : {}),
-        source,
-        contentDigest,
-        skillNames,
-        bundlePath: context.outcome?.bundlePath ?? "",
-      };
-    },
-    async toolsInstall(input) {
-      assertAmpleFileAgentParentAccepting(state, input.parentTaskId);
-      const connectedFolder = input.scope === "connected-folder" ? await resolveConnectedFolder(input.connectedFolder ?? "") : undefined;
-      if (connectedFolder) await assertConnectedFolderCapabilityTrust(connectedFolder);
-      const scopedConnectedFolder: PreparedActFields = connectedFolder ? { connectedFolderId: connectedFolder.id } : {};
-      const record = async (): Promise<void> => {
-        await recordFacadeAction(state, input.parentTaskId, { command: "tools.install", ...(connectedFolder ? { connectedFolder } : {}) });
-      };
-      const installBundle = async (source: string, contentDigest: string, skillNames: string[]) => {
-        const context: PreparedActOutcome<PiSkillBundleImportResult> = {};
-        await runPreparedAct({
-          kind: "capability.skills.import",
-          parameters: { source, scope: input.scope, ...scopedConnectedFolder },
-          pins: { source, contentDigest, skillNames },
-          requestId: input.requestId,
-          context,
-        });
-        await record();
-        return {
-          scope: input.scope,
-          ...(connectedFolder ? { connectedFolder: toActConnectedFolderRef(connectedFolder) } : {}),
-          source,
-          contentDigest,
-          skillNames,
-          bundlePath: context.outcome?.bundlePath ?? "",
-        };
-      };
-      const installPackage = async (
-        parameters: PreparedActFields,
-        details: { id: string; version: string; installSource: string },
-        resourceSummary: string,
-      ) => {
-        await runPreparedAct({
-          kind: "capability.package.install",
-          parameters,
-          pins: {
-            packageId: details.id,
-            version: details.version,
-            source: details.installSource,
-            scope: input.scope,
-            resourceSummary,
-          },
-          requestId: input.requestId,
-        });
-        await record();
-        return {
-          scope: input.scope,
-          ...(connectedFolder ? { connectedFolder: toActConnectedFolderRef(connectedFolder) } : {}),
-          source: details.installSource,
-          packageId: details.id,
-          version: details.version,
-          resourceSummary,
-          installed: true as const,
-        };
-      };
-      if (input.catalogId !== undefined) {
-        // Remote inspection is read-only and can take seconds; it completes
-        // before anything is pinned, exactly as the desktop review does.
-        const details = await runActOperation(() => state.capabilityRegistry.details(input.catalogId!));
-        if (details.sourceKind === "reference") {
-          throw new AmpleFileCliError("usage", "This capability is a reference and cannot be installed directly.");
-        }
-        if (details.sourceKind === "bundle") {
-          // An official catalog skill bundle makes bytes runnable as a skill
-          // import: the exact built bytes are digest-pinned, and execution
-          // rebuilds and re-verifies them.
-          const bundle = await runActOperation(() => state.capabilityRegistry.buildOfficialSkillBundle(input.catalogId!));
-          const contentDigest = piSkillBundleContentDigest(bundle.bytes);
-          const skillNames = details.skills?.length
-            ? [...details.skills].sort()
-            : await enumerateSkillBundleNames(bundle.fileName, bundle.bytes);
-          return installBundle(input.catalogId, contentDigest, skillNames);
-        }
-        if (!details.installSource || !details.version) {
-          throw new AmpleFileCliError(
-            "unavailable",
-            "AmpleFile cannot pin an exact version for this package source yet, so it cannot install it from here. Install it from Skills & Extensions on the desktop.",
-          );
-        }
-        return installPackage(
-          { catalogId: input.catalogId, scope: input.scope, ...scopedConnectedFolder },
-          { id: details.id, version: details.version, installSource: details.installSource },
-          capabilityResourceSummary(details),
-        );
-      }
-      const identity = npmSourceIdentity(input.source ?? "");
-      if (!identity) {
-        throw new AmpleFileCliError(
-          "unavailable",
-          "AmpleFile can pin an exact version only for npm package sources yet, so it cannot install this source from here. Install it from Skills & Extensions on the desktop.",
-        );
-      }
-      const details = await runActOperation(() => state.capabilityRegistry.details(`npm:${identity.packageName}`));
-      if (!details.installSource || !details.version) {
-        throw new AmpleFileCliError("unavailable", "npm did not report an exact installable version for this package.");
-      }
-      if (identity.pinnedVersion !== undefined && identity.pinnedVersion !== details.version) {
-        throw new AmpleFileCliError(
-          "conflict",
-          `AmpleFile inspects the latest published version (${details.version}) and installs only that exact version; `
-            + `the source pins ${identity.pinnedVersion}. Install without a version pin, or use the inspected version.`,
-        );
-      }
-      return installPackage(
-        { source: details.installSource, scope: input.scope, ...scopedConnectedFolder },
-        { id: details.id, version: details.version, installSource: details.installSource },
-        capabilityResourceSummary(details),
-      );
-    },
-    async toolsSetEnabled(input) {
-      assertAmpleFileAgentParentAccepting(state, input.parentTaskId);
-      const connectedFolder = input.scope === "connected-folder" ? await resolveConnectedFolder(input.connectedFolder ?? "") : undefined;
-      const root = connectedFolder?.connectedFolderRoot ?? ampleFileAgentRoot();
-      if (connectedFolder) await assertConnectedFolderCapabilityTrust(connectedFolder);
-      const act = await prepareResourceEnable(root, { path: input.path, kind: input.kind, enabled: input.enabled, scope: input.scope, ...(connectedFolder ? { connectedFolderId: connectedFolder.id } : {}) }, state.runtimeProvider);
-      await runPreparedAct({ ...act, requestId: input.requestId });
-      await recordFacadeAction(state, input.parentTaskId, { command: input.enabled ? "tools.enable" : "tools.disable", ...(connectedFolder ? { connectedFolder } : {}) });
-      return { scope: input.scope, ...(connectedFolder ? { connectedFolder: toActConnectedFolderRef(connectedFolder) } : {}), path: String(act.parameters.path), enabled: input.enabled };
-    },
-    async toolsUpdate(input) {
-      assertAmpleFileAgentParentAccepting(state, input.parentTaskId);
-      const connectedFolder = input.scope === "connected-folder" ? await resolveConnectedFolder(input.connectedFolder ?? "") : undefined;
-      const source = input.source.trim();
-      const identity = npmSourceIdentity(source);
-      if (!identity) {
-        throw new AmpleFileCliError(
-          "unavailable",
-          "AmpleFile can pin an exact version only for npm package sources yet, so it cannot update this source from here. Update it from Skills & Extensions on the desktop.",
-        );
-      }
-      // Mirror the update path's configured-scope requirement early so the
-      // refusal is honest; the capability fence is not needed for this read.
-      const root = connectedFolder ? connectedFolder.connectedFolderRoot : ampleFileAgentRoot();
-      const piScope = connectedFolder ? "project" : "user";
-      const configured = (await runActOperation(() => listPiPackages(root, state.runtimeProvider)))
-        .find((item) => item.source === source && item.scope === piScope);
-      if (!configured) {
-        throw new AmpleFileCliError("notFound", `Package is not configured in the requested scope: ${source}`);
-      }
-      if (connectedFolder) await assertConnectedFolderCapabilityTrust(connectedFolder);
-      const details = await runActOperation(() => state.capabilityRegistry.details(`npm:${identity.packageName}`));
-      if (!details.version) {
-        throw new AmpleFileCliError("unavailable", "npm did not report an exact version for this package.");
-      }
-      const resourceSummary = capabilityResourceSummary(details);
-      const scopedConnectedFolder: PreparedActFields = connectedFolder ? { connectedFolderId: connectedFolder.id } : {};
-      await runPreparedAct({
-        kind: "capability.package.update",
-        parameters: { source, scope: input.scope, ...scopedConnectedFolder },
-        pins: {
-          packageId: details.id,
-          version: details.version,
-          source,
-          scope: input.scope,
-          resourceSummary,
-        },
-        requestId: input.requestId,
-      });
-      await recordFacadeAction(state, input.parentTaskId, { command: "tools.update", ...(connectedFolder ? { connectedFolder } : {}) });
-      return {
-        scope: input.scope,
-        ...(connectedFolder ? { connectedFolder: toActConnectedFolderRef(connectedFolder) } : {}),
-        source,
-        packageId: details.id,
-        version: details.version,
-        resourceSummary,
-        updated: true as const,
-      };
-    },
     async automationsEnable(input) {
       assertAmpleFileAgentParentAccepting(state, input.parentTaskId);
       const { declaration, digest } = await readAutomationStagingFile(input.proposalPath, input.cwd);
@@ -1752,9 +1479,7 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
         throw new AmpleFileCliError("usage", "'--entry' takes a Recently deleted item id from 'recently-deleted list'.");
       }
       const before = await runActOperation(() => state.recentlyDeleted.get(entryId).catch(() => null));
-      const restored = await runActOperation(() => restoreRecentlyDeletedEntry(state, entryId, {
-        receiptId: input.requestId ?? null,
-      }));
+      const restored = await runActOperation(() => restoreRecentlyDeletedEntry(state, entryId));
       const connectedFolder = "connectedFolder" in restored && restored.connectedFolder ? await getConnectedFolder(restored.connectedFolder.id).catch(() => null) : null;
       if (connectedFolder && (restored.kind === "file" || restored.kind === "folder")) {
         await noteAutomationRunFiles(state, { connectedFolderId: connectedFolder.id, parentTaskId: input.parentTaskId }, { root: connectedFolder.connectedFolderRoot, placed: [restored.path] });
@@ -1767,21 +1492,7 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
       // back, with the entry it came from alongside.
       const effect = restored.kind === "connected-folder"
         ? { kind: restored.kind, connectedFolder: restored.connectedFolder, connectedFolderRoot: restored.connectedFolderRoot, renamed: restored.renamed }
-        : restored.kind === "skill"
-          ? {
-            kind: restored.kind,
-            scope: restored.scope,
-            ...(restored.connectedFolder ? { connectedFolder: restored.connectedFolder } : {}),
-            name: restored.name,
-            path: restored.path,
-          }
-          : {
-            kind: restored.kind,
-            connectedFolder: restored.connectedFolder,
-            path: restored.path,
-            renamed: restored.renamed,
-            safetyCheckpointId: restored.safetyCheckpointId,
-          };
+        : { kind: restored.kind, connectedFolder: restored.connectedFolder, path: restored.path, renamed: restored.renamed, safetyCheckpointId: restored.safetyCheckpointId };
       return {
         entry: before ? await recentlyDeletedEntryView(before) : null,
         restored: effect,
@@ -1792,17 +1503,17 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
       return { automations: projections.map(toActAutomationSummary) };
     },
     async automationsModels() {
-      const models = await listPiModels(ampleFileAgentScopeForRoutes(state).rootPath, state.runtimeProvider);
+      const harnesses = await engineChoices(state).list();
       return {
-        models: models.filter((model) => model.configured)
-          .map((model) => ({ provider: model.provider, providerName: model.providerName, id: model.id, name: model.name, seesImages: model.input.includes("image") }))
+        models: harnesses.filter(harness => harness.ready).flatMap(harness => harness.models.map(model => ({
+          provider: harness.id, providerName: harness.name, id: model.id, name: model.name, seesImages: model.seesImages,
+        })))
           .sort((a, b) => a.providerName.localeCompare(b.providerName) || a.name.localeCompare(b.name)),
       };
     },
     async automationsShow(input) {
       const automationId = input.automation.trim();
-      const projection = await runActOperation(() => state.automations.getAutomation(automationId));
-      if (!projection) throw new AmpleFileCliError("notFound", "No automation has this id on this machine.");
+      const projection = await requireAutomation(state, automationId);
       const connectedFolderNames = new Map<string, string>();
       for (const connectedFolderId of ampleFileAutomationReferencedConnectedFolderIds(projection.declaration)) {
         const registered = await getConnectedFolder(connectedFolderId).catch(() => null);
@@ -1838,8 +1549,7 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
     async automationsRun(input) {
       assertAmpleFileAgentParentAccepting(state, input.parentTaskId);
       const automationId = input.automation.trim();
-      const projection = await runActOperation(() => state.automations.getAutomation(automationId));
-      if (!projection) throw new AmpleFileCliError("notFound", "No automation has this id on this machine.");
+      const projection = await requireAutomation(state, automationId);
       // Admission only, as Settings does: the run's steps may start turns
       // that call these same act verbs, so this request must not wait on them.
       const admission = await runActOperation(() => state.automations.runNowAdmission(automationId, {
@@ -1862,8 +1572,7 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
     async automationsStatus(input) {
       const automationId = input.automation.trim();
       const runId = input.run.trim();
-      const projection = await runActOperation(() => state.automations.getAutomation(automationId));
-      if (!projection) throw new AmpleFileCliError("notFound", "No automation has this id on this machine.");
+      const projection = await requireAutomation(state, automationId);
       const status = state.automations.runStatus(automationId, runId);
       if (!status) {
         throw new AmpleFileCliError(
@@ -1879,7 +1588,7 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
       const automationId = input.automation.trim();
       const stopped = state.automations.stopRun(automationId);
       if (!stopped) {
-        throw new AmpleFileCliError("conflict", "This automation has no active run; its settled state already stands.");
+        throw new AmpleFileCliError("conflict", "This Automation has no active run. Use 'automations receipts' to see how it finished.");
       }
       return { automationId, stopped: true as const, runId: stopped.runId };
     },
@@ -1939,7 +1648,7 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
       if (!conversation) {
         throw new AmpleFileCliError(
           "notFound",
-          input.conversationId ? "Conversation not found." : "No AmpleFile Agent exists yet. Send a message to start one.",
+          input.conversationId ? "Conversation not found. Use 'chats list --connected-folder <id>' to find the Chat." : "No AmpleFile Agent exists yet. Send a message to start one.",
         );
       }
       return {
@@ -1955,8 +1664,10 @@ export function createAmpleFileActFacade(state: LocalApiState): AmpleFileActFaca
       const waiting = waitingRefForTask(state, taskId);
       // A parent's own running turn that sees its child waiting on the person has seen those questions.
       if (waiting && input.parentTaskId) await noteChildQuestionsSeenByRunningParent(state, taskId, input.parentTaskId);
+      const task = turnStatusFor(state, ampleFileAgentScopeId, taskId);
       return {
-        task: turnStatusFor(state, ampleFileAgentScopeId, taskId),
+        task,
+        ...turnWaitStatus(state, task, record?.owner.connectedFolderId === undefined ? record : null, waiting),
         request: await ampleFileAgentRequestView(state, taskId),
         waiting,
         requestGraph: record ? toActRequestRef(state, record) : null,

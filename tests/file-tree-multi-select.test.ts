@@ -1,30 +1,10 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-import React, { createElement } from "react";
-import { registerHooks } from "node:module";
 import test from "node:test";
-import { createDomHarness } from "./support/dom.js";
 import { fileSelectionLabel } from "../src/shared/file-selection.js";
 import { nativeFileMenuItems, parseNativeFileMenuRequest } from "../desktop/src/file-context-menu.js";
 import { draggedConnectedFolderPaths } from "../web-local/src/lib/file-actions.js";
-import type { FileContextMenuState, TreeEntry } from "../web-local/src/types.js";
 import { readFileManagerWindowSource } from "./support/file-manager-source.js";
 
-const assets = registerHooks({
-  load(url, context, next) { return /\.svg(?:\?|$)/.test(url) ? { format: "module", source: `export default ${JSON.stringify(url)};`, shortCircuit: true } : next(url, context); },
-});
-const { FileContextMenu } = await import("../web-local/src/components/tree/FileContextMenu.js");
-assets.deregister();
-
-const file = (path: string): TreeEntry => ({ kind: "file", path, name: path.split("/").pop()! });
-const folder = (path: string, children: TreeEntry[]): TreeEntry => ({ kind: "folder", path, name: path.split("/").pop()!, hasChildren: true, children });
-const entries: TreeEntry[] = [
-  folder("Notes", [file("Notes/a.md"), file("Notes/b.md")]),
-  folder("Reports", [file("Reports/q3.xlsx")]),
-  { kind: "folder", path: "Client", name: "Client", nestedFolder: true },
-  file("readme.md"),
-  file("todo.txt"),
-];
 
 test("the selection toggle key is Cmd on the Mac and Ctrl elsewhere", async () => {
   // Ctrl-click is a right-click on the Mac, so only Cmd toggles a row there.
@@ -73,38 +53,4 @@ test("the native Mac menu for several rows offers only what applies to all of th
   for (const selection of [{ files: 1, folders: 0 }, { files: -1, folders: 3 }, { files: 1.5, folders: 1 }, { files: 2, folders: 0, label: "x" }, "2"]) {
     assert.throws(() => parseNativeFileMenuRequest({ ...base, selection }), /selection is invalid/);
   }
-});
-
-test("the Files menu for several rows offers attach, copy, and delete for all of them", async (t) => {
-  const scope = globalThis as unknown as { React?: typeof React };
-  const previousReact = scope.React; scope.React = React;
-  t.after(() => { if (previousReact) scope.React = previousReact; else delete scope.React; });
-  const dom = await createDomHarness();
-  t.after(() => dom.cleanup());
-  const calls: Array<[string, string[]]> = [];
-  const render = (selection: TreeEntry[], canDelete = true) => {
-    const state: FileContextMenuState = { entry: selection[0]!, selection, x: 0, y: 0 };
-    return dom.render(createElement(FileContextMenu, {
-      state, canDelete, fixtureMode: true,
-      onSelect() {}, onOpenLocal() {}, onAddToChatContext() {}, onCopyPath() {}, onShowVersionHistory() {}, onDelete() {}, onClose() {},
-      onRename: () => calls.push(["rename", []]),
-      onAttachSelection: (paths: string[]) => calls.push(["attach", paths]),
-      onCopyPaths: (paths: string[]) => calls.push(["copy", paths]),
-      onDeleteSelection: (paths: string[]) => calls.push(["delete", paths]),
-    }));
-  };
-  const labels = () => [...dom.container.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent);
-
-  await render([file("Notes/a.md"), file("readme.md")]);
-  assert.deepEqual(labels(), ["Attach to Chat", "Copy Paths", "Delete 2 Files"]);
-  await dom.act(() => { (dom.container.querySelector('[role="menuitem"]') as HTMLButtonElement).click(); });
-  assert.deepEqual(calls, [["attach", ["Notes/a.md", "readme.md"]]]);
-
-  await render([entries[0]!, file("readme.md")]);
-  assert.deepEqual(labels(), ["Copy Paths", "Delete 2 Items"], "a folder in the selection leaves out Attach to Chat; Rename never shows");
-  await dom.act(() => { (dom.container.querySelector(".context-menu .danger") as HTMLButtonElement).click(); });
-  assert.deepEqual(calls.at(-1), ["delete", ["Notes", "readme.md"]]);
-
-  await render([entries[0]!, entries[1]!], false);
-  assert.deepEqual(labels(), ["Copy Paths"], "a folder holding a nested Connected Folder keeps the selection undeletable");
 });

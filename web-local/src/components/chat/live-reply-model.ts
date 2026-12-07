@@ -124,6 +124,8 @@ function applyTool(reply: LiveReply, event: ChatStreamEvent): LiveReply {
     ...(event.order !== undefined ? { order: event.order } : {}),
     ...(event.durationMs !== undefined ? { durationMs: event.durationMs } : {}),
     ...(event.edit ? { edit: event.edit } : {}),
+    ...(event.editDetail ? { editDetail: event.editDetail } : {}),
+    ...(event.image ? { image: event.image } : {}),
     phase: event.phase ?? "running",
   };
   return { ...reply, steps: upsertStep(reply.steps, step), unnamedSteps };
@@ -133,7 +135,7 @@ function upsertStep(steps: RuntimePreviewEntry[], step: RuntimePreviewEntry): Ru
   const index = steps.findIndex((item) => item.id === step.id);
   if (index < 0) return [...steps, step];
   const next = [...steps];
-  next[index] = { ...next[index], ...step };
+  next[index] = step;
   return next;
 }
 
@@ -155,7 +157,7 @@ function startThinking(reply: LiveReply, event: ChatStreamEvent, now: number): L
 function appendThinking(reply: LiveReply, text: string, event: ChatStreamEvent, now: number): LiveReply {
   let next = reply;
   let id = event.workTrailId ?? next.activeThinkingId;
-  if (!id) {
+  if (!id || !next.steps.some(entry => entry.id === id)) {
     next = startThinking(next, event, now);
     id = next.activeThinkingId;
   }
@@ -175,7 +177,7 @@ function finishThinking(reply: LiveReply, event: ChatStreamEvent | undefined, no
     steps: reply.steps.map((entry) => entry.id === id
       ? {
         ...entry,
-        phase: "complete",
+        phase: event?.phase ?? "complete",
         ...(event?.durationMs !== undefined
           ? { durationMs: event.durationMs }
           : entry.startedAt ? { durationMs: Math.max(0, now - entry.startedAt) } : {}),

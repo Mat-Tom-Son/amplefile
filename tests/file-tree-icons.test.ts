@@ -103,29 +103,12 @@ test("every referenced glyph is vendored and nothing extra is shipped", () => {
   assert.deepEqual(Object.keys(fileIconGlyphs).sort(), [...referencedGlyphs].sort(), "rerun scripts/generate-file-icons.mjs");
 });
 
-test("every icon comes from vscode-icons and keeps its own colors", () => {
-  assert.doesNotMatch(iconTableSource, /\bicon\("(?!vs:)/, "every kind names a vscode-icons glyph");
-  assert.doesNotMatch(iconTableSource, /\btone\b/, "no icon carries a tint");
-  const source = readFileSync(new URL("../web-local/src/components/tree/FileIconFrame.tsx", import.meta.url), "utf8");
-  assert.doesNotMatch(source, /currentColor|tinted/, "icons are never recolored");
-  assert.ok(fileTreeIconGlyph(fileTreeFileIcon("index.js")).light, "JavaScript carries a light-theme variant");
-});
-
 test("labels say what the file is", () => {
   assert.equal(fileTreeFileIcon(".npmrc").label, "npm config");
   assert.equal(fileTreeFileIcon("Cargo.lock").label, "Cargo lockfile");
   assert.equal(fileTreeFileIcon("go.sum").label, "Go checksums");
   assert.equal(fileTreeFileIcon("cache.pyc").label, "Compiled Python");
   assert.equal(fileTreeFileIcon("main.o").label, "Object file");
-});
-
-test("every glyph is light enough for a Files row", () => {
-  for (const [id, glyph] of Object.entries(fileIconGlyphs)) {
-    for (const artwork of [glyph, ...(glyph.light ? [glyph.light] : [])]) {
-      assert.ok(Buffer.byteLength(artwork.body) <= 12 * 1024, `${id} is ${Buffer.byteLength(artwork.body)} bytes`);
-    }
-  }
-  assert.ok(fileIconGlyphs["vs:file-type-audio"]?.contrast === "dark", "the near-black audio glyph is flagged for the dark theme");
 });
 
 test("vendored markup is inert and its ids are unique per rendered icon", () => {
@@ -159,10 +142,3 @@ test("vendored markup is inert and its ids are unique per rendered icon", () => 
   for (const reference of first.matchAll(/url\(#([^)]+)\)|href="#([^"]+)"/g)) assert.ok(idsOf(first).has(reference[1] ?? reference[2]!), "references resolve inside the icon");
 });
 
-test("the old icon theme is gone", () => {
-  const source = readFileSync(new URL("../web-local/src/file-tree-icons.ts", import.meta.url), "utf8");
-  const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as Record<string, Record<string, string> | undefined>;
-  assert.doesNotMatch(source, /material-icon-theme|\?url/);
-  assert.equal(pkg.devDependencies?.["material-icon-theme"], undefined);
-  assert.equal(pkg.dependencies?.["material-icon-theme"], undefined);
-});

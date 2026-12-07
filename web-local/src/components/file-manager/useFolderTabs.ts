@@ -29,17 +29,19 @@ import {
  * this computer between launches, under this window's own key
  * (lib/window-storage.ts): two windows never restore each other's tabs.
  */
-export const folderTabsStorageKey = () => windowStorageKey("amplefile.file-manager.tabs.v1");
+const folderTabsStorageKey = () => windowStorageKey("amplefile.file-manager.tabs.v1");
 
 /**
  * The Chat a tab's panel holds (docs/product-model.md): one per tab, in the
- * Connected Folder it belongs to. `conversationId` is the Chat opened from
- * History; a new one from the message box keeps it null and learns
+ * Connected Folder it belongs to. `conversationId` is the Chat opened by
+ * its saved id; a new one from the message box keeps it null and learns
  * `activeId`. Its `sendRequest` is dropped when preparation starts, so
  * showing the Chat again never sends it twice. A failed preparation stays
  * here until the Chat panel can put its text back into the composer.
  */
 export interface PanelChat {
+  childPath?: string[];
+  childTitles?: string[];
   key: number;
   connectedFolderId: string;
   conversationId: string | null;
@@ -112,9 +114,14 @@ export function useFolderTabs(startLocation: () => FileManagerLocation, openAt: 
     return next.activeId === stateRef.current.activeId ? null : next.tabs.find((tab) => tab.id === next.activeId) ?? null;
   }
 
-  function closeOthers(keep: string) {
-    setState((current) => closeOtherFolderTabs(current, keep));
-    setChats((current) => withoutKeys(current, Object.keys(current).filter((id) => id !== keep)));
+  function closeOthers(keep: string, side: "others" | "right") {
+    const previous = stateRef.current;
+    const next = closeOtherFolderTabs(previous, keep, side);
+    if (next === previous) return null;
+    const closed = previous.tabs.filter(tab => !next.tabs.includes(tab)).map(tab => tab.id);
+    setState(current => closeOtherFolderTabs(current, keep, side));
+    setChats(current => withoutKeys(current, closed));
+    return previous.activeId === next.activeId ? null : activeFolderTab(next);
   }
 
   function select(id: string) {
@@ -140,6 +147,13 @@ export function useFolderTabs(startLocation: () => FileManagerLocation, openAt: 
     });
   }
 
+  function closeConversation(folderId: string, conversationId: string) {
+    setChats(current => withoutKeys(current, Object.keys(current).filter(id => {
+      const chat = current[id]!;
+      return chat.connectedFolderId === folderId && (chat.activeId ?? chat.conversationId) === conversationId;
+    })));
+  }
+
   return {
     tabs: state.tabs,
     activeTab,
@@ -158,10 +172,9 @@ export function useFolderTabs(startLocation: () => FileManagerLocation, openAt: 
     relocate,
     chats,
     setChat,
+    closeConversation,
   };
 }
-
-export type FolderTabsModel = ReturnType<typeof useFolderTabs>;
 
 function withoutKeys<T>(record: Readonly<Record<string, T>>, keys: readonly string[]): Readonly<Record<string, T>> {
   if (!keys.some((key) => key in record)) return record;

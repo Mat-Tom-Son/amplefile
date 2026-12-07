@@ -1,6 +1,7 @@
+import type { AmpleFileActRequestSummary } from "./act-facade.js";
 import { timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { isAbsolute, resolve } from "node:path";
+import { resolve } from "node:path";
 import type { HistoryFileComparison, HistoryFileRead } from "../../shared/history-review.js";
 
 import type {
@@ -15,7 +16,7 @@ import type { AmpleFileCliActRequest } from "./act-protocol.js";
 import { partialChatCoverageWords, lexicalOnlyWords } from "../index/embedder-words.js";
 import { pdfNotReadReasons, pdfNotReadText, pdfReaderUnavailableText } from "../index/reader-contract.js";
 import type { AmpleFileCliActReceipt, AmpleFileCliActReceipts, AmpleFileCliActUndoRef } from "./act-receipts.js";
-import { maximumWorkerInstructionsLength } from "../agent/model-preferences.js";
+import { maximumWorkerInstructionsLength } from "../agent/worker-instructions.js";
 import { connectedFolderRoleLimits } from "../../shared/connected-folder-role.js";
 // The collaboration bounds and their person-facing refusal text live with the
 // request record that enforces them, so a parse-time refusal and a store-time
@@ -94,13 +95,6 @@ export type AmpleFileCliActCommandName =
   | "files.delete"
   | "files.mkdir"
   | "files.create"
-  | "tools.import-skill"
-  | "tools.install"
-  | "tools.update"
-  | "tools.enable"
-  | "tools.disable"
-  | "tools.remove"
-  | "tools.remove-skill"
   | "automations.enable"
   | "automations.list"
   | "automations.models"
@@ -146,6 +140,7 @@ export interface AmpleFileCliActParsedCommand {
   connectedFolder?: string;
   conversation?: string;
   task?: string;
+  targetTaskId?: string;
   /** Explicit AmpleFile Agent request lineage for downstream mutation commands. */
   parentTaskId?: string;
   newConversation?: boolean;
@@ -173,7 +168,7 @@ export interface AmpleFileCliActParsedCommand {
   checkpoint?: string;
   fromCheckpoint?: string;
   toCheckpoint?: string;
-  /** Single Connected Folder–relative entry path for file, History, Skills & Extensions, and search verbs. */
+  /** Single Connected Folder–relative entry path for file, History, and search verbs. */
   path?: string;
   /** File-version hash for history.restore-file. */
   version?: string;
@@ -186,10 +181,6 @@ export interface AmpleFileCliActParsedCommand {
   everywhere?: boolean;
   /** New entry name for files.rename. */
   entryName?: string;
-  toolsScope?: "everywhere" | "connected-folder";
-  resourceKind?: "extensions" | "skills" | "prompts" | "themes";
-  catalogId?: string;
-  source?: string;
   /** An Automation id for `automations …`. */
   automation?: string;
   /** One run of that Automation, for `automations status`. */
@@ -399,18 +390,18 @@ function requestIdFlag(flag: string, value: string): string {
 
 function parseAmpleFileCliActVerb(argv: readonly string[]): AmpleFileCliActParsedCommand {
   let output: AmpleFileCliOutputMode = "human";
-  const flags = new Map<string, string | true>();
-  const fromPaths: string[] = [];
-  const attachValues: string[] = [];
-  const pathValues: string[] = [];
-  const fileValues: string[] = [];
-  const optionValues: string[] = [];
-  const roleLists: Record<"--ask-for" | "--produces" | "--accepts", string[]> = { "--ask-for": [], "--produces": [], "--accepts": [] };
+  const flags = new Map<string, string | true | string[]>();
+  const repeatable = new Set(["--from", "--attach", "--file", "--option", "--ask-for", "--produces", "--accepts"]);
+  const listFlag = (name: string): string[] => {
+    const value = flags.get(name);
+    return Array.isArray(value) ? value : [];
+  };
   const positional: string[] = [];
 
   const valueFlags = new Set([
     "--connected-folder",
     "--conversation",
+    "--target-task",
     "--task",
     "--parent-task",
     "--message",
@@ -432,8 +423,6 @@ function parseAmpleFileCliActVerb(argv: readonly string[]): AmpleFileCliActParse
     "--cursor", "--limit", "--offset-bytes", "--length-bytes", "--expected-sha256",
     "--scope",
     "--id",
-    "--source",
-    "--kind",
     "--automation",
     "--provider",
     "--model",
@@ -495,28 +484,10 @@ function parseAmpleFileCliActVerb(argv: readonly string[]): AmpleFileCliActParse
         }
         index += 1;
       }
-      if (flagName === "--from") {
-        fromPaths.push(value);
-        continue;
-      }
-      if (flagName === "--attach") {
-        attachValues.push(value);
-        continue;
-      }
-      if (flagName === "--path") {
-        pathValues.push(value);
-        continue;
-      }
-      if (flagName === "--file") {
-        fileValues.push(value);
-        continue;
-      }
-      if (flagName === "--option") {
-        optionValues.push(value);
-        continue;
-      }
-      if (flagName === "--ask-for" || flagName === "--produces" || flagName === "--accepts") {
-        roleLists[flagName].push(value);
+      if (repeatable.has(flagName)) {
+        const entries = listFlag(flagName);
+        entries.push(value);
+        flags.set(flagName, entries);
         continue;
       }
       if (flags.has(flagName)) throw usageError(`${flagName} may be provided only once.`);
@@ -546,44 +517,6 @@ function parseAmpleFileCliActVerb(argv: readonly string[]): AmpleFileCliActParse
   flags.delete("--request-id");
 
   const command = positional.join(" ");
-  const fromCommands = new Set(["files add", "files move", "tools import-skill"]);
-  if (!fromCommands.has(command) && fromPaths.length) {
-    throw usageError(`--from cannot be used with '${command || "(none)"}'.`);
-  }
-  if (command !== "agent send" && attachValues.length) {
-    throw usageError(`--attach cannot be used with '${command || "(none)"}'.`);
-  }
-  const pathCommands = new Set([
-    "tools enable", "tools disable", "tools remove-skill",
-    "connected-folders register",
-    "files rename",
-    "files delete",
-    "files mkdir",
-    "files create",
-    "history versions", "search",
-    "history read",
-    "history diff",
-    "history restore-file",
-  ]);
-  if (!pathCommands.has(command) && pathValues.length) {
-    throw usageError(`--path cannot be used with '${command || "(none)"}'.`);
-  }
-  // --file is repeatable and names deliverables to hand back or copies to
-  // carry (docs/collaboration-contract.md); nothing else takes it.
-  const fileCommands = new Set(["chat report", "chat handoff"]);
-  if (!fileCommands.has(command) && fileValues.length) {
-    throw usageError(`--file cannot be used with '${command || "(none)"}'.`);
-  }
-  // --option is repeatable and offers one suggested answer to a question.
-  if (command !== "chat ask" && command !== "agent ask" && optionValues.length) {
-    throw usageError(`--option cannot be used with '${command || "(none)"}'.`);
-  }
-  // --ask-for, --produces, and --accepts are repeatable list entries of a Role; nothing else takes them.
-  if (command !== "connected-folders role set") {
-    for (const [flag, entries] of Object.entries(roleLists)) {
-      if (entries.length) throw usageError(`${flag} cannot be used with '${command || "(none)"}'.`);
-    }
-  }
   // The request graph sits above Connected Folders: every request names the Connected Folder
   // it belongs to, so neither read takes one.
   if (positional[0] === "requests" && flags.has("--connected-folder")) {
@@ -613,7 +546,9 @@ function parseAmpleFileCliActVerb(argv: readonly string[]): AmpleFileCliActParse
   const allowOnlyFlags = (...names: string[]) => {
     const allowed = new Set(names);
     for (const name of flags.keys()) {
-      if (!allowed.has(name)) throw usageError(`${name} cannot be used with '${command}'.`);
+      if (allowed.has(name)) continue;
+      if (name === "--from" && command === "files move") throw usageError("Use --path <item-in-connected-folder> with 'files move'.");
+      throw usageError(`${name} cannot be used with '${command}'.`);
     }
   };
   const requireBoundedFlag = (name: string, label: string, maximumLength = maxActIdLength): string => {
@@ -681,13 +616,13 @@ function parseAmpleFileCliActVerb(argv: readonly string[]): AmpleFileCliActParse
   };
   const questionOptions = (): string[] => {
     try {
-      return parseAmpleFileQuestionOptions(optionValues);
+      return parseAmpleFileQuestionOptions(listFlag("--option"));
     } catch (error) {
       throw usageError(`--option: ${error instanceof Error ? error.message : String(error)}`);
     }
   };
   const collaborationFiles = (): string[] => {
-    const files = fileValues.map((value) => boundedActPath("--file", value, "connected-folder-path"));
+    const files = listFlag("--file").map((value) => boundedActPath("--file", value, "connected-folder-path"));
     if (new Set(files).size !== files.length) throw usageError("--file names the same path twice.");
     return files;
   };
@@ -716,94 +651,13 @@ function parseAmpleFileCliActVerb(argv: readonly string[]): AmpleFileCliActParse
       throw usageError("--data must be valid JSON, or @<path> naming a JSON file.");
     }
   };
-  const requireSinglePath = (label: string): string => {
-    if (pathValues.length > 1) throw usageError("--path may be provided only once.");
-    if (!pathValues.length) throw usageError(`Provide --path <${label}>.`);
-    return boundedActPath("--path", pathValues[0] ?? "", label);
-  };
-  const requireSingleFrom = (label: string): string => {
-    if (fromPaths.length !== 1) throw usageError(`Provide exactly one --from <${label}>.`);
-    return boundedActPath("--from", fromPaths[0] ?? "", label);
-  };
+  const requirePath = (label: string): string => boundedActPath("--path", stringFlag("--path") ?? "", label);
   const requireIsoUntil = (): string => {
     const rawUntil = requireBoundedFlag("--until", "ISO-timestamp");
     if (!Number.isFinite(Date.parse(rawUntil))) throw usageError("--until must be an ISO timestamp.");
     return new Date(rawUntil).toISOString();
   };
-  /**
-   * Scope is authority (docs/act-ledger.md): `connected-folder` scope must name its
-   * Connected Folder explicitly, and `everywhere` scope must not carry one.
-   */
-  const requireToolsScope = (): { toolsScope: "everywhere" | "connected-folder"; connectedFolder?: string } => {
-    const rawScope = requireBoundedFlag("--scope", "everywhere|connected-folder");
-    if (rawScope !== "everywhere" && rawScope !== "connected-folder") throw usageError("--scope must be everywhere or Connected Folder.");
-    const connectedFolder = stringFlag("--connected-folder")?.trim();
-    if (rawScope === "connected-folder" && !connectedFolder) throw usageError("--scope connected-folder requires an explicit --connected-folder <id-or-name>.");
-    if (rawScope === "everywhere" && connectedFolder) throw usageError("--connected-folder cannot be used with --scope everywhere.");
-    return { toolsScope: rawScope, ...(connectedFolder ? { connectedFolder } : {}) };
-  };
   const rawParentTaskId = stringFlag("--parent-task");
-  // Every mutation family accepts explicit AmpleFile Agent lineage; content-bearing
-  // act reads (status, result, list, versions, search) deliberately do not.
-  const lineageCommands = new Set([
-    "chat send",
-    "chat rename",
-    "chat snooze",
-    "chat archive",
-    "chat resume",
-    "chat compact",
-    "chat report",
-    "chat ask",
-    "chat answer",
-    "agent ask",
-    "agent answer",
-    "chat handoff",
-    "chat steer",
-    "chat copy",
-    "history save",
-    "history restore",
-    "history restore-file",
-    "files add",
-    "files move",
-    "files rename",
-    "files delete",
-    "files mkdir",
-    "files create",
-    "connected-folders create",
-    "connected-folders register",
-    "connected-folders rename",
-    "connected-folders unregister",
-    "connected-folders delete",
-    "connected-folders appearance apply",
-    "connected-folders appearance reset",
-    "connected-folders appearance undo",
-    "connected-folders worker model",
-    "connected-folders worker instructions",
-    "connected-folders role set",
-    "connected-folders role clear",
-    "tools import-skill",
-    "tools install",
-    "tools update",
-    "tools enable",
-    "tools disable",
-    "tools remove",
-    "tools remove-skill",
-    "automations enable",
-    "automations run",
-    "automations stop",
-    "automations disable",
-    "automations delete",
-    "recently-deleted restore",
-    "jobs input",
-    "worktrees manage",
-    "jobs start",
-    "jobs stop",
-  ]);
-  // A read names the reading turn so the host can tell a parent's own read of its child from anyone else's.
-  const attributedReads = new Set(["chat status", "chat result", "chat wait", "agent status", "agent result", "agent wait"]);
-  if (rawParentTaskId !== undefined && !lineageCommands.has(command) && !attributedReads.has(command)) {
-    throw usageError(`--parent-task cannot be used with '${command || "(none)"}'.`);
-  }
   const parentTaskId = rawParentTaskId === undefined
     ? undefined
     : requireBoundedFlag("--parent-task", "agent-task-id");
@@ -921,7 +775,7 @@ function parseAmpleFileCliActVerb(argv: readonly string[]): AmpleFileCliActParse
       // bounds only what argv can carry; the host resolves each --file inside
       // the Connected Folder, records its content hash and size, and applies the declared
       // schema to --data when the request declared one.
-      allowOnlyFlags("--connected-folder", "--task", "--summary", "--summary-file", "--data", "--outcome", "--parent-task");
+      allowOnlyFlags("--file", "--connected-folder", "--task", "--summary", "--summary-file", "--data", "--outcome", "--parent-task");
       const rawOutcome = stringFlag("--outcome")?.trim();
       if (rawOutcome !== undefined && rawOutcome !== "succeeded" && rawOutcome !== "partial" && rawOutcome !== "failed") {
         throw usageError("--outcome must be succeeded, partial, or failed.");
@@ -943,8 +797,7 @@ function parseAmpleFileCliActVerb(argv: readonly string[]): AmpleFileCliActParse
     case "chat ask": {
       // Recording a question never suspends the asking turn. The turn
       // ends; the task's request is what waits.
-      allowOnlyFlags(...(command === "agent ask" ? ["--task", "--question", "--question-file", "--parent-task", "--asynchronous"] : ["--connected-folder", "--task", "--question", "--question-file", "--to", "--parent-task", "--asynchronous"]));
-      // --option is collected apart from flags and checked above.
+      allowOnlyFlags("--option", ...(command === "agent ask" ? ["--task", "--question", "--question-file", "--parent-task", "--asynchronous"] : ["--connected-folder", "--task", "--question", "--question-file", "--to", "--parent-task", "--asynchronous"]));
       const rawRespondent = stringFlag("--to")?.trim();
       if (rawRespondent !== undefined && rawRespondent !== "person" && rawRespondent !== "parent") {
         throw usageError("--to must be person or parent.");
@@ -961,7 +814,7 @@ function parseAmpleFileCliActVerb(argv: readonly string[]): AmpleFileCliActParse
         // A root request has no parent, so the host delivers `parent` to the
         // person and says it did.
         respondent: (rawRespondent ?? "person") as "person" | "parent",
-        ...(optionValues.length ? { options: questionOptions() } : {}),
+        ...(flags.has("--option") ? { options: questionOptions() } : {}),
         ...(flags.has("--asynchronous") ? { asynchronous: true } : {}),
         ...(parentTaskId ? { parentTaskId } : {}),
       };
@@ -987,7 +840,7 @@ function parseAmpleFileCliActVerb(argv: readonly string[]): AmpleFileCliActParse
       // One more message into a Chat's running turn, delivered after its
       // current step. --task names the caller's own running turn when a
       // Worker redirects work its Chat handed off.
-      allowOnlyFlags("--connected-folder", "--conversation", "--task", "--message", "--message-from-payload", "--parent-task");
+      allowOnlyFlags("--connected-folder", "--target-task", "--task", "--message", "--message-from-payload", "--parent-task");
       const message = stringFlag("--message");
       const messageFromPayload = flags.get("--message-from-payload") === true;
       if (message !== undefined && messageFromPayload) throw usageError("Use either --message <text> or --message-file <path>, not both.");
@@ -997,7 +850,7 @@ function parseAmpleFileCliActVerb(argv: readonly string[]): AmpleFileCliActParse
         name: "chat.steer",
         output,
         connectedFolder: requireConnectedFolder(),
-        conversation: requireConversation(),
+        targetTaskId: requireBoundedFlag("--target-task", "task-id"),
         ...(task ? { task } : {}),
         ...(message !== undefined ? { message } : {}),
         ...(messageFromPayload ? { messageFromPayload } : {}),
@@ -1029,7 +882,7 @@ function parseAmpleFileCliActVerb(argv: readonly string[]): AmpleFileCliActParse
     case "chat handoff": {
       // The message either/or is exactly `chat send`'s, because a handoff
       // starts a Chat in the destination through that same acceptance path.
-      allowOnlyFlags("--connected-folder", "--task", "--to-connected-folder", "--to-conversation", "--message", "--message-from-payload", "--parent-task");
+      allowOnlyFlags("--file", "--connected-folder", "--task", "--to-connected-folder", "--to-conversation", "--message", "--message-from-payload", "--parent-task");
       const toConversation = optionalBoundedFlag("--to-conversation", "conversation-id");
       const message = stringFlag("--message");
       const messageFromPayload = flags.get("--message-from-payload") === true;
@@ -1061,7 +914,8 @@ function parseAmpleFileCliActVerb(argv: readonly string[]): AmpleFileCliActParse
       // shim also settles when the task is waiting on an answer.
       throw usageError(`${command} runs inside the AmpleFile shim; update the installed AmpleFile CLI.`);
     case "agent send": {
-      allowOnlyFlags("--conversation", "--new", "--message", "--message-from-payload");
+      allowOnlyFlags("--attach", "--conversation", "--new", "--message", "--message-from-payload");
+      const attachments = listFlag("--attach");
       const newConversation = flags.get("--new") === true;
       const conversation = stringFlag("--conversation")?.trim();
       if (newConversation && conversation) throw usageError("Use either --conversation <id> or --new, not both.");
@@ -1080,7 +934,7 @@ function parseAmpleFileCliActVerb(argv: readonly string[]): AmpleFileCliActParse
         ...(newConversation ? { newConversation } : {}),
         ...(message !== undefined ? { message } : {}),
         ...(messageFromPayload ? { messageFromPayload } : {}),
-        ...(attachValues.length ? { attachments: [...attachValues] } : {}),
+        ...(attachments.length ? { attachments } : {}),
       };
     }
     case "agent stop": {
@@ -1167,52 +1021,52 @@ function parseAmpleFileCliActVerb(argv: readonly string[]): AmpleFileCliActParse
         ...(parentTaskId ? { parentTaskId } : {}),
       };
     case "history versions":
-      allowOnlyFlags("--connected-folder", "--cursor", "--limit");
+      allowOnlyFlags("--path", "--connected-folder", "--cursor", "--limit");
       return {
         name: "history.versions", ...pageOptions(),
         output,
         connectedFolder: requireConnectedFolder(),
-        path: requireSinglePath("connected-folder-path"),
+        path: requirePath("connected-folder-path"),
       };
     case "history read":
-      allowOnlyFlags("--connected-folder", "--checkpoint", "--offset-bytes", "--length-bytes", "--expected-sha256");
+      allowOnlyFlags("--path", "--connected-folder", "--checkpoint", "--offset-bytes", "--length-bytes", "--expected-sha256");
       return {
         name: "history.read", output, connectedFolder: requireConnectedFolder(),
         ...(stringFlag("--offset-bytes") !== undefined ? { offsetBytes: optionalInteger("--offset-bytes", 0, Number.MAX_SAFE_INTEGER) } : {}),
         ...(stringFlag("--length-bytes") !== undefined ? { lengthBytes: optionalInteger("--length-bytes", 4, 128 * 1024) } : {}),
         ...(stringFlag("--expected-sha256") !== undefined ? { expectedSha256: requireBoundedFlag("--expected-sha256", "sha256", 64) } : {}),
-        path: requireSinglePath("connected-folder-path"),
+        path: requirePath("connected-folder-path"),
         checkpoint: requireBoundedFlag("--checkpoint", "checkpoint-id"),
       };
     case "history diff": {
-      allowOnlyFlags("--connected-folder", "--from-checkpoint", "--to-checkpoint");
+      allowOnlyFlags("--path", "--connected-folder", "--from-checkpoint", "--to-checkpoint");
       const toCheckpoint = optionalBoundedFlag("--to-checkpoint", "checkpoint-id");
       return {
         name: "history.diff", output, connectedFolder: requireConnectedFolder(),
-        path: requireSinglePath("connected-folder-path"),
+        path: requirePath("connected-folder-path"),
         fromCheckpoint: requireBoundedFlag("--from-checkpoint", "checkpoint-id"),
         ...(toCheckpoint ? { toCheckpoint } : {}),
       };
     }
     case "history restore-file":
-      allowOnlyFlags("--connected-folder", "--version", "--parent-task");
+      allowOnlyFlags("--path", "--connected-folder", "--version", "--parent-task");
       return {
         name: "history.restore-file",
         output,
         connectedFolder: requireConnectedFolder(),
-        path: requireSinglePath("connected-folder-path"),
+        path: requirePath("connected-folder-path"),
         version: requireBoundedFlag("--version", "sha256"),
         ...(parentTaskId ? { parentTaskId } : {}),
       };
     case "search": {
-      allowOnlyFlags("--connected-folder", "--query", "--scope", "--cursor", "--limit", "--ranked", "--everywhere");
+      allowOnlyFlags("--path", "--connected-folder", "--query", "--scope", "--cursor", "--limit", "--ranked", "--everywhere");
       // --everywhere asks every Connected Folder's index at once
       // (docs/index-and-recall.md). It is the one search that names no
       // Connected Folder, so it refuses the flags that select inside one.
       if (flags.get("--everywhere") === true) {
         if (flags.has("--connected-folder")) throw usageError("--everywhere searches every Connected Folder; leave out --connected-folder, or drop --everywhere to search one.");
         if (flags.get("--ranked") !== true) throw usageError("--everywhere needs --ranked: it asks each Connected Folder's index for its best matches.");
-        if (pathValues.length) throw usageError("--path names a place inside one Connected Folder, so it cannot be used with --everywhere.");
+        if (flags.has("--path")) throw usageError("--path names a place inside one Connected Folder, so it cannot be used with --everywhere.");
         if (flags.has("--cursor")) throw usageError("--everywhere returns one ranked page; --cursor cannot be used with it.");
       }
       const query = requireBoundedFlag("--query", "text", maxActSearchQueryLength);
@@ -1229,7 +1083,7 @@ function parseAmpleFileCliActVerb(argv: readonly string[]): AmpleFileCliActParse
       }
       return {
         name: "search", ...pageOptions(),
-        ...(pathValues.length ? { path: requireSinglePath("connected-folder-path") } : {}),
+        ...(flags.has("--path") ? { path: requirePath("connected-folder-path") } : {}),
         output,
         connectedFolder: requireConnectedFolder(),
         query,
@@ -1244,9 +1098,8 @@ function parseAmpleFileCliActVerb(argv: readonly string[]): AmpleFileCliActParse
       return { name: "connected-folders.create", output, connectedFolderName, ...(parentTaskId ? { parentTaskId } : {}) };
     }
     case "connected-folders register": {
-      allowOnlyFlags("--parent-task");
-      if (pathValues.length > 1) throw usageError("--path may be provided only once.");
-      const registerPath = boundedActPath("--path", pathValues[0] ?? "", "absolute-folder-path");
+      allowOnlyFlags("--path", "--parent-task");
+      const registerPath = requirePath("absolute-folder-path");
       return { name: "connected-folders.register", output, registerPath, ...(parentTaskId ? { parentTaskId } : {}) };
     }
     case "connected-folders rename":
@@ -1316,7 +1169,7 @@ function parseAmpleFileCliActVerb(argv: readonly string[]): AmpleFileCliActParse
       allowOnlyFlags("--connected-folder");
       return { name: "connected-folders.role.show", output, connectedFolder: requireConnectedFolder() };
     case "connected-folders role set": {
-      allowOnlyFlags("--connected-folder", "--purpose", "--parent-task");
+      allowOnlyFlags("--ask-for", "--produces", "--accepts", "--connected-folder", "--purpose", "--parent-task");
       // A given empty value clears that field, so a bounded flag may be empty here.
       const purpose = stringFlag("--purpose");
       if (purpose !== undefined && (purpose.length > connectedFolderRoleLimits.purpose || cliControlCharacters.test(purpose))) {
@@ -1325,7 +1178,7 @@ function parseAmpleFileCliActVerb(argv: readonly string[]): AmpleFileCliActParse
       const role: NonNullable<AmpleFileCliActParsedCommand["role"]> = {};
       if (purpose !== undefined) role.purpose = purpose;
       for (const [flag, field] of [["--ask-for", "askFor"], ["--produces", "produces"], ["--accepts", "accepts"]] as const) {
-        const entries = roleLists[flag];
+        const entries = listFlag(flag);
         if (!entries.length) continue;
         if (entries.length > connectedFolderRoleLimits.listEntries) {
           throw usageError(`${flag} can be given at most ${connectedFolderRoleLimits.listEntries} times.`);
@@ -1396,120 +1249,64 @@ function parseAmpleFileCliActVerb(argv: readonly string[]): AmpleFileCliActParse
       };
     }
     case "files add": {
-      allowOnlyFlags("--connected-folder", "--to", "--parent-task");
+      allowOnlyFlags("--from", "--connected-folder", "--to", "--parent-task");
+      const fromPaths = listFlag("--from");
       if (!fromPaths.length) throw usageError("Provide at least one --from <path>.");
       const toDir = stringFlag("--to");
       return {
         name: "files.add",
         output,
         connectedFolder: requireConnectedFolder(),
-        fromPaths: [...fromPaths],
+        fromPaths,
         ...(toDir !== undefined ? { toDir } : {}),
         ...(parentTaskId ? { parentTaskId } : {}),
       };
     }
     case "files move":
-      allowOnlyFlags("--connected-folder", "--to", "--parent-task");
+      allowOnlyFlags("--path", "--connected-folder", "--to", "--parent-task");
       return {
         name: "files.move",
         output,
         connectedFolder: requireConnectedFolder(),
-        fromPaths: [requireSingleFrom("connected-folder-path")],
+        path: requirePath("connected-folder-path"),
         toDir: boundedActPath("--to", stringFlag("--to") ?? "", "folder-in-connected-folder"),
         ...(parentTaskId ? { parentTaskId } : {}),
       };
     case "files rename":
-      allowOnlyFlags("--connected-folder", "--name", "--parent-task");
+      allowOnlyFlags("--path", "--connected-folder", "--name", "--parent-task");
       return {
         name: "files.rename",
         output,
         connectedFolder: requireConnectedFolder(),
-        path: requireSinglePath("connected-folder-path"),
+        path: requirePath("connected-folder-path"),
         entryName: boundedActPath("--name", stringFlag("--name") ?? "", "new-name", maxActIdLength),
         ...(parentTaskId ? { parentTaskId } : {}),
       };
     case "files delete":
-      allowOnlyFlags("--connected-folder", "--parent-task");
+      allowOnlyFlags("--path", "--connected-folder", "--parent-task");
       return {
         name: "files.delete",
         output,
         connectedFolder: requireConnectedFolder(),
-        path: requireSinglePath("connected-folder-path"),
+        path: requirePath("connected-folder-path"),
         ...(parentTaskId ? { parentTaskId } : {}),
       };
     case "files mkdir":
-      allowOnlyFlags("--connected-folder", "--parent-task");
+      allowOnlyFlags("--path", "--connected-folder", "--parent-task");
       return {
         name: "files.mkdir",
         output,
         connectedFolder: requireConnectedFolder(),
-        path: requireSinglePath("folder-in-connected-folder"),
+        path: requirePath("folder-in-connected-folder"),
         ...(parentTaskId ? { parentTaskId } : {}),
       };
     case "files create":
-      allowOnlyFlags("--connected-folder", "--parent-task");
+      allowOnlyFlags("--path", "--connected-folder", "--parent-task");
       return {
         name: "files.create",
         output,
         connectedFolder: requireConnectedFolder(),
-        path: requireSinglePath("connected-folder-path"),
-        ...(parentTaskId ? { parentTaskId } : {}),
-      };
-    case "tools import-skill":
-      allowOnlyFlags("--scope", "--connected-folder", "--parent-task");
-      return {
-        name: "tools.import-skill",
-        output,
-        ...requireToolsScope(),
-        fromPaths: [requireSingleFrom("skill-path")],
-        ...(parentTaskId ? { parentTaskId } : {}),
-      };
-    case "tools install": {
-      allowOnlyFlags("--id", "--source", "--scope", "--connected-folder", "--parent-task");
-      const catalogId = optionalBoundedFlag("--id", "catalog-id");
-      const source = optionalBoundedFlag("--source", "package-source", maxActPathLength);
-      if ((catalogId === undefined) === (source === undefined)) {
-        throw usageError("Provide exactly one of --id <catalog-id> or --source <package-source>.");
-      }
-      return {
-        name: "tools.install",
-        output,
-        ...requireToolsScope(),
-        ...(catalogId !== undefined ? { catalogId } : {}),
-        ...(source !== undefined ? { source } : {}),
-        ...(parentTaskId ? { parentTaskId } : {}),
-      };
-    }
-    case "tools enable":
-    case "tools disable": {
-      allowOnlyFlags("--path", "--kind", "--scope", "--connected-folder", "--parent-task");
-      const kind = requireBoundedFlag("--kind", "resource-kind");
-      if (!["extensions", "skills", "prompts", "themes"].includes(kind)) throw usageError("--kind must be extensions, skills, prompts, or themes.");
-      return { name: command === "tools enable" ? "tools.enable" : "tools.disable", output, ...requireToolsScope(), path: requireSinglePath("resource-path"), resourceKind: kind as AmpleFileCliActParsedCommand["resourceKind"], ...(parentTaskId ? { parentTaskId } : {}) };
-    }
-    case "tools update":
-      allowOnlyFlags("--source", "--scope", "--connected-folder", "--parent-task");
-      return {
-        name: "tools.update",
-        output,
-        ...requireToolsScope(),
-        source: requireBoundedFlag("--source", "package-source", maxActPathLength),
-        ...(parentTaskId ? { parentTaskId } : {}),
-      };
-    case "tools remove-skill":
-      allowOnlyFlags("--scope", "--connected-folder", "--parent-task");
-      return {
-        name: "tools.remove-skill", output, ...requireToolsScope(),
-        path: requireSinglePath("installed-skill-path"),
-        ...(parentTaskId ? { parentTaskId } : {}),
-      };
-    case "tools remove":
-      allowOnlyFlags("--source", "--scope", "--connected-folder", "--parent-task");
-      return {
-        name: "tools.remove",
-        output,
-        ...requireToolsScope(),
-        source: requireBoundedFlag("--source", "package-source", maxActPathLength),
+        path: requirePath("connected-folder-path"),
         ...(parentTaskId ? { parentTaskId } : {}),
       };
     case "automations enable":
@@ -1669,7 +1466,11 @@ function parseAmpleFileCliActVerb(argv: readonly string[]): AmpleFileCliActParse
       allowOnlyFlags("--connected-folder", "--task", "--action", "--id", "--ref");
       const action = stringFlag("--action");
       if (action !== "create" && action !== "list" && action !== "archive" && action !== "restore") throw usageError("--action must be create, list, archive, or restore.");
-      return { name: "worktrees.manage", output, connectedFolder: requireConnectedFolder(), task: requireBoundedFlag("--task", "task-id"), worktreeAction: action, ...(stringFlag("--id") ? { worktreeId: stringFlag("--id")! } : {}), ...(stringFlag("--ref") ? { worktreeRef: stringFlag("--ref")! } : {}) };
+      const base: AmpleFileCliActParsedCommand = { name: "worktrees.manage", output, connectedFolder: requireConnectedFolder(), task: requireBoundedFlag("--task", "task-id"), worktreeAction: action };
+      if (action !== "create" && flags.has("--ref")) throw usageError("--ref selects the starting commit for --action create.");
+      if (action === "archive" || action === "restore") return { ...base, worktreeId: requireBoundedFlag("--id", "copy-id from worktrees manage --action list") };
+      if (flags.has("--id")) throw usageError("--id selects a working copy for --action archive or restore.");
+      return { ...base, ...(action === "create" && flags.has("--ref") ? { worktreeRef: requireBoundedFlag("--ref", "committed-ref") } : {}) };
     }
     case "jobs input":
       allowOnlyFlags("--connected-folder", "--task", "--job", "--text", "--eof");
@@ -1706,7 +1507,7 @@ export async function executeAmpleFileCliActRequest(
   const completedAt = () => (options.now?.() ?? new Date()).toISOString();
   let command: AmpleFileCliActParsedCommand | undefined;
   let accepted = false;
-  let receiptParentTaskId: string | undefined;
+  let hasReceipt = false;
   let receiptLineage: { parentTaskId?: string } = {};
   // The act's own id: the caller's --request-id when it gave one, else the
   // request's. Receipts, the at-most-once check, and the domain see this id.
@@ -1718,7 +1519,7 @@ export async function executeAmpleFileCliActRequest(
     if (command.requestId !== undefined) act = { ...request, id: command.requestId };
     const authority = options.getActFacade();
     if (!authority || !tokensMatch(authority.token, request.actToken)) {
-      await options.receipts.append({
+      hasReceipt = await options.receipts.append({
         requestId: act.id,
         command: command.name,
         outcome: "rejected",
@@ -1730,7 +1531,7 @@ export async function executeAmpleFileCliActRequest(
     if (options.maxQueuedMs !== undefined) {
       const waitedMs = (options.now?.() ?? new Date()).getTime() - Date.parse(request.createdAt);
       if (!(waitedMs <= options.maxQueuedMs)) {
-        await options.receipts.append({
+        hasReceipt = await options.receipts.append({
           requestId: act.id,
           command: command.name,
           outcome: "rejected",
@@ -1744,11 +1545,10 @@ export async function executeAmpleFileCliActRequest(
         );
       }
     }
-    command = await resolveActTextFiles(command, request.cwd);
     // The broker's response-file dedup only covers a pending request; the
     // journal's accepted records are the durable at-most-once ledger.
     if (await options.receipts.hasAccepted(act.id)) {
-      await options.receipts.append({
+      hasReceipt = await options.receipts.append({
         requestId: act.id,
         command: command.name,
         outcome: "rejected",
@@ -1758,6 +1558,7 @@ export async function executeAmpleFileCliActRequest(
       });
       throw new AmpleFileCliError("conflict", await duplicateRequestMessage(act.id, options.receipts));
     }
+    command = await resolveActTextFiles(command, request.cwd);
     // The accepted record lands before the mutation so a crash can never
     // leave an applied action without a journal trace; an unwritable journal
     // refuses the command entirely.
@@ -1765,7 +1566,7 @@ export async function executeAmpleFileCliActRequest(
       ? options.resolveLineageParent?.(command.parentTaskId) ?? null
       : null;
     if (command.parentTaskId && !lineageParent) {
-      await options.receipts.append({
+      hasReceipt = await options.receipts.append({
         requestId: act.id,
         command: command.name,
         outcome: "rejected",
@@ -1776,7 +1577,7 @@ export async function executeAmpleFileCliActRequest(
       });
       throw new AmpleFileCliError("conflict", "The AmpleFile Agent request named by --parent-task is no longer active.");
     }
-    receiptParentTaskId = lineageParent?.taskId;
+    const receiptParentTaskId = lineageParent?.taskId;
     // Lineage on receipts: the AmpleFile Agent parent.
     const lineage = receiptParentTaskId ? { parentTaskId: receiptParentTaskId } : {};
     receiptLineage = lineage;
@@ -1792,11 +1593,13 @@ export async function executeAmpleFileCliActRequest(
       // Two tries under one id can pass the check above together; the
       // journal accepts only one of them, and the other hears what ran.
       if (await options.receipts.hasAccepted(act.id).catch(() => false)) {
+        hasReceipt = true;
         throw new AmpleFileCliError("conflict", await duplicateRequestMessage(act.id, options.receipts));
       }
       throw new AmpleFileCliError("failure", "AmpleFile could not record the act receipt, so the command was not run.");
     }
     accepted = true;
+    hasReceipt = true;
     const data = await runActCommand(command, act, authority.facade, options);
     const outcomeRecorded = await options.receipts.append({
       requestId: act.id,
@@ -1810,8 +1613,8 @@ export async function executeAmpleFileCliActRequest(
       id: request.id,
       exitCode: AmpleFileCliExitCode.success,
       stdout: command.output === "json"
-        ? `${JSON.stringify({ ok: true, command: command.name, data }, null, 2)}\n`
-        : humanActOutput(command.name, data),
+        ? `${JSON.stringify({ ok: true, command: command.name, receiptId: act.id, data }, null, 2)}\n`
+        : `${humanActOutput(command.name, data)}Receipt: ${act.id}\n`,
       stderr: outcomeRecorded ? "" : "AmpleFile: warning: the act outcome receipt could not be recorded.\n",
       result: data,
       completedAt: completedAt(),
@@ -1828,15 +1631,20 @@ export async function executeAmpleFileCliActRequest(
         ...receiptLineage,
       });
     }
+    const failure = {
+      ok: false,
+      ...(hasReceipt ? { receiptId: act.id } : {}),
+      error: { code: normalized.code, message: terminalText(normalized.message) },
+    };
     const json = command?.output === "json" || request.argv.includes("--json");
     return createAmpleFileCliResponse({
       id: request.id,
       exitCode: normalized.exitCode,
       stdout: "",
       stderr: json
-        ? `${JSON.stringify({ ok: false, error: { code: normalized.code, message: terminalText(normalized.message) } }, null, 2)}\n`
-        : `${humanActErrorMessage(normalized)}\n`,
-      result: { ok: false, error: { code: normalized.code, message: terminalText(normalized.message) } },
+        ? `${JSON.stringify(failure, null, 2)}\n`
+        : `${humanActErrorMessage(normalized)}\n${hasReceipt ? `Receipt: ${act.id}\n` : ""}`,
+      result: failure,
       completedAt: completedAt(),
     });
   }
@@ -1857,9 +1665,13 @@ async function resolveActTextFiles(
     const flag = `--${field}-file`;
     let text: string;
     try {
-      text = await readFile(isAbsolute(path) ? resolve(path) : resolve(cwd, path), "utf8");
+      text = await readFile(resolve(cwd, path), "utf8");
     } catch (error) {
-      throw new AmpleFileCliError("notFound", `${flag} ${path}: the file could not be read.`, { cause: error });
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === "EISDIR") throw new AmpleFileCliError("usage", `${flag} names a directory. Choose a UTF-8 text file.`, { cause: error });
+      const kind = code === "ENOENT" || code === "ENOTDIR" ? "notFound"
+        : code === "EACCES" || code === "EPERM" ? "permissionDenied" : "failure";
+      throw new AmpleFileCliError(kind, `${flag} ${path}: the file could not be read. Supply a readable UTF-8 file by its absolute path or relative to the calling directory.`, { cause: error });
     }
     if (text.includes("\u0000")) throw new AmpleFileCliError("usage", `${flag} ${path} contains unsupported control characters.`);
     if (field === "instructions") {
@@ -2138,7 +1950,7 @@ async function runActCommand(
       const content = command.messageFromPayload ? request.payload?.messageFile ?? "" : command.message ?? "";
       return toTerminalSafeJson(await facade.chatSteer({
         connectedFolder: command.connectedFolder!,
-        conversationId: command.conversation!,
+        targetTaskId: command.targetTaskId!,
         message: content,
         ...(command.task ? { taskId: command.task } : {}),
         requestId: request.id,
@@ -2324,7 +2136,7 @@ async function runActCommand(
     case "files.move":
       return toJson(await facade.filesMove({
         connectedFolder: command.connectedFolder!,
-        fromPath: command.fromPaths![0]!,
+        fromPath: command.path!,
         toDir: command.toDir!,
         ...(command.parentTaskId ? { parentTaskId: command.parentTaskId } : {}),
       }));
@@ -2409,21 +2221,6 @@ async function runActCommand(
         connectedFolder: command.connectedFolder!,
         ...(command.parentTaskId ? { parentTaskId: command.parentTaskId } : {}),
       }));
-    case "tools.remove-skill":
-      return toTerminalSafeJson(await facade.toolsRemoveSkill({
-        scope: command.toolsScope!,
-        ...(command.connectedFolder ? { connectedFolder: command.connectedFolder } : {}),
-        path: resolve(request.cwd, command.path!),
-        requestId: request.id,
-        ...(command.parentTaskId ? { parentTaskId: command.parentTaskId } : {}),
-      }));
-    case "tools.remove":
-      return toJson(await facade.toolsRemove({
-        scope: command.toolsScope!,
-        ...(command.connectedFolder ? { connectedFolder: command.connectedFolder } : {}),
-        source: command.source!,
-        ...(command.parentTaskId ? { parentTaskId: command.parentTaskId } : {}),
-      }));
     // The verbs that install code, widen a power, or destroy data
     // (docs/act-ledger.md): each runs at
     // once through the prepared-act path and returns its effect. Results
@@ -2433,39 +2230,6 @@ async function runActCommand(
     case "connected-folders.delete":
       return toTerminalSafeJson(await facade.connectedFoldersDelete({
         connectedFolder: command.connectedFolder!,
-        ...(command.parentTaskId ? { parentTaskId: command.parentTaskId } : {}),
-        requestId: request.id,
-      }));
-    case "tools.import-skill":
-      return toTerminalSafeJson(await facade.toolsImportSkill({
-        scope: command.toolsScope!,
-        ...(command.connectedFolder ? { connectedFolder: command.connectedFolder } : {}),
-        from: command.fromPaths![0]!,
-        cwd: request.cwd,
-        ...(command.parentTaskId ? { parentTaskId: command.parentTaskId } : {}),
-        requestId: request.id,
-      }));
-    case "tools.install":
-      return toTerminalSafeJson(await facade.toolsInstall({
-        scope: command.toolsScope!,
-        ...(command.connectedFolder ? { connectedFolder: command.connectedFolder } : {}),
-        ...(command.catalogId !== undefined ? { catalogId: command.catalogId } : {}),
-        ...(command.source !== undefined ? { source: command.source } : {}),
-        ...(command.parentTaskId ? { parentTaskId: command.parentTaskId } : {}),
-        requestId: request.id,
-      }));
-    case "tools.enable":
-    case "tools.disable":
-      return toTerminalSafeJson(await facade.toolsSetEnabled({
-        scope: command.toolsScope!, ...(command.connectedFolder ? { connectedFolder: command.connectedFolder } : {}),
-        path: command.path!, kind: command.resourceKind!, enabled: command.name === "tools.enable",
-        ...(command.parentTaskId ? { parentTaskId: command.parentTaskId } : {}), requestId: request.id,
-      }));
-    case "tools.update":
-      return toTerminalSafeJson(await facade.toolsUpdate({
-        scope: command.toolsScope!,
-        ...(command.connectedFolder ? { connectedFolder: command.connectedFolder } : {}),
-        source: command.source!,
         ...(command.parentTaskId ? { parentTaskId: command.parentTaskId } : {}),
         requestId: request.id,
       }));
@@ -2607,7 +2371,8 @@ function humanActOutput(name: AmpleFileCliActCommandName, data: AmpleFileCliJson
                 : [`Answer it with: amplefile agent answer --question ${terminalText(waiting.questionId)} --answer "<text>" --json`]),
               "",
             ].join("\n")
-          : "";
+          : record.waitingForRuntimeAnswer === true
+            ? "Answer the question in the Chat.\n" : "";
         return `${waitingLines}Task ${terminalText(task.taskId)} — ${terminalText(task.state)}${conversation}${error}${requestLines ? `\n${requestLines}` : ""}\n`;
       }
       const conversation = record.conversation;
@@ -2667,12 +2432,12 @@ function humanActOutput(name: AmpleFileCliActCommandName, data: AmpleFileCliJson
       return `Copied Chat ${terminalText(record.copiedFromConversationId)} (${terminalText(record.copiedMessages)} messages) into "${terminalText(conversation?.title)}" [${terminalText(conversation?.id)}].${started}\n`;
     }
     case "requests.list": {
-      const requests = (Array.isArray(record.requests) ? record.requests : []) as Array<{
-        id?: string; kind?: string; state?: string; connectedFolderName?: string | null; children?: number; openQuestions?: number; createdAt?: string;
-      }>;
+      const requests = (Array.isArray(record.requests) ? record.requests : []) as unknown as AmpleFileActRequestSummary[];
       if (!requests.length) return "No requests on record.\n";
-      const lines = requests.map((request) =>
-        `${terminalText(request.id)}  ${terminalText(request.kind)}  ${terminalText(request.state)}  ${request.connectedFolderName ? `${terminalText(request.connectedFolderName)}  ` : ""}${terminalText(request.children ?? 0)} handed out, ${terminalText(request.openQuestions ?? 0)} waiting  (${terminalText(request.createdAt)})`);
+      const lines = requests.flatMap(request => [
+        `${terminalText(request.id)}  ${terminalText(request.kind)}  ${terminalText(request.state)}  ${request.connectedFolderName ? `${terminalText(request.connectedFolderName)}  ` : ""}${terminalText(request.children ?? 0)} handed out, ${terminalText(request.openQuestions ?? 0)} waiting  (${terminalText(request.createdAt)})`,
+        ...(request.delegatedChildren ?? []).map(child => "  " + renderDelegate(child)),
+      ]);
       return `${lines.join("\n")}${record.truncated ? "\n(more omitted)" : ""}\n`;
     }
     case "requests.show":
@@ -2977,15 +2742,6 @@ function humanActOutput(name: AmpleFileCliActCommandName, data: AmpleFileCliJson
       return record.changed === false
         ? `${connectedFolderLabel} has no Role to clear.\n`
         : `Cleared the Role of ${connectedFolderLabel}. The receipt keeps the previous Role.\n`;
-    case "tools.remove": {
-      const where = record.scope === "connected-folder" ? `Connected Folder scope in ${connectedFolderLabel}` : "everywhere scope";
-      return `Removed package ${terminalText(record.source)} (${where}). Reinstalling it is a fresh receipted act.\n`;
-    }
-    case "tools.remove-skill": {
-      const entry = record.recentlyDeleted as { entryId?: unknown; restoreBy?: unknown };
-      return `Moved Skill ${terminalText(record.skillName)} to Recently Deleted until ${terminalText(entry.restoreBy)}. `
-        + `Put it back with 'recently-deleted restore --entry ${terminalText(entry.entryId)}'.\n`;
-    }
     case "connected-folders.delete": {
       const cleanup = record.cleanupPending === true ? " Final cleanup completes at the next start." : "";
       const recentlyDeleted = (record.recentlyDeleted ?? null) as { entryId?: unknown; restoreBy?: unknown } | null;
@@ -2993,17 +2749,6 @@ function humanActOutput(name: AmpleFileCliActCommandName, data: AmpleFileCliJson
       return `Deleted ${connectedFolderLabel}. Its folder is in Recently Deleted until ${terminalText(recentlyDeleted.restoreBy)}; `
         + `put it back with 'recently-deleted restore --entry ${terminalText(recentlyDeleted.entryId)}'.${cleanup}\n`;
     }
-    case "tools.import-skill":
-      return `Imported ${skillNameList(record.skillNames)} (${terminalText(record.scope)} scope).\n`;
-    case "tools.install":
-      return Array.isArray(record.skillNames)
-        ? `Imported ${skillNameList(record.skillNames)} (${terminalText(record.scope)} scope).\n`
-        : `Installed ${terminalText(record.packageId)} ${terminalText(record.version)} (${terminalText(record.scope)} scope).\n`;
-    case "tools.enable":
-    case "tools.disable":
-      return `Turned ${record.enabled ? "on" : "off"} ${terminalText(record.path)} (${terminalText(record.scope)} scope).\n`;
-    case "tools.update":
-      return `Updated ${terminalText(record.packageId)} to ${terminalText(record.version)} (${terminalText(record.scope)} scope).\n`;
     case "automations.enable":
       return record.alreadyEnabled === true
         ? `Automation "${terminalText(record.title)}" [${terminalText(record.automationId)}] is already on with this exact declaration; nothing changed.\n`
@@ -3018,7 +2763,6 @@ function humanActOutput(name: AmpleFileCliActCommandName, data: AmpleFileCliJson
         name?: unknown;
         connectedFolderName?: unknown;
         connectedFolderId?: unknown;
-        scope?: unknown;
         sizeBytes?: unknown;
         deletedAt?: unknown;
         restoreBy?: unknown;
@@ -3029,9 +2773,7 @@ function humanActOutput(name: AmpleFileCliActCommandName, data: AmpleFileCliJson
       const days = terminalText(record.retentionDays);
       if (!entries.length) return `Nothing in Recently Deleted (items are kept ${days} days).\n`;
       const lines = entries.slice(0, 50).map((entry) => {
-        const where = entry.kind === "skill" && entry.scope === "everywhere"
-          ? "from Everywhere"
-          : typeof entry.connectedFolderName === "string" && entry.connectedFolderName
+        const where = typeof entry.connectedFolderName === "string" && entry.connectedFolderName
             ? `from ${terminalText(entry.connectedFolderName)} [${terminalText(entry.connectedFolderId)}]`
             : `from Connected Folder ${terminalText(entry.connectedFolderId)}`;
         const how = entry.restorable === "blocked"
@@ -3054,8 +2796,6 @@ function humanActOutput(name: AmpleFileCliActCommandName, data: AmpleFileCliJson
         path?: unknown;
         renamed?: unknown;
         connectedFolderRoot?: unknown;
-        scope?: unknown;
-        name?: unknown;
         safetyCheckpointId?: unknown;
         connectedFolder?: { name?: unknown; id?: unknown };
       };
@@ -3066,10 +2806,6 @@ function humanActOutput(name: AmpleFileCliActCommandName, data: AmpleFileCliJson
         return `Restored Connected Folder ${where} to ${terminalText(restored.connectedFolderRoot)}`
           + `${restored.renamed === true ? " under a new folder name, because the old one was taken" : ""}.\n`;
       }
-      if (restored.kind === "skill") {
-        const scope = restored.scope === "everywhere" ? "Everywhere" : `to ${where}`;
-        return `Restored Skill "${terminalText(restored.name)}" ${scope} at ${terminalText(restored.path)}; it loads with the next turn.\n`;
-      }
       return `Restored ${restored.kind === "folder" ? "folder" : "file"} ${terminalText(restored.path)} to ${where}`
         + `${restored.renamed === true ? " under a new name, because the old one was taken" : ""}.\n`
         // The restore stands either way; a missing undo point is said plainly
@@ -3077,9 +2813,12 @@ function humanActOutput(name: AmpleFileCliActCommandName, data: AmpleFileCliJson
         + `${restored.safetyCheckpointId === null ? "History could not record a restore point for this, so there is no undo point for it.\n" : ""}`;
     }
     case "automations.models": {
-      const models = (Array.isArray(record.models) ? record.models : []) as Array<{ provider?: unknown; providerName?: unknown; id?: unknown; name?: unknown; seesImages?: unknown }>;
-      if (!models.length) return "No connected models. Connect a provider in Settings → AI Models.\n";
-      return models.map((model) => `- ${terminalText(model.name)} — "model": {"provider": "${terminalText(model.provider)}", "id": "${terminalText(model.id)}"} · ${model.seesImages === true ? "sees images" : "text only"}`).join("\n") + "\n";
+      const models = (Array.isArray(record.models) ? record.models : []) as Array<{ provider?: unknown; id?: unknown; name?: unknown; seesImages?: boolean | null }>;
+      if (!models.length) return "No models are ready. Set up an AI agent app in Settings → AI Providers.\n";
+      return models.map(model => {
+        const capability = model.seesImages === true ? "Accepts Images" : model.seesImages === false ? "Text Only" : "Image Support Unknown";
+        return `- ${terminalText(model.name)} (${capability}) — "model": {"provider": "${terminalText(model.provider)}", "id": "${terminalText(model.id)}"}`;
+      }).join("\n") + "\n";
     }
     case "automations.list": {
       const automations = (Array.isArray(record.automations) ? record.automations : []) as Array<{
@@ -3257,22 +2996,12 @@ function humanActOutput(name: AmpleFileCliActCommandName, data: AmpleFileCliJson
   }
 }
 
-function skillNameList(names: unknown): string {
-  return Array.isArray(names) ? names.map((name) => terminalText(name)).join(", ") : terminalText(names);
-}
-
 /** Person-facing names for what is waiting in Recently Deleted. */
 function recentlyDeletedKindLabel(kind: unknown): string {
   switch (kind) {
     case "file": return "file";
     case "folder": return "folder";
     case "connected-folder": return "connected-folder";
-    case "skill": return "Skill";
-    // What an earlier build kept from a Connected Folder app.
-    case "app-storage":
-    case "app-retained":
-    case "app-release":
-    case "app-studio": return "old app item";
     default: return "item";
   }
 }
@@ -3522,7 +3251,6 @@ function actReceiptDetail(
     changed?: unknown;
     appearanceRef?: unknown;
     restoredAppearanceRef?: unknown;
-    skillName?: unknown;
     source?: unknown;
     digest?: unknown;
     run?: { runId?: unknown; state?: unknown; outcome?: unknown };
@@ -3532,9 +3260,7 @@ function actReceiptDetail(
     stoppedRunId?: unknown;
     runId?: unknown;
     finalHealth?: unknown;
-    contentDigest?: unknown;
     version?: unknown;
-    packageId?: unknown;
     model?: { provider?: unknown; id?: unknown } | null;
     instructions?: unknown;
     result?: unknown;
@@ -3622,17 +3348,6 @@ function actReceiptDetail(
         ))}`;
     case "connected-folders.delete":
       return `connected-folder.delete-folder${recentlyDeletedRef(record.recentlyDeleted) ? `; ${recentlyDeletedRef(record.recentlyDeleted)}` : ""}`;
-    case "tools.import-skill":
-      return `capability.skills.import; scope ${String(record.scope)}; source ${boundedReceiptText(String(record.source))}; digest ${String(record.contentDigest)}`;
-    case "tools.install":
-      return typeof record.contentDigest === "string"
-        ? `capability.skills.import; scope ${String(record.scope)}; source ${boundedReceiptText(String(record.source))}; digest ${record.contentDigest}`
-        : `capability.package.install; scope ${String(record.scope)}; source ${boundedReceiptText(String(record.source))}; version ${String(record.version)}`;
-    case "tools.enable":
-    case "tools.disable":
-      return `capability.resource.enabled; scope ${String(record.scope)}; enabled ${String(record.enabled)}; path ${boundedReceiptText(String(record.path))}`;
-    case "tools.update":
-      return `capability.package.update; scope ${String(record.scope)}; source ${boundedReceiptText(String(record.source))}; version ${String(record.version)}`;
     case "automations.enable":
       return `automation.enable; automation ${String(record.automationId)}; digest ${String(record.declarationDigest)}`
         + `${record.alreadyEnabled === true ? "; already enabled" : ""}`
@@ -3669,14 +3384,6 @@ function actReceiptDetail(
       return record.changed === false ? "unchanged" : "updated";
     case "connected-folders.role.clear":
       return record.changed === false ? "already none" : "cleared";
-    case "tools.remove":
-      return typeof record.scope === "string" && typeof record.source === "string"
-        ? `scope ${record.scope}; source ${boundedReceiptText(record.source)}`
-        : undefined;
-    case "tools.remove-skill": {
-      const entry = record.recentlyDeleted as { entryId?: unknown } | undefined;
-      return typeof entry?.entryId === "string" ? `scope ${String(record.scope)}; skill ${boundedReceiptText(String(record.skillName))}; trash ${entry.entryId}` : undefined;
-    }
     // Automation receipts carry identifiers and outcomes only, per the
     // automations five-questions table — the owning journal holds the per-hop
     // evidence.
@@ -3752,8 +3459,6 @@ function actUndoRef(
     displacedAppearanceRef?: unknown;
     automationId?: unknown;
     source?: unknown;
-    bundlePath?: unknown;
-    contentDigest?: unknown;
   };
   switch (name) {
     case "chat.rename":
@@ -3786,7 +3491,6 @@ function actUndoRef(
         return { kind: "recently-deleted-entry", value: record.recovery.entryId };
       }
       return safetyCheckpointId ? { kind: "safety-checkpoint", value: safetyCheckpointId } : undefined;
-    case "tools.remove-skill":
     case "connected-folders.delete": {
       const first = Array.isArray(record.recentlyDeleted) ? record.recentlyDeleted[0] : record.recentlyDeleted;
       const entryId = first && typeof first === "object" ? (first as { entryId?: unknown }).entryId : undefined;
@@ -3837,20 +3541,10 @@ function actUndoRef(
         value: typeof record.displacedAppearanceRef === "string" ? record.displacedAppearanceRef : "none",
       };
     // Verbs that make code runnable or widen a power (docs/act-ledger.md):
-    // each undo reference names the identifier its narrowing inverse takes —
-    // `automations disable`, `tools remove`.
+    // each undo reference names the identifier its narrowing inverse takes:
+    // `automations disable`.
     case "automations.enable":
       return typeof record.automationId === "string" ? { kind: "automation-id", value: record.automationId } : undefined;
-    case "tools.install":
-    case "tools.update":
-      // A catalog skill bundle installs as a skills import; its inverse is
-      // removing the bundle path, not a package source.
-      if (typeof record.contentDigest === "string" && typeof record.bundlePath === "string") {
-        return { kind: "skill-bundle-path", value: record.bundlePath };
-      }
-      return typeof record.source === "string" ? { kind: "package-source", value: record.source } : undefined;
-    case "tools.import-skill":
-      return typeof record.bundlePath === "string" ? { kind: "skill-bundle-path", value: record.bundlePath } : undefined;
     default:
       return undefined;
   }
@@ -3884,6 +3578,10 @@ function clampLine(value: unknown, maximumLength = 200): string {
  * request indented beneath it. Summaries and question text are clamped here;
  * the JSON form carries them whole.
  */
+function renderDelegate(child: NonNullable<AmpleFileActRequestSummary["engineChild"]>) {
+  return [child.title, child.harness, child.model, child.status, child.summary].filter(Boolean).map(value => clampLine(value)).join(" · ");
+}
+
 function renderRequestDetail(request: Record<string, AmpleFileCliJson> | null | undefined, depth: number): string[] {
   if (!request) return ["Request not found."];
   const pad = "  ".repeat(depth);
@@ -3900,6 +3598,7 @@ function renderRequestDetail(request: Record<string, AmpleFileCliJson> | null | 
     `${pad}Request ${terminalText(request.id)} — ${terminalText(request.kind)}, ${terminalText(request.state)} — ${where}, Chat ${terminalText(request.conversationId)}`,
     `${pad}  started ${terminalText(request.createdAt)}${request.deadline ? `, open until ${terminalText(request.deadline)}` : ""}${request.settledAt ? `, settled ${terminalText(request.settledAt)}` : ""}${request.stopRequestedAt ? `, stopped ${terminalText(request.stopRequestedAt)}` : ""}`,
     ...(typeof request.content === "string" && request.content.trim() ? [`${pad}  asked: ${clampLine(request.content)}`] : []),
+    ...(request.engineChild ? [pad + "  " + renderDelegate(request.engineChild as unknown as NonNullable<AmpleFileActRequestSummary["engineChild"]>)] : []),
     ...turns.map((turn) => `${pad}  turn ${terminalText(turn.taskId)} (${terminalText(turn.role)}) — ${terminalText(turn.state)}`),
     ...questions.map((question) =>
       `${pad}  question ${terminalText(question.questionId)} to ${question.respondent === "parent" ? "the request above" : "you"} — ${terminalText(question.state)}: ${clampLine(question.text)}`

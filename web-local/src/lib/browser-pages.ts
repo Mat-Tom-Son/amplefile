@@ -138,10 +138,12 @@ export function browserHost(url: string): string {
 }
 
 /** The Chat a Worker is using a page from: the host names it `<connected-folder id>/<conversation id>`. */
-export function browserWorkerChat(owner: string): { connectedFolderId: string; conversationId: string } | null {
+export function browserWorkerChat(owner: string): { connectedFolderId: string; conversationId: string; childPath?: string[] } | null {
   const slash = owner.indexOf("/");
   if (slash <= 0 || slash === owner.length - 1) return null;
-  return { connectedFolderId: owner.slice(0, slash), conversationId: owner.slice(slash + 1) };
+  const [conversationId, ...childPath] = owner.slice(slash + 1).split("/");
+  if (!conversationId) return null;
+  return { connectedFolderId: owner.slice(0, slash), conversationId, ...(childPath.length > 0 && { childPath }) };
 }
 
 /**
@@ -151,9 +153,9 @@ export function browserWorkerChat(owner: string): { connectedFolderId: string; c
  */
 export type BrowserPaneLayout = "hidden" | "collapsed" | "split" | "full";
 
-/** The layout drawn: a pane with no tabs is not drawn at all. */
+/** The layout drawn: a pane with no tabs is not drawn at all, and one the person turned off stays off. */
 export function effectiveBrowserLayout(layout: BrowserPaneLayout, tabCount: number): BrowserPaneLayout {
-  return tabCount ? (layout === "hidden" ? "collapsed" : layout) : "hidden";
+  return tabCount ? layout : "hidden";
 }
 
 /** The Browser pane's share of the height under the toolbar when nothing is saved. */

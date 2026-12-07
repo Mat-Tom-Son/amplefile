@@ -11,6 +11,8 @@ import {
   executeAmpleFileCliRequest,
   type AmpleFileCliKernel,
 } from "../src/local/cli/index.js";
+import { workerChatActivity } from "../src/local/api/connected-folder-routes.js";
+import { AmpleFileRequestStore } from "../src/local/requests/request-store.js";
 import { startLocalApi } from "../src/local/server.js";
 import { listPendingConnectedFolderRemovals, scanConnectedFolderTree } from "../src/local/connected-folder.js";
 
@@ -29,8 +31,7 @@ test("connected-folders list --json names a nested Connected Folder's parent and
         { id: "connected-folder-api", name: "api", connectedFolderRoot: "/work/repo/packages/api", active: false, parentConnectedFolderId: "connected-folder-repo" },
       ];
     },
-    async listTasks() { return []; },
-    async listCapabilities() { return []; },
+    async listTasks() { return { connectedFolderId: null, tasks: [] }; },
   };
   const result = await executeAmpleFileCliRequest(
     createAmpleFileCliRequest({ id: randomUUID(), argv: ["connected-folders", "list", "--json"], cwd: resolve(".") }),
@@ -53,6 +54,26 @@ test("the tree boundary holds for path spellings that resolve to a nested Connec
     assert.deepEqual((await scanConnectedFolderTree(root, 1, spelling, options)).entries, [], spelling);
   }
   if (process.platform === "darwin") assert.deepEqual((await scanConnectedFolderTree(root, 1, "Packages/API", options)).entries, []);
+});
+
+test("Worker activity identifies only Chats with open questions for the person, once per Chat", async t => {
+  const rootPath = await mkdtemp(join(tmpdir(), "amplefile-chat-questions-"));
+  t.after(() => rm(rootPath, { recursive: true, force: true }));
+  const requests = await AmpleFileRequestStore.open({ rootPath });
+  const agent = await requests.beginRoot({ kind: "agent", owner: { conversationId: "same" }, surface: "cli", taskId: "agent" });
+  await requests.ask({ requestId: agent.requestId, taskId: "agent", respondent: "person", text: "Which project?" });
+  const identity = { connectedFolderId: "studio", conversationId: "same" };
+  const child = await requests.beginChild({ parentTaskId: "agent", kind: "connected-folder", owner: { ...identity, connectedFolderName: "Studio" }, surface: "cli", taskId: "worker" });
+  await requests.ask({ requestId: child.requestId, taskId: "worker", respondent: "parent", text: "What is my assignment?" });
+  const read = () => workerChatActivity({ requests, clients: new Map(), activeTurnTasks: new Map([["worker", identity]]) });
+  assert.deepEqual(read(), { running: [identity] });
+  const questions = [];
+  for (const text of ["Which format?", "Which size?"]) {
+    questions.push(await requests.ask({ requestId: child.requestId, taskId: "worker", respondent: "person", text, asynchronous: true }));
+  }
+  assert.deepEqual(read(), { running: [identity], questions: [identity] });
+  for (const question of questions) await requests.answer({ questionId: question.questionId, answeredByConnectedFolderId: "studio", answer: "Use the original." });
+  assert.deepEqual(read(), { running: [identity] });
 });
 
 test("activity, outline, addressed Workers, and nested-Folder file guards over the local API", async (t) => {

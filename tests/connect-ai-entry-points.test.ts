@@ -21,27 +21,22 @@ assets.deregister();
 test("a turn that stopped for want of a model offers Connect AI instead of repeating itself", async (t) => {
   const dom = await createDomHarness();
   t.after(() => dom.cleanup());
-  const requests: Array<(() => void) | undefined> = [];
-  const stopListening = onConnectAiRequested((then) => { requests.push(then); });
+  const requests: Array<(connected: boolean) => void> = [];
+  t.after(onConnectAiRequested((complete) => { requests.push(complete); }));
   await dom.render(createElement(ChatMessageRow, {
     message: {
       id: "reply", role: "assistant", createdAt: "2026-10-11T00:00:00Z",
-      content: "The Worker couldn’t reach an AI model. Connect an AI provider, or check the one in Settings → AI Models, then try again.",
-      interruption: { reason: "setup_error" },
+      content: "The Worker couldn’t reach an AI model. Check the selected app in Settings → AI Models, then try again.",
+      interruption: { reason: "setup_error", message: "The Worker couldn’t reach an AI model. Check the selected app in Settings → AI Models, then try again." },
     } as never,
-    copied: false, showLanding: false, suppressEnterAnimation: true, showRuntimePreview: false, runtimePreviews: [],
-    connectedFolderId: "w", connectedFolderRoot: "/synthetic/w", onCopyMessage: () => {},
+    showLanding: false, suppressEnterAnimation: true,
+    connectedFolderId: "w", connectedFolderRoot: "/synthetic/w", onSetUp: requestConnectAi,
   }));
-  const card = document.querySelector<HTMLElement>('[aria-label="Worker setup needed"]')!;
-  assert.equal(card.querySelector("strong")?.textContent, "Connect Your AI to Continue");
-  assert.doesNotMatch(card.textContent!, /Settings → AI Models/, "the card adds a way forward, not the reply's sentence again");
+  const card = document.querySelector<HTMLElement>('[aria-label="AI Setup Needed"]')!;
+  assert.equal(card.querySelector("h3")?.textContent, "AI Setup Needed");
+  assert.doesNotMatch(dom.container.textContent!, /couldn’t reach an AI model/);
+  assert.equal(card.querySelector("button")?.textContent, "Set Up AI");
   await dom.act(() => card.querySelector("button")!.click());
   assert.equal(requests.length, 1);
-  assert.equal(requests[0], undefined, "a click is not taken for a follow-up action");
-
-  let resumed = 0;
-  requestConnectAi(() => { resumed += 1; });
-  requests.at(-1)?.();
-  assert.equal(resumed, 1, "an action that needed AI carries on once connected");
-  stopListening();
+  requests[0]!(false);
 });

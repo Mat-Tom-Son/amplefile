@@ -8,16 +8,15 @@
  */
 
 import { rm } from "node:fs/promises";
-import { isPiProjectMutationTrusted } from "../agent/pi-runtime-config.js";
 import { isAmpleFileRequestSettled, type AmpleFileRequestRecord } from "../requests/request-records.js";
 import { createConnectedFolderMutationCheckpoint, discardConnectedFolderCheckpoint, type ConnectedFolderCheckpoint } from "../history.js";
 import { getConnectedFolder, resolveConnectedFolderPath, withConnectedFolderHistoryOperation } from "../connected-folder.js";
 import { invalidateAllClients, invalidateAmpleFileClients } from "./conversation-clients.js";
 import { publishControlHint } from "./event-streams.js";
-import { badRequest, busyRefusal, errorMessage, forbidden, httpError } from "./http.js";
+import { badRequest, busyRefusal, errorMessage, httpError } from "./http.js";
 import type { LocalApiState } from "./state.js";
 
-export type CapabilityScope = "global" | "project";
+type CapabilityScope = "global" | "project";
 export const globalCapabilityMutationKey = "*";
 
 /**
@@ -133,18 +132,11 @@ export async function runCapabilityMutation<T>(
   connectedFolder: { id: string; connectedFolderRoot: string },
   scope: CapabilityScope,
   operation: () => Promise<T>,
-  options: { requireProjectTrust?: boolean; preserveClients?: boolean } = {},
+  options: { preserveClients?: boolean } = {},
 ): Promise<T> {
   const key = scope === "global" ? globalCapabilityMutationKey : connectedFolder.id;
   reserveCapabilityMutation(state, connectedFolder.id, scope, key);
   try {
-    if (
-      scope === "project"
-      && options.requireProjectTrust !== false
-      && !await isPiProjectMutationTrusted(connectedFolder.connectedFolderRoot, state.runtimeProvider)
-    ) {
-      throw forbidden("Trust this Connected Folder before changing Connected Folder–scoped capabilities.");
-    }
     const result = await operation();
     if (!options.preserveClients) {
       if (scope === "global") await invalidateAllClients(state);

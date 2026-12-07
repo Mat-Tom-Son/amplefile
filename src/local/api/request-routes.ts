@@ -9,6 +9,8 @@ import { randomUUID } from "node:crypto";
 import { workRequestLabel, type WorkRequestView } from "../../shared/request-presentation.js";
 import {
   isAmpleFileRequestTerminalState,
+  latestTurnReport,
+  requestResultOutcome,
   ampleFileRequestLimitsSection,
   ampleFileAnswerMatchesRecorded,
   type AmpleFileQuestionRecord,
@@ -22,12 +24,12 @@ import { AmpleFileCliError } from "../cli/protocol.js";
 import { getConnectedFolder } from "../connected-folder.js";
 import { createAmpleFileActFacade } from "./act-lane.js";
 import { ampleFileAgentScope } from "./amplefile-agent-routes.js";
-import { composeBackgroundJobLines, deliverBackgroundJobs, undeliveredSettledJobs } from "./background-jobs.js";
+import { composeBackgroundJobLines, deliverBackgroundJobs, evaluateTurnAndJobs, undeliveredSettledJobs } from "./background-jobs.js";
 import { publishControlHint } from "./event-streams.js";
 import { badRequest, errorMessage, httpError, match, notFound, readJsonBody, sendJson } from "./http.js";
-import { childTurnAwaitsDelivery, clampUtf8, turnStatusFor } from "./request-records.js";
+import { childTurnAwaitsDelivery, clampUtf8, currentChatRequest, runtimeQuestionsForRequest, turnStatusFor } from "./request-records.js";
 import { clientKey, type LocalApiRequest, type LocalApiState } from "./state.js";
-import { acceptConversationTurn } from "./turn-acceptance.js";
+import { acceptConversationTurn, holdQueuedMessage } from "./turn-acceptance.js";
 
 /** The work a request has under way, and a person's answer, Stop, or Continue on it. */
 export async function handleRequestRoutes({ state, req, res, url, method }: LocalApiRequest): Promise<boolean> {
@@ -37,8 +39,7 @@ export async function handleRequestRoutes({ state, req, res, url, method }: Loca
   if (method === "GET" && (connectedFolderWorkMatch || ampleFileAgentWorkMatch || taskWorkMatch)) {
     if (connectedFolderWorkMatch) await getConnectedFolder(connectedFolderWorkMatch[1]);
     const record = taskWorkMatch ? state.requests.byTaskId(taskWorkMatch[1])
-      : state.requests.latestForConversation(connectedFolderWorkMatch?.[2] ?? ampleFileAgentWorkMatch![1],
-        connectedFolderWorkMatch ? { connectedFolderId: connectedFolderWorkMatch[1] } : {});
+      : currentChatRequest(state, connectedFolderWorkMatch?.[2] ?? ampleFileAgentWorkMatch![1], connectedFolderWorkMatch?.[1]);
     sendJson(res, { work: record ? await requestPresentation(state, record) : null });
     return true;
   }
@@ -89,12 +90,21 @@ export async function stopAmpleFileAgentRequest(
   // handed on (docs/collaboration-contract.md).
   const descendants = state.requests.subtree(record.requestId);
   const runningChildren = descendants.flatMap((descendant) => {
-    if (descendant.owner.connectedFolderId === undefined) return [];
+    if (descendant.engineChild || descendant.owner.connectedFolderId === undefined) return [];
     const turn = descendant.turns.at(-1)!;
     return turnStatusFor(state, descendant.owner.connectedFolderId, turn.taskId).state === "running"
       ? [{ taskId: turn.taskId, conversationId: descendant.owner.conversationId, connectedFolderId: descendant.owner.connectedFolderId, requestId: descendant.requestId }]
       : [];
   });
+  // Fence the queue synchronously, before a concurrent settlement can dispatch it.
+  if (ampleFileAgentWasRunning) {
+    state.cancelledTurnTasks.add(ownTurn.taskId);
+    holdQueuedMessage(state, scopeId, record.owner.conversationId);
+  }
+  for (const child of runningChildren) {
+    state.cancelledTurnTasks.add(child.taskId);
+    holdQueuedMessage(state, child.connectedFolderId, child.conversationId);
+  }
   // A stop reaches everything still open under this request, not only the
   // turns running this instant: a child whose turn ended while waiting on an
   // answer is closed too, so a late `chat answer` is refused and no
@@ -124,6 +134,12 @@ export async function stopAmpleFileAgentRequest(
   if (ampleFileAgentWasRunning) {
     ampleFileAgentAborted = await cancelAcceptedTurn(state, scopeId, record.owner.conversationId, ownTurn.taskId);
   }
+  // A request can directly name a delegated task. Its engine thread owns the same recursive Stop as the UI.
+  if (record.engineChild && !ownTurn.settledAt && state.engine) {
+    await state.engine.rpc.call("orchestration.dispatchCommand", { type: "thread.stop", commandId: "stop:" + ownTurn.taskId,
+      threadId: record.engineChild.threadId });
+    ampleFileAgentAborted = true;
+  }
   const children: Array<{ taskId: string; conversationId: string; connectedFolderId: string; aborted: boolean }> = [];
   for (const child of runningChildren) {
     const aborted = await cancelAcceptedTurn(state, child.connectedFolderId, child.conversationId, child.taskId);
@@ -144,7 +160,6 @@ async function cancelAcceptedTurn(
   taskId: string,
 ): Promise<boolean> {
   if (turnStatusFor(state, connectedFolderId, taskId).state !== "running") return false;
-  state.cancelledTurnTasks.add(taskId);
   const client = state.clients.get(clientKey(connectedFolderId, conversationId));
   await client?.abort().catch(() => false);
   return true;
@@ -165,7 +180,7 @@ export function queueRequestGraphSettle(state: LocalApiState, taskId: string): v
     state.turnsSettledThisRun.delete(oldest);
   }
   state.requestSettleChain = state.requestSettleChain
-    .then(() => evaluateRequestGraphSettle(state, taskId))
+    .then(() => evaluateTurnAndJobs(state, taskId))
     .catch((error: unknown) => {
       console.error(`A request continuation could not be evaluated: ${errorMessage(error)}`);
     });
@@ -292,7 +307,7 @@ export async function requestPresentation(state: LocalApiState, record: AmpleFil
   else if (record.state === "failed" && !detail) detail = latest.error ?? "The agent could not finish. Its saved work remains in the Chat.";
   let result: WorkRequestView["result"] = null;
   if (isAmpleFileRequestTerminalState(record.state) && record.state !== "stopped" && record.state !== "expired") {
-    const selected = [...record.results].reverse().find((item) => item.taskId === latest.taskId);
+    const selected = latestTurnReport(record);
     if (selected) {
       const read = await state.requests.result(selected.resultId);
       if (read?.state === "ok") {
@@ -301,18 +316,14 @@ export async function requestPresentation(state: LocalApiState, record: AmpleFil
         if (record.owner.connectedFolderId) for (const file of envelope.files ?? []) {
           files.push({ ...file, connectedFolderId: record.owner.connectedFolderId, connectedFolderName: record.owner.connectedFolderName ?? "Connected Folder" });
         }
-        result = { summary: envelope.summary, outcome: record.state === "partial" ? "partial" : envelope.outcome, files };
+        result = { summary: envelope.summary, outcome: requestResultOutcome(record.state), files };
       } else detail = "The selected result could not be read. Its receipt remains; try again or open the Chat.";
     }
-  }
-  // Direct-child reports are deliberately released deliverables. AmpleFile Agent
-  // requests have no Connected Folder file root of their own; retain each file's origin.
-  if (isAmpleFileRequestTerminalState(record.state) && record.state !== "stopped" && record.state !== "expired") {
+    // Released child files retain their original Connected Folder.
     const files = result?.files ?? [];
     const seen = new Set(files.map((file) => `${file.connectedFolderId}:${file.path}`));
     for (const child of state.requests.children(record.requestId)) {
-      const childTurn = child.turns.at(-1)!;
-      const selected = [...child.results].reverse().find((item) => item.taskId === childTurn.taskId);
+      const selected = latestTurnReport(child);
       if (!selected || !child.owner.connectedFolderId) continue;
       const read = await state.requests.result(selected.resultId);
       if (read?.state !== "ok") continue;
@@ -322,16 +333,17 @@ export async function requestPresentation(state: LocalApiState, record: AmpleFil
         seen.add(key); files.push({ ...file, connectedFolderId: child.owner.connectedFolderId, connectedFolderName: child.owner.connectedFolderName ?? "Connected Folder" });
       }
     }
-    if (files.length && !result) result = { summary: "Files from the completed work.", outcome: record.state === "done" ? "succeeded" : record.state === "partial" ? "partial" : "failed", files };
+    if (files.length && !result) result = { summary: "Files from the completed work.", outcome: requestResultOutcome(record.state), files };
   }
-  return { version: 1, requestId: record.requestId, taskId: latest.taskId, owner: record.owner,
-    state: record.state, label: inBackground ? "Running in the background" : workRequestLabel(record.state, questionCount - savedAnswerCount, savedAnswerCount), detail,
+  const runtimeQuestions = runtimeQuestionsForRequest(state, record);
+  return { version: 1, ...(runtimeQuestions.length ? { runtimeQuestions } : {}), requestId: record.requestId, taskId: latest.taskId, owner: record.owner,
+    state: record.state, label: runtimeQuestions.length ? "Question" : inBackground ? "Running in the background" : workRequestLabel(record.state, questionCount - savedAnswerCount, savedAnswerCount), detail,
     canStop: outstanding && !record.stopRequestedAt, canContinue, questions, questionCount,
     hadQuestions: family.some((item) => item.questionIds.length > 0), result,
     ...(record.checklist?.items.length ? { checklist: record.checklist.items.map((item) => ({ ...item })) } : {}),
     children: state.requests.children(record.requestId).map((child) => ({ requestId: child.requestId,
       title: child.owner.connectedFolderName ?? "AmpleFile", state: child.state,
-      label: workRequestLabel(child.state,
+      label: runtimeQuestionsForRequest(state, child).length ? "Question" : workRequestLabel(child.state,
         state.requests.questions(child.requestId).filter((q) => q.respondent === "person" && q.state === "open").length,
         state.requests.questions(child.requestId).filter((q) => q.respondent === "person" && q.state === "answered" && !q.continuationTaskId).length) })) };
 }
@@ -461,7 +473,7 @@ export async function composeContinuationMessage(
   for (const child of batch) {
     const turn = child.turns.at(-1)!;
     const where = `${child.owner.connectedFolderName ?? child.owner.connectedFolderId ?? "a Connected Folder"} [${child.owner.connectedFolderId ?? ""}]`;
-    const ref = [...child.results].reverse().find((result) => result.taskId === turn.taskId);
+    const ref = latestTurnReport(child);
     const newest = ref ? await state.requests.result(ref.resultId) : null;
     if (ref && newest?.state !== "ok") throw new Error("The selected child result is unavailable; its receipt remains on record.");
     const unsuccessful = turn.state === "failed" || turn.state === "aborted"

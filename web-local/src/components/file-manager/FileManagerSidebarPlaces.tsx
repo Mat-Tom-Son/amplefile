@@ -1,8 +1,11 @@
-import type { MouseEvent } from "react";
+import { useState, type MouseEvent, type ReactNode } from "react";
+import { readStoredJsonValue, writeStoredJsonValue } from "../../lib/storage";
 
 import "./file-manager-places.css";
+import { useAiAgentApps } from "../../hooks/useAiAgentApps";
+import { HarnessUpdate } from "../panes/HarnessUpdate";
 import type { DriveRow, MountableVolume } from "./file-manager-drives";
-import { DriveGlyph, EjectGlyph, TrashGlyph } from "./file-manager-glyphs";
+import { DriveGlyph, EjectGlyph, SettingsGlyph, TrashGlyph } from "./file-manager-glyphs";
 
 /**
  * The sidebar's Trash row and Drives section (docs/product-model.md, "The
@@ -12,7 +15,7 @@ import { DriveGlyph, EjectGlyph, TrashGlyph } from "./file-manager-glyphs";
  */
 
 /** A sidebar row's click handlers: its own click, and ⌘-click (Ctrl-click) or a middle click for a new tab. */
-export interface SidebarOpenProps {
+interface SidebarOpenProps {
   onClick: (event: MouseEvent<HTMLElement>) => void;
   onMouseDown?: (event: MouseEvent<HTMLElement>) => void;
   onAuxClick?: (event: MouseEvent<HTMLElement>) => void;
@@ -23,6 +26,33 @@ export function SidebarTrashRow({ current, openProps }: { current: boolean; open
     <span className="fm-sidebar-icon"><TrashGlyph /></span>
     <span className="fm-sidebar-name">Trash</span>
   </button></li>;
+}
+
+const hiddenUpdatesKey = "amplefile.file-manager.hidden-app-updates.v1";
+function readHiddenUpdates(): Record<string, string> {
+  return readStoredJsonValue(hiddenUpdatesKey, value => value && typeof value === "object" && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).filter(([, version]) => typeof version === "string")) as Record<string, string> : {}, {});
+}
+
+/** Available provider updates sit above AmpleFile’s update and Settings. */
+export function SidebarFoot({ update, fixture, onOpenSettings }: { update: ReactNode; fixture: boolean; onOpenSettings: () => void }) {
+  const { harnesses } = useAiAgentApps(fixture, true);
+  const [hidden, setHidden] = useState(readHiddenUpdates);
+  // A hidden update stays hidden until a newer version arrives; Settings still offers it.
+  const shown = harnesses?.filter(app => app.update && (app.update.phase !== "available" || hidden[app.id] !== (app.update.version ?? "")));
+  function hide(app: string, version = "") {
+    const next = { ...hidden, [app]: version };
+    setHidden(next);
+    writeStoredJsonValue(hiddenUpdatesKey, next);
+  }
+  return <div className="fm-sidebar-foot">
+    {shown?.map(app => <HarnessUpdate key={app.id} app={app} sidebar onHide={() => hide(app.id, app.update?.version)} />)}
+    {update}
+    <button type="button" className="fm-sidebar-item" data-tour-target="settings" onClick={onOpenSettings}>
+      <span className="fm-sidebar-icon"><SettingsGlyph /></span>
+      <span className="fm-sidebar-name">Settings</span>
+    </button>
+  </div>;
 }
 
 export function SidebarDrives({ rows, currentKey, ejecting, openProps, onEject, mountable, mounting, onMount }: {
@@ -48,7 +78,7 @@ export function SidebarDrives({ rows, currentKey, ejecting, openProps, onEject, 
             <span className="fm-sidebar-icon"><DriveGlyph removable={row.ejectable} /></span>
             <span className="fm-sidebar-name">{row.name}</span>
           </button>
-          {row.ejectable ? <button type="button" className="fm-eject" aria-label={`Eject ${row.name}`} title={`Eject “${row.name}”`} disabled={ejecting === row.key} onClick={() => onEject(row)}><EjectGlyph /></button> : null}
+          {row.ejectable ? <button type="button" className="fm-eject" aria-label={`Eject ${row.name}`} title={`Eject “${row.name}”`} disabled={ejecting !== null} onClick={() => onEject(row)}><EjectGlyph /></button> : null}
         </li>;
       })}
       {mountable.map((volume) => <li key={volume.id} className="fm-drive">

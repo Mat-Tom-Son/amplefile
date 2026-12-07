@@ -18,6 +18,7 @@ only when useful. None of this is a navigation destination or an approval step.
 **Interaction thesis:** progress updates in place without moving focus or
 resetting a draft; disclosure opens with native keyboard behavior; new replies
 follow the existing scroll pin instead of pulling someone away from reading.
+Sending, steering, or queuing a message brings it into view in either Chat. A single tool step opens directly to its recorded details. A command label shows the command inside its shell wrappers, and expanding it shows the recorded text.
 Respect reduced motion and retain input through reconnects and failed sends.
 Question drafts stay in session storage for the current renderer;
 acceptance clears them. Typing alone never sends an answer to the host or model.
@@ -35,7 +36,9 @@ answer.
   or questions from punctuation, an idle model, or an ended stream.
 - Working, collaborating, waiting for an agent, and needing the person
   are distinct. Only questions addressed to the person ask for their input.
-  Partial results, stopped work, and interruptions keep their meaning.
+  A saved reply shows its own interruption and recovery action once. Its request
+  still shows outstanding questions, delegated Workers, distinct results, and
+  available actions. Each child keeps its own outcome.
 - Questions show their exact text and origin. An answer names that question;
   double submission cannot start another continuation. A saved answer whose
   delivery failed shows that saved answer and offers Continue with the saved answer. Ordinary replies in
@@ -91,5 +94,6 @@ AmpleFile Agent conversations, with titles, dates, and quiet working/answer indi
 a chat pins its transcript, request, model state, and next message to that id;
 background refresh never switches the selection. New chat opens a clean draft
 without a success alert or confirmation. Text and attachment drafts remain with
-their conversation while this renderer lives. A compact return link keeps
-background work reachable, including its Stop action.
+their conversation while this renderer lives. The working-Chat button opens a
+single background Chat directly. When several are working, it opens **Chats**
+so the person can choose which to view or stop.

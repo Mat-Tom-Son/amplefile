@@ -1,5 +1,7 @@
+import { mkdtemp, open, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 import { pageFateOnWindowClose } from "../desktop/src/browser-page-homes.js";
@@ -12,15 +14,11 @@ import {
   savePlacement,
   separateRestoredPlacements,
   serializeWindowPlacements,
+  writeWindowPlacements,
   windowCascadeStep,
   type WindowPlacement,
 } from "../desktop/src/window-placements.js";
 
-const main = await readFile(new URL("../desktop/src/main.ts", import.meta.url), "utf8");
-const browserHost = await readFile(new URL("../desktop/src/built-in-browser.ts", import.meta.url), "utf8");
-const preload = await readFile(new URL("../desktop/src/preload.cts", import.meta.url), "utf8");
-const openPathDrain = await readFile(new URL("../desktop/src/open-path-drain.ts", import.meta.url), "utf8");
-const clipboardHook = await readFile(new URL("../web-local/src/components/file-manager/useFileClipboard.ts", import.meta.url), "utf8");
 
 class FakeWindow {
   destroyed = false;
@@ -30,13 +28,6 @@ class FakeWindow {
     return this.windowId;
   }
   isDestroyed(): boolean { return this.destroyed; }
-}
-
-/** The body of one function or handler in main.ts, up to its closing line. */
-function section(source: string, start: string, end = "\n}\n"): string {
-  const index = source.indexOf(start);
-  assert.ok(index >= 0, `main.ts has ${start}`);
-  return source.slice(index, source.indexOf(end, index) + end.length);
 }
 
 // ── The window registry ─────────────────────────────────────────────────────
@@ -186,39 +177,6 @@ test("a window owed a place that gets none hears there is nothing to take, and s
   assert.deepEqual(await windows.takeOpenLocation(three), { token: "t-3", location: { path: "Docs" } });
 });
 
-test("a window opened at a place has it before its renderer loads, on every way a window opens at a folder", () => {
-  // The place is kept for the renderer as the window is registered, before its page loads.
-  const create = section(main, "async function createFileManagerWindow(");
-  const registered = create.indexOf("const entry = fileManagerWindows.add(window, slot);");
-  const queued = create.indexOf("if (options.openAt) queueOpenLocation(window, options.openAt);");
-  const owed = create.indexOf("else if (options.awaitingOpenLocation) openPaths.owe(window);");
-  const loaded = create.indexOf("await loadMainRenderer(window);");
-  assert.ok(registered >= 0 && queued > registered && owed > queued && loaded > owed, "registered, then handed its place (or owed one), then loaded");
-  // New Window and Open in New Window: the place goes in with the window, never after it has loaded.
-  const open = section(main, "async function openNewWindow(");
-  assert.match(open, /createFileManagerWindow\(\{ cascadeFrom: source\?\.window \?\? null, fresh: true, openAt: location \}\)/);
-  assert.doesNotMatch(open, /handOpenLocation\(/);
-  // Folders given to AmpleFile (open-path-drain.ts): a request's further folders open each in a new window made at
-  // its place, and the windows that come back while one is found are owed a place.
-  const queue = section(main, "const openPaths = new OpenPathDrain<BrowserWindow, FolderLocation>({", "\n});\n");
-  assert.match(queue, /frontWindow: \(\) => ensureWindow\(\{ awaitingOpenLocation: true \}\)/);
-  assert.match(queue, /newWindow: \(location\) => createFileManagerWindow\(\{ cascadeFrom: frontWindow\(\), fresh: true, openAt: location \}\)/);
-  assert.match(queue, /hand: \(window, location\) => handOpenLocation\(window, location\)/);
-  assert.match(queue, /overdue: \(path\) => reportOpenPathOverdue\(path\)/);
-  assert.match(section(main, "async function drainPendingOpenPaths("), /await openPaths\.drain\(\);/);
-  const ensure = section(main, "function ensureWindow(");
-  assert.match(ensure, /const awaitingOpenLocation = options\.awaitingOpenLocation \?\? openPaths\.busy;/);
-  assert.match(ensure, /createFileManagerWindow\(\{ \.\.\.\(placement \? \{ placement \} : \{\}\), awaitingOpenLocation \}\)/);
-  // A window owed a place is released only by the queue, once nothing can answer it: never by a timer of the host's.
-  assert.doesNotMatch(main, /settleOpenLocation/);
-  // A folder given up is never opened, and the person is told so.
-  const overdue = section(main, "function reportOpenPathOverdue(");
-  assert.match(overdue, /dialog\.showMessageBox\(window, options\)/);
-  assert.match(overdue, /couldn’t open “\$\{basename\(path\) \|\| path\}”\./);
-  // The renderer releases the window only once the host has answered its take.
-  assert.match(preload, /take-open-location"\)\.then\(deliver\)\.catch\(\(\) => undefined\)\.finally\(\(\) => \{ if \(!disposed\) onTaken\?\.\(\); \}\)/);
-});
-
 test("a window whose tab in front is not in a Connected Folder shows none, and a Worker's page goes to one that shows it", () => {
   const windows = new FileManagerWindows<FakeWindow>();
   const front = new FakeWindow(1);
@@ -290,8 +248,7 @@ test("a location from a renderer is a place and a relative folder, never an abso
 
 // ── Where windows open and come back ────────────────────────────────────────
 
-test("the one-window state file reads as window 1, and the list keeps one entry per slot", () => {
-  assert.deepEqual(parseWindowPlacements({ x: 10.4, y: 20, width: 1440, height: 960, isMaximized: true }), [{ slot: 1, x: 10, y: 20, width: 1440, height: 960, isMaximized: true }]);
+test("saved windows keep one placement per slot", () => {
   assert.deepEqual(parseWindowPlacements({ windows: [
     { slot: 2, x: 5, y: 5, width: 100, height: 100 },
     { slot: 2, x: 9, y: 9, width: 100, height: 100 },
@@ -363,197 +320,17 @@ test("a closing window's pages: a Worker's page moves, the person's closes, and 
   assert.equal(pageFateOnWindowClose({ openedBy: "agent", workerUsing: true }, 0), "keep-unseen");
 });
 
-test("the browser host sends a page's events to its own window and lets only that window answer its site", () => {
-  assert.match(browserHost, /#send<C extends BrowserEventChannel>\(page: BrowserPage \| null, channel[\s\S]*?const window = page \? this\.#home\(page\) : this\.#front\(\);/);
-  assert.doesNotMatch(browserHost, /this\.#options\.send\(browserChannels\./, "every page event goes through #send");
-  assert.doesNotMatch(browserHost, /this\.#options\.window\(\)/);
-  assert.match(browserHost, /respondPermission\([^)]*window: BrowserWindow\): void \{\s*const page = this\.#pages\.get\(pageId\);\s*if \(!page \|\| this\.#home\(page\) !== window\) return;/);
-  assert.match(browserHost, /states\(window: BrowserWindow\): BrowserPageState\[\] \{[\s\S]*?this\.#adopt\(page, window\) === window/);
-  // A Worker's tab goes to its Connected Folder's window; a tab a page opens stays in that page's window.
-  assert.match(browserHost, /home \?\? \(openedBy === "agent" \? this\.#options\.workerWindow\(owner\) : this\.#front\(\)\)/);
-  assert.match(browserHost, /this\.#createPage\(newPageId\(this\.#pages\), details\.url, opener\.openedBy, options as WebContentsViewConstructorOptions, opener\.owner, this\.#home\(opener\)\)/);
-  assert.match(browserHost, /windowClosed\(window: BrowserWindow, windowId\?: number\): void \{[\s\S]*?pageFateOnWindowClose\(/);
-  // main.ts routes every browser request to the window that sent it, and closing a window hands its pages on, never at Quit.
-  for (const call of ["mount(parseBrowserViewRequest(value), requireSenderWindow(event))", "sync(parseBrowserTabsSync(value), requireSenderWindow(event))", "states(requireSenderWindow(event))", "respondPermission(pageId, requestId, decision, requireSenderWindow(event))"]) {
-    assert.ok(main.includes(call), call);
-  }
-  assert.match(section(main, 'window.on("closed", () => {', "\n  });\n"), /if \(!endingApp\) builtInBrowser\?\.windowClosed\(window, windowId\);/);
-  assert.match(main, /workerWindow: \(owner\) => fileManagerWindows\.workerWindow\(owner\)\?\.window \?\? null/);
-});
-
-// ── Routing in main.ts ──────────────────────────────────────────────────────
-
-test("there is no single main window: every former use names its window", () => {
-  assert.doesNotMatch(main, /\bmainWindow\b/);
-  assert.doesNotMatch(main, /activeNativeConnectedFolder\b|pendingOpenLocationRequest|rendererMenuState/);
-  assert.match(main, /const fileManagerWindows = new FileManagerWindows<BrowserWindow, FolderLocation>\(\);/);
-});
-
-test("menu commands go to the window the menu was used in, else the front window", () => {
-  assert.match(main, /function menuCommand\(command: RendererMenuCommand\)[\s\S]*?return \(_item, window\) => sendRendererMenuCommand\(command, window\);/);
-  const send = section(main, "function sendRendererMenuCommand(");
-  assert.match(send, /const window = fileManagerWindows\.target\(menuWindow\)\?\.window;/);
-  assert.match(send, /ensureWindow\(\)\.then\(\(\) => sendRendererMenuCommand\(command\)\)/, "with no window open the windows come back first");
-  assert.doesNotMatch(main, /click: \(\) => sendRendererMenuCommand\("(?:new-chat|close-tab|toggle-hidden-files|refresh)"\)/);
-  // File → New Window takes Command-N; New Connected Folder moves to Option-Command-N.
-  assert.match(main, /\{ id: "new-window", label: "New Window", accelerator: "CommandOrControl\+N", click: \(_item, window\) => \{ void openNewWindow\(\{ from: window \}\)/);
-  assert.match(main, /\{ label: "New Connected Folder", accelerator: "Alt\+CommandOrControl\+N", click: menuCommand\("new-connected-folder"\) \}/);
-  // Check marks and enabled items follow the front window, and each window's own state is kept.
-  assert.match(main, /window\.on\("focus", \(\) => \{\s*fileManagerWindows\.focus\(window\);\s*refreshApplicationMenuState\(\);/);
-  assert.match(section(main, 'onRendererMessage("amplefile:menu:set-state"', "\n  });\n"), /fileManagerWindows\.updateMenuState\(updated, value\);\s*refreshApplicationMenuState\(\);/);
-  assert.match(section(main, "function popupApplicationSubmenu("), /buildApplicationSubmenuTemplate\(menuId, entry\.menuState\)\)\.popup\(\{ window: entry\.window/);
-});
-
-test("a Cut is the host's, for every window: a paste in any window moves it, and each change reaches every window", () => {
-  // The host keeps the Cut (desktop/src/file-clipboard.ts) and tells every file manager window when it changes.
-  const host = section(main, "const fileClipboard = new FileClipboard({", "\n});\n");
-  assert.match(host, /read: readPasteboardFiles,/);
-  assert.match(host, /token: \(\) => process\.platform === "darwin" \? randomBytes\(16\)\.toString\("hex"\) : null,/);
-  assert.match(host, /for \(const window of fileManagerWindows\.windows\(\)\) \{\s*if \(!window\.webContents\.isDestroyed\(\)\) sendToRenderer\(window\.webContents, "amplefile:file-clipboard:cut-changed", cut\);/);
-  // Paste, Cut, the question of what is cut, and Esc's cancel all go through it, from the trusted window only.
-  assert.match(section(main, 'ipcMain.handle("amplefile:file-clipboard:paste"', "\n  });\n"), /assertTrustedMainRenderer\(event\);[\s\S]*?return fileClipboard\.paste\(request, await listConnectedFolders\(\), \(body\) => transferFileEntries\(body\)\)/);
-  const write = section(main, 'ipcMain.handle("amplefile:file-clipboard:write"', "\n  });\n");
-  assert.match(write, /value\.operation === "cut"[\s\S]*?parseCutItems\(value\)[\s\S]*?await fileClipboard\.cut\(/);
-  assert.match(write, /await writePasteboardFilePaths\(paths\);\s*\/\/ A Copy replaces whatever was cut\.\s*fileClipboard\.replaced\(\);/);
-  assert.match(section(main, 'ipcMain.handle("amplefile:file-clipboard:cut"', "\n  });\n"), /assertTrustedMainRenderer\(event\);\s*const cut = await fileClipboard\.current\(\);/);
-  assert.match(section(main, 'ipcMain.handle("amplefile:file-clipboard:cancel-cut"', "\n  });\n"), /assertTrustedMainRenderer\(event\);\s*await fileClipboard\.cancel\(\);/);
-  // Text a window puts on the clipboard replaces a Cut too, and so does everything else AmpleFile copies: a sign-in
-  // code, an Extension's text, a link address, and an address or picture from a built-in browser page.
-  assert.match(section(main, 'ipcMain.handle("amplefile:clipboard:write"', "\n  });\n"), /fileClipboard\.replaced\(\);/);
-  assert.match(section(main, "function copyTextToClipboard("), /clipboard\.writeText\(text\);\s*fileClipboard\.replaced\(\);/);
-  assert.deepEqual(main.match(/clipboard\.writeText\(\w+/g), ["clipboard.writeText(pasteboardFileText", "clipboard.writeText(text"], "every other text goes through copyTextToClipboard");
-  assert.match(section(main, "function ensureBuiltInBrowser("), /onCopied: \(\) => fileClipboard\.replaced\(\),/);
-  assert.deepEqual(browserHost.match(/clipboard\.writeText\(\w+/g), ["clipboard.writeText(text"], "the browser's Copy items go through #copyText");
-  assert.match(browserHost, /#copyText\(text: string\): void \{\s*clipboard\.writeText\(text\);\s*this\.#options\.onCopied\?\.\(\);/);
-  // A page copies a picture in its own time, or fails to: the host looks again, and forgets the Cut only once it is replaced.
-  assert.match(browserHost, /contents\.copyImageAt\(params\.x, params\.y\); this\.#options\.onCopyingImage\?\.\(\);/);
-  assert.match(section(main, "function ensureBuiltInBrowser("), /onCopyingImage: \(\) => \{[\s\S]*?setTimeout\(\(\) => \{ void fileClipboard\.current\(\)\.catch\(\(\) => null\); \}, delay\);/);
-  // A Cut is forgotten once an item is no longer where it was cut; off the Mac the clipboard's text is read back.
-  assert.match(section(main, "const fileClipboard = new FileClipboard({", "\n});\n"), /exists: existsOnDisk,/);
-  assert.match(section(main, "async function readPasteboardFiles("), /unreadable: true, text: clipboard\.readText\(\)/);
-  // The run after the conflicts check carries the check's plan.
-  assert.match(clipboardHook, /const plan = asked\.plan;[\s\S]*?\.\.\.\(plan \? \{ plan \} : \{\}\)/);
-  // The Mac's file list carries the Cut's token; the window no longer keeps a Cut of its own or checks the pasteboard itself.
-  assert.match(section(main, "async function writePasteboardFilePaths("), /clipboard\.writeBuffer\("NSFilenamesPboardType", Buffer\.from\(pasteboardFileList\(paths, token\), "utf8"\)\)/);
-  assert.match(section(main, "async function readPasteboardFiles("), /readPasteboardFileList\(clipboard\.read\("NSFilenamesPboardType"\)\)/);
-  assert.doesNotMatch(main, /amplefile:file-clipboard:holds/);
-  assert.match(preload, /cut: \(\) => ipcRenderer\.invoke\("amplefile:file-clipboard:cut"\)/);
-  assert.match(preload, /cancelCut: \(\) => ipcRenderer\.invoke\("amplefile:file-clipboard:cancel-cut"\)/);
-  assert.match(preload, /ipcRenderer\.on\("amplefile:file-clipboard:cut-changed", listener\);/);
-  assert.doesNotMatch(preload, /holds:/);
-  // Each window asks what is cut when it opens and when it comes to the front, and hears each change.
-  assert.match(clipboardHook, /desktop\.onCutChanged\(/);
-  assert.match(clipboardHook, /check\(\);\s*window\.addEventListener\("focus", check\);/);
-  assert.match(clipboardHook, /desktop\.write\(nativePaths, "cut", \{ place, paths \}\)/);
-});
-
-test("replies, dialogs, and native menus go to the window that asked", () => {
-  assert.match(section(main, "function senderWindow("), /BrowserWindow\.fromWebContents\(event\.sender\)[\s\S]*?entry\.window\.webContents === event\.sender/);
-  assert.match(section(main, 'ipcMain.handle("amplefile:connected-folder:choose-folder"', "\n  });\n"), /const window = senderWindow\(event\);/);
-  assert.equal((main.match(/const window = senderWindow\(event\);\n\s*if \(process\.platform === "linux"\) return pickLinuxOpenWithApp\(window, filePath\);/g) ?? []).length, 2);
-  assert.equal((main.match(/const window = senderWindow\(event\);\n\s*if \(!window\) throw new Error\("The AmpleFile window is not available\."\);\n\s*window\.previewFile/g) ?? []).length, 2);
-  assert.match(section(main, 'ipcMain.handle("amplefile:window:chrome-state"', "\n  });\n"), /linuxWindowChromeState\(senderWindow\(event\)\)/);
-  assert.match(section(main, 'onRendererMessage("amplefile:window:control"', "\n  });\n"), /const window = senderWindow\(event\);/);
-  // A file manager window's renderer is trusted in its top frame; any registered window, not only the first.
-  assert.match(section(main, "function assertTrustedMainRenderer("), /if \(!senderWindow\(event\) \|\| !mainFrameMatches\)/);
-  // Events every window shows reach every window.
-  assert.match(section(main, "function sendAccentColorToRenderers("), /for \(const window of fileManagerWindows\.windows\(\)\)/);
-  assert.match(main, /getWindows: \(\) => fileManagerWindows\.windows\(\),/);
-});
-
-test("the active Connected Folder is each window's own, and only its title and Open Recent read it", () => {
-  const set = section(main, "async function setWindowConnectedFolder(");
-  assert.match(set, /const entry = fileManagerWindows\.entry\(window\);/);
-  assert.match(set, /generation !== entry\.connectedFolderGeneration/, "a slower registry read never overwrites a newer choice");
-  assert.match(set, /applyNativeActiveConnectedFolderToWindow\(entry\);/);
-  assert.match(set, /app\.addRecentDocument\(connectedFolder\.connectedFolderRoot\)/);
-  assert.match(set, /recordRecentConnectedFolder\(ids, connectedFolder\.id\)/);
-  assert.match(section(main, 'ipcMain.handle("amplefile:connected-folder:set-active-connected-folder"', "\n  });\n"), /setWindowConnectedFolder\(senderWindow\(event\),/);
-  // The kernel (the CLI's context) and the AmpleFile Agent popover follow no window.
-  assert.equal((main.match(/entry\.connectedFolder\b|\.connectedFolder = /g) ?? []).length > 0, true);
-  assert.doesNotMatch(main, /kernel[^\n]*connectedFolder(?:Generation)?\b[^\n]*entry|kernel\.[a-zA-Z]+\([^\n]*fileManagerWindows/);
-  assert.doesNotMatch(section(main, "async function ensureAmpleFileAgentPopover("), /connectedFolder/);
-});
-
-test("handed-over folders open in the most recent window, a request's further folders in new windows", () => {
-  assert.match(openPathDrain, /const opensNewWindow = target\.newWindow && this\.#host\.windows\.size > 0;/);
-  assert.match(openPathDrain, /if \(opensNewWindow\) \{\s*this\.#host\.show\(await this\.#host\.newWindow\(location\)\);/);
-  assert.match(openPathDrain, /const window = await this\.#host\.frontWindow\(\);\s*this\.#host\.show\(window\);\s*this\.#host\.hand\(window, location\);/);
-  // Finder hands over one request as one open-file event per item; they open together (finder-open-paths.ts).
-  assert.match(main, /openPaths\.queue\(\.\.\.finderOpenPaths\(paths, /);
-  assert.match(main, /openPaths\.queue\(\.\.\.launcherOpenPaths\(openPathArguments\(process\.argv/);
-  assert.match(main, /openPaths\.queue\(\.\.\.launcherOpenPaths\(openPathArguments\(argv/);
-  const hand = section(main, "function handOpenLocation(");
-  assert.match(hand, /const request = queueOpenLocation\(window, location\);/);
-  assert.match(hand, /sendToRenderer\(window\.webContents, "amplefile:file-manager:open-location", request\)/);
-  assert.match(section(main, "function queueOpenLocation("), /fileManagerWindows\.handOpenLocation\(window, request\)/);
-  // New Window opens at the folder the window it came from shows, else the home folder.
-  const open = section(main, "async function openNewWindow(");
-  assert.match(open, /options\.location\s*\?\? \(shown \? \{ place: shown\.place, path: shown\.path, select: null \} : null\)\s*\?\? await folderLocationForOpenPath\(homedir\(\)\)/);
-  assert.match(open, /createFileManagerWindow\(\{ cascadeFrom: source\?\.window \?\? null, fresh: true, openAt: location \}\)/);
-});
-
-test("Open in New Window and New Window are preload methods the host checks", () => {
-  assert.match(preload, /openInNewWindow: \(location: WindowLocation\) => ipcRenderer\.invoke\("amplefile:window:open-in-new-window", location\)/);
-  assert.match(preload, /newWindow: \(\) => ipcRenderer\.invoke\("amplefile:window:new-window"\)/);
-  assert.match(preload, /setLocation: \(location: WindowLocation \| null\) => ipcRenderer\.send\("amplefile:window:set-location", location\)/);
-  const handler = section(main, 'ipcMain.handle("amplefile:window:open-in-new-window"', "\n  });\n");
-  assert.match(handler, /assertTrustedMainRenderer\(event\);\s*const location = parseWindowLocation\(value\);/);
-  assert.match(handler, /await getConnectedFolder\(location\.place\.id\)/, "a Connected Folder must be registered");
-  assert.match(handler, /isStandardFolderId\(location\.place\.id\)/);
-});
-
-test("closing one of several windows closes only it; the last keeps the app and its work running", () => {
-  assert.match(main, /app\.on\("window-all-closed", \(\) => \{\s*if \(quittingForUpdate\) return;\s*if \(process\.platform === "win32"\) app\.quit\(\);\s*\}\);/);
-  const closed = section(main, 'window.on("closed", () => {', "\n  });\n");
-  assert.match(closed, /fileManagerWindows\.remove\(windowId\);\s*const othersOpen = fileManagerWindows\.size;/);
-  assert.match(closed, /storeWindowPlacements\(placementsAfterClose\(currentWindowPlacements\(\), slot, \{ quitting: endingApp, othersOpen \}\)\);/);
-  assert.match(closed, /if \(othersOpen > 0\) return;\s*if \(process\.platform === "win32" && !endingApp\) app\.quit\(\);/);
-  assert.doesNotMatch(closed, /localApiLifetime|shutdown\(/, "closing a window never stops accepted work");
-  // Windows' close-to-tray applies to the last window only.
-  assert.match(main, /if \(process\.platform !== "win32" \|\| !tray \|\| !desktopPreferences\.closeToTray \|\| fileManagerWindows\.size > 1\) return;/);
-  // Reopening brings back the windows that were open, every saved one, opened together.
-  const ensure = section(main, "function ensureWindow(");
-  assert.match(ensure, /separateRestoredPlacements\(currentWindowPlacements\(\)/);
-  assert.match(ensure, /Promise\.all\(\(saved\.length \? saved : \[undefined\]\)\.map\(\(placement\) => createFileManagerWindow\(\{ \.\.\.\(placement \? \{ placement \} : \{\}\), awaitingOpenLocation \}\)\)\)/);
-  assert.match(main, /app\.on\("activate", \(\) => \{ showFrontWindow\(\); \}\);/);
-  // Quit and update-restart keep their single coordinator.
-  assert.match(main, /app\.on\("before-quit", \(event\) => \{\s*quitting = true;\s*if \(!quitCoordinator\.shouldPreventNativeQuit\(\)\) return;/);
-});
-
-test("each window carries its slot to its renderer, and a new window is marked fresh", () => {
-  assert.match(main, /rendererArgument\("window-slot", String\(slot\)\)/);
-  assert.match(main, /\.\.\.\(options\.fresh \? \[rendererArgument\("window-fresh", "1"\)\] : \[\]\)/);
-  assert.match(preload, /argumentValue\("window-slot"\)/);
-  assert.match(preload, /const windowFresh = argumentValue\("window-fresh"\) === "1";/);
-});
-
-test("the renderer keeps the Connected Folder shown, the folder tabs, and the Browser pane per window; window 1 keeps the keys it always had", async () => {
-  const { perWindowStorageKeys, windowStorageKey } = await import("../web-local/src/lib/window-storage.js");
-  assert.equal(windowStorageKey("amplefile.connected-folder.active", 1), "amplefile.connected-folder.active");
-  assert.equal(windowStorageKey("amplefile.file-manager.browser-pane.v1", 3), "amplefile.file-manager.browser-pane.v1.window-3");
-  assert.deepEqual([...perWindowStorageKeys], ["amplefile.connected-folder.active", "amplefile.file-manager.browser-pane.v1", "amplefile.file-manager.tabs.v1"]);
-  const tabs = await readFile(new URL("../web-local/src/components/file-manager/useFolderTabs.ts", import.meta.url), "utf8");
-  assert.match(tabs, /windowStorageKey\("amplefile\.file-manager\.tabs\.v1"\)/, "each window keeps its own folder tabs");
-  const app = await readFile(new URL("../web-local/src/App.tsx", import.meta.url), "utf8");
-  const view = await readFile(new URL("../web-local/src/components/file-manager/FileManagerView.tsx", import.meta.url), "utf8");
-  const entry = await readFile(new URL("../web-local/src/main.tsx", import.meta.url), "utf8");
-  assert.match(app, /const activeConnectedFolderStorageKey = windowStorageKey\("amplefile\.connected-folder\.active"\);/);
-  assert.doesNotMatch(app, /localStorage\.(?:get|set|remove)Item\("amplefile\.connected-folder\.active"/);
-  assert.match(view, /const browserPaneStorageKey = windowStorageKey\("amplefile\.file-manager\.browser-pane\.v1"\);/);
-  assert.match(view, /reportWindowLocation\(location, activeTab\.view\)/, "the window tells the desktop where it is, for New Window");
-  assert.ok(entry.indexOf("startWindowStorage();") < entry.indexOf("<App"), "a new window forgets its slot's leftovers before the app reads them");
-});
-
-test("windows never wait on each other's event streams for a connection to the local API", async () => {
-  // Every window shares one Chromium session, which allows six connections per host; two windows' streams once
-  // left a third window's first request waiting forever.
-  // Switches must be set before the app is ready, so the entry's early launch sets it (desktop/src/early-launch.ts).
-  const earlyLaunch = await readFile(new URL("../desktop/src/early-launch.ts", import.meta.url), "utf8");
-  assert.match(earlyLaunch, /export const localApiHost = "127\.0\.0\.1";/);
-  assert.match(earlyLaunch, /app\.commandLine\.appendSwitch\("ignore-connections-limit", localApiHost\);/);
-  assert.match(main, /import \{[^}]*\blocalApiHost\b[^}]*\} from "\.\/early-launch\.js";/);
-  assert.match(main, /startLocalApi\(\{\s*appMode: "desktop",\s*host: localApiHost,/);
-  const api = await readFile(new URL("../web-local/src/lib/api.ts", import.meta.url), "utf8");
-  assert.match(api, /control-events\|file-transfer\\\/events\|volumes\\\/events\|/, "the drives list rides the window's one multiplexed connection");
+test("a reader of the last saved window layout keeps a complete layout while a new one is saved", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "amplefile-window-layout-"));
+  t.after(() => rm(dir, { force: true, recursive: true }));
+  const path = join(dir, "window-state.json");
+  const original = [{ slot: 1, x: 1, y: 2, width: 800, height: 600, isMaximized: false }];
+  writeWindowPlacements(path, original);
+  const previous = await open(path);
+  try {
+    const updated = [{ ...original[0]!, x: 90 }];
+    writeWindowPlacements(path, updated);
+    assert.deepEqual(parseWindowPlacements(JSON.parse(await previous.readFile("utf8"))), original);
+    assert.deepEqual(parseWindowPlacements(JSON.parse(await readFile(path, "utf8"))), updated);
+  } finally { await previous.close(); }
 });

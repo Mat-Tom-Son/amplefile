@@ -1,18 +1,20 @@
-export interface ComposerModelOption {
+interface ComposerModelOption {
   provider: string;
   providerName?: string;
   id: string;
   name: string;
+  /** The heading for a model group within an AI agent app. */
+  group?: string;
 }
 
-export interface ComposerModelGroup<T extends ComposerModelOption> {
+interface ComposerModelGroup<T extends ComposerModelOption> {
   provider: string;
   name: string;
   models: T[];
 }
 
-export interface ComposerModelListView<T extends ComposerModelOption> {
-  /** The saved model, pinned first whatever the filter says; null when it is not in the list. */
+interface ComposerModelListView<T extends ComposerModelOption> {
+  /** The saved model, pinned first when it matches the filter. */
   current: T | null;
   /** Every other model that matches the filter, grouped by provider in name order. */
   groups: ComposerModelGroup<T>[];
@@ -34,15 +36,16 @@ export function composerModelListView<T extends ComposerModelOption>(
   const groups = new Map<string, ComposerModelGroup<T>>();
   const providers = new Set<string>();
   for (const model of models) {
-    providers.add(model.provider);
+    providers.add(model.group ?? model.provider);
     if (model === current || !composerModelMatches(model, needle)) continue;
-    const group = groups.get(model.provider)
-      ?? { provider: model.provider, name: model.providerName || model.provider, models: [] };
+    const key = model.group ?? model.provider;
+    const group = groups.get(key)
+      ?? { provider: key, name: model.group || model.providerName || model.provider, models: [] };
     group.models.push(model);
-    groups.set(model.provider, group);
+    groups.set(key, group);
   }
   return {
-    current,
+    current: current && composerModelMatches(current, needle) ? current : null,
     groups: [...groups.values()].sort((left, right) => left.name.localeCompare(right.name)),
     providerCount: providers.size,
   };
@@ -50,6 +53,6 @@ export function composerModelListView<T extends ComposerModelOption>(
 
 function composerModelMatches(model: ComposerModelOption, needle: string): boolean {
   if (!needle) return true;
-  return [model.name, model.id, model.provider, model.providerName ?? ""]
+  return [model.name, model.id, model.provider, model.providerName ?? "", model.group ?? ""]
     .some((value) => value.toLowerCase().includes(needle));
 }

@@ -4,23 +4,14 @@
  *
  * Nothing AmpleFile destroys is permanent at the moment it happens. History
  * covers ordinary deletion; whatever History cannot capture (oversized,
- * unreadable, symbolic-link, or always-excluded content), a deleted managed
- * Connected Folder, and a removed imported Skill is moved here instead of
- * erased, and stays restorable for a retention window (default 30 days,
- * 1..365).
- *
- * An earlier build also kept Connected Folder app data, App Studio Releases,
- * and App Studio history here. Those entries still list, expire, and can be
- * deleted, but nothing restores or reads them.
+ * unreadable, symbolic-link, or always-excluded content), deleted Chats,
+ * and deleted managed Connected Folders stay restorable here for 1 to 365 days.
  *
  * Layout under `rootPath` (`ampleFileRecentlyDeletedRoot()` in production):
  *
  *   settings.json                              { version: 1, retentionDays, lastPurgeAt }
  *   entries/<entryId>/manifest.json            AmpleFileRecentlyDeletedManifest — the only commit marker
- *   entries/<entryId>/payload/<name>           file | folder | Connected Folder | skill: the moved tree, original basename
- *   entries/<entryId>/payload/app-data.json    app-storage | app-retained (older builds only; never read)
- *   entries/<entryId>/payload/app-release.json app-release (older builds only; never read)
- *   entries/<entryId>/payload/app-studio/      app-studio (older builds only; never read)
+ *   entries/<entryId>/payload/<name>           the moved tree, under its original basename
  *   entries/<entryId>/state/                   Connected Folder only: the Connected Folder's machine-local state dir (History)
  *   incoming/<uuid>/                           cross-device copy staging, swept on open()
  *
@@ -31,7 +22,7 @@
  * API (every method serializes through one in-process queue):
  *
  *   AmpleFileRecentlyDeletedStore.open(options)   create the layout, load settings, sweep debris
- *   store.moveTreeToRecentlyDeleted(input)       move a file, folder, Connected Folder, or Skill folder in
+ *   store.moveTreeToRecentlyDeleted(input)       move a file, folder, or Connected Folder in
  *   store.list() / store.get(id)                 tolerant listing; damaged records are reported, never dropped
  *   store.attachConnectedFolderState(id, path)        finish carrying History after an interrupted Connected Folder deletion
  *   store.restoreTree(id, destination)           move a tree back, collision-renaming like connected-folder.ts
@@ -42,9 +33,8 @@
  *
  * Invariants:
  *
- * - Nothing inside a moved tree is read except during size measurement and
- *   the hold walk; symbolic links are never followed (`lstat`
- *   everywhere; the copy fallback copies links verbatim).
+ * - Cross-disk copies are verified before the source is removed. Symbolic links
+ *   travel as links, including their original target spelling.
  * - `manifest.json` is the commit marker. `moveTreeToRecentlyDeleted` writes
  *   it `complete: false`, moves the source with `rename` (falling back to a
  *   verbatim copy into `incoming/`, fsync, rename into place, then release of
@@ -64,18 +54,20 @@
  *   `held`; the person can still restore it or handle the folder outside the
  *   product.
  */
-import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, lstatSync, type CopyOptions, type Stats } from "node:fs";
-import { cp, link, lstat, mkdir, mkdtemp, open, readdir, readFile, rename, rm, rmdir, unlink } from "node:fs/promises";
+import { cp, link, lstat, mkdir, mkdtemp, open, readdir, readFile, rename, rm, unlink } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
-import { getSystemErrorName, promisify } from "node:util";
+import { ordinaryDirectoryRoot, withOrdinaryDirectory } from "./ordinary-directory.js";
+import { renameWithoutReplacing } from "./exclusive-rename.js";
 
 import {
   ampleFileRecentlyDeletedDefaultRetentionDays,
   ampleFileRecentlyDeletedMaxRetentionDays,
   ampleFileRecentlyDeletedMinRetentionDays,
 } from "../shared/amplefile-limits.js";
+import type { RecentlyDeletedEntry } from "../shared/recently-deleted.js";
+import { checkedMoveCopyUnchanged, verifyRecoveryCopy } from "./file-transfer.js";
 import { writeFileAtomic } from "./agent/turn-store.js";
 
 export const AMPLEFILE_RECENTLY_DELETED_DEFAULT_RETENTION_DAYS = ampleFileRecentlyDeletedDefaultRetentionDays;
@@ -87,29 +79,9 @@ export const AMPLEFILE_RECENTLY_DELETED_PURGE_INTERVAL_MS = 24 * 60 * 60 * 1000;
 /** Shape of every entry id; CLI and route input must match it before any path join. */
 export const ampleFileRecentlyDeletedEntryIdPattern = /^trash-\d{14}-[0-9a-f]{8}$/;
 
-/**
- * `app-storage`, `app-retained`, `app-release`, and `app-studio` are read
- * only: entries an earlier build kept for Connected Folder apps. They list
- * and expire like any entry; nothing creates one.
- */
-export type AmpleFileRecentlyDeletedKind = "file" | "folder" | "connected-folder" | "skill" | "app-storage" | "app-retained" | "app-release" | "app-studio";
+export type AmpleFileRecentlyDeletedKind = RecentlyDeletedEntry["kind"];
 
-export type AmpleFileRecentlyDeletedReason =
-  | "files.delete"
-  /** Deleting an AmpleFile Agent Chat keeps its transcript recoverable. */
-  | "agent.chat.delete"
-  /** Deleting a Worker Chat keeps its portable transcript recoverable. */
-  | "chats.delete"
-  | "connected-folders.delete"
-  /** Removing an imported Skill keeps its whole folder; `.pi/` and Pi's own folder are outside History. */
-  | "skills.remove"
-  /** The `apps.*` reasons are read only, on entries older builds kept for Connected Folder apps. */
-  | "apps.remove"
-  | "apps.connected-folder.removed"
-  | "apps.storage.clear"
-  | "apps.retained.purge"
-  | "apps.uninstall.purge"
-  | "apps.release.delete";
+export type AmpleFileRecentlyDeletedReason = RecentlyDeletedEntry["reason"];
 
 /** Why History alone could not keep a copy of one path inside a Recently deleted entry. */
 export interface AmpleFileRecentlyDeletedUncoveredPath {
@@ -119,65 +91,10 @@ export interface AmpleFileRecentlyDeletedUncoveredPath {
   reason: "too_large" | "unreadable" | "symbolic_link" | "excluded" | "not_downloaded";
 }
 
-/** Read only: what an `app-storage`/`app-retained` entry from an older build names. */
-export type AmpleFileRecentlyDeletedAppDataIdentity = {
-  kind: "app-data";
-  appId: string;
-  appDigest: string;
-  featureInstallationId: string;
-  runtimeInstanceId: string;
-  dataNamespaceId: string;
-  sourceConnectedFolderId: string;
-  projectId: string;
-  releaseDigest: string | null;
-  /** app-retained only. */
-  retainedDataId?: string;
-};
-
-/** Read only: which Release an `app-release` entry from an older build keeps. */
-export type AmpleFileRecentlyDeletedAppReleaseIdentity = {
-  kind: "app-release";
-  projectId: string;
-  releaseDigest: string;
-  displayVersion: string;
-  sourceConnectedFolderId: string;
-};
-
-/** Read only: whose App Studio history an `app-studio` entry from an older build keeps. */
-export type AmpleFileRecentlyDeletedAppStudioIdentity = {
-  kind: "app-studio";
-  connectedFolderId: string;
-  projectId: string | null;
-};
-
-/**
- * A removed Skill's folder, kept like a tree, and where it goes back: the
- * same scope's skills folder (Pi's own for Everywhere, the Connected Folder's
- * `.pi/skills` otherwise), at the entry's `originalPath` inside it.
- */
-export type AmpleFileRecentlyDeletedSkillPayload = {
-  kind: "skill";
-  scope: "everywhere" | "connected-folder";
-  /** The basename of the moved Skill folder under `payload/`. */
-  name: string;
-  /** The name Pi loads the Skill under; another Skill with it in the same scope blocks the restore. */
-  skillName: string;
-};
-
-export type AmpleFileRecentlyDeletedPayload =
-  /** file | folder | Connected Folder: the basename of the moved tree under `payload/`. */
-  | { kind: "tree"; name: string }
-  | AmpleFileRecentlyDeletedSkillPayload
-  | AmpleFileRecentlyDeletedAppDataIdentity
-  | AmpleFileRecentlyDeletedAppReleaseIdentity
-  | AmpleFileRecentlyDeletedAppStudioIdentity;
-
 export interface AmpleFileRecentlyDeletedHold {
   /**
    * `unreadable`: a directory inside the tree could not be listed (or the
-   * walk hit its budget), so the store cannot prove what it holds. A hold
-   * with any other reason, which an earlier build may have recorded, is
-   * ignored on read: the entry is then handled like any other.
+   * walk hit its budget), so the store cannot prove what it holds.
    */
   reason: "unreadable";
   noticedAt: string;
@@ -193,7 +110,7 @@ export interface AmpleFileRecentlyDeletedManifest {
   connectedFolderName?: string;
   /** Person-facing label; the payload name remains the recovery identity. */
   displayName?: string;
-  /** file/folder: Connected Folder–relative path. Connected Folder: absolute managed folder path. skill: the Skill folder's `/`-separated path inside its scope's skills folder. app-storage/app-retained: `<appId>/<dataNamespaceId>`. app-release: `<projectId>/<releaseDigest>`. app-studio: the project id, or the Connected Folder id when there is no Project. */
+  /** Connected Folder–relative for files and folders, absolute for a managed Connected Folder. */
   originalPath: string;
   sizeBytes: number;
   /** The measurement walk hit its budget, so `sizeBytes` is a lower bound. */
@@ -202,7 +119,7 @@ export interface AmpleFileRecentlyDeletedManifest {
   restoreBy: string;
   /** The act request id (CLI) or the desktop's minted `settings:`/`desktop:` request id that produced the entry. */
   receiptId: string | null;
-  payload: AmpleFileRecentlyDeletedPayload;
+  payload: { kind: "tree"; name: string };
   /** False until the move landed (crash marker). */
   complete: boolean;
   /** files.delete: why History alone could not cover it. */
@@ -263,7 +180,7 @@ export interface AmpleFileRecentlyDeletedStoreOptions {
 }
 
 export interface AmpleFileRecentlyDeletedTreeInput {
-  kind: "file" | "folder" | "connected-folder" | "skill";
+  kind: AmpleFileRecentlyDeletedKind;
   reason: AmpleFileRecentlyDeletedReason;
   /** Absolute path of the file or directory to move (for `connected-folder`, the removal claim path). */
   sourcePath: string;
@@ -271,14 +188,13 @@ export interface AmpleFileRecentlyDeletedTreeInput {
   connectedFolderName?: string;
   /** Optional Recently deleted label; it never affects the restore path. */
   displayName?: string;
-  /** Connected Folder–relative path (file/folder), the absolute original root (Connected Folder), or the path inside the scope's skills folder (skill). Its basename names the payload. */
+  /** The original location whose basename names the payload. */
   originalPath: string;
   receiptId: string | null;
   uncovered?: AmpleFileRecentlyDeletedUncoveredPath[];
   /** Connected Folder: absolute `connectedFolderStateDir` to move under `state/`; a missing directory is fine. */
   stateDirPath?: string;
-  /** skill only, and required there: the scope it goes back into and the name Pi loads it under. */
-  skill?: { scope: AmpleFileRecentlyDeletedSkillPayload["scope"]; skillName: string };
+
 }
 
 export interface AmpleFileRecentlyDeletedRestoreDestination {
@@ -304,26 +220,13 @@ export interface AmpleFileRecentlyDeletedPurgeResult {
   failed: AmpleFileRecentlyDeletedDamagedRecord[];
 }
 
-const RECENTLY_DELETED_KINDS: readonly AmpleFileRecentlyDeletedKind[] = ["file", "folder", "connected-folder", "skill", "app-storage", "app-retained", "app-release", "app-studio"];
-const RECENTLY_DELETED_REASONS: readonly AmpleFileRecentlyDeletedReason[] = [
-  "files.delete", "agent.chat.delete", "chats.delete", "connected-folders.delete", "skills.remove", "apps.remove", "apps.connected-folder.removed",
-  "apps.storage.clear", "apps.retained.purge", "apps.uninstall.purge", "apps.release.delete",
-];
-const SKILL_SCOPES: readonly AmpleFileRecentlyDeletedSkillPayload["scope"][] = ["everywhere", "connected-folder"];
+const RECENTLY_DELETED_KINDS: readonly AmpleFileRecentlyDeletedKind[] = ["file", "folder", "connected-folder"];
+const RECENTLY_DELETED_REASONS: readonly AmpleFileRecentlyDeletedReason[] = ["files.delete", "agent.chat.delete", "chats.delete", "connected-folders.delete"];
 const UNCOVERED_REASONS: readonly AmpleFileRecentlyDeletedUncoveredPath["reason"][] = ["too_large", "unreadable", "symbolic_link", "excluded", "not_downloaded"];
 const MANIFEST_KEYS = new Set([
   "version", "id", "kind", "reason", "connectedFolderId", "connectedFolderName", "displayName", "originalPath", "sizeBytes", "sizeApproximate",
   "deletedAt", "restoreBy", "receiptId", "payload", "complete", "uncovered", "held", "stateDir",
 ]);
-const APP_DATA_IDENTITY_KEYS = new Set([
-  "kind", "appId", "appDigest", "featureInstallationId", "runtimeInstanceId", "dataNamespaceId",
-  "sourceConnectedFolderId", "projectId", "releaseDigest", "retainedDataId",
-]);
-const APP_RELEASE_IDENTITY_KEYS = new Set(["kind", "projectId", "releaseDigest", "displayVersion", "sourceConnectedFolderId"]);
-const APP_STUDIO_IDENTITY_KEYS = new Set(["kind", "connectedFolderId", "projectId"]);
-const APP_DATA_FILE = "app-data.json";
-const APP_RELEASE_FILE = "app-release.json";
-const APP_STUDIO_DIR = "app-studio";
 const MANIFEST_FILE = "manifest.json";
 const MEASURE_ENTRY_BUDGET = 64 * 1024;
 const MAX_UNCOVERED_PATHS = 65536;
@@ -379,8 +282,13 @@ export class AmpleFileRecentlyDeletedStore {
     const defaultRetentionDays = options.defaultRetentionDays ?? AMPLEFILE_RECENTLY_DELETED_DEFAULT_RETENTION_DAYS;
     assertRetentionDays(defaultRetentionDays);
     await mkdir(rootPath, { recursive: true, mode: 0o700 });
-    await mkdir(join(rootPath, "entries"), { recursive: true, mode: 0o700 });
-    await mkdir(join(rootPath, "incoming"), { recursive: true, mode: 0o700 });
+    await withOrdinaryDirectory(await ordinaryDirectoryRoot(rootPath), [], async directory => {
+      for (const name of ["entries", "incoming"]) {
+        const path = join(directory, name);
+        await mkdir(path, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => { if (error.code !== "EEXIST") throw error; });
+        if (!(await lstat(path)).isDirectory()) throw damagedLayout(name);
+      }
+    });
     const settings = await loadSettings(join(rootPath, "settings.json"), defaultRetentionDays);
     const store = new AmpleFileRecentlyDeletedStore(rootPath, options, settings);
     await store.#sweep();
@@ -421,7 +329,7 @@ export class AmpleFileRecentlyDeletedStore {
   }
 
   /**
-   * Moves a file, folder, Connected Folder, or Skill folder into Recently deleted.
+   * Moves a file, folder, or Connected Folder into Recently deleted.
    * Crash-safe order: entry dir → manifest `{complete:false}` → move source →
    * optional state dir → measure → manifest `{complete:true}`. A failure
    * before the source moved removes the entry directory and throws
@@ -431,8 +339,8 @@ export class AmpleFileRecentlyDeletedStore {
    */
   async moveTreeToRecentlyDeleted(input: AmpleFileRecentlyDeletedTreeInput): Promise<AmpleFileRecentlyDeletedEntry> {
     const sourcePath = requireAbsolutePath(input.sourcePath, "The path to move");
-    if (input.kind !== "file" && input.kind !== "folder" && input.kind !== "connected-folder" && input.kind !== "skill") {
-      throw new AmpleFileRecentlyDeletedError("INPUT_INVALID", "Only files, folders, Connected Folders, and Skills can be moved as trees.");
+    if (!RECENTLY_DELETED_KINDS.includes(input.kind)) {
+      throw new AmpleFileRecentlyDeletedError("INPUT_INVALID", "Choose a file, folder, or managed Connected Folder.");
     }
     assertReason(input.reason);
     const connectedFolderId = requireText(input.connectedFolderId, "Connected Folder id", 160);
@@ -446,12 +354,6 @@ export class AmpleFileRecentlyDeletedStore {
     if (stateDirPath !== undefined && input.kind !== "connected-folder") {
       throw new AmpleFileRecentlyDeletedError("INPUT_INVALID", "Only a Connected Folder carries History state with it.");
     }
-    if ((input.kind === "skill") !== (input.skill !== undefined)) {
-      throw new AmpleFileRecentlyDeletedError("INPUT_INVALID", "A Skill, and only a Skill, names the scope it goes back into.");
-    }
-    const payload: AmpleFileRecentlyDeletedPayload = input.skill === undefined
-      ? { kind: "tree", name }
-      : normalizeSkillPayload({ kind: "skill", scope: input.skill.scope, name, skillName: input.skill.skillName });
     const sourceInfo = await lstat(sourcePath).catch((error: NodeJS.ErrnoException) => {
       throw new AmpleFileRecentlyDeletedError("MOVE_FAILED", `AmpleFile could not move ${sourcePath} into ${RECENTLY_DELETED}: ${errorMessage(error)}. Nothing was moved.`, { cause: error });
     });
@@ -481,7 +383,7 @@ export class AmpleFileRecentlyDeletedStore {
         deletedAt,
         restoreBy: addDays(deletedAt, this.#settings.retentionDays),
         receiptId,
-        payload,
+        payload: { kind: "tree", name },
         complete: false,
         ...(uncovered.length ? { uncovered } : {}),
       };
@@ -561,7 +463,7 @@ export class AmpleFileRecentlyDeletedStore {
     const source = requireAbsolutePath(stateDirPath, "The Connected Folder state path");
     return await this.#mutate(async () => {
       const entry = await this.#requireEntry(id, true);
-      if (entry.kind !== "connected-folder" || entry.payload.kind !== "tree") {
+      if (entry.kind !== "connected-folder") {
         throw new AmpleFileRecentlyDeletedError("INPUT_INVALID", "Only a Connected Folder can carry History state.", { entryId: id });
       }
       const sourceInfo = await lstat(source).catch((error: unknown) => {
@@ -587,7 +489,7 @@ export class AmpleFileRecentlyDeletedStore {
   }
 
   /**
-   * Moves a file, folder, Connected Folder, or Skill folder back. An occupied
+   * Moves a file, folder, or Connected Folder back. An occupied
    * destination is collision-renamed with the connected-folder.ts rules
    * (`stem (2).ext` for files, `name-2` for folders) unless the caller says
    * the name is an identity. On success the entry directory is removed. On
@@ -598,14 +500,11 @@ export class AmpleFileRecentlyDeletedStore {
     const desired = requireAbsolutePath(destination.absolutePath, "The restore destination");
     return await this.#mutate(async () => {
       const entry = await this.#requireEntry(id, true);
-      if (entry.payload.kind !== "tree" && entry.payload.kind !== "skill") {
-        throw new AmpleFileRecentlyDeletedError("INPUT_INVALID", `${id} holds data a Connected Folder app kept before apps were removed from AmpleFile; it cannot be restored. It is deleted when it expires, or delete it now.`);
-      }
       if (destination.onConflict === "error" && pathOccupied(desired)) {
         throw new AmpleFileRecentlyDeletedError(
           "MOVE_FAILED",
           `AmpleFile could not restore ${basename(desired)}: that identity already exists. It is still in ${RECENTLY_DELETED}.`,
-          { entryId: id },
+          { entryId: id, cause: destinationTaken(desired) },
         );
       }
       const finalPath = pathOccupied(desired)
@@ -628,12 +527,14 @@ export class AmpleFileRecentlyDeletedStore {
       }
       const failure = (error: unknown): AmpleFileRecentlyDeletedError => new AmpleFileRecentlyDeletedError(
         "MOVE_FAILED",
-        `AmpleFile could not restore ${entry.payload.kind === "tree" || entry.payload.kind === "skill" ? entry.payload.name : id} to ${finalPath}: ${errorMessage(error)}. It is still in ${RECENTLY_DELETED}.`,
-        { entryId: id, cause: error },
+        `AmpleFile could not restore ${entry.payload.name} to ${finalPath}: ${errorMessage(error)}. It is still in ${RECENTLY_DELETED}.`,
+        { entryId: id, cause: error instanceof MoveError ? error.cause : error },
       );
+      let restored: Stats;
       try {
         await mkdir(dirname(finalPath), { recursive: true });
-        await this.#move(entry.payloadPath, finalPath);
+        if (stateTarget) await mkdir(dirname(stateTarget), { recursive: true, mode: 0o700 });
+        restored = await this.#move(entry.payloadPath, finalPath);
       } catch (error) {
         if (error instanceof MoveError && error.landed) {
           // The copy is in place but Recently deleted still holds the original; keep it so nothing is lost twice.
@@ -648,12 +549,17 @@ export class AmpleFileRecentlyDeletedStore {
       let stateDirMovedTo: string | undefined;
       if (stateTarget !== undefined) {
         try {
-          await mkdir(dirname(stateTarget), { recursive: true, mode: 0o700 });
           await this.#move(join(entry.entryPath, "state"), stateTarget);
           stateDirMovedTo = stateTarget;
         } catch (error) {
-          // Best-effort rollback so the entry stays restorable as a whole.
-          await this.#io.rename(finalPath, entry.payloadPath).catch(() => undefined);
+          try {
+            if (!sameFileAt(finalPath, restored)) throw destinationTaken(finalPath);
+            await this.#move(finalPath, entry.payloadPath);
+          } catch {
+            throw new AmpleFileRecentlyDeletedError("MOVE_FAILED",
+              `History could not be restored. Check the folder at ${finalPath} and the recovery entry at ${entry.entryPath} before trying again.`,
+              { entryId: id, cause: error });
+          }
           throw failure(error);
         }
       }
@@ -732,7 +638,13 @@ export class AmpleFileRecentlyDeletedStore {
   }
 
   async #mutate<T>(operation: () => Promise<T>): Promise<T> {
-    const result = this.#queue.then(operation, operation);
+    const run = async () => {
+      for (const path of [this.rootPath, join(this.rootPath, "entries"), join(this.rootPath, "incoming")]) {
+        if (!(await lstat(path)).isDirectory()) throw damagedLayout(basename(path));
+      }
+      return operation();
+    };
+    const result = this.#queue.then(run, run);
     this.#queue = result.then(() => undefined, () => undefined);
     return await result;
   }
@@ -742,16 +654,17 @@ export class AmpleFileRecentlyDeletedStore {
   }
 
   async #sweep(): Promise<void> {
-    const incoming = join(this.rootPath, "incoming");
-    for (const name of await readdir(incoming).catch(() => [] as string[])) {
-      await rm(join(incoming, name), { recursive: true, force: true }).catch(() => undefined);
-    }
-    const entries = join(this.rootPath, "entries");
-    for (const name of await readdir(entries).catch(() => [] as string[])) {
-      const entryPath = join(entries, name);
-      const keeps = [MANIFEST_FILE, "payload", "state"].some((child) => existsSync(join(entryPath, child)));
-      if (!keeps) await rm(entryPath, { recursive: true, force: true }).catch(() => undefined);
-    }
+    const root = await ordinaryDirectoryRoot(this.rootPath);
+    await withOrdinaryDirectory(root, ["incoming"], async incoming => {
+      for (const name of await readdir(incoming)) await rm(join(incoming, name), { recursive: true, force: true });
+    });
+    await withOrdinaryDirectory(root, ["entries"], async entries => {
+      for (const entry of await readdir(entries, { withFileTypes: true })) {
+        const entryPath = join(entries, entry.name);
+        const keeps = entry.isDirectory() && [MANIFEST_FILE, "payload", "state"].some(child => pathOccupied(join(entryPath, child)));
+        if (!keeps) await rm(entryPath, { recursive: true, force: true });
+      }
+    });
   }
 
   async #writeSettings(settings: RecentlyDeletedSettingsFile): Promise<void> {
@@ -770,21 +683,22 @@ export class AmpleFileRecentlyDeletedStore {
    * copy, then release the source. Throws `MoveError` with `landed: true`
    * only once the destination holds a complete copy.
    */
-  async #move(source: string, destination: string, options: { stagingDir?: string } = {}): Promise<void> {
+  async #move(source: string, destination: string, options: { stagingDir?: string } = {}): Promise<Stats> {
     try {
       if (options.stagingDir) {
         if (pathOccupied(destination)) throw destinationTaken(destination);
+        const info = await lstat(source);
         await this.#io.rename(source, destination);
-      } else {
-        await this.#installAtRestoreName(source, destination, true);
+        return info;
       }
-      return;
+      return await this.#installAtRestoreName(source, destination, true);
     } catch (error) {
       if (error instanceof MoveError) throw error;
       if (!isNodeError(error, "EXDEV")) throw new MoveError(false, error);
     }
     let working: string | undefined;
-    let placed: Stats | undefined;
+    let originals: Map<string, Stats>;
+    let placed: Stats;
     try {
       if (options.stagingDir) {
         await mkdir(options.stagingDir, { mode: 0o700 });
@@ -797,8 +711,10 @@ export class AmpleFileRecentlyDeletedStore {
         recursive: true, force: false, errorOnExist: true, dereference: false, verbatimSymlinks: true, preserveTimestamps: true,
       });
       await syncTree(copyTarget);
+      originals = await verifyRecoveryCopy(source, copyTarget);
       if (options.stagingDir) {
         // The entry directory is owned by the store.
+        placed = await lstat(copyTarget);
         await this.#io.rename(copyTarget, destination);
       } else {
         placed = await this.#installAtRestoreName(copyTarget, destination);
@@ -808,9 +724,12 @@ export class AmpleFileRecentlyDeletedStore {
     } finally {
       if (working) await rm(working, { recursive: true, force: true }).catch(() => undefined);
     }
-    if (placed && !sameFileAt(destination, placed)) throw new MoveError(false, destinationTaken(destination));
+    if (!sameFileAt(destination, placed)) throw new MoveError(false, destinationTaken(destination));
     try {
+      if (!options.stagingDir) await verifyRecoveryCopy(source, destination);
+      if (!await checkedMoveCopyUnchanged(originals)) throw new Error("The original changed during the copy. Try again after it stops changing.");
       await rm(source, { recursive: true, force: true });
+      return placed;
     } catch (error) {
       throw new MoveError(true, error);
     }
@@ -835,35 +754,8 @@ export class AmpleFileRecentlyDeletedStore {
       }
     }
 
-    if (process.platform === "darwin") {
-      const moved = await macRenameWithoutReplacing(source, destination).then(() => true, (error: NodeJS.ErrnoException) => {
-        // If the helper stopped after the syscall, the item may already be there.
-        if (!pathOccupied(source) && sameFileAt(destination, sourceInfo)) return true;
-        // Volumes without RENAME_EXCL (ExFAT, FAT32, SMB, NFS, FUSE) fall through to the exclusive claim below.
-        if (["ENOTSUP", "EOPNOTSUPP", "ENOSYS"].includes(error.code ?? "")) return false;
-        throw error;
-      });
-      if (moved) return sourceInfo;
-    }
-
-    // Reserve an empty directory or file when the volume cannot rename exclusively.
-    const folder = sourceInfo.isDirectory();
-    let claim: Stats;
-    if (folder) {
-      await mkdir(destination, { mode: 0o700 });
-      claim = await lstat(destination);
-    } else {
-      const handle = await open(destination, "wx", 0o600);
-      try { claim = await handle.stat(); } finally { await handle.close(); }
-    }
-    try {
-      if (!sameFileAt(destination, claim)) throw destinationTaken(destination);
-      await this.#io.rename(source, destination);
-      return sourceInfo;
-    } catch (error) {
-      if (sameFileAt(destination, claim)) await (folder ? rmdir(destination) : unlink(destination)).catch(() => undefined);
-      throw error;
-    }
+    await renameWithoutReplacing(source, destination, sourceInfo, this.#io.rename);
+    return sourceInfo;
   }
 
   /** Removes an entry directory atomically from the listing: rename into `incoming/`, then erase. */
@@ -934,11 +826,11 @@ export class AmpleFileRecentlyDeletedStore {
       return { state: "damaged", id, error: `manifest.json is not a valid record: ${errorMessage(error)}` };
     }
     if (manifest.id !== id) return { state: "damaged", id, error: `manifest.json names ${manifest.id} instead of ${id}.` };
-    const payloadPath = join(entryPath, "payload", manifest.payload.kind === "tree" || manifest.payload.kind === "skill"
-      ? manifest.payload.name
-      : manifest.payload.kind === "app-release"
-        ? APP_RELEASE_FILE
-        : manifest.payload.kind === "app-studio" ? APP_STUDIO_DIR : APP_DATA_FILE);
+    const payloadDirectory = join(entryPath, "payload");
+    if (!(await lstat(payloadDirectory).catch(() => null))?.isDirectory()) {
+      return { state: "damaged", id, error: "its payload folder is missing or is not an ordinary directory." };
+    }
+    const payloadPath = join(payloadDirectory, manifest.payload.name);
     const payloadInfo = await lstat(payloadPath).catch(() => null);
     if (!payloadInfo) {
       return { state: "damaged", id, error: manifest.complete ? "its content is missing." : "its content never arrived." };
@@ -965,9 +857,7 @@ export class AmpleFileRecentlyDeletedStore {
     }
     if (!manifest.complete) {
       // The move landed but the commit never happened (a crash between the two manifest writes).
-      const measured = manifest.payload.kind === "tree" || manifest.payload.kind === "skill" || manifest.payload.kind === "app-studio"
-        ? await measureTree(payloadPath)
-        : { sizeBytes: payloadInfo.size, approximate: false };
+      const measured = await measureTree(payloadPath);
       manifest = {
         ...manifest,
         sizeBytes: measured.sizeBytes,
@@ -984,6 +874,10 @@ export class AmpleFileRecentlyDeletedStore {
 function manifestOf(entry: AmpleFileRecentlyDeletedEntry): AmpleFileRecentlyDeletedManifest {
   const { entryPath: _entryPath, payloadPath: _payloadPath, ...manifest } = entry;
   return manifest;
+}
+
+function damagedLayout(name: string): AmpleFileRecentlyDeletedError {
+  return new AmpleFileRecentlyDeletedError("STORE_DAMAGED", `Recently Deleted needs an ordinary folder at “${name}”. Check its location and try again.`);
 }
 
 function heldError(id: string, entryPath: string): AmpleFileRecentlyDeletedError {
@@ -1019,7 +913,7 @@ function assertEntryId(id: string): void {
 
 function assertReason(reason: unknown): asserts reason is AmpleFileRecentlyDeletedReason {
   if (!RECENTLY_DELETED_REASONS.includes(reason as AmpleFileRecentlyDeletedReason)) {
-    throw new AmpleFileRecentlyDeletedError("INPUT_INVALID", "The reason must name the delete, Connected Folder, Skill, app-data, or Release command that produced the item.");
+    throw new AmpleFileRecentlyDeletedError("INPUT_INVALID", "The reason must name the deletion that produced the item.");
   }
 }
 
@@ -1070,85 +964,6 @@ function normalizeUncovered(value: unknown): AmpleFileRecentlyDeletedUncoveredPa
   });
 }
 
-function normalizeSkillPayload(value: unknown): AmpleFileRecentlyDeletedSkillPayload {
-  const invalid = (): never => {
-    throw new AmpleFileRecentlyDeletedError("INPUT_INVALID", "A kept Skill must name its scope, its folder, and the name Pi loads it under.");
-  };
-  if (!value || typeof value !== "object" || Array.isArray(value)) return invalid();
-  const raw = value as Partial<AmpleFileRecentlyDeletedSkillPayload>;
-  if (Object.keys(raw).some((key) => !["kind", "scope", "name", "skillName"].includes(key)) || raw.kind !== "skill") return invalid();
-  if (!SKILL_SCOPES.includes(raw.scope as AmpleFileRecentlyDeletedSkillPayload["scope"]) || !isSafeSegment(raw.name as string)) return invalid();
-  if (typeof raw.skillName !== "string" || !raw.skillName.trim() || raw.skillName.length > 200 || FORBIDDEN_TEXT.test(raw.skillName)) return invalid();
-  return { kind: "skill", scope: raw.scope!, name: raw.name!, skillName: raw.skillName };
-}
-
-function normalizeAppDataIdentity(value: unknown): AmpleFileRecentlyDeletedAppDataIdentity {
-  const invalid = (): never => {
-    throw new AmpleFileRecentlyDeletedError("INPUT_INVALID", "The app data identity must name the app, its revision, installation, instance, namespace, source Connected Folder, and project.");
-  };
-  if (!value || typeof value !== "object" || Array.isArray(value)) return invalid();
-  if (Object.keys(value).some((key) => !APP_DATA_IDENTITY_KEYS.has(key))) return invalid();
-  const raw = value as Partial<AmpleFileRecentlyDeletedAppDataIdentity>;
-  if (raw.kind !== "app-data") return invalid();
-  const text = (field: unknown): string => {
-    if (typeof field !== "string" || !field.trim() || field.length > 512 || FORBIDDEN_TEXT.test(field)) return invalid();
-    return field;
-  };
-  const identity: AmpleFileRecentlyDeletedAppDataIdentity = {
-    kind: "app-data",
-    appId: text(raw.appId),
-    appDigest: text(raw.appDigest),
-    featureInstallationId: text(raw.featureInstallationId),
-    runtimeInstanceId: text(raw.runtimeInstanceId),
-    dataNamespaceId: text(raw.dataNamespaceId),
-    sourceConnectedFolderId: text(raw.sourceConnectedFolderId),
-    projectId: text(raw.projectId),
-    releaseDigest: raw.releaseDigest === null ? null : text(raw.releaseDigest),
-  };
-  if (raw.retainedDataId !== undefined) identity.retainedDataId = text(raw.retainedDataId);
-  return identity;
-}
-
-function normalizeAppReleaseIdentity(value: unknown): AmpleFileRecentlyDeletedAppReleaseIdentity {
-  const invalid = (): never => {
-    throw new AmpleFileRecentlyDeletedError("INPUT_INVALID", "The Release identity must name its App Project, digest, version, and source Connected Folder.");
-  };
-  if (!value || typeof value !== "object" || Array.isArray(value)) return invalid();
-  if (Object.keys(value).some((key) => !APP_RELEASE_IDENTITY_KEYS.has(key))) return invalid();
-  const raw = value as Partial<AmpleFileRecentlyDeletedAppReleaseIdentity>;
-  if (raw.kind !== "app-release") return invalid();
-  const text = (field: unknown): string => {
-    if (typeof field !== "string" || !field.trim() || field.length > 512 || FORBIDDEN_TEXT.test(field)) return invalid();
-    return field;
-  };
-  return {
-    kind: "app-release",
-    projectId: text(raw.projectId),
-    releaseDigest: text(raw.releaseDigest),
-    displayVersion: text(raw.displayVersion),
-    sourceConnectedFolderId: text(raw.sourceConnectedFolderId),
-  };
-}
-
-function normalizeAppStudioIdentity(value: unknown): AmpleFileRecentlyDeletedAppStudioIdentity {
-  const invalid = (): never => {
-    throw new AmpleFileRecentlyDeletedError("INPUT_INVALID", "The App Studio identity must name its Connected Folder and App Project.");
-  };
-  if (!value || typeof value !== "object" || Array.isArray(value)) return invalid();
-  if (Object.keys(value).some((key) => !APP_STUDIO_IDENTITY_KEYS.has(key))) return invalid();
-  const raw = value as Partial<AmpleFileRecentlyDeletedAppStudioIdentity>;
-  if (raw.kind !== "app-studio" || !Object.hasOwn(raw, "projectId")) return invalid();
-  const text = (field: unknown): string => {
-    if (typeof field !== "string" || !field.trim() || field.length > 512 || FORBIDDEN_TEXT.test(field)) return invalid();
-    return field;
-  };
-  return {
-    kind: "app-studio",
-    connectedFolderId: text(raw.connectedFolderId),
-    projectId: raw.projectId === null ? null : text(raw.projectId),
-  };
-}
-
 function parseManifest(value: unknown): AmpleFileRecentlyDeletedManifest {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("not an object");
   const unknownKey = Object.keys(value).find((key) => !MANIFEST_KEYS.has(key));
@@ -1158,8 +973,8 @@ function parseManifest(value: unknown): AmpleFileRecentlyDeletedManifest {
   if (typeof raw.id !== "string" || !ampleFileRecentlyDeletedEntryIdPattern.test(raw.id)) throw new Error("invalid id");
   if (!RECENTLY_DELETED_KINDS.includes(raw.kind as AmpleFileRecentlyDeletedKind)) throw new Error("invalid kind");
   if (!RECENTLY_DELETED_REASONS.includes(raw.reason as AmpleFileRecentlyDeletedReason)) throw new Error("invalid reason");
-  if (typeof raw.connectedFolderId !== "string" || !raw.connectedFolderId.trim()) throw new Error("invalid spaceId");
-  if (raw.connectedFolderName !== undefined && (typeof raw.connectedFolderName !== "string" || !raw.connectedFolderName.trim())) throw new Error("invalid spaceName");
+  if (typeof raw.connectedFolderId !== "string" || !raw.connectedFolderId.trim()) throw new Error("invalid Connected Folder id");
+  if (raw.connectedFolderName !== undefined && (typeof raw.connectedFolderName !== "string" || !raw.connectedFolderName.trim())) throw new Error("invalid Connected Folder name");
   if (raw.displayName !== undefined && (typeof raw.displayName !== "string" || !raw.displayName.trim())) throw new Error("invalid displayName");
   if (typeof raw.originalPath !== "string" || !raw.originalPath.trim()) throw new Error("invalid originalPath");
   if (!Number.isSafeInteger(raw.sizeBytes) || (raw.sizeBytes as number) < 0) throw new Error("invalid sizeBytes");
@@ -1170,7 +985,7 @@ function parseManifest(value: unknown): AmpleFileRecentlyDeletedManifest {
   if (raw.receiptId !== null && (typeof raw.receiptId !== "string" || !raw.receiptId.trim())) throw new Error("invalid receiptId");
   if (typeof raw.complete !== "boolean") throw new Error("invalid complete");
   if (raw.stateDir !== undefined && raw.stateDir !== true) throw new Error("invalid stateDir");
-  const payload = parsePayload(raw.payload, raw.kind as AmpleFileRecentlyDeletedKind);
+  const payload = parsePayload(raw.payload);
   const manifest: AmpleFileRecentlyDeletedManifest = {
     version: 1,
     id: raw.id,
@@ -1203,53 +1018,22 @@ function parseManifest(value: unknown): AmpleFileRecentlyDeletedManifest {
     const held = raw.held as { reason?: unknown; noticedAt?: unknown } | null;
     if (!held || typeof held !== "object" || Array.isArray(held)
       || Object.keys(held).some((key) => key !== "reason" && key !== "noticedAt")
-      || typeof held.reason !== "string"
+      || held.reason !== "unreadable"
       || typeof held.noticedAt !== "string" || !Number.isFinite(Date.parse(held.noticedAt))) {
       throw new Error("invalid held");
     }
-    // Any other hold reason (an earlier build could record one more) is
-    // dropped, so the entry lists, expires, and can be deleted like any
-    // other; the next purge or "Delete now" walks it again.
-    if (held.reason === "unreadable") manifest.held = { reason: "unreadable", noticedAt: held.noticedAt };
+    manifest.held = { reason: "unreadable", noticedAt: held.noticedAt };
   }
   return manifest;
 }
 
-function parsePayload(value: unknown, kind: AmpleFileRecentlyDeletedKind): AmpleFileRecentlyDeletedPayload {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("invalid payload");
+function parsePayload(value: unknown): AmpleFileRecentlyDeletedManifest["payload"] {
+  if (!value || typeof value !== "object") throw new Error("invalid tree payload");
   const raw = value as Record<string, unknown>;
-  if (kind === "file" || kind === "folder" || kind === "connected-folder") {
-    if (raw.kind !== "tree" || Object.keys(raw).some((key) => key !== "kind" && key !== "name") || !isSafeSegment(raw.name as string)) {
-      throw new Error("invalid tree payload");
-    }
-    return { kind: "tree", name: raw.name as string };
+  if (raw.kind !== "tree" || Object.keys(raw).some((key) => key !== "kind" && key !== "name") || !isSafeSegment(raw.name as string)) {
+    throw new Error("invalid tree payload");
   }
-  if (kind === "skill") {
-    try {
-      return normalizeSkillPayload(raw);
-    } catch {
-      throw new Error("invalid Skill payload");
-    }
-  }
-  if (kind === "app-release") {
-    try {
-      return normalizeAppReleaseIdentity(raw);
-    } catch {
-      throw new Error("invalid Release payload");
-    }
-  }
-  if (kind === "app-studio") {
-    try {
-      return normalizeAppStudioIdentity(raw);
-    } catch {
-      throw new Error("invalid App Studio payload");
-    }
-  }
-  try {
-    return normalizeAppDataIdentity(raw);
-  } catch {
-    throw new Error("invalid app data payload");
-  }
+  return { kind: "tree", name: raw.name as string };
 }
 
 async function loadSettings(path: string, defaultRetentionDays: number): Promise<RecentlyDeletedSettingsFile> {
@@ -1281,36 +1065,14 @@ async function loadSettings(path: string, defaultRetentionDays: number): Promise
   return { version: 1, retentionDays: record.retentionDays!, lastPurgeAt: record.lastPurgeAt ?? null };
 }
 
-/** Best-effort durability for a copied tree: fsync every regular file and directory, never following links. */
+/** Flush the staged copy before publishing it. An incomplete flush leaves the original in place. */
 async function syncTree(path: string): Promise<void> {
-  const stack = [path];
-  while (stack.length) {
-    const current = stack.pop()!;
-    const info = await lstat(current).catch(() => null);
-    if (!info) continue;
-    if (info.isDirectory()) {
-      for (const name of await readdir(current).catch(() => [] as string[])) stack.push(join(current, name));
-      await syncDirectory(current);
-    } else if (info.isFile()) {
-      const handle = await open(current, "r").catch(() => null);
-      if (!handle) continue;
-      try {
-        await handle.sync().catch(() => undefined);
-      } finally {
-        await handle.close().catch(() => undefined);
-      }
-    }
-  }
-}
-
-async function syncDirectory(path: string): Promise<void> {
-  const handle = await open(path, "r").catch(() => null);
-  if (!handle) return;
-  try {
-    await handle.sync().catch(() => undefined);
-  } finally {
-    await handle.close().catch(() => undefined);
-  }
+  const info = await lstat(path);
+  if (info.isDirectory()) {
+    for (const child of await readdir(path)) await syncTree(join(path, child));
+  } else if (!info.isFile()) return;
+  const handle = await open(path, "r");
+  try { await handle.sync(); } finally { await handle.close(); }
 }
 
 /** Bounded size walk (lstat only; links count their own size). */
@@ -1365,27 +1127,6 @@ async function holdReasonFor(entryPath: string): Promise<AmpleFileRecentlyDelete
     }
   }
   return null;
-}
-
-const runRestoreTool = promisify(execFile);
-// Node has no atomic no-replace rename for directories. Ask macOS, passing
-// the paths separately from this fixed script. RENAME_EXCL is 0x00000004.
-const macExclusiveRenameScript = `
-ObjC.bindFunction("renamex_np", ["int", ["char *", "char *", "unsigned int"]]);
-ObjC.bindFunction("__error", ["int *", []]);
-function run(paths) {
-  return $.renamex_np(paths[0], paths[1], 4) === 0 ? 0 : $.__error()[0];
-}
-`;
-
-async function macRenameWithoutReplacing(source: string, destination: string): Promise<void> {
-  const result = await runRestoreTool("/usr/bin/osascript", ["-l", "JavaScript", "-e", macExclusiveRenameScript, source, destination],
-    { timeout: 5_000, maxBuffer: 4_096 });
-  const resultText = result.stdout.trim();
-  if (resultText === "0") return;
-  if (!/^[1-9]\d*$/.test(resultText)) throw Error("macOS could not claim the restore destination.");
-  const code = getSystemErrorName(-Number(resultText));
-  throw Object.assign(new Error(code === "EEXIST" ? `An item already exists at ${destination}` : `macOS could not move the item (${code}).`), { code });
 }
 
 function pathOccupied(path: string): boolean {

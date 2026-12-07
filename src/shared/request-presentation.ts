@@ -31,6 +31,7 @@ export interface WorkRequestView {
   canStop: boolean;
   canContinue: boolean;
   questions: WorkQuestionView[];
+  runtimeQuestions?: import("./runtime-question.js").RuntimeQuestion[];
   questionCount: number;
   hadQuestions?: boolean;
   /** The checklist the agent keeps for this work, in its order. */

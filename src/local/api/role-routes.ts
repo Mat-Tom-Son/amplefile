@@ -32,7 +32,7 @@ import type { LocalApiRequest, LocalApiState } from "./state.js";
  * holds no reservation, so a deletion that starts after the check can race it,
  * as with Worker instructions.
  */
-export async function changeConnectedFolderRole(
+async function changeConnectedFolderRole(
   state: LocalApiState,
   connectedFolder: { id: string; connectedFolderRoot: string },
   operation: () => Promise<ConnectedFolderRoleChange>,
@@ -79,7 +79,7 @@ export async function removeConnectedFolderRole(
 }
 
 /** The body the window sends: only the fields it names change. */
-export function connectedFolderRoleInputFromBody(body: unknown): ConnectedFolderRoleInput {
+function connectedFolderRoleInputFromBody(body: unknown): ConnectedFolderRoleInput {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw badRequest("A Role object is required.");
   const record = body as Record<string, unknown>;
   for (const key of Object.keys(record)) {

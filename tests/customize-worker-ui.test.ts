@@ -9,20 +9,21 @@ import type { AgentModel, AgentStatus, ConnectedFolderSummary } from "../web-loc
 // file manager window (jsdom, a mocked local API).
 const lab = { id: "lab", name: "Lab", connectedFolderRoot: "/tmp/lab", location: { storage: "linked" } } as ConnectedFolderSummary;
 
-const model = (provider: string, id: string, name: string, authConfigured = true): AgentModel => ({ provider, providerName: provider === "anthropic" ? "Anthropic" : "OpenAI", id, name, authConfigured, oauthSupported: false });
+const model = (provider: string, id: string, name: string, authConfigured = true): AgentModel => ({ provider, providerName: provider === "anthropic" ? "Anthropic" : "OpenAI", id, name, authConfigured });
 const models = [model("anthropic", "claude-sonnet", "Claude Sonnet"), model("anthropic", "claude-opus", "Claude Opus"), model("openai", "gpt-5", "GPT-5", false)];
 
 interface Backend { status: AgentStatus; instructions: string; posts: Array<{ path: string; body: unknown }>; refuseInstructions: string | null }
 
 function answerFor(backend: Backend): ApiAnswer {
   return (path, options) => {
-    if (path === "/api/agent/models?scope=connected-folder&connectedFolderId=lab") return { models, status: backend.status, catalogs: [], instructions: backend.instructions };
-    if (path === "/api/agent/configure") {
+    if (path === "/api/agent/models?scope=connected-folder&connectedFolderId=lab") return { models, status: backend.status };
+    if (path === "/api/agent/model-defaults" && options.method === "PUT") {
       backend.posts.push({ path, body: options.body });
-      const { provider, model: id } = options.body as { provider: string; model: string };
+      const { choice: { provider, model: id } } = options.body as { choice: { provider: string; model: string } };
       backend.status = { ...backend.status, provider, model: id };
-      return { status: backend.status };
+      return {};
     }
+    if (path.startsWith("/api/agent/instructions?")) return { instructions: backend.instructions };
     if (path === "/api/agent/instructions") {
       backend.posts.push({ path, body: options.body });
       if (backend.refuseInstructions) throw new Error(backend.refuseInstructions);
@@ -45,22 +46,22 @@ function answerFor(backend: Backend): ApiAnswer {
 
 async function openWorker(t: Parameters<typeof createFileManagerHarness>[0], backend: Backend, answer = answerFor(backend)) {
   const harness = await createFileManagerHarness(t, answer);
-  const settings: unknown[][] = [];
   await harness.dom.render(createElement(harness.module.FileManagerView, {
     connectedFolder: lab, connectedFolders: [lab], agent: { ready: true, configured: true } as AgentStatus, fixture: null,
-    onSwitchConnectedFolder() {}, onOpenSettings(...args: unknown[]) { settings.push(args); }, onRefreshBootstrap: async () => {}, onCreateConnectedFolder() {}, onOpenFolder() {}, onError() {},
+    onSwitchConnectedFolder() {}, onOpenSettings() {}, onRefreshBootstrap: async () => {}, onCreateConnectedFolder() {}, onOpenFolder() {}, onError() {},
   }));
   const { container } = harness.dom;
   const customize = () => [...container.querySelectorAll<HTMLButtonElement>("aside.fm-panel .fm-info-tile")].find((tile) => tile.textContent === "Customize");
   await harness.dom.waitFor(() => Boolean(customize()));
   await harness.dom.act(() => customize()!.click());
-  await harness.dom.waitFor(() => Boolean(container.querySelector('[role="dialog"] .customize-model-row .model-catalog-trigger')));
+  await harness.dom.waitFor(() => Boolean(container.querySelector('.customize-model-row :is([role="alert"], .model-catalog-trigger, .customize-row-quiet:not([role="status"]))')) && Boolean(container.querySelector('[role="dialog"] textarea:not(:disabled)')));
   const section = container.querySelector<HTMLElement>("#folder-appearance-section-worker")!;
   const type = async (element: HTMLTextAreaElement, value: string) => harness.dom.act(() => {
+    element.focus();
     Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")!.set!.call(element, value);
     element.dispatchEvent(new window.Event("input", { bubbles: true }));
   });
-  return { ...harness, container, section, settings, type, textarea: () => section.querySelector<HTMLTextAreaElement>("textarea")! };
+  return { ...harness, container, section, type, textarea: () => section.querySelector<HTMLTextAreaElement>("textarea")! };
 }
 
 const backend = (extra: Partial<Backend> = {}): Backend => ({ status: { ready: true, configured: true, provider: "anthropic", model: "claude-sonnet" } as AgentStatus, instructions: "Be brief.", posts: [], refuseInstructions: null, ...extra });
@@ -69,34 +70,48 @@ test("Customize shows this Worker's model and instructions, and choosing a model
   const state = backend();
   const view = await openWorker(t, state);
   assert.equal(view.section.querySelector("h3")?.textContent, "Worker");
-  assert.match(view.section.querySelector(".customize-model-row")!.textContent ?? "", /Model.*Used for new Chats.*Claude Sonnet/s);
+  assert.match(view.section.querySelector(".customize-model-row")!.textContent ?? "", /Model.*Applies to the Worker’s next message.*Claude Sonnet/s);
   assert.equal(view.textarea().value, "Be brief.");
   await view.dom.act(() => view.section.querySelector<HTMLButtonElement>(".model-catalog-trigger")!.click());
   const options = [...view.section.querySelectorAll<HTMLButtonElement>('[role="option"]')];
   assert.deepEqual(options.map((option) => option.dataset.modelId), ["claude-opus", "claude-sonnet"], "only models a provider is connected for");
   await view.dom.act(() => options[0]!.click());
   await view.dom.waitFor(() => view.section.querySelector(".customize-model-row .customize-feedback")?.textContent === "Saved");
-  assert.deepEqual(state.posts, [{ path: "/api/agent/configure", body: { scope: "connected-folder", connectedFolderId: "lab", provider: "anthropic", model: "claude-opus" } }]);
+  assert.deepEqual(state.posts, [{ path: "/api/agent/model-defaults", body: { target: { kind: "connected-folder", connectedFolderId: "lab" }, choice: { provider: "anthropic", model: "claude-opus" } } }]);
   assert.match(view.section.querySelector(".model-catalog-trigger")!.textContent ?? "", /Claude Opus/);
 });
 
-test("instructions save on Save, say Unsaved until then, and a refusal keeps the draft with the host's words", async (t) => {
+test("leaving Instructions saves the draft, and a failed save can be retried in place", async t => {
   const state = backend({ refuseInstructions: "Wait for the current capability change to finish." });
   const view = await openWorker(t, state);
-  const save = () => view.section.querySelector<HTMLButtonElement>(".customize-instructions button[type=submit]")!;
-  assert.equal(save().disabled, true, "nothing to save yet");
   await view.type(view.textarea(), "Be brief. Use metric units.");
-  assert.equal(view.section.querySelector(".customize-instructions .customize-feedback")?.textContent, "Unsaved");
-  await view.dom.act(() => save().click());
-  await view.dom.waitFor(() => Boolean(view.section.querySelector('.customize-instructions [role="alert"]')));
-  assert.equal(view.section.querySelector('.customize-instructions [role="alert"]')!.textContent, "Wait for the current capability change to finish.");
+  await view.dom.act(() => view.textarea().blur());
+  await view.dom.waitFor(() => view.section.querySelector('[role="alert"]')?.textContent?.includes(state.refuseInstructions!) === true);
   assert.equal(view.textarea().value, "Be brief. Use metric units.");
   state.refuseInstructions = null;
-  await view.dom.act(() => save().click());
-  await view.dom.waitFor(() => view.section.querySelector(".customize-instructions .customize-feedback")?.textContent === "Saved");
+  await view.dom.act(() => [...view.section.querySelectorAll("button")].find(button => button.textContent === "Try Again")!.click());
+  await view.dom.waitFor(() => view.section.textContent!.includes("Saved"));
   assert.equal(state.instructions, "Be brief. Use metric units.");
-  assert.deepEqual(state.posts.at(-1), { path: "/api/agent/instructions", body: { scope: "connected-folder", connectedFolderId: "lab", instructions: "Be brief. Use metric units." } });
-  assert.equal(save().disabled, true);
+  assert.equal(state.posts.length, 2);
+});
+
+test("closing Customize waits for a save, keeps a refused draft, and Escape restores the saved instructions", async t => {
+  const state = backend();
+  const answer = answerFor(state);
+  let refuse: (() => void) | undefined;
+  const view = await openWorker(t, state, (path, options) => path === "/api/agent/instructions"
+    ? new Promise((_resolve, reject) => { refuse = () => reject(new Error("Folder busy")); }) : answer(path, options));
+  await view.type(view.textarea(), "Use centimeters.");
+  const close = view.container.querySelector<HTMLButtonElement>('[aria-label="Close Customize Connected Folder"]')!;
+  await view.dom.act(() => { close.focus(); close.click(); });
+  assert.ok(view.container.querySelector('[role="dialog"]'));
+  await view.dom.act(() => refuse!());
+  assert.equal(document.activeElement, view.textarea());
+  assert.equal(view.textarea().value, "Use centimeters.");
+  await view.dom.press("Escape");
+  assert.equal(view.textarea().value, "Be brief.");
+  await view.dom.press("Escape");
+  await view.dom.waitFor(() => !view.container.querySelector('[role="dialog"]'));
 });
 
 test("the Instructions ⓘ explains them, and Escape closes the note before the dialog", async (t) => {
@@ -104,7 +119,7 @@ test("the Instructions ⓘ explains them, and Escape closes the note before the 
   const tip = view.section.querySelector<HTMLButtonElement>('button[aria-label="About Instructions"]')!;
   const note = view.container.ownerDocument.getElementById(tip.getAttribute("aria-describedby")!)!;
   assert.equal(note.hidden, true);
-  assert.match(note.textContent ?? "", /every turn, whoever asks/);
+  assert.match(note.textContent ?? "", /apply to every message/);
   await view.dom.act(() => tip.focus());
   assert.equal(note.hidden, false);
   await view.dom.press("Escape");
@@ -114,25 +129,14 @@ test("the Instructions ⓘ explains them, and Escape closes the note before the 
   await view.dom.waitFor(() => !view.container.querySelector('[role="dialog"]'));
 });
 
-test("provider connections stay in Settings → AI Models, which the Worker section opens for this Connected Folder", async (t) => {
-  const view = await openWorker(t, backend());
-  const link = [...view.section.querySelectorAll<HTMLButtonElement>(".customize-footnote button")].find((button) => button.textContent === "AI Models Settings")!;
-  await view.dom.act(() => link.click());
-  assert.deepEqual(view.settings.map((args) => args.slice(0, 5)), [["ai-models", "connected-folder", false, "lab", false]]);
-  assert.equal(typeof view.settings[0]![5], "function", "Settings offers Back to this dialog");
-});
-
-test("choosing the suggested model saves it when the Worker's previous model has left the catalog", async t => {
-  const state = backend({ status: { ready: true, configured: false, provider: "anthropic", model: "retired-model" } as AgentStatus });
+test("a retired Worker model can be replaced in Customize", async t => {
+  const state = backend({ status: { ready: true, configured: true, provider: "anthropic", model: "retired-model" } as AgentStatus });
   const view = await openWorker(t, state);
-  const trigger = view.section.querySelector<HTMLButtonElement>(".model-catalog-trigger")!;
-  await view.dom.act(() => trigger.click());
-  await view.dom.act(() => view.section.querySelector<HTMLButtonElement>('[role="option"][data-model-id="claude-sonnet"]')!.click());
-  assert.equal(state.status.model, "claude-sonnet");
-  assert.equal(state.posts.length, 1);
-  await view.dom.act(() => trigger.click());
-  await view.dom.act(() => view.section.querySelector<HTMLButtonElement>('[role="option"][data-model-id="claude-sonnet"]')!.click());
-  assert.equal(state.posts.length, 1, "choosing the saved selection again needs no write");
+  assert.match(view.section.textContent!, /retired-model · Unavailable/);
+  await view.dom.act(() => view.section.querySelector<HTMLButtonElement>('[aria-haspopup="listbox"]')!.click());
+  await view.dom.act(() => [...view.section.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(button => button.textContent?.includes("Claude Opus"))!.click());
+  await view.dom.waitFor(() => state.status.model === "claude-opus");
+  assert.doesNotMatch(view.section.textContent!, /retired-model/);
 });
 
 test("a refresh started before a local save cannot restore the old model or instructions", async t => {
@@ -154,8 +158,23 @@ test("a refresh started before a local save cannot restore the old model or inst
   await view.dom.act(() => view.section.querySelector<HTMLButtonElement>(".model-catalog-trigger")!.click());
   await view.dom.act(() => view.section.querySelector<HTMLButtonElement>('[role="option"][data-model-id="claude-opus"]')!.click());
   await view.type(view.textarea(), "Use metric units.");
-  await view.dom.act(() => view.section.querySelector<HTMLButtonElement>(".customize-instructions button[type=submit]")!.click());
+  await view.dom.press("Enter", { metaKey: true });
   await view.dom.act(finishRead);
   assert.equal(view.textarea().value, state.instructions);
   assert.equal(view.section.querySelector<HTMLElement>(".model-catalog-trigger")?.dataset.modelId, state.status.model);
+});
+
+test("Customize can load and save Worker instructions while Chat models are unavailable", async (t) => {
+  const state = backend();
+  const answer = answerFor(state);
+  const view = await openWorker(t, state, (path, options) => {
+    if (path.startsWith("/api/agent/models?")) throw new Error("The AmpleFile Engine is not running.");
+    return answer(path, options);
+  });
+  assert.match(view.section.querySelector('.customize-model-row [role="alert"]')?.textContent ?? "", /Engine is not running/);
+  assert.equal(view.textarea().value, "Be brief.");
+  await view.type(view.textarea(), "Use metric units.");
+  await view.dom.press("Enter", { metaKey: true });
+  await view.dom.waitFor(() => [...view.section.querySelectorAll('[role="status"]')].some(status => status.textContent === "Saved"));
+  assert.equal(state.instructions, "Use metric units.");
 });

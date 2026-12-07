@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FileCredentialStore } from "@earendil-works/pi-coding-agent";
+import { hold, startFakeEngineChats } from "./support/engine.js";
 import { startLocalApi } from "../src/local/server.js";
 import { ComputerSessionService } from "../src/local/agent/computer-session.js";
 import type { WaylandTransport } from "../src/local/agent/wayland-transport.js";
@@ -12,18 +12,7 @@ import { appendMessage } from "../src/local/agent/chat-store.js";
 
 test("desktop sharing starts without Chats, permits Stop during work, and survives idle Chat removal", { timeout: 30_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), "amplefile-screen-setup-"));
-  const agentDir = join(root, "pi"), included = join(root, "included");
-  await mkdir(join(agentDir, "extensions"), { recursive: true }); await mkdir(included);
-  await writeFile(join(agentDir, "extensions/hold.ts"), `export default function(pi) {
-    pi.registerCommand("hold-desktop-test", { description: "Disposable turn", handler: async () => { await new Promise(resolve => setTimeout(resolve, 300)); } });
-  }`);
-  await mkdir(join(included, "computer"));
-  await writeFile(join(included, "computer/index.ts"), `
-    export async function probeIncludedComputer(_config, options) {
-      return { platform: 'linux', sessionType: 'wayland', status: options.launch ? 'ready' : 'not_running', accessibility: options.launch, screenRecording: false };
-    }
-    export async function setupIncludedComputer() { throw new Error('Observation must not enter repair'); }
-  `);
+  const { engine, close } = await startFakeEngineChats(hold(300));
   let launched = 0, closed = 0;
   const service = new ComputerSessionService({ launch: async () => {
     launched++; let ended = false; const listeners = new Set<() => void>();
@@ -33,8 +22,7 @@ test("desktop sharing starts without Chats, permits Stop during work, and surviv
     } as WaylandTransport;
   } });
   const api = await startLocalApi({ port: 0, loadEnv: false, stateBase: join(root, "state"), connectedFolderBase: join(root, "connected-folders"),
-    piRuntimeProvider: { resolveRuntime: async () => ({ agentDir, credentials: FileCredentialStore.inMemory(),
-      includedTools: { rootPath: included, stateRoot: join(root, "included-state"), computerSession: service } }) },
+    engine, computerControl: { helperAppPath: join(root, "missing"), stateRoot: root, computerSession: service },
   });
   async function post(path: string, body: object) {
     const response = await fetch(api.origin + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -49,7 +37,7 @@ test("desktop sharing starts without Chats, permits Stop during work, and surviv
   }
   try {
     const connectedFolder = (await api.actFacade.createConnectedFolder({ name: "Desktop fixture" })).connectedFolder;
-    const setup = (body: object) => post("/api/agent/included-tools/setup", { connectedFolderId: connectedFolder.id, id: "computer", ...body });
+    const setup = (body: object) => post("/api/computer-control/setup", body);
     assert.equal((await setup({ action: "share-screen" })).status, 200, "sharing works before any Chat exists");
     assert.equal(launched, 1);
     assert.equal(service.status().owner, undefined);
@@ -61,7 +49,7 @@ test("desktop sharing starts without Chats, permits Stop during work, and surviv
     assert.equal(service.status().state, "active", "setup must not invalidate its just-granted Chat");
     assert.equal(closed, 1);
     const running = await api.actFacade.agentSend({ content: "/hold-desktop-test", conversationId: warm.conversationId });
-    for (const action of ["check", "start-check"]) {
+    for (const action of ["check"]) {
       const checked = await setup({ action });
       assert.equal(checked.status, 200, JSON.stringify(checked.body));
       assert.equal(checked.body.status.computerSession.state, "active", "readiness checks retain the live portal grant");
@@ -91,5 +79,5 @@ test("desktop sharing starts without Chats, permits Stop during work, and surviv
     assert.equal(service.status().state, "active", "removing an idle Folder preserves app-wide sharing");
     await service.stop();
     assert.equal(launched, closed);
-  } finally { await api.close(); await service.close(); await rm(root, { recursive: true, force: true }); }
+  } finally { await api.close(); await close(); await service.close(); await rm(root, { recursive: true, force: true }); }
 });

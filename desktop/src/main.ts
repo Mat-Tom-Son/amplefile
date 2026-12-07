@@ -8,20 +8,19 @@ import {
   placementsAfterClose,
   savePlacement,
   separateRestoredPlacements,
-  serializeWindowPlacements,
+  writeWindowPlacements,
   type WindowBounds,
   type WindowPlacement,
 } from "./window-placements.js";
 import { openPathArguments } from "./linux-launch.js";
 import { ComputerSessionService } from "../../src/local/agent/computer-session.js";
 import { NativeWaylandTransport } from "../../src/local/agent/wayland-transport.js";
-import { createEncryptedMcpCredentialBackend } from "./pi-mcp-credentials.js";
 import { randomBytes, randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { execFile, spawn } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, writeFileSync } from "node:fs";
 import { lstat, realpath, stat } from "node:fs/promises";
-import { basename, delimiter, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   app,
@@ -38,7 +37,6 @@ import {
   powerSaveBlocker,
   protocol,
   screen,
-  safeStorage,
   shell,
   systemPreferences,
   Tray,
@@ -49,13 +47,7 @@ import {
   type Rectangle,
 } from "electron";
 
-import { RoutedPiExtensionUiBridge, type PiExtensionUiEvent } from "../../src/local/agent/extension-ui.js";
-import { defaultAgentSdkDir } from "../../src/local/agent/agent-data-dir.js";
-import {
-  RegisteredConnectedFolderRuntimeProvider,
-  RegisteredConnectedFolderTrustAuthority,
-} from "../../src/local/agent/registered-connected-folder-runtime.js";
-import type { PiRuntimeProvider } from "../../src/local/agent/pi-runtime-config.js";
+import { closeApiAndEngine } from "../../src/local/server-shutdown.js";
 import { startLocalApi, transferFileEntries } from "../../src/local/server.js";
 import { setSystemTrashHandler } from "../../src/local/move-to-system-trash.js";
 import { existsOnDisk, FileClipboard, parseCutItems } from "./file-clipboard.js";
@@ -67,7 +59,7 @@ import {
   removeAmpleFileCliActTokenFile,
   writeAmpleFileCliActTokenFile,
 } from "../../src/local/cli/act-token.js";
-import { configureAmpleFileStateRoot, managedConnectedFolderRoot, ampleFileAgentRoot } from "../../src/local/state-paths.js";
+import { configureAmpleFileStateRoot, managedConnectedFolderRoot } from "../../src/local/state-paths.js";
 import { getConnectedFolder, listConnectedFolders, resolveConnectedFolderPath } from "../../src/local/connected-folder.js";
 import { AmpleFileCliKernelAdapter } from "../../src/local/amplefile-cli-adapter.js";
 import { AmpleFileKernel } from "../../src/local/amplefile-kernel.js";
@@ -83,17 +75,16 @@ import {
   writeRecentConnectedFolders,
   type RecentConnectedFolderEntry,
 } from "./recent-connected-folders.js";
-import { ModelContextWindow } from "./model-context-window.js";
 import { writeDesktopClipboard } from "./clipboard.js";
 import { readLinuxClipboardFiles, writeLinuxClipboardFiles } from "./linux-file-clipboard.js";
 import { linuxClipboardHelperUsable, LinuxClipboardOwner, linuxFileClipboardOffers, verifiedClipboardHelper } from "./linux-clipboard-helper.js";
 import { closedLastWindowNeedsNotice, stillRunningNotice } from "./still-running-notice.js";
-import { PackagedPiRuntimeProvider } from "./pi-runtime.js";
-import { includedToolsRoot } from "../../src/local/agent/included-tools.js";
 import { prepareLinuxDevelopmentCli } from "./linux-development-cli.js";
+import { WorkerInstructions } from "../../src/local/agent/worker-instructions.js";
+import type { ComputerControlConfiguration } from "../../src/local/computer-control/index.js";
 import { ComputerHelperInstallation } from "./computer-helper-installation.js";
 import { leftoverChromeCleanupApplies, removeLeftoverChromeRegistration } from "./chrome-registration-cleanup.js";
-import { formatLoginShellEnvironmentResult, prepareLoginShellEnvironment, type LoginShellEnvironmentResult } from "./shell-environment.js";
+import { applyLoginShellEnvironment, formatLoginShellEnvironmentResult, type LoginShellEnvironmentResult } from "./shell-environment.js";
 import { SecureSettingsStore } from "./settings.js";
 import { DesktopUpdater, hasPackagedDesktopUpdateFeed, type DesktopUpdates } from "./updater.js";
 import { createSystemPackageUpdates } from "./system-package-updates.js";
@@ -101,8 +92,8 @@ import { HeadlessQuitSequence } from "./headless-quit.js";
 import { desktopIndexPower } from "./index-power.js";
 import { createDesktopIndexEmbedder, createDesktopIndexReader } from "./index-worker-launcher.js";
 import { beginEarlyLaunch, configureStableUserDataPath, localApiHost, onOpenFile, onSecondInstance } from "./early-launch.js";
-import { createDesktopPiOAuthHooks } from "./pi-oauth.js";
 import { AppLifetimeResource } from "./app-lifetime-resource.js";
+import { startDesktopEngine } from "./desktop-engine.js";
 import {
   nativeFileMenuItems,
   parseNativeFileMenuRequest,
@@ -119,9 +110,9 @@ import {
 import { openFileWithPickedApp, openWithDialogOptions, type OpenWithLaunchPlan } from "./open-with.js";
 import { pickLinuxOpenWithApp } from "./open-with-linux-chooser.js";
 import { linuxTerminalLaunchPlan } from "./linux-open-terminal.js";
-import { macTerminalLaunchPlan, openFolderInTerminal } from "./open-terminal.js";
+import { macTerminalLaunchPlan, openFolderInTerminal, openHarnessTerminal } from "./open-terminal.js";
 import { desktopWindowMaterial, shouldUseMacVibrancy, shouldUseWindowsMica } from "./window-material.js";
-import { GracefulQuitCoordinator, type QuitPreparationOutcome } from "./quit-coordinator.js";
+import { GracefulQuitCoordinator } from "./quit-coordinator.js";
 import { RailTooltipOverlay } from "./rail-tooltip-overlay.js";
 import { LinuxDesktopSettings } from "./linux-desktop-settings.js";
 import { launcherOpenPaths, startLinuxFileManager } from "./linux-file-manager-host.js";
@@ -142,7 +133,6 @@ import type {
   NativeTabMenuRequest,
   OpenLocationRequest,
   RendererMenuCommand,
-  WindowLocation,
   WindowMenuState,
 } from "../../src/shared/desktop-ipc.js";
 import { sendToRenderer, type DesktopIpcMain, type DesktopSendHandler } from "./desktop-ipc-main.js";
@@ -160,7 +150,7 @@ const ipcMain: DesktopIpcMain = electronIpcMain;
 // the single-instance lock (desktop/src/early-launch.ts). Running this file
 // directly instead of desktop/src/bootstrap.ts does the same work here.
 const earlyLaunch = beginEarlyLaunch();
-const { localMacSmokeBuild, productName, ownsInstance, initialCliRequestId, initialCliArgumentError, initialInspectContext } = earlyLaunch;
+const { localMacSmokeBuild, productName, ownsInstance, initialCliRequestId, initialCliArgumentError } = earlyLaunch;
 const productionProductName = productIdentity.productName;
 const appProtocol = productIdentity.internalProtocol;
 const desktopTitleBarHeight = 40;
@@ -204,7 +194,6 @@ const applicationVersion = resolveDesktopApplicationVersion({
   developmentPackageVersion: developmentPackageVersion(),
 });
 const folderGrantTtlMs = 5 * 60 * 1000;
-const shutdownTimeoutMs = 10_000;
 const windowStateSaveDelayMs = 500;
 const rendererRecoveryMaxAttempts = 6;
 const rendererRecoveryBaseDelayMs = 1_000;
@@ -231,10 +220,11 @@ let tray: Tray | null = null;
 let ampleFileAgentPopover: AmpleFileAgentPopover | null = null;
 let ampleFileAgentPopoverPromise: Promise<AmpleFileAgentPopover | null> | null = null;
 let trayWarmupTimer: NodeJS.Timeout | null = null;
-let modelContextWindow: ModelContextWindow | null = null;
 const localApiLifetime = new AppLifetimeResource<Awaited<ReturnType<typeof startLocalApi>>>();
-let piRuntime: PackagedPiRuntimeProvider | null = null;
-let secureSettings: SecureSettingsStore | null = null;
+let markFirstWindowShown!: () => void;
+const firstFileManagerWindowShown = new Promise<void>((resolveShown) => { markFirstWindowShown = resolveShown; });
+// The AmpleFile Engine, when this app runs one: the harness processes behind every Chat.
+const engineLifetime = new AppLifetimeResource<{ chats: NonNullable<Parameters<typeof startLocalApi>[0]>["engine"]; close: () => Promise<void> }>();
 let apiSessionToken = "";
 let actFacade: AmpleFileActFacade | null = null;
 let actToken = "";
@@ -246,14 +236,12 @@ let resolveAmpleFileAgentLineageParent: ((taskId: string) => { taskId: string } 
  * API exists; both calls are safe no-ops after close.
  */
 let automationPowerLifecycle: { suspend: () => void; resume: () => Promise<void> } | null = null;
-let quitting = false;
-let quittingForUpdate = false;
+let quitExitCode = 0;
 let activeAgentTurns = 0;
 let trayPulseTimer: NodeJS.Timeout | null = null;
 let trayPulseFrames: Electron.NativeImage[] | null = null;
 let powerBlockerId: number | null = null;
 let desktopUpdater: DesktopUpdates | null = null;
-let shutdownPromise: Promise<void> | null = null;
 let rendererProtocolRegistered = false;
 let ipcRegistered = false;
 let powerMonitorRegistered = false;
@@ -293,8 +281,12 @@ const openPaths = new OpenPathDrain<BrowserWindow, FolderLocation>({
   waitCheckMs: 2_000,
 });
 const quitCoordinator = new GracefulQuitCoordinator({
-  prepare: prepareForApplicationQuit,
-  quit: () => app.quit(),
+  installOnQuit: async () => desktopUpdater?.prepareForApplicationQuit(),
+  shutdown,
+  exit: () => {
+    try { desktopUpdater?.dispose(); }
+    finally { app.exit(quitExitCode); }
+  },
   onError: (error) => {
     console.warn(`${productName} quit preparation failed; continuing shutdown: ${errorMessage(error)}`);
   },
@@ -359,10 +351,6 @@ if (ownsInstance) {
       });
       return;
     }
-    if (intent.kind === "inspect-context") {
-      void startInteractiveApp().then(openModelContextWindow).catch(reportStartupError);
-      return;
-    }
     interactiveRequested = true;
     if (process.platform === "linux") {
       openPaths.queue(...launcherOpenPaths(openPathArguments(argv, { defaultApp: process.defaultApp === true, workingDirectory })));
@@ -372,8 +360,6 @@ if (ownsInstance) {
   app.whenReady().then(async () => {
     configureStableUserDataPath(productName);
     configureAmpleFileStateRoot(app.getPath("userData"));
-    await ensureLoginShellEnvironment();
-    configureCliEnvironment();
     if (initialCliArgumentError) throw initialCliArgumentError;
     if (initialCliRequestId) {
       await processAmpleFileCliRequest(initialCliRequestId);
@@ -384,59 +370,35 @@ if (ownsInstance) {
       }
     }
     await startInteractiveApp();
-    if (initialInspectContext) await openModelContextWindow();
   }).catch(reportStartupError);
 }
 
 app.on("window-all-closed", () => {
-  if (quittingForUpdate) return;
-  if (process.platform === "win32") app.quit();
+  if (!quitCoordinator.quitting && process.platform === "win32") app.quit();
 });
 
-app.on("before-quit", (event) => {
-  quitting = true;
-  if (!quitCoordinator.shouldPreventNativeQuit()) return;
-  event.preventDefault();
-  quitCoordinator.requestQuit();
-});
-
-async function prepareForApplicationQuit(): Promise<QuitPreparationOutcome> {
-  destroyTray();
-  // An explicit restart may already be staging the update. Let that install
-  // finish preparing and hand off before deciding whether to quit normally.
-  if (await desktopUpdater?.prepareForApplicationQuit()) return "handoff";
-  await shutdown();
-  desktopUpdater?.dispose();
-  desktopUpdater = null;
-  return "quit";
-}
-
-function requestApplicationQuit(): void {
-  quitting = true;
-  quitCoordinator.requestQuit();
-}
+app.on("before-quit", (event) => quitCoordinator.beforeQuit(event));
+app.on("will-quit", (event) => quitCoordinator.willQuit(event));
 
 interface DesktopHost {
   settings: SecureSettingsStore;
-  extensionUi: RoutedPiExtensionUiBridge;
-  runtime: PackagedPiRuntimeProvider;
-  runtimeProvider: PiRuntimeProvider;
-  connectedFolderTrustAuthority: RegisteredConnectedFolderTrustAuthority;
+  workerInstructions: WorkerInstructions;
   kernel: AmpleFileKernel;
   cli: AmpleFileDesktopCliHost;
   computerSession?: ComputerSessionService;
+  computerControl: ComputerControlConfiguration;
 }
 
 let loginShellEnvironmentPromise: Promise<LoginShellEnvironmentResult> | null = null;
 
 /**
  * Dock, Finder, Spotlight, and `open` launches inherit launchd's minimal
- * environment, so Pi's shell tools would miss everything the person's shell
- * profile adds to PATH. Resolve the login shell once, before any Pi session or
+ * environment, so a harness's shell tools would miss everything the person's shell
+ * profile adds to PATH. Resolve the login shell once, before any Chat or
  * CLI PATH pin can observe process.env; a terminal launch is left untouched.
  */
 function ensureLoginShellEnvironment(): Promise<LoginShellEnvironmentResult> {
-  loginShellEnvironmentPromise ??= (earlyLaunch.loginShellEnvironment ?? prepareLoginShellEnvironment()).apply().then((result) => {
+  loginShellEnvironmentPromise ??= applyLoginShellEnvironment().then((result) => {
     const line = formatLoginShellEnvironmentResult(result);
     if (result.status === "failed") console.warn(`${productName}: ${line}`);
     else console.log(`${productName}: ${line}`);
@@ -448,52 +410,28 @@ function ensureLoginShellEnvironment(): Promise<LoginShellEnvironmentResult> {
 async function ensureDesktopHost(): Promise<DesktopHost> {
   if (desktopHostPromise) return desktopHostPromise;
   desktopHostPromise = (async () => {
-    await ensureLoginShellEnvironment();
     const userData = app.getPath("userData");
     configureAmpleFileStateRoot(userData);
-    const settings = new SecureSettingsStore(join(userData, "secure-settings.bin"));
-    const extensionUi = new RoutedPiExtensionUiBridge();
-    extensionUi.on("event", (event: PiExtensionUiEvent) => {
-    if (event.method === "openExternal") void openExternal(event.url).catch((error) => console.warn(`${productName} blocked external navigation: ${errorMessage(error)}`));
-    else if (event.method === "oauthDeviceCode") void openExternal(event.verificationUri).catch((error) => console.warn(`${productName} blocked external navigation: ${errorMessage(error)}`));
-    else if (event.method === "copyText") copyTextToClipboard(event.text);
-    else if (event.method === "openSettings") { const front = frontWindow(); if (front) sendToRenderer(front.webContents, "amplefile:agent:open-settings"); }
-    else if (event.method === "quit") app.quit();
-    });
+    const settings = new SecureSettingsStore(join(userData, "secure-settings"));
+    const computerSession = process.platform === "linux" && process.env.XDG_SESSION_TYPE === "wayland"
+      ? new ComputerSessionService({ launch: () => NativeWaylandTransport.launch(join(
+        app.isPackaged ? process.resourcesPath : join(app.getAppPath(), "out", "included-tools"), "wayland-helper", "amplefile-wayland")) }) : undefined;
     const bundledComputerHelper = process.platform === "linux"
       ? join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(), "out", "included-tools"), "computer-helper", "linux-bridge")
       : app.isPackaged
       ? join(process.resourcesPath, "computer-helper", "AmpleFile Computer.app")
-      : join(app.getAppPath(), "out", "included-tools", "computer-helper", "AmpleFile Computer.app");
-    // The helper bundle's digest and the Connected Folder registry are read together.
-    const [computerHelper, registeredConnectedFolders] = await Promise.all([
-      process.platform === "darwin" && app.isPackaged
-        ? ComputerHelperInstallation.create({ sourceAppPath: bundledComputerHelper, stateRoot: join(userData, "assistant-tools") })
-        : undefined,
-      listConnectedFolders(),
-    ]);
-    const computerSession = process.platform === "linux" && process.env.XDG_SESSION_TYPE === "wayland"
-      ? new ComputerSessionService({ launch: () => NativeWaylandTransport.launch(join(
-        app.isPackaged ? process.resourcesPath : join(app.getAppPath(), "out", "included-tools"), "wayland-helper", "amplefile-wayland")) }) : undefined;
-    const runtime = new PackagedPiRuntimeProvider({
-      includedTools: {
-        rootPath: includedToolsRoot(), stateRoot: join(userData, "assistant-tools"),
-        computerSession,
-        helperAppPath: computerHelper?.helperAppPath ?? bundledComputerHelper,
-        prepareComputerHelper: computerHelper?.prepare,
-        repairComputerHelper: computerHelper?.repair,
-      },
-      agentDir: defaultAgentSdkDir(),
-      authStorageHost: settings,
-      mcpCredentialBackend: createEncryptedMcpCredentialBackend(join(userData, "pi-mcp-credentials.bin"), safeStorage),
-      modelPreferencesPath: join(userData, "model-preferences.json"),
-      openRouterCatalogPath: join(userData, "model-catalogs", "openrouter.json"),
-      ampleFileAgentRootPath: ampleFileAgentRoot(),
-      extensionUi,
-    });
-    const connectedFolderTrustAuthority = new RegisteredConnectedFolderTrustAuthority(registeredConnectedFolders.map((connectedFolder) => connectedFolder.connectedFolderRoot));
-    const runtimeProvider = new RegisteredConnectedFolderRuntimeProvider(runtime, connectedFolderTrustAuthority);
-    const kernel = new AmpleFileKernel({ runtimeProvider });
+      : join(app.getAppPath(), "out", "computer-helper", "AmpleFile Computer.app");
+    const computerHelper = process.platform === "darwin" && app.isPackaged
+      ? await ComputerHelperInstallation.create({ sourceAppPath: bundledComputerHelper, stateRoot: join(userData, "assistant-tools") })
+      : undefined;
+    const computerControl: ComputerControlConfiguration = {
+      computerSession,
+      stateRoot: join(userData, "assistant-tools"),
+      helperAppPath: computerHelper?.helperAppPath ?? bundledComputerHelper,
+      ...(computerHelper ? { prepareComputerHelper: computerHelper.prepare, repairComputerHelper: computerHelper.repair } : {}),
+    };
+    const workerInstructions = new WorkerInstructions(join(userData, "model-preferences.json"));
+    const kernel = new AmpleFileKernel();
     const cli = new AmpleFileDesktopCliHost({
     stateRoot: userData,
     kernel: new AmpleFileCliKernelAdapter(kernel),
@@ -503,10 +441,8 @@ async function ensureDesktopHost(): Promise<DesktopHost> {
     resolveLineageParent: (taskId) => resolveAmpleFileAgentLineageParent?.(taskId) ?? null,
     });
     await cli.initialize();
-    secureSettings = settings;
-    piRuntime = runtime;
     return {
-      settings, extensionUi, runtime, runtimeProvider, connectedFolderTrustAuthority, kernel, cli, computerSession,
+      settings, workerInstructions, kernel, cli, computerControl, computerSession,
     };
   })();
   return desktopHostPromise;
@@ -545,27 +481,21 @@ async function startInteractiveApp(): Promise<void> {
     // A headless CLI host may be tearing down; it re-checks for this launch
     // afterwards and stays up, but the new act token must not race it.
     await headlessQuit.whenTeardownSettled();
-    await ensureDesktopHost();
-    removeLeftoverChromeRegistrationOnce();
-    const api = await ensureInteractiveLocalApi();
     loadDesktopPreferences();
     if (process.platform === "linux") void updateRecentConnectedFolders((ids) => ids);
     registerRendererProtocol();
     registerIpc();
-    // On Linux the update source makes no network call, so it starts before
-    // the first window: that window's first status read is then the real one,
-    // never the "not available" stand-in (an RPM from the package repository
-    // would otherwise say so until its status event arrives, if it arrives
-    // after the window subscribes).
     if (process.platform === "linux") configureUpdater();
-    await ensureWindow();
-    configureUpdater();
-    createTrayIfSupported();
     if (!activateRegistered) {
       activateRegistered = true;
       // The Dock icon: the windows that were open come back when none is, else the front one comes forward.
       app.on("activate", () => { showFrontWindow(); });
     }
+    await ensureWindow();
+    await ensureInteractiveLocalApi();
+    removeLeftoverChromeRegistrationOnce();
+    configureUpdater();
+    createTrayIfSupported();
     await drainPendingOpenPaths();
   })();
   return interactiveStartupPromise;
@@ -587,7 +517,6 @@ const headlessQuit = new HeadlessQuitSequence({
   waitForIdle: async () => {
     const host = await ensureDesktopHost();
     await host.cli.whenIdle();
-    await host.runtime.flush();
     await new Promise<void>((resolveDelay) => setTimeout(resolveDelay, headlessCliIdleGraceMs));
   },
   // A headless boot proves no interactive app holds the single-instance lock,
@@ -595,11 +524,9 @@ const headlessQuit = new HeadlessQuitSequence({
   // shims fail fast instead of booting another headless host per attempt.
   removeActToken: () => removeAmpleFileCliActTokenFile(app.getPath("userData")).catch(() => undefined),
   quit: () => {
-    quitting = true;
     // Exit synchronously after the queue and host-backed auth storage are both
     // drained so a new process cannot hand work to a half-shutdown primary.
-    quitCoordinator.allowNativeQuit();
-    app.quit();
+    quitCoordinator.exit();
   },
 });
 
@@ -609,10 +536,10 @@ async function quitAfterCliRequest(): Promise<void> {
 }
 
 function reportStartupError(error: unknown): void {
+  if (quitCoordinator.quitting) return;
   const reason = errorMessage(error);
   console.error(`${productName} could not start: ${reason}`);
   if (interactiveRequested) dialog.showErrorBox(`${productName} could not start`, reason);
-  quitting = true;
   if ((initialCliRequestId === null && initialCliArgumentError === null) || initialCliRequestAnswered) {
     app.quit();
     return;
@@ -621,14 +548,32 @@ function reportStartupError(error: unknown): void {
   // reason, and exits non-zero after quitting as usual, so the waiting command
   // stops at once even when no answer could be written. A launch that hands
   // its request to the running app exits 0.
-  app.once("quit", () => app.exit(1));
+  quitExitCode = 1;
   void (initialCliRequestId ? answerCliRequestAfterFailedStart(initialCliRequestId, reason) : Promise.resolve()).finally(() => app.quit());
 }
 
-function ensureInteractiveLocalApi(): Promise<Awaited<ReturnType<typeof startLocalApi>>> {
+async function ensureInteractiveLocalApi(): Promise<Awaited<ReturnType<typeof startLocalApi>>> {
+  // A login shell can run credential helpers, and the Engine checks its harnesses'
+  // sign-ins. Neither belongs between a Finder launch and a visible file manager.
+  await firstFileManagerWindowShown;
+  if (quitCoordinator.committed) throw new Error("AmpleFile is quitting.");
   return localApiLifetime.ensure(async () => {
+    await ensureLoginShellEnvironment();
+    configureCliEnvironment();
     const userData = app.getPath("userData");
     const host = await ensureDesktopHost();
+    const engine = await engineLifetime.ensure(async () => {
+      try {
+        const running = await startDesktopEngine({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, userData });
+        return { chats: running.chats, close: () => running.stop() };
+      } catch (error) {
+        // The file manager still opens; Chats and model settings answer that the engine is not running.
+        const detail = errorMessage(error);
+        console.error(`${productName} could not start the AmpleFile Engine: ${detail}`);
+        void dialog.showMessageBox({ type: "error", message: `${productName} cannot run Chats`, detail: `The AmpleFile Engine could not start. ${detail}`, buttons: ["OK"] });
+        return { chats: undefined, close: () => Promise.resolve() };
+      }
+    });
     apiSessionToken = randomUUID();
     // An item a Replace takes out of a plain folder goes to the operating system's own Trash.
     setSystemTrashHandler((path) => shell.trashItem(path));
@@ -640,19 +585,11 @@ function ensureInteractiveLocalApi(): Promise<Awaited<ReturnType<typeof startLoc
       stateBase: userData,
       sessionToken: apiSessionToken,
       allowedOrigins: [`${appProtocol}://app`],
-      piRuntimeProvider: host.runtime,
-      piOAuthHooks: createDesktopPiOAuthHooks({
-        openExternal,
-        readClipboard: () => clipboard.readText(),
-        writeClipboard: (value) => copyTextToClipboard(value),
-        showMessageBox: (options) => {
-          const parent = BrowserWindow.getFocusedWindow() ?? frontWindow();
-          return parent && !parent.isDestroyed() ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options);
-        },
-        onError: (error) => console.warn(`${productName} provider sign-in UI failed: ${errorMessage(error)}`),
-      }),
-      connectedFolderTrustAuthority: host.connectedFolderTrustAuthority,
-      extensionUiBridge: host.extensionUi,
+      imageKeys: host.settings,
+      workerInstructions: host.workerInstructions,
+      computerControl: host.computerControl,
+      // Chats run on the harness chosen in Settings → AI Models.
+      ...(engine.chats ? { engine: engine.chats } : {}),
       kernel: host.kernel,
       // The CLI host's own act-receipts journal, so Settings acts and CLI
       // acts share one ledger file and one at-most-once gate.
@@ -668,6 +605,7 @@ function ensureInteractiveLocalApi(): Promise<Awaited<ReturnType<typeof startLoc
     // The per-launch act token authorizes the CLI act lane for exactly this
     // interactive run; without a readable token file, act commands stay
     // unavailable rather than half-working.
+    if (quitCoordinator.committed) return api;
     actToken = randomBytes(32).toString("hex");
     actFacade = api.actFacade;
     resolveAmpleFileAgentLineageParent = api.resolveAmpleFileAgentLineageParent;
@@ -703,9 +641,9 @@ interface FileManagerWindowOptions {
  * menus, replies, and handed-over folders.
  */
 async function createFileManagerWindow(options: FileManagerWindowOptions = {}): Promise<BrowserWindow> {
-  const api = await ensureInteractiveLocalApi();
   if (process.platform === "linux") await waitForLinuxDesktopSettings();
 
+  if (quitCoordinator.quitting) throw new Error("AmpleFile is quitting.");
   // No await from here until the window is registered, so two windows opened at once never share a slot or a place.
   const requestedSlot = options.placement?.slot;
   const slot = requestedSlot && !fileManagerWindows.live().some((entry) => entry.slot === requestedSlot) ? requestedSlot : fileManagerWindows.nextSlot();
@@ -760,7 +698,6 @@ async function createFileManagerWindow(options: FileManagerWindowOptions = {}): 
       backgroundThrottling: true,
       additionalArguments: [
         ...productRendererArguments(),
-        rendererArgument("api-base-url", api.origin),
         rendererArgument("app-version", applicationVersion),
         rendererArgument("window-material", nativeWindowMaterial),
         // Which window this is, for the renderer's per-window storage (web-local/src/lib/window-storage.ts).
@@ -771,6 +708,7 @@ async function createFileManagerWindow(options: FileManagerWindowOptions = {}): 
   });
   const entry = fileManagerWindows.add(window, slot);
   if (process.platform === "linux") window.setMenuBarVisibility(false);
+  window.once("show", () => markFirstWindowShown());
   // Where the window opens is settled before its renderer can ask: never a fallback Connected Folder first.
   if (options.openAt) queueOpenLocation(window, options.openAt);
   else if (options.awaitingOpenLocation) openPaths.owe(window);
@@ -834,7 +772,7 @@ async function createFileManagerWindow(options: FileManagerWindowOptions = {}): 
   window.on("hide", () => railTooltipOverlay.hide());
   window.on("minimize", () => railTooltipOverlay.hide());
   window.on("close", (event) => {
-    if (quitting || quittingForUpdate || !quitCoordinator.shouldPreventNativeQuit()) return;
+    if (quitCoordinator.quitting) return;
     // Close-to-tray is Windows behavior, for the last window; the macOS
     // menu-bar item must not change what closing the last macOS window means
     // (Dock keeps the host).
@@ -843,13 +781,7 @@ async function createFileManagerWindow(options: FileManagerWindowOptions = {}): 
     window.hide();
     maybeShowStillRunningNotice();
   });
-  // A closing window takes its browser pages off the screen; windowClosed below decides where each one goes.
-  window.on("close", (event) => { if (!event.defaultPrevented) builtInBrowser?.detachWindow(window); });
-  window.on("query-session-end", () => { void shutdown(); });
-  window.on("session-end", () => {
-    quitting = true;
-    void shutdown();
-  });
+  window.on("session-end", () => app.quit());
   const windowId = window.id;
   window.on("closed", () => {
     railTooltipOverlay.close();
@@ -857,10 +789,11 @@ async function createFileManagerWindow(options: FileManagerWindowOptions = {}): 
     clearRendererRecovery(windowId);
     fileManagerWindows.remove(windowId);
     const othersOpen = fileManagerWindows.size;
-    const endingApp = quitting || quittingForUpdate;
+    const endingApp = quitCoordinator.quitting;
     // One of several windows closed: it is forgotten. The last one keeps its place, and Quit keeps them all.
     storeWindowPlacements(placementsAfterClose(currentWindowPlacements(), slot, { quitting: endingApp, othersOpen }));
-    if (!endingApp) builtInBrowser?.windowClosed(window, windowId);
+    if (endingApp) builtInBrowser?.detachWindow(window);
+    else builtInBrowser?.windowClosed(window, windowId);
     refreshApplicationMenuState();
     if (othersOpen > 0) return;
     if (process.platform === "win32" && !endingApp) app.quit();
@@ -906,48 +839,16 @@ function registerRendererProtocol(): void {
   protocol.handle(appProtocol, (request) => handleRendererRequest(request, {
     rendererRoot,
     desktopAssets,
-    fetchFile: (fileUrl) => net.fetch(fileUrl),
+    fetchFile: (fileUrl) => net.fetch(fileUrl, { credentials: "omit" }),
   }));
-}
-
-async function openModelContextWindow(): Promise<void> {
-  if (quitting) return;
-  if (!modelContextWindow) {
-    const api = await ensureInteractiveLocalApi();
-    if (quitting) return;
-    modelContextWindow ??= new ModelContextWindow({
-      url: `${appProtocol}://app/index.html?dev-context`,
-      title: `Inspect Context — ${productName}`,
-      preload: join(dirnameFromFile(currentFile), "model-context-preload.cjs"),
-      createWindow: (options) => new BrowserWindow(options),
-      request: async ({ path, method, body }) => {
-        const response = await fetch(`${api.origin}${path}`, {
-          method,
-          headers: { "x-amplefile-session": apiSessionToken, ...(body ? { "content-type": "application/json" } : {}) },
-          ...(body ? { body: JSON.stringify(body) } : {}),
-          signal: AbortSignal.timeout(10_000),
-          redirect: "error",
-        });
-        const result = await response.json() as { error?: unknown };
-        if (!response.ok) throw new Error(typeof result.error === "string" ? result.error : "Context inspection is unavailable.");
-        return result;
-      },
-    });
-  }
-  await modelContextWindow.open();
 }
 
 function registerIpc(): void {
   if (ipcRegistered) return;
   ipcRegistered = true;
   ipcMain.handle("amplefile:clipboard:write", (event, value: unknown) => {
-    if (modelContextWindow?.owns(event.sender)) modelContextWindow.assertSender(event);
-    else {
-      assertTrustedRenderer(event);
-      if (!senderIsMainFrame(event)) {
-        throw new Error("Clipboard requests require a trusted main frame.");
-      }
-    }
+    assertTrustedRenderer(event);
+    if (!senderIsMainFrame(event)) throw new Error("Clipboard requests require a trusted main frame.");
     // A picture goes on the clipboard alone, so every app pastes the picture rather than text.
     writeDesktopClipboard(value, (content) => clipboard.write(content.image !== undefined
       ? { image: nativeImage.createFromDataURL(content.image) }
@@ -955,33 +856,15 @@ function registerIpc(): void {
     // The pasteboard holds something else now, so nothing is cut.
     fileClipboard.replaced();
   });
-  ipcMain.handle("amplefile:diagnostics:request", (event, input: unknown) => {
-    if (!modelContextWindow) throw new Error("The developer inspector is not open.");
-    return modelContextWindow.request(event, input);
-  });
-  ipcMain.handle("amplefile:diagnostics:close", (event) => {
-    if (!modelContextWindow) throw new Error("The developer inspector is not open.");
-    modelContextWindow.closeFrom(event);
-  });
-  ipcMain.handle("amplefile:api:session-headers", (event) => {
+  ipcMain.handle("amplefile:api:connection", async (event) => {
     assertMainOrAgentPopoverRenderer(event);
-    return { "x-amplefile-session": apiSessionToken };
-  });
-  ipcMain.handle("amplefile:runtime:health", async (event) => {
-    assertTrustedMainRenderer(event);
-    return {
-      pi: piRuntime ? await piRuntime.health() : { ok: false, configured: false, version: "", message: "Pi is still starting." },
-      settings: secureSettings ? await secureSettings.status() : { encryptionAvailable: false, configuredProviders: [], credentialsNeedReentry: false },
-    };
+    const api = await ensureInteractiveLocalApi();
+    return { baseUrl: api.origin, headers: { "x-amplefile-session": apiSessionToken } };
   });
   ipcMain.handle("amplefile:connected-folder:choose-folder", async (event) => {
     assertTrustedMainRenderer(event);
-    const window = senderWindow(event);
-    const result = window
-      ? await dialog.showOpenDialog(window, { title: "Choose a Folder", properties: ["openDirectory", "createDirectory"] })
-      : await dialog.showOpenDialog({ title: "Choose a Folder", properties: ["openDirectory", "createDirectory"] });
-    const connectedFolderRoot = result.filePaths[0];
-    if (result.canceled || !connectedFolderRoot) return null;
+    const connectedFolderRoot = await chooseFolder(senderWindow(event), "Choose a Folder");
+    if (!connectedFolderRoot) return null;
     return { path: connectedFolderRoot, folderGrantId: createFolderGrant(connectedFolderRoot) };
   });
   // The facade's own types (src/local/api/automation-settings.ts) describe a trigger as one flat record with every
@@ -1053,6 +936,15 @@ function registerIpc(): void {
   // Open Terminal Here resolves the folder under its place's path policy and rechecks it after choosing the terminal.
   if (process.platform === "darwin" || process.platform === "linux") {
     const linux = process.platform === "linux";
+    ipcMain.handle("amplefile:setup:open-terminal", async (event, harness: unknown, action: unknown) => {
+      assertTrustedMainRenderer(event);
+      await openHarnessTerminal(harness, action, launchOpenWith, async id => {
+        const apps = await engineLifetime.current?.chats?.choices?.list();
+        const installed = apps?.find(row => row.id === id && row.installed);
+        if (!installed) throw new Error("Install the AI agent app in Settings.");
+        return installed.signInCommand;
+      });
+    });
     ipcMain.handle("amplefile:place:open-terminal", async (event, value: unknown) => {
       assertTrustedMainRenderer(event);
       const location = parseWindowLocation(value);
@@ -1248,11 +1140,8 @@ function registerIpc(): void {
   // The file manager's + beside Standard Folders: the person chooses a folder in the picker, and only that adds it.
   ipcMain.handle("amplefile:standard-folder:add", async (event): Promise<{ id: string; name: string } | null> => {
     assertTrustedMainRenderer(event);
-    const window = BrowserWindow.fromWebContents(event.sender);
-    const options = { title: "Add a Folder to the Sidebar", buttonLabel: "Add", properties: ["openDirectory", "createDirectory"] as Array<"openDirectory" | "createDirectory"> };
-    const choice = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
-    const folderPath = choice.filePaths[0];
-    if (choice.canceled || !folderPath) return null;
+    const folderPath = await chooseFolder(senderWindow(event), "Add a Folder to the Sidebar", "Add");
+    if (!folderPath) return null;
     return addSidebarFolder(folderPath);
   });
   ipcMain.handle("amplefile:standard-folder:trash", async (event, value: unknown): Promise<{ trashed: string[]; failed: { path: string; error: string } | null }> => {
@@ -1343,6 +1232,14 @@ function registerIpc(): void {
     assertMainOrAgentPopoverRenderer(event);
     return getSystemAccentColor();
   });
+  ipcMain.handle("amplefile:agent:open-popover", async (event, conversationId: unknown, childPath: unknown) => {
+    assertTrustedMainRenderer(event);
+    if (typeof conversationId !== "string" || !conversationId || !Array.isArray(childPath) || !childPath.every(id => typeof id === "string" && id)) throw new Error("Choose a Chat.");
+    const popover = await ensureAmpleFileAgentPopover();
+    if (!popover || quitCoordinator.quitting) return false;
+    await popover.showChat(conversationId, childPath, windowPopoverAnchor(senderWindow(event)));
+    return true;
+  });
   ipcMain.handle("amplefile:agent:open-agent-draft", async (event, value: unknown) => {
     assertTrustedMainRenderer(event);
     if (typeof value !== "string" || !value.trim() || value.length > 4096) throw new Error("A bounded AmpleFile Agent draft is required.");
@@ -1361,12 +1258,12 @@ function registerIpc(): void {
     else showFrontWindow();
     return true;
   });
-  ipcMain.handle("amplefile:agent:open-ai-models-settings", async (event) => {
+  ipcMain.handle("amplefile:agent:open-ai-models-settings", async (event, destination?: unknown) => {
     assertMainOrAgentPopoverRenderer(event);
     ampleFileAgentPopover?.hide();
     const window = senderWindow(event) ?? await ensureWindow();
     showFileManagerWindow(window);
-    sendToRenderer(window.webContents, "amplefile:agent:open-settings", "agent");
+    sendToRenderer(window.webContents, "amplefile:agent:open-settings", destination === "connect" ? "connect" : "agent");
     return true;
   });
   ipcMain.handle("amplefile:window:get-close-to-tray", (event) => {
@@ -1432,9 +1329,9 @@ function registerIpc(): void {
   // Other AI agents (Settings → Command Line): the command on Terminal's PATH
   // and the skill in Claude Code's and Codex's skills folders, each on a click.
   registerCommandLineIpc({ ipcMain, assertTrusted: assertTrustedMainRenderer, isPackaged: app.isPackaged });
-  ipcMain.handle("amplefile:settings:status", (event) => {
+  ipcMain.handle("amplefile:settings:status", async (event) => {
     assertTrustedMainRenderer(event);
-    return secureSettings?.status() ?? { encryptionAvailable: false, configuredProviders: [], credentialsNeedReentry: false };
+    return (await ensureDesktopHost()).settings.status();
   });
   onRendererMessage("amplefile:window:rail-tooltip-show", (event, value: unknown) => {
     railTooltipOverlays.get(senderWindow(event)?.id ?? -1)?.show(value);
@@ -1463,7 +1360,7 @@ function registerIpc(): void {
   ipcMain.handle("amplefile:browser:command", (event, pageId: unknown, command: unknown) => {
     assertTrustedMainRenderer(event);
     if (!isBrowserPageId(pageId)) throw new Error("The browser tab id is invalid.");
-    ensureBuiltInBrowser().command(pageId, parseBrowserCommand(command), requireSenderWindow(event));
+    return ensureBuiltInBrowser().command(pageId, parseBrowserCommand(command), requireSenderWindow(event));
   });
   ipcMain.handle("amplefile:browser:respond-permission", (event, pageId: unknown, requestId: unknown, decision: unknown) => {
     assertTrustedMainRenderer(event);
@@ -1633,7 +1530,6 @@ function buildApplicationSubmenuTemplate(menuId: ApplicationMenuId, state: Windo
   }
   if (menuId === "view") {
     return [
-      { label: "Command Palette...", accelerator: "CommandOrControl+K", click: menuCommand("open-command-palette") },
       // Linux places the popover in the window that asked, so its item (and Ctrl+J) is here rather than with the Mac's below.
       ...(process.platform === "linux" ? [{ label: "Toggle AmpleFile Agent", accelerator: "CommandOrControl+J", click: (_item: Electron.MenuItem, window: Electron.BaseWindow | undefined) => { void toggleAmpleFileAgentPopover(windowPopoverAnchor(window)); } }] : []),
       { type: "separator" },
@@ -1678,7 +1574,6 @@ function buildApplicationSubmenuTemplate(menuId: ApplicationMenuId, state: Windo
     ];
   }
   const items: MenuItemConstructorOptions[] = [
-    { id: "open-capabilities", label: "Skills && Extensions", accelerator: "CommandOrControl+Shift+S", enabled: state.connectedFolderOpen, click: menuCommand("open-capabilities") },
     { label: "Shortcut Keys", accelerator: "CommandOrControl+/", click: menuCommand("open-keyboard-shortcuts") },
   ];
   if (process.platform !== "darwin") {
@@ -1716,7 +1611,7 @@ function macApplicationMenu(): MenuItemConstructorOptions[] {
       { role: "hideOthers" },
       { role: "unhide" },
       { type: "separator" },
-      { id: "quit-connected-folder", label: `Quit ${productName}`, accelerator: "Command+Q", click: requestApplicationQuit },
+      { id: "quit-connected-folder", label: `Quit ${productName}`, accelerator: "Command+Q", click: () => app.quit() },
     ],
   }];
 }
@@ -1779,10 +1674,9 @@ function menuPopupPoint(value: unknown): { x: number; y: number } {
  * back first and the front one takes it.
  */
 function sendRendererMenuCommand(command: RendererMenuCommand, menuWindow?: Electron.BaseWindow | null): void {
-  if (modelContextWindow?.handleMenuCommand(command)) return;
   const window = fileManagerWindows.target(menuWindow)?.window;
   if (!window || window.isDestroyed() || window.webContents.isDestroyed()) {
-    if (app.isReady() && !quitting && !quittingForUpdate) {
+    if (app.isReady() && !quitCoordinator.quitting) {
       void ensureWindow().then(() => sendRendererMenuCommand(command)).catch(reportStartupError);
     }
     return;
@@ -1806,7 +1700,6 @@ function refreshApplicationMenuState(): void {
   const showTabBar = menu?.getMenuItemById("show-tab-bar");
   if (showTabBar) showTabBar.checked = state.showTabBar;
   for (const id of ["new-tab", "show-tab-bar", "previous-tab", "next-tab"]) setMenuItemEnabled(menu, id, state.folderTabsOpen);
-  setMenuItemEnabled(menu, "open-capabilities", state.connectedFolderOpen);
 }
 
 function setMenuItemEnabled(menu: Menu | null, id: string, enabled: boolean): void {
@@ -1817,14 +1710,14 @@ function setMenuItemEnabled(menu: Menu | null, id: string, enabled: boolean): vo
 function configureUpdater(): void {
   // Ad hoc verification builds use a separate identity and must never touch
   // the production update feed or production AmpleFile Safe Storage key.
-  if (desktopUpdater || localMacSmokeBuild) return;
+  if (quitCoordinator.committed || desktopUpdater || localMacSmokeBuild) return;
   // An RPM from the Fedora package repository updates with the system's
   // software; AmpleFile only offers the restart once dnf replaced its files.
   desktopUpdater = createSystemPackageUpdates({
     productName,
     repositoryId: productIdentity.linuxPackageRepositoryId,
     getWindows: () => fileManagerWindows.windows(),
-    prepareToRestart: shutdownForUpdateInstall,
+    prepareToRestart: () => quitCoordinator.prepareForUpdate(),
   });
   if (desktopUpdater) {
     desktopUpdater.start();
@@ -1834,13 +1727,13 @@ function configureUpdater(): void {
     // Its questions go over the front window; its status and progress reach every window.
     getWindow: frontWindow,
     getWindows: () => fileManagerWindows.windows(),
-    prepareToInstall: shutdownForUpdateInstall,
-    // The local API, Pi runtime, and act token are already gone, so the
+    prepareToInstall: () => quitCoordinator.prepareForUpdate(),
+    // The local API, provider credentials, and act token are already gone, so the
     // window cannot work again: never offer the update as ready here.
     onInstallFailedAfterShutdown: ({ message, relaunch }) => {
       console.error(`${productName} update install failed after shutdown; ${relaunch ? "restarting" : "quitting"}: ${message}`);
       if (relaunch) app.relaunch();
-      app.quit();
+      quitCoordinator.exit();
     },
   });
   desktopUpdater.start();
@@ -2247,8 +2140,8 @@ function copyTextToClipboard(text: string): void {
 
 /**
  * A menu label as written, for Electron: it reads a single "&" as a keyboard
- * mnemonic and drops it, so "Skills & Extensions…" showed as "Skills
- * Extensions…". Doubling it shows the "&" itself, in file and tab names too.
+ * mnemonic and drops it, so "Notes & Plans" showed as "Notes Plans".
+ * Doubling it shows the "&" itself, in file and tab names too.
  */
 function nativeMenuLabel(label: string): string {
   return label.replace(/&/g, "&&");
@@ -2477,58 +2370,30 @@ async function openExternal(value: string): Promise<void> {
 }
 
 async function shutdown(): Promise<void> {
-  if (shutdownPromise) return shutdownPromise;
   linuxDesktopSettings?.stop();
   void linuxFileManager?.stop();
-  modelContextWindow?.dispose();
+  destroyTray();
+  // An explicitly confirmed update reaches here before its native quit. Save
+  // placements and disconnect the renderers before draining their API streams.
+  for (const { window, slot } of fileManagerWindows.live()) {
+    saveWindowState(window, slot);
+    window.destroy();
+  }
   // Quitting closes every page. Tabs are not kept: sign-ins and history are what the next launch has.
   builtInBrowser?.dispose();
   for (const id of [...rendererRecoveries.keys()]) clearRendererRecovery(id);
   // Queued act requests must answer unavailable instead of racing a closing
-  // Pi runtime, so the act authority is revoked before anything else stops.
+  // provider credentials, so the act authority is revoked before anything else stops.
   actFacade = null;
   actToken = "";
   resolveAmpleFileAgentLineageParent = null;
   updateAgentPowerState(0);
-  const runtime = piRuntime;
-  piRuntime = null;
-  const computer = desktopHostPromise?.then((host) => host.computerSession?.close()) ?? Promise.resolve();
-  shutdownPromise = (async () => {
-    const outcomes = await Promise.allSettled([
-      withShutdownTimeout(localApiLifetime.close(), "local API"),
-      withShutdownTimeout(runtime?.flush() ?? Promise.resolve(), "Pi state"),
-      withShutdownTimeout(computer, "desktop sharing"),
-      withShutdownTimeout(removeAmpleFileCliActTokenFile(app.getPath("userData")), "CLI act token"),
-    ]);
-    for (const outcome of outcomes) {
-      if (outcome.status === "rejected") console.warn(`${productName} shutdown cleanup failed: ${errorMessage(outcome.reason)}`);
-    }
-  })();
-  return shutdownPromise;
-}
-
-async function shutdownForUpdateInstall(): Promise<void> {
-  quittingForUpdate = true;
-  quitting = true;
-  destroyTray();
-  await shutdown();
-  quitCoordinator.allowNativeQuit();
-}
-
-async function withShutdownTimeout<T>(promise: Promise<T>, label: string): Promise<T | void> {
-  let timeout: ReturnType<typeof setTimeout> | null = null;
   try {
-    return await Promise.race([
-      promise,
-      new Promise<void>((resolveTimeout) => {
-        timeout = setTimeout(() => {
-          console.warn(`${productName} shutdown timed out waiting for ${label}; continuing.`);
-          resolveTimeout();
-        }, shutdownTimeoutMs);
-      }),
-    ]);
+    try { await closeApiAndEngine(() => localApiLifetime.close(), () => engineLifetime.close()); }
+    finally { await desktopHostPromise?.then(host => host.computerSession?.close()); }
   } finally {
-    if (timeout) clearTimeout(timeout);
+    // Startup may already have been writing the token when Quit arrived.
+    await removeAmpleFileCliActTokenFile(app.getPath("userData"));
   }
 }
 
@@ -2591,6 +2456,7 @@ function ensureWindow(options: { awaitingOpenLocation?: boolean } = {}): Promise
 interface DesktopPreferences {
   closeToTray: boolean;
   trayNoticeShown: boolean;
+  folderPickerDirectory?: string;
 }
 
 let desktopPreferences: DesktopPreferences = { closeToTray: true, trayNoticeShown: false };
@@ -2607,6 +2473,8 @@ function loadDesktopPreferences(): void {
     desktopPreferences = {
       closeToTray: typeof parsed.closeToTray === "boolean" ? parsed.closeToTray : true,
       trayNoticeShown: parsed.trayNoticeShown === true,
+      ...(typeof parsed.folderPickerDirectory === "string" && isAbsolute(parsed.folderPickerDirectory)
+        ? { folderPickerDirectory: parsed.folderPickerDirectory } : {}),
     };
   } catch (error) {
     console.warn(`${productName} could not read desktop preferences: ${errorMessage(error)}`);
@@ -2622,8 +2490,20 @@ function updateDesktopPreferences(update: Partial<DesktopPreferences>): void {
   }
 }
 
+async function chooseFolder(window: BrowserWindow | null, title: string, buttonLabel?: string): Promise<string | null> {
+  const options: Electron.OpenDialogOptions = {
+    title, buttonLabel, properties: ["openDirectory", "createDirectory"],
+    defaultPath: desktopPreferences.folderPickerDirectory ?? app.getPath("home"),
+  };
+  const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
+  const folder = result.filePaths[0];
+  if (result.canceled || !folder) return null;
+  updateDesktopPreferences({ folderPickerDirectory: dirname(folder) });
+  return folder;
+}
+
 function createTrayIfSupported(): void {
-  if (tray || quitting || quittingForUpdate || !["win32", "darwin", "linux"].includes(process.platform)) return;
+  if (tray || quitCoordinator.quitting || !["win32", "darwin", "linux"].includes(process.platform)) return;
   const icon = resolveTrayIcon();
   if (!icon) {
     console.warn(`${productName} tray icon was not found; the ${process.platform === "darwin" ? "menu-bar" : "tray"} surface is unavailable.`);
@@ -2660,7 +2540,7 @@ function createTrayIfSupported(): void {
   // first AmpleFile Agent summon paints the ready surface immediately.
   trayWarmupTimer = setTimeout(() => {
     trayWarmupTimer = null;
-    if (quitting || quittingForUpdate) return;
+    if (quitCoordinator.quitting) return;
     void ensureAmpleFileAgentPopover().then((popover) => popover?.warm()).catch(() => {});
   }, 2_500);
 }
@@ -2755,17 +2635,17 @@ function destroyTray(): void {
 }
 
 async function ensureAmpleFileAgentPopover(): Promise<AmpleFileAgentPopover | null> {
-  if (quitting || quittingForUpdate) return null;
+  if (quitCoordinator.quitting) return null;
   if (ampleFileAgentPopover) return ampleFileAgentPopover;
   ampleFileAgentPopoverPromise ??= (async () => {
-    const api = await ensureInteractiveLocalApi();
-    if (quitting || quittingForUpdate) return null;
+    await ensureInteractiveLocalApi();
+    if (quitCoordinator.quitting) return null;
     ampleFileAgentPopover = new AmpleFileAgentPopover({
+      quitting: () => quitCoordinator.quitting,
       appProtocol,
       preloadPath: resolveAmpleFileAgentPopoverPreloadPath(),
       additionalArguments: [
         ...productRendererArguments(),
-        rendererArgument("api-base-url", api.origin),
         rendererArgument("app-version", applicationVersion),
         rendererArgument("window-material", process.platform === "darwin" && macVibrancySupported ? "vibrancy" : "none"),
       ],
@@ -2800,7 +2680,7 @@ function windowPopoverAnchor(window: Electron.BaseWindow | null | undefined): Po
 async function toggleAmpleFileAgentPopover(anchor: PopoverAnchor = trayPopoverAnchor()): Promise<void> {
   try {
     const popover = await ensureAmpleFileAgentPopover();
-    if (!quitting && !quittingForUpdate) await popover?.toggle(anchor);
+    if (!quitCoordinator.quitting) await popover?.toggle(anchor);
   } catch (error) {
     console.warn(`${productName} could not open the AmpleFile Agent popover: ${errorMessage(error)}`);
   }
@@ -2809,7 +2689,7 @@ async function toggleAmpleFileAgentPopover(anchor: PopoverAnchor = trayPopoverAn
 async function openAmpleFileAgentPopoverWithItems(items: AmpleFileAgentStagedItem[], anchor: PopoverAnchor): Promise<void> {
   try {
     const popover = await ensureAmpleFileAgentPopover();
-    if (!quitting && !quittingForUpdate) await popover?.stage(items, anchor);
+    if (!quitCoordinator.quitting) await popover?.stage(items, anchor);
   } catch (error) {
     console.warn(`${productName} could not stage dropped material: ${errorMessage(error)}`);
   }
@@ -2857,7 +2737,9 @@ function configurePowerMonitor(): void {
   powerMonitor.on("lock-screen", () => {
     void desktopHostPromise?.then(host => host.computerSession?.stop()).catch(() => {});
   });
-  powerMonitor.on("shutdown", () => { void shutdown(); });
+  // macOS delivers Quit after the system shutdown request. It can still
+  // cancel that request, so the notification itself must leave the host live.
+  if (process.platform === "linux") powerMonitor.on("shutdown", () => app.quit());
 }
 
 function sendAccentColorToRenderers(): void {
@@ -2994,7 +2876,7 @@ function loadMainRenderer(window: BrowserWindow): Promise<void> {
 }
 
 function scheduleRendererRecovery(window: BrowserWindow, reason: string, delayMs?: number): void {
-  if (quitting || quittingForUpdate || !quitCoordinator.shouldPreventNativeQuit()) return;
+  if (quitCoordinator.quitting) return;
   if (window.isDestroyed() || window.webContents.isDestroyed()) return;
   const recovery = rendererRecovery(window);
   if (recovery.timer || recovery.inFlight) return;
@@ -3055,6 +2937,8 @@ async function showRendererRecoveryFailedDialog(window: BrowserWindow, reason: s
 }
 
 function configureWindowNavigation(window: BrowserWindow): void {
+  window.on("close", (event) => quitCoordinator.observeVeto(event));
+  window.webContents.on("will-prevent-unload", (event) => quitCoordinator.observeVeto(event, true));
   window.webContents.setWindowOpenHandler(({ url }) => {
     void openExternal(url).catch((error) => console.warn(`${productName} blocked external navigation: ${errorMessage(error)}`));
     return { action: "deny" };
@@ -3135,7 +3019,6 @@ function onRendererMessage<C extends DesktopSendChannel>(
 
 function assertTrustedRenderer(event: IpcMainInvokeEvent | IpcMainEvent): void {
   if (event.sender.isDestroyed()) throw new Error("The renderer is no longer available.");
-  if (modelContextWindow?.owns(event.sender)) throw new Error("The developer inspector has diagnostics-only access.");
   const frame = event.senderFrame;
   if (!frame || frame.isDestroyed() || frame.detached || !isTrustedRendererUrl(frame.url)) {
     throw new Error("Untrusted renderer IPC request.");
@@ -3262,7 +3145,7 @@ function currentWindowPlacements(): WindowPlacement[] {
 function storeWindowPlacements(next: WindowPlacement[]): void {
   windowPlacements = next;
   try {
-    writeFileSync(windowStatePath(), serializeWindowPlacements(next), "utf8");
+    writeWindowPlacements(windowStatePath(), next);
   } catch {
     // Window placement is a convenience; startup should not fail if it cannot be saved.
   }

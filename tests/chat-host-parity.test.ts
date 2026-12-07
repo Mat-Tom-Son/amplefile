@@ -1,53 +1,22 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { isPiTurnNotRunningError, isPiTurnTimeoutError, piTurnTimeoutMs } from "../src/local/agent/pi-client.js";
-import { builtInPiCommands } from "../src/local/agent/skill-catalog.js";
+import { reply, startFakeEngineChats } from "./support/engine.js";
 import { startLocalApi } from "../src/local/server.js";
 import type { AmpleFileKernel } from "../src/local/amplefile-kernel.js";
 
-test("a turn has no wall-clock cap unless a host opts into one", () => {
-  assert.equal(piTurnTimeoutMs({}), 0, "native Pi sessions have no turn cap, so neither does AmpleFile by default");
-  assert.equal(piTurnTimeoutMs({ AMPLEFILE_PI_TURN_TIMEOUT_MS: "120000" }), 120_000);
-  assert.equal(piTurnTimeoutMs({ PI_TURN_TIMEOUT_MS: "5000" }), 5_000);
-  assert.equal(piTurnTimeoutMs({ AMPLEFILE_PI_TURN_TIMEOUT_MS: "nonsense" }), 0);
-  assert.equal(piTurnTimeoutMs({ AMPLEFILE_PI_TURN_TIMEOUT_MS: "-1" }), 0);
-  const timeout = new Error("x");
-  timeout.name = "PiTurnTimeoutError";
-  assert.equal(isPiTurnTimeoutError(timeout), true);
-  assert.equal(isPiTurnTimeoutError(new Error("x")), false);
-  const notRunning = new Error("x");
-  notRunning.name = "PiTurnNotRunningError";
-  assert.equal(isPiTurnNotRunningError(notRunning), true);
-});
-
-test("the thinking level is a first-class Chat command alongside model selection", () => {
-  const names = builtInPiCommands.map((command) => command.name);
-  assert.ok(names.includes("model"));
-  assert.ok(names.includes("thinking"));
-  assert.equal(names.indexOf("thinking"), names.indexOf("model") + 1, "thinking sits next to model in the command menu");
-});
-
-test("steering requires a running agent turn and never appends a message it could not deliver", async () => {
+test("steering requires a running turn and never appends a message it could not deliver", async () => {
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-steer-test-"));
-  const agentDir = join(sandbox, "agent");
-  await mkdir(join(agentDir, "extensions"), { recursive: true });
-  await writeFile(join(agentDir, "extensions", "hold.ts"), `export default function (pi) {
-    pi.registerCommand("hold", {
-      description: "Hold a test turn",
-      handler: async () => await new Promise((resolve) => setTimeout(resolve, 400)),
-    });
-  }\n`, "utf8");
-  const piRuntimeProvider = { async resolveRuntime() { return { agentDir }; } };
+  const chats = await startFakeEngineChats(reply("Done."));
   const api = await startLocalApi({
     port: 0,
     stateBase: join(sandbox, "state"),
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
-    piRuntimeProvider,
+    engine: chats.engine,
   });
   try {
     const created = await json(`${api.origin}/api/connected-folders`, {
@@ -70,25 +39,16 @@ test("steering requires a running agent turn and never appends a message it coul
     const idle = await fetch(messages, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ content: "redirect please", delivery: "steer" }),
+      body: JSON.stringify({ content: "redirect please", delivery: "steer", turnId: "ended-turn", requestId: "late" }),
     });
     assert.equal(idle.status, 409, "with no turn running the caller must send normally");
 
     const accepted = await fetch(messages, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ content: "/hold" }),
+      body: JSON.stringify({ content: "Carry on." }),
     });
     assert.equal(accepted.status, 202, await accepted.text());
-    // An extension command occupies the turn without an agent run, so Pi has
-    // no stream to steer: the host refuses instead of queueing a stale
-    // message for a later turn.
-    const duringCommand = await fetch(messages, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ content: "redirect please", delivery: "steer" }),
-    });
-    assert.equal(duringCommand.status, 409, await duringCommand.text());
 
     await waitForTurnToSettle(api.kernel, conversationId);
     const transcript = await json(`${api.origin}/api/connected-folders/${connectedFolderId}/conversations/${conversationId}`) as { messages: Array<{ role: string; content: string; delivery?: string }> };
@@ -97,7 +57,8 @@ test("steering requires a running agent turn and never appends a message it coul
 
     const runtime = await json(`${api.origin}/api/connected-folders/${connectedFolderId}/conversations/${conversationId}/runtime`) as { runtime: { thinkingLevel: string; thinkingLevels: string[] } };
     assert.ok(Array.isArray(runtime.runtime.thinkingLevels), "runtime state lists the levels the current model supports");
-    assert.ok(runtime.runtime.thinkingLevels.includes(runtime.runtime.thinkingLevel));
+    // A model with no reasoning levels lists none and runs with thinking off.
+    assert.ok(runtime.runtime.thinkingLevels.length ? runtime.runtime.thinkingLevels.includes(runtime.runtime.thinkingLevel) : runtime.runtime.thinkingLevel === "off");
 
     const nextLevel = runtime.runtime.thinkingLevels.find((level) => level !== runtime.runtime.thinkingLevel);
     if (nextLevel) {
@@ -107,7 +68,7 @@ test("steering requires a running agent turn and never appends a message it coul
         body: JSON.stringify({ level: nextLevel }),
       }) as { thinking: { level: string }; runtime: { thinkingLevel: string } };
       assert.equal(changed.thinking.level, nextLevel);
-      assert.equal(changed.runtime.thinkingLevel, nextLevel, "the selected reasoning level updates the live Pi session");
+      assert.equal(changed.runtime.thinkingLevel, nextLevel, "the selected reasoning level updates the Chat");
     }
 
     const badLevel = await fetch(`${api.origin}/api/connected-folders/${connectedFolderId}/conversations/${conversationId}/thinking`, {
@@ -115,10 +76,11 @@ test("steering requires a running agent turn and never appends a message it coul
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ level: "galaxy-brain" }),
     });
+    // This Chat's model has no reasoning levels, so a level it does not have is refused.
     assert.equal(badLevel.status, 400);
-    assert.match((await badLevel.json() as { error: string }).error, /Thinking level must be one of/);
   } finally {
     await api.close();
+    await chats.close();
     await rm(sandbox, { recursive: true, force: true });
   }
 });
@@ -131,7 +93,7 @@ async function waitForTurnToSettle(kernel: AmpleFileKernel, conversationId: stri
     if (!tasks.tasks.some((task) => task.kind === "assistant_turn" && task.conversationId === conversationId)) return;
     await new Promise((resolvePromise) => setTimeout(resolvePromise, 25));
   }
-  throw new Error("The held turn did not settle.");
+  throw new Error("The turn did not settle.");
 }
 
 async function json(url: string, init?: RequestInit): Promise<unknown> {

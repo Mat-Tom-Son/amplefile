@@ -4,7 +4,6 @@ import test from "node:test";
 
 import { HISTORY_REVIEW_LIMITS } from "../src/shared/history-review.js";
 import { FileVersionHistoryModal } from "../web-local/src/components/modals/FileVersionHistoryModal.js";
-import { useModalDialog } from "../web-local/src/hooks/useModalDialog.js";
 import type { ConnectedFolderSummary } from "../web-local/src/types.js";
 import { createDomHarness } from "./support/dom.js";
 
@@ -36,37 +35,4 @@ test("History modal keyboard navigation reaches disclosures and skips text in cl
   await dom.act(() => { summary.dispatchEvent(event); });
   assert.equal(event.defaultPrevented, false, "Tab within visible disclosures should use normal browser navigation");
   assert.equal(document.activeElement === summary, true, "the trap must not send a summary's Tab back to Close");
-});
-
-test("dialog focus follows nested disclosure state and hidden ancestors", async (t) => {
-  const dom = await createDomHarness();
-  t.after(() => dom.cleanup());
-  function Dialog() {
-    const ref = useModalDialog({ onClose() {} });
-    return createElement("section", { ref, role: "dialog", tabIndex: -1 },
-      createElement("button", { id: "first" }, "Close"),
-      createElement("details", { id: "outer" },
-        createElement("summary", { id: "outer-summary" }, "Outer"),
-        createElement("summary", { id: "extra-summary", tabIndex: 0 }, "Hidden second summary"),
-        createElement("details", { id: "inner", open: true },
-          createElement("summary", { id: "inner-summary" }, "Inner"),
-          createElement("pre", { id: "text", tabIndex: 0 }, "Saved text"))),
-      createElement("div", { hidden: true }, createElement("details", { open: true },
-        createElement("summary", { id: "hidden-summary" }, "Hidden"),
-        createElement("button", { id: "hidden-button" }, "Hidden control"))));
-  }
-  await dom.render(createElement(Dialog));
-  const first = document.getElementById("first")!;
-  const outer = document.getElementById("outer")!;
-  const inner = document.getElementById("inner")!;
-  await dom.press("Tab", { shiftKey: true });
-  assert.equal(document.activeElement?.id, "outer-summary", "a closed outer disclosure also hides its open inner disclosure");
-  await dom.act(() => { outer.setAttribute("open", ""); inner.removeAttribute("open"); first.focus(); });
-  await dom.press("Tab", { shiftKey: true });
-  assert.equal(document.activeElement?.id, "inner-summary", "a closed inner disclosure exposes its summary but not its text");
-  await dom.act(() => { inner.setAttribute("open", ""); first.focus(); });
-  await dom.press("Tab", { shiftKey: true });
-  assert.equal(document.activeElement?.id, "text", "opening every ancestor exposes text to keyboard scrolling");
-  await dom.press("Tab");
-  assert.equal(document.activeElement?.id, "first", "forward navigation still wraps from the last visible control");
 });

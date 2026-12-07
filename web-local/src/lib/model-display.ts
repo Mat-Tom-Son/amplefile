@@ -1,4 +1,4 @@
-export function displayModelIdentifier(value: string): string {
+function displayModelIdentifier(value: string): string {
   const leaf = value.split("/").filter(Boolean).at(-1) ?? value;
   return leaf
     .replace(/[-_]+/g, " ")
@@ -12,4 +12,11 @@ export function displayModelLabel(provider: string, model: string): string {
   return providerLabel && modelLabel
     ? `${providerLabel} · ${modelLabel}`
     : modelLabel || providerLabel || "Choose Model";
+}
+
+/** Engine child links may carry either a catalog label or a model id. */
+export function childModelLabel(model: string | null | undefined): string {
+  if (!model) return "";
+  if (/\s/.test(model)) return model;
+  return displayModelIdentifier(model).replace(/^GPT (?=\d)/, "GPT-");
 }

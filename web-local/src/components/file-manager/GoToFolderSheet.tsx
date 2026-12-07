@@ -67,7 +67,10 @@ export function GoToFolderSheet({ initialPath, currentFolder, lookup, onGo, onCl
     const timer = window.setTimeout(() => {
       if (!value.trim() || controller.signal.aborted) return;
       void lookup(absolute(value, currentFolder), controller.signal).then(found => {
-        if (!controller.signal.aborted) setResult(found);
+        if (!controller.signal.aborted) {
+          setResult(found);
+          setMessage(found.message);
+        }
       }).catch(caught => {
         if (!controller.signal.aborted) setMessage(errorText(caught));
       });
@@ -171,9 +174,10 @@ export function GoToFolderSheet({ initialPath, currentFolder, lookup, onGo, onCl
             <span className="fm-goto-path" title={item.path}>{`\u200E${item.path}\u200E`}</span>
           </button>;
         })}
-        {message ? <p className="fm-goto-message" role="status">{message}</p> : null}
-        {!suggestions.length && !message ? <p className="fm-goto-message">Tab completes a name · Return goes there</p> : null}
       </div>
+      {message ? <p className="fm-goto-message" role="status">{message}</p> : suggestions.length
+        ? <p className="fm-goto-message">Tab completes a name · Return opens it</p>
+        : result?.target ? <p className="fm-goto-message">Press Return to open</p> : null}
     </div>
   </section>;
 }

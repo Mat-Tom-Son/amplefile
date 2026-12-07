@@ -629,58 +629,6 @@ test("desktop CLI host gates act requests on the per-launch authority and record
   }
 });
 
-test("desktop main wires one receipts ledger and automation sleep/wake beside the app lifecycle", async () => {
-  const { readFile } = await import("node:fs/promises");
-  const main = await readFile(new URL("../desktop/src/main.ts", import.meta.url), "utf8");
-
-  const hostStart = main.indexOf("async function ensureDesktopHost");
-  assert.ok(hostStart >= 0);
-  const hostBody = main.slice(hostStart, main.indexOf("\nasync function processAmpleFileCliRequest", hostStart));
-  // The desktop host creates no Check service.
-  assert.doesNotMatch(hostBody, /CheckService|createDesktopCheckService/);
-  // No Connected Folder apps, so no settle seam for their automation runs:
-  // no restricted-app service and no settle signal in the desktop host.
-  assert.doesNotMatch(hostBody, /RestrictedAppService|AmpleFileSettleSignal|settleSignal/);
-  // Inspect the returned value, not property order: adding another host service
-  // must not weaken the assertion that the CLI host is the one exposed.
-  const { default: ts } = await import("typescript");
-  const source = ts.createSourceFile("desktop-host.ts", hostBody, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-  const returnedHosts: import("typescript").ObjectLiteralExpression[] = [];
-  const visit = (node: import("typescript").Node): void => {
-    if (ts.isReturnStatement(node) && node.expression && ts.isObjectLiteralExpression(node.expression)
-      && node.expression.properties.some(property => ts.isShorthandPropertyAssignment(property) && property.name.text === "runtimeProvider")) returnedHosts.push(node.expression);
-    ts.forEachChild(node, visit);
-  };
-  visit(source);
-  assert.equal(returnedHosts.length, 1, "one desktop host value exposes the runtime and services");
-  const cliProperty = returnedHosts[0]!.properties.find(property => property.name && ts.isIdentifier(property.name) && property.name.text === "cli");
-  assert.ok(cliProperty && ts.isShorthandPropertyAssignment(cliProperty), "the returned host carries the one CLI host");
-
-  const apiStart = main.indexOf("function ensureInteractiveLocalApi");
-  const apiEnd = main.indexOf("\ninterface FileManagerWindowOptions", apiStart);
-  assert.ok(apiStart !== -1 && apiEnd !== -1, "the interactive local API setup is found");
-  const apiBody = main.slice(apiStart, apiEnd);
-  assert.doesNotMatch(apiBody, /settleSignal/, "the local API takes no settle signal");
-  assert.match(apiBody, /actReceipts: host\.cli\.receipts,/, "Settings acts and CLI acts share the CLI host's one ledger");
-  assert.doesNotMatch(apiBody, /publication/i, "the local API no longer takes publication keys or a bridge slot lane");
-  assert.match(apiBody, /automationPowerLifecycle = api\.automations;/);
-
-  // Sleep suspends the automation scheduler; wake resumes it. Automation runs
-  // abort on suspension and settle `interrupted` (docs/automations.md).
-  const powerStart = main.indexOf("function configurePowerMonitor");
-  const powerBody = main.slice(powerStart, main.indexOf("\nfunction configureAccentColorMonitor", powerStart));
-  const suspendBody = powerBody.slice(powerBody.indexOf('powerMonitor.on("suspend"'), powerBody.indexOf('powerMonitor.on("resume"'));
-  assert.doesNotMatch(suspendBody, /suspendAppAutomations/);
-  assert.match(suspendBody, /automationPowerLifecycle\?\.suspend\(\);/);
-  const resumeBody = powerBody.slice(powerBody.indexOf('powerMonitor.on("resume"'), powerBody.indexOf('powerMonitor.on("shutdown"'));
-  assert.doesNotMatch(resumeBody, /resumeAppAutomations/);
-  assert.match(resumeBody, /automationPowerLifecycle\?\.resume\(\)\.catch\(\(error\) =>/);
-  assert.match(resumeBody, /could not resume Automations after wake/);
-
-  // Web Access is gone: no paired-browser client or bridge in the desktop host.
-  assert.doesNotMatch(main, /ensureRemoteAccessClient|AMPLEFILE_REMOTE_BRIDGE_URL/);
-});
-
 test("a request the app could not start to serve is answered with the reason, and only once", async () => {
   const { access } = await import("node:fs/promises");
   const stateRoot = await mkdtemp(join(tmpdir(), "amplefile-desktop-cli-failed-start-"));
@@ -735,7 +683,7 @@ test("a CLI launch that fails to start answers its request and exits non-zero", 
   const start = main.indexOf("function reportStartupError(error: unknown): void {");
   const report = main.slice(start, main.indexOf("\n}\n", start));
   assert.match(report, /if \(\(initialCliRequestId === null && initialCliArgumentError === null\) \|\| initialCliRequestAnswered\) \{\s+app\.quit\(\);\s+return;\s+\}/);
-  assert.match(report, /app\.once\("quit", \(\) => app\.exit\(1\)\);/);
+  assert.match(report, /quitExitCode = 1;/);
   assert.match(report, /answerCliRequestAfterFailedStart\(initialCliRequestId, reason\)[\s\S]*\.finally\(\(\) => app\.quit\(\)\)/);
 });
 
@@ -748,10 +696,7 @@ function fixtureKernel(): AmpleFileCliKernel {
       return [];
     },
     async listTasks() {
-      return [];
-    },
-    async listCapabilities() {
-      return [];
+      return { connectedFolderId: null, tasks: [] };
     },
   };
 }

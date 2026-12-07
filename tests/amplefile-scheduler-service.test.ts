@@ -4,12 +4,11 @@ import test from "node:test";
 import {
   AmpleFileSchedulerService,
   ampleFileSchedulerCatchUpStagger,
-  ampleFileSchedulerMaxErrorLength,
   type AmpleFileSchedulerClock,
   type AmpleFileSchedulerJobDefinition,
   type AmpleFileSchedulerJobKey,
   type AmpleFileSchedulerRunContext,
-} from "../src/local/agent/amplefile-scheduler-service.js";
+} from "../src/local/automations/amplefile-scheduler-service.js";
 import { ampleFileSchedulerDefaultConcurrency, ampleFileSchedulerErrorTextMaxLength } from "../src/shared/amplefile-limits.js";
 
 const startTime = Date.parse("2026-07-14T12:00:00.000Z");
@@ -452,9 +451,8 @@ test("AmpleFileAutomationService records bounded failures and isolates observabl
   const second = await service.runNow(failing);
   const third = await service.runNow(failing);
   assert.equal(first.outcome, "failure");
-  assert.equal(ampleFileSchedulerMaxErrorLength, ampleFileSchedulerErrorTextMaxLength, "a receipt keeps the published error length");
-  assert.equal(first.error?.length, ampleFileSchedulerMaxErrorLength);
-  assert.ok(ampleFileSchedulerMaxErrorLength > 300, "an error is no longer cut to 300 characters");
+  assert.equal(first.error?.length, ampleFileSchedulerErrorTextMaxLength);
+  assert.ok(ampleFileSchedulerErrorTextMaxLength > 300, "an error is no longer cut to 300 characters");
   assert.deepEqual(observed, [first.runId, second.runId, third.runId]);
   assert.deepEqual(service.listRunResults().map(({ runId }) => runId), [second.runId, third.runId], "the in-memory ledger must remain bounded");
   assert.equal(service.listRunResults()[0]?.key.ownerId, "owner", "observers must receive defensive result copies");
@@ -462,8 +460,8 @@ test("AmpleFileAutomationService records bounded failures and isolates observabl
   assert.match(service.listResultCallbackErrors()[0]?.error ?? "", /receipt failure/);
   // The bound never splits a surrogate pair, and a lone surrogate becomes
   // U+FFFD, so the text always persists as well-formed UTF-16.
-  thrown = `${"y".repeat(ampleFileSchedulerMaxErrorLength - 1)}📬`;
-  assert.equal((await service.runNow(failing)).error, "y".repeat(ampleFileSchedulerMaxErrorLength - 1));
+  thrown = `${"y".repeat(ampleFileSchedulerErrorTextMaxLength - 1)}📬`;
+  assert.equal((await service.runNow(failing)).error, "y".repeat(ampleFileSchedulerErrorTextMaxLength - 1));
   thrown = "broken \uDC00 text \uD83D";
   assert.equal((await service.runNow(failing)).error, "broken � text �");
   thrown = "6".repeat(500);

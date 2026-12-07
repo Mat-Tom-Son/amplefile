@@ -14,7 +14,7 @@ update path. The build command itself never publishes.
 The window fits its own display’s work area on startup and after display-scale
 changes, including when restoring a placement from a larger screen. The Linux
 title bar follows Appearance and contains the application menus; the sidebar does
-not reserve space for Mac window buttons. First-run setup uses the Linux Computer Control surface.
+not reserve space for Mac window buttons. Computer Control setup uses Linux accessibility and desktop sharing.
 
 ## Title bar and desktop appearance
 
@@ -81,11 +81,7 @@ computer in the package repository, which it does exactly when the public key
 is committed at `desktop/linux/RPM-GPG-KEY-amplefile`; without it the RPM is
 built as before and `linux-build.json` records `"packageRepository": null`.
 Use `npm run desktop:make:linux -- --dir` for an unpacked diagnostic build.
-Packaging checks the archive's file hashes and then, as the Mac build does,
-that it carries the reviewed patched runtime files of both Pi packages, the
-image-size parser, and the Linux index binding probe (`verifyPackagedReviewedPatches` in
-`scripts/verify-packaged-native-tools.mjs`); a package without them fails.
-Installer construction stages its temporary copies under `out/`. Verification extracts and discards one installer at a time.
+Packaging verifies the archive’s file hashes, the patched Linux index binding probe, and the AmpleFile Engine against its build record. The Engine uses the same pinned upstream source and Node version as the Mac build, with the official Linux x64 Node archive and glibc native dependencies. Installer construction stages its temporary copies under `out/`. Verification extracts and discards one installer at a time.
 Existing installer candidates are not overwritten. Move the earlier artifacts
 to an archive before rebuilding the same local version.
 
@@ -102,13 +98,13 @@ sandbox are still required. The app refuses `--no-sandbox`.
 Linux app data lives in `$XDG_CONFIG_HOME/AmpleFile` (normally
 `~/.config/AmpleFile`). Development uses `AmpleFile Development`. The isolation
 variables in [Development](development.md#development-state-and-model-access)
-also apply on Linux. Provider and Service Connection credentials require a real
+also apply on Linux. Image-provider API keys require a real
 libsecret or KWallet backend; Chromium's `basic_text` fallback is refused.
 Outside KDE/Plasma, startup explicitly selects the standard Secret Service
 backend so desktops such as niri, Sway and Hyprland can use their running keyring.
 KDE/Plasma retain Chromium's native KWallet selection; an explicit
 `--password-store` choice is respected. Start and unlock GNOME Keyring,
-KWallet or another Secret Service implementation before signing in. If it was
+KWallet or another Secret Service implementation before saving image-provider keys. If it was
 started after AmpleFile, quit and reopen the app. No credentials are saved
 using Chromium's plaintext fallback.
 
@@ -529,7 +525,7 @@ actions, including multilingual text. On X11 it also provides screen/input
 operations. Wayland uses a separately bundled portal/PipeWire/libei helper
 for shared-screen capture and physical input.
 
-Open **Skills & Extensions → Computer Control → Set Up**. In a Wayland
+Open **Settings → Computer Control**. In a Wayland
 session, **Share desktop** opens the desktop's real permission chooser.
 Sharing belongs to the app and can be set up before connecting a folder;
 one accepted Chat turn controls it at a time. Tools use explicit shared-screen
@@ -743,7 +739,7 @@ fingerprint before confirming it.
 
 The build runs its probes on a private X display with the person's Wayland
 socket removed, verifies packaged assets and fuses, rejects sandbox-disabling
-launches, and runs Pi through a synthetic loopback provider. That test checks
+launches, and runs a separately installed Pi through the packaged AmpleFile Engine and a synthetic loopback provider. That test checks
 the Worker-inherited CLI, exact output bytes, folder identity, Chat, History,
 model selection, durable request completion, and renderer sandbox state. The packaged Smart Search check uses a disposable profile with the test folder opted in. It writes a picture-only PDF and requires the recognized page text to come back through the installed CLI with hybrid ranking from the bundled embedding model.
 It uses disposable app/Pi profiles, with no personal credentials or paid model.
@@ -782,12 +778,11 @@ node scripts/linux-installed-smoke.mjs out/linux/linux-unpacked/amplefile-deskto
 node scripts/linux-installed-smoke.mjs out/linux/linux-unpacked/amplefile-desktop --profile-root /absolute/new-fixture --phase verify
 ```
 
-The native Rust suites and the `computer-session`, `wayland-pi-tools`,
+The native Rust suites and the `computer-session`, `wayland-engine-tools`,
 `wayland-setup-ui`, `linux-computer-helper`, and `linux-desktop` application
 tests exercise cancellation, ownership, stale observations, setup and native
 transport. [Private desktop acceptance](../scripts/linux-wayland-probe/README.md)
-tests the actual portal, compositor, capture/input and Pi tool path in an
-isolated GNOME seat. [Private niri acceptance](../scripts/linux-niri-probe/README.md)
+runs the AmpleFile Engine with an external Pi harness on an isolated GNOME seat. The scripted loopback provider uses the Chat’s native accessibility tools to edit and save multilingual text, receives the shared screen’s pixels, and sends input through the portal. The test checks the saved bytes and that the finished turn releases the seat. [Private niri acceptance](../scripts/linux-niri-probe/README.md)
 checks native input and lock revocation at 100% and 125% scale.
 [Private Sway acceptance](../scripts/linux-wlroots-probe/README.md) runs the
 same virtual-input path and portal capture on Sway 1.11 in a disposable
@@ -817,14 +812,4 @@ replaced, when its input closes and at its time bound. Pasting into GNOME Files
 and GNOME Text Editor was checked by hand on such a display; Nemo, Caja, Thunar,
 Dolphin and the GNOME and KDE Wayland bridges were not.
 
-The integration combines the Linux action-safety work in `609ddebc` with the
-Mac reliability fixes in `d8c90fc7`, `5543df03` and `9a24cd0e` from the source
-project. The Mac helper's reviewed bytes and common text-result verification
-remain intact; shared-screen support extends the native Extension entrypoint.
-
-Provider sign-in waits for the browser callback automatically. **Paste Link**
-is an optional inline fallback in first-run setup and AI Models; sign-in can also
-be cancelled there. Required provider codes and device-code instructions still appear.
-The built-in Browser pane replaces the removed Chrome extension integration.
-Linux packages contain no Chrome bootstrap; startup removes only a provably
-owned obsolete registration and helper from the normal app profile.
+AI agent apps use their own sign-in. **Settings → AI Providers** offers each app’s setup and update actions, and **Settings → AI Models** selects models for Workers, Connected Folders, the AmpleFile Agent, and images. The built-in Browser pane owns web pages opened in AmpleFile.

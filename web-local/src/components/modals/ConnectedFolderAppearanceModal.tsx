@@ -1,32 +1,41 @@
 import { useEffect, useRef } from "react";
 import { Dismiss20Regular, ChevronLeft20Regular } from "@fluentui/react-icons";
 
-import { useModalDialog } from "../../hooks/useModalDialog";
+import { CustomizeFields } from "./CustomizeTextField";
+import { ModalShell } from "../../ui/ModalShell";
 import { connectedFolderIdentityStyle } from "../../lib/connected-folder-identity";
-import { ConnectedFolderAppearancePanel, ConnectedFolderNameEditor } from "../panes/connectedFolderChrome";
-import type { ConnectedFolderSummary } from "../../types";
+import { ConnectedFolderAppearancePanel } from "../panes/connectedFolderChrome";
 
-/** Where Customize opens: the top ("banner" or "title"), or one of its sections. */
-export type ConnectedFolderAppearanceSection = "banner" | "title" | "icon" | "color" | "worker" | "role" | "search";
+/** Where Customize opens: at the top by default, or at one of its sections. */
+export type ConnectedFolderAppearanceSection = "icon" | "color" | "worker" | "role" | "search";
 
 /**
  * Customize Connected Folder: one scrolling page of sections (Icon and Color
  * here; the host adds Worker, Role, and Smart Search as children) under the
  * folder and its name, which stay in view.
  */
-export function ConnectedFolderAppearanceModal({ onRenameConnectedFolder, onClose, onBack, initialSection = "banner", ...appearance }: Omit<Parameters<typeof ConnectedFolderAppearancePanel>[0], "nameEditor"> & {
-  onRenameConnectedFolder: (connectedFolder: ConnectedFolderSummary, name: string) => Promise<void>;
+export function ConnectedFolderAppearanceModal({ onClose, onBack, initialSection, ...appearance }: Parameters<typeof ConnectedFolderAppearancePanel>[0] & {
   onClose: () => void;
   onBack?: () => void;
   initialSection?: ConnectedFolderAppearanceSection;
 }) {
   const closeRef = useRef<HTMLButtonElement>(null);
-  const dialogRef = useModalDialog({ onClose, onBack, initialFocusRef: closeRef });
+  const dialogRef = useRef<HTMLElement>(null);
+  const fields = useRef(new Set<() => Promise<boolean>>());
+  const leaving = useRef(false);
+  async function leave(exit: () => void) {
+    if (leaving.current) return;
+    leaving.current = true;
+    try {
+      for (const finish of fields.current) if (!await finish()) return;
+      exit();
+    } finally { leaving.current = false; }
+  }
   // One scrolling page: opening at a section scrolls to it. The sections above
   // read their settings after the dialog opens and grow as they arrive, so the
   // section asked for is kept in place until they settle or the person scrolls.
   useEffect(() => {
-    if (initialSection === "banner" || initialSection === "title") return;
+    if (!initialSection) return;
     const place = () => document.getElementById(`folder-appearance-section-${initialSection}`)?.scrollIntoView?.({ block: "start" });
     place();
     const scroller = dialogRef.current?.querySelector<HTMLElement>(".connected-folder-appearance-sections");
@@ -45,29 +54,17 @@ export function ConnectedFolderAppearanceModal({ onRenameConnectedFolder, onClos
   }, [initialSection]);
 
   return (
-    <div className="modal-backdrop connected-folder-appearance-backdrop" role="presentation" onMouseDown={onClose}>
-      <section
-        ref={dialogRef}
-        tabIndex={-1}
-        className="connected-folder-appearance-surface professional-appearance-surface connected-folder-appearance-modal"
-        style={connectedFolderIdentityStyle(appearance.identity)}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="connected-folder-appearance-title"
-        onMouseDown={(event) => event.stopPropagation()}
-      >
+    <ModalShell labelledBy="connected-folder-appearance-title" className="connected-folder-appearance-surface professional-appearance-surface connected-folder-appearance-modal"
+      backdropClassName="connected-folder-appearance-backdrop" style={connectedFolderIdentityStyle(appearance.identity)} surfaceRef={dialogRef}
+      onClose={() => void leave(onClose)} onBack={onBack && (() => void leave(onBack))} initialFocusRef={closeRef}>
         <header className="connected-folder-appearance-modal-title">
-          {onBack && <button className="ui-control" onClick={onBack}><ChevronLeft20Regular /> Back</button>}
+          {onBack && <button className="ui-control" onClick={() => void leave(onBack)}><ChevronLeft20Regular /> Back</button>}
           <h2 id="connected-folder-appearance-title">Customize Connected Folder</h2>
-          <button ref={closeRef} className="ui-control ui-control--icon" type="button" onClick={onClose} aria-label="Close Customize Connected Folder"><Dismiss20Regular /></button>
+          <button ref={closeRef} className="ui-control ui-control--icon" type="button" onClick={() => void leave(onClose)} aria-label="Close Customize Connected Folder"><Dismiss20Regular /></button>
         </header>
         <div className="connected-folder-appearance-modal-body">
-          <ConnectedFolderAppearancePanel
-            {...appearance}
-            nameEditor={<ConnectedFolderNameEditor connectedFolder={appearance.connectedFolder} onRenameConnectedFolder={onRenameConnectedFolder} />}
-          />
+          <CustomizeFields.Provider value={fields.current}><ConnectedFolderAppearancePanel {...appearance} /></CustomizeFields.Provider>
         </div>
-      </section>
-    </div>
+    </ModalShell>
   );
 }

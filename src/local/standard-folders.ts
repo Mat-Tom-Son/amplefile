@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { lstat, mkdir, rename } from "node:fs/promises";
+import { lstat, mkdir, realpath, rename } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, parse, relative, resolve, sep } from "node:path";
 
@@ -296,15 +296,17 @@ export async function renameStandardFolderEntry(id: StandardFolderId, relativePa
   return { path: toRelative(id, destination, home) };
 }
 
-export async function createStandardFolderFolder(id: StandardFolderId, parentPath: string, folderName: string, home = homedir()): Promise<{ path: string }> {
+export async function createStandardFolderFolder(id: StandardFolderId, parentPath: string, folderName: string, home = homedir(), { reuseExisting = false } = {}): Promise<{ path: string }> {
   const parent = await assertStandardFolderPathUnowned(id, parentPath, home, { allowContaining: true });
   const name = validEntryName(folderName);
   const destination = join(parent, name);
-  if (await lstat(destination).catch(() => null)) throw conflict(`An item named “${name}” already exists here.`);
   try {
     await mkdir(destination);
   } catch (error) {
-    throw accessError(error, id);
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw accessError(error, id);
+    if (!reuseExisting || !(await lstat(destination)).isDirectory()) throw conflict(`An item named “${name}” already exists here.`);
+    // Use the name the listing will show, including its spelling on a case-insensitive disk.
+    return { path: toRelative(id, join(parent, basename(await realpath(destination))), home) };
   }
   return { path: toRelative(id, destination, home) };
 }

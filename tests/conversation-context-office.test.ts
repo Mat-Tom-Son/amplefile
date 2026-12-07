@@ -27,16 +27,13 @@ test("Word text includes referenced headers, footers and notes while excluding o
   await assert.rejects(readableAttachmentText("word.docx", await archive.generateAsync({ type: "nodebuffer" })), /missing required part/);
 });
 
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 
 import ExcelJS from "exceljs";
 import JSZip from "jszip";
 
-import { loadConversationContextAttachmentsForTurn, previewConversationContextAttachment, readableAttachmentText } from "../src/local/conversation-context.js";
+import { readableAttachmentText } from "../src/local/conversation-context.js";
 
 const PptxGenJS = createRequire(import.meta.url)("pptxgenjs");
 const relationshipsNamespace = "http://schemas.openxmlformats.org/package/2006/relationships";
@@ -71,17 +68,14 @@ function officeFixture(kind: OfficeKind, count = 2): JSZip {
   return archive;
 }
 
-async function attachment(t: TestContext, kind: OfficeKind, archive: JSZip) {
-  const root = await mkdtemp(join(tmpdir(), "amplefile-office-context-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const path = `attachment.${kind}`;
-  await writeFile(join(root, path), await archive.generateAsync({ type: "nodebuffer" }));
-  const [loaded] = await loadConversationContextAttachmentsForTurn(root, [path]);
-  assert.ok(loaded);
-  const preview = await previewConversationContextAttachment(root, { path });
-  assert.equal(preview.mode, loaded.mode);
-  assert.equal(preview.reason, loaded.reason);
-  return loaded;
+/** What an attached Office file yields: its readable text, or the reason it is attached by path alone. */
+async function attachment(_t: TestContext, kind: OfficeKind, archive: JSZip) {
+  try {
+    const extracted = await readableAttachmentText(`attachment.${kind}`, await archive.generateAsync({ type: "nodebuffer" }));
+    return { mode: extracted.mode, includedInPrompt: true, text: extracted.text.trim(), reason: null as string | null };
+  } catch (error) {
+    return { mode: "path_only_reference" as const, includedInPrompt: false, text: null, reason: error instanceof Error ? error.message : String(error) };
+  }
 }
 
 test("PowerPoint attachment text follows presentation relationship order, excluding orphan slides", async (t) => {
@@ -125,17 +119,6 @@ test("Excel attachment text follows named workbook sheets and shared-string rela
 });
 
 for (const kind of ["pptx", "xlsx"] as const) {
-  test(`${kind}: more than 500 referenced parts remain readable within extraction memory`, async (t) => {
-    const withinLimit = await attachment(t, kind, officeFixture(kind, 500));
-    assert.equal(withinLimit.mode, "full_extracted_text");
-    assert.match(withinLimit.text!, /MARKER_500_END/);
-    assert.ok(withinLimit.estimatedTokens < withinLimit.budgetTokens);
-    const overLimit = await attachment(t, kind, officeFixture(kind, 501));
-    assert.equal(overLimit.mode, "full_extracted_text");
-    assert.equal(overLimit.includedInPrompt, true);
-    assert.match(overLimit.text!, /MARKER_501_END/);
-  });
-
   const main = kind === "pptx" ? "ppt/presentation.xml" : "xl/workbook.xml";
   const part = kind === "pptx" ? "ppt/slides/slide2.xml" : "xl/worksheets/sheet2.xml";
   const rels = kind === "pptx" ? "ppt/_rels/presentation.xml.rels" : "xl/_rels/workbook.xml.rels";
@@ -252,9 +235,3 @@ test("invalid XML encoding produces a path-only attachment instead of replacemen
   assert.match(loaded.reason!, /not valid UTF-8 XML/);
 });
 
-test("valid deflated Office packages retain complete UTF-8 text including a BOM", async () => {
-  const archive = officeFixture("pptx", 1);
-  archive.file("ppt/slides/slide1.xml", `\ufeff${await archive.file("ppt/slides/slide1.xml")!.async("string")}`);
-  const loaded = await readableAttachmentText("compressed.pptx", await archive.generateAsync({ type: "nodebuffer", compression: "DEFLATE" }));
-  assert.equal(loaded.text, "Slide 1\n\nMARKER_1_END");
-});

@@ -16,7 +16,6 @@ import {
   ampleFileAutomationMessagePlaceholders,
   ampleFileAutomationProposalFileSuffix,
   ampleFileAutomationReferencedConnectedFolderIds,
-  ampleFileAutomationRetiredFeature,
   ampleFileAutomationTriggerCatchesUp,
   contentAddressedAmpleFileAutomationDeclaration,
 } from "../src/local/automations/automation-declarations.js";
@@ -158,20 +157,6 @@ test("digests pin the exact declaration independent of field order", () => {
   assert.notEqual(ampleFileAutomationDigest(edited), ampleFileAutomationDigest(declaration), "any message edit changes the digest");
   const renamed = declarationFromAmpleFileAutomationProposal(normalizeAmpleFileAutomationProposal(proposalValue), "automation-87654321");
   assert.notEqual(ampleFileAutomationDigest(renamed), ampleFileAutomationDigest(declaration));
-});
-
-test("on-settled triggers are retired and refused by name", () => {
-  // Their only sources were Check runs and Connected Folder app automation
-  // runs, which AmpleFile does not have.
-  const settled = (source: Record<string, unknown>) => mutated((value) => {
-    value.automation.trigger = { kind: "on-settled", source };
-  });
-  assert.throws(() => normalizeAmpleFileAutomationProposal(settled({ kind: "check-run", connectedFolder: collectorConnectedFolder })), /on-settled is retired: it waits for a Check run/);
-  assert.throws(
-    () => normalizeAmpleFileAutomationProposal(settled({ kind: "app-automation-run", connectedFolder: collectorConnectedFolder, appId: "collector", appAutomationId: "collect" })),
-    /on-settled is retired: it waits for a Connected Folder app's automation/,
-  );
-  assert.throws(() => normalizeAmpleFileAutomationProposal(settled({ kind: "assistant-turn", connectedFolder: collectorConnectedFolder })), /on-settled is retired/);
 });
 
 test("version 2 admits explicit-offset one-time triggers and keeps their time-sensitive horizon out of stable parsing", () => {
@@ -337,7 +322,7 @@ test("unknown kinds, versions, fields, and unpinned references fail closed", () 
   })), /chat, files, or agent/);
   assert.throws(() => normalizeAmpleFileAutomationProposal(mutated((value) => {
     value.automation.steps[2] = { id: "verify", kind: "check", connectedFolder: publisherConnectedFolder, check: "check-12345678" };
-  })), /kind check is retired/);
+  })), /kind must be chat/);
   assert.throws(() => normalizeAmpleFileAutomationProposal(mutated((value) => {
     value.automation.steps[1].from = { kind: "glob", pattern: "**/*.md" };
   })), /paths, tree, or step-created-files/);
@@ -489,38 +474,6 @@ test("an agent-step-only automation names only the Connected Folder its trigger 
   assert.equal(ampleFileAgentStepOnly.automation.steps.length, 1);
 });
 
-test("a stored declaration that names a retired Check or app feature is recognized without parsing anything else", () => {
-  const stored = (overrides: Record<string, unknown>) => ({
-    kind: "amplefile.automation",
-    version: 1,
-    id: "automation-12345678",
-    title: "Stored",
-    createdBy: "assistant",
-    createdAt: "2026-08-10T17:00:00.000Z",
-    trigger: { kind: "manual" },
-    steps: [{ id: "notify", kind: "chat", connectedFolder: manuscriptConnectedFolder, message: "Mention {{trigger.findings}} literally." }],
-    ...overrides,
-  });
-  assert.equal(ampleFileAutomationRetiredFeature(stored({})), null, "versions 1-3 send messages as literal text");
-  assert.equal(ampleFileAutomationRetiredFeature(stored({ version: 3, steps: "damaged" })), null, "other damage is not mistaken for a retired feature");
-  assert.match(ampleFileAutomationRetiredFeature(stored({
-    steps: [{ id: "verify", kind: "check", connectedFolder: manuscriptConnectedFolder }],
-  })) ?? "", /runs a Check/);
-  assert.match(ampleFileAutomationRetiredFeature(stored({
-    trigger: { kind: "on-settled", source: { kind: "check-run", connectedFolder: manuscriptConnectedFolder } },
-  })) ?? "", /waits for a Check run/);
-  assert.match(ampleFileAutomationRetiredFeature(stored({
-    trigger: { kind: "on-settled", source: { kind: "app-automation-run", connectedFolder: manuscriptConnectedFolder, appId: "collector", appAutomationId: "collect" } },
-  })) ?? "", /Connected Folder app's automation/);
-  assert.match(ampleFileAutomationRetiredFeature(stored({
-    trigger: { kind: "on-settled", source: "damaged" },
-  })) ?? "", /no longer has that trigger/);
-  assert.match(ampleFileAutomationRetiredFeature(stored({
-    version: 4,
-    steps: [{ id: "tell", kind: "agent", message: "{{ trigger.findings }}" }],
-  })) ?? "", /trigger\.findings/);
-  assert.equal(ampleFileAutomationRetiredFeature(null), null);
-});
 
 // Version 5 (docs/automations.md): a folder-change
 // trigger may opt into one catch-up with `"ifMissed": "run"`. The field is

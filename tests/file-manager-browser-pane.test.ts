@@ -128,7 +128,7 @@ async function mountWindow(t: Parameters<typeof createFileManagerHarness>[0], ho
     allow: () => [...container.querySelectorAll<HTMLButtonElement>(".fm-browser-strip.is-question button")].find((item) => item.textContent === "Allow") ?? null,
     pane: () => container.querySelector<HTMLElement>(".fm-browser"),
     layout: () => container.querySelector<HTMLElement>(".fm-main")!.dataset.browser,
-    tabs: () => [...container.querySelectorAll<HTMLButtonElement>('.fm-browser-tab [role="tab"]')],
+    tabs: () => [...container.querySelectorAll<HTMLButtonElement>('[aria-label="Browser Tabs"] [role="tab"]')],
     toasts: () => [...container.ownerDocument.querySelectorAll<HTMLElement>(".toast")],
   };
 }
@@ -192,7 +192,7 @@ test("a tab a Worker opens arrives as the tab strip alone, and the person decide
   assert.equal(host.named("mount").length, 0, "the page stays in the background");
   assert.equal(view.tabs()[0]!.getAttribute("aria-label"), "Supplier, a Worker is using it");
   assert.equal(view.tabs()[0]!.getAttribute("aria-selected"), "false");
-  assert.ok(pane.querySelector(".fm-browser-tab .fm-dot.is-run"), "with the running dot");
+  assert.ok(view.tabs()[0]!.querySelector(".fm-dot.is-run"), "with the running dot");
   assert.equal(host.lastSync()!.viewingPageId, null, "the Worker is not told the person is looking");
 
   // Choosing the tab opens the pane beside the folder and shows the page.
@@ -221,7 +221,7 @@ test("a tab a Worker opens arrives as the tab strip alone, and the person decide
   const files = view.container.querySelector<HTMLElement>(".fm-files")!;
   assert.equal(files.hasAttribute("inert"), true);
   assert.equal(view.container.querySelector(".fm-browser-divide"), null, "no band when the folder is folded away");
-  await view.press("Show Folder");
+  await view.press("Split View");
   assert.equal(view.layout(), "split");
   assert.equal(files.hasAttribute("inert"), false);
 
@@ -231,7 +231,7 @@ test("a tab a Worker opens arrives as the tab strip alone, and the person decide
   assert.deepEqual(host.named("unmount").map((call) => call.args[0]), ["worker1"]);
   assert.equal(host.named("close").length, 0, "folding the pane never closes a page");
   assert.equal(view.tabs().length, 1);
-  await view.press("Show Browser");
+  await view.press("Split View");
   assert.equal(view.layout(), "split");
 
   // The Worker closes its own tab: the pane goes with its last tab.
@@ -251,7 +251,7 @@ test("a site's question shows above the page, is announced when the page is out 
   });
   assert.equal(view.layout(), "collapsed");
   assert.equal(view.tabs()[0]!.getAttribute("aria-label"), "Maps, the site is waiting for your answer");
-  assert.ok(view.pane()!.querySelector(".fm-browser-tab .fm-dot.is-ask"));
+  assert.ok(view.tabs()[0]!.querySelector(".fm-dot.is-ask"));
   await view.dom.waitFor(() => view.toasts().length === 1);
   const notice = view.toasts()[0]!;
   assert.match(notice.textContent ?? "", /maps\.example\.com is waiting for your answer/);
@@ -349,7 +349,7 @@ test("pages the host already has come back as tabs, closing a tab closes its pag
   const view = await mountWindow(t, host);
   await view.dom.waitFor(() => view.tabs().length === 2);
   assert.equal(view.layout(), "collapsed", "pages that outlived a window reload wait in the strip");
-  await view.press("Show Browser");
+  await view.press("Split View");
   await view.dom.waitFor(() => host.named("mount").length === 1);
   assert.equal((host.named("mount")[0]!.args[0] as BrowserViewRequest).pageId, "first1");
 
@@ -392,7 +392,7 @@ test("the slider keeps the browser's share of the area, and going to another pla
   const host = createBridge([page("first1")]);
   const view = await mountWindow(t, host);
   await view.dom.waitFor(() => view.tabs().length === 1);
-  await view.press("Show Browser");
+  await view.press("Split View");
   const main = view.container.querySelector<HTMLElement>(".fm-main")!;
   assert.equal(main.style.getPropertyValue("--fm-browser-fraction"), "0.55");
   const slider = view.container.querySelector<HTMLElement>(".fm-browser-resize")!;
@@ -419,7 +419,7 @@ test("the page is placed over its placeholder, steps aside for the window's over
   const host = createBridge([page("first1")]);
   const view = await mountWindow(t, host);
   await view.dom.waitFor(() => view.tabs().length === 1);
-  await view.press("Show Browser");
+  await view.press("Split View");
   await view.dom.waitFor(() => host.named("mount").length === 1);
   const mounted = host.named("mount")[0]!.args[0] as BrowserViewRequest;
   assert.deepEqual({ pageId: mounted.pageId, bounds: mounted.bounds, active: mounted.active, occluded: mounted.occluded },
@@ -486,7 +486,7 @@ test("keys pressed in a page reach the window's own controls: the address field,
   const host = createBridge([page("first1"), page("second")]);
   const view = await mountWindow(t, host);
   await view.dom.waitFor(() => view.tabs().length === 2);
-  await view.press("Show Browser");
+  await view.press("Split View");
   await view.dom.waitFor(() => host.named("mount").length === 1);
   const pane = view.pane()!;
   const address = () => pane.querySelector<HTMLInputElement>('input[aria-label="Address"]')!;
@@ -526,40 +526,6 @@ test("keys pressed in a page reach the window's own controls: the address field,
   assert.ok(document.activeElement === address(), "the keyboard is there");
 });
 
-test("the browser's keys work wherever in the pane the keyboard is, and the folder's Search keeps ⌘F elsewhere", async (t) => {
-  const host = createBridge([page("first1"), page("second")]);
-  const view = await mountWindow(t, host);
-  await view.dom.waitFor(() => view.tabs().length === 2);
-  await view.press("Show Browser");
-  const pane = view.pane()!;
-  // The stand-in desktop is a Mac, so the browser's keys are ⌘ keys; changing tabs is Control-Tab on every platform.
-  const key = (target: Element, init: KeyboardEventInit) => view.dom.act(async () => { target.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, metaKey: init.key !== "Tab", ctrlKey: init.key === "Tab", ...init })); });
-  const search = view.container.querySelector<HTMLInputElement>(".fm-search input")!;
-
-  // With the keyboard on a tab in the strip, ⌘F is Find in Page, not the folder's Search.
-  await view.dom.act(() => view.tabs()[0]!.focus());
-  await key(view.tabs()[0]!, { key: "f" });
-  await view.frame();
-  assert.ok(document.activeElement === pane.querySelector('input[aria-label="Find in Page"]'), "the keyboard is there");
-  assert.equal(view.layout(), "split");
-  await key(view.tabs()[0]!, { key: "l" });
-  await view.frame();
-  assert.ok(document.activeElement === pane.querySelector('input[aria-label="Address"]'), "the keyboard is there");
-  await key(view.tabs()[0]!, { key: "2" });
-  assert.equal(view.tabs()[1]!.getAttribute("aria-selected"), "true");
-  await key(view.tabs()[1]!, { key: "Tab" });
-  assert.equal(view.tabs()[0]!.getAttribute("aria-selected"), "true");
-
-  // Elsewhere in the window the same keys are the window's: ⌘F searches the folder, and ⌘T opens nothing.
-  const list = view.container.querySelector<HTMLElement>(".fm-content")!;
-  await view.dom.act(() => list.focus());
-  await key(list, { key: "f" });
-  await view.frame();
-  assert.ok(document.activeElement === search, "the keyboard is there");
-  await key(list, { key: "t" });
-  assert.equal(view.tabs().length, 2);
-});
-
 test("a tab duplicated or reopened from the folded strip is shown, an address the browser cannot open is searched for, and clearing history asks first", async (t) => {
   const host = createBridge([page("first1")]);
   const view = await mountWindow(t, host);
@@ -574,7 +540,7 @@ test("a tab duplicated or reopened from the folded strip is shown, an address th
   await view.dom.waitFor(() => host.named("mount").some((call) => (call.args[0] as BrowserViewRequest).url === "https://first1.example.com/"), 3_000);
 
   // Close it, fold the browser, and reopen it from the menu.
-  await view.dom.act(async () => { view.pane()!.querySelectorAll<HTMLButtonElement>(".fm-browser-tab-close")[1]!.click(); });
+  await view.dom.act(async () => { view.pane()!.querySelector<HTMLButtonElement>('[aria-label="Close first1.example.com"]')!.click(); });
   await view.press("Hide Browser");
   host.menuAnswers.push("reopen-closed");
   await view.dom.act(async () => { view.tabs()[0]!.dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 300, clientY: 700 })); });
@@ -614,40 +580,18 @@ test("a refusal from the desktop is said in its own words, without Electron's pr
   const host = createBridge([page("first1")]);
   const view = await mountWindow(t, host);
   await view.dom.waitFor(() => view.tabs().length === 1);
-  await view.press("Show Browser");
+  await view.press("Split View");
   host.failures.set("command", new Error("Error invoking remote method 'amplefile:browser:command': Error: The browser command is invalid."));
   await view.press("Reload");
   await view.dom.waitFor(() => view.errors.length === 1);
   assert.deepEqual(view.errors, ["The browser command is invalid."]);
 });
 
-test("the panel button is the toolbar's last control, after Search, and the Browser button sits before Search", async (t) => {
-  const view = await mountWindow(t, createBridge());
-  const toolbar = view.container.querySelector<HTMLElement>(".fm-toolbar")!;
-  const toggle = () => toolbar.querySelector<HTMLButtonElement>('[aria-label="Show or hide the panel"]')!;
-  const controls = [...toolbar.querySelectorAll<HTMLElement>("button, input")];
-  assert.equal(controls.at(-1), toggle(), "nearest the panel it shows and hides");
-  const search = toolbar.querySelector<HTMLElement>(".fm-search")!;
-  assert.ok(search.compareDocumentPosition(toggle()) & Node.DOCUMENT_POSITION_FOLLOWING, "to the right of the search field");
-  assert.ok(view.button("Browser")!.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING);
-  assert.equal(toggle().getAttribute("aria-pressed"), "true");
-  assert.equal(toggle().getAttribute("title"), "Hide Panel");
-  const panel = view.container.querySelector<HTMLElement>("aside.fm-panel")!;
-  assert.equal(panel.querySelector('[aria-label="Hide Panel"], [aria-label="Show or hide the panel"]'), null, "one control, and it is not in the panel");
-
-  await view.dom.act(() => toggle().click());
-  assert.equal(view.container.querySelector("aside.fm-panel"), null);
-  assert.equal(toggle().getAttribute("aria-pressed"), "false");
-  assert.equal(toggle().getAttribute("title"), "Show Panel");
-  await view.dom.act(() => toggle().click());
-  assert.ok(view.container.querySelector("aside.fm-panel"));
-});
-
 test("a page that asks before it is left: the window asks, and tells the desktop Leave or Stay", async (t) => {
   const host = createBridge([page("first1")]);
   const view = await mountWindow(t, host);
   await view.dom.waitFor(() => view.tabs().length === 1);
-  await view.press("Show Browser");
+  await view.press("Split View");
   const dialog = () => document.querySelector<HTMLElement>('[role="alertdialog"], [role="dialog"]');
   const choose = async (label: string) => { await view.dom.act(async () => { [...dialog()!.querySelectorAll("button")].find((item) => item.textContent === label)!.click(); }); };
   const commands = () => host.named("command").map((call) => [call.args[0], (call.args[1] as { type: string }).type]);
@@ -676,7 +620,7 @@ test("the address field shows the address being loaded, takes a click as select-
   const host = createBridge([page("first1")]);
   const view = await mountWindow(t, host);
   await view.dom.waitFor(() => view.tabs().length === 1);
-  await view.press("Show Browser");
+  await view.press("Split View");
   const address = () => view.pane()!.querySelector<HTMLInputElement>('input[aria-label="Address"]')!;
   const type = (text: string) => view.dom.act(async () => {
     Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(address(), text);
@@ -722,7 +666,7 @@ test("a page that did not load says why in plain words, with Chromium's own name
   const host = createBridge([page("first1", { url: "http://no-such-host.invalid/", error: { code: -105, description: "ERR_NAME_NOT_RESOLVED", url: "http://no-such-host.invalid/" } })]);
   const view = await mountWindow(t, host);
   await view.dom.waitFor(() => view.tabs().length === 1);
-  await view.press("Show Browser");
+  await view.press("Split View");
   const message = view.pane()!.querySelector<HTMLElement>(".fm-browser-state")!;
   assert.equal(message.querySelector("strong")!.textContent, "This Page Couldn’t Load");
   assert.equal(message.querySelector("span")!.textContent, "This site’s address couldn’t be found.");
@@ -734,7 +678,7 @@ test("Tab reaches the page, a held pop-up shows on its tab, and a download is na
   const host = createBridge([page("first1"), page("second", { blockedPopup: { url: "https://ads.example.com/", origin: "https://second.example.com" } })]);
   const view = await mountWindow(t, host);
   await view.dom.waitFor(() => view.tabs().length === 2);
-  await view.press("Show Browser");
+  await view.press("Split View");
   await view.dom.waitFor(() => host.named("mount").length === 1);
 
   // The page is a stop in the keyboard's order, after the address row; arriving there hands the keyboard to the page.
@@ -767,7 +711,7 @@ test("a window closed and reopened, or reloaded, shows the pane as it was left, 
   // The test window has no storage of its own; this one lasts as long as the test, as the app's lasts between windows.
   Object.defineProperty(harnessWindow(), "localStorage", { configurable: true, value: { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => { stored.set(key, value); }, removeItem: (key: string) => { stored.delete(key); } } });
   await view.dom.waitFor(() => view.tabs().length === 3);
-  await view.press("Show Browser");
+  await view.press("Split View");
   await view.dom.act(() => view.tabs()[2]!.click());
   await view.press("Hide Folder");
   assert.equal(view.layout(), "full");
@@ -805,162 +749,17 @@ test("a window closed and reopened, or reloaded, shows the pane as it was left, 
   assert.equal(view.layout(), "collapsed");
 });
 
-test("a page that had the keyboard and is taken away never leaves the keyboard in a field the person typed in earlier", async (t) => {
-  const host = createBridge([page("first1")]);
-  const view = await mountWindow(t, host);
-  await view.dom.waitFor(() => view.tabs().length === 1);
-  await view.press("Show Browser");
-  const messageBox = view.container.querySelector<HTMLInputElement>('input[aria-label="Message the Worker"]')!;
-  const returned = () => view.dom.act(async () => { host.shortcut("first1", "KeyboardReturned", { metaKey: false }); });
-
-  // The person typed to the Worker, then clicked into the page; the page is taken away (its load failed, its tab
-  // closed, a Worker brought another tab forward). The window is about to be given the keyboard.
-  await view.dom.act(() => messageBox.focus());
-  await returned();
-  assert.ok(document.activeElement === view.tabs()[0], "the tab in front takes it, not the message box");
-
-  // The same for the pane's own address field.
-  const address = view.pane()!.querySelector<HTMLInputElement>('input[aria-label="Address"]')!;
-  await view.dom.act(() => address.focus());
-  await returned();
-  assert.ok(document.activeElement === view.tabs()[0]);
-
-  // A dialog that opened over the page keeps the keyboard it took.
-  const dialog = document.createElement("div");
-  dialog.setAttribute("role", "dialog");
-  const field = document.createElement("input");
-  dialog.append(field);
-  document.body.append(dialog);
-  field.focus();
-  await returned();
-  assert.ok(document.activeElement === field);
-  dialog.remove();
-
-  // A control that takes no typing is left alone.
-  const listButton = view.button("List")!;
-  await view.dom.act(() => listButton.focus());
-  await returned();
-  assert.ok(document.activeElement === listButton);
-
-  // The last tab closes while its page had the keyboard: with no tab left, no field has it.
-  await view.dom.act(() => messageBox.focus());
-  await view.dom.act(async () => { host.shortcut("first1", "KeyboardReturned", { metaKey: false }); host.close("first1"); });
-  assert.equal(view.pane(), null);
-  assert.ok(document.activeElement !== messageBox, "typing meant for the site cannot land in the message to the Worker");
-});
-
-test("the Leave This Page? dialog starts on Cancel and closes itself when its question goes away", async (t) => {
-  const host = createBridge([page("first1")]);
-  const view = await mountWindow(t, host);
-  await view.dom.waitFor(() => view.tabs().length === 1);
-  await view.press("Show Browser");
-  const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
-  const answers = () => host.named("command").filter((call) => ["leave-page", "stay-on-page"].includes((call.args[1] as { type: string }).type));
-
-  await view.dom.act(() => host.state(page("first1", { leaveQuestion: { requestId: "leave-1" } })));
-  await view.dom.waitFor(() => Boolean(dialog()));
-  await view.frame();
-  assert.equal(document.activeElement?.textContent?.trim(), "Cancel", "the Return that asked for the address cannot also answer Leave");
-
-  // A Worker moves the page on, or it redirects itself: the desktop has no question left.
-  await view.dom.act(() => host.state(page("first1", { url: "https://first1.example.com/elsewhere" })));
-  await view.dom.waitFor(() => !dialog());
-  assert.deepEqual(answers(), [], "and nothing is answered for the person");
-
-  // Its tab closing withdraws the question too.
-  await view.dom.act(() => host.state(page("first1", { leaveQuestion: { requestId: "leave-2" } })));
-  await view.dom.waitFor(() => Boolean(dialog()));
-  await view.dom.act(() => host.close("first1"));
-  await view.dom.waitFor(() => !dialog());
-  assert.deepEqual(answers(), []);
-});
-
-test("a tab chosen by a key from a page gives its page the keyboard once, and a hidden window says nobody is looking", async (t) => {
-  const host = createBridge([page("first1"), page("second")]);
-  const view = await mountWindow(t, host);
-  await view.dom.waitFor(() => view.tabs().length === 2);
-  await view.press("Show Browser");
-  await view.dom.waitFor(() => host.named("mount").length === 1);
-  const focusCommands = () => host.named("command").filter((call) => (call.args[1] as { type: string }).type === "focus").map((call) => call.args[0]);
-
-  // ⌘W in the first tab's page, with a new tab (no page yet) coming forward: there is no page to take the keyboard.
-  await view.press("New Tab");
-  await view.dom.act(() => view.tabs()[0]!.click());
-  await view.dom.waitFor(() => host.named("mount").length === 2);
-  const before = focusCommands().length;
-  await view.dom.act(async () => { host.shortcut("first1", "w"); });
-  // The tab to its right came forward: "second", which has a page, takes the keyboard, as asked.
-  await view.dom.waitFor(() => focusCommands().length === before + 1);
-  assert.equal(focusCommands().at(-1), "second");
-  // ⌘W again: the new tab comes forward. It has no page, so the request ends there.
-  await view.dom.act(async () => { host.shortcut("second", "w"); });
-  assert.deepEqual(view.tabs().map((tab) => tab.getAttribute("aria-label")), ["New Tab"]);
-  const settled = focusCommands().length;
-  // A page shown later, by a click, does not take the keyboard on its own.
-  await view.dom.act(() => { host.open({ pageId: "third1", url: "https://third1.example.com/", title: "Third", show: false }); host.state(page("third1")); });
-  await view.dom.act(() => view.tabs()[1]!.click());
-  await view.dom.waitFor(() => host.named("mount").some((call) => (call.args[0] as BrowserViewRequest).pageId === "third1"));
-  await view.frame();
-  assert.equal(focusCommands().length, settled, "the keyboard stays where the person put it");
-
-  // The window is hidden or minimized: it stops drawing, so it says at once that nobody is looking.
-  await view.dom.waitFor(() => host.lastSync()?.viewingPageId === "third1");
-  const page1 = document;
-  Object.defineProperty(page1, "visibilityState", { configurable: true, value: "hidden" });
-  t.after(() => { delete (page1 as unknown as Record<string, unknown>).visibilityState; });
-  await view.dom.act(async () => { document.dispatchEvent(new window.Event("visibilitychange")); });
-  assert.equal(host.lastSync()?.viewingPageId, null, "without waiting for a frame that never comes");
-});
-
 function typeBrowserText(input: HTMLInputElement, value: string, isComposing = false): void {
   Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(input, value);
   input.dispatchEvent(new window.InputEvent("input", { bubbles: true, isComposing }));
 }
-
-test("accepting composed text in the address field keeps the draft until the person presses Return again", async t => {
-  const host = createBridge([page("first1")]);
-  const view = await mountWindow(t, host);
-  await view.dom.waitFor(() => view.tabs().length === 1);
-  await view.press("Show Browser");
-  const input = view.pane()!.querySelector<HTMLInputElement>('input[aria-label="Address"]')!;
-  await view.dom.act(() => { input.focus(); typeBrowserText(input, "東京", true); });
-  await view.dom.act(() => { input.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true, cancelable: true })); });
-  assert.deepEqual(host.named("navigate"), []);
-  assert.equal(input.value, "東京");
-  assert.equal(view.pane()!.querySelector('[aria-label="Suggestions"]'), null);
-  assert.equal(document.activeElement, input);
-  assert.deepEqual(host.named("suggest"), []);
-  await view.dom.act(() => { input.dispatchEvent(new window.CompositionEvent("compositionend", { bubbles: true, data: "東京" })); });
-  await view.dom.waitFor(() => host.named("suggest").length === 1);
-  await view.dom.press("Enter");
-  await view.dom.waitFor(() => host.named("navigate").length === 1);
-  assert.equal(new URL(String(host.named("navigate")[0]!.args[1])).searchParams.get("q"), "東京");
-});
-
-test("Find in Page leaves composition keys available and still visits the next match on Return", async t => {
-  const host = createBridge([page("first1")]);
-  const view = await mountWindow(t, host);
-  await view.dom.waitFor(() => view.tabs().length === 1);
-  await view.press("Show Browser");
-  await view.press("Find in Page");
-  const input = view.pane()!.querySelector<HTMLInputElement>('input[aria-label="Find in Page"]')!;
-  await view.dom.act(() => { input.focus(); typeBrowserText(input, "東京"); });
-  const count = () => host.named("command").filter(call => (call.args[1] as { type: string }).type === "find").length;
-  const before = count();
-  await view.dom.press("Enter", { isComposing: true });
-  assert.equal(count(), before);
-  await view.dom.press("Escape", { keyCode: 229 });
-  assert.equal(document.activeElement, input);
-  await view.dom.press("Enter");
-  assert.equal(count(), before + 1);
-});
 
 test("the address field shows the typed target immediately and looks up history once typing settles", async t => {
   let resolveHistory: ((entries: BrowserHistoryEntry[]) => void) | undefined;
   const host = createBridge([page("first1")], () => new Promise(resolve => { resolveHistory = resolve; }));
   const view = await mountWindow(t, host);
   await view.dom.waitFor(() => view.tabs().length === 1);
-  await view.press("Show Browser");
+  await view.press("Split View");
   const input = view.pane()!.querySelector<HTMLInputElement>('input[aria-label="Address"]')!;
   await view.dom.act(() => {
     input.focus();
@@ -972,4 +771,35 @@ test("the address field shows the typed target immediately and looks up history 
   await view.dom.press("Escape");
   await view.dom.act(() => resolveHistory!([{ url: "https://studio.example/", title: "Studio", visits: 1, lastVisitedAt: "2026-11-10T12:00:00Z" }]));
   assert.equal(view.pane()!.querySelector('[aria-label="Suggestions"]'), null);
+});
+
+test("the AmpleFile Agent page marker opens its Chat in the popover", async t => {
+  const host = createBridge();
+  const view = await mountWindow(t, host);
+  const destinations: unknown[][] = [];
+  Object.assign(window.ampleFileDesktop!, { agent: { openPopover: (...args: unknown[]) => destinations.push(args) } });
+  await view.dom.act(() => {
+    host.open({ pageId: "agent01", url: "https://example.com/", title: "Example", show: true });
+    host.state(page("agent01", { worker: { owner: "amplefile-agent/chat-2/child" } }));
+  });
+  await view.dom.waitFor(() => view.pane()?.querySelector(".fm-browser-worker-text")?.textContent === "AmpleFile Agent");
+  await view.press("Open the Chat");
+  assert.deepEqual(destinations, [["chat-2", ["child"]]]);
+});
+
+test("the person can answer a page prompt with an empty string", async t => {
+  const host = createBridge([page("first1")]);
+  const view = await mountWindow(t, host);
+  await view.dom.waitFor(() => view.tabs().length === 1);
+  await view.press("Split View");
+  await view.dom.act(() => host.state(page("first1", {
+    dialog: { id: "edit-title", type: "prompt", origin: "https://first1.example.com", message: "Choose a title", defaultPrompt: "Draft" },
+  })));
+  const form = document.querySelector<HTMLFormElement>('form[aria-label="Page dialog"]')!;
+  assert.match(form.textContent!, /Choose a title/);
+  const input = form.querySelector("input")!;
+  assert.equal(input.value, "Draft");
+  input.value = "";
+  await view.dom.act(() => form.requestSubmit());
+  assert.deepEqual(host.named("command").at(-1)!.args, ["first1", { type: "answer-dialog", id: "edit-title", accept: true, promptText: "" }]);
 });

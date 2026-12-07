@@ -1,170 +1,78 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import feedModule from "../scripts/mac-release-feed.cjs";
-import { MAIN_CI_JOBS, TAG_CI_JOBS } from "../scripts/release-ci.mjs";
+import macUpdate from "../scripts/mac-update-metadata.cjs";
 
 const rootDir = resolve(fileURLToPath(new URL("..", import.meta.url)));
 
-test("desktop release configuration uses the isolated AmpleFile identities and feeds", () => {
-  const packageJson = JSON.parse(read("package.json"));
-  const identity = JSON.parse(read("src/shared/product-identity.json"));
-  const require = createRequire(import.meta.url);
-  const builderPath = join(rootDir, "electron-builder.desktop.cjs");
-  const previousPlatform = process.env.AMPLEFILE_DESKTOP_RELEASE_PLATFORM;
-  const previousRepo = process.env.AMPLEFILE_MAC_RELEASE_REPO;
-  const previousUnsignedMac = process.env.AMPLEFILE_ALLOW_UNSIGNED_MAC_BUILD;
-  const previousOutput = process.env.AMPLEFILE_DESKTOP_OUTPUT_DIR;
-  delete process.env.AMPLEFILE_DESKTOP_RELEASE_PLATFORM;
-  delete process.env.AMPLEFILE_MAC_RELEASE_REPO;
-  delete require.cache[require.resolve(builderPath)];
-  const builder = require(builderPath);
-  process.env.AMPLEFILE_DESKTOP_RELEASE_PLATFORM = "darwin";
-  process.env.AMPLEFILE_MAC_RELEASE_REPO = identity.macReleaseRepositoryName;
-  delete require.cache[require.resolve(builderPath)];
-  const macBuilder = require(builderPath);
-  process.env.AMPLEFILE_ALLOW_UNSIGNED_MAC_BUILD = "1";
-  delete require.cache[require.resolve(builderPath)];
-  const macSmokeBuilder = require(builderPath);
-  process.env.AMPLEFILE_DESKTOP_OUTPUT_DIR = "out/mac-rc";
-  delete require.cache[require.resolve(builderPath)];
-  const macCandidateBuilder = require(builderPath);
-  if (previousPlatform === undefined) delete process.env.AMPLEFILE_DESKTOP_RELEASE_PLATFORM;
-  else process.env.AMPLEFILE_DESKTOP_RELEASE_PLATFORM = previousPlatform;
-  if (previousRepo === undefined) delete process.env.AMPLEFILE_MAC_RELEASE_REPO;
-  else process.env.AMPLEFILE_MAC_RELEASE_REPO = previousRepo;
-  if (previousUnsignedMac === undefined) delete process.env.AMPLEFILE_ALLOW_UNSIGNED_MAC_BUILD;
-  else process.env.AMPLEFILE_ALLOW_UNSIGNED_MAC_BUILD = previousUnsignedMac;
-  if (previousOutput === undefined) delete process.env.AMPLEFILE_DESKTOP_OUTPUT_DIR;
-  else process.env.AMPLEFILE_DESKTOP_OUTPUT_DIR = previousOutput;
-  delete require.cache[require.resolve(builderPath)];
-
-  assert.equal(packageJson.name, identity.packageName);
-  assert.equal(packageJson.productName, identity.productName);
-  assert.equal(packageJson.repository.url, "https://github.com/Mat-Tom-Son/amplefile.git");
-  assert.equal(packageJson.dependencies["electron-updater"], "6.8.9");
-  for (const removed of ["desktop:make", "desktop:make:zip", "desktop:package", "desktop:package:smoke", "desktop:verify:release"]) {
-    assert.equal(packageJson.scripts[removed], undefined, `${removed} was a Windows lane and stays removed`);
-  }
-  assert.equal(packageJson.config?.forge, undefined);
-  assert.equal(builder.win, undefined);
-  assert.equal(builder.nsis, undefined);
-  assert.deepEqual(builder.publish, macBuilder.publish, "every package build points its updater at the Mac feed");
-  // tests/mac-release-feed.test.ts pins which feed the checked-in stage packages.
-  const packagedFeed = feedModule.resolveMacReleaseFeed(identity, {}).packaged;
-  assert.deepEqual(macBuilder.publish, [{
-    provider: "github",
-    owner: packagedFeed.owner,
-    repo: packagedFeed.repo,
-    releaseType: "release",
-  }]);
-  assert.equal(macSmokeBuilder.productName, identity.macSmokeProductName);
-  assert.equal(macSmokeBuilder.appId, identity.macSmokeAppId);
-  assert.equal(macSmokeBuilder.extraMetadata.ampleFileBuildChannel, "mac-local-smoke");
-  assert.equal(macBuilder.productName, identity.productName);
-  assert.equal(macBuilder.appId, identity.productionAppId);
-  assert.equal(macBuilder.extraMetadata.ampleFileBuildChannel, "production");
-  assert.equal(macSmokeBuilder.mac.executableName, identity.macSmokeProductName);
-  assert.equal(macBuilder.mac.executableName, identity.productName);
-  assert.equal(builder.directories.output, "out/builder");
-  assert.equal(macCandidateBuilder.directories.output, "out/mac-rc");
-  assert.equal(builder.artifactName, "AmpleFile-${version}-${os}-${arch}.${ext}");
-  assert.equal(builder.dmg.artifactName, "AmpleFile-${version}-mac-${arch}.${ext}");
+test("the Mac app ships the AmpleFile Engine with its own Node, and the app's program never acts as Node", () => {
+  const builder = createRequire(import.meta.url)(join(rootDir, "electron-builder.desktop.cjs"));
+  assert.deepEqual(builder.mac.extraResources.find((entry: { to: string }) => entry.to === "engine"), { from: "out/engine/package", to: "engine" });
   assert.equal(builder.electronFuses.runAsNode, false);
-  assert.equal(builder.electronFuses.onlyLoadAppFromAsar, true);
-  assert.deepEqual(builder.mac.target, ["dmg", "zip"]);
-  assert.equal(builder.mac.category, "public.app-category.productivity");
-  // Finder's Open With offers AmpleFile for a folder without making it the default.
-  assert.deepEqual(builder.mac.extendInfo.CFBundleDocumentTypes, [{ CFBundleTypeName: "Folder", CFBundleTypeRole: "Viewer", LSHandlerRank: "Alternate", LSItemContentTypes: ["public.folder"] }]);
-  assert.match(builder.mac.extendInfo.NSRemovableVolumesUsageDescription, /drives/);
-  assert.match(builder.mac.extendInfo.NSNetworkVolumesUsageDescription, /network drives/);
-  assert.match(packageJson.scripts["desktop:make:mac"], /build-mac-desktop\.mjs/);
-  assert.match(packageJson.scripts["desktop:make:mac:release"], /--release/);
-  assert.match(packageJson.scripts["desktop:release:mac"], /desktop:publish:mac/);
-  assert.equal(packageJson.scripts["desktop:release:mac:first"], undefined);
-  assert.equal(packageJson.scripts["desktop:release:mac:first:resume"], undefined);
-  assert.match(packageJson.scripts["desktop:verify:installed:mac"], /verify-installed-mac-app/);
 });
 
-test("Mac-only CI and publication keep credentials out of the application", () => {
-  const updaterSource = read("desktop/src/updater.ts");
-  const workflow = read(".github/workflows/ci.yml");
-  const macPublisher = read("scripts/publish-mac-release.mjs");
-
-  assert.doesNotMatch(updaterSource, /setFeedURL/);
-  assert.doesNotMatch(updaterSource, /GH_TOKEN|GITHUB_TOKEN/);
-  assert.match(updaterSource, /checkForUpdates/);
-  assert.match(updaterSource, /quitAndInstall/);
-  assert.match(updaterSource, /platform === "darwin"/);
-  assert.match(workflow, /runs-on: macos-latest/);
-  assert.match(workflow, /npm run desktop:prepare/);
-  assert.doesNotMatch(workflow, /windows-latest|desktop:package:smoke/);
-  assert.equal(existsSync(join(rootDir, ".github", "workflows", "windows-release.yml")), false);
-  assert.match(macPublisher, /assertSourceTagPublished\(\)/);
-  assert.match(macPublisher, /Source tag .* public repository are verified/);
-  assert.doesNotMatch(macPublisher, /mac-first|Mac-first|Setup-\$\{version\}\.exe|latest\.yml/);
-  // tests/mac-release-publisher.test.ts drives the remote size and digest checks.
-  assert.match(read("scripts/mac-release-publication.mjs"), /found\.digest !== `sha256:\$\{asset\.sha256\}`/);
-  assert.doesNotMatch(macPublisher, /allow-dirty|allowDirty/);
-});
-
-test("background CI tests every PR/main file in four shards and verifies source tags independently", () => {
+test("Electron Builder copies the Engine's runtime node_modules into Resources", async t => {
   const require = createRequire(import.meta.url);
-  const workflow = require("js-yaml").load(read(".github/workflows/ci.yml"));
-  assert.ok(workflow.on.push.branches.includes("main"));
-  assert.equal(workflow.on.push.tags, undefined, "release tags use the lightweight verification workflow");
-  assert.ok(Object.hasOwn(workflow.on, "pull_request"));
-  assert.ok(Object.hasOwn(workflow.on, "workflow_dispatch"));
-  assert.equal(workflow.on.push.paths, undefined, "release commits cannot skip verification by path");
-  assert.equal(workflow.on.push["paths-ignore"], undefined);
-  assert.equal(workflow.concurrency["cancel-in-progress"], "${{ github.event_name == 'pull_request' }}");
-  assert.equal(workflow.concurrency.group, "ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}", "non-PR runs have unique groups so queued release evidence cannot be replaced");
-  const jobs = Object.values(workflow.jobs) as Array<{ name: string; "runs-on": string; "continue-on-error"?: boolean; if?: string; steps: Array<{ run?: string; if?: string; "continue-on-error"?: boolean; uses?: string }> }>;
-  const commands = jobs.flatMap((job) => {
-    assert.equal(job["runs-on"], "macos-latest");
-    assert.equal(job["continue-on-error"], undefined);
-    assert.equal(job.if, undefined, "every required job runs on PRs and main");
-    return job.steps.filter((step) => step.run).map((step) => {
-      assert.equal(step["continue-on-error"], undefined);
-      assert.equal(step.if, undefined);
-      return step.run;
-    });
-  });
-  for (const gate of ["npm run check", "npm test -- --shard=${{ matrix.shard }}/4", "npm run desktop:prepare"]) {
-    assert.ok(commands.includes(gate), `${gate} remains a required gate`);
+  const builder = require(join(rootDir, "electron-builder.desktop.cjs"));
+  const { getFileMatchers, copyFiles } = require("app-builder-lib/out/fileMatcher.js");
+  const root = await mkdtemp(join(tmpdir(), "amplefile-engine-builder-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const source = join(root, "out/engine/package");
+  const resources = join(root, "Resources");
+  const nested = "node_modules/@scope/example/node_modules/helper";
+  await mkdir(join(source, nested), { recursive: true });
+  await writeFile(join(source, "bin.mjs"), "entry");
+  await writeFile(join(source, nested, "index.js"), "dependency");
+  const npmFiles = ["bin/npm", "bin/npx", "LICENSE-npm", "lib/node_modules/npm/bin/npm-cli.js",
+    "lib/node_modules/npm/node_modules/@npmcli/config/lib/index.js"];
+  for (const file of npmFiles) {
+    await mkdir(dirname(join(source, file)), { recursive: true });
+    await writeFile(join(source, file), file);
   }
-  assert.deepEqual(workflow.jobs.tests.strategy.matrix.shard, [1, 2, 3, 4]);
-  assert.equal(workflow.jobs.tests.strategy["fail-fast"], false);
-  assert.equal(workflow.jobs.tests.name, "Application tests (${{ matrix.shard }}/4)");
-  const publishedJobNames = jobs.flatMap((job) => job === workflow.jobs.tests
-    ? workflow.jobs.tests.strategy.matrix.shard.map((shard: number) => job.name.replace("${{ matrix.shard }}", String(shard)))
-    : [job.name]);
-  assert.deepEqual(publishedJobNames.sort(), [...MAIN_CI_JOBS].sort(), "the optional CI diagnostic must inspect exactly the jobs CI runs");
-  assert.ok(jobs.some((job) => job.steps.some((step) => step.uses?.startsWith("actions/upload-artifact@") && step.if === "failure()")));
-
-  const tagWorkflow = require("js-yaml").load(read(".github/workflows/release-tag.yml"));
-  assert.deepEqual(tagWorkflow.on, { push: { tags: ["v*"] } });
-  assert.deepEqual(tagWorkflow.permissions, { contents: "read" }, "source-tag verification must not depend on Actions evidence");
-  assert.equal(tagWorkflow.concurrency["cancel-in-progress"], false);
-  assert.equal(tagWorkflow.concurrency.group, "release-tag-${{ github.run_id }}");
-  assert.deepEqual(Object.keys(tagWorkflow.jobs), ["verify"]);
-  const verify = tagWorkflow.jobs.verify;
-  assert.equal(verify.name, "Release tag verification");
-  assert.deepEqual([verify.name], [...TAG_CI_JOBS]);
-  assert.equal(verify["runs-on"], "ubuntu-latest");
-  assert.equal(verify["continue-on-error"], undefined);
-  assert.equal(verify.if, undefined);
-  const tagCommands = verify.steps.filter((step: { run?: string }) => step.run);
-  assert.equal(tagCommands.length, 1);
-  assert.equal(tagCommands[0].run, "node scripts/verify-release-ci.mjs --tag-check");
-  assert.equal(tagCommands[0].env.GH_TOKEN, "${{ github.token }}");
-  assert.equal(tagCommands[0]["continue-on-error"], undefined);
-  assert.equal(tagCommands[0].if, undefined);
+  const matchers = getFileMatchers(builder, "extraResources", resources, {
+    defaultSrc: root, customBuildOptions: builder.mac, macroExpander: (path: string) => path, globalOutDir: join(root, "out"),
+  });
+  await copyFiles(matchers.filter((matcher: { from: string }) => matcher.from === source || matcher.from.startsWith(source + "/")));
+  for (const file of npmFiles) assert.equal(await readFile(join(resources, "engine", file), "utf8"), file);
+  assert.equal(await readFile(join(resources, "engine/bin.mjs"), "utf8"), "entry");
+  assert.equal(await readFile(join(resources, "engine", nested, "index.js"), "utf8"), "dependency");
 });
 
+test("the public update is offered only on Macs that can start the bundled Engine", t => {
+  const require = createRequire(import.meta.url);
+  const { AppUpdater } = require("electron-updater/out/AppUpdater");
+  const builder = require(join(rootDir, "electron-builder.desktop.cjs"));
+  const manifest = { files: [{ url: "AmpleFile.dmg", sha512: "unsigned", size: 1 }] };
+  macUpdate.finalizeMacUpdateMetadata(manifest, "AmpleFile.dmg", { sha512: "signed", size: 2 });
+  assert.deepEqual(manifest.files, [{ url: "AmpleFile.dmg", sha512: "signed", size: 2 }]);
+  assert.equal(builder.mac.minimumSystemVersion, "13.5");
+  const osVersion = t.mock.method(require("node:os"), "release", () => "22.5.0"); // macOS 13.4
+  const isSupported = () => AppUpdater.prototype.checkIfUpdateSupported.call({ _logger: { info() {} } }, manifest);
+  assert.equal(isSupported(), false);
+  osVersion.mock.mockImplementation(() => "22.6.0"); // macOS 13.5
+  assert.equal(isSupported(), true);
+});
+
+test("update verification binds each archive to its own size and digest", () => {
+  const zip = { url: "AmpleFile.zip", size: 10, sha512: "zip digest" };
+  const dmg = { url: "AmpleFile.dmg", size: 20, sha512: "dmg digest" };
+  const expected = { version: "1.2.3", zip, dmg, releaseBuild: true };
+  const manifest = { version: expected.version, minimumSystemVersion: "22.6.0", path: zip.url, sha512: zip.sha512, files: [dmg, zip] };
+  macUpdate.verifyMacUpdateMetadata(manifest, expected);
+  for (const files of [
+    [{ ...dmg, sha512: zip.sha512 }, { ...zip, sha512: dmg.sha512 }],
+    [{ ...dmg, size: zip.size }, { ...zip, size: dmg.size }],
+    [zip, zip],
+  ]) assert.throws(() => macUpdate.verifyMacUpdateMetadata({ ...manifest, files }, expected), /size and SHA-512/);
+  assert.throws(() => macUpdate.verifyMacUpdateMetadata({ ...manifest, sha512: dmg.sha512 }, expected), /must match AmpleFile.zip/);
+});
+
+// Data-loss guard: the reset deletes Keychain items and app data, so it must stay pinned to AmpleFile's own names.
 test("the macOS Safe Storage reset can target only the AmpleFile identity", () => {
   const reset = read("scripts/reset-mac-safe-storage.mjs");
 

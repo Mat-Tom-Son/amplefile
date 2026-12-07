@@ -12,7 +12,7 @@ if (process.platform === "linux") {
   execFileSync(process.execPath, ["scripts/run-tests.mjs", "tests/desktop-cli-request-id.test.ts", "tests/desktop-cli-chat-wait.test.ts", "tests/desktop-cli-automation-wait.test.ts", "tests/desktop-cli-json-errors.test.ts", "tests/desktop-cli-launch-output.test.ts", "tests/desktop-cli-launch-failure.test.ts"], {
     cwd: root, stdio: "inherit", env: { ...process.env, AMPLEFILE_TEST_LINUX_CLI: join(cliTarget, "release/amplefile-cli") },
   });
-  execFileSync("cargo", ["test", "--release", "--locked", "--manifest-path", join(root, "node_modules/@injaneity/pi-computer-use/native/linux/bridge-rs/Cargo.toml")], {
+  execFileSync("cargo", ["test", "--release", "--locked", "--manifest-path", join(root, "desktop/native/linux-computer/Cargo.toml")], {
     cwd: root, stdio: "inherit", env: { ...process.env, CARGO_TARGET_DIR: join(root, "out/linux-computer-target") },
   });
   execFileSync("cargo", ["test", "--release", "--locked", "--manifest-path", join(root, "desktop/native/linux-wayland/Cargo.toml")], {

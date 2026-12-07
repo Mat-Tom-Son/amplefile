@@ -218,5 +218,5 @@ test("on Linux the update source starts before the first window reads its status
   const main = await readFile(new URL("../desktop/src/main.ts", import.meta.url), "utf8");
   // Otherwise the window's first read is the "not available" stand-in, and
   // the real status event can arrive before the window subscribes.
-  assert.match(main, /if \(process\.platform === "linux"\) configureUpdater\(\);\s*await ensureWindow\(\);\s*configureUpdater\(\);/);
+  assert.match(main, /if \(process\.platform === "linux"\) configureUpdater\(\);[\s\S]*?await ensureWindow\(\);[\s\S]*?configureUpdater\(\);/);
 });

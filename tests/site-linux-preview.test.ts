@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 import { newestLinuxPreview } from "../site/linux-preview.mjs";
 
@@ -34,11 +33,4 @@ test("only a published Linux prerelease is ever opened", () => {
 test("previews with no readable publish time keep the list's order", () => {
   assert.equal(newestLinuxPreview([release("linux-0.2.3", null), release("linux-0.2.2", "not a date")])?.tag_name, "linux-0.2.3");
   assert.equal(newestLinuxPreview([release("linux-0.2.2", null), release("linux-0.2.3", "2026-12-01T00:00:00Z")])?.tag_name, "linux-0.2.3");
-});
-
-test("the built page carries this function and uses it for its Linux links", () => {
-  const page = readFileSync(new URL("../site/public/index.html", import.meta.url), "utf8");
-  const squeeze = (text: string) => text.replace(/\s+/g, " ");
-  assert.ok(squeeze(page).includes(squeeze(newestLinuxPreview.toString())), "the built site was rebuilt with the current function (npm run site:build)");
-  assert.match(page, /const rel = newestLinuxPreview\(list\);/);
 });

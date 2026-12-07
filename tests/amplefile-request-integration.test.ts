@@ -7,7 +7,8 @@ import test from "node:test";
 import { createHash } from "node:crypto";
 
 import { appendMessage } from "../src/local/agent/chat-store.js";
-import { PiConversationClient } from "../src/local/agent/pi-client.js";
+import { EngineConversationClient } from "../src/local/engine/engine-conversation-client.js";
+import { startFakeEngineChats } from "./support/engine.js";
 import { AmpleFileTurnStore } from "../src/local/agent/turn-store.js";
 import { AmpleFileRequestStore } from "../src/local/requests/request-store.js";
 import { startLocalApi } from "../src/local/server.js";
@@ -25,20 +26,15 @@ import { ampleFileAgentScopeId } from "../src/local/state-paths.js";
 async function sandboxApi(t: { after: (fn: () => unknown) => void }, stateBase?: string) {
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-request-integration-"));
   t.after(() => rm(sandbox, { recursive: true, force: true }));
-  await mkdir(join(sandbox, "agent", "extensions"), { recursive: true });
-  await writeFile(join(sandbox, "agent", "extensions", "hold.ts"), `export default function (pi) {
-    pi.registerCommand("hold", {
-      description: "Hold a test turn",
-      handler: async () => await new Promise((resolve) => setTimeout(resolve, 200)),
-    });
-  }\n`, "utf8");
-  const provider = { async resolveRuntime() { return { agentDir: join(sandbox, "agent") }; } };
+  // Every turn's harness works a moment and says one thing and ends, reporting nothing it spent.
+  const chats = await startFakeEngineChats((_messageId, send) => { setTimeout(() => { send("turn-item.updated", { id: "m1", type: "assistant_message", text: "Done.", streaming: false }); send("run.updated", { status: "completed" }, false); }, 200); });
+  t.after(() => chats.close());
   const open = (gate?: (event: { connectedFolderId: string; taskId: string }) => Promise<void>) => startLocalApi({
     port: 0,
     stateBase: stateBase ?? join(sandbox, "state"),
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
-    piRuntimeProvider: provider,
+    engine: chats.engine,
     ...(gate ? { beforeAgentPrompt: gate } : {}),
   });
   return { sandbox, open };
@@ -72,7 +68,7 @@ test("every accepted turn creates or joins a request record, and a Connected Fol
     const settledRoot = api.requests.byTaskId(renderer.taskId)!;
     assert.equal(settledRoot.state, "done");
     assert.equal(settledRoot.turns[0]!.state, "succeeded");
-    assert.equal(settledRoot.usage.turns, 0, "an extension command runs no model, so nothing was spent and nothing is invented");
+    assert.equal(settledRoot.usage.turns, 0, "the harness reported no usage, so nothing was spent and nothing is invented");
     assert.ok(settledRoot.settledAt);
 
     // `agent send` from the CLI: kind `agent`, surface `cli`.
@@ -244,10 +240,10 @@ test("parent synthesis preserves a partial child graph despite its latest succee
   const api = await open(async ({ taskId }) => {
     if (!draining) await new Promise<void>((resolve) => pending.set(taskId, resolve));
   });
-  const originalPrompt = PiConversationClient.prototype.prompt;
+  const originalPrompt = EngineConversationClient.prototype.prompt;
   // Generated follow-ups still use the real turn path, but the fixture's
   // extension command lets them complete without a provider connection.
-  PiConversationClient.prototype.prompt = function (_message, context) {
+  EngineConversationClient.prototype.prompt = function (_message, context) {
     return originalPrompt.call(this, "/hold", context);
   };
   const release = async (taskId: string) => {
@@ -297,7 +293,7 @@ test("parent synthesis preserves a partial child graph despite its latest succee
     try {
       await api.close();
     } finally {
-      PiConversationClient.prototype.prompt = originalPrompt;
+      EngineConversationClient.prototype.prompt = originalPrompt;
     }
   }
 });
@@ -365,7 +361,7 @@ test("requests survive a restart: settled ones keep their projection and an orph
     assert.equal(status.request?.requestId, doneRequestId);
     assert.equal(status.request?.phase, "done");
     assert.equal(status.request?.state, "done");
-    assert.equal(status.request?.reply?.content, "Command completed.");
+    assert.equal(status.request?.reply?.content, "Done.");
 
     // The orphan reconciled from the turn journal: failed, marked as
     // recovered at startup, and never dispatched again.

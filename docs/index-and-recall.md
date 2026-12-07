@@ -45,7 +45,7 @@ own rules rather than a new set:
 
 - always-hidden entries (`.amplefile/`, `.pi/`, and the rest of the built-in
   hidden set) and Office lock files are left out, as Search leaves them out;
-- the folder's ignore rules apply, as in Files and Search;
+- the folder’s ignore rules apply. A rule file over 1 MiB leaves the affected scan incomplete and its files out of results;
 - a nested registered Connected Folder is left out of its parent's index and
   keeps its own;
 - the walk skips symbolic links and opens rule files without following links.
@@ -180,14 +180,6 @@ that fail in a row make the reader unavailable until AmpleFile is opened
 again: PDFs stay pending and coverage says `pdfReader: "unavailable"`. After a
 good start, every failure is the file's.
 
-An index from before the reader (schema 7) is migrated in place: the two
-columns are added and PDFs not indexed are read again. Nothing is rebuilt or
-embedded again, and PDFs already indexed keep their text. A migration that
-cannot finish (the database busy) is rolled back and the index left exactly
-as it was; that pass ends, and a later one migrates it.
-
-An index from 0.2.9 migrates in place. It keeps existing text, Chat messages and vectors, invalidates results that the new format readers can improve, and resumes unfinished work on launch. An upgrade from 0.3.0 retries empty Office documents and pictures, previously cut text passages, binary classifications and eligible large exports. Earlier indexes did not record which PDF pages contained images. With picture reading on, each previously indexed PDF is checked once. Unaffected files keep their indexes, and the same model’s stored PDF embeddings can be reused for identical passages at the same position.
-
 ### Chat transcripts
 
 The index enumerates the transcript directory read-only. The window's Chat
@@ -223,19 +215,12 @@ deflated; the full-text index is contentless and keeps no copy. Each embedded
 chunk has one vector, stored under the embedder's id (so another embedder
 re-embeds lazily) as 8-bit integers with one scale: 390 bytes for the model's
 384 dimensions. A chunk the embedder saw but gave no vector is recorded with
-none, so it is not offered again. Schemas 7 and 8 migrate in place. Schema 9 removes old
-retry dates, folder holds and launch counts, preserving existing text, vectors
-and recorded outcomes. Schema 10 adds the Chat identity and partial coverage in place.
-Schema 11 preserves the chunks and vectors for each original extraction kind and
-queues paths previously indexed as a different kind for reading. Schema 16 adds
-file identity and change time. The next pass verifies old file rows against disk
-and retains compatible passages and vectors.
+none, so it is not offered again.
 
 Status, recall and vector loading open SQLite read-only. A reader can see the last
 committed rows while a pass writes. SQLite may create or update its WAL sidecars.
 An absent index stays absent on a read. A missing, exclusively locked, older or
-damaged index returns unknown coverage and no ranked hits. An ordinary indexing
-pass migrates a supported schema in place. The writer checks the required tables. A missing
+damaged index returns unknown coverage and no ranked hits. The writer checks the required tables. A missing
 table, an unsupported schema, an unversioned populated database, or corruption
 identified by SQLite causes the writer to rebuild the index. A lock leaves it in place.
 
@@ -269,7 +254,7 @@ the real model run only when it is there ([Development](development.md#verificat
 pinned node-llama-cpp version, the oldest system each platform's prebuilt
 binaries declare; the build checks the record against the binaries it ships.
 The Apple-silicon binaries need macOS 14.0. On an older system (AmpleFile
-itself runs from macOS 12) the index never loads them: the embedder is
+itself requires macOS 13.5 or later) the index never loads them: the embedder is
 unavailable with the reason `system-too-old`, the index ranks by words, and
 coverage carries `embedderRequirement` ("macOS 14.0 or later"), which the
 `recall` tool, the CLI, and Smart Search's Details say.
@@ -656,7 +641,7 @@ both.
 
 ## Recall for Workers
 
-Every Worker session has a Pi tool, `recall`, registered beside the
+Every Worker Chat has a tool, `recall`, offered beside the
 collaboration tools (source: `src/local/agent/recall-tool.ts`, hosted by
 `src/local/api/recall.ts`). Its parameters are `query`, and optionally `path`
 (relative to the Worker's Connected Folder), `kinds` (`files`, `chats`),
@@ -705,13 +690,9 @@ Managed Git working copies are left out. A parent may read a file such a hit
 names; changing it still goes to that folder's Worker with a handoff
 ([the collaboration contract](collaboration-contract.md#connected-folders-inside-connected-folders)).
 
-**The read-only helper** gets `recall` too, in folder scope only, beside its
-read, grep, find, and ls, and its prompt says to read the original before
-citing anything it points at.
-
 ## Recall for the AmpleFile Agent
 
-The AmpleFile Agent's session has a Pi tool named `recall` too (source:
+The AmpleFile Agent's Chat has a tool named `recall` too (source:
 `src/local/agent/amplefile-agent-recall-tool.ts`, hosted by
 `src/local/api/recall.ts`). It has no folder of its own and no tree, so its
 scopes read differently from a Worker's. Parameters: `query`, and optionally
@@ -746,10 +727,7 @@ how hits were ranked, and that deleted Chats are not searched. It says "up to da
 application-data `management/` root. Their index is a scope with Chats and no
 files: the same store, the same Chat sync, the same recall and coverage code as
 a Connected Folder's index, in one fixed machine-local folder under the state
-root (`state/amplefile-agent/index/index.sqlite`, beside the transcript cache,
-not keyed by a hash of the state path, so a moved profile leaves nothing
-orphaned; the old hashed folder of an earlier build is removed at startup when it holds only the transcript cache and the index, and left alone, with one log line, when it holds anything else), with the same schema-version
-rules and in-place migrations as a Connected Folder.
+root (`state/amplefile-agent/index/index.sqlite`, beside the transcript cache).
 `IndexedConnectedFolder.chatsOnly` (always true for the Agent's scope id) skips
 the file walk, so the Agent's working folder is never walked as if it were a
 Connected Folder, nothing is read from it as a file, and nothing of the index is
@@ -830,7 +808,7 @@ none in a Standard Folder or other folder (a plain folder has no index):
   **Slide 4**, **Sheet “Budget”, rows 2–40**, a Markdown or document heading,
   **Part 2** of a long Chat message), and the excerpt with its Markdown marks
   left out. Opening a hit does what opening the same file does from the
-  name and text results, or what opening the Chat does from History. Searching all
+  name and text results, or what opening the Chat does from the sidebar. Searching all
   Connected Folders merges the hits strong first, then by score, and names
   each hit's folder. A weak hit, by words or by meaning, is shown marked
   **Possibly related**; when every Best Match is weak, a line under the
@@ -838,8 +816,8 @@ none in a Standard Folder or other folder (a plain folder has no index):
   A hit whose `fresh` is false is still shown, marked **Changed since
   indexed**. While Smart Search gets ready, a short note explains that more results may appear.
 - **Smart Search in Info.** At a Connected Folder's top level, Info shows a **Smart Search** tile beside its **Customize** tile. Its mark says how Smart Search stands: a green check when search is up to date; amber while it reads, waits, or is paused, or with a warning when something needs the person; red when search cannot open; a gray minus when it is off for the folder. Choosing the tile while it is off starts indexing this folder. Once enabled, its name and hover give the phase in words, and choosing it opens Customize Connected Folder at **Smart Search**.
-- **Smart Search in Customize Connected Folder.** The folder's current phase beside the same mark, with a progress bar, a file count while reading, and an estimate once there is a measured rate. Pause keeps completed work and Resume continues it. Details lists searchable files and explains files needing attention. **Show Files** names them. Runtime diagnostics are under **Technical Details**. An enabled folder has switches for turning off **Smart Search for This Folder** and changing **Read Text in Pictures and Scans**. An off folder points to Info. A change shows at once in every view of that folder's Smart Search, Info's tile among them.
-- **Settings → Search** lists Connected Folders with their status, Details, and **Stop** or **Turn Off**, and offers **Pause All** and **Resume All**. The computer-wide switch takes precedence and erases the caches when turned off. A folder's switches, picture reading among them, live in **Customize Connected Folder**. Per-folder choices follow the portable identity on this computer. **Resume All** resumes paused folders and leaves off folders off.
+- **Smart Search in Customize Connected Folder.** The folder's current phase beside the same mark, with a progress bar, a file count while reading, and an estimate once there is a measured rate. Pause keeps completed work and Resume continues it. Details lists searchable files and explains files needing attention. **Show Files** names them. Runtime diagnostics are under **Technical Details**. **Smart Search for This Folder** switches indexing on or off here. While indexing is enabled, **Read Text in Pictures and Scans** controls picture reading. A change shows at once in every view of that folder's Smart Search, Info's tile among them.
+- **Settings → Search** lists Connected Folders with Smart Search on or paused, their status, Details, and **Stop** or **Turn Off**. **Pause All** appears while indexing is running or scheduled. **Resume All** appears when a folder has been paused by the person. If Search settings cannot be read, **Try Again** reloads them. The computer-wide switch takes precedence and erases the caches when turned off. A folder's switches, picture reading among them, live in **Customize Connected Folder**. Per-folder choices follow the portable identity on this computer. **Resume All** resumes paused folders and leaves off folders off.
 - **Related in Info.** With one file of a Connected Folder selected, Info
   lists up to five **Related** files from `similarTo`, never the file
   itself, each showing the file in the list when clicked. The window asks

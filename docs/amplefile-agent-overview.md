@@ -15,7 +15,7 @@ suites are the implementation authority. This document holds the closed source
 inventory, the section and ordering rules, the marker contract, and the
 non-goals.
 
-**Needs you** carries recorded questions, due snoozes, and requests waiting on
+**Needs you** carries live harness questions, recorded collaboration questions, due snoozes, and requests waiting on
 a person's answer, and nothing else. Nothing in the digest waits to be allowed,
 so no surface that renders it offers a control that allows an action.
 
@@ -64,7 +64,7 @@ turn must not be hidden by churn.
 
 **Needs you** — only things structurally waiting on the person's answer:
 
-- `request-question`: one item per **open question** on a request whose
+- `request-question`: a live harness question links to its owning Chat while the turn runs. A collaboration request contributes one item per **open question** on a request whose
   respondent is the person, not one item per request phase. A request with two
   open questions contributes two items, and a question addressed to its parent
   request belongs to that parent and never appears here. A **settled
@@ -208,4 +208,3 @@ Also deliberately not part of it:
 - Local API routes (`/api/amplefile-agent/overview`, `/overview/seen`, served without AmpleFile Agent readiness) — `src/local/api/overview-routes.ts`; `tests/amplefile-agent-api.test.ts`, `tests/local-server.test.ts`.
 - CLI act command (`agent overview`) — `src/local/cli/act-commands.ts`, `src/local/cli/act-facade.ts`; `tests/amplefile-cli-act-protocol.test.ts`, `tests/amplefile-cli-commands.test.ts` (read-lane guard).
 - Narration teaching in the AmpleFile Agent's instructions — `src/local/amplefile-agent-instructions.ts`; `tests/amplefile-agent-conversation.test.ts`.
-- `tests/amplefile-agent-popover-refresh.test.ts` and `tests/frontend-interaction-contract.test.ts` check that the popover and the main window do not render the digest.

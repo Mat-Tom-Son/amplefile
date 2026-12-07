@@ -13,7 +13,7 @@ const hook = registerHooks({
   resolve(specifier, context, next) { return specifier === "@fluentui/react-icons" ? { url: "test:presentation-icons", shortCircuit: true } : next(specifier, context); },
   load(url, context, next) { return url === "test:presentation-icons" ? { format: "module", source: iconNames.map((name) => `export const ${name}=${name === "bundleIcon" ? "(filled)=>filled" : "()=>null"};`).join("\n"), shortCircuit: true } : next(url, context); },
 });
-const { ChatMessageRow, MarkdownMessage, copyMarkdownToClipboard } = await import("../web-local/src/components/chat/messages.js");
+const { ChatMessageRow, MarkdownMessage } = await import("../web-local/src/components/chat/messages.js");
 const { RuntimeContextPreview } = await import("../web-local/src/components/chat/activity.js");
 hook.deregister();
 
@@ -32,7 +32,9 @@ test("Chat Copy keeps the full Markdown and safe rich formatting on the native c
   const copies: Array<{ text: string; html?: string }> = [];
   window.ampleFileDesktop = { clipboard: { write: async (content) => { copies.push(content); } } } as NonNullable<Window["ampleFileDesktop"]>;
   const input = "Checking the notes.\n\n## Final answer\n\n**Ready** <script>bad()</script> 🌍";
-  await copyMarkdownToClipboard(input);
+  await dom.render(createElement(ChatMessageRow, { message: { id: "a", role: "assistant", content: input, createdAt: "2026-12-06T09:59:00Z" } }));
+  await dom.act(() => dom.container.querySelector<HTMLButtonElement>('button[aria-label="Copy Message"]')!.click());
+  assert.ok(dom.container.querySelector('button[aria-label="Copied Message"]'));
   assert.equal(copies.length, 1);
   assert.equal(copies[0]!.text, input);
   assert.match(copies[0]!.html!, /<h2>Final answer<\/h2>/);
@@ -67,44 +69,70 @@ test("raw progress stays open until canonical final classification; stopped prog
   const input = text(["progress", 1, "Checking."]);
   const continued = assistantTurnView(input.content + "\n\nNext step", input.presentation, [tool], { canonicalText: input.content, pendingOrder: 3 });
   assert.deepEqual(continued.steps.map((entry) => entry.order), [1, 2, 3]); assert.equal(continued.hasFinal, false);
-  const html = renderToStaticMarkup(createElement(RuntimeContextPreview, { entries: continued.steps, running: true, replyStarted: continued.hasFinal }));
+  const html = renderToStaticMarkup(createElement(RuntimeContextPreview, { renderText: text => text, entries: continued.steps, running: true, replyStarted: continued.hasFinal }));
   assert.match(html, /work-steps running open/); assert.doesNotMatch(html, /work-steps-summary/);
   const stopped = assistantTurnView(input.content, input.presentation, [tool]);
   assert.equal(stopped.steps[0]?.text, "Checking."); assert.equal(stopped.hasFinal, false);
-  const currentOnly = renderToStaticMarkup(createElement(RuntimeContextPreview, { entries: continued.steps, running: true, runningView: "current-step" }));
-  assert.match(currentOnly, /Next step/); assert.doesNotMatch(currentOnly, /Checking\./);
   const whitespace = assistantTurnView("  Checking.\n\nNext", input.presentation, [tool], { canonicalText: input.content, pendingOrder: 3 });
   assert.equal(whitespace.answer, "  Checking.\n\nNext"); assert.equal(whitespace.segmented, false, "mismatched canonical whitespace never hides pending text");
 });
 
 test("saved rows expose captured edit text safely, and Copy retains progress plus the final reply", async (t) => {
   const dom = await createDomHarness(); t.after(dom.cleanup);
-  const input = text(["progress", 1, "Checking [the notes](notes.txt)."], ["final", 3, "The notes are ready."]);
+  const input = text(["progress", 1, "Checking [the source](source.txt)."], ["final", 3, "The notes are ready."]);
   const message: ChatMessage = { id: "reply", role: "assistant", createdAt: "2026-09-27T12:00:00Z", content: input.content,
     assistantPresentation: input.presentation, workTrail: [{ ...tool, kind: "tool" }] };
   const copies: string[] = [];
+  window.ampleFileDesktop = { clipboard: { write: async ({ text }) => { copies.push(text); } } } as NonNullable<Window["ampleFileDesktop"]>;
   const opened: string[] = [];
-  await dom.render(createElement(ChatMessageRow, { message, copied: false, showLanding: true, suppressEnterAnimation: true,
-    showRuntimePreview: false, runtimePreviews: [], connectedFolderId: "folder", connectedFolderRoot: "/folder", onCopyMessage: (_id, value) => { copies.push(value); },
-    onOpenConnectedFolderFile: (path) => { opened.push(path); }, resolveConnectedFolderPathLinks: async () => new Map([["notes.txt", "notes.txt"]]) }));
+  const lookedUp: string[] = [];
+  await dom.render(createElement(ChatMessageRow, { message, showLanding: true, suppressEnterAnimation: true,
+    connectedFolderId: "folder", connectedFolderRoot: "/folder",
+    onOpenConnectedFolderFile: (path) => { opened.push(path); }, resolveConnectedFolderPathLinks: async paths => {
+      lookedUp.push(...paths);
+      return new Map(paths.map(path => [path, path]));
+    } }));
   assert.equal(dom.container.querySelector(".message-surface > .message-body")?.textContent, "The notes are ready.");
   const summary = dom.container.querySelector<HTMLButtonElement>(".work-steps-summary")!;
+  assert.equal(dom.container.querySelector(".work-step-progress"), null, "opening a Chat only mounts the folded summary");
+  assert.equal(lookedUp.filter(path => path === "source.txt").length, 0, "the folded progress note waits to resolve its link");
   await dom.act(() => summary.click()); assert.equal(summary.getAttribute("aria-expanded"), "true");
   const details = dom.container.querySelector<HTMLDetailsElement>(".work-step-edit")!;
+  await dom.act(() => details.querySelector("summary")!.click());
+  await dom.waitFor(() => Boolean(details.querySelector("pre")));
+  await dom.act(() => summary.click());
+  await dom.act(() => summary.click());
+  assert.ok(dom.container.querySelector<HTMLDetailsElement>(".work-step-edit")?.open, "folding and reopening keeps the edit open");
   assert.ok(details.querySelector("summary")?.textContent?.includes("Line 4"));
   assert.match(details.textContent!, /preview is incomplete/);
   assert.match(details.querySelector("pre")!.textContent!, /<script>old\(\)<\/script>/);
   assert.equal(dom.container.querySelector("script"), null);
   await dom.act(() => dom.container.querySelector<HTMLButtonElement>(".work-step-progress .connected-folder-file-link")!.click());
-  assert.deepEqual(opened, ["notes.txt"], "progress keeps ordinary Connected Folder file links");
+  assert.deepEqual(opened, ["source.txt"], "progress keeps ordinary Connected Folder file links");
   await dom.act(() => dom.container.querySelector<HTMLButtonElement>('[aria-label="Copy Message"]')!.click());
   assert.deepEqual(copies, [input.content]);
+});
+
+test("both Chats open a saved command directly from its readable label", async t => {
+  const dom = await createDomHarness();
+  t.after(dom.cleanup);
+  const recorded = `/bin/zsh -lc "bash -c ' set -e [[ -f notes.txt ]] && cat notes.tx`;
+  const message: ChatMessage = { id: "answer", role: "assistant", content: "Done.", createdAt: "2026-09-27T12:00:00Z",
+    workTrail: [{ kind: "tool", toolName: "bash", text: "Bash finished", phase: "complete", detail: recorded }] };
+  for (const connectedFolderId of ["notes", undefined]) {
+    await dom.render(createElement(ChatMessageRow, { key: connectedFolderId ?? "agent", message, connectedFolderId }));
+    const labels = [...dom.container.querySelectorAll("button")].filter(button => button.getAttribute("aria-label") === "Ran [[ -f notes.txt ]] && cat notes.tx");
+    assert.equal(labels.length, 1, dom.container.innerHTML);
+    assert.doesNotMatch(dom.container.textContent!, /zsh/);
+    await dom.act(() => labels[0]!.click());
+    assert.equal(dom.container.querySelector("pre")?.textContent, recorded);
+  }
 });
 
 test("a command step opens to its recorded command, which is not offered to copy, and an opened thought drops its preview", async (t) => {
   const dom = await createDomHarness(); t.after(dom.cleanup);
   const command = "python3 -c \"import openpyxl; print(sum(c.value or 0 for c in openpyxl.load_workbook('budget.xlsx').active['C'][1:]))\"";
-  await dom.render(createElement(RuntimeContextPreview, { running: true, entries: [
+  await dom.render(createElement(RuntimeContextPreview, { renderText: text => text, running: true, entries: [
     { id: "t1", kind: "thinking", text: "Checking the budget. The cabinetry line is the whole difference.", phase: "complete" },
     { id: "b1", kind: "tool", toolName: "bash", text: "Bash finished", detail: command, phase: "complete" },
   ] }));
@@ -131,22 +159,19 @@ test("a command step opens to its recorded command, which is not offered to copy
   assert.equal(ran!.querySelector(".work-step-target.command")!.textContent, command);
 });
 
-test("a person's own message has the footer a reply has, and a failed reply's notice names its button", () => {
-  const row = (message: ChatMessage, onContinue?: () => void) => renderToStaticMarkup(createElement(ChatMessageRow, { message, copied: false, showLanding: false,
-    suppressEnterAnimation: true, showRuntimePreview: false, runtimePreviews: [], connectedFolderId: "folder", connectedFolderRoot: "/folder",
-    onCopyMessage: () => undefined, onContinue }));
-  const own = row({ id: "u", role: "user", createdAt: "2026-10-11T12:00:00Z", content: "Compare the quotes." });
-  assert.match(own, /<footer class="message-footer">[\s\S]*?aria-label="Copy Message"[\s\S]*?<time class="message-time" dateTime="2026-10-11T12:00:00Z"/);
-
-  const failed: ChatMessage = { id: "a", role: "assistant", createdAt: "2026-10-11T12:00:00Z", content: "Partial.",
-    interruption: { reason: "assistant_error", message: "Failed.", retryAttempts: 0, provider: null, model: null, activities: [] } };
-  const last = row(failed, () => undefined);
-  assert.match(last, /Continue whenever you’re ready\.<\/span><button[^>]*>Continue<\/button>/);
-  assert.doesNotMatch(last, /try again/i);
-  const earlier = row(failed);
-  assert.match(earlier, /The Worker stopped on an error before it finished\.<\/span>/);
-  assert.doesNotMatch(earlier, /reply so far|saved this result/, "text the record does not mark as the model's is not claimed as a saved reply");
-  assert.doesNotMatch(earlier, /Continue/, "without the button the notice does not point at one");
+test("a failed turn displays the host's reason and offers Continue only on a resumable reply", async t => {
+  const dom = await createDomHarness(); t.after(dom.cleanup);
+  const message: ChatMessage = { id: "a", role: "assistant", createdAt: "2026-10-11T12:00:00Z", content: "Partial.",
+    interruption: { reason: "assistant_error", message: "Unable to read the file.", retryAttempts: 0, provider: null, model: null, activities: [] } };
+  const row = (onContinue?: () => void) => createElement(ChatMessageRow, { message, connectedFolderId: "folder", onContinue });
+  await dom.render(row());
+  assert.match(dom.container.textContent!, /Unable to read the file/);
+  const button = () => [...dom.container.querySelectorAll("button")].find(el => el.textContent === "Continue");
+  assert.equal(button(), undefined);
+  let continued = false;
+  await dom.render(row(() => { continued = true; }));
+  await dom.act(() => button()!.click());
+  assert.equal(continued, true);
 });
 
 test("a table sits in its sideways scroller, which marks a side only while columns are out of view", async (t) => {
@@ -171,23 +196,47 @@ test("a table sits in its sideways scroller, which marks a side only while colum
   assert.equal(scroller.getAttribute("data-more"), "start");
 });
 
-test("a request a removed app made in an older Chat renders as an ordinary message", () => {
-  const row = (message: ChatMessage) => renderToStaticMarkup(createElement(ChatMessageRow, { message, copied: false, showLanding: false,
-    suppressEnterAnimation: true, showRuntimePreview: false, runtimePreviews: [], connectedFolderId: "folder", connectedFolderRoot: "/folder",
-    onCopyMessage: () => undefined }));
-  const base: ChatMessage = { id: "m", role: "user", createdAt: "2026-10-11T12:00:00Z", content: "App request: Compare quotes" };
-  // A log an earlier build wrote can carry a Connected Folder app's marker.
-  const fromApp = row({ ...base, source: "app", appId: "quote-board", appTitle: "Quote board" } as ChatMessage);
-  assert.match(fromApp, /<article class="message user settled">/);
-  assert.doesNotMatch(fromApp, /app-request|message-sender|Quote board/);
-  assert.match(fromApp, /App request: Compare quotes/);
-  assert.equal(fromApp, row(base), "it renders exactly as the person's own message");
-});
-
 test("a Markdown hard line break is one line, not a break plus a blank line", () => {
   // Chat paragraphs keep newlines visible, so the newline that follows each
   // `<br>` must not draw a second, empty line under every quoted line.
   const html = renderToStaticMarkup(createElement(MarkdownMessage, { content: "> “Peter.”  \n> “Where ARE you?”  \n> “Here.”\n\nAfter.\nSoft break." }));
   assert.match(html, /<blockquote>\s*<p>“Peter\.”<br\/>“Where ARE you\?”<br\/>“Here\.”<\/p>\s*<\/blockquote>/);
   assert.match(html, /<p>After\.\nSoft break\.<\/p>/, "a soft break keeps its newline");
+});
+
+test("progress without a final reply stays visible, with one disclosure per recorded command in both Chats", async t => {
+  const dom = await createDomHarness();
+  t.after(dom.cleanup);
+  const input = text(["progress", 1, "I found the notes."]);
+  const recorded = `/bin/zsh -lc "bash -c ' set -e [[ -f notes.txt && "'! -L notes.txt`;
+  for (const connectedFolderId of ["notes", undefined]) {
+    const saved = (workTrail: ChatMessage["workTrail"]) => dom.render(createElement(ChatMessageRow, {
+      key: connectedFolderId ?? "agent", connectedFolderId, message: { id: "reply", createdAt: "2026-09-27T12:00:00Z",
+        role: "assistant", content: input.content, assistantPresentation: input.presentation, workTrail },
+    }));
+    await saved([]);
+    assert.equal(dom.container.textContent!.split(input.content).length - 1, 1);
+    for (const [phase, label] of [["interrupted", "Stopped a shell script"], ["error", "Failed to run a shell script"],
+      ["complete", "Ran a shell script"], ["running", "Running a shell script"]] as const) {
+      await saved([{ kind: "tool", toolName: "bash", text: "Bash", phase, order: 2, detail: recorded }]);
+      const buttons = [...dom.container.querySelectorAll<HTMLButtonElement>('button[aria-expanded]')];
+      assert.equal(buttons.length, 1, dom.container.textContent!);
+      assert.equal(buttons[0]!.getAttribute("aria-label"), label);
+      assert.doesNotMatch(dom.container.textContent!, /zsh/);
+      await dom.act(() => buttons[0]!.click());
+      assert.equal(dom.container.querySelector("pre")?.textContent, recorded);
+      await dom.act(() => buttons[0]!.click());
+    }
+    await dom.render(createElement(ChatMessageRow, { connectedFolderId, message: {
+      id: "finished", role: "assistant", createdAt: "2026-09-27T12:01:00Z", content: "Done.",
+      workTrail: Array.from({ length: 7 }, (_, index) => ({
+        kind: "tool", toolName: "bash", text: "Bash finished", phase: "complete", detail: `echo ${index}`,
+      })),
+    } }));
+    const group = [...dom.container.querySelectorAll("button")].find(b => b.textContent === "Ran 7 commands")!;
+    assert.equal(group.getAttribute("aria-expanded"), "false");
+    await dom.act(() => group.click());
+    assert.deepEqual([...dom.container.querySelectorAll('button[aria-label^="Ran echo"]')].map(b => b.getAttribute("aria-label")),
+      ["Ran echo 0", "Ran echo 1", "Ran echo 2", "Ran echo 3", "Ran echo 4", "Ran echo 5", "Ran echo 6"]);
+  }
 });

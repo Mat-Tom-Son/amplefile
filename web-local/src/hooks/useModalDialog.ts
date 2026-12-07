@@ -37,8 +37,9 @@ export interface ModalDialogOptions {
  * a portal-backed dialog: focus enters the modal, cannot escape it, and returns
  * to the invoking control after close.
  */
-export function useModalDialog({ onClose, onBack, blocked = false, initialFocusRef, restoreFocus = true }: ModalDialogOptions): RefObject<HTMLElement | null> {
-  const dialogRef = useRef<HTMLElement>(null);
+export function useModalDialog({ onClose, onBack, blocked = false, initialFocusRef, restoreFocus = true }: ModalDialogOptions, surfaceRef?: RefObject<HTMLElement | null>): RefObject<HTMLElement | null> {
+  const ownRef = useRef<HTMLElement>(null);
+  const dialogRef = surfaceRef ?? ownRef;
   // Capture during the opening render. In development, React Strict Mode
   // replays effects after the first isolation pass has already moved focus to
   // <body>; retaining the render-time target keeps restoration correct there
@@ -70,6 +71,11 @@ export function useModalDialog({ onClose, onBack, blocked = false, initialFocusR
       if (!isTopmostDialog() || event.isComposing || event.keyCode === 229) return;
       // An active editor can handle Escape before the dialog does.
       if (event.key === "Escape" && event.target instanceof Element && event.target.closest("[data-escape-cancels]")) return;
+      if (event.key === "Escape" && clearSearchField(dialog, event.target)) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
       if (onBackRef.current && (event.key === "Escape" || (event.metaKey && event.key === "[") || (event.altKey && event.key === "ArrowLeft"))) {
         event.preventDefault();
         event.stopPropagation();
@@ -77,12 +83,6 @@ export function useModalDialog({ onClose, onBack, blocked = false, initialFocusR
         return;
       }
       if (event.key === "Escape") {
-        // Like a Mac search field, the first Escape clears the search; the next one closes the dialog.
-        if (clearSearchField(dialog, event.target)) {
-          event.preventDefault();
-          event.stopPropagation();
-          return;
-        }
         if (blockedRef.current) return;
         event.preventDefault();
         event.stopPropagation();
@@ -120,7 +120,7 @@ export function useModalDialog({ onClose, onBack, blocked = false, initialFocusR
         if (returnFocus.isConnected && !returnFocus.inert) returnFocus.focus();
       });
     };
-  }, [initialFocusRef, restoreFocus]);
+  }, [dialogRef, initialFocusRef, restoreFocus]);
 
   return dialogRef;
 }
@@ -148,7 +148,7 @@ function clearSearchField(dialog: HTMLElement, target: EventTarget | null): bool
 
 function focusDialogEntry(dialog: HTMLElement, initialFocusRef?: RefObject<HTMLElement | null>): void {
   const requested = initialFocusRef?.current;
-  if (requested && dialog.contains(requested) && requested.tabIndex >= 0) {
+  if (requested && dialog.contains(requested) && requested.tabIndex >= 0 && !requested.matches(":disabled")) {
     requested.focus();
     return;
   }

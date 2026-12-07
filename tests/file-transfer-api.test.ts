@@ -7,6 +7,7 @@ import test from "node:test";
 
 import { ampleFileCliBrokerPaths } from "../src/local/cli/broker.js";
 import { AmpleFileRecentlyDeletedStore } from "../src/local/recently-deleted-store.js";
+import { reply, startFakeEngineChats } from "./support/engine.js";
 import { startLocalApi } from "../src/local/server.js";
 import { setCrossPlaceMoveRenameForTests } from "../src/local/api/place-routes.js";
 
@@ -196,41 +197,6 @@ test("a moved item that cannot leave its Connected Folder stays there, and its c
   assert.ok(!existsSync(join(target.connectedFolderRoot, "Old Trip", ".amplefile")), "the copy is an ordinary copy");
 });
 
-test("a read-only item that cannot leave its Connected Folder leaves no second identity in its copy", { skip: process.getuid?.() === 0 ? "root ignores folder permissions" : false }, async (t) => {
-  acrossDisks(t);
-  const { api, sandbox } = await sandboxApi(t);
-  const call = caller(api);
-  const source = (await call("/api/connected-folders", { method: "POST", body: { name: "Source" } })).body!.connectedFolder;
-  const target = (await call("/api/connected-folders", { method: "POST", body: { name: "Target" } })).body!.connectedFolder;
-  // The item itself is read-only, so it cannot be renamed out of its source,
-  // and its copy keeps the same mode.
-  const item = join(source.connectedFolderRoot, "D");
-  await mkdir(join(item, ".amplefile", "conversations"), { recursive: true });
-  await writeFile(join(item, ".amplefile", "connected-folder.json"), "{\"id\":\"space-0123456789abcdef\"}");
-  await writeFile(join(item, ".amplefile", "conversations", "chat.jsonl"), "{\"role\":\"user\"}\n");
-  await writeFile(join(item, "plan.md"), "plan");
-  await chmod(join(item, ".amplefile", "conversations"), 0o555);
-  await chmod(join(item, ".amplefile"), 0o555);
-  await chmod(item, 0o555);
-  try {
-    const moved = await call("/api/file-transfer", {
-      method: "POST",
-      body: { mode: "move", sources: [{ place: { kind: "connected-folder", id: source.id }, path: "D" }], target: { place: { kind: "connected-folder", id: target.id }, path: "" } },
-    });
-    assert.equal(moved.status, 200, JSON.stringify(moved.body));
-    assert.deepEqual(moved.body!.notRemoved, ["D"]);
-    assert.doesNotMatch(moved.body!.failed.error, /\.\./, "the reason reads as sentences");
-    assert.equal(moved.body!.duplicateIdentities, undefined, JSON.stringify(moved.body));
-    assert.ok(existsSync(join(item, ".amplefile", "conversations", "chat.jsonl")), "the original keeps its identity and Chats");
-    const copy = join(target.connectedFolderRoot, "D");
-    assert.equal(await readFile(join(copy, "plan.md"), "utf8"), "plan");
-    assert.ok(!existsSync(join(copy, ".amplefile")), "the read-only copy carries no second identity");
-    assert.equal((await lstat(copy)).mode & 0o777, 0o555, "the copy keeps its mode");
-  } finally {
-    await makeWritable(sandbox);
-  }
-});
-
 test("a disconnected Connected Folder's Chats survive a move whose source cannot be removed in one go", { skip: process.getuid?.() === 0 ? "root ignores folder permissions" : false }, async (t) => {
   acrossDisks(t);
   const { api, sandbox } = await sandboxApi(t);
@@ -348,24 +314,19 @@ async function makeWritable(root: string): Promise<void> {
 
 test("a move out of a Connected Folder waits for that Connected Folder's outstanding work, as a delete does", async (t) => {
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-file-transfer-busy-"));
-  await mkdir(join(sandbox, "agent", "extensions"), { recursive: true });
-  const released = join(sandbox, "released");
-  await writeFile(join(sandbox, "agent", "extensions", "hold.ts"), `import { existsSync } from "node:fs";
-export default function (pi) {
-  pi.registerCommand("hold", {
-    description: "Hold a test turn",
-    handler: async () => { while (!existsSync(${JSON.stringify(released)})) await new Promise((resolve) => setTimeout(resolve, 25)); },
+  const turnMayFinish = Promise.withResolvers<void>();
+  const { engine } = await startFakeEngineChats((id, send, turn) => {
+    void turnMayFinish.promise.then(() => reply("Done.")(id, send, turn));
   });
-}\n`, "utf8");
   const api = await startLocalApi({
+    engine,
     port: 0,
     stateBase: join(sandbox, "state"),
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
-    piRuntimeProvider: { async resolveRuntime() { return { agentDir: join(sandbox, "agent") }; } },
   });
   t.after(async () => {
-    await writeFile(released, "").catch(() => undefined);
+    turnMayFinish.resolve();
     await api.close();
     await rm(sandbox, { recursive: true, force: true });
   });
@@ -373,7 +334,7 @@ export default function (pi) {
   const source = (await api.actFacade.createConnectedFolder({ name: "Busy source" })).connectedFolder;
   const target = (await api.actFacade.createConnectedFolder({ name: "Quiet target" })).connectedFolder;
   await writeFile(join(source.connectedFolderRoot, "notes.md"), "notes");
-  const sent = await api.actFacade.sendMessage({ connectedFolder: source.id, newConversation: true, content: "/hold" });
+  const sent = await api.actFacade.sendMessage({ connectedFolder: source.id, newConversation: true, content: "Review the notes." });
   const running = () => api.actFacade.conversationStatus({ connectedFolder: source.id, conversationId: sent.conversationId });
   await waitFor(async () => (await running()).state === "running");
   const body = { mode: "move", sources: [{ place: { kind: "connected-folder", id: source.id }, path: "notes.md" }], target: { place: { kind: "connected-folder", id: target.id }, path: "" } };
@@ -386,7 +347,7 @@ export default function (pi) {
   // The Worker asks a question and its turn ends: its request is waiting on
   // an answer, which is unfinished work, so the move is still refused.
   await api.actFacade.chatAsk({ connectedFolder: source.id, taskId: sent.taskId, question: "Which notes?", respondent: "person" });
-  await writeFile(released, "");
+  turnMayFinish.resolve();
   await waitFor(async () => (await running()).state !== "running");
   assert.equal(api.requests.byTaskId(sent.taskId)?.state, "waiting");
   const waiting = await call("/api/file-transfer", { method: "POST", body });

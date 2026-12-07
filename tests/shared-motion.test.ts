@@ -22,6 +22,8 @@ test("shared motion cancels running effects and removes exits when either Reduce
         window.matchMedia = () => system;
         const dispose = startExitMotion();
         const flush = async () => { await Promise.resolve(); await Promise.resolve(); };
+        const scriptedEffects = () => document.getAnimations().filter(a => a.effect instanceof KeyframeEffect
+          && !(a instanceof CSSAnimation || a instanceof CSSTransition));
         const mover = document.getElementById('mover'), dot = document.querySelector('.chat-activity-dot');
         const results = [];
         for (const preference of ['app', 'system']) {
@@ -31,7 +33,7 @@ test("shared motion cancels running effects and removes exits when either Reduce
           document.body.append(dialog); await flush(); dialog.remove(); await flush();
           const ghost = document.querySelector('[data-exit-ghost]');
           glideFrom(mover, {left: -50, top: -50}); settleIn([mover]); slideIn(mover, 'right'); celebrateFinish(dot);
-          const effects = document.getAnimations().filter(a => a.effect instanceof KeyframeEffect && a.constructor.name !== 'CSSAnimation');
+          const effects = scriptedEffects();
           effects.forEach(a => { a.pause(); a.currentTime = 50; });
           const result = {preference, started:effects.length, ghost:!!ghost, inert:ghost?.inert, hidden:ghost?.getAttribute('aria-hidden'), hooks:ghost?.querySelectorAll('[id], [role], [aria-modal], [data-tree-row]').length};
           if (preference === 'app') document.documentElement.dataset.appearanceMotion = 'reduce';
@@ -40,7 +42,7 @@ test("shared motion cancels running effects and removes exits when either Reduce
           result.remaining = effects.filter(a => a.playState !== 'idle').length;
           result.ghosts = document.querySelectorAll('[data-exit-ghost]').length;
           glideFrom(mover, {left:-100, top:-100}); settleIn([mover]); slideIn(mover, 'left'); celebrateFinish(dot);
-          result.newEffects = document.getAnimations().filter(a => a.effect instanceof KeyframeEffect && a.constructor.name !== 'CSSAnimation').length;
+          result.newEffects = scriptedEffects().length;
           results.push(result);
         }
         dispose(); document.getElementById('result').textContent = JSON.stringify(results);

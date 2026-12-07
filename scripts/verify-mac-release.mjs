@@ -2,10 +2,12 @@ import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readFileSync, readdirSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import feedModule from "./mac-release-feed.cjs";
+import macUpdate from "./mac-update-metadata.cjs";
+import yaml from "js-yaml";
 import { releaseManifestFeedFailures } from "./mac-release-publication.mjs";
 import indexRuntimeFiles from "./index-runtime-files.cjs";
 
@@ -32,11 +34,8 @@ const zipPath = join(builderDir, `${artifactStem}.zip`);
 const updatePath = join(builderDir, "latest-mac.yml");
 const manifestPath = join(builderDir, `${identity.productName}-mac-release-manifest.json`);
 const textManifestPath = join(builderDir, `${identity.productName}-mac-release-manifest.txt`);
-const feed = feedModule.resolveMacReleaseFeed(identity);
-// What the packaged app checks, which for the bridge release is not the only
-// place the release is published.
-const expectedFeedOwner = feed.packaged.owner;
-const expectedFeedRepo = feed.packaged.repo;
+// The feed the packaged app must check.
+const feed = feedModule.macReleaseRepository(identity);
 const failures = [];
 
 for (const [path, label] of [
@@ -82,6 +81,8 @@ async function verifyApplication() {
   const bundleId = await commandValue("/usr/libexec/PlistBuddy", ["-c", "Print :CFBundleIdentifier", join(appPath, "Contents", "Info.plist")]);
   const bundleName = await commandValue("/usr/libexec/PlistBuddy", ["-c", "Print :CFBundleName", join(appPath, "Contents", "Info.plist")]);
   const bundleVersion = await commandValue("/usr/libexec/PlistBuddy", ["-c", "Print :CFBundleShortVersionString", join(appPath, "Contents", "Info.plist")]);
+  const minimum = await commandValue("/usr/libexec/PlistBuddy", ["-c", "Print :LSMinimumSystemVersion", join(appPath, "Contents", "Info.plist")]);
+  if (minimum !== macUpdate.minimumMacVersion.macOS) failures.push(`Unexpected minimum macOS version: ${minimum || "missing"}.`);
   const category = await commandValue("/usr/libexec/PlistBuddy", ["-c", "Print :LSApplicationCategoryType", join(appPath, "Contents", "Info.plist")]);
   if (bundleId !== expectedBundleId) failures.push(`Unexpected bundle identifier: ${bundleId || "missing"}.`);
   if (bundleName !== expectedProductName) failures.push(`Unexpected bundle name: ${bundleName || "missing"}.`);
@@ -123,15 +124,15 @@ async function verifyApplication() {
  */
 async function verifyUnpackedNativeCode() {
   const unpacked = join(resourcesPath, "app.asar.unpacked");
-  if (!existsSync(unpacked)) return;
-  const files = readdirSync(unpacked, { recursive: true, withFileTypes: true })
+  const files = [unpacked, join(resourcesPath, "engine")].filter(existsSync)
+    .flatMap(folder => readdirSync(folder, { recursive: true, withFileTypes: true }))
     .filter((entry) => entry.isFile())
     .map((entry) => join(entry.parentPath ?? entry.path, entry.name))
     .filter((path) => isMachO(path));
   if (!files.some((path) => path.endsWith("llama-addon.node"))) failures.push("No llama.cpp addon was found among the unpacked native files.");
   const appTeam = releaseBuild ? (await run("/usr/bin/codesign", ["--display", "--verbose=4", appPath]).then((result) => `${result.stdout}\n${result.stderr}`.match(/TeamIdentifier=(\S+)/)?.[1], () => undefined)) : undefined;
   for (const file of files) {
-    const name = file.slice(unpacked.length + 1);
+    const name = file.slice(resourcesPath.length + 1);
     try {
       await run("/usr/bin/codesign", ["--verify", "--strict", file]);
       const signature = await run("/usr/bin/codesign", ["--display", "--verbose=4", file]);
@@ -152,24 +153,25 @@ async function verifyUnpackedNativeCode() {
 }
 
 function verifyUpdateManifest() {
-  const manifest = readFileSync(updatePath, "utf8");
-  if (!new RegExp(`^version:\\s*${escapeRegExp(version)}\\s*$`, "m").test(manifest)) failures.push("latest-mac.yml has the wrong version.");
-  for (const path of [dmgPath, zipPath]) {
-    if (!existsSync(path)) continue;
-    const name = path.slice(builderDir.length + 1);
-    if (!manifest.includes(name)) failures.push(`latest-mac.yml does not reference ${name}.`);
-    if (!manifest.includes(digest(path, "sha512", "base64"))) failures.push(`latest-mac.yml SHA-512 does not match ${name}.`);
-    if (!manifest.includes(`size: ${lstatSync(path).size}`)) failures.push(`latest-mac.yml size does not match ${name}.`);
+  try {
+    const manifest = yaml.load(readFileSync(updatePath, "utf8"));
+    const archive = path => ({ url: basename(path), sha512: digest(path, "sha512", "base64"), size: lstatSync(path).size });
+    macUpdate.verifyMacUpdateMetadata(manifest, { version, zip: archive(zipPath), dmg: archive(dmgPath), releaseBuild });
+  } catch (error) {
+    failures.push(`Could not verify latest-mac.yml: ${errorMessage(error)}`);
   }
 }
 
 function verifyEmbeddedUpdateFeed() {
-  const feed = readFileSync(join(resourcesPath, "app-update.yml"), "utf8");
-  expectYamlScalar(feed, "provider", "github", "embedded updater provider");
-  expectYamlScalar(feed, "owner", expectedFeedOwner, "embedded updater owner");
-  expectYamlScalar(feed, "repo", expectedFeedRepo, "embedded updater repository");
-  expectYamlScalar(feed, "releaseType", "release", "embedded updater channel");
-  expectYamlScalar(feed, "updaterCacheDirName", identity.updaterCacheDirectoryName, "embedded updater cache directory");
+  try {
+    const config = yaml.load(readFileSync(join(resourcesPath, "app-update.yml"), "utf8"));
+    const expected = { provider: "github", owner: feed.owner, repo: feed.repo, releaseType: "release", updaterCacheDirName: identity.updaterCacheDirectoryName };
+    for (const [key, value] of Object.entries(expected)) {
+      if (config?.[key] !== value) failures.push(`The packaged app's updater ${key} must be ${value}.`);
+    }
+  } catch (error) {
+    failures.push(`Could not verify the packaged app's updater feed: ${errorMessage(error)}`);
+  }
 }
 
 function verifyReleaseManifest() {
@@ -230,17 +232,6 @@ async function verifyDmg() {
   }
 }
 
-function expectYamlScalar(source, key, expected, label) {
-  const actual = readYamlScalar(source, key);
-  if (actual !== expected) failures.push(`${label} is ${actual ?? "missing"}; expected ${expected}.`);
-}
-
-function readYamlScalar(source, key) {
-  const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const match = source.match(new RegExp(`^\\s*(?:-\\s+)?${escaped}:\\s*(.+?)\\s*$`, "m"));
-  return match?.[1]?.replace(/^['"]|['"]$/g, "");
-}
-
 async function commandValue(command, args) {
   try {
     const result = await run(command, args);
@@ -253,10 +244,6 @@ async function commandValue(command, args) {
 
 function digest(path, algorithm, encoding) {
   return createHash(algorithm).update(readFileSync(path)).digest(encoding);
-}
-
-function escapeRegExp(value) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function decodeXml(value) {

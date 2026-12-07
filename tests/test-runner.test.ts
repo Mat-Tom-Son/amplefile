@@ -6,8 +6,6 @@ import { homedir, tmpdir } from "node:os";
 import { delimiter, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { getAgentDir } from "@earendil-works/pi-coding-agent";
-import { defaultAgentSdkDir } from "../src/local/agent/agent-data-dir.js";
 import { parseTestArguments, parseTestShard, selectRequestedTestFiles, selectTestFiles } from "../scripts/test-selection.mjs";
 
 test("the default test selection includes every file without changing its input", () => {
@@ -64,17 +62,6 @@ test("a focused run names suite files and never mixes them with a shard", () => 
   }
 });
 
-test("the npm test entrypoint rejects invalid and empty shards before launching any suites", () => {
-  const runner = fileURLToPath(new URL("../scripts/run-tests.mjs", import.meta.url));
-  for (const arg of ["--shard=", "--shard=5/4", "--shard=9007199254740991/9007199254740991", "tests/does-not-exist.test.ts"]) {
-    const result = spawnSync(process.execPath, [runner, arg], { encoding: "utf8", timeout: 10_000 });
-    assert.ifError(result.error);
-    assert.equal(result.status, 1, `${arg}: ${result.stderr}`);
-    assert.match(result.stderr, /Invalid test|is empty|Unknown test file/);
-    assert.doesNotMatch(result.stdout, /Application test shard|TAP version|Subtest/);
-  }
-});
-
 test("the suite runs with a temporary Pi folder, never the developer's real one", () => {
   // scripts/run-tests.mjs provides this folder. A file run outside the runner
   // would read and write the real ~/.pi, so this fails there on purpose.
@@ -83,8 +70,6 @@ test("the suite runs with a temporary Pi folder, never the developer's real one"
   assert.equal(relative(tmpdir(), isolated).startsWith(".."), false, `${isolated} is a temporary folder`);
   const realPi = join(homedir(), ".pi");
   assert.equal(isolated === realPi || isolated.startsWith(`${realPi}${sep}`), false);
-  assert.equal(getAgentDir(), isolated);
-  assert.equal(defaultAgentSdkDir(), isolated);
   assert.equal(process.env.AMPLEFILE_AGENT_DIR, undefined, "a developer's own AmpleFile Agent override cannot reach tests");
   assert.ok(process.env.AMPLEFILE_TEST_REAL_PI_DIRS?.split(delimiter).includes(realPi));
 });

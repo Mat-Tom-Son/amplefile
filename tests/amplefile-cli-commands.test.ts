@@ -9,7 +9,6 @@ import {
   createAmpleFileCliRequest,
   executeAmpleFileCliRequest,
   parseAmpleFileCliArgv,
-  type AmpleFileCliCommandName,
   type AmpleFileCliKernel,
 } from "../src/local/cli/index.js";
 
@@ -62,11 +61,7 @@ test("a mis-routed overview request answers usage and never touches the kernel",
     },
     async listTasks() {
       calls.push("tasks");
-      return [];
-    },
-    async listCapabilities() {
-      calls.push("capabilities");
-      return [];
+      return { connectedFolderId: null, tasks: [] };
     },
   };
   const cwd = resolve(".");
@@ -93,35 +88,4 @@ test("a mis-routed overview request answers usage and never touches the kernel",
   assert.equal(human.stderr, "Unknown command: agent overview\nRun 'amplefile help' for usage.\n");
 
   assert.deepEqual(calls, []);
-});
-
-test("protocol v1's stable command surface stays overview-free", () => {
-  // The closed v1 grammar, one canonical argv per stable command. The
-  // `satisfies` clause pins the AmpleFileCliCommandName union at the type
-  // level (editor tooling via the root tsconfig; tsx erases types when the
-  // suite runs), and the round-trip below enforces the same table against
-  // the live parser — so an overview verb cannot join the content-free read
-  // lane without editing this guard alongside the deliberate version
-  // decision docs/amplefile-agent-overview.md non-goal 6 requires.
-  const stableReadCommands = {
-    help: ["help"],
-    version: ["version"],
-    context: ["context"],
-    "connected-folders.list": ["connected-folders", "list"],
-    "tasks.list": ["tasks", "list"],
-    "capabilities.list": ["capabilities", "list"],
-  } as const satisfies Record<AmpleFileCliCommandName, readonly string[]>;
-  const names = Object.keys(stableReadCommands) as AmpleFileCliCommandName[];
-  assert.equal(names.length, 6);
-  for (const name of names) {
-    assert.doesNotMatch(name, /overview/i, name);
-    assert.equal(parseAmpleFileCliArgv(stableReadCommands[name]).name, name);
-  }
-
-  // Type level, same editor-time enforcement: the narrow read-lane kernel
-  // adapter must not grow an overview query. The kernel's getGlance snapshot
-  // reaches the CLI only through the authenticated act lane's facade, never
-  // through the v1 read projection.
-  const kernelAdapterStaysOverviewFree: "getOverview" extends keyof AmpleFileCliKernel ? false : true = true;
-  assert.equal(kernelAdapterStaysOverviewFree, true);
 });

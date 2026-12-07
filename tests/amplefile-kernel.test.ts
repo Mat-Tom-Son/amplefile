@@ -2,9 +2,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import test from "node:test";
 
-import type { PiResourceCatalog } from "../src/local/agent/skill-catalog.js";
 import {
-  AmpleFileContextRequiredError,
   AmpleFileKernel,
 } from "../src/local/amplefile-kernel.js";
 import type { ConnectedFolderSummary } from "../src/local/connected-folder.js";
@@ -93,90 +91,6 @@ test("AmpleFileKernel tracks and scopes running Worker tasks", async () => {
   assert.equal(kernel.finishTask(turn.id), true);
   assert.equal(kernel.finishTask(turn.id), false);
   assert.deepEqual((await kernel.getTasks({ kind: "cli", connectedFolderId: rootId })).tasks, []);
-});
-
-test("AmpleFileKernel capability queries expose the shared stable catalog snapshot", async () => {
-  const root = join(process.cwd(), "kernel-capabilities", "root");
-  const connectedFolderSummary = connectedFolder("space-6666666666666666", "Capabilities", root);
-  const packageSource = "npm:@demo/research@1.2.3";
-  const catalog: PiResourceCatalog = {
-    projectTrust: { required: true, trusted: true, savedDecision: true },
-    packages: [],
-    toolManagement: {
-      mode: "session-only",
-      persisted: false,
-      mutable: false,
-      scope: "chat",
-      reason: "Tools belong to the Chat.",
-    },
-    tools: [{
-      name: "read",
-      label: "read",
-      description: "Read a file",
-      active: true,
-      kind: "core",
-      core: true,
-      configurable: false,
-      configurationScope: "chat",
-      source: { path: "builtin:read", source: "builtin", scope: "user", origin: "top-level" },
-    }],
-    skills: [{
-      name: "research",
-      description: "Research carefully",
-      path: join(root, ".pi", "npm", "research", "SKILL.md"),
-      baseDir: root,
-      disableModelInvocation: false,
-      content: "# Research",
-      source: { path: "skills/research/SKILL.md", source: packageSource, scope: "project", origin: "package", baseDir: root },
-    }],
-    extensions: [],
-    surfaces: [{
-      id: "research-pulse",
-      title: "Research pulse",
-      description: "Connected research status",
-      icon: "pulse",
-      extensionPath: join(root, ".pi", "npm", "research", "index.ts"),
-      manifestPath: join(root, ".pi", "npm", "research", "surface.json"),
-      source: { path: "index.ts", source: packageSource, scope: "project", origin: "package", baseDir: root },
-      views: [{
-        id: "overview",
-        title: "Overview",
-        blocks: [{ type: "metrics", items: [{ label: "Sources", value: "12" }] }],
-      }],
-    }],
-    prompts: [],
-    themes: [],
-    contextFiles: [],
-    commands: [{ name: "trust", description: "Show Connected Folder trust status", source: "builtin" }],
-    diagnostics: [{ type: "collision", message: "A lower-precedence Skill was hidden." }],
-  };
-  const kernel = new AmpleFileKernel({
-    ...connectedFolderDependencies([connectedFolderSummary]),
-    async loadCapabilityCatalog() { return catalog; },
-    async listPackages() {
-      return [{ source: packageSource, scope: "project", filtered: false, installedPath: join(root, ".pi", "npm", "research") }];
-    },
-    async isProjectMutationTrusted() { return true; },
-  });
-
-  const result = await kernel.getCapabilities({ kind: "cli", connectedFolderId: connectedFolderSummary.id });
-  assert.equal(result.kind, "amplefile.capabilities");
-  assert.equal(result.version, 1);
-  assert.equal(result.connectedFolder.id, connectedFolderSummary.id);
-  assert.deepEqual(result.catalog.projectTrust, { required: true, trusted: true, savedDecision: true, mutationTrusted: true });
-  assert.equal(result.catalog.packages[0].loaded, true);
-  assert.equal(result.catalog.skills[0].scope, "project");
-  assert.equal(result.catalog.skills[0].packageSource, packageSource);
-  assert.equal(result.catalog.skills[0].sourceInfo.label, `This Connected Folder only · ${packageSource}`);
-  assert.equal(result.catalog.surfaces[0].scope, "project");
-  assert.equal(result.catalog.surfaces[0].views[0].blocks[0].type, "metrics");
-  assert.equal(result.catalog.tools[0].scope, "global");
-  assert.deepEqual(result.catalog.diagnostics, [{ type: "warning", message: "A lower-precedence Skill was hidden." }]);
-
-  await assert.rejects(
-    kernel.getCapabilities({ kind: "cli", cwd: join(process.cwd(), "not-a-connected-folder") }),
-    (error: unknown) => error instanceof AmpleFileContextRequiredError && error.code === "AMPLEFILE_CONTEXT_REQUIRED",
-  );
 });
 
 test("AmpleFileKernel getGlance composes the actor-independent experimental digest", async () => {

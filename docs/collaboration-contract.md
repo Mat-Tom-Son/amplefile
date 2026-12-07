@@ -12,22 +12,22 @@ The person-facing presentation is in [Collaboration experience](collaboration-ex
 request-wide progress and Stop, addressed questions, selected files, and explicit recovery
 across Chats and the AmpleFile Agent.
 
-Native Pi Extension dialogs are a separate mechanism: the
-[Extension UI adapter](skills-and-extensions.md#live-extension-questions)
-places live callbacks in the owning Chat and cancels them on Stop or session
-end. It cannot rebuild a callback after a restart and does not offer the
-durable answer and continuation described here. An Extension that needs those
-uses the collaboration verbs below.
-
 [Worker tools](worker-tools.md) add typed adapters over these same verbs,
 asynchronous questions whose answers queue behind active work, managed Git
 working copies registered as ordinary Connected Folders, and turn-scoped
-read-only helpers. An ordinary question ends its turn. An asynchronous question
+read-only helpers. A synchronous collaboration question ends its turn. An asynchronous question
 reads working during its asking turn and waiting afterward; an accepted answer
 starts its single continuation only when the Chat is idle.
 
 ## The rules
 
+- **Send readiness.** Worker and AmpleFile Agent messages from the window,
+  popover, and CLI require a ready AI agent app before turn acceptance.
+  The window keeps the draft. If the Engine cannot start, the refusal asks
+  the person to quit and reopen AmpleFile, then reinstall it if the retry fails.
+  If no AI agent app is ready, the window opens **Connect Your AI**. A refusal
+  creates no user message, turn, or request. An Automation also checks every
+  explicit model pin before starting any step, as described in [Automations](automations.md).
 - **Durable requests.** Every accepted agent turn belongs to a machine-local
   request record. An AmpleFile Agent turn creates a root request; a
   `chat send --parent-task` creates a child request under it; a Connected
@@ -56,9 +56,17 @@ starts its single continuation only when the Chat is idle.
   answer, or a handoff. The person's free-text Chat reply is still a way to
   answer. Automations are the only unattended cross–Connected Folder work on a
   trigger.
+- **Live questions in a Chat.** A Worker or the AmpleFile Agent can use its
+  harness’s own question tool to ask the person. Its Chat shows **Question**
+  and the fields and choices the harness supplied. **Send Answer** delivers
+  all the answers to the running turn. Stop interrupts that turn. A request
+  the Engine resolves, cancels, expires, or can no longer answer leaves the
+  Chat. The collaboration record stays working. The turn journal keeps a
+  marker while a live answer is due. If AmpleFile or the Engine restarts,
+  the interrupted Chat says the question was not answered. Nothing replays.
 - **Waiting is a host state.** `chat wait` and `agent wait` return when the
-  followed task reaches a terminal state or `waiting`, and say which. A parent
-  turn never blocks on a child that is waiting for input; it finishes and
+  followed task reaches a terminal state, has a live harness question, or reaches durable `waiting`, and say which. For a collaboration handoff, the parent
+  turn finishes when a child is waiting for input; it
   reports the request as `waiting`. When an owning Chat is idle and its
   children have settled or asked questions, the host can start one
   continuation carrying undelivered direct-child reports. This applies to
@@ -73,6 +81,39 @@ starts its single continuation only when the Chat is idle.
   Reports, handoff outcomes, and automation chat hops all produce it. A turn's
   `fileChanges` metadata stays as evidence; a report's `files` are the
   deliverables the agent chose.
+
+## Delegation inside a Chat
+
+A Worker or the AmpleFile Agent can use the Engine’s `delegate_task` to run a child
+on a specific Ready harness and model. It shares the parent’s working folder.
+For work in another Connected Folder, use the existing collaboration verbs.
+
+Before the Engine launches a delegate, the host records its assignment under the
+exact parent task in `requests/`. Its owner is the portable Chat (or the
+machine-local AmpleFile Agent Chat). The request has an AmpleFile turn task id
+and keeps the Engine’s node and thread ids for observation and delivery.
+A host reservation refusal leaves the Engine command id available for retry.
+A new delegated assignment on an existing child
+thread has its own task id. Nested delegation follows the same rule. The child
+inherits its root’s Stop fence and request limits. Its reported usage joins the
+root’s accounting. The provider budget counts reported dollar amounts across the
+family. Claude Code contributes the measured increase in its SDK dollar meter;
+a harness that reports only tokens leaves the cost unknown. `amplefile requests list --json` includes delegated children
+under their roots. `requests show` exposes each child’s parent, engine thread and
+task ids, harness, model, status and bounded result summary.
+
+The Engine owns progress, delivery, steering and runtime questions within this
+thread family. A delegate’s pending question appears in the child view, where
+the person can answer it. The parent can also answer through the Engine. The host
+keeps the turn and its Worker History capture open through child settlement
+and the associated completion delivery. Stop reaches the active child work.
+Startup reads recorded engine outcomes and marks unfinished work interrupted.
+A recovered task never starts another provider turn on its own.
+
+A harness-native subagent belongs to its provider turn. Its work appears in
+the parent transcript and can be opened from its row. The request graph gives
+a separate child record to each Engine delegation. The complete child
+transcript and runtime answers stay in machine-local engine state.
 
 ## Connected Folders inside Connected Folders
 
@@ -139,8 +180,7 @@ then hands the work there.
   answer — it failed, was stopped, or was cut off when AmpleFile closed — the
   next turn context says so in one host-owned line with the turn's recorded
   reason, plus the start of the reply it was writing (at most 1,500
-  characters). Pi leaves a failed or stopped reply out of the next request, so
-  without this the model would not know. After a turn that answered, nothing
+  characters), so the model knows whatever its harness kept of that reply. After a turn that answered, nothing
   is said.
 - **Why a turn failed.** A failed turn records its reason in fixed words that
   name the cause and what helps: the provider refused the model for this
@@ -152,12 +192,11 @@ then hands the work there.
   its Connected Folder. That reason is what `chat status`, `chat wait`,
   `chat result`, `requests show`, a parent's follow-up turn, and Automation
   receipts carry.
-- **Role.** Each request opens with the session's role — this Connected
-  Folder's Worker, or the AmpleFile Agent — in place of Pi's coding-assistant
-  sentence. Only that sentence changes, and only in the request: Pi's tool
-  list, tool rules, and docs section stay as Pi renders them, the transcript
-  keeps Pi's recorded sections, and a person's own `SYSTEM.md` is left as
-  written.
+- **Role.** A Chat's standing instructions open with its role — this
+  Connected Folder's Worker, or the AmpleFile Agent — followed by the person's
+  own Worker instructions, the folder's Role, and how AmpleFile works. They
+  travel with the first turn's text and again after the harness compacts; the
+  harness's own system prompt is left as the harness writes it.
 
 ## Background jobs
 
@@ -189,50 +228,34 @@ above.
   its context. It becomes a new child of the caller's request, and it is
   refused while that Chat is working. The AmpleFile Agent follows up with
   `chat send --conversation`.
-- **Redirect.** `chat steer --conversation <id> --message <text>` adds one
+- **Redirect.** `chat steer --target-task <running-task-id> --message <text>` adds one
   message to a Chat's running turn, delivered after its current step through
   the same steering path the desktop uses. With `--task`, a Worker can steer
   only a Chat its own Chat handed work to; an idle Chat is refused by name.
 - **Copy.** `chat copy --conversation <id>` (and **Make a Copy** in a Chat's
   menu) creates a new Chat in the same Connected Folder with that Chat's
-  visible transcript and Pi session as of its last finished reply. A turn
+  visible transcript through its last finished reply. AmpleFile forks the local
+  harness session when one exists. If the source has no local session, the
+  copy’s first turn gives the harness its settled transcript. An Engine fork
+  error leaves the copy unpublished. A turn
   still running is left out, so the copy never inherits an unanswered tool
   call. Copied messages get new ids and no turn or request identity, and the
   original is never written. With `--task` and `--message`, a Worker copies its
   own Chat, or one it handed work to, to try another direction with the same
   context; that work is a child of its request and reports back like a
-  handoff. This is a host-owned copy, not Pi's session switching, which is not
+  handoff. This is a host-owned copy; a harness's own session switching is not
   offered.
 - **Checklist.** A Worker or the AmpleFile Agent can keep a short checklist
   for its request with the `checklist` tool, sending the whole list each time.
   The host keeps it on the request record, shows it in the Chat's work view,
   and hands it back at the start of every later turn of that request: an
-  answer's continuation, a follow-up that brings results back. When a long turn
-  is compacted partway through, the host restates the checklist as it stands
-  together with the turn's ids (below). Only the request's running turn can
+  answer's continuation, a follow-up that brings results back. Only the request's running turn can
   change it. An empty list clears it. It holds at most 200 one-line items of
   2 KiB.
-- **Through compaction.** When Pi compacts in the middle of a long turn, the
-  turn's hidden context can be folded into the summary. A request-local note
-  after the summary restates the turn's exact ids, the person's request when it
-  is no longer visible, and the checklist, so the agent keeps reporting under
-  the right task and keeps the whole scope of the work. For Worker
-  answer/result continuations it also restores the request's own original
-  assignment, separately from the current answer, so the original literal
-  requirements stay available beyond the summary. Later answers and
-  corrections still apply; long excerpts disclose their bound. It asks the
-  agent to recover applicable completed evidence first, then recheck changed
-  sources, dynamic state, missing coverage, and unresolved concerns. Compaction
-  alone does not invalidate completed verification. Nothing is written to the
-  session.
-- **Progress and evidence recovery.** `progress` keeps bounded completed-tool
-  observations and agent-authored findings in the machine-local Pi session. A
-  request-local index survives compaction and own answer turns; host-owned
-  request membership scopes recovery. File fingerprints disclose stale or
-  untracked sources rather than turning a checklist into proof. See
-  [Worker tools](worker-tools.md#progress-and-evidence-recovery) for
-  pagination, retention, and source-binding limits. Recovery never replays
-  execution.
+- **Through compaction.** A harness compacts its own session. A Chat is told
+  when that happened, and its next turn carries the Chat's standing
+  instructions again; the checklist and the turn's ids come with every turn's
+  context.
 
 "Handed work to" is a host check: some request in the target Chat has a
 parent request owned by the caller's Chat. Nothing else about other Chats is
@@ -251,7 +274,7 @@ amplefile chat report  --connected-folder <id> --task <own-task-id> --summary "<
 amplefile chat ask     --connected-folder <id> --task <own-task-id> --question "<text>" [--option "<choice>"]... [--to person|parent] --json
 amplefile chat answer  --connected-folder <id> --question <id> --answer "<text>" [--parent-task <id>] --json
 amplefile chat handoff --connected-folder <id> --task <own-task-id> --to-connected-folder <id> [--to-conversation <id>] --message "<text>" [--file <connected-folder-path>]... --json
-amplefile chat steer   --connected-folder <id> --conversation <id> [--task <own-task-id>] --message "<text>" --json
+amplefile chat steer   --connected-folder <id> --target-task <running-task-id> [--task <own-task-id>] --message "<text>" --json
 amplefile chat copy    --connected-folder <id> --conversation <id> [--task <own-task-id>] [--message "<text>"] [--title "<title>"] --json
 amplefile chat wait    --connected-folder <id> --task <id> [--timeout <s>] --json     # settles on terminal OR waiting
 amplefile agent ask   --task <own-task-id> --question "<text>" [--option "<choice>"]... --json
@@ -298,7 +321,7 @@ amplefile requests list|show --request <id> --json                          # re
 
 A request owns the work; a turn is one execution within it. Status, waits,
 and automation hops follow the request across answer and synthesis turns. An
-unanswered question or an accepted answer without a linked turn remains
+unanswered collaboration question or an accepted answer without a linked turn remains
 outstanding, including after restart. If the turn that asked is still
 finishing, the answer is recorded and queued until the Chat is idle. An
 asynchronous question can also queue its answer behind other work in the
@@ -331,8 +354,9 @@ with `requests show`. A parent's follow-up turn names a failed child the same
 way, keeping that child's report. A
 Connected Folder can read a named child's released result through that child's
 Connected Folder and task id; it cannot read the machine-wide request graph.
-The latest turn's latest report describes its outcome; old partial reports
-remain history rather than permanently preventing a later successful result.
+The latest turn’s latest report supplies its outcome when the turn succeeds.
+A failed report fails the request. A failed turn takes precedence over a
+partial or successful report. Earlier reports remain in its history.
 File paths belong to the reporting Connected Folder until explicitly copied.
 Synthesis selects that same latest-turn report and its files. An older success
 cannot describe a failed answer turn or a new turn with no report; failed,

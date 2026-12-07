@@ -2,19 +2,17 @@ import { readFile, stat } from "node:fs/promises";
 import { basename, extname, posix } from "node:path";
 import { inflateRaw } from "node:zlib";
 
-import { resizeImage } from "@earendil-works/pi-coding-agent";
+import { resizeImage } from "./image-resize.js";
 import JSZip from "jszip";
 import { SaxesParser, type SaxesTagNS } from "saxes";
 
-import { OFFICE_OPEN_DOCUMENT_READ_NOTE, officeDocumentLockPresent } from "./office-lock-files.js";
 import { resolveConnectedFolderPath } from "./connected-folder.js";
 
 export type ConversationContextMode = "full_original_text" | "full_extracted_text" | "image" | "path_only_reference";
 
-/** An image attachment prepared for the model: Pi's resize keeps it within provider limits. */
+/** An image attachment prepared for the model, resized to stay within provider limits. */
 export interface ConversationContextImage {
-  /** Base64-encoded image bytes. */
-  data: string;
+  bytes: Buffer;
   mimeType: string;
   width: number;
   height: number;
@@ -37,7 +35,6 @@ export interface ConversationContextAttachment {
   estimatedTokens: number;
   budgetTokens: number;
   /** Preview describes extraction; actual model admission happens at dispatch. */
-  budgetStatus?: "preview";
   provenance: string[];
   warnings: string[];
   userLabel: string;
@@ -48,15 +45,6 @@ export interface LoadedConversationContextAttachment extends ConversationContext
   text: string | null;
   /** Present for `image` attachments; sent with the user message as image content. */
   image?: ConversationContextImage;
-}
-
-export async function previewConversationContextAttachment(
-  connectedFolderRoot: string,
-  input: { path: string },
-): Promise<ConversationContextAttachment> {
-  const loaded = await loadAttachment(connectedFolderRoot, normalizePath(input.path), chatContextBudgetTokens(), chatContextBudgetTokens());
-  const { text: _text, image: _image, ...attachment } = loaded;
-  return { ...attachment, budgetStatus: "preview", detail: `${attachment.detail} This is an extraction preview. Inline inclusion is decided when sending, using the selected model and current conversation; the file path remains available to tools.` };
 }
 
 /** Staging a Connected Folder file or folder attaches its path, without reading or extracting its body. */
@@ -101,8 +89,8 @@ export async function loadConversationContextReferencesForTurn(
     try {
       const reference = await previewConversationContextReference(connectedFolderRoot, { path: sourcePath });
       if (imageExtensions.has(extname(sourcePath).toLowerCase())) {
-        const image = await loadAttachment(connectedFolderRoot, sourcePath, remaining, budgetTokens);
-        if (image.mode === "image" || image.mode === "path_only_reference") {
+        const image = await loadImageAttachment(connectedFolderRoot, sourcePath, remaining, budgetTokens);
+        if (image) {
           if (image.includedInPrompt) remaining -= image.estimatedTokens;
           result.push(image);
           continue;
@@ -120,32 +108,16 @@ export async function loadConversationContextReferencesForTurn(
   return result;
 }
 
-export async function loadConversationContextAttachmentsForTurn(
-  connectedFolderRoot: string,
-  paths: string[],
-  availableTokens?: number,
-): Promise<LoadedConversationContextAttachment[]> {
-  const budgetTokens = chatContextBudgetTokens(availableTokens);
-  let remaining = budgetTokens;
-  const result: LoadedConversationContextAttachment[] = [];
-  for (const sourcePath of [...new Set(paths.map(normalizePath).filter(Boolean))]) {
-    const attachment = await loadAttachment(connectedFolderRoot, sourcePath, remaining, budgetTokens);
-    if (attachment.includedInPrompt) remaining -= attachment.estimatedTokens;
-    result.push(attachment);
-  }
-  return result;
-}
-
-async function loadAttachment(
+/** An image file's body for the model, or null when the file is not the image its name says. */
+async function loadImageAttachment(
   connectedFolderRoot: string,
   sourcePath: string,
   remaining: number,
   budgetTokens: number,
-): Promise<LoadedConversationContextAttachment> {
+): Promise<LoadedConversationContextAttachment | null> {
   const sourceFileName = basename(sourcePath);
   let sourceSizeBytes = 0;
   try {
-    if (!sourcePath) throw new Error("Choose a file to attach to chat context.");
     const path = resolveConnectedFolderPath(connectedFolderRoot, sourcePath);
     const info = await stat(path);
     if (!info.isFile()) throw new Error("Only files can be attached to chat context.");
@@ -153,44 +125,9 @@ async function loadAttachment(
     if (remaining <= 0) throw new Error("No inline attachment capacity remains for this model and conversation. Read the file with tools.");
     if (sourceSizeBytes > 32 * 1024 * 1024) throw new Error("The file exceeds the 32 MB inline extraction budget. It remains available by path; inspect it with tools in the ranges needed.");
     const bytes = await readFile(path);
-    const imageMimeType = imageAttachmentMimeType(sourceFileName, bytes);
-    if (imageMimeType) {
-      return loadImageAttachment({ sourcePath, sourceFileName, sourceSizeBytes, bytes, mimeType: imageMimeType, remaining, budgetTokens });
-    }
-    const extracted = await readableAttachmentText(sourceFileName, bytes);
-    const text = normalizeText(extracted.text);
-    const estimatedTokens = estimateTokens(text);
-    if (estimatedTokens > remaining) {
-      return pathOnlyAttachment({
-        sourcePath,
-        sourceFileName,
-        sourceSizeBytes,
-        budgetTokens,
-        estimatedTokens,
-        reason: `The readable text is about ${estimatedTokens.toLocaleString()} tokens, which does not fit the remaining ${remaining.toLocaleString()} tokens of the chat context budget.`,
-        provenance: extracted.provenance,
-        warnings: extracted.warnings,
-      });
-    }
-    const officeOpen = extracted.mode === "full_extracted_text" && await officeDocumentLockPresent(path);
-    const warnings = officeOpen ? [...extracted.warnings, OFFICE_OPEN_DOCUMENT_READ_NOTE] : extracted.warnings;
-    return {
-      sourcePath,
-      sourceFileName,
-      sourceSizeBytes,
-      mode: extracted.mode,
-      includedInPrompt: true,
-      reason: null,
-      estimatedTokens,
-      budgetTokens,
-      provenance: extracted.provenance,
-      warnings,
-      userLabel: extracted.mode === "full_original_text" ? "Full text" : "Extracted text",
-      detail: extracted.mode === "full_original_text"
-        ? `Full text attached to this turn (about ${estimatedTokens.toLocaleString()} tokens).`
-        : `Readable Office text attached to this turn (about ${estimatedTokens.toLocaleString()} tokens). Layout, formulas, comments, and binary formatting are not included.`,
-      text,
-    };
+    const mimeType = imageAttachmentMimeType(sourceFileName, bytes);
+    if (!mimeType) return null;
+    return await resizedImageAttachment({ sourcePath, sourceFileName, sourceSizeBytes, bytes, mimeType, remaining, budgetTokens });
   } catch (error) {
     return pathOnlyAttachment({
       sourcePath,
@@ -221,7 +158,7 @@ export function imageAttachmentMimeType(fileName: string, bytes: Buffer): string
   return sniffed === byExtension ? sniffed : null;
 }
 
-function sniffImageMimeType(bytes: Buffer): string | null {
+export function sniffImageMimeType(bytes: Buffer): string | null {
   if (bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "image/png";
   if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
   if (bytes.length >= 6 && (bytes.subarray(0, 6).toString("latin1") === "GIF87a" || bytes.subarray(0, 6).toString("latin1") === "GIF89a")) return "image/gif";
@@ -234,7 +171,7 @@ export function estimateImageTokens(width: number, height: number): number {
   return Math.max(85, Math.ceil((width * height) / 750));
 }
 
-async function loadImageAttachment(input: {
+async function resizedImageAttachment(input: {
   sourcePath: string;
   sourceFileName: string;
   sourceSizeBytes: number;
@@ -244,7 +181,7 @@ async function loadImageAttachment(input: {
   budgetTokens: number;
 }): Promise<LoadedConversationContextAttachment> {
   const resized = await resizeImage(input.bytes, input.mimeType);
-  if (!resized) throw new Error("The image could not be prepared for the model; Pi can still inspect it with the read tool.");
+  if (!resized) throw new Error("The image could not be prepared for the model; the Worker can still inspect it with its tools.");
   const estimatedTokens = estimateImageTokens(resized.width, resized.height);
   const provenance = [
     resized.wasResized
@@ -278,7 +215,7 @@ async function loadImageAttachment(input: {
     detail: `Image attached to this turn (${resized.width}×${resized.height}, about ${estimatedTokens.toLocaleString()} tokens).`,
     text: null,
     image: {
-      data: resized.data,
+      bytes: resized.bytes,
       mimeType: resized.mimeType,
       width: resized.width,
       height: resized.height,
@@ -317,7 +254,7 @@ export async function readableAttachmentText(
       warnings: [],
     };
   }
-  if (looksBinary(bytes)) throw new Error("Binary files are attached by path; Pi can inspect them with an appropriate tool or Extension.");
+  if (looksBinary(bytes)) throw new Error("Binary files are attached by path; inspect them with an appropriate tool.");
   return {
     text: bytes.toString("utf8"),
     mode: "full_original_text",
@@ -684,7 +621,7 @@ function pathOnlyAttachment(input: {
     mode: "path_only_reference",
     includedInPrompt: false,
     userLabel: "Path only",
-    detail: `The Connected Folder–relative path is attached. Pi can inspect the file with tools. Reason: ${input.reason}`,
+    detail: `The Connected Folder–relative path is attached. Inspect the file with tools. Reason: ${input.reason}`,
     text: null,
   };
 }

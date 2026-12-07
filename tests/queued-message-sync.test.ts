@@ -1,98 +1,36 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { QueuedMessageSync, type ChatQueueState } from "../web-local/src/lib/queued-message-sync.js";
 
-import { QueuedMessageSync } from "../web-local/src/lib/queued-message-sync.js";
-
-// A window's queued message against the app's numbered copy. The sequences
-// below are two a renderer can produce.
-
-test("an echo of an older write never erases text added after it", () => {
-  const sync = new QueuedMessageSync();
-  sync.writeStarted();
-  assert.equal(sync.append("First"), "First");
-  // Second is added while First's write is still in flight.
-  sync.writeStarted();
-  assert.equal(sync.append("Second"), "First\nSecond");
-  // First's write lands and its echo arrives.
-  sync.writeSettled(1);
-  assert.equal(sync.applyEvent({ revision: 1, queued: { content: "First" } }), false);
-  // Third is added before Second's write lands.
-  sync.writeStarted();
-  assert.equal(sync.append("Third"), "First\nSecond\nThird", "the write carries every line");
-  sync.writeSettled(2);
-  sync.applyEvent({ revision: 2, queued: { content: "First\nSecond" } });
-  assert.equal(sync.content, "First\nSecond\nThird");
-  sync.writeSettled(3);
-  assert.equal(sync.applyEvent({ revision: 3, queued: { content: "First\nSecond\nThird" } }), false, "its own echo changes nothing");
-  assert.equal(sync.content, "First\nSecond\nThird");
-  assert.equal(sync.onServer, true);
+test("successive edits use the revisions of the drafts they saw, including an edit awaiting acknowledgement", async () => {
+  const queue = new QueuedMessageSync();
+  queue.observe({ revision: 7, queued: { content: "Draft" } });
+  let acknowledge!: (state: ChatQueueState) => void;
+  const first = queue.edit("Draft and notes", revision => {
+    assert.equal(revision, 7);
+    return new Promise(resolve => { acknowledge = resolve; });
+  });
+  const cancel = queue.edit(null, async revision => {
+    assert.equal(revision, 8);
+    return { revision: 9, queued: { content: "Draft and notes" } };
+  });
+  queue.observe({ revision: 10, queued: { content: "Another window’s draft", held: true } });
+  acknowledge({ revision: 8, queued: { content: "Draft and notes" } });
+  await first;
+  assert.equal((await cancel).queued?.content, "Draft and notes");
+  assert.equal(queue.content, "Another window’s draft");
+  assert.equal(queue.held, true);
 });
 
-test("late write and Cancel echoes arriving together never restore a cancelled message", () => {
-  const sync = new QueuedMessageSync();
-  sync.writeStarted();
-  sync.append("Never mind");
-  // Cancel while the write is in flight: it is ordered after the write.
-  const cancelled = sync.cancel();
-  assert.deepEqual(cancelled, { content: "Never mind", needsDelete: true });
-  sync.writeSettled(4);
-  assert.equal(sync.onServer, false, "a write acknowledged after Cancel does not mark it held by the app");
-  sync.cancelSettled(5);
-  // Both echoes arrive in one batch after Cancel finished.
-  assert.equal(sync.applyEvent({ revision: 4, queued: { content: "Never mind" } }), false);
-  assert.equal(sync.applyEvent({ revision: 5, queued: null }), false);
-  assert.equal(sync.content, null);
-  assert.equal(sync.onServer, false);
-});
-
-test("newer changes from the app still reach a quiet window", () => {
-  const sync = new QueuedMessageSync();
-  assert.equal(sync.applyEvent({ revision: 7, queued: { content: "From another window" } }), true);
-  assert.equal(sync.content, "From another window");
-  assert.equal(sync.applyEvent({ revision: 8, queued: { content: "From another window", held: true } }), true);
-  assert.equal(sync.held, true, "a Stop elsewhere shows as held");
-  assert.equal(sync.applyEvent({ revision: 9, queued: null }), true);
-  assert.equal(sync.content, null);
-  // Only a copy the app held is cleared by the app; a window's own unsent draft stays.
-  sync.append("Waiting for my turn to be accepted");
-  assert.equal(sync.applyEvent({ revision: 10, queued: null }), false);
-  assert.equal(sync.content, "Waiting for my turn to be accepted");
-});
-
-test("an app change that lands while this window's write is in flight is applied once the write is answered", () => {
-  // The app accepts the queue (1), then sends it when the turn ends (2), and
-  // both events arrive before this window's write is answered.
-  const sent = new QueuedMessageSync();
-  sent.writeStarted();
-  sent.append("Then list the archive.");
-  assert.equal(sent.unsettled, true, "the window must not send it itself meanwhile");
-  sent.applyEvent({ revision: 1, queued: { content: "Then list the archive." } });
-  sent.applyEvent({ revision: 2, queued: null });
-  assert.equal(sent.content, "Then list the archive.", "nothing changes while the write is in flight");
-  assert.equal(sent.writeSettled(1), true);
-  assert.equal(sent.content, null, "the app sent it, so the window forgets it and never sends it again");
-  assert.equal(sent.unsettled, false);
-
-  // A Stop holds it in the same interval: the held note still appears.
-  const held = new QueuedMessageSync();
-  held.writeStarted();
-  held.append("Not after a stop.");
-  held.applyEvent({ revision: 1, queued: { content: "Not after a stop." } });
-  held.applyEvent({ revision: 2, queued: { content: "Not after a stop.", held: true } });
-  held.writeSettled(1);
-  assert.equal(held.content, "Not after a stop.");
-  assert.equal(held.held, true);
-  assert.equal(held.onServer, true);
-
-  // A Cancel that lands after the app sent the message also ends with nothing queued.
-  const cancelled = new QueuedMessageSync();
-  cancelled.writeStarted();
-  cancelled.append("Too late to cancel.");
-  cancelled.cancel();
-  cancelled.applyEvent({ revision: 1, queued: { content: "Too late to cancel." } });
-  cancelled.applyEvent({ revision: 2, queued: null });
-  cancelled.writeSettled(1);
-  cancelled.cancelSettled(2);
-  assert.equal(cancelled.content, null);
-  assert.equal(cancelled.unsettled, false);
+test("a refused edit cannot cancel the other window’s message or send a replacement", async () => {
+  const queue = new QueuedMessageSync();
+  let reject!: (error: Error) => void;
+  const refused = queue.edit("My draft", () => new Promise((_resolve, no) => { reject = no; }));
+  const cancel = queue.edit(null, async () => assert.fail("must not cancel a different draft"));
+  queue.observe({ revision: 1, queued: { content: "Their draft" } });
+  reject(new Error("Review the current draft"));
+  await Promise.all([assert.rejects(refused, /Review/), assert.rejects(cancel, /Review/)]);
+  assert.equal(queue.content, "Their draft");
+  queue.observe({ revision: 0, queued: null }, true);
+  assert.equal(queue.content, null, "reconnecting to a new host also replaces the queue");
 });

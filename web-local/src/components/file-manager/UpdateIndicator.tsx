@@ -3,8 +3,8 @@ import { updateIndicatorDuringCheck, updateIndicatorFor, type UpdateIndicatorMod
 import type { DesktopUpdateStatus } from "../../../../src/shared/desktop-ipc";
 
 /**
- * The foot of the sidebar when an update needs the person: a dot in the
- * window's accent with a short label. It renders nothing—and takes no
+ * Above Settings at the foot of the sidebar when an update needs the person:
+ * a dot in the window's accent with a short label. It renders nothing—and takes no
  * space—in every other phase. A click runs the same action as Settings →
  * About's update button, or opens About where that page holds the detail.
  */

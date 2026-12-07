@@ -1,5 +1,8 @@
-import { lstat } from "node:fs/promises";
-import { isAbsolute } from "node:path";
+import { lstat, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
+import { linuxTerminalLaunchPlan } from "./linux-open-terminal.js";
+import { harnessApps, usesHarnessTerminal } from "../../src/shared/harness-setup.js";
+import { isAbsolute, join } from "node:path";
 import type { OpenWithLaunchPlan } from "./open-with.js";
 
 /** Terminal, the Mac's own terminal app, by bundle id so a renamed or localized copy is still found. */
@@ -48,5 +51,30 @@ export async function openFolderInTerminal(options: {
     // The window gets the plain sentence; the host's log keeps the launch error.
     console.warn(`Open Terminal Here failed: ${error instanceof Error ? error.message : String(error)}`);
     throw new Error(options.launchFailureMessage ?? "AmpleFile couldn’t open Terminal.");
+  }
+}
+
+/** Open the catalog action in the person’s terminal, using the selected desktop’s launcher. */
+export async function openHarnessTerminal(app: unknown, action: unknown,
+  launch: (plan: OpenWithLaunchPlan) => Promise<void>, installedSignIn?: (app: "copilot" | "pi") => Promise<string>,
+  platform: NodeJS.Platform = process.platform) {
+  if ((action !== "install" && action !== "signIn") || !usesHarnessTerminal(app, action)) throw new Error("Unknown Terminal action.");
+  let command = action === "install" ? harnessApps[app].installCommand : harnessApps[app].signInCommand;
+  if (app === "copilot" || app === "pi") {
+    if (!installedSignIn) throw new Error("Install the AI agent app in Settings.");
+    command = await installedSignIn(app);
+  }
+  const directory = await mkdtemp(join(tmpdir(), "amplefile-setup-"));
+  const path = join(directory, `${harnessApps[app].name}.command`);
+  try {
+    // Remove the launcher once Terminal has opened it. The renderer supplies no script or path.
+    const lines = [platform === "linux" ? "#!/bin/sh" : "#!/bin/zsh -l", '/bin/rm -f -- "$0"', '/bin/rmdir -- "${0%/*}"', 'cd ~ || exit 1',
+      'export PATH="$PATH:$HOME/.local/bin"', command, ""];
+    await writeFile(path, lines.join("\n"), { mode: 0o700, flag: "wx" });
+    await launch(platform === "linux" ? await linuxTerminalLaunchPlan(homedir(), process.env, path)
+      : { kind: "exec", command: "/usr/bin/open", args: ["-b", macTerminalBundleId, path] });
+  } catch (error) {
+    await rm(directory, { recursive: true, force: true });
+    throw error;
   }
 }

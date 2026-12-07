@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { createElement, Fragment } from "react";
 import { useFolderAutomations } from "../web-local/src/hooks/useFolderAutomations.js";
@@ -13,55 +12,6 @@ import {
   type AutomationsResponse,
 } from "../web-local/src/components/modals/AutomationsPane.js";
 import { createDomHarness } from "./support/dom.js";
-
-const [settingsSource, paneSource, mainPreload, popoverPreload, desktopMain] = await Promise.all([
-  readFile(new URL("../web-local/src/components/modals/DesktopSettingsModal.tsx", import.meta.url), "utf8"),
-  readFile(new URL("../web-local/src/components/modals/AutomationsPane.tsx", import.meta.url), "utf8"),
-  readFile(new URL("../desktop/src/preload.cts", import.meta.url), "utf8"),
-  readFile(new URL("../desktop/src/amplefile-agent-popover-preload.cts", import.meta.url), "utf8"),
-  readFile(new URL("../desktop/src/main.ts", import.meta.url), "utf8"),
-]);
-
-test("General Settings includes Automations without introducing a builder", () => {
-  assert.match(settingsSource, /type SettingsSection = "automations" \| "deleted" \| "limits";/);
-  assert.match(settingsSource, /id: "automations", label: "Automations"/);
-  assert.match(settingsSource, /id: "recently-deleted", label: "Recently Deleted"/);
-  assert.match(settingsSource, /page === "automations" \? \(\s*<div[^>]*>\s*<AutomationsPane fixtureMode=\{fixtureMode\} \/>/);
-  assert.doesNotMatch(paneSource, /builder|cron|RRULE/i);
-  // The two residuals `automations show` prints are mirrored here, so both
-  // surfaces tell a person the same thing (docs/automations.md).
-  assert.match(paneSource, /While This Automation Is On/);
-  assert.match(paneSource, /Standing channel: whatever step \{handoff\.from\}/);
-  assert.match(paneSource, /Worker turn uses the permissions its Connected Folder has at that moment/);
-  assert.match(paneSource, /No automations yet\./);
-  // Receipts, not gates (docs/act-ledger.md): nothing in this pane asks for
-  // permission or names an authority mode; turning an automation on is one
-  // receipted click.
-  assert.doesNotMatch(paneSource, /staged|approve|policy|Reviewed|Unrestricted|\bcard\b|\bmode\b/i);
-});
-
-test("Automation Settings has no HTTP fallback and stays on the trusted main-window bridge", () => {
-  assert.doesNotMatch(paneSource, /\/api\/settings\/automations|\bfetch\s*\(|\bapi\s*[<(]/);
-  assert.match(paneSource, /window\.ampleFileDesktop\?\.automations/);
-
-  for (const [method, channel] of [
-    ["list", "list"],
-    ["proposals", "proposals"],
-    ["enableProposal", "enable-proposal"],
-    ["show", "show"],
-    ["history", "history"],
-    ["enable", "enable"],
-    ["run", "run"],
-    ["stop", "stop"],
-    ["disable", "disable"],
-    ["delete", "delete"],
-  ] as const) {
-    assert.match(mainPreload, new RegExp(`${method}:.*ipcRenderer\\.invoke\\("amplefile:automations:${channel}"`));
-    assert.match(desktopMain, new RegExp(`ipcMain\\.handle\\("amplefile:automations:${channel}"[\\s\\S]{0,220}automationSettings\\(event`));
-  }
-  assert.match(desktopMain, /const automationSettings = async \(event:[\s\S]{0,180}assertTrustedMainRenderer\(event\)/);
-  assert.doesNotMatch(popoverPreload, /amplefile:automations:|\broutings\s*:/);
-});
 
 test("Automation actions are gated by enabled, disabled, suspended, and completed health", async (t) => {
   const expectations: Array<{ health: AutomationHealthState; shown: string[]; hidden: string[] }> = [
@@ -106,6 +56,35 @@ test("an active run exposes Stop and prevents conflicting actions", async (t) =>
   assert.ok(!buttonLabels(dom.container).includes("Delete"), "an active completed occurrence cannot be deleted");
 });
 
+test("an enabled Automation with a missing model names the step and disables Run", async t => {
+  const dom = await createDomHarness();
+  t.after(() => dom.cleanup());
+  const reason = 'Choose a Model. Step "handoff": The model removed is unavailable.';
+  installAutomationBridge("enabled", false, false, { kind: "manual" }, reason);
+  await dom.render(createElement(AutomationsPane));
+  await dom.waitFor(() => dom.container.textContent?.includes(reason) === true);
+  assert.equal([...dom.container.querySelectorAll("button")].find(button => button.textContent === "Run a Copy Now")?.disabled, true);
+  assert.match(dom.container.querySelector(".automation-list")?.textContent ?? dom.container.textContent!, /Choose a Model/);
+});
+
+test("an idle scheduled Automation shows Stop and then its receipt without reopening Settings", async (t) => {
+  const dom = await createDomHarness();
+  t.after(() => dom.cleanup());
+  const trigger = { kind: "interval", intervalMinutes: 60 } as const;
+  installAutomationBridge("enabled", false, false, trigger);
+  await dom.render(createElement(AutomationsPane));
+  await dom.waitFor(() => buttonLabels(dom.container).includes("Run a Copy Now"));
+  assert.ok(!buttonLabels(dom.container).includes("Stop"));
+
+  installAutomationBridge("enabled", true, false, trigger);
+  await dom.waitFor(() => buttonLabels(dom.container).includes("Stop"));
+
+  const settled = installAutomationBridge("enabled", false, false, trigger);
+  settled.completeRun();
+  await dom.waitFor(() => dom.container.querySelector(".automation-history")?.textContent?.includes("Succeeded") === true);
+  assert.ok(!buttonLabels(dom.container).includes("Stop"));
+});
+
 test("a completed one-time automation hides Delete until its active run settles", async (t) => {
   const dom = await createDomHarness();
   t.after(() => dom.cleanup());
@@ -137,7 +116,7 @@ test("Run a copy now invokes the preload bridge, never a network request", async
   assert.match(dom.container.textContent ?? "", /Run Requested/);
 });
 
-test("Automations has no New automation button; the empty state says where to ask", async (t) => {
+test("Edit with AmpleFile Agent opens a draft through the desktop popover", async (t) => {
   const dom = await createDomHarness();
   t.after(() => dom.cleanup());
   const calls = installAutomationBridge("disabled");
@@ -146,11 +125,11 @@ test("Automations has no New automation button; the empty state says where to as
     agent: { openAmpleFileAgentDraft: async (draft: string) => { drafts.push(draft); return true; } },
   });
   await dom.render(createElement(AutomationsPane));
-  await dom.settle();
-  assert.equal([...dom.container.querySelectorAll<HTMLButtonElement>("button")].some((button) => button.textContent?.trim() === "New automation"), false);
-  const empty = dom.container.querySelector(".automations-empty");
-  if (empty) assert.match(empty.textContent ?? "", /ask the AmpleFile Agent/);
-  assert.equal(drafts.length, 0);
+  await dom.waitFor(() => Boolean(dom.container.querySelector(".automation-inspector-header")));
+  const edit = [...dom.container.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Edit with AmpleFile Agent")!;
+  await dom.act(() => edit.click());
+  assert.equal(drafts.length, 1);
+  assert.match(drafts[0]!, /Prepare the handoff.*automation-ui-test/);
   assert.equal(calls.run, 0);
 });
 test("an admitted queued run stays visible until its exact history entry settles", async (t) => {
@@ -299,16 +278,11 @@ test("a folder automation that catches up says so, shows a waiting catch-up, and
     dom.container.querySelector(".automation-follow-up-pending")?.textContent,
     "Following up on 1 new file that arrived while an Automation was running.",
   );
-  assert.match(text, /New files that arrive while an Automation is running start one follow-up run; edits and renames made then are skipped\./);
-  assert.doesNotMatch(text, /changes made while the computer sleeps or AmpleFile restarts, are skipped\./);
+  assert.match(text, /New files that arrive during a run can start one follow-up run\. Edits and renames during the run are skipped\./);
+  assert.doesNotMatch(text, /changes during sleep or restart/);
 });
 
-test("desktop wake catches asynchronous automation resume failures", () => {
-  assert.match(desktopMain, /automationPowerLifecycle\?\.resume\(\)\.catch\(\(error\) =>/);
-  assert.match(desktopMain, /could not resume Automations after wake/);
-});
-
-function installAutomationBridge(health: AutomationHealthState, running = false, journalDamaged = false): {
+function installAutomationBridge(health: AutomationHealthState, running = false, journalDamaged = false, trigger: AutomationsResponse["automations"][number]["trigger"] = { kind: "manual" }, modelProblem?: string): {
   run: number;
   completeRun: () => void;
 } {
@@ -321,8 +295,9 @@ function installAutomationBridge(health: AutomationHealthState, running = false,
   const summary = {
     automationId: "automation-ui-test",
     title: "Prepare the handoff",
+    modelProblem,
     health,
-    trigger: { kind: "manual" as const },
+    trigger,
     stepCount: 1,
     ...(activeRun ? { activeRun } : {}),
   };
@@ -463,15 +438,12 @@ function installSwitchingAutomationBridge(): {
   };
 }
 
-
 test("missing desktop bridge leaves Automations readable instead of crashing Settings", async (t) => {
   const dom = await createDomHarness();
   t.after(() => dom.cleanup());
   await dom.render(createElement(AutomationsPane));
-  await dom.waitFor(() => Boolean(dom.container.querySelector('[role="alert"]')));
-  assert.match(dom.container.textContent ?? "", /available in the desktop app/);
-  assert.ok(dom.container.querySelector(".automations-pane"), "Settings remains readable");
-  assert.equal(dom.container.querySelector(".automation-proposals"), null, "no bridge, no pending section");
+  assert.match(dom.container.textContent!, /Open Settings → Automations in AmpleFile on your Mac/);
+  assert.equal(dom.container.querySelector("button"), null);
 });
 
 test("the Connected Folder preview reads its sample Automations without calling the local API", async (t) => {
@@ -559,7 +531,7 @@ test("pending proposal files list above the automations and Turn on moves one in
   assert.equal(rows.length, 2);
   const invalid = rows.find((row) => row.classList.contains("invalid"))!;
   assert.match(invalid.textContent ?? "", /broken\.amplefile-automation\.json/);
-  assert.equal(invalid.getAttribute("title"), "Not valid JSON.");
+  assert.match(invalid.textContent!, /Not valid JSON\./);
   assert.equal(invalid.querySelector("button"), null, "an invalid file has no button");
   const ready = rows.find((row) => !row.classList.contains("invalid"))!;
   assert.match(ready.textContent ?? "", /Hourly hello/);
@@ -597,11 +569,11 @@ test("invalid-only proposal files remain visible with their repair reason", asyn
   assert.equal(section.querySelector("h5")?.textContent, "Automation Files");
   const invalid = section.querySelector(".automation-proposal.invalid")!;
   assert.match(invalid.textContent ?? "", /broken\.amplefile-automation\.json/);
-  assert.equal(invalid.getAttribute("title"), "Not valid JSON.");
+  assert.match(invalid.textContent!, /Not valid JSON\./);
   assert.equal(invalid.querySelector("button"), null);
 });
 
-test("the Connected Folder filter narrows the one automation list client-side", async (t) => {
+test("the Connected Folder filter keeps selection and controls on visible Automations after a removal", async (t) => {
   const dom = await createDomHarness();
   t.after(() => dom.cleanup());
   installAutomationBridge("enabled");
@@ -616,18 +588,24 @@ test("the Connected Folder filter narrows the one automation list client-side", 
   const alpha = { connectedFolderId: "connected-folder-alpha", connectedFolderName: "Alpha" };
   const beta = { connectedFolderId: "connected-folder-beta", connectedFolderName: "Beta" };
   const listCalls = { count: 0 };
+  let listed = [
+    summary("automation-one", "Alpha only", [alpha]),
+    summary("automation-two", "Alpha to Beta", [alpha, beta]),
+    summary("automation-three", "Beta only", [beta]),
+  ];
+  const disabled: string[] = [];
   Object.assign(window.ampleFileDesktop!.automations!, {
     list: async (): Promise<AutomationsResponse> => {
       listCalls.count += 1;
       return {
-        automations: [
-          summary("automation-one", "Alpha only", [alpha]),
-          summary("automation-two", "Alpha to Beta", [alpha, beta]),
-          summary("automation-three", "Beta only", [beta]),
-        ],
+        automations: listed,
         status: { storeDamaged: false, journalDamaged: false, activeRunCount: 0 },
       };
     },
+    show: async (id: string): Promise<AutomationDetailResponse> => ({
+      automation: { ...listed.find((row) => row.automationId === id)!, createdAt: "2026-09-01T11:00:00Z", steps: [] },
+    }),
+    disable: async (id: string) => { disabled.push(id); return {}; },
   });
   await dom.render(createElement(AutomationsPane));
   await dom.waitFor(() => Boolean(dom.container.querySelector(".automation-folder-filter")));
@@ -637,15 +615,29 @@ test("the Connected Folder filter narrows the one automation list client-side", 
   assert.equal(chips()[0]?.getAttribute("aria-pressed"), "true");
   assert.deepEqual(rows(), ["Alpha only", "Alpha to Beta", "Beta only"]);
 
+  const options = [...dom.container.querySelectorAll<HTMLButtonElement>('[role="option"]')];
+  options[0]!.focus();
+  await dom.press("End");
+  assert.equal(document.activeElement, options[2]);
+  assert.equal(options[2]!.getAttribute("aria-selected"), "true");
+  await dom.press("Home");
+  assert.equal(document.activeElement, options[0]);
+
   const callsBefore = listCalls.count;
   await dom.act(async () => { chips()[2]!.click(); });
   assert.deepEqual(rows(), ["Alpha to Beta", "Beta only"]);
   assert.equal(chips()[2]?.getAttribute("aria-pressed"), "true");
-  await dom.waitFor(() => dom.container.querySelector(".automation-list-row.selected strong")?.textContent === "Alpha to Beta");
+  await dom.waitFor(() => dom.container.querySelector(".automation-inspector-header h4")?.textContent === "Alpha to Beta");
   assert.equal(listCalls.count, callsBefore, "filtering is client-side");
 
-  await dom.act(async () => { chips()[0]!.click(); });
-  assert.deepEqual(rows(), ["Alpha only", "Alpha to Beta", "Beta only"]);
+  listed = listed.filter((row) => row.automationId !== "automation-two");
+  await dom.waitFor(() => rows().length === 1);
+  assert.deepEqual(rows(), ["Beta only"]);
+  assert.equal(dom.container.querySelector(".automation-list-row.selected strong")?.textContent, "Beta only");
+  await dom.waitFor(() => dom.container.querySelector(".automation-inspector-header h4")?.textContent === "Beta only");
+  const turnOff = [...dom.container.querySelectorAll<HTMLButtonElement>(".automation-actions button")].find((button) => button.textContent?.trim() === "Turn Off")!;
+  await dom.act(() => turnOff.click());
+  assert.deepEqual(disabled, ["automation-three"]);
 });
 
 test("a single automation or a single Connected Folder shows no Connected Folder filter", async (t) => {

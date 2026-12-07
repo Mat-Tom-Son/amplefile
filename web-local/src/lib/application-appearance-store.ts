@@ -12,7 +12,7 @@ export const maximumAppearanceImportBytes = 16_384;
 const maximumStoredAppearanceBytes = 524_288;
 const maximumUndo = 20;
 type StoragePort = Pick<Storage, "getItem" | "setItem">;
-export interface AppearanceSnapshot {
+interface AppearanceSnapshot {
   preferences: ApplicationAppearance;
   presets: readonly AppearancePreset[];
   canUndo: boolean;

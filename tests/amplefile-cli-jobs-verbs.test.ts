@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { holdOrFail, startFakeEngineChats } from "./support/engine.js";
 
 import type { AmpleFileCliActReceiptV3 } from "../src/local/cli/act-receipts.js";
 import { createAmpleFileCliActRequest, executeAmpleFileCliActRequest } from "../src/local/cli/index.js";
@@ -32,18 +33,15 @@ interface Harness {
 
 async function startHarness(t: { after: (fn: () => unknown) => void }): Promise<Harness> {
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-jobs-cli-"));
-  await mkdir(join(sandbox, "agent", "extensions"), { recursive: true });
-  await writeFile(join(sandbox, "agent", "extensions", "hold.ts"), `export default function (pi) {
-    pi.registerCommand("hold", { description: "Hold a test turn", handler: async () => await new Promise((resolve) => setTimeout(resolve, 25)) });
-  }\n`, "utf8");
   const pending = new Map<string, () => void>();
   let draining = false;
+  const chats = await startFakeEngineChats(holdOrFail(25));
   const api = await startLocalApi({
     port: 0,
     stateBase: join(sandbox, "state"),
     connectedFolderBase: join(sandbox, "content"),
     loadEnv: false,
-    piRuntimeProvider: { async resolveRuntime() { return { agentDir: join(sandbox, "agent") }; } },
+    engine: chats.engine,
     beforeAgentPrompt: async (event) => {
       if (draining) return;
       await new Promise<void>((release) => pending.set(event.taskId, release));
@@ -53,6 +51,7 @@ async function startHarness(t: { after: (fn: () => unknown) => void }): Promise<
     draining = true;
     for (const release of pending.values()) release();
     await api.close();
+    await chats.close();
     await rm(sandbox, { recursive: true, force: true });
   });
   const records: ReceiptEntry[] = [];

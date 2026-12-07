@@ -5,6 +5,7 @@ import { stopComputerSharingForScope } from "./computer-sharing.js";
  * parent task.
  */
 
+import { chatThreadSummary } from "./chat-children.js";
 import { createLocalEventSink } from "../local-event-stream.js";
 import { isConnectedFolderFileVisible } from "../connected-folder-file-visibility.js";
 import { join } from "node:path";
@@ -14,6 +15,7 @@ import {
   listConversations,
   readConversation,
   readConversationSummary,
+  conversationTranscriptRevision,
   renameConversation,
   type ConversationSummary,
 } from "../agent/chat-store.js";
@@ -31,18 +33,16 @@ import { AmpleFileCliError } from "../cli/protocol.js";
 import type { AmpleFileActAgentRequest, AmpleFileActTurnState } from "../cli/act-facade.js";
 import { getConnectedFolder } from "../connected-folder.js";
 import { toActConversationRef } from "./act-support.js";
-import { normalizeAddressedConnectedFolderIds } from "./chat-routes.js";
+import { chatTranscriptPage, normalizeAddressedConnectedFolderIds } from "./chat-routes.js";
 import { detachCachedClient, getClient } from "./conversation-clients.js";
 import { openChatStream } from "./event-streams.js";
-import { extensionSnapshot } from "./extension-ui.js";
 import { badRequest, boundedOptionalId, errorMessage, httpError, match, notFound, readJsonBody, sendJson } from "./http.js";
 import { forgetAmpleFileAgentChatInIndex, scheduleAmpleFileAgentChatIndex } from "./recall.js";
-import { turnStatusFor } from "./request-records.js";
+import { currentChatRequest, runtimeQuestionsForRequest, turnStatusFor } from "./request-records.js";
 import { requestLimitStopMessage, requestPresentation, stopAmpleFileAgentRequest } from "./request-routes.js";
 import { requestHasUnsettledWork } from "./reservations.js";
 import { clientKey, conversationRuntimeState, type LocalApiRequest, type LocalApiState } from "./state.js";
-import { acceptConversationTurn, cancelQueuedMessage, optionalTurnIdentity, steerConversationTurn } from "./turn-acceptance.js";
-import { yieldBackgroundCompaction } from "./turn-run.js";
+import { acceptConversationTurn, cancelQueuedMessage, optionalTurnIdentity, turnIdentity, steerConversationTurn } from "./turn-acceptance.js";
 
 /** The AmpleFile Agent's conversation surface: the same acceptance path, task records, and event stream as Connected Folder Chats, under the AmpleFile Agent scope id. */
 export async function handleAmpleFileAgentRoutes({ state, req, res, url, method }: LocalApiRequest): Promise<boolean> {
@@ -63,7 +63,7 @@ export async function handleAmpleFileAgentRoutes({ state, req, res, url, method 
     if (selectedId && !conversation && !popover) throw notFound("This AmpleFile Agent chat is no longer available.");
     // The selected transcript and its request must describe the same work,
     // even when another surface has started a newer AmpleFile Agent.
-    const latest = conversation ? state.requests.latestForConversation(conversation.id) : null;
+    const latest = conversation ? currentChatRequest(state, conversation.id) : null;
     const summary = {
       available: true,
       conversation: conversation ? toActConversationRef(conversation) : null,
@@ -99,19 +99,20 @@ export async function handleAmpleFileAgentRoutes({ state, req, res, url, method 
       userMessageId?: unknown;
       addressedConnectedFolderIds?: unknown;
       delivery?: unknown;
+      turnId?: unknown;
     }>(state, req);
     const content = body.content?.trim();
     if (!content) throw badRequest("Message content is required.");
     if (body.delivery !== undefined && body.delivery !== "steer") throw badRequest("Message delivery must be \"steer\" when present.");
     if (body.delivery === "steer") {
-      // The menu-bar panel and the agent panel reach a running turn the way a Connected Folder Chat does.
       const steerConversationId = boundedOptionalId(body.conversationId, "conversationId");
       if (!steerConversationId) throw badRequest("Steering needs the conversationId of the running Chat.");
       if (Array.isArray(body.attachments) && body.attachments.length) throw badRequest("Attachments cannot be added to a running turn.");
       const scope = ampleFileAgentScopeForRoutes(state);
       const steered = await steerConversationTurn(state, { id: scope.id, connectedFolderRoot: scope.rootPath }, steerConversationId, {
         content,
-        requestId: optionalTurnIdentity(body.requestId, "requestId"),
+        taskId: turnIdentity(body.turnId, "turnId"),
+        requestId: turnIdentity(body.requestId, "requestId"),
         userMessageId: optionalTurnIdentity(body.userMessageId, "userMessageId"),
       });
       sendJson(res, { accepted: true, delivery: "steer", conversationId: steerConversationId, message: steered.message, taskId: steered.taskId, replayed: steered.replayed }, 202);
@@ -205,7 +206,9 @@ export async function handleAmpleFileAgentRoutes({ state, req, res, url, method 
   const ampleFileAgentConversationMatch = match(url.pathname, /^\/api\/amplefile-agent\/conversations\/([^/]+)$/);
   if (ampleFileAgentConversationMatch && method === "GET") {
     assertAmpleFileAgentReadyForRoutes(state);
-    sendJson(res, { messages: await readConversation(ampleFileAgentRoot(), ampleFileAgentConversationMatch[1]) });
+    sendJson(res, url.searchParams.has("page") || url.searchParams.has("edit") || url.searchParams.has("liveEdit")
+      ? await chatTranscriptPage(ampleFileAgentRoot(), ampleFileAgentConversationMatch[1], url, state.clients.get(clientKey(ampleFileAgentScopeId, ampleFileAgentConversationMatch[1])))
+      : { messages: await readConversation(ampleFileAgentRoot(), ampleFileAgentConversationMatch[1]) });
     return true;
   }
   const ampleFileAgentConversationTitleMatch = match(url.pathname, /^\/api\/amplefile-agent\/conversations\/([^/]+)\/title$/);
@@ -217,7 +220,6 @@ export async function handleAmpleFileAgentRoutes({ state, req, res, url, method 
     const title = normalizeConversationTitle(body.title);
     if (!title) throw badRequest("Enter a Chat title.");
     const conversation = await renameAmpleFileAgentConversation(state, conversationId, title);
-    state.clients.get(clientKey(ampleFileAgentScopeId, conversationId))?.setSessionName(conversation.title);
     sendJson(res, {
       conversation: toActConversationRef(conversation),
       state: conversationRuntimeState(state, ampleFileAgentScopeId, conversationId),
@@ -234,7 +236,7 @@ export async function handleAmpleFileAgentRoutes({ state, req, res, url, method 
   if (ampleFileAgentRuntimeMatch && method === "GET") {
     assertAmpleFileAgentReadyForRoutes(state);
     const conversationId = ampleFileAgentRuntimeMatch[1];
-    if (!(await readConversation(ampleFileAgentRoot(), conversationId)).length) throw notFound("Conversation not found.");
+    if (!await conversationTranscriptRevision(ampleFileAgentRoot(), conversationId)) throw notFound("Conversation not found.");
     const client = await getClient(state, ampleFileAgentScopeId, ampleFileAgentRoot(), conversationId);
     sendJson(res, { runtime: await client.getState() });
     return true;
@@ -261,7 +263,7 @@ export async function handleAmpleFileAgentRoutes({ state, req, res, url, method 
   const ampleFileAgentEventsMatch = match(url.pathname, /^\/api\/amplefile-agent\/conversations\/([^/]+)\/events$/);
   if (ampleFileAgentEventsMatch && method === "GET") {
     assertAmpleFileAgentReadyForRoutes(state);
-    openChatStream(state, createLocalEventSink(res), ampleFileAgentScopeId, ampleFileAgentEventsMatch[1], req.headers["last-event-id"]);
+    openChatStream(state, createLocalEventSink(res), ampleFileAgentScopeId, ampleFileAgentEventsMatch[1]);
     return true;
   }
   return false;
@@ -321,7 +323,6 @@ async function deleteAmpleFileAgentConversation(
 ): Promise<{ conversationId: string; recentlyDeleted: { entryId: string; restoreBy: string } }> {
   const root = ampleFileAgentRoot();
   const key = clientKey(ampleFileAgentScopeId, conversationId);
-  await yieldBackgroundCompaction(state, key);
   assertAmpleFileAgentConversationMutable(state, conversationId);
   // This reservation uses the same conflict fence as compaction because a
   // transcript move must not race a new turn, rename, or real compaction.
@@ -337,7 +338,7 @@ async function deleteAmpleFileAgentConversation(
       && requestHasUnsettledWork(state, request))) {
       throw httpError(409, "Finish or stop this Chat's outstanding work before deleting it.");
     }
-    // An idle client can still hold the Pi session and extension callbacks.
+    // An idle client can still hold its engine thread.
     // Stop disposes that session before its transcript leaves the live root.
     await stopComputerSharingForScope(state, root, ampleFileAgentScopeId, conversationId);
     await detachCachedClient(state, key)?.stop();
@@ -532,15 +533,16 @@ function agentChatList(state: LocalApiState, conversations: ConversationSummary[
   return Promise.all(conversations.map(async (conversation) => ({
     ...toActConversationRef(conversation),
     ...await ampleFileAgentConversationAttention(state, conversation.id),
+    ...await chatThreadSummary(state, ampleFileAgentRoot(), conversation),
   })));
 }
 
 /** Person-facing work is scoped to one request and its deliberately linked work. */
 async function ampleFileAgentConversationAttention(state: LocalApiState, conversationId: string) {
-  const record = state.requests.latestForConversation(conversationId);
+  const record = currentChatRequest(state, conversationId);
+  const runtimeQuestion = runtimeQuestionsForRequest(state, record).length > 0;
   const work = record?.state === "waiting" ? await requestPresentation(state, record) : null;
-  return { requestState: record?.state ?? null, needsAnswer: (work?.questionCount ?? 0) > 0
-    || extensionSnapshot(state, { connectedFolderRoot: ampleFileAgentRoot(), conversationId }).length > 0 };
+  return { requestState: record?.state ?? null, needsAnswer: runtimeQuestion || (work?.questionCount ?? 0) > 0 };
 }
 
 /** The act executor's lineage resolution: an explicitly named management parent is valid while its turn is active. */

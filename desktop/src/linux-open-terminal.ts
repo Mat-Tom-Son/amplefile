@@ -35,17 +35,27 @@ function configuredTerminal(value: string | undefined): string[][] {
   try { return [[command], splitServiceExec(command)]; } catch { return [[command]]; }
 }
 
-export async function linuxTerminalLaunchPlan(folder: string, inheritedEnv: NodeJS.ProcessEnv = process.env): Promise<LinuxLaunchPlan> {
+export async function linuxTerminalLaunchPlan(folder: string, inheritedEnv: NodeJS.ProcessEnv = process.env, script?: string): Promise<LinuxLaunchPlan> {
   if (!isAbsolute(folder) || folder.includes("\0")) throw new Error("Choose a folder to open in a terminal.");
   const env = linuxLaunchEnvironment(inheritedEnv);
   const launcher = await findExecutable("xdg-terminal-exec", env);
   if (launcher && await hasDefaultTerminal(launcher, env)) {
-    return { kind: "spawn", command: launcher, args: [`--dir=${folder}`], cwd: folder, env };
+    return { kind: "spawn", command: launcher, args: [`--dir=${folder}`, ...(script ? ["--", script] : [])], cwd: folder, env };
   }
   for (const [terminal, ...args] of [...configuredTerminal(env.TERMINAL), ...terminals.map((name) => [name])]) {
     if (!terminal) continue;
     const command = await findExecutable(terminal, env);
-    if (command) return { kind: "spawn", command, args: [...workingDirectoryArgs(basename(command), folder), ...args], cwd: folder, env };
+    if (!command) continue;
+    const name = basename(command);
+    const launchArgs = [...workingDirectoryArgs(name, folder), ...args];
+    if (script) {
+      // These terminals take an executable and its arguments without a shell.
+      if (!terminals.includes(name)) continue;
+      const separator = ["gnome-terminal", "kgx", "foot", "kitty"].includes(name) ? "--"
+        : ["xfce4-terminal", "mate-terminal"].includes(name) ? "-x" : "-e";
+      launchArgs.push(separator, script);
+    }
+    return { kind: "spawn", command, args: launchArgs, cwd: folder, env };
   }
   throw new Error("AmpleFile couldn’t find an installed terminal.");
 }

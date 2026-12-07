@@ -4,13 +4,13 @@ import { appendFile, mkdir, readFile, rename, rm, stat, writeFile } from "node:f
 import { dirname, join } from "node:path";
 import { parseTurnFileChanges, type AmpleFileTurnFileChanges } from "./turn-file-changes.js";
 
-export const ampleFileTurnRecordSchema = "amplefile.turn.v1" as const;
+const ampleFileTurnRecordSchema = "amplefile.turn.v1" as const;
 /** Recent terminal outcomes retained in addition to every unfinished turn. */
 export const maxDurableTurnRecords = 1_000;
 export const maxDurableTurnTextChars = 2_000_000;
 const turnJournalCompactBytes = 16 * 1024 * 1024;
 
-export type AmpleFileDurableTurnStatus =
+type AmpleFileDurableTurnStatus =
   | "accepted"
   | "running"
   | "succeeded"
@@ -20,10 +20,9 @@ export type AmpleFileDurableTurnStatus =
 
 /**
  * What the turn actually spent: the provider and model id that ran it and the
- * usage Pi reported for it. `inputTokens` counts every prompt token the
- * provider processed, cache reads and writes included. `amountUsd` is present only when the effective
- * model carries pricing AmpleFile can apply — a model without published rates
- * leaves the cost unknown rather than zero.
+ * usage the harness reported for it. `inputTokens` counts every prompt token the
+ * provider processed, cache reads and writes included. `amountUsd` is present when
+ * the harness reports a charge for this turn or the host can price it.
  */
 export interface AmpleFileDurableTurnUsage {
   provider: string;
@@ -45,6 +44,8 @@ export interface AmpleFileDurableTurnRecord {
   actorKind: "assistant" | "cli" | "renderer" | "system";
   status: AmpleFileDurableTurnStatus;
   userMessagePersisted: boolean;
+  /** Recovery marker only. The Engine owns the live question and its answer. */
+  waitingForRuntimeAnswer?: boolean;
   acceptedAt: string;
   updatedAt: string;
   assistantText: string;
@@ -52,23 +53,9 @@ export interface AmpleFileDurableTurnRecord {
   error?: string;
   fileChanges?: AmpleFileTurnFileChanges;
   usage?: AmpleFileDurableTurnUsage;
-  /** Read-only helpers this turn ran (helper-tool.ts). Counts, ids and paths only. */
-  helpers?: AmpleFileTurnHelperRun[];
 }
 
-export interface AmpleFileTurnHelperRun {
-  helperId: string;
-  taskId?: string;
-  startedAt: string;
-  settledAt: string;
-  outcome: "succeeded" | "partial" | "failed" | "stopped";
-  model: { provider: string; id: string };
-  modelCalls: number;
-  usage: { input: number; output: number; cacheRead: number; cacheWrite: number; costUsd: number };
-  activity: Array<{ tool: string; target?: string; refused?: boolean; error?: boolean }>;
-}
-
-export interface AmpleFileTurnStoreOptions {
+interface AmpleFileTurnStoreOptions {
   stateRoot: string;
   now?: () => Date;
   /** Maximum terminal records; accepted and running turns are never evicted. */
@@ -194,6 +181,10 @@ export class AmpleFileTurnStore {
     }, { unpersistedOnly: true });
   }
 
+  setRuntimeQuestionWait(turnId: string, waiting: boolean): Promise<AmpleFileDurableTurnRecord | null> {
+    return this.#update(turnId, record => ({ ...record, waitingForRuntimeAnswer: waiting }), { activeOnly: true });
+  }
+
   checkpoint(turnId: string, assistantText: string): Promise<AmpleFileDurableTurnRecord | null> {
     return this.#update(turnId, (record) => ({
       ...record,
@@ -203,11 +194,12 @@ export class AmpleFileTurnStore {
 
   settle(
     turnId: string,
-    input: { status: Exclude<AmpleFileDurableTurnStatus, "accepted" | "running">; messageId?: string; error?: string; assistantText?: string; fileChanges?: AmpleFileTurnFileChanges; usage?: AmpleFileDurableTurnUsage; helpers?: AmpleFileTurnHelperRun[] },
+    input: { status: Exclude<AmpleFileDurableTurnStatus, "accepted" | "running">; messageId?: string; error?: string; assistantText?: string; fileChanges?: AmpleFileTurnFileChanges; usage?: AmpleFileDurableTurnUsage },
   ): Promise<AmpleFileDurableTurnRecord | null> {
     return this.#update(turnId, (record) => ({
       ...record,
       status: input.status,
+      waitingForRuntimeAnswer: undefined,
       userMessagePersisted: record.userMessagePersisted,
       assistantText: (input.assistantText ?? record.assistantText).slice(0, maxDurableTurnTextChars),
       ...(input.messageId ? { messageId: input.messageId } : {}),
@@ -215,7 +207,6 @@ export class AmpleFileTurnStore {
       ...(input.fileChanges ? { fileChanges: parseTurnFileChanges(input.fileChanges) } : {}),
       // Attribution only: a settled turn's usage never changes what the turn did.
       ...(input.usage ? { usage: parseTurnUsage(input.usage) } : {}),
-      ...(input.helpers?.length ? { helpers: parseTurnHelperRuns(input.helpers) } : {}),
     }));
   }
 
@@ -353,7 +344,7 @@ export async function syncDirectory(path: string): Promise<void> {
   }
 }
 
-export function directorySyncUnsupported(error: unknown, platform = process.platform): boolean {
+function directorySyncUnsupported(error: unknown, platform = process.platform): boolean {
   if (!error || typeof error !== "object" || !("code" in error)) return false;
   const code = (error as NodeJS.ErrnoException).code ?? "";
   if (["EINVAL", "ENOTSUP", "EISDIR", "EBADF"].includes(code)) return true;
@@ -382,58 +373,15 @@ function parseRecord(value: unknown): AmpleFileDurableTurnRecord {
   if (typeof record.assistantText !== "string" || record.assistantText.length > maxDurableTurnTextChars) throw new Error("Turn checkpoint is invalid.");
   if (record.messageId !== undefined) validateStableId(record.messageId, "response message id");
   if (record.error !== undefined && (typeof record.error !== "string" || record.error.length > 2_048)) throw new Error("Turn error is invalid.");
+  if (record.waitingForRuntimeAnswer !== undefined && typeof record.waitingForRuntimeAnswer !== "boolean") throw new Error("Turn question state is invalid.");
   if (record.usage !== undefined) record.usage = parseTurnUsage(record.usage);
-  if (record.helpers !== undefined) record.helpers = parseTurnHelperRuns(record.helpers);
+  // Helper runs an earlier AmpleFile recorded are attribution nothing reads now.
+  delete (record as { helpers?: unknown }).helpers;
   return record as AmpleFileDurableTurnRecord;
 }
 
-/** A helper record is attribution: ids, outcome, counts and the paths it touched, never file content. */
-export function parseTurnHelperRuns(value: unknown): AmpleFileTurnHelperRun[] {
-  if (!Array.isArray(value)) throw new Error("Turn helpers are invalid.");
-  const count = (input: unknown, label: string) => {
-    if (typeof input !== "number" || !Number.isFinite(input) || input < 0) throw new Error(`Turn helper ${label} is invalid.`);
-    return input;
-  };
-  const text = (input: unknown, label: string, max = 200) => {
-    if (typeof input !== "string" || !input.length || input.length > max) throw new Error(`Turn helper ${label} is invalid.`);
-    return input;
-  };
-  return value.slice(0, 1000).map((item) => {
-    if (!item || typeof item !== "object" || Array.isArray(item)) throw new Error("Turn helper is invalid.");
-    const run = item as Record<string, unknown>;
-    const outcome = run.outcome;
-    if (outcome !== "succeeded" && outcome !== "partial" && outcome !== "failed" && outcome !== "stopped") throw new Error("Turn helper outcome is invalid.");
-    const model = (run.model ?? {}) as Record<string, unknown>;
-    const usage = (run.usage ?? {}) as Record<string, unknown>;
-    const activity = Array.isArray(run.activity) ? run.activity.slice(0, 200) : [];
-    return {
-      helperId: text(run.helperId, "id"),
-      ...(run.taskId !== undefined ? { taskId: text(run.taskId, "task id") } : {}),
-      startedAt: text(run.startedAt, "start time"),
-      settledAt: text(run.settledAt, "settle time"),
-      outcome,
-      model: { provider: text(model.provider, "provider"), id: text(model.id, "model") },
-      modelCalls: count(run.modelCalls, "model calls"),
-      usage: {
-        input: count(usage.input, "input tokens"), output: count(usage.output, "output tokens"),
-        cacheRead: count(usage.cacheRead, "cache reads"), cacheWrite: count(usage.cacheWrite, "cache writes"),
-        costUsd: count(usage.costUsd, "cost"),
-      },
-      activity: activity.map((entry) => {
-        const record = (entry && typeof entry === "object" ? entry : {}) as Record<string, unknown>;
-        return {
-          tool: text(record.tool, "activity tool", 64),
-          ...(typeof record.target === "string" && record.target.length ? { target: record.target.slice(0, 300) } : {}),
-          ...(record.refused === true ? { refused: true } : {}),
-          ...(record.error === true ? { error: true } : {}),
-        };
-      }),
-    };
-  });
-}
-
 /** A usage receipt records only counts and identifiers, never prompt or reply content. */
-export function parseTurnUsage(value: unknown): AmpleFileDurableTurnUsage {
+function parseTurnUsage(value: unknown): AmpleFileDurableTurnUsage {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Turn usage is invalid.");
   const usage = value as Record<string, unknown>;
   const allowed = ["provider", "modelId", "inputTokens", "outputTokens", "amountUsd"];
@@ -478,6 +426,5 @@ function copyRecord(record: AmpleFileDurableTurnRecord): AmpleFileDurableTurnRec
     ...record,
     ...(record.fileChanges ? { fileChanges: structuredClone(record.fileChanges) } : {}),
     ...(record.usage ? { usage: { ...record.usage } } : {}),
-    ...(record.helpers ? { helpers: structuredClone(record.helpers) } : {}),
   };
 }

@@ -49,7 +49,6 @@ import {
   subscribeVolumes,
   volumeHolds,
   volumesEjectedWith,
-  volumeSpaceForPath,
   type EjectCompanion,
   type VolumeRecord,
 } from "../volumes.js";
@@ -73,14 +72,6 @@ export async function handleVolumeAndTrashRoutes({ state, req, res, url, method 
     const heartbeat = setInterval(() => sink.heartbeat(), 15_000);
     heartbeat.unref();
     sink.onClose(() => { clearInterval(heartbeat); stop(); state.localEventStreams.delete(sink); });
-    return true;
-  }
-  // Total and free space on the volume holding a place's folder, for the window's status line.
-  if (method === "GET" && url.pathname === "/api/volume-space") {
-    const path = await placePath(url.searchParams.get("placeKind"), url.searchParams.get("placeId"), url.searchParams.get("path") ?? "");
-    const space = await volumeSpaceForPath(path);
-    if (!space) throw notFound("AmpleFile can’t measure the space there.");
-    sendJson(res, space);
     return true;
   }
   if (method === "POST" && url.pathname === "/api/volumes/eject") {
@@ -238,7 +229,7 @@ function ejectWording(connectedFolder: { name: string }, volume: VolumeRecord, d
   };
 }
 
-export interface PutBackResponse extends PutBackResult {
+interface PutBackResponse extends PutBackResult {
   /** Where the window shows it: its folder, with it selected. Null when no place can show it. */
   location: FolderLocation | null;
   /** The History restore point when it went back into a Connected Folder. */

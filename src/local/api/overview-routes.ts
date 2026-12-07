@@ -18,6 +18,7 @@ import {
 import { ampleFileAgentScopeId } from "../state-paths.js";
 import type { AmpleFileCliActReceipt } from "../cli/act-receipts.js";
 import { badRequest, readJsonBody, sendJson } from "./http.js";
+import { runtimeQuestionsForRequest } from "./request-records.js";
 import type { LocalApiRequest, LocalApiState } from "./state.js";
 
 /** The AmpleFile Agent's overview and what a person has seen of it. */
@@ -25,7 +26,7 @@ export async function handleOverviewRoutes({ state, req, res, url, method }: Loc
   // The overview (docs/amplefile-agent-overview.md): the app-composed digest for the popover
   // and the main window, on the renderer session. Deliberately no
   // management-readiness gate — the digest reads recorded state, not the
-  // management Pi session, so it stays available even when management
+  // AmpleFile Agent's Chat, so it stays available even when management
   // commands fail closed; only narration needs the conversation.
   if (url.pathname === "/api/amplefile-agent/overview" && method === "GET") {
     sendJson(res, { overview: await state.kernel.getOverview({ kind: "renderer" }) });
@@ -97,7 +98,7 @@ export function createServerOverviewSources(state: LocalApiState): AmpleFileOver
 }
 
 /**
- * Request records for the overview, composed from the durable record alone.
+ * Request records for the overview, including a live question in the owning Chat.
  *
  * The overview recomposes on every call, from the popover and the main window,
  * so this path stays cheap: a record already carries its
@@ -126,6 +127,7 @@ async function overviewAmpleFileAgentRequestRecords(state: LocalApiState): Promi
       openQuestions: questions
         .filter((question) => question.state === "open")
         .map((question) => ({ questionId: question.questionId, respondent: question.respondent, askedAt: question.askedAt })),
+      ...(runtimeQuestionsForRequest(state, record).length ? { liveQuestion: true } : {}),
       questionCount: questions.length,
       resultCount: record.results.length,
     });

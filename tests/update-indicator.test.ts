@@ -3,7 +3,7 @@ import { createRequire, registerHooks } from "node:module";
 import test from "node:test";
 import { createElement } from "react";
 import type { DesktopUpdateStatus } from "../src/shared/desktop-ipc.js";
-import type { AgentStatus, ConnectedFolderSummary } from "../web-local/src/types.js";
+import type { ConnectedFolderSummary } from "../web-local/src/types.js";
 import { updateActionLabel, updateCallFor, updateIndicatorFor, updateIsBusy, type UpdatePhase } from "../web-local/src/lib/update-status.js";
 import { buildFixtureUpdateStatus, fixtureAvailableVersion, fixtureUpdatePhaseFromQuery, fixtureUpdatePhases } from "../web-local/src/fixtures/settings-fixture.js";
 import { createDomHarness } from "./support/dom.js";
@@ -106,22 +106,6 @@ test("the indicator names the version and progress the status carries, and hides
   assert.match(updateIndicatorFor(status("error"))!.accessibleName, /^Update Failed/);
 });
 
-test("the preview's &update= parameter gives a sample status for each phase", () => {
-  assert.equal(fixtureUpdatePhaseFromQuery("?fixture=connected-folder&update=ready"), "ready");
-  assert.equal(fixtureUpdatePhaseFromQuery("?fixture=connected-folder&update=nonsense"), null);
-  assert.equal(fixtureUpdatePhaseFromQuery("?fixture=connected-folder"), null);
-  for (const phase of fixtureUpdatePhases) {
-    const sample = buildFixtureUpdateStatus(phase);
-    assert.equal(sample.phase, phase);
-    assert.equal(sample.supported, true);
-    assert.equal(Boolean(updateIndicatorFor(sample)), phase !== "not_available", `${phase} indicator presence`);
-  }
-  assert.equal(buildFixtureUpdateStatus().phase, "not_available", "Settings' default preview stays up to date");
-  assert.equal(buildFixtureUpdateStatus("available").availableVersion, fixtureAvailableVersion);
-  assert.equal(buildFixtureUpdateStatus("downloading").progressPercent, 42);
-  assert.ok(buildFixtureUpdateStatus("error").error);
-});
-
 test("the indicator shows, hides, and runs the right action in each phase", async (t) => {
   const dom = await createDomHarness();
   t.after(() => dom.cleanup());
@@ -186,12 +170,11 @@ test("Settings → About's update button reads the same shared label and busy st
   t.after(() => dom.cleanup());
   HTMLElement.prototype.scrollIntoView = () => {};
   window.matchMedia = (() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
-  const agentStatus: AgentStatus = { configured: true, ready: true, provider: "openrouter", model: "fixture/model", error: null, piVersion: "fixture" };
   const connectedFolder = { id: "update-test", name: "Workshop", connectedFolderRoot: "/synthetic/workshop" } as ConnectedFolderSummary;
   let actions = 0;
   const render = (value: DesktopUpdateStatus) => dom.render(createElement(DesktopSettingsModal, {
-    connectedFolder, agentStatus, initialPage: "about", updateStatus: value,
-    onUpdateAction: () => { actions += 1; }, onAgentConfigured: () => {}, onClose: () => {},
+    connectedFolder, destination: { page: "about" }, updateStatus: value,
+    onUpdateAction: () => { actions += 1; }, onClose: () => {},
   }));
   const updateButton = () => [...document.querySelectorAll<HTMLButtonElement>('[aria-labelledby="desktop-update-settings-title"] button, #settings-panel-about button')]
     .find((item) => item.textContent === updateActionLabel(currentStatus));

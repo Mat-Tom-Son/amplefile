@@ -188,6 +188,8 @@ async function payloadProblems({ appRoot, shareRoot, desktopFile, exec, scalable
   const executable = identity.packageName;
   for (const [path, label] of [
     [executable, "the application executable"],
+    ["resources/engine/node", "the AmpleFile Engine Node runtime"],
+    ["resources/engine/bin/npm", "the Engine npm launcher"],
     ["chrome-sandbox", "the Chromium sandbox helper"],
     [`bin/${identity.cliCommand}`, "the CLI shim under bin/"],
     [`bin/${identity.cliCommand}-cli`, "the native CLI under bin/"],
@@ -197,7 +199,7 @@ async function payloadProblems({ appRoot, shareRoot, desktopFile, exec, scalable
   ]) {
     if (!(await isExecutableFile(join(appRoot, path)))) problems.push(`missing ${label} (${path}) or it is not executable`);
   }
-  for (const path of ["resources/app.asar", "resources/computer-helper/source.json", "resources/wayland-helper/source.json",
+  for (const path of ["resources/app.asar", "resources/engine/bin.mjs", "resources/engine/LICENSE", "resources/engine/THIRD_PARTY_LICENSES.md", "resources/computer-helper/source.json", "resources/wayland-helper/source.json",
     "resources/clipboard-helper/source.json", "resources/clipboard-helper/THIRD-PARTY-LICENSES.txt", "resources/assets/icon.png"]) {
     try { await stat(join(appRoot, path)); } catch { problems.push(`missing ${path}`); }
   }

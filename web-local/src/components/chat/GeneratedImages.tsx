@@ -46,6 +46,7 @@ function GeneratedImage({ image, connectedFolderId, onOpenConnectedFolderFile }:
   const [nearby, setNearby] = useState(() => typeof window !== "undefined" && typeof window.IntersectionObserver !== "function");
   const [naturalRatio, setNaturalRatio] = useState<number>();
   const [picture, setPicture] = useState<{ blob: Blob; url: string } | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [missing, setMissing] = useState(false);
   const [addedPath, setAddedPath] = useState<string>();
   const folderPath = image.path ?? addedPath;
@@ -97,7 +98,7 @@ function GeneratedImage({ image, connectedFolderId, onOpenConnectedFolderFile }:
       controller.abort();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [loadPicture, image.id, image.path, connectedFolderId]);
+  }, [loadPicture, image.id, image.path, connectedFolderId, attempt]);
 
   async function copy() {
     if (!picture || busy) return;
@@ -129,7 +130,7 @@ function GeneratedImage({ image, connectedFolderId, onOpenConnectedFolderFile }:
   }
 
   const ratio = image.width && image.height ? image.width / image.height : naturalRatio;
-  if (missing) return <figure ref={figureRef} className="generated-image-missing">{image.name} is not on this computer.</figure>;
+  if (missing) return <figure ref={figureRef} className="generated-image-missing">Couldn’t load {image.name}. <button type="button" onClick={() => { setMissing(false); setAttempt(value => value + 1); }}>Try Again</button></figure>;
   return (
     <figure ref={figureRef} className="generated-image" style={ratio ? { "--generated-image-ratio": ratio } as CSSProperties : undefined}>
       {picture ? <img src={picture.url} alt={image.name} onLoad={event => {

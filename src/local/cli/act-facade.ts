@@ -35,57 +35,9 @@ export interface AmpleFileActConnectedFolderRef {
 /** A Connected Folder's Role as the act lane reports it (`.amplefile/role.json`). */
 export type AmpleFileActConnectedFolderRole = import("../../shared/connected-folder-role.js").ConnectedFolderRole;
 
-/**
- * One Recently deleted item, as the act lane reports it: identifiers and paths
- * only. The four `app-*` kinds and the `apps.*` reasons are items an earlier
- * build kept from Connected Folder apps. They still list,
- * wait out their retention window, and can be deleted now, but nothing can
- * bring them back, so they always read `blocked`.
- */
-export interface AmpleFileActRecentlyDeletedEntry {
-  id: string;
-  kind: "file" | "folder" | "connected-folder" | "skill" | "app-storage" | "app-retained" | "app-release" | "app-studio";
-  reason:
-    | "files.delete"
-    | "agent.chat.delete"
-    | "chats.delete"
-    | "connected-folders.delete"
-    | "skills.remove"
-    | "apps.remove"
-    | "apps.connected-folder.removed"
-    | "apps.storage.clear"
-    | "apps.retained.purge"
-    | "apps.uninstall.purge"
-    | "apps.release.delete";
-  connectedFolderId: string;
-  connectedFolderName?: string;
-  /** skill only: the scope it goes back into. An Everywhere Skill names the AmpleFile Agent's scope as its Connected Folder. */
-  scope?: "everywhere" | "connected-folder";
-  /** Connected Folder–relative path, a deleted Connected Folder's original folder path, a Skill's path inside its scope's skills folder, or what an earlier build's app item named. */
-  originalPath: string;
-  name: string;
-  sizeBytes: number;
-  sizeApproximate?: true;
-  deletedAt: string;
-  restoreBy: string;
-  receiptId: string | null;
-  uncovered?: Array<{ path: string; reason: "too_large" | "unreadable" | "symbolic_link" | "excluded" | "not_downloaded" }>;
-  /** A tree AmpleFile could not fully look through; it is never erased. */
-  held?: { reason: "unreadable"; noticedAt: string };
-  /**
-   * `in-place` goes back where it came from; `blocked` cannot be brought back
-   * right now, and `note` says why.
-   */
-  restorable: "in-place" | "blocked";
-  note?: string;
-}
+export type AmpleFileActRecentlyDeletedEntry = import("../../shared/recently-deleted.js").RecentlyDeletedEntry;
 
 /** The Recently deleted item a destroying verb produced. */
-export interface AmpleFileActRecentlyDeletedRef {
-  entryId: string;
-  restoreBy: string;
-}
-
 export interface AmpleFileActConversationRef {
   id: string;
   title: string;
@@ -281,8 +233,8 @@ export interface AmpleFileActQuestionRef {
 }
 
 /**
- * The followed task is waiting on an answer. Absent when nothing is
- * owed. This is a fact about the task's request, never a turn state — the
+ * The followed task has a durable collaboration answer due. Live harness
+ * questions use waitingForRuntimeAnswer. This is a fact about the task's request, never a turn state — the
  * turn may still be running or may already have ended.
  */
 export interface AmpleFileActWaitingRef {
@@ -295,6 +247,8 @@ export interface AmpleFileActWaitingRef {
 }
 
 export interface AmpleFileActRequestSummary extends AmpleFileActRequestRef {
+  engineChild?: import("../requests/request-records.js").EngineChildRecord;
+  delegatedChildren?: Array<{ requestId: string; parentRequestId: string | null } & import("../requests/request-records.js").EngineChildRecord>;
   surface: AmpleFileRequestSurface;
   createdAt: string;
   updatedAt: string;
@@ -484,11 +438,11 @@ export type AmpleFileActAutomationStepView =
   | { id: string; kind: "agent"; message: string; model?: { provider: string; id: string } };
 
 export interface AmpleFileActAutomationModel {
+  seesImages: boolean | null;
   provider: string;
   providerName: string;
   id: string;
   name: string;
-  seesImages: boolean;
 }
 
 /** The full review projection for `automations show`. */
@@ -544,7 +498,7 @@ export interface AmpleFileActFacade {
   workerShow(input: { connectedFolder: string }): Promise<{
     connectedFolder: AmpleFileActConnectedFolderRef;
     model: { provider: string; id: string } | null;
-    availableModels: Array<{ provider: string; id: string; name: string; reasoning: boolean }>;
+    availableModels: Array<{ provider: string; id: string; name: string }>;
     instructions: string;
   }>;
   workerSetModel(input: { connectedFolder: string; provider: string; model: string; parentTaskId?: string }): Promise<{
@@ -597,6 +551,8 @@ export interface AmpleFileActFacade {
   turnStatus(input: { connectedFolder: string; taskId: string; parentTaskId?: string }): Promise<{
     connectedFolder: AmpleFileActConnectedFolderRef;
     task: AmpleFileActTurnStatus;
+    waitState: "running" | "waiting" | "settled";
+    waitingForRuntimeAnswer?: true;
     /** Set while this task's request waits on an answer to a question this task asked. */
     waiting: AmpleFileActWaitingRef | null;
     request: AmpleFileActRequestRef | null;
@@ -717,10 +673,10 @@ export interface AmpleFileActFacade {
    */
   chatSteer(input: {
     connectedFolder: string;
-    conversationId: string;
+    targetTaskId: string;
     message: string;
     taskId?: string;
-    requestId?: string;
+    requestId: string;
     parentTaskId?: string;
   }): Promise<{
     connectedFolder: AmpleFileActConnectedFolderRef;
@@ -1100,24 +1056,6 @@ export interface AmpleFileActFacade {
     changed: boolean;
   }>;
 
-  /** Remove an installed Pi package under the capability mutation fence. */
-  toolsRemove(input: { scope: "everywhere" | "connected-folder"; connectedFolder?: string; source: string; parentTaskId?: string }): Promise<{
-    scope: "everywhere" | "connected-folder";
-    connectedFolder?: AmpleFileActConnectedFolderRef;
-    source: string;
-    removed: true;
-  }>;
-
-  /** Move one imported Skill into Recently Deleted through the desktop removal path. */
-  toolsRemoveSkill(input: { scope: "everywhere" | "connected-folder"; connectedFolder?: string; path: string; requestId: string; parentTaskId?: string }): Promise<{
-    scope: "everywhere" | "connected-folder";
-    connectedFolder?: AmpleFileActConnectedFolderRef;
-    removed: true;
-    path: string;
-    skillName: string;
-    recentlyDeleted: { entryId: string; restoreBy: string };
-  }>;
-
   /**
    * The verbs that install code, widen a power, or destroy data
    * (docs/act-ledger.md). Each method
@@ -1140,68 +1078,6 @@ export interface AmpleFileActFacade {
     cleanupPending: boolean;
     recentlyDeleted: { entryId: string; restoreBy: string } | null;
   }>;
-  /** Imports one skill bundle, pinning the exact inspected bytes. */
-  toolsImportSkill(input: {
-    scope: "everywhere" | "connected-folder";
-    connectedFolder?: string;
-    from: string;
-    cwd: string;
-    parentTaskId?: string;
-    requestId?: string;
-  }): Promise<{
-    scope: "everywhere" | "connected-folder";
-    connectedFolder?: AmpleFileActConnectedFolderRef;
-    source: string;
-    contentDigest: string;
-    skillNames: string[];
-    bundlePath: string;
-  }>;
-  /**
-   * Installs one Pi package or Extension (or an official catalog skill
-   * bundle, which runs as a skills import). Pins the package id, the exact
-   * inspected version, and the inspected resource summary; a source whose
-   * exact version cannot be pinned is refused honestly.
-   */
-  toolsInstall(input: {
-    scope: "everywhere" | "connected-folder";
-    connectedFolder?: string;
-    catalogId?: string;
-    source?: string;
-    parentTaskId?: string;
-    requestId?: string;
-  }): Promise<{
-    scope: "everywhere" | "connected-folder";
-    connectedFolder?: AmpleFileActConnectedFolderRef;
-    source: string;
-    packageId?: string;
-    version?: string;
-    resourceSummary?: string;
-    installed?: true;
-    contentDigest?: string;
-    skillNames?: string[];
-    bundlePath?: string;
-  }>;
-  toolsSetEnabled(input: {
-    scope: "everywhere" | "connected-folder"; connectedFolder?: string; path: string;
-    kind: "extensions" | "skills" | "prompts" | "themes"; enabled: boolean;
-    parentTaskId?: string; requestId?: string;
-  }): Promise<{ scope: "everywhere" | "connected-folder"; connectedFolder?: AmpleFileActConnectedFolderRef; path: string; enabled: boolean }>;
-  /** Updates a Pi package to the exact inspected next version. */
-  toolsUpdate(input: {
-    scope: "everywhere" | "connected-folder";
-    connectedFolder?: string;
-    source: string;
-    parentTaskId?: string;
-    requestId?: string;
-  }): Promise<{
-    scope: "everywhere" | "connected-folder";
-    connectedFolder?: AmpleFileActConnectedFolderRef;
-    source: string;
-    packageId: string;
-    version: string;
-    resourceSummary: string;
-    updated: true;
-  }>;
   /**
    * Recently deleted (docs/act-ledger.md). It sits above
    * Connected Folders, like automations, so neither verb takes
@@ -1217,20 +1093,14 @@ export interface AmpleFileActFacade {
   /**
    * Puts one item back. A file or folder returns to its Connected Folder at its original
    * path, renamed when something else took the name; a deleted Connected Folder's
-   * folder returns and is re-registered with its portable identity; a removed
-   * Skill returns to the same scope and path and loads with the next turn,
-   * unless a Skill of the same name is installed there now. An item an earlier
-   * build kept from a Connected Folder app is refused: there is nothing left
-   * for it to go back into.
+   * folder returns and is re-registered with its portable identity.
    */
   recentlyDeletedRestore(input: { entry: string; parentTaskId?: string; requestId?: string }): Promise<{
     entry: AmpleFileActRecentlyDeletedEntry | null;
     restored:
       /** `safetyCheckpointId` is null when the restore succeeded but History could not record an undo point for it. */
       | { kind: "file" | "folder"; connectedFolder: AmpleFileActConnectedFolderRef; path: string; renamed: boolean; safetyCheckpointId: string | null }
-      | { kind: "connected-folder"; connectedFolder: AmpleFileActConnectedFolderRef; connectedFolderRoot: string; renamed: boolean }
-      /** `connectedFolder` only for the Connected Folder scope; `path` is the restored Skill folder. */
-      | { kind: "skill"; scope: "everywhere" | "connected-folder"; connectedFolder?: AmpleFileActConnectedFolderRef; name: string; path: string };
+      | { kind: "connected-folder"; connectedFolder: AmpleFileActConnectedFolderRef; connectedFolderRoot: string; renamed: boolean };
   }>;
   /**
    * Enables one declared automation from its inert typed proposal file, or a
@@ -1328,7 +1198,7 @@ export interface AmpleFileActFacade {
 
   /**
    * The AmpleFile Agent: the conversation above all Connected Folders. It reuses
-   * the same turn orchestration and Pi runtime as Worker Chats, but its
+   * the same turn orchestration and engine as Worker Chats, but its
    * transcript is machine-local application state, it carries no user
    * Connected Folder's project configuration (only AmpleFile's two app-owned
    * AmpleFile Agent resources), and its cross–Connected Folder hands are these same
@@ -1359,6 +1229,8 @@ export interface AmpleFileActFacade {
   }>;
   agentTurnStatus(input: { taskId: string; parentTaskId?: string }): Promise<{
     task: AmpleFileActTurnStatus;
+    waitState: "running" | "waiting" | "settled";
+    waitingForRuntimeAnswer?: true;
     /** The shipped attachment-and-actions projection `agent status` keeps. */
     request: AmpleFileActAgentRequest | null;
     /** Set while this task's request waits on an answer to a question this task asked. */

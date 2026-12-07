@@ -1,0 +1,123 @@
+.composer-input-shell > .composer-input {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+
+.composer-input-shell textarea {
+  field-sizing: content;
+  resize: none;
+}
+
+.chat-delivery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 5px;
+}
+
+.chat-delivery-actions button {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  min-height: 24px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--fm-cap);
+  color: var(--fm-text);
+  font: inherit;
+  font-size: calc(12px * var(--fm-scale));
+}
+
+.chat-delivery-actions kbd {
+  color: var(--fm-text2);
+  font: inherit;
+}
+
+:root[data-theme] .app-shell .composer-panel-meta .composer-context-control .conversation-context-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: auto;
+  padding: 0 3px;
+  color: var(--fm-text2);
+  font: 500 calc(11px * var(--fm-scale))/1 var(--fm-font);
+}
+
+.composer-context-control .conversation-context-meter svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.chat-empty-folder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  margin: auto;
+  max-width: 100%;
+  color: var(--fm-text2);
+  font-size: var(--amplefile-type-sm);
+}
+
+.chat-empty-folder span { overflow-wrap: anywhere; }
+
+.chat-notice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 5px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: var(--fm-cap);
+  color: var(--fm-text);
+  font-size: var(--amplefile-type-xs);
+  overflow-wrap: anywhere;
+}
+
+.chat-notice button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-width: 22px;
+  min-height: 22px;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.chat-notice .chat-notice-retry { grid-column: 1; justify-self: start; color: var(--fm-link); }
+.chat-notice button:hover { background: var(--fm-hover); }
+
+.chat-draft-status {
+  margin: 4px 0 0;
+  color: var(--fm-text2);
+  font-size: var(--amplefile-type-xs);
+}
+
+.queued-send-label {
+  display: block;
+  margin-bottom: 3px;
+  color: var(--fm-text2);
+  font-size: var(--amplefile-type-xs);
+  font-weight: 500;
+}
+
+.queued-send-edit {
+  flex: none;
+  align-self: center;
+  padding: 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--fm-link);
+  font: inherit;
+  font-size: var(--amplefile-type-xs);
+}
+.queued-send-edit:hover { background: var(--fm-hover); }

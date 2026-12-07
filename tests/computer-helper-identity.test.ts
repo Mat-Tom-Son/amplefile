@@ -6,10 +6,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import test from "node:test";
-import { verifyHelperExecutable } from "../node_modules/@injaneity/pi-computer-use/src/platform/macos/helper-identity.mjs";
+import { ComputerHelper, verifyHelperExecutable, type HelperDiagnostics } from "../src/local/computer-control/helper.js";
 
 const run = promisify(execFile);
-test("quarantined helper relocation requires the complete current signed artifact and compatible protocol", { skip: process.platform !== "darwin", timeout: 45_000 }, async t => {
+test("a relocated helper passes only as the complete current signed helper speaking this protocol", { skip: process.platform !== "darwin", timeout: 45_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "amplefile-helper-identity-"));
   const systemTemp = (await run("/usr/bin/getconf", ["DARWIN_USER_TEMP_DIR"])).stdout.trim();
   const relocation = join(await realpath(systemTemp), "AppTranslocation", randomUUID());
@@ -26,7 +26,7 @@ test("quarantined helper relocation requires the complete current signed artifac
   const reset = async () => { await rm(actualApp, { force: true, recursive: true }); await cp(expectedApp, actualApp, { recursive: true }); };
   await reset();
   assert.equal(await verifyHelperExecutable(expected, expected), true);
-  assert.equal(await verifyHelperExecutable(actual, expected), true, "an identical relocated and sealed artifact is accepted");
+  assert.equal(await verifyHelperExecutable(actual, expected), true, "an identical relocated and sealed helper is accepted");
   const unrelated = join(root, "other", "helper.app");
   await cp(expectedApp, unrelated, { recursive: true });
   assert.equal(await verifyHelperExecutable(join(unrelated, "Contents/MacOS/bridge"), expected), false, "identical bytes outside the translocation location do not replace the expected helper");
@@ -39,7 +39,7 @@ test("quarantined helper relocation requires the complete current signed artifac
     assert.equal(await verifyHelperExecutable(actual, expected), true, "the actual OS location remains valid under a changed TMPDIR");
   } finally { if (previousTmp === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = previousTmp; }
   for (const filename of ["Contents/MacOS/bridge", "Contents/Info.plist", "Contents/Resources/icon.txt"]) {
-    await writeFile(join(actualApp, filename), "modified artifact");
+    await writeFile(join(actualApp, filename), "modified helper");
     assert.equal(await verifyHelperExecutable(actual, expected), false, `modified ${filename} fails`);
     await reset();
   }
@@ -52,51 +52,45 @@ test("quarantined helper relocation requires the complete current signed artifac
   const aborted = new AbortController(); aborted.abort();
   await assert.rejects(verifyHelperExecutable(actual, expected, aborted.signal), /abort/i);
 
-  // Exercise both native protocol comparisons without launching a helper or
-  // making a computer observation/action. Only the launch effect is replaced.
-  process.env.PI_COMPUTER_USE_HELPER_APP_PATH = expectedApp;
-  const { MacosHelperClient, macosHelper } = await import("../node_modules/@injaneity/pi-computer-use/src/platform/macos/helper.ts");
-  class Client extends MacosHelperClient {
+  // Both protocol comparisons, without launching a helper or touching the screen:
+  // only the helper's answers and its relaunch are replaced.
+  class Helper extends ComputerHelper {
     restarts = 0; calls = 0;
-    constructor(private readonly versions: number[]) { super(); }
-    override async diagnosticsCommand() {
-      return { protocolVersion: this.versions[Math.min(this.calls++, this.versions.length - 1)], architectureVersion: 1, invariants: [], pid: 1,
-        parentPid: undefined, parentAppName: undefined, parentBundleId: undefined, parentPath: undefined,
-        executablePath: actual, os: "test", arch: "arm64", accessibility: false, screenRecording: false };
+    constructor(private readonly versions: number[]) { super(expectedApp, join(root, "unused.sock")); }
+    override async diagnostics(): Promise<HelperDiagnostics> {
+      return { protocolVersion: this.versions[Math.min(this.calls++, this.versions.length - 1)]!, pid: 1, executablePath: actual };
     }
     override async restart() { this.restarts++; }
   }
-  const compatible = new Client([7]); await compatible.ensureProtocol();
+  const compatible = new Helper([7]); await compatible.ensureProtocol();
   assert.equal(compatible.restarts, 0, "a valid relocated helper is not needlessly restarted");
   await chmod(join(expectedApp, "Contents/Resources/icon.txt"), 0);
   await chmod(join(actualApp, "Contents/Resources/icon.txt"), 0);
-  const inspectionFailure = new Client([7]);
+  const inspectionFailure = new Helper([7]);
   try {
     await assert.rejects(inspectionFailure.ensureProtocol(), /Unable to verify/);
-    assert.equal(inspectionFailure.restarts, 0, "an operational inspection failure cannot restart a possibly busy helper");
+    assert.equal(inspectionFailure.restarts, 0, "a failed inspection never restarts a possibly busy helper");
   } finally {
     await chmod(join(expectedApp, "Contents/Resources/icon.txt"), 0o644);
     await chmod(join(actualApp, "Contents/Resources/icon.txt"), 0o644);
   }
-  const recovered = new Client([1, 7]); await recovered.ensureProtocol();
-  assert.equal(recovered.restarts, 1, "the after-relaunch comparison also accepts only the current artifact");
-  const wrongProtocol = new Client([1]); await assert.rejects(wrongProtocol.ensureProtocol(), /mismatch after relaunch/);
-  assert.equal(wrongProtocol.restarts, 1, "artifact identity never admits a wrong protocol");
+  const recovered = new Helper([1, 7]); await recovered.ensureProtocol();
+  assert.equal(recovered.restarts, 1, "the comparison after a relaunch also accepts only the current helper");
+  const wrongProtocol = new Helper([1]); await assert.rejects(wrongProtocol.ensureProtocol(), /does not match this application/);
+  assert.equal(wrongProtocol.restarts, 1, "the helper's identity never admits a wrong protocol");
 
-  const originalCommand = macosHelper.daemonCommand;
-  const originalRestart = macosHelper.restart;
-  let probeCalls = 0, probeRestarts = 0;
-  macosHelper.daemonCommand = async <T>(command: string): Promise<T> => {
-    probeCalls++;
-    return (command === "diagnostics" ? { protocolVersion: 7, executablePath: actual, pid: 1 }
-      : { accessibility: true, screenRecordingCapturable: true, source: { attribution: "helper-app" } }) as T;
-  };
-  macosHelper.restart = async () => { probeRestarts++; };
-  try {
-    const { probeMacosComputerUse } = await import("../node_modules/@injaneity/pi-computer-use/src/platform/macos/permissions.ts");
-    assert.equal((await probeMacosComputerUse({ launch: false })).status, "ready", "the separate readiness comparison accepts the same pinned relocation");
-    assert.equal(probeCalls, 2); assert.equal(probeRestarts, 0);
-  } finally { macosHelper.daemonCommand = originalCommand; macosHelper.restart = originalRestart; }
+  class Probed extends ComputerHelper {
+    calls = 0; restarts = 0;
+    override async daemonCommand<T>(command: string): Promise<T> {
+      this.calls++;
+      return (command === "diagnostics" ? { protocolVersion: 7, executablePath: actual, pid: 1 }
+        : { accessibility: true, screenRecordingCapturable: true }) as T;
+    }
+    override async restart() { this.restarts++; }
+  }
+  const probed = new Probed(expectedApp, join(root, "unused.sock"));
+  assert.equal((await probed.probe()).state, "ready", "the readiness check accepts the same relocated helper");
+  assert.equal(probed.calls, 2); assert.equal(probed.restarts, 0);
 
   await writeFile(join(expectedApp, "Contents/Resources/icon.txt"), "changed after signing");
   await reset();

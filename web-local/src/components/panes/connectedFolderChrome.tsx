@@ -1,12 +1,14 @@
+import { CustomizeTextField } from "../modals/CustomizeTextField";
+import { SettingsError } from "../../ui/SettingsControls";
 
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import { ArrowDownload20Regular, ArrowClockwise20Regular, ArrowReset20Regular, ArrowUndo20Regular, ArrowUpload20Regular, Checkmark20Regular, ChevronDown20Regular, ChevronLeft20Regular, ChevronRight20Regular, Search20Regular, Warning20Regular } from "@fluentui/react-icons";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type ReactNode } from "react";
+import { ArrowDownload20Regular, ArrowReset20Regular, ArrowUndo20Regular, ArrowUpload20Regular, Checkmark20Regular, ChevronDown20Regular, ChevronLeft20Regular, ChevronRight20Regular, Search20Regular, Warning20Regular } from "@fluentui/react-icons";
 import { accentIdentityFromHex, createConnectedFolderAppearanceProposal, parseConnectedFolderAppearanceProposal, upgradeConnectedFolderAppearanceCustomization } from "../../../../src/shared/connected-folder-appearance";
 import { filterConnectedFolderIconOptions, connectedFolderIconOptions, connectedFolderIconGroups, type ConnectedFolderIconGroupId } from "../../connected-folder-icons";
 import { errorText } from "../../lib/api";
 import { normalizeConnectedFolderCustomizations } from "../../lib/connected-folder-customization";
-import { normalizeConnectedFolderColor, processConnectedFolderBannerImageFile, connectedFolderColorOptions, connectedFolderIdentityStyle, type ConnectedFolderIdentity } from "../../lib/connected-folder-identity";
-import { ConnectedFolderBannerPreview } from "../chrome/ConnectedFolderBannerPreview";
+import { normalizeConnectedFolderColor, connectedFolderColorOptions, connectedFolderIdentityStyle, type ConnectedFolderIdentity } from "../../lib/connected-folder-identity";
+import { TintedFolder } from "../file-manager/file-manager-folder";
 import { readableTextColorOn } from "../../lib/color-contrast";
 import type { ConnectedFolderCustomization, ConnectedFolderCustomizationPatch, ConnectedFolderSummary } from "../../types";
 import { ConnectedFolderIconGlyph } from "../chrome/common";
@@ -28,78 +30,6 @@ function CustomizeSection({ id, title, tip, children }: { id: string; title: str
   </section>;
 }
 
-function ConnectedFolderNameEditor({
-  connectedFolder,
-  onRenameConnectedFolder,
-}: {
-  connectedFolder: ConnectedFolderSummary;
-  onRenameConnectedFolder: (connectedFolder: ConnectedFolderSummary, name: string) => Promise<void>;
-}) {
-  const [name, setName] = useState(connectedFolder.name);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setName(connectedFolder.name);
-    setSaving(false);
-    setError(null);
-  }, [connectedFolder.id, connectedFolder.name]);
-
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const nextName = name.trim();
-    if (!nextName) {
-      setError("Enter a Connected Folder name.");
-      return;
-    }
-    if (nextName === connectedFolder.name) {
-      return;
-    }
-    setSaving(true);
-    setError(null);
-    try {
-      await onRenameConnectedFolder(connectedFolder, nextName);
-    } catch (renameError) {
-      setError(errorText(renameError));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  function handleKeyDown(event: ReactKeyboardEvent<HTMLInputElement>) {
-    if (event.key !== "Escape" || saving || name === connectedFolder.name) return;
-    event.preventDefault();
-    setName(connectedFolder.name);
-    setError(null);
-  }
-
-  return (
-    <div className="connected-folder-name-editor">
-      <form className="connected-folder-name-form" onSubmit={(event) => void handleSubmit(event)}>
-        <label>
-          <span>Name</span>
-          <input
-            value={name}
-            maxLength={80}
-            autoComplete="off"
-            disabled={saving}
-            onChange={(event) => {
-              setName(event.currentTarget.value);
-              if (error) setError(null);
-            }}
-            onKeyDown={handleKeyDown}
-            aria-label={`Connected Folder name for ${connectedFolder.name}`}
-          />
-        </label>
-        <button className="connected-folder-name-save" type="submit" disabled={saving || !name.trim() || name.trim() === connectedFolder.name} aria-label={saving ? "Saving Name" : undefined}>
-          {saving ? <ArrowClockwise20Regular className="spin" aria-hidden="true" /> : "Save"}
-        </button>
-      </form>
-      {error ? <span className="connected-folder-name-error" role="alert">{error}</span> : null}
-    </div>
-  );
-}
-
 export const connectedFolderIconPageSize = 96;
 
 function ConnectedFolderAppearancePanel({
@@ -111,16 +41,13 @@ function ConnectedFolderAppearancePanel({
   onReplaceConnectedFolder,
   onUndoConnectedFolder,
   onResetConnectedFolder,
-  preview, nameEditor, children,
+  onRenameConnectedFolder, children,
 }: {
   connectedFolder: ConnectedFolderSummary;
   identity: ConnectedFolderIdentity;
   customization?: ConnectedFolderCustomization;
   canUndo: boolean;
-  /** Shown in place of the banner previews, for a layout that draws no banner. */
-  preview?: ReactNode;
-  /** The name field, beside the preview at the top. */
-  nameEditor?: ReactNode;
+  onRenameConnectedFolder: (connectedFolder: ConnectedFolderSummary, name: string) => Promise<void>;
   children?: ReactNode;
   onCustomizeConnectedFolder: (connectedFolderId: string, patch: ConnectedFolderCustomizationPatch) => void;
   onReplaceConnectedFolder: (connectedFolderId: string, customization: ConnectedFolderCustomization) => void;
@@ -130,11 +57,9 @@ function ConnectedFolderAppearancePanel({
   const [iconGroup, setIconGroup] = useState<ConnectedFolderIconGroupId>("popular");
   const [iconSearchQuery, setIconSearchQuery] = useState("");
   const [iconPage, setIconPage] = useState(0);
-  const [bannerUploadBusy, setBannerUploadBusy] = useState(false);
-  const [bannerUploadError, setBannerUploadError] = useState<string | null>(null);
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const [proposalImportError, setProposalImportError] = useState<string | null>(null);
   const previousIconConnectedFolderRef = useRef(connectedFolder.id);
-  const bannerFileInputRef = useRef<HTMLInputElement>(null);
   const proposalFileInputRef = useRef<HTMLInputElement>(null);
   const connectedFolderId = connectedFolder.id;
   const matchingConnectedFolderIconOptions = useMemo(() => filterConnectedFolderIconOptions(iconSearchQuery, iconGroup), [iconSearchQuery, iconGroup]);
@@ -150,28 +75,10 @@ function ConnectedFolderAppearancePanel({
     setIconPage(selectedIconIndex < 0 ? 0 : Math.floor(selectedIconIndex / connectedFolderIconPageSize));
     if (!changedConnectedFolder) return;
     setIconSearchQuery("");
-    setBannerUploadBusy(false);
-    setBannerUploadError(null);
     setProposalImportError(null);
   }, [connectedFolderId, identity.iconName]);
 
   const appearancePasses = identity.resolved.passes;
-
-  async function handleBannerFileChange(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.currentTarget.files?.[0];
-    event.currentTarget.value = "";
-    if (!file || bannerUploadBusy) return;
-    setBannerUploadBusy(true);
-    setBannerUploadError(null);
-    try {
-      const bannerImage = await processConnectedFolderBannerImageFile(file);
-      onCustomizeConnectedFolder(connectedFolderId, { bannerImage, bannerPreset: undefined, bannerFraming: undefined, bannerImagePosition: undefined });
-    } catch (uploadError) {
-      setBannerUploadError(errorText(uploadError));
-    } finally {
-      setBannerUploadBusy(false);
-    }
-  }
 
   function exportAppearanceProposal() {
     setProposalImportError(null);
@@ -221,30 +128,45 @@ function ConnectedFolderAppearancePanel({
 
   return (
     <div className="connected-folder-appearance-inner">
-      {/* The folder, its name, and the appearance's Undo, Reset, and More stay put while the sections scroll. */}
+      {/* The identity stays in view while the sections scroll. */}
       <div className="customize-identity">
         <div className="customize-identity-preview">
-          {preview ?? <ConnectedFolderBannerPreview identity={identity} name={connectedFolder.name} onFrame={(bannerFraming) => onCustomizeConnectedFolder(connectedFolderId, { bannerFraming })} />}
+          <div className="fm-customize-preview"><TintedFolder color={identity.color} symbol={customization?.iconName ? identity.Icon : null} /></div>
         </div>
         <div className="customize-identity-fields">
-          {nameEditor}
+          <CustomizeTextField label="Name" accessibleName={`Connected Folder name for ${connectedFolder.name}`} value={connectedFolder.name} maxLength={80}
+            onSave={async name => {
+              if (!name) throw new Error("Enter a Connected Folder name.");
+              if (name !== connectedFolder.name) await onRenameConnectedFolder(connectedFolder, name);
+            }} />
           <div className="connected-folder-appearance-toolbar">
-            <button type="button" disabled={!canUndo} onClick={() => onUndoConnectedFolder(connectedFolderId)} title="Undo the last appearance change"><ArrowUndo20Regular />Undo</button>
-            <div className="connected-folder-appearance-toolbar-actions">
-              <button type="button" disabled={!customized} onClick={() => onResetConnectedFolder(connectedFolderId)}><ArrowReset20Regular />Reset</button>
-              <details className="connected-folder-appearance-more">
-                <summary aria-label="More Appearance Options">More<ChevronDown20Regular /></summary>
-                <div>
-                  <button type="button" onClick={() => proposalFileInputRef.current?.click()}><ArrowUpload20Regular />Import</button>
-                  <button type="button" onClick={exportAppearanceProposal}><ArrowDownload20Regular />Export</button>
-                </div>
-              </details>
-            </div>
+            <details className="connected-folder-appearance-more" open={optionsOpen}
+              onToggle={event => setOptionsOpen(event.currentTarget.open)}
+              data-escape-cancels={optionsOpen ? "" : undefined}
+              onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOptionsOpen(false); }}
+              onKeyDown={event => {
+                if (optionsOpen && event.key === "Escape") {
+                  event.preventDefault();
+                  setOptionsOpen(false);
+                  event.currentTarget.querySelector("summary")?.focus();
+                }
+              }}>
+              <summary>Appearance Options<ChevronDown20Regular /></summary>
+              <div onClick={event => {
+                setOptionsOpen(false);
+                event.currentTarget.parentElement?.querySelector("summary")?.focus();
+              }}>
+                <button type="button" disabled={!canUndo} onClick={() => onUndoConnectedFolder(connectedFolderId)}><ArrowUndo20Regular />Undo Appearance</button>
+                <button type="button" disabled={!customized} onClick={() => onResetConnectedFolder(connectedFolderId)}><ArrowReset20Regular />Reset Appearance</button>
+                <button type="button" onClick={() => proposalFileInputRef.current?.click()}><ArrowUpload20Regular />Import</button>
+                <button type="button" onClick={exportAppearanceProposal}><ArrowDownload20Regular />Export</button>
+              </div>
+            </details>
           </div>
         </div>
       </div>
       <input ref={proposalFileInputRef} className="connected-folder-banner-file-input" type="file" accept=".json,application/json" onChange={(event) => void importAppearanceProposal(event)} tabIndex={-1} aria-hidden="true" />
-      {proposalImportError ? <div className="connected-folder-appearance-import-error" role="alert">{proposalImportError}</div> : null}
+      {proposalImportError ? <SettingsError>{proposalImportError}</SettingsError> : null}
       {!appearancePasses ? <div className="connected-folder-appearance-audit warning" role="status"><Warning20Regular aria-hidden="true" /><span>Choose a higher-contrast accent.</span></div> : null}
       {/* One page with a section each; the folder and its name above stay in view. */}
       <div className="connected-folder-appearance-sections">
@@ -339,4 +261,4 @@ function ConnectedFolderAppearancePanel({
   );
 }
 
-export { ConnectedFolderAppearancePanel, ConnectedFolderNameEditor, CustomizeSection };
+export { ConnectedFolderAppearancePanel, CustomizeSection };

@@ -143,7 +143,7 @@ test("only the installed Mac or Linux app with its normal profile cleans up, and
   assert.equal(main.match(/removeLeftoverChromeRegistrationOnce\(\);/g)?.length, 1);
   assert.equal(main.match(/removeLeftoverChromeRegistration\(/g)?.length, 1);
   const startup = main.slice(main.indexOf("async function startInteractiveApp()"), main.indexOf("function removeLeftoverChromeRegistrationOnce()"));
-  assert.match(startup, /await ensureDesktopHost\(\);\n\s*removeLeftoverChromeRegistrationOnce\(\);/);
+  assert.match(startup, /await ensureWindow\(\);[\s\S]*await ensureInteractiveLocalApi\(\);\n\s*removeLeftoverChromeRegistrationOnce\(\);/);
   const helper = main.slice(main.indexOf("function removeLeftoverChromeRegistrationOnce()"), main.indexOf("const headlessQuit = new HeadlessQuitSequence"));
   assert.match(helper, /if \(!leftoverChromeCleanupApplies\(\{ platform: process\.platform, isPackaged: app\.isPackaged, localSmokeBuild: localMacSmokeBuild, environment: process\.env \}\)\) return;/);
 });

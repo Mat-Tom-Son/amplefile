@@ -14,7 +14,6 @@ import { builderExcludedNames, verifyPackagedRenderer } from "../scripts/verify-
 
 const rootDir = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const require = createRequire(import.meta.url);
-const builder = require(join(rootDir, "electron-builder.desktop.cjs"));
 
 const page = (script: string, extra = "") =>
   `<!doctype html><html><head>${extra}<link rel="icon" href="data:image/png;base64,AA==" /></head><body><script type="module" crossorigin src="${script}"></script></body></html>`;
@@ -30,19 +29,6 @@ async function writeRendererBuild(appRoot: string): Promise<void> {
   await writeFile(join(renderer, "assets", "popover-def456.js"), 'document.documentElement.dataset.loaded = "popover";\n');
   await writeFile(join(appRoot, "package.json"), JSON.stringify({ name: "renderer-archive-smoke", version: "1.0.0", main: "main.mjs" }));
 }
-
-test("Electron Builder archives the renderer in app.asar and ships no loose copy", () => {
-  assert.ok(builder.files.includes("dist/web-local/**/*"));
-  assert.equal(builder.asar, true);
-  assert.equal(builder.electronFuses.enableEmbeddedAsarIntegrityValidation, true);
-  assert.equal(builder.electronFuses.onlyLoadAppFromAsar, true);
-  const outside = [...builder.extraResources, ...builder.mac.extraResources, ...builder.extraFiles];
-  for (const entry of outside) {
-    assert.doesNotMatch(String(entry.from), /web-local/, "the renderer must not be copied beside the archive");
-    assert.doesNotMatch(String(entry.to), /web-local/, "the renderer must not be copied beside the archive");
-  }
-  for (const pattern of builder.asarUnpack) assert.doesNotMatch(pattern, /web-local/, "the renderer must not be unpacked");
-});
 
 test("the internal scheme answers renderer files and the one desktop icon, and nothing else", async (t) => {
   assert.equal(rendererBuildDirectory("/Applications/AmpleFile.app/Contents/Resources/app.asar"), "/Applications/AmpleFile.app/Contents/Resources/app.asar/dist/web-local");

@@ -20,8 +20,6 @@ import indexEmbeddingModel from "../../shared/index-embedding-model.json" with {
  */
 export type EmbedderUnavailableReason = "turned-off" | "platform-unsupported" | "system-too-old" | "model-missing" | "model-damaged" | "no-runtime" | "self-test-failed" | "paused";
 
-export const embedderUnavailableReasons: readonly EmbedderUnavailableReason[] = ["turned-off", "platform-unsupported", "system-too-old", "model-missing", "model-damaged", "no-runtime", "self-test-failed", "paused"];
-
 /** The id vectors are stored under: the runtime, the model, and its quantization. */
 export const llamaEmbedderId = `llama-${indexEmbeddingModel.id}`;
 
