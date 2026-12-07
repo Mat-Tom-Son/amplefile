@@ -6,4 +6,4 @@ Use `browser_read` with `mode: "text"` for words, or `structure` for controls an
 
 If a ref is covered, scroll or close the named overlay and read the page again. Wait for a control with `browser_wait`, a CSS selector or ref, and `state: "visible"` or `"enabled"`. Then check what changed after the action.
 
-Read a JavaScript dialog in `browser_tabs`. Use `browser_dialog` to accept or dismiss it. Site permission questions need the person. If a script’s outcome is uncertain, inspect the page before trying it again.
+Use `browser_dialog` to accept or dismiss a JavaScript alert, confirmation, or prompt listed in `browser_tabs`. If your action leaves or closes a page that asked to stay, the action runs immediately and its result tells you the page had asked. Site permission questions need the person. If a script’s outcome is uncertain, inspect the page before trying it again.

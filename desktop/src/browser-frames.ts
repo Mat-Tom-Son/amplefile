@@ -32,7 +32,8 @@ export class BrowserFrames {
 
   attached(id: string, session: string, parent?: string) {
     this.sessions.set(id, session);
-    this.parents.set(session, parent);
+    // Electron names the top page's own session ""; commands for it take none.
+    this.parents.set(session, parent || undefined);
     void Promise.all([this.listen(session), this.cdp.sendCommand("Page.enable", {}, session), enablePagePrompts(this.cdp, session)])
       .catch(() => undefined).finally(() => this.cdp.sendCommand("Runtime.runIfWaitingForDebugger", {}, session).catch(() => undefined));
   }

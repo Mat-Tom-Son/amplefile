@@ -150,6 +150,12 @@ interface BrowserPage {
   attachedTo: BrowserWindow | null;
   console: string[];
   monitorReady: Promise<void> | null;
+  /**
+   * A new tab holds a blank document while the monitor starts: DevTools answers nothing on a page
+   * that has never loaded one. The blank page is hidden from the tab and dropped from its history.
+   */
+  priming: Promise<void> | null;
+  dropBlankHistory: boolean;
   debuggerReady: Promise<Debugger> | null;
   debuggerIdle: ReturnType<typeof setTimeout> | null;
   fullscreen: { restoreWindowFullScreen: boolean } | null;
@@ -168,11 +174,9 @@ interface BrowserPage {
   workerSteps: Map<string, number>;
   workerLinger: ReturnType<typeof setTimeout> | null;
   /** Who is leaving the page right now and how to do it again, for a page that asks to be confirmed first (beforeunload). */
-  leaving: { by: "person" | "agent"; redo: () => void; at: number; closing?: boolean } | null;
+  leaving: { by: "person" | "agent"; redo: () => void; at: number } | null;
   /** The person is being asked, in the window, whether to leave; Leave runs `redo`. */
-  leaveQuestion: { requestId: string; redo: () => void; cancel?: () => void; closing?: boolean } | null;
-  /** Chromium is leaving through a page action. Hold the original document request, including its method and body. */
-  holdNextDocument: boolean;
+  leaveQuestion: { requestId: string; redo: () => void } | null;
   /** The person chose Leave: the unload that follows goes through. */
   leaveAllowedUntil: number;
   /** A Worker's step left a page that had asked to be confirmed; its result says so. */
@@ -294,17 +298,16 @@ export class BuiltInBrowser {
         page.leaveQuestion = null;
         this.#emit(page);
         if (question) {
-          if (!question.cancel) page.leaveAllowedUntil = Date.now() + leaveGraceMs;
+          page.leaveAllowedUntil = Date.now() + leaveGraceMs;
           question.redo();
         }
         break;
       }
       case "stay-on-page":
-        this.#cancelDocumentLeave(page);
         page.leaveQuestion = null;
         this.#emit(page);
         break;
-      case "stop": this.#cancelDocumentLeave(page); contents.stop(); break;
+      case "stop": contents.stop(); break;
       case "focus": contents.focus(); break;
       // Electron's findNext means "start a new search", not "go to the next match".
       case "find": if (command.text) contents.findInPage(command.text, { forward: command.forward, findNext: command.newSearch }); break;
@@ -419,8 +422,7 @@ export class BuiltInBrowser {
     if (!page || page.closed) return;
     const contents = page.view.webContents;
     if (contents.isDestroyed() || page.crashed) { this.#destroy(page); return; }
-    this.#cancelDocumentLeave(page);
-    const intent = { by: "person" as const, closing: true, redo: () => this.#destroy(page), at: Date.now() };
+    const intent = { by: "person" as const, redo: () => this.#destroy(page), at: Date.now() };
     page.leaving = intent;
     contents.close({ waitForBeforeUnload: true });
     // A page that never answers is closed anyway. One that asked has taken the intent, and waits on the person.
@@ -429,40 +431,29 @@ export class BuiltInBrowser {
 
   /** Starts something that leaves the page, remembering who asked and how to do it again once the person agrees. */
   #leave(page: BrowserPage, by: "person" | "agent", action: () => void): void {
-    this.#cancelDocumentLeave(page);
     page.navigation++;
     page.navigationStarted = false;
     page.leaving = { by, redo: action, at: Date.now() };
     action();
   }
 
-  #cancelDocumentLeave(page: BrowserPage): void {
-    page.holdNextDocument = false;
-    const question = page.leaveQuestion;
-    if (question?.cancel) {
-      page.leaveQuestion = null;
-      question.cancel();
-      this.#emit(page);
-    }
-  }
-
-  /** Host navigation can be resumed by its intent. For page-initiated network navigation,
-   * Electron needs the native beforeunload answer synchronously. Let Chromium construct
-   * the request and hold that exact request before transmission until the dialog settles. */
+  /** Window commands can be repeated after the person chooses Leave. Worker actions
+   * proceed immediately and report that the page asked for confirmation. */
   #confirmLeaving(page: BrowserPage, event: Electron.Event): void {
     const now = Date.now();
     const leaving = page.leaving && now - page.leaving.at < leaveIntentMs ? page.leaving : null;
+    const agreed = now < page.leaveAllowedUntil;
     page.leaving = null;
-    if (leaving && now >= page.leaveAllowedUntil) {
+    if (leaving?.by === "person" && !agreed) {
       // A tab the person closed has left the window's strip; it comes back with the question.
-      if (leaving.by === "person" && !this.#listedIn(this.#home(page), page.pageId)) this.#announce(page, true);
-      page.leaveQuestion = { requestId: randomBytes(8).toString("hex"), redo: leaving.redo, closing: leaving.closing };
+      if (!this.#listedIn(this.#home(page), page.pageId)) this.#announce(page, true);
+      page.leaveQuestion = { requestId: randomBytes(8).toString("hex"), redo: leaving.redo };
       this.#emit(page);
       return;
     }
+    // The person already said Leave; a Worker step running meanwhile did not cause it.
     page.leaveAllowedUntil = 0;
-    if (!leaving && page.agentActs > 0) {
-      page.holdNextDocument = true;
+    if (!agreed && (leaving?.by === "agent" || (!leaving && page.agentActs > 0))) {
       page.leftUnconfirmed = true;
     }
     event.preventDefault();
@@ -585,6 +576,8 @@ export class BuiltInBrowser {
       attachedTo: null,
       console: [],
       monitorReady: null,
+      priming: null,
+      dropBlankHistory: false,
       debuggerReady: null,
       debuggerIdle: null,
       fullscreen: null,
@@ -599,12 +592,17 @@ export class BuiltInBrowser {
       workerLinger: null,
       leaving: null,
       leaveQuestion: null,
-      holdNextDocument: false,
       leaveAllowedUntil: 0,
       leftUnconfirmed: false,
       agentActs: 0,
     };
     this.#pages.set(pageId, page);
+    if (!adopt) page.priming = view.webContents.loadURL("about:blank").catch(() => undefined).then(() => {
+      page.priming = null;
+      if (page.closed) return;
+      page.navigationStarted = false;
+      page.dropBlankHistory = true;
+    });
     this.#wire(page);
     void this.#monitor(page).catch(() => undefined).then(() => {
       if (!adopt && url && !page.closed && !page.navigation) void this.#load(page, url);
@@ -649,11 +647,15 @@ export class BuiltInBrowser {
       if (method === "Target.detachedFromTarget") page.frames.detached(params.sessionId);
     });
     contents.on("will-navigate", () => { page.navigation++; });
-    contents.on("did-start-loading", emit);
-    contents.on("did-stop-loading", () => { page.holdNextDocument = false; emit(); });
+    contents.on("did-start-loading", () => { if (!page.priming) emit(); });
+    contents.on("did-stop-loading", () => { if (!page.priming) emit(); });
     contents.on("will-prevent-unload", (event) => this.#confirmLeaving(page, event));
     contents.on("did-navigate", (_event, url) => {
-      this.#cancelDocumentLeave(page);
+      if (page.priming) return;
+      if (page.dropBlankHistory) {
+        page.dropBlankHistory = false;
+        contents.navigationHistory.clear();
+      }
       page.error = null;
       page.crashed = false;
       page.leaving = null;
@@ -672,7 +674,7 @@ export class BuiltInBrowser {
     });
     // A question belongs to the page that asked it; leaving the page drops it.
     contents.on("did-start-navigation", (event) => {
-      if (!event.isMainFrame) return;
+      if (!event.isMainFrame || page.priming) return;
       if (page.navigationStarted) page.navigation++;
       page.navigationStarted = true;
       if (event.isSameDocument) return;
@@ -697,7 +699,6 @@ export class BuiltInBrowser {
     contents.on("did-fail-load", (_event, code, description, url, isMainFrame) => {
       // -3 is an aborted load, which another navigation replaced.
       if (!isMainFrame || code === -3) return;
-      this.#cancelDocumentLeave(page);
       page.error = { code, description, url };
       page.favicon = null;
       page.faviconUrl = null;
@@ -811,7 +812,6 @@ export class BuiltInBrowser {
   #destroy(page: BrowserPage, options: { announce?: boolean } = {}): void {
     if (page.closed) return;
     page.closed = true;
-    this.#cancelDocumentLeave(page);
     page.dialogs.clear();
     this.#dropPermissions(page);
     if (page.debuggerIdle) clearTimeout(page.debuggerIdle);
@@ -918,8 +918,8 @@ export class BuiltInBrowser {
     const origin = siteOrigin(contents.getURL());
     return {
       pageId: page.pageId,
-      url: contents.getURL(),
-      title: contents.getTitle(),
+      url: shownUrl(contents),
+      title: shownUrl(contents) ? contents.getTitle() : "",
       favicon: page.favicon,
       loading: contents.isLoading(),
       canGoBack: contents.navigationHistory.canGoBack(),
@@ -1144,17 +1144,6 @@ export class BuiltInBrowser {
       if (page) {
         page.requests.add(details.id);
         page.networkChanged = Date.now();
-        if (page.holdNextDocument && details.resourceType === "mainFrame") {
-          page.holdNextDocument = false;
-          page.leftUnconfirmed = false;
-          page.leaveQuestion = {
-            requestId: randomBytes(8).toString("hex"),
-            redo: () => next({}),
-            cancel: () => next({ cancel: true }),
-          };
-          this.#emit(page);
-          return;
-        }
       }
       next({});
     });
@@ -1231,10 +1220,6 @@ export class BuiltInBrowser {
     let timer: ReturnType<typeof setInterval> | undefined;
     const waiting = new Promise<never>((_resolve, reject) => {
       timer = setInterval(() => {
-        if (page.leaveQuestion) {
-          reject(new Error("The page asks to confirm leaving. Use browser_dialog to accept or dismiss it."));
-          return;
-        }
         if (page.dialogs.current) {
           reject(new Error(`Page dialog (${page.dialogs.current.type}): ${page.dialogs.current.message}. Use browser_dialog to accept or dismiss it.`));
           return;
@@ -1829,19 +1814,13 @@ export class BuiltInBrowser {
         const result = value === undefined ? (outcome.result?.description ?? outcome.result?.type ?? "undefined") : typeof value === "string" ? value : JSON.stringify(value, null, 2) ?? String(value);
         return { tab: this.#summary(page), result };
       },
-      dialog: async ({ tab, accept, promptText, signal, owner }) => {
+      dialog: async ({ tab, accept, promptText, signal }) => {
         const page = await this.#agentPage(tab, signal);
         signal?.throwIfAborted();
         const dialog = page.dialogs.current;
-        if (dialog) {
-          page.dialogs.answer(dialog.id, accept, promptText);
-        } else if (page.leaveQuestion) {
-          if (accept && page.leaveQuestion.closing && (!owner || page.openedBy !== "agent" || page.owner !== owner)) throw new Error("Close only tabs this Chat opened.");
-          await this.command(tab, { type: accept ? "leave-page" : "stay-on-page" });
-        } else {
-          throw new Error("This tab has no page dialog.");
-        }
-        return page.closed ? { tab, url: "", title: "Closed tab", loading: false, viewing: false } : this.#summary(page);
+        if (!dialog) throw new Error("This tab has no page dialog.");
+        page.dialogs.answer(dialog.id, accept, promptText);
+        return this.#summary(page);
       },
       wait: async ({ tab, text, seconds, signal, frame, selector, ref, state }) => {
         const page = await this.#agentPage(tab, signal);
@@ -1882,13 +1861,11 @@ export class BuiltInBrowser {
         // The action runs as called. The page is given the chance to say it wanted confirming first, so the result can say so.
         const contents = page.view.webContents;
         if (!contents.isDestroyed() && !page.crashed) {
-          this.#cancelDocumentLeave(page);
           page.leftUnconfirmed = false;
-          page.leaving = { by: "agent", closing: true, redo: () => this.#destroy(page), at: Date.now() };
+          page.leaving = { by: "agent", redo: () => undefined, at: Date.now() };
           contents.close({ waitForBeforeUnload: true });
           const deadline = Date.now() + closeGraceMs;
           while (!page.closed && !contents.isDestroyed() && Date.now() < deadline) {
-            if (page.leaveQuestion || page.dialogs.current) return { pending: this.#summary(page) };
             await abortable(delay(25), signal);
           }
         }
@@ -1946,10 +1923,9 @@ export class BuiltInBrowser {
     return {
       tab: page.pageId,
       ...(page.opener && { opener: page.opener }),
-      ...(page.dialogs.current ? { dialog: { type: page.dialogs.current.type, message: page.dialogs.current.message } } :
-        page.leaveQuestion ? { dialog: { type: "beforeunload", message: "Leave this page? Unsaved changes may be lost." } } : {}),
-      url: destroyed ? "" : contents.getURL(),
-      title: destroyed ? "" : contents.getTitle(),
+      ...(page.dialogs.current ? { dialog: { type: page.dialogs.current.type, message: page.dialogs.current.message } } : {}),
+      url: destroyed ? "" : shownUrl(contents),
+      title: destroyed || !shownUrl(contents) ? "" : contents.getTitle(),
       loading: destroyed ? false : contents.isLoading(),
       viewing: this.#viewing(page.pageId),
       ...(page.error ? { error: `${page.error.description || "The page did not load"} (${page.error.url})` } : {}),
@@ -1981,6 +1957,9 @@ export class BuiltInBrowser {
     if (page.monitorReady) return page.monitorReady;
     const cdp = page.view.webContents.debugger;
     page.monitorReady = (async () => {
+      await page.priming;
+      // Attaching to a page that closed meanwhile brings Electron down.
+      if (page.closed || page.view.webContents.isDestroyed()) throw new Error("That browser tab closed.");
       if (!cdp.isAttached()) cdp.attach("1.3");
       cdp.once("detach", () => {
         page.monitorReady = null;
@@ -2028,9 +2007,7 @@ export class BuiltInBrowser {
 
   #stopNavigation(page: BrowserPage, navigation: number): void {
     if (page.navigation !== navigation || page.view.webContents.isDestroyed()) return;
-    this.#cancelDocumentLeave(page);
     page.leaving = null;
-    page.leaveQuestion = null;
     page.view.webContents.stop();
     this.#emit(page);
   }
@@ -2082,7 +2059,7 @@ export class BuiltInBrowser {
   async #waitForLoad(page: BrowserPage, signal: AbortSignal | undefined, timeoutMs = navigationTimeoutMs, navigation?: number): Promise<void> {
     const contents = page.view.webContents;
     const deadline = Date.now() + timeoutMs;
-    while (!contents.isDestroyed() && contents.isLoading() && !page.dialogs.current && !page.leaveQuestion && Date.now() < deadline && (navigation === undefined || navigation === page.navigation)) {
+    while (!contents.isDestroyed() && contents.isLoading() && !page.dialogs.current && Date.now() < deadline && (navigation === undefined || navigation === page.navigation)) {
       signal?.throwIfAborted();
       await abortable(delay(100), signal);
     }
@@ -2423,4 +2400,10 @@ function openerAddress(contents: WebContents): string {
   } catch {
     return pageUrl;
   }
+}
+
+/** A new tab's blank starting document is no address of its own. */
+function shownUrl(contents: Electron.WebContents): string {
+  const url = contents.getURL();
+  return url === "about:blank" ? "" : url;
 }

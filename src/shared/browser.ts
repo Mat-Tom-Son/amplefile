@@ -206,7 +206,7 @@ export interface BrowserTabSummary {
   title: string;
   loading: boolean;
   opener?: string;
-  dialog?: { type: string; message: string };
+  dialog?: Pick<BrowserPageDialog, "type" | "message">;
   /** The person has this tab in front. */
   viewing: boolean;
   /** Why the page did not load, or that it stopped. */
@@ -275,7 +275,7 @@ export interface BrowserToolHost {
   dialog(input: BrowserCaller & { tab: string; accept: boolean; promptText?: string }): Promise<BrowserTabSummary>;
   wait(input: BrowserCaller & { tab: string; frame?: string; ref?: string; selector?: string; state?: BrowserWaitState; text?: string; seconds: number }): Promise<{ tab: BrowserTabSummary; found: boolean | null }>;
   console(input: BrowserCaller & { tab: string }): Promise<{ tab: BrowserTabSummary; entries: string[] }>;
-  close(input: BrowserCaller & { tab: string }): Promise<{ leftUnconfirmed?: boolean; pending?: BrowserTabSummary }>;
+  close(input: BrowserCaller & { tab: string }): Promise<{ leftUnconfirmed?: boolean }>;
 }
 
 const pageIdPattern = /^[a-z0-9]{6,32}$/;

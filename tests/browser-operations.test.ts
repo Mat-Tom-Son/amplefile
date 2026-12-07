@@ -27,11 +27,11 @@ test("Stop drains outstanding browser reads, screenshots and scripts, and stops 
   const contents = Object.assign(new EventEmitter(), {
     id: 12, debugger: cdp, getURL: () => "about:blank", getTitle: () => "",
     isLoading: () => loading, isDestroyed: () => false, isCurrentlyAudible: () => false, isAudioMuted: () => false,
-    getZoomFactor: () => 1, navigationHistory: { canGoBack: () => false, canGoForward: () => false },
+    getZoomFactor: () => 1, navigationHistory: { canGoBack: () => false, canGoForward: () => false, clear() {} },
     executeJavaScriptInIsolatedWorld: async () => [800, 600],
     capturePage: () => { started.emit("capture"); return pending(); },
     loadURL: async () => { loads++; started.emit("load"); }, stop: () => { loading = false; stops++; },
-    close() {}, setWindowOpenHandler() {},
+    close() { started.emit("close"); }, setWindowOpenHandler() {},
   });
   let beforeRequest!: (request: { id: number; webContentsId: number; resourceType: string }, next: (decision: { cancel?: boolean }) => void) => void;
   const session = { setUserAgent() {}, setPermissionRequestHandler() {}, setPermissionCheckHandler() {}, setDisplayMediaRequestHandler() {}, on() {},
@@ -55,6 +55,7 @@ test("Stop drains outstanding browser reads, screenshots and scripts, and stops 
   t.after(() => browser.dispose());
   const host = browser.toolHost;
   const { tab } = await host.open({ url: "about:blank", owner: "folder/parent" });
+  const initialLoads = loads;
   const observe = async (event: string, run: (signal: AbortSignal) => Promise<unknown>, message: RegExp) => {
     const dispatched = new Promise<void>(resolve => started.once(event, resolve));
     const controller = new AbortController();
@@ -79,7 +80,7 @@ test("Stop drains outstanding browser reads, screenshots and scripts, and stops 
   await assert.rejects(old, /Stopped/);
   assert.equal(stops, 1, "Stop preserves the person's later load");
   loading = false;
-  assert.equal(loads, 4);
+  assert.equal(loads - initialLoads, 3);
   await assert.rejects(host.close({ tab, owner: "folder/child" }), /Another Chat opened/);
   await assert.rejects(host.close({ tab, owner: "folder/parent", signal: AbortSignal.abort() }), /abort/i);
   assert.equal((await host.tabs()).length, 1);
@@ -106,24 +107,52 @@ test("Stop drains outstanding browser reads, screenshots and scripts, and stops 
   assert.equal((await host.wait({ tab, state: "network-idle", seconds: 2 })).found, true);
 
   contents.emit("did-navigate", {}, "about:blank");
-  for (const accept of [false, true]) {
-    const decisions: Array<{ cancel?: boolean }> = [];
-    evaluate = () => {
-      queueMicrotask(() => {
-        let proceed = false;
-        contents.emit("will-prevent-unload", { preventDefault() { proceed = true; } });
-        assert.equal(proceed, true);
-        beforeRequest({ webContentsId: contents.id, id: 45, resourceType: "mainFrame" }, value => decisions.push(value));
-      });
-      return true;
-    };
-    await host.evaluate({ tab, script: "submitForm()" });
-    assert.equal((await host.tabs())[0]?.dialog?.type, "beforeunload");
-    assert.deepEqual(decisions, [], "the original request stays held");
-    await host.dialog({ tab, accept });
-    assert.deepEqual(decisions, [accept ? {} : { cancel: true }]);
-    assert.equal((await host.tabs())[0]?.dialog, undefined);
-  }
+  const allowUnload = () => {
+    let allowed = false;
+    contents.emit("will-prevent-unload", { preventDefault() { allowed = true; } });
+    return allowed;
+  };
+
+  const decisions: Array<{ cancel?: boolean }> = [];
+  evaluate = () => {
+    queueMicrotask(() => {
+      assert.equal(allowUnload(), true);
+      beforeRequest({ webContentsId: contents.id, id: 45, resourceType: "mainFrame" }, value => decisions.push(value));
+    });
+    return true;
+  };
+  const submitted = await host.evaluate({ tab, script: "submitForm()" });
+  assert.deepEqual(decisions, [{}], "the document request proceeds on the first call");
+  assert.equal(submitted.tab.leftUnconfirmed, true);
+  assert.equal(submitted.tab.dialog, undefined);
+  assert.equal((await host.tabs())[0]?.leftUnconfirmed, undefined);
+
+  browser.navigate(tab, "https://example.com/next", window);
+  assert.equal(allowUnload(), false, "the window waits for the person");
+  assert.equal((await host.tabs())[0]?.dialog, undefined);
+  await assert.rejects(host.dialog({ tab, accept: true }), /no page dialog/);
+  assert.ok(browser.states(window)[0]?.leaveQuestion);
+  evaluate = () => {
+    queueMicrotask(() => {
+      void browser.command(tab, { type: "leave-page" }, window);
+      assert.equal(allowUnload(), true);
+    });
+    return true;
+  };
+  const overlapping = await host.evaluate({ tab, script: "observePage()" });
+  assert.equal(overlapping.tab.leftUnconfirmed, undefined, "the person's Leave belongs to the window");
+  assert.equal(browser.states(window)[0]?.leaveQuestion, null);
+
+  started.once("load", () => assert.equal(allowUnload(), true));
+  const moved = await host.navigate({ tab, to: "https://example.com/another" });
+  assert.equal(moved.leftUnconfirmed, true);
+  assert.equal((await host.tabs())[0]?.leftUnconfirmed, undefined);
+  started.once("close", () => {
+    assert.equal(allowUnload(), true);
+    contents.emit("destroyed");
+  });
+  assert.deepEqual(await host.close({ tab, owner: "folder/parent" }), { leftUnconfirmed: true });
+  assert.deepEqual(await host.tabs(), []);
 });
 
 test("the Engine gives each delegated thread its own browser owner and routes its marker through the active child path", async t => {

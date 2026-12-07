@@ -436,7 +436,7 @@ export function createBrowserTools(input: BrowserToolsInput): HostTool[] {
 
   const dialog: HostTool = {
     name: "browser_dialog",
-    description: "Answer the JavaScript dialog shown by browser_tabs. For a prompt, supply the text to enter.",
+    description: "Accept or dismiss the JavaScript alert, confirmation, or prompt shown by browser_tabs. For a prompt, supply the text to enter.",
     parameters: { type: "object", properties: { tab: tabParameter, action: { type: "string", enum: ["accept", "dismiss"] }, promptText: { type: "string" } }, required: ["action"], additionalProperties: false },
     async execute(params, { signal }) {
       if (params.action !== "accept" && params.action !== "dismiss") throw new Error("Choose accept or dismiss.");
@@ -499,7 +499,6 @@ export function createBrowserTools(input: BrowserToolsInput): HostTool[] {
       const tabId = optionalString(value.tab, "tab");
       if (!tabId) throw new Error("browser_close needs a tab id.");
       const closed = await host.close({ tab: tabId, ...(signal && { signal }), ...by() });
-      if (closed?.pending) return text(describeBrowserTab(closed.pending), { tab: tabId });
       if (owner && remembered.get(owner) === tabId) remembered.delete(owner);
       if (lastTab === tabId) lastTab = null;
       // The action ran as called; the receipt says what it cost.

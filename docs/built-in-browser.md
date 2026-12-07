@@ -211,13 +211,12 @@ way**).
   asks **Leave This Page?**; nothing leaves until they choose **Leave**. A
   closed tab comes back into the strip with the question, and is not offered
   by Reopen Closed Tab. The dialog starts with the keyboard on Cancel, and
-  closes by itself if the page goes or stays without the person. An explicit Worker navigation or close that encounters
-  this question reports a beforeunload dialog. The Chat can stay or leave
-  with `browser_dialog`. Closing a tab this way requires its opening Chat.
-  When a Worker follows a link or submits a form and the page asks to leave,
-  the host holds Chromium’s document request until the answer. Accept sends
-  the original request once. Dismiss keeps the page. An in-page navigation
-  that reuses a document without a request can finish immediately.
+  closes by itself if the page goes or stays without the person. A Worker's
+  action runs when called. If navigation, a click, a form submission, a script,
+  or closing the tab leaves a page that asked for confirmation, the result says
+  so once (`leftUnconfirmed: true`). The host identifies who caused the leave
+  from the window command or Worker action in progress. If two Chats use the
+  same tab at once, the first tab result can receive the note.
 - An alert or confirmation shows the originating site and its message above
   the page. A prompt also has an answer field. The person or a Chat can
   answer the current page dialog.
@@ -260,7 +259,7 @@ has no browser and no browser tools.
 | `browser_downloads` | Lists a page's latest 50 downloads from this app launch, with ids, source URLs, filenames, byte counts, states, and completed local paths. Optionally waits up to 60 seconds for transfers already in progress. The host retains the most recent 200 finished/active records, never dropping an active transfer. |
 | `browser_evaluate` | Runs JavaScript with a 30-second deadline. Stop or loss of the reply after dispatch leaves the outcome uncertain. |
 | `browser_wait` | Waits up to 60 seconds for load, text, a present, visible or enabled CSS selector or ref, or 500 ms of network idle. |
-| `browser_dialog` | Accepts or dismisses a JavaScript alert, confirmation, prompt or pending beforeunload question. A prompt accepts text. |
+| `browser_dialog` | Accepts or dismisses a JavaScript alert, confirmation, or prompt. A prompt accepts text. |
 | `browser_close` | Closes a page this Chat opened. Pages another Chat opened stay open. |
 
 - A page's structure is the accessibility tree Chromium already keeps,

@@ -178,7 +178,7 @@ async function run() {
     stopped.abort();
 
     // Agent interactions work in a background page, using real trusted input.
-    const interaction = await host.open({ url: `${base}/interactions`, owner: "chat-a" });
+    let interaction = await host.open({ url: `${base}/interactions`, owner: "chat-a" });
     const interactionTree = (await host.read({ tab: interaction.tab, mode: "structure" })).text;
     const interactionRef = (label) => {
       const line = interactionTree.split("\n").find((line) => line.includes(`"${label}"`) && line.includes("[ref="));
@@ -192,7 +192,8 @@ async function run() {
     const modified = interactionRef("Modified click");
     await inspect(`document.body.insertAdjacentHTML("beforeend", '<button id="cover" style="position:fixed;inset:0;width:100%;height:100%;z-index:10000">Close overlay</button>'); true`);
     await assert.rejects(host.click({ tab: interaction.tab, ref: modified }), /covered by button "Close overlay"/);
-    assert.equal(await inspect("window.modified"), "undefined");
+    // The button's id makes window.modified the element itself until a click sets it.
+    assert.equal(await inspect("Array.isArray(window.modified)"), "false");
     await inspect("document.querySelector('#cover').remove(); true");
     const clickEvidence = await host.click({ tab: interaction.tab, ref: modified, modifiers: ["Shift"] });
     assert.match(clickEvidence.effect ?? "", /focused/);
@@ -232,7 +233,8 @@ async function run() {
     stopOnMove = dragStop;
     await inspect("window.stopDrag = true");
     await assert.rejects(host.drag({ tab: interaction.tab, from, to, signal: dragStop.signal }), /Stopped by person/);
-    assert.equal(await inspect("String(window.held)"), "false", "Stop releases a held mouse button");
+    // Stop answers at once; the release follows in the page's input queue.
+    await until(async () => await inspect("String(window.held)") === "false", "Stop releases a held mouse button");
     stopOnMove = null;
     await host.click({ tab: interaction.tab, ref: modified });
     assert.equal(await inspect("JSON.stringify(window.modified)"), "[false,true]", "the next click has no stuck modifier or button");
@@ -518,11 +520,10 @@ async function run() {
 
     // A page closed by Electron detaches its native view and stops a Worker's polling.
     let polled = false;
-    const execute = movedContents.executeJavaScriptInIsolatedWorld.bind(movedContents);
-    movedContents.executeJavaScriptInIsolatedWorld = (...args) => {
-      const result = execute(...args);
-      polled = true;
-      return result;
+    const sendToMoved = movedContents.debugger.sendCommand.bind(movedContents.debugger);
+    movedContents.debugger.sendCommand = (...args) => {
+      if (args[0] === "Runtime.callFunctionOn" || args[0] === "Runtime.evaluate") polled = true;
+      return sendToMoved(...args);
     };
     const waitingOnClosedPage = assert.rejects(host.wait({ tab: "persons1", text: "Never arrives", seconds: 30 }), /That browser tab closed/);
     await until(() => polled, "the Worker starts polling the moved page");
@@ -626,32 +627,27 @@ async function run() {
     browser.command(leaveId, { type: "leave-page" });
     await until(() => !pageState(leaveId), "Leave closes the tab");
 
-    // A Worker's navigation can stay or leave.
+    // A Worker's navigation leaves the page and reports its request for confirmation once.
     const workerLeaves = await host.open({ url: `${base}/leave` });
     await pressIn(workerLeaves.tab);
     const moved = await host.navigate({ tab: workerLeaves.tab, to: `${base}/two` });
-    assert.equal(moved.dialog?.type, "beforeunload");
-    await host.dialog({ tab: workerLeaves.tab, accept: true });
-    await until(() => pageState(workerLeaves.tab)?.title === "Two", "accepting leaves the page");
+    assert.equal(moved.title, "Two");
+    assert.equal(moved.leftUnconfirmed, true);
     assert.equal((await host.read({ tab: workerLeaves.tab, mode: "text" })).tab.leftUnconfirmed, undefined, "said once");
-    // A click holds the actual document request, so dismissing keeps the form.
+    // A Worker's click follows the link on the first call.
     await host.navigate({ tab: workerLeaves.tab, to: `${base}/leave` });
     await pressIn(workerLeaves.tab);
     const followed = await host.click({ tab: workerLeaves.tab, x: 30, y: 108 });
-    assert.equal(followed.navigated, false);
-    assert.equal(followed.tab.dialog?.type, "beforeunload");
-    await host.dialog({ tab: workerLeaves.tab, accept: false });
-    assert.equal(pageState(workerLeaves.tab).title, "Leave");
-    await host.click({ tab: workerLeaves.tab, x: 30, y: 108 });
-    await host.dialog({ tab: workerLeaves.tab, accept: true });
-    await until(() => pageState(workerLeaves.tab)?.title === "Two", "the original link request completes");
+    assert.equal(followed.navigated, true);
+    assert.equal(followed.tab.title, "Two");
+    assert.equal(followed.tab.leftUnconfirmed, true);
+    assert.equal(pageState(workerLeaves.tab).leaveQuestion, null);
     browser.close(workerLeaves.tab);
-    // Only the opening Chat can confirm its close.
+    // Only the opening Chat can close the tab. Its close result says the page had asked.
     const workerCloses = await host.open({ url: `${base}/leave`, owner: "smoke/chat-close" });
     await pressIn(workerCloses.tab);
-    assert.equal((await host.close({ tab: workerCloses.tab, owner: "smoke/chat-close" })).pending.dialog.type, "beforeunload");
-    await assert.rejects(host.dialog({ tab: workerCloses.tab, accept: true, owner: "another-chat" }), /only tabs/);
-    await host.dialog({ tab: workerCloses.tab, accept: true, owner: "smoke/chat-close" });
+    await assert.rejects(host.close({ tab: workerCloses.tab, owner: "another-chat" }), /Another Chat opened/);
+    assert.deepEqual(await host.close({ tab: workerCloses.tab, owner: "smoke/chat-close" }), { leftUnconfirmed: true });
     assert.equal(pageState(workerCloses.tab), undefined, "the tab is closed");
     const plainClose = await host.open({ url: `${base}/two`, owner: "smoke/chat-close" });
     assert.deepEqual(await host.close({ tab: plainClose.tab, owner: "smoke/chat-close" }), {}, "a page that did not ask closes without a note");
@@ -777,6 +773,8 @@ async function run() {
     assert.equal((await nestedPopup()).result, "false");
     await browser.command(popup.tab, { type: "dismiss-blocked-popup" });
 
+    // Frames, waits, and dialogs use a fresh interactions page; the first one closed above.
+    interaction = await host.open({ url: `${base}/interactions`, owner: "chat-a" });
     for (const origin of [base, popupOrigin]) {
       await inspect(`(() => { document.querySelector("iframe")?.remove(); const frame = document.createElement("iframe"); frame.src = "${origin}/framed"; document.body.prepend(frame); })()`);
       let frame;
