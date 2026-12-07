@@ -660,17 +660,26 @@
 }
 
 .fm-search {
+  position: relative;
   display: flex;
   flex: 0 1 236px;
   align-items: center;
-  gap: 6px;
   min-width: 34px;
   height: 32px;
-  padding: 0 6px 0 11px;
   box-sizing: border-box;
   border-radius: 999px;
   background: var(--fm-cap);
   color: var(--fm-text2);
+  -webkit-app-region: no-drag;
+}
+
+.fm-search:not(:focus-within):not([data-has-query]) {
+  flex: 0 0 34px;
+}
+
+.fm-search:not(:focus-within):not([data-has-query]):hover {
+  background: var(--fm-cap2);
+  color: var(--fm-text);
 }
 
 /* Focused, a capsule field turns into the composer's field: white, an accent
@@ -683,29 +692,40 @@
   box-shadow: 0 0 0 3px var(--fm-accent-soft), inset 0 0 0 1px var(--fm-accent);
 }
 
-.fm-search svg {
-  flex: none;
-  width: 14px;
-  height: 14px;
+.fm-search > svg {
+  position: absolute;
+  inset-inline-start: 9px;
+  pointer-events: none;
 }
 
 .fm-search input {
   flex: 1;
   min-width: 0;
+  height: 100%;
   padding: 0;
   border: 0;
   background: transparent;
   color: var(--fm-text);
   font: inherit;
+}
+
+.fm-search:is(:focus-within, [data-has-query]) input {
+  padding-inline: 31px 6px;
+}
+
+/* The capsule owns the focus indicator, including in forced colors. */
+:root[data-theme] .app-shell .fm-search input:focus-visible {
   outline: none;
+}
+
+@media (forced-colors: active) {
+  .fm-search:focus-within {
+    outline: 2px solid Highlight;
+  }
 }
 
 .fm-search input::-webkit-search-cancel-button {
   display: none;
-}
-
-.fm-search input::placeholder {
-  color: var(--fm-text3);
 }
 
 .fm-search-clear {
@@ -714,6 +734,7 @@
   place-items: center;
   width: 20px;
   height: 20px;
+  margin-inline-end: 6px;
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -1799,14 +1820,13 @@
     display: none;
   }
 
-  /* Search narrows to its icon first; only then does the folder's name give
-     way, so the toolbar never spills onto the panel. */
   .fm-search {
-    flex: 1 1000 236px;
+    flex: 1 1 160px;
   }
 
   .fm-title {
     flex-shrink: 1;
+    margin-inline-end: auto;
   }
 
   .fm-title > :first-child {
@@ -1823,6 +1843,11 @@
 
   .fm-title {
     min-width: 20px;
+  }
+
+  /* Give typing the same room as the results view, which omits the view switch. */
+  .fm-toolbar:has(.fm-search:focus-within) .fm-view-switch {
+    display: none;
   }
 }
 

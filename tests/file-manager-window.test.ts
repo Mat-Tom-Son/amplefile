@@ -313,6 +313,46 @@ test("Connected Folder search keeps going until it has found everything, and say
   assert.equal(requests.filter((item) => item.path.includes("/tree")).length, before);
 });
 
+test("toolbar Search is icon-sized at rest and draws one focus ring around a usable field", async t => {
+  const browser = await findCssBrowser();
+  if (!browser) { t.skip("This layout test needs Chromium."); return; }
+  const { dom, module } = await createFileManagerHarness(t, answers());
+  await dom.render(view(module));
+  const toolbar = dom.container.querySelector(".fm-toolbar")!;
+  const field = toolbar.querySelector("input")!;
+  assert.equal(field.getAttribute("aria-label"), "Search Lab");
+  assert.equal(field.placeholder, "");
+
+  const scratch = await mkdtemp(join(tmpdir(), "amplefile-toolbar-search-"));
+  t.after(() => rm(scratch, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 }));
+  const sheets = ["brand.css", "styles.css", "components/file-manager/file-manager-tokens.css", "components/file-manager/file-manager.css", "application-appearance.css"];
+  const links = sheets.map(sheet => `<link rel="stylesheet" href="${pathToFileURL(resolve("web-local/src", sheet)).href}">`).join("");
+  const fixture = join(scratch, "search.html");
+  await writeFile(fixture, `<!doctype html><html data-theme="dark"><head>${links}</head>
+    <body><main class="app-shell layout-file-manager"><div class="fm-shell"><section class="fm-main" style="flex:none">${toolbar.outerHTML}</section></div></main>
+    <pre id="result">pending</pre><script>
+      const pane = document.querySelector(".fm-main"), search = pane.querySelector(".fm-search"), input = search.querySelector("input");
+      const sizes = [];
+      for (const width of [352, 452, 840]) {
+        pane.style.width = width + "px";
+        input.blur();
+        const idle = search.offsetWidth;
+        input.focus();
+        sizes.push([idle, search.offsetWidth, getComputedStyle(input).outlineStyle, getComputedStyle(search).boxShadow !== "none", pane.scrollWidth <= width]);
+      }
+      document.querySelector("#result").textContent = JSON.stringify(sizes);
+    </script></body></html>`);
+  const html = await dumpCssFixture(browser, fixture, { profile: join(scratch, "profile") });
+  const sizes = JSON.parse(html.match(/<pre id="result">([^<]+)<\/pre>/)![1]!.replaceAll("&quot;", '"')) as Array<[number, number, string, boolean, boolean]>;
+  assert.equal(sizes.length, 3);
+  for (const [idle, editing, outline, ring, fits] of sizes) {
+    assert.ok(idle <= 36 && editing >= 75, `Search expands from ${idle}px to ${editing}px`);
+    assert.equal(outline, "none");
+    assert.ok(ring, "The search capsule shows focus");
+    assert.ok(fits, "The toolbar fits the file pane while editing");
+  }
+});
+
 test("Down from the search field reaches the results and keyboard navigation reveals each active row", async t => {
   const files = ["Tax 2026", "Tax_202026", "Tax notes"];
   const { dom, module } = await createFileManagerHarness(t, answers(path => {

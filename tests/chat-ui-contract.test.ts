@@ -79,8 +79,6 @@ test("the panel lays a task's words out as inline text, shows a message's time w
   // Table and code cards share the files card's and the History cards' corners.
   assert.match(rule(`${panel} .message-table-scroll`), /border: 0\.5px solid var\(--fm-card-line\);\s*border-radius: 10px;/);
   assert.match(rule(`${panel} .message-code-block`), /border: 0\.5px solid var\(--fm-card-line\);\s*border-radius: 10px;/);
-  // Below 620px of list the search narrows first, then the folder's name.
-  assert.match(panelStyles, /@container fm-main \(max-width: 620px\) \{[\s\S]*?\.fm-search \{\s*flex: 1 1000 236px;\s*\}\s*\.fm-title \{\s*flex-shrink: 1;\s*\}/);
 });
 
 test("a Chat in the panel is drawn in the window's font and greys, and a person's message is a soft tint", () => {

@@ -1638,7 +1638,7 @@ export function FileManagerView({ tour, onConnectSampleFolder, connectedFolder: 
           <span className="fm-title-text">{trashOpen ? "Trash" : recentsOpen ? "Recents" : folderName}</span>
         </h1>
         <div className="fm-toolbar-space" />
-        {activeTab.view === "folder" && !searchMode ? <div className="fm-capsule" role="group" aria-label="View">
+        {activeTab.view === "folder" && !searchMode ? <div className="fm-capsule fm-view-switch" role="group" aria-label="View">
           <button type="button" className={`fm-tool${view === "icons" ? " is-on" : ""}`} aria-pressed={view === "icons"} aria-label="Icons" title="Icons" onClick={() => setView("icons")}><Grid20Regular /></button>
           <button type="button" className={`fm-tool${view === "list" ? " is-on" : ""}`} aria-pressed={view === "list"} aria-label="List" title="List" onClick={() => setView("list")}><TextBulletListLtr20Regular /></button>
         </div> : null}
@@ -1648,9 +1648,9 @@ export function FileManagerView({ tour, onConnectSampleFolder, connectedFolder: 
         {browser.available ? <div className="fm-capsule">
           <button type="button" className={`fm-tool fm-tool-toggle${browserOn ? " is-pressed" : ""}`} aria-pressed={browserOn} data-tour-target="browser" aria-label="Browser" title="Browser" onClick={toggleBrowser}><Globe20Regular /></button>
         </div> : null}
-        <label className="fm-search">
-          <Search size={14} />
-          <input ref={searchFieldRef} type="search" value={query} placeholder={trashOpen ? "Search Trash" : "Search names and contents"} aria-label={trashOpen ? "Search Trash" : `Search ${folderName}`} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => {
+        <div className="fm-search" data-has-query={Boolean(query) || undefined}>
+          <Search size={16} aria-hidden="true" />
+          <input ref={searchFieldRef} type="search" value={query} title={trashOpen ? "Search Trash" : "Search names and contents"} aria-label={trashOpen ? "Search Trash" : `Search ${folderName}`} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => {
             if (event.key === "Escape") { setQuery(""); contentRef.current?.focus(); }
             if (event.key === "ArrowDown" && !event.nativeEvent.isComposing && searchMode && search.results.length) {
               event.preventDefault();
@@ -1659,7 +1659,7 @@ export function FileManagerView({ tour, onConnectSampleFolder, connectedFolder: 
             }
           }} />
           {query ? <button type="button" className="fm-search-clear" aria-label="Clear search" title="Clear Search" onClick={() => { setQuery(""); searchFieldRef.current?.focus(); }}><X size={12} /></button> : null}
-        </label>
+        </div>
         {/* The last control, nearest the panel it shows and hides. */}
         <div className="fm-capsule">
           <button type="button" className={`fm-tool${panelOpen ? " is-on" : ""}`} aria-pressed={panelOpen} aria-label="Show or hide the panel" title={panelOpen ? "Hide Panel" : "Show Panel"} onClick={() => setPanelOpen(!panelOpen)}><PanelRight20Regular /></button>
