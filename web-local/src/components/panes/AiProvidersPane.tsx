@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useAiAgentApps } from "../../hooks/useAiAgentApps";
-import { SettingsHeading, SettingsRow, SettingsStatus, SettingsError } from "../../ui/SettingsControls";
+import { ProviderRow, SettingsHeading, SettingsError } from "../../ui/SettingsControls";
 import { HarnessSection } from "./HarnessSection";
 import { RefreshCw } from "../chrome/icons";
 import { Eye20Regular, EyeOff20Regular } from "@fluentui/react-icons";
@@ -12,10 +12,16 @@ type ImageProvider = { id: string; name: string; configured: boolean };
 type ImageProvidersResponse = { providers: ImageProvider[] };
 type Feedback = { provider: string; text: string; error?: boolean };
 
+/** The line under each Image Provider's name. */
+const imageProviderDetail: Record<string, string> = {
+  google: "Makes pictures with a Google API key.",
+  openai: "Makes pictures with an OpenAI API key.",
+};
+
 /**
  * Settings → AI Providers: what can run Chats and make pictures on this Mac.
  * **AI Agent Apps** are the apps Workers and the AmpleFile Agent run on, each
- * with its own sign-in. **Image Providers** are the API keys AmpleFile uses to
+ * with its own sign-in. **Image Providers** are optional API keys AmpleFile can use to
  * make pictures; a key goes in here and never comes back to the window. Which
  * model each Worker uses is Settings → AI Models.
  */
@@ -143,33 +149,32 @@ export function AiProvidersPane({ fixtureMode = false }: {
     <HarnessSection harnesses={harnesses ?? []} checking={checking} error={appError} onCheck={() => void check()} />
     <section className="ai-models-connection-section" aria-labelledby="ai-models-connection-heading">
       <SettingsHeading id="ai-models-connection-heading">Image Providers</SettingsHeading>
+      <p className="ai-models-section-note">Optional. Codex makes pictures with your ChatGPT sign-in when it’s ready.</p>
       {loading ? <div className="professional-loading-row" role="status"><RefreshCw className="spin" />Loading Image Providers…</div> : null}
       {loadError ? <SettingsError onRetry={() => setLoadAttempt((current) => current + 1)}>{loadError}</SettingsError> : null}
       <div className="ai-models-provider-list">
         {providers.map((item) => {
           const busy = mutationBusy || saving !== null;
-          return <div className="ai-models-provider-item" key={item.id} data-provider-id={item.id}>
-            <SettingsRow label={item.name}>
-              <SettingsStatus>{item.configured ? "API Key Saved" : "Not Connected"}</SettingsStatus>
-              {editing === item.id ? null : <span className="ai-models-drawer-actions">
-                <button className="ui-control" type="button" disabled={busy} onClick={() => openKey(item.id)}>{item.configured ? "Change Key" : "Add Key"}</button>
-                {item.configured ? <button className="ui-control danger ai-models-remove-credential" type="button" disabled={busy} onClick={() => void change(item.id, "remove")}>{saving?.provider === item.id && saving.kind === "remove" ? "Removing…" : "Remove"}</button> : null}
-              </span>}
-            </SettingsRow>
-            {editing === item.id ? <form className="ai-models-key-connection" onSubmit={(event) => { event.preventDefault(); void change(item.id, "save"); }}>
+          const removing = saving?.provider === item.id && saving.kind === "remove";
+          return <div className="ai-models-provider-item" key={item.id} data-provider-id={item.id} role="group" aria-label={item.name}>
+            <ProviderRow name={item.name} detail={imageProviderDetail[item.id] ?? `Makes pictures with a ${item.name} API key.`}
+              status={item.configured ? "API Key Saved" : "Not Connected"} ready={item.configured}
+              action={editing === item.id ? null : <button className="ui-control" type="button" disabled={busy} onClick={() => openKey(item.id)}>{item.configured ? "Change Key" : "Add Key"}</button>}
+              more={editing === item.id ? <div className="provider-row-more"><form className="ai-models-key-connection" onSubmit={(event) => { event.preventDefault(); void change(item.id, "save"); }}>
               <label className="professional-field"><span className="professional-field-label">{item.configured ? "New API Key" : "API Key"}</span>
                 <span className="ai-models-key-input"><input ref={apiKeyField} id="ai-models-api-key" type={showApiKey ? "text" : "password"} value={apiKey} onChange={(event) => { setApiKey(event.target.value); setFeedback(null); }} placeholder={`Paste ${item.name} API key`} autoComplete="off" spellCheck={false} disabled={busy} />
                   <button className="ai-models-key-visibility" type="button" aria-label={showApiKey ? "Hide API Key" : "Show API Key"} aria-pressed={showApiKey} disabled={busy} onClick={() => setShowApiKey((current) => !current)}>{showApiKey ? <EyeOff20Regular aria-hidden="true" /> : <Eye20Regular aria-hidden="true" />}</button>
                 </span>
               </label>
               <div className="ai-models-drawer-bar">
+                {item.configured ? <button className="ui-control danger ai-models-remove-credential" type="button" disabled={busy} onClick={() => void change(item.id, "remove")}>{removing ? "Removing…" : "Remove Key"}</button> : null}
                 <div className="ai-models-drawer-actions">
                   <button className="ui-control" type="button" disabled={busy} onClick={() => openKey(null)}>Cancel</button>
-                  <button className="ui-control ui-control--primary" type="submit" disabled={busy || !apiKey.trim()}>{saving?.provider === item.id ? "Saving…" : "Save Key"}</button>
+                  <button className="ui-control ui-control--primary" type="submit" disabled={busy || !apiKey.trim()}>{saving?.provider === item.id && !removing ? "Saving…" : "Save Key"}</button>
                 </div>
               </div>
-            </form> : null}
-            {feedback?.provider === item.id && (feedback.error ? <SettingsError>{feedback.text}</SettingsError> : <span className="sr-only" role="status">{feedback.text}</span>)}
+            </form></div> : null} />
+            {feedback?.provider === item.id && (feedback.error ? <div className="provider-row-feedback"><SettingsError>{feedback.text}</SettingsError></div> : <span className="sr-only" role="status">{feedback.text}</span>)}
           </div>;
         })}
       </div>

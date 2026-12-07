@@ -76,25 +76,31 @@ test("AI Providers shows what to do when a signed-in app lists no models", async
   await ui.render();
   const app = () => ui.dom.container.querySelector('[data-harness-id="codex"]');
   await ui.dom.waitFor(() => Boolean(app()));
-  assert.match(app()!.textContent!, /Codex.*Not Ready.*Uses a ChatGPT account.*Sign In/);
+  // One row: the name over its account, the status at the right, then the action.
+  assert.equal(app()!.querySelector(".provider-row-name")!.textContent, "CodexUses a ChatGPT account.");
+  assert.equal(app()!.querySelector(".provider-row-status")!.textContent, "Not Ready");
+  assert.equal(app()!.querySelector(".provider-row-action")!.textContent, "Sign In");
   await ui.finish(ui.requests[0]!, imageProviderResponse());
 });
 
-test("Image Providers lists Google and OpenAI, each with its status, a key field, and Remove", async t => {
+test("Image Providers lists Google and OpenAI as rows like the apps', with a key field that saves and removes", async t => {
   const ui = await setup(t);
   await ui.render();
   await ui.finish(ui.requests[0]!, imageProviderResponse());
   const section = ui.dom.container.querySelector('[aria-labelledby="ai-models-connection-heading"]')!;
   assert.equal(section.querySelector("h3")!.textContent, "Image Providers");
-  assert.match(ui.row("google").textContent!, /Google.*API Key Saved/);
-  assert.match(ui.row("openai").textContent!, /OpenAI.*Not Connected/);
-  assert.ok(ui.within("google", "Change Key") && ui.within("google", "Remove"));
-  assert.equal(ui.within("openai", "Remove"), undefined, "nothing to remove without a key");
+  const status = (id: string) => ui.row(id).querySelector(".provider-row-status")!;
+  assert.deepEqual([status("google").textContent, status("google").classList.contains("is-ready")], ["API Key Saved", true]);
+  assert.deepEqual([status("openai").textContent, status("openai").classList.contains("is-ready")], ["Not Connected", false]);
+  assert.equal(ui.row("openai").querySelector(".provider-row-name")!.textContent, "OpenAIMakes pictures with an OpenAI API key.");
+  assert.equal(ui.row("google").querySelector(".provider-row-action")!.textContent, "Change Key");
+  assert.equal(ui.row("openai").querySelector(".provider-row-action")!.textContent, "Add Key");
 
   await ui.dom.act(() => ui.within("openai", "Add Key").click());
   const field = ui.dom.container.querySelector<HTMLInputElement>("#ai-models-api-key")!;
   assert.equal(field.type, "password");
   assert.equal(ui.within("openai", "Save Key").disabled, true, "nothing to save yet");
+  assert.equal(ui.within("openai", "Remove Key"), undefined, "nothing to remove without a key");
   await ui.type("#ai-models-api-key", "  synthetic-openai-key  ");
   await ui.dom.act(() => ui.within("openai", "Save Key").click());
   const save = ui.requests.at(-1)!;
@@ -105,7 +111,8 @@ test("Image Providers lists Google and OpenAI, each with its status, a key field
   assert.match(ui.row("openai").textContent!, /API Key Saved/);
   assert.match(ui.row("openai").textContent!, /API key saved/);
 
-  await ui.dom.act(() => ui.within("google", "Remove").click());
+  await ui.dom.act(() => ui.within("google", "Change Key").click());
+  await ui.dom.act(() => ui.within("google", "Remove Key").click());
   const removal = ui.requests.at(-1)!;
   assert.equal(removal.path, "/api/agent/auth");
   assert.equal(removal.init.method, "DELETE");
@@ -173,7 +180,10 @@ test("an installed Pi with an available update remains in the main list and upda
   const row = () => ui.dom.container.querySelector('[data-harness-id="pi"]');
   await ui.dom.waitFor(() => Boolean(row()));
   assert.equal(row()!.closest("details"), null);
-  assert.match(row()!.textContent!, /PiNot Ready.*Version 1.0.0 is available/);
+  assert.equal(row()!.querySelector(".provider-row-status")!.textContent, "Not Ready");
+  // The version is the Update button's hover, not another line.
+  assert.equal(ui.button("Update").title, "Version 1.0.0 is available.");
+  assert.doesNotMatch(row()!.textContent!, /Version/);
   await ui.dom.act(() => ui.button("Update").click());
   const update = ui.requests.at(-1)!;
   assert.deepEqual([update.path, update.body], ["/api/agent/apps/update", { app: "pi" }]);

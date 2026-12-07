@@ -102,8 +102,8 @@ test("a repeated AI Models shortcut focuses the requested row, and preview actio
 
   const imageModel = () => document.querySelector<HTMLButtonElement>("#image-model")!;
   await dom.act(() => imageModel().click());
-  await dom.act(() => document.querySelector<HTMLButtonElement>('[role="option"][data-provider="google"]')!.click());
-  assert.equal(imageModel().dataset.provider, "google");
+  await dom.act(() => document.querySelector<HTMLButtonElement>('[role="option"][data-provider="codex"]')!.click());
+  assert.equal(imageModel().dataset.provider, "codex");
   await dom.act(() => imageModel().click());
   await dom.act(() => document.querySelector<HTMLButtonElement>('[role="option"][data-model-id="automatic"]')!.click());
   assert.equal(imageModel().dataset.provider, "amplefile");
@@ -179,6 +179,28 @@ test("About offers to reread an unavailable updater and shows its answer in plac
   await dom.act(() => [...dom.container.querySelectorAll("button")].find(button => button.textContent === "Try Again")!.click());
   assert.ok(dom.container.textContent!.includes(status.message));
   assert.equal(dom.container.querySelector('[role="alert"]'), null);
+});
+
+test("About shows the app's icon, name and version, one card of facts, Take the Tour, and Icon Credits folded", async t => {
+  const dom = await createDomHarness();
+  t.after(dom.cleanup);
+  HTMLElement.prototype.scrollIntoView = () => {};
+  window.matchMedia = (() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+  let toured = 0;
+  await dom.render(createElement(DesktopSettingsModal, { connectedFolder, fixtureMode: true, destination: { page: "about" }, updateStatus: null, onTakeTour: () => { toured += 1; }, onClose() {} }));
+  const page = document.querySelector(".about-page")!;
+  assert.equal(page.querySelector(".about-hero h3")!.textContent, "AmpleFile");
+  const { fixtureAppVersion } = await import("../web-local/src/fixtures/settings-fixture.js");
+  assert.equal(page.querySelector(".about-hero p")!.textContent, `Version ${fixtureAppVersion}`);
+  assert.deepEqual([...page.querySelectorAll(".about-card > div > dt")].map((cell) => cell.textContent), ["License", "Updates"]);
+  const updates = page.querySelector(".about-updates dd")!;
+  assert.match(updates.textContent!, /up to date/);
+  assert.ok([...updates.querySelectorAll("button")].some((button) => button.textContent === "Check for Updates"), "the update action sits in its row");
+  const tour = [...page.querySelectorAll<HTMLButtonElement>(":scope > button")].find((button) => button.textContent === "Take the Tour")!;
+  await dom.act(() => tour.click());
+  assert.equal(toured, 1);
+  const credits = page.querySelector(".icon-credits > button")!;
+  assert.deepEqual([credits.textContent, credits.getAttribute("aria-expanded")], ["Icon Credits", "false"]);
 });
 
 test("Search shows only indexed folders and the bulk actions that apply", async t => {
@@ -416,6 +438,7 @@ test("fixture setup goes from Install to Sign In to Ready without contacting a p
   await focus();
   assert.match(row().textContent!, /Ready/);
   assert.equal(row().querySelector("button"), null);
-  assert.equal(document.querySelector('[data-harness-id="pi"]')!.closest("details")!.open, false);
+  const others = document.querySelector('[data-harness-id="pi"]')!.closest(".harness-other-apps")!;
+  assert.equal(others.querySelector("button[aria-expanded]")!.getAttribute("aria-expanded"), "false", "Pi waits under Other AI Agent Apps until installed");
   assert.deepEqual(starts, []);
 });

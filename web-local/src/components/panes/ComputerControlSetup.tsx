@@ -4,6 +4,7 @@ import { Check, Circle } from "../chrome/icons";
 import { computerControlReadiness, type ComputerControlSetupAction, type ComputerControlStatus } from "../../../../src/shared/computer-control";
 import { SettingsEmpty, SettingsError, SettingsStatus } from "../../ui/SettingsControls";
 import { api, errorText } from "../../lib/api";
+import { Disclosure } from "../../ui/Disclosure";
 
 /** How long Allow keeps watching System Settings for the person's answer. */
 const watchMs = 5 * 60_000;
@@ -142,8 +143,7 @@ export function ComputerControlSetup() {
         {error.message} {error.source === "recheck" && <button className="ui-control" type="button" disabled={Boolean(busy)} onClick={() => void act("recheck")}>Retry Restart</button>}
       </SettingsError>}
       {canSetUp ? (
-        <details className="computer-control-optional">
-          <summary>Technical Details</summary>
+        <Disclosure className="computer-control-optional" label="Technical Details">
           {facts.helper || facts.path ? (
             <dl className="computer-control-facts">
               {facts.helper ? <div><dt>Helper</dt><dd>{String(facts.helper)}</dd></div> : null}
@@ -151,7 +151,7 @@ export function ComputerControlSetup() {
             </dl>
           ) : <p>The helper starts when your Worker first uses Computer Control.</p>}
           <div className="computer-control-actions"><button className="ui-control" type="button" disabled={Boolean(busy)} onClick={() => void act("recheck")}>{busy === "recheck" ? "Restarting…" : "Restart Helper"}</button></div>
-        </details>
+        </Disclosure>
       ) : null}
     </section>
   );

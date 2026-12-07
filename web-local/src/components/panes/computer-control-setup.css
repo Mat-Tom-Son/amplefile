@@ -7,7 +7,6 @@
 .computer-control-facts dd { margin: 0; overflow-wrap: anywhere; }
 .computer-control-facts dt { color: var(--ui-text-muted); }
 .computer-control-optional { margin-top: 18px; }
-.computer-control-optional summary { cursor: default; padding-block: 8px; color: var(--ui-text-muted); }
 .computer-control-optional .computer-control-actions { margin-top: 10px; }
 
 /* The two macOS permissions, each with its own way into System Settings. */

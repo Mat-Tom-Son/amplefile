@@ -4,9 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { chooseImageModel } from "../src/local/agent/image-generation-tool.js";
+import { chooseImageModel, chooseImageRoute, codexImageModel } from "../src/local/agent/image-generation-tool.js";
 import { ImageProviderKeyFile, type ImageProviderId } from "../src/local/agent/image-provider-keys.js";
 import { startLocalApi } from "../src/local/server.js";
+import { settingsEngine } from "./support/engine.js";
 
 function memoryKeys(initial: Partial<Record<ImageProviderId, string>> = {}) {
   const keys = new Map(Object.entries(initial) as Array<[ImageProviderId, string]>);
@@ -23,7 +24,55 @@ test("the saved image model is used while its provider has a key, and Automatic 
   assert.equal((await chooseImageModel(keys, undefined, { provider: "google", id: "gemini-3-pro-image" })).id, "gemini-3-pro-image");
   assert.equal((await chooseImageModel(keys, undefined, { provider: "openai", id: "gpt-image-2" })).id, "gemini-3.1-flash-image", "a choice without a key falls back to Automatic");
   assert.equal((await chooseImageModel(keys, { provider: "google", id: "gemini-2.5-flash-image" }, { provider: "google", id: "gemini-3-pro-image" })).id, "gemini-2.5-flash-image", "a model the Worker names wins");
-  await assert.rejects(() => chooseImageModel(memoryKeys()), /OpenAI or Google API key, added in Settings → AI Providers/, "with no key the tool says what to do");
+});
+
+test("Automatic uses an API-key model when a key is saved, otherwise Codex while it is Ready, and the Codex choice wins while Ready", async () => {
+  const ready = async () => true;
+  const notReady = async () => false;
+  const route = async (...args: Parameters<typeof chooseImageRoute>) => {
+    const chosen = await chooseImageRoute(...args);
+    return chosen.kind === "codex" ? "codex" : chosen.model.id;
+  };
+  const withKey = memoryKeys({ google: "test-key-not-real" });
+  assert.equal(await route(withKey, ready), "gemini-3.1-flash-image", "a saved key comes first under Automatic");
+  assert.equal(await route(withKey, notReady), "gemini-3.1-flash-image");
+  assert.equal(await route(memoryKeys(), ready), "codex", "without a key Automatic asks Codex");
+  await assert.rejects(() => route(memoryKeys(), notReady), (error: Error) =>
+    /Codex signed in/.test(error.message) && /OpenAI or Google API key/.test(error.message), "with neither, the tool names both ways");
+
+  assert.equal(await route(withKey, ready, undefined, codexImageModel), "codex", "the Codex choice wins over a key");
+  assert.equal(await route(withKey, notReady, undefined, codexImageModel), "gemini-3.1-flash-image", "a Codex choice that is not Ready falls back to Automatic");
+  await assert.rejects(() => route(memoryKeys(), notReady, undefined, codexImageModel), /No picture maker/);
+  assert.equal(await route(withKey, ready, undefined, { provider: "google", id: "gemini-3-pro-image" }), "gemini-3-pro-image");
+
+  assert.equal(await route(withKey, ready, codexImageModel, { provider: "google", id: "gemini-3-pro-image" }), "codex", "a model named for one picture wins");
+  await assert.rejects(() => route(withKey, notReady, codexImageModel), /Codex is not ready/);
+  assert.equal(await route(memoryKeys({ openai: "test-key-not-real" }), ready, { provider: "openai", id: "gpt-image-1" }, codexImageModel), "gpt-image-1");
+});
+
+test("Settings lists Codex while it is Ready, uses it for Automatic without a key, and saves it as a choice", async (t) => {
+  const sandbox = await mkdtemp(join(tmpdir(), "amplefile-image-model-codex-"));
+  t.after(() => rm(sandbox, { recursive: true, force: true }));
+  const keys = memoryKeys();
+  const api = await startLocalApi({ port: 0, stateBase: join(sandbox, "state"), connectedFolderBase: join(sandbox, "content"), loadEnv: false,
+    imageKeys: keys, engine: settingsEngine(sandbox) });
+  t.after(() => api.close());
+  const json = async (path: string, body?: unknown) => {
+    const response = await fetch(`${api.origin}${path}`, body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    return { status: response.status, body: await response.json() as Record<string, any> };
+  };
+  const codex = { provider: "codex", providerName: "Codex", id: "codex", name: "Codex · ChatGPT sign-in" };
+  const initial = await json("/api/agent/image-models");
+  assert.deepEqual(initial.body.models, [codex]);
+  assert.deepEqual(initial.body.automatic, codex, "without a key Automatic uses Codex");
+  await keys.set("google", "test-key-not-real");
+  const keyed = await json("/api/agent/image-models");
+  assert.equal(keyed.body.automatic.id, "gemini-3.1-flash-image", "a key comes first under Automatic");
+  assert.deepEqual(keyed.body.models[0], codex);
+  const chosen = await json("/api/agent/image-model", { model: { provider: "codex", id: "codex" } });
+  assert.equal(chosen.status, 200);
+  assert.deepEqual(chosen.body.selected, { provider: "codex", id: "codex" });
+  assert.equal(chosen.body.selectedAvailable, true);
 });
 
 test("editing a provider preserves an unreadable key file and works after the file is repaired", async t => {
@@ -138,4 +187,18 @@ test("the Image model section shows Automatic with its pick, and saves a choice 
   await dom.waitFor(() => posts.length === 1);
   assert.deepEqual(posts, [{ provider: "openai", id: "gpt-image-2" }], "picking saves at once");
   await dom.waitFor(() => dom.container.querySelector(".model-catalog-name")?.textContent === "GPT Image 2");
+});
+
+test("the Image Model row says plainly what Automatic uses", async () => {
+  const { imageModelNote } = await import("../web-local/src/components/panes/ImageModelSection.js");
+  const codex = { provider: "codex", providerName: "Codex", id: "codex", name: "Codex · ChatGPT sign-in" };
+  const google = { provider: "google", providerName: "Google", id: "gemini-3.1-flash-image", name: "Google: Nano Banana 2" };
+  assert.equal(imageModelNote({ selected: null, selectedAvailable: true, automatic: codex, models: [codex] }),
+    "Automatic uses Codex with your ChatGPT sign-in. Chats on other AI agent apps ask Codex for each picture.");
+  assert.equal(imageModelNote({ selected: null, selectedAvailable: true, automatic: google, models: [codex, google] }),
+    "Automatic uses Nano Banana 2 with your Google API key.");
+  assert.equal(imageModelNote({ selected: { provider: "codex", id: "codex" }, selectedAvailable: true, automatic: google, models: [codex, google] }),
+    "Chats on other AI agent apps ask Codex for each picture.");
+  assert.equal(imageModelNote({ selected: { provider: "google", id: google.id }, selectedAvailable: true, automatic: google, models: [google] }), null);
+  assert.equal(imageModelNote({ selected: null, selectedAvailable: true, automatic: null, models: [] }), null, "the page's setup note covers this");
 });

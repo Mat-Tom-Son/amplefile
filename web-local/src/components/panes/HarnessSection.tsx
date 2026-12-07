@@ -3,7 +3,8 @@ import { isManagedApp, usesHarnessTerminal, type SetupRequest } from "../../../.
 import { providerStatusLabel } from "../../../../src/shared/model-defaults";
 import type { SetupRow } from "../../hooks/useAiAgentApps";
 import { copyToClipboard } from "../../lib/clipboard";
-import { SettingsEmpty, SettingsError, SettingsHeading } from "../../ui/SettingsControls";
+import { ProviderRow, SettingsEmpty, SettingsError, SettingsHeading } from "../../ui/SettingsControls";
+import { Disclosure } from "../../ui/Disclosure";
 import { HarnessUpdate } from "./HarnessUpdate";
 import { tourCopy } from "../file-manager/product-tour-copy";
 
@@ -26,7 +27,7 @@ export function HarnessHelp({ harness, compact = false, embedded = false }: { ha
   const working = setup && setup.phase !== "failed";
   const failed = setup?.phase === "failed";
   const updating = harness.update?.phase === "working" || harness.update?.phase === "waiting";
-  const showSetupAction = working || (!harness.update && status !== "Ready") || (status === "Sign In Needed" && !updating);
+  const showSetupAction = Boolean(working || (!harness.update && status !== "Ready") || (status === "Sign In Needed" && !updating));
   const stateLabel = working ? (setup.action === "install" ? copy.installing(setup.percent) : copy.signingIn) : status;
   const failureText = action === "install" ? copy.installFailed : copy.signInFailed;
   const account = copy.accounts[id as keyof typeof copy.accounts];
@@ -52,24 +53,18 @@ export function HarnessHelp({ harness, compact = false, embedded = false }: { ha
     } finally { setBusy(false); }
   }
 
-  const row = <div className="harness-setup-row" data-harness-id={embedded ? undefined : id}>
-    <div className="harness-setup-main">
-      <div>{!embedded && <strong title={harness.version ?? undefined}>{harness.name}</strong>}
-        {(!embedded || working) && !(compact && status === "Ready" && !working) && <span className="harness-setup-status" role="status">{stateLabel}</span>}
-        <small>{account}</small>
-      </div>
-      {manualUpdate && !harness.installCommand ? <a className="ui-control" href={harness.setupUrl} target="_blank" rel="noreferrer">{copy.update}</a>
-        : showSetupAction ? <button type="button" className="ui-control" disabled={busy}
-        aria-label={useCopy ? copy.copyCommand(harness.name) : undefined}
-        onClick={() => void run(working ? { action: "cancel", id: setup.id } : { action })}>
-        {working ? copy.cancel : useCopy ? (notice === copy.copied ? notice : copy.copy) : failed || error ? copy.retry : label}
-      </button> : compact && (harness.update || status === "Ready") ? <span className="harness-row-end">
-        {status === "Ready" && <span className="harness-ready" role="status">{status}</span>}
-        {harness.update && <HarnessUpdate app={harness} inline />}
-      </span> : null}
-    </div>
-    {harness.update && !compact && <HarnessUpdate app={harness} />}
-    {useCopy && status !== "Ready" && <details open={error ? true : undefined}><summary>{copy.showCommand}</summary><code>{command}</code></details>}
+  const setupButton = showSetupAction && <button type="button" className="ui-control" disabled={busy}
+    aria-label={useCopy ? copy.copyCommand(harness.name) : undefined} title={useCopy && compact ? command : undefined}
+    onClick={() => void run(working ? { action: "cancel", id: setup.id } : { action })}>
+    {working ? copy.cancel : useCopy ? (notice === copy.copied ? notice : copy.copy) : failed || error ? copy.retry : label}
+  </button>;
+  const actions = manualUpdate && !harness.installCommand
+    ? <a className="ui-control" href={harness.setupUrl} target="_blank" rel="noreferrer">{copy.update}</a>
+    : <>{setupButton}{harness.update && <HarnessUpdate app={harness} />}</>;
+  // A compact row shows the command on the Copy button's hover; it opens here only when copying failed.
+  const showCommand = useCopy && status !== "Ready" && (!compact || Boolean(error));
+  const more = (showCommand || notice === copy.terminal || setup?.phase === "code" || error || failed) && <div className="provider-row-more">
+    {showCommand && <Disclosure label={copy.showCommand} forceOpen={Boolean(error)}><code>{command}</code></Disclosure>}
     {notice === copy.terminal && <small role="status">{notice}</small>}
     {setup?.phase === "code" && <form className="harness-code" onSubmit={event => {
       event.preventDefault(); if (code.trim()) void run({ action: "submitCode", id: setup.id, code });
@@ -79,10 +74,14 @@ export function HarnessHelp({ harness, compact = false, embedded = false }: { ha
     </form>}
     {(error || failed) && <SettingsError>{error || failureText}</SettingsError>}
   </div>;
-  if (compact && id === "pi" && !harness.installed && !harness.hasReadyApp) return <details className="harness-other-apps"><summary>{copy.others}</summary>{row}</details>;
-  return row;
+  return <ProviderRow data-harness-id={embedded ? undefined : id} layout={compact ? "compact" : embedded ? "embedded" : "full"}
+    name={embedded ? undefined : harness.name} nameTitle={harness.version ?? undefined}
+    detail={compact ? copy.accountsShort[id as keyof typeof copy.accountsShort] : account} detailTitle={compact ? account : undefined}
+    status={!embedded || working ? stateLabel : undefined} ready={status === "Ready" && !working}
+    action={actions} more={more} />;
 }
 
+/** Settings → AI Providers → AI Agent Apps; Pi waits under Other AI Agent Apps until it is installed. */
 export function HarnessSection({ harnesses, checking, error, onCheck }: {
   harnesses: SetupRow[]; checking: boolean; error?: string | null; onCheck: () => void;
 }) {
@@ -92,8 +91,8 @@ export function HarnessSection({ harnesses, checking, error, onCheck }: {
     <SettingsHeading id="ai-models-harness-heading">{copy.title}</SettingsHeading>
     {error && <SettingsError onRetry={onCheck}>{error}</SettingsError>}
     {!checking && !error && !harnesses.length && <SettingsEmpty>{copy.empty}</SettingsEmpty>}
-    <div className="ai-models-connection-panel">{rows(harnesses.filter(app => !others.includes(app)))}
-      {others.length > 0 && <details className="harness-other-apps"><summary>{copy.others}</summary>{rows(others)}</details>}
-    </div>
+    {harnesses.length > 0 && <div className="ai-models-connection-panel provider-list">{rows(harnesses.filter(app => !others.includes(app)))}
+      {others.length > 0 && <Disclosure className="harness-other-apps" label={copy.others}>{rows(others)}</Disclosure>}
+    </div>}
   </section>;
 }

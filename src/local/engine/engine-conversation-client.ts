@@ -28,7 +28,7 @@ import { createAgentRecallTool } from "../agent/amplefile-agent-recall-tool.js";
 import { createBrowserTools } from "../agent/browser-tools.js";
 import type { ComputerControl, ComputerControlTools } from "../computer-control/index.js";
 import { createChecklistTool } from "../agent/checklist-tool.js";
-import { createImageGenerationTool } from "../agent/image-generation-tool.js";
+import { createImageGenerationTool, type CodexPictureMaker, type CodexPictureRequest } from "../agent/image-generation-tool.js";
 import type { ImageProviderKeys } from "../agent/image-provider-keys.js";
 import { parseChatToolImage } from "../agent/turn-presentation.js";
 import { createCollaborationTools } from "../agent/collaboration-tools.js";
@@ -49,6 +49,7 @@ import { DelegatedTasks, type DelegationHost } from "./delegated-tasks.js";
 import { unansweredRuntimeQuestion, type RuntimeQuestion } from "../../shared/runtime-question.js";
 import { pendingRuntimeQuestions, questionUnavailable, respondToRuntimeQuestion } from "./runtime-questions.js";
 import { engineChild } from "./child-work.js";
+import { codexHarness, codexPictureModel, codexReady, makeCodexPicture } from "./codex-pictures.js";
 import { EngineRun, EngineTurn, engineRunEnded, harnessImageTool, type EngineTurnEvent } from "./engine-turn.js";
 import { catalogModel, harnessCatalog, type EngineHarness, type HarnessChoices, type HarnessStatus } from "./harness-choices.js";
 import type { HostTool, HostToolResult, HostToolServer } from "./host-tools.js";
@@ -105,6 +106,8 @@ interface RunningTurn {
   questions: RuntimeQuestion[];
   answering: Set<string>;
   childTasks: Map<string, () => void>;
+  /** The engine threads of the children asked to make a picture; they are offered no AmpleFile tools. */
+  pictureChildren: Set<string>;
   view: EngineTurn;
   usage: AmpleFileDurableTurnUsage | null;
   cancelled: boolean;
@@ -245,7 +248,7 @@ export class EngineConversationClient extends EventEmitter implements Conversati
       ...(options.collaboration && taskId ? createCollaborationTools(options.collaboration, taskId) : []),
       ...(options.recall ? [createRecallTool(options.recall)] : []),
       ...(options.agentRecall ? [createAgentRecallTool(options.agentRecall)] : []),
-      ...(options.imageKeys ? [this.imageTool(options.imageKeys, turn)] : []),
+      ...(options.imageKeys ? [this.imageTool(options.imageKeys, turn, Boolean(taskId))] : []),
       ...(options.checklist && taskId ? [createChecklistTool({ host: options.checklist, taskId })] : []),
       ...(options.backgroundJobs && taskId ? createBackgroundJobTools({ root: connectedFolderRoot, host: options.backgroundJobs, taskId }) : []),
       ...(options.browser ? createBrowserTools({ host: options.browser, ...(owner && { owner }), ...(marker && { marker }) }) : []),
@@ -253,9 +256,13 @@ export class EngineConversationClient extends EventEmitter implements Conversati
   }
 
   /** generate_image, handing each picture it makes to the turn that asked for it. */
-  private imageTool(keys: ImageProviderKeys, turn: RunningTurn): HostTool {
+  private imageTool(keys: ImageProviderKeys, turn: RunningTurn, ownTurn: boolean): HostTool {
+    const codex: CodexPictureMaker = {
+      ready: async () => codexReady(await this.harnesses()),
+      make: request => this.codexPicture(turn, ownTurn, request),
+    };
     const tool = createImageGenerationTool({
-      root: this.connectedFolderRoot, keys,
+      root: this.connectedFolderRoot, keys, codex,
       ...(this.options.imageModel ? { preferredModel: this.options.imageModel } : {}),
       ...(this.options.imageStore ? { store: this.options.imageStore } : {}),
     });
@@ -272,6 +279,26 @@ export class EngineConversationClient extends EventEmitter implements Conversati
         return result;
       },
     };
+  }
+
+  private harnesses() {
+    return this.engine.choices ? this.engine.choices.list() : harnessCatalog(this.engine.rpc);
+  }
+
+  /** A picture from Codex's own tool, made by a child of this turn on Codex. */
+  private async codexPicture(turn: RunningTurn, ownTurn: boolean, request: CodexPictureRequest) {
+    // A Chat on Codex has the same tool in its own session; a child would only repeat it.
+    if (this.harness.id === codexHarness) throw new Error("This Chat runs on Codex: make the picture with your own image tool. It shows in the Chat under the step that made it.");
+    if (!ownTurn || !turn.taskId || !turn.delegations) throw new Error("Only a Chat's own turn can ask Codex for a picture. Make it with a picture tool of your own, or say that the picture is still to be made.");
+    const catalog = await this.harnesses();
+    const model = codexPictureModel(catalog, await this.engine.choices?.saved(this.options.connectedFolderId).catch(() => undefined));
+    if (!model || !codexReady(catalog)) throw new Error("Codex is not ready to make pictures. Ask the person to sign in to Codex in Settings → AI Providers.");
+    return makeCodexPicture({
+      rpc: () => turn.connection?.rpc ?? this.engine.rpc, threadId: this.threadId, runId: turn.runId,
+      messageIds: [turn.messageId, ...turn.wakeMessages], model,
+      commandId: engineId("codex-picture", this.threadId, turn.messageId, request.callId ?? randomUUID()), request,
+      onChild: id => { turn.pictureChildren.add(id); },
+    });
   }
 
   /** What the harness is told about this Chat: who it is here, the person's own instructions, the folder's Role, and how AmpleFile works. */
@@ -516,7 +543,7 @@ export class EngineConversationClient extends EventEmitter implements Conversati
   ): Promise<string> {
     if (this.turn) throw new Error("This Chat is already running a turn.");
     const turn: RunningTurn = {
-      messageId: randomUUID(), questions: [], answering: new Set(), childTasks: new Map(), wakeMessages: new Set(), view: new EngineTurn(this.connectedFolderRoot), usage: null,
+      messageId: randomUUID(), questions: [], answering: new Set(), childTasks: new Map(), pictureChildren: new Set(), wakeMessages: new Set(), view: new EngineTurn(this.connectedFolderRoot), usage: null,
       cancelled: false, controller: new AbortController(), observations: new AbortController(), calls: new Set(), ...about,
     };
     if (turn.taskId && this.options.delegations) {
@@ -907,6 +934,7 @@ export class EngineConversationClient extends EventEmitter implements Conversati
       },
       forChild: (id, messageId, childPath) => {
         if (turn.cancelled || turn.over || turn.providerDrained || (messageId !== turn.messageId && !turn.wakeMessages.has(messageId))) return;
+        if (turn.pictureChildren.has(id)) return { tools: [], cwd: this.connectedFolderRoot };
         const root = this.options.browserOwner;
         if (root && childPath) childMarkers.set(id, [root, ...childPath].join("/"));
         let tools = childSessions.get(id);

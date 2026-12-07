@@ -139,7 +139,7 @@
   padding-block: var(--amplefile-list-padding);
 }
 
-:root[data-appearance-palette] .app-shell .settings-window :is(.settings-tab, .settings-field input, .settings-field select, .settings-section p, .context-meta-grid dt, .context-meta-grid dd) { font-size: var(--amplefile-type-sm); }
+:root[data-appearance-palette] .app-shell .settings-window :is(.settings-tab, .settings-field input, .settings-field select, .settings-section p) { font-size: var(--amplefile-type-sm); }
 
 :root[data-appearance-palette] .app-shell .send-button:not(.stop-send-button):not(:disabled) {
   background: var(--connected-folder-accent-solid, var(--ui-accent-solid));

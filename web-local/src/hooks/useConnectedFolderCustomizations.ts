@@ -14,6 +14,11 @@ import { connectedFolderIconOptions } from "../connected-folder-icons";
 
 const supportedConnectedFolderIconNames = new Set(connectedFolderIconOptions.flatMap((option) => [option.name, ...(option.aliases ?? [])]));
 
+/** The saved looks as the host last sent them, for a surface that only shows them. */
+export function savedConnectedFolderCustomizations(appearance?: ConnectedFolderAppearanceState): ConnectedFolderCustomizationMap {
+  return normalizeConnectedFolderCustomizations(appearance?.customizations ?? {}, undefined, supportedConnectedFolderIconNames);
+}
+
 /**
  * Each Connected Folder's name, colors, icon, and banner as this window shows and
  * saves them: Customize Connected Folder edits them in either layout, with an undo
@@ -29,7 +34,7 @@ export function useConnectedFolderCustomizations({ fixtureCustomizations, appear
 }) {
   const fixture = fixtureCustomizations !== null;
   const [customizations, setCustomizations] = useState<ConnectedFolderCustomizationMap>(() => fixtureCustomizations
-    ?? normalizeConnectedFolderCustomizations(appearance?.customizations ?? {}, undefined, supportedConnectedFolderIconNames));
+    ?? savedConnectedFolderCustomizations(appearance));
   const customizationsRef = useRef(customizations);
   const storageWarningShownRef = useRef(false);
   const writeQueueRef = useRef<Promise<void>>(Promise.resolve());

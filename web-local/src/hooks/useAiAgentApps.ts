@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { providerStatusLabel } from "../../../src/shared/model-defaults";
 import { isHarnessApp, isManagedApp, type SetupRequest } from "../../../src/shared/harness-setup";
 import { changeFixtureSetup, changeFixtureUpdate, fixtureHarnesses } from "../fixtures/settings-fixture";
 import { api, errorText } from "../lib/api";
@@ -8,7 +7,6 @@ import type { AgentHarness } from "../types";
 
 export interface SetupRow extends AgentHarness {
   fixture: boolean;
-  hasReadyApp: boolean;
   act: (request: SetupRequest) => Promise<void>;
   updateApp: (cancelId?: string) => Promise<void>;
 }
@@ -67,9 +65,8 @@ export function useAiAgentApps(fixtureMode: boolean, sidebar = false) {
     };
   }, [check, fixtureMode, sidebar, working]);
 
-  const hasReadyApp = harnesses?.some(row => providerStatusLabel(row) === "Ready") ?? false;
   const rows: SetupRow[] | null = harnesses?.map(app => ({
-    ...app, fixture: fixtureMode, hasReadyApp,
+    ...app, fixture: fixtureMode,
     async updateApp(cancelId) {
       if (!isHarnessApp(app.id)) return;
       if (fixtureMode) changeFixtureUpdate(app.id, cancelId);

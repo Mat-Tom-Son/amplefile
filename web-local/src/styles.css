@@ -461,8 +461,7 @@ body:has(> #root > .desktop-chrome-shell) {
   opacity: 1;
 }
 
-.connect-harness-help a,
-.professional-setup .ai-models-harness-help a {
+.connect-harness-help a {
   color: var(--ui-accent);
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -2407,32 +2406,6 @@ button.context-chip.message-attachment:focus-visible {
   outline-offset: 1px;
 }
 
-.context-meta-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px 10px;
-  margin: 0 0 8px;
-}
-
-.context-meta-grid div {
-  min-width: 0;
-  display: grid;
-  gap: 1px;
-}
-
-.context-meta-grid dt {
-  color: var(--ui-text-muted, #5c6460);
-  font-size: var(--amplefile-type-xs);
-  font-weight: 700;
-}
-
-.context-meta-grid dd {
-  margin: 0;
-  min-width: 0;
-  color: var(--ui-text, #253044);
-  overflow-wrap: anywhere;
-}
-
 .message-end-sentinel {
   flex: 0 0 1px;
 }
@@ -2954,7 +2927,6 @@ to {
 .app-shell[data-theme="dark"] .chat-panel .message-body h4,
 .app-shell[data-theme="dark"] .chat-panel .message-body h5,
 .app-shell[data-theme="dark"] .chat-panel .message-body h6,
-.app-shell[data-theme="dark"] .context-meta-grid dd,
 .app-shell[data-theme="dark"] .publish-review-heading strong {
   color: #e5edf7;
 }
@@ -2978,7 +2950,6 @@ to {
 .app-shell[data-theme="dark"] .modal-title p,
 .app-shell[data-theme="dark"] .settings-section-heading span,
 .app-shell[data-theme="dark"] .chat-empty-state,
-.app-shell[data-theme="dark"] .context-meta-grid dt,
 .app-shell[data-theme="dark"] .publish-review-heading small {
   color: #94a3b8;
 }
@@ -3896,38 +3867,6 @@ to {
 }
 }
 
-.about-amplefile-brand {
-  margin-bottom: 18px;
-  --amplefile-lockup-height: 32px;
-}
-
-
-.update-settings-section {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 16px;
-}
-
-.update-settings-section > div {
-  min-width: 0;
-  flex: 1;
-}
-
-.update-settings-section p {
-  margin: 4px 0;
-  color: var(--ui-text-muted, #5c6460);
-}
-
-.update-settings-section progress {
-  width: min(300px, 100%);
-  height: 7px;
-}
-
-.update-settings-section > .ui-control {
-  width: auto;
-  min-width: 180px;
-}
 
 .settings-save-status {
   display: inline-flex;
@@ -4069,18 +4008,6 @@ to {
 }
 
 
-@media (max-width: 700px) {
-
-.update-settings-section {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.update-settings-section > .ui-control {
-  width: 100%;
-  min-width: 0;
-}
-
-}
 
 
 .app-shell[data-theme="dark"] .settings-section > p,
@@ -4536,28 +4463,23 @@ to {
   border-bottom: 1px solid #edf0f4;
 }
 
-.automation-run summary {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+.automation-run .ui-disclosure-toggle {
+  display: flex;
+  width: calc(100% + 6px);
+}
+
+.automation-run .ui-disclosure-label {
+  display: flex;
+  flex: 1;
   align-items: center;
   gap: 8px;
-  color: var(--ui-text, #344054);
-  cursor: default;
-  list-style: none;
 }
 
-.automation-run summary::-webkit-details-marker {
-  display: none;
-}
-
-.automation-run summary strong {
-  font-size: var(--amplefile-type-xs);
-}
-
-.automation-run summary > span:last-child {
+.automation-run-time {
+  margin-left: auto;
   color: var(--ui-text-muted, #5c6460);
   font-size: var(--amplefile-type-xs);
+  font-weight: 400;
 }
 
 .automation-run-dot {
@@ -4675,7 +4597,7 @@ to {
 .app-shell[data-theme="dark"] .automation-residuals li,
 .app-shell[data-theme="dark"] .automation-section-heading span,
 .app-shell[data-theme="dark"] .automation-history > p,
-.app-shell[data-theme="dark"] .automation-run summary > span:last-child,
+.app-shell[data-theme="dark"] .automation-run-time,
 .app-shell[data-theme="dark"] .automation-run-detail > p,
 .app-shell[data-theme="dark"] .automation-run-detail li span,
 .app-shell[data-theme="dark"] .automation-run-detail li small {
@@ -4688,7 +4610,6 @@ to {
 .app-shell[data-theme="dark"] .automation-residuals h6,
 .app-shell[data-theme="dark"] .automation-step-list blockquote,
 .app-shell[data-theme="dark"] .automation-step-list code,
-.app-shell[data-theme="dark"] .automation-run summary,
 .app-shell[data-theme="dark"] .automation-run-detail li strong,
 .app-shell[data-theme="dark"] .automation-run-detail code {
   color: #e5edf7;
@@ -4733,39 +4654,6 @@ to {
 }
 
 
-/* Settings → Automations → Limits stays on the page but folded by default. */
-
-.settings-limits > summary {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  cursor: default;
-  list-style: none;
-}
-
-.settings-limits > summary::-webkit-details-marker {
-  display: none;
-}
-
-.settings-limits > summary::before {
-  content: "";
-  width: 8px;
-  height: 8px;
-  flex: 0 0 auto;
-  border-right: 1.6px solid currentColor;
-  border-bottom: 1.6px solid currentColor;
-  transform: rotate(-45deg);
-  transition: transform 0.15s ease-out;
-  opacity: 0.7;
-}
-
-.settings-limits[open] > summary::before {
-  transform: rotate(45deg);
-}
-
-.settings-limits > summary h3 {
-  margin: 0;
-}
 
 :root {
   --amplefile-ui-font: var(--amplefile-font-family, "Inter Variable", Inter, "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif);
@@ -4964,26 +4852,6 @@ textarea:focus-visible,
   border-top: 1px solid var(--ui-border);
 }
 
-/* Settings → AI Models → Harnesses: a row is a status, not a button. */
-
-.professional-setup .ai-models-harness-help {
-  margin: 0;
-  padding: 0 14px 10px 29px;
-  color: var(--ui-text-muted);
-  font-size: var(--amplefile-type-xs);
-}
-
-.professional-setup .ai-models-harness-help p {
-  margin: 0 0 4px;
-}
-
-.professional-setup .ai-models-harness-help code {
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: var(--ui-surface-subtle);
-  color: var(--ui-text);
-  user-select: all;
-}
 
 
 
@@ -5178,22 +5046,6 @@ textarea:focus-visible,
 }
 
 
-.technical-details {
-  min-width: 0;
-  border-top: 1px solid var(--ui-border);
-}
-
-.technical-details > summary {
-  padding: 14px 0;
-  color: var(--ui-text-muted);
-  font-size: var(--amplefile-type-md);
-  cursor: default;
-}
-
-.technical-details > summary:focus-visible {
-  outline: 2px solid var(--ui-focus, var(--ui-accent));
-  outline-offset: 2px;
-}
 
 /* Shared empty and loading states */
 
@@ -6558,46 +6410,7 @@ textarea:focus-visible,
   font-size: var(--amplefile-type-sm);
 }
 
-.app-shell .settings-window .context-meta-grid {
-  grid-template-columns: 1fr;
-  gap: 0;
-}
-
-.app-shell .settings-window .context-meta-grid > div {
-  display: flex;
-  justify-content: space-between;
-  padding: 14px 0;
-  border-bottom: 1px solid var(--ui-border);
-}
-
-.app-shell .settings-window .context-meta-grid dt {
-  text-transform: none;
-  letter-spacing: normal;
-  color: var(--ui-text-muted);
-  font-size: var(--amplefile-type-sm);
-}
-
-.app-shell .settings-window .context-meta-grid dd {
-  font-size: var(--amplefile-type-sm);
-}
-
-.app-shell .settings-window .about-amplefile-brand {
-  margin-bottom: 20px;
-}
-
-.app-shell .settings-window .update-settings-section {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 16px;
-}
-
-.app-shell .settings-window .update-settings-section > button {
-  min-height: 34px;
-  font-size: var(--amplefile-type-sm);
-}
-
-.app-shell .settings-window :is(button, input, select, textarea):focus-visible {
+.app-shell .settings-window .app-shell .settings-window .app-shell .settings-window .app-shell .settings-window :is(button, input, select, textarea):focus-visible {
   outline: 2px solid var(--ui-accent);
   outline-offset: 2px;
 }
@@ -6621,10 +6434,6 @@ textarea:focus-visible,
   padding: 10px 14px 10px 18px;
 }
 
-.app-shell .settings-window .update-settings-section {
-  grid-template-columns: 1fr;
-  justify-items: start;
-}
 }
 
 @media (max-width: 420px) {
@@ -7229,13 +7038,8 @@ textarea:focus-visible,
   border-radius: 5px;
 }
 
-.automation-run summary {
-  padding: 10px;
-}
-
-.technical-details {
-  background: var(--ui-surface-subtle);
-  border-radius: 6px;
+.automation-run .ui-disclosure-toggle {
+  padding: 6px 10px;
 }
 
 :is(.connected-folder-name-form,.connected-folder-appearance-inner,.connected-folder-appearance-toolbar,.connected-folder-icon-browser,.connected-folder-icon-grid,.connected-folder-icon-picker) {
@@ -8025,10 +7829,6 @@ textarea:focus-visible,
 
 .automation-list-heading strong {
   flex: 1 1 auto;
-}
-
-:root[data-theme] .app-shell .technical-details > summary:hover {
-  color: var(--ui-text);
 }
 
 /* Settings → Automations: the trigger line runs under the title and the

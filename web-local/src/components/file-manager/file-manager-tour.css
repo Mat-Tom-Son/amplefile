@@ -49,7 +49,7 @@
   -webkit-app-region: no-drag;
 }
 .fm-tour:is([data-step="opening"], [data-step="connectAny"]) .fm-tour-card { width: min(356px, calc(100% - 24px)); }
-.fm-tour[data-step="model"] .fm-tour-card { width: min(388px, calc(100% - 24px)); }
+.fm-tour[data-step="model"] .fm-tour-card { width: min(430px, calc(100% - 24px)); }
 .fm-tour-card::before {
   content: "";
   position: absolute;
@@ -86,53 +86,25 @@
 .fm-tour-dots { display: flex; align-items: center; gap: 4px; margin-right: auto; }
 .fm-tour-dots i { width: 5px; height: 5px; background: var(--fm-cap2); border-radius: 50%; }
 .fm-tour-dots i[data-current="true"] { background: var(--fm-accent); }
-/* One bordered group, one row per app, so a status, an account, and a button read as one app's. */
-.fm-tour-app-list { margin-top: 4px; border: 1px solid var(--fm-line); border-radius: 10px; overflow: hidden; }
-.fm-tour-app-list > [role="listitem"] + [role="listitem"] { border-top: 1px solid var(--fm-line); }
-.fm-tour-app-list .harness-setup-row { padding: 9px 12px; gap: 6px; }
-.fm-tour-app-list .harness-setup-main { flex-wrap: nowrap; }
-.fm-tour-app-list .harness-setup-main > div { min-width: 0; }
-/* Ready sits where the buttons do, so the right edge reads as each app's state. */
-.fm-tour-app-list .harness-row-end { display: flex; flex: none; align-items: center; gap: 10px; }
-.fm-tour-app-list .harness-row-end > .ui-control { min-width: 84px; justify-content: center; }
-.fm-tour-app-list .harness-ready { flex: none; color: var(--ui-success); font-weight: 600; font-size: calc(12px * var(--fm-scale)); }
-.fm-tour-model { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 10px; margin: 10px 0; }
-.fm-tour-model .model-catalog-trigger { height: 30px; border-radius: 6px; }
+/* One bordered group, one line per app: name and account, the status or a green Ready, then the button. */
+.fm-tour-app-list { margin-top: 2px; border: 1px solid var(--fm-line); border-radius: 10px; overflow: hidden; }
+.fm-tour-app-list > * + * { border-top: 1px solid var(--fm-line); }
+.fm-tour .provider-row { column-gap: 8px; padding: 5px 6px 5px 12px; }
+.fm-tour .provider-row-name { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; }
+.fm-tour .provider-row-name strong { flex: none; }
+.fm-tour .provider-row-name small { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.fm-tour .provider-row-action { min-width: 76px; }
+.fm-tour .provider-row-action > .ui-control { min-width: 76px; height: 24px; min-height: 24px; padding: 0 10px; font-size: calc(12px * var(--fm-scale)); }
+.fm-tour-other-apps { padding: 2px 0 0 12px; }
+.fm-tour-other-apps .ui-disclosure-toggle { color: var(--fm-text2); font-size: calc(12px * var(--fm-scale)); }
+.fm-tour-other-apps .provider-row { padding-left: 0; border-top: 1px solid var(--fm-line); }
+.fm-tour-model { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; margin: 10px 0 8px; }
+.fm-tour-model > span { font-size: calc(13px * var(--fm-scale)); font-weight: 500; }
+.fm-tour-model .model-catalog-trigger { height: 28px; border-radius: 6px; }
 .fm-tour-model .model-catalog-popover { grid-template-rows: auto minmax(0, 1fr); }
 .fm-tour-model .model-catalog-list { max-height: min(230px, 26dvh); }
-.fm-tour-other-apps > summary { color: var(--fm-text2); }
-.fm-tour-apps { display: grid; gap: 0; margin-top: 8px; }
-.fm-tour-apps > button { justify-self: start; margin-top: 6px; }
-.fm-tour-app-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: 0 8px;
-  padding: 5px 0;
-  border-bottom: 1px solid var(--fm-line);
-}
-.fm-tour summary {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 24px;
-  list-style: none;
-  font-size: calc(13px * var(--fm-scale));
-  cursor: default;
-}
-.fm-tour summary::-webkit-details-marker { display: none; }
-.fm-tour summary::before {
-  width: 10px;
-  color: var(--fm-text3);
-  content: "›";
-  font-size: 15px;
-  line-height: 1;
-  transition: transform var(--amplefile-motion-fast, 0.15s);
-}
-.fm-tour details[open] > summary::before { transform: rotate(90deg); }
-.fm-tour-status { margin-left: 8px; font-size: 0.92em; color: var(--fm-text2); }
-.fm-tour-app-row code { display: block; margin: 4px 0 0 12px; overflow-wrap: anywhere; user-select: text; }
-.fm-tour-app-row .settings-error-line { grid-column: 1 / -1; }
+.fm-tour-note { margin: 8px 0 0; color: var(--fm-text2); font-size: calc(13px * var(--fm-scale)); }
+.fm-tour-check { margin-top: 8px; }
 
 :root[data-appearance-motion="reduce"] .fm-tour-outline { animation: none; }
 @media (prefers-reduced-motion: reduce) {

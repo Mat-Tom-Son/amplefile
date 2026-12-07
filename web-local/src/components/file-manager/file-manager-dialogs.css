@@ -666,87 +666,53 @@
   font-size: calc(11px * var(--fm-scale));
 }
 
-/* Facts (About, Limits): name on the left, value on the right, one row each. */
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel dl.context-meta-grid {
-  display: block;
-  margin: 8px -14px -14px;
-}
-
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel dl.context-meta-grid > div {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  min-height: calc(36px * var(--fm-density));
-  margin: 0;
-  padding: 6px 14px;
-  border-top: 0.5px solid var(--fm-card-line);
-}
-
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel dl.context-meta-grid :is(dt, dd) {
-  margin: 0;
-  font-size: calc(13px * var(--fm-scale));
-  font-weight: 400;
-  white-space: nowrap;
-}
-
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel dl.context-meta-grid dt {
-  color: var(--fm-text);
-}
-
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel dl.context-meta-grid dd {
-  overflow: hidden;
-  color: var(--fm-text2);
-  text-overflow: ellipsis;
-}
-
-/* Disclosures (Limits, Icon Credits): a row with a chevron that turns. */
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel details > summary {
-  display: flex;
+/* Disclosures (web-local/src/ui/Disclosure.tsx), in Settings and the tour: drawn as the Info panel's Automations heading. */
+.ui-disclosure { min-width: 0; }
+.ui-disclosure-title { margin: 0; font: inherit; }
+.ui-disclosure .ui-disclosure-toggle {
+  display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 24px;
-  padding: 0;
+  max-width: 100%;
+  min-height: 26px;
+  margin: 0 0 0 -6px;
+  padding: 3px 8px 3px 4px;
   border: 0;
+  border-radius: 6px;
   background: transparent;
-  color: var(--fm-text);
-  font-size: calc(13px * var(--fm-scale));
-  list-style: none;
+  box-shadow: none;
+  color: var(--fm-text, var(--ui-text));
+  font: inherit;
+  font-size: calc(13px * var(--fm-scale, 1));
+  font-weight: 500;
+  text-align: left;
   cursor: default;
+  transition: background-color var(--amplefile-motion-fast, 120ms) ease-out;
 }
-
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel details > summary::-webkit-details-marker {
-  display: none;
+.ui-disclosure-title > .ui-disclosure-toggle { font-weight: 600; }
+.ui-disclosure .ui-disclosure-toggle:hover { background: var(--fm-hover, var(--ui-surface-subtle)); }
+.ui-disclosure .ui-disclosure-toggle:focus-visible { outline: 2px solid var(--fm-accent, var(--ui-accent)); outline-offset: 1px; }
+.ui-disclosure-chevron {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  color: var(--fm-text2, var(--ui-text-muted));
+  opacity: .7;
+  transition: transform var(--amplefile-motion-base, 200ms) var(--amplefile-ease-smooth, ease), opacity var(--amplefile-motion-fast, 120ms);
 }
-
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel details > summary::before {
-  width: 10px;
-  color: var(--fm-text3);
-  content: "›";
-  font-size: 15px;
-  line-height: 1;
-  transition: transform 0.15s;
+.ui-disclosure-toggle:hover .ui-disclosure-chevron { opacity: 1; }
+.ui-disclosure[data-open="true"] > :is(.ui-disclosure-toggle, .ui-disclosure-title) .ui-disclosure-chevron { transform: rotate(90deg); }
+.ui-disclosure-label { min-width: 0; }
+.ui-disclosure-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows var(--amplefile-motion-base, 200ms) var(--amplefile-ease-smooth, ease), opacity var(--amplefile-motion-base, 200ms) ease-out;
 }
-
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel details[open] > summary::before {
-  transform: rotate(90deg);
-}
-
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel details.settings-limits {
-  padding: 10px 14px;
-  border: 0.5px solid var(--fm-card-line);
-  border-radius: 10px;
-  background: var(--fm-card);
-}
-
-:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel details.icon-credits {
-  margin: 8px -14px -14px;
-  padding: 10px 14px;
-  border: 0;
-  border-top: 0.5px solid var(--fm-card-line);
-  border-radius: 0;
-  background: transparent;
-}
+.ui-disclosure-inner { min-height: 0; overflow: hidden; }
+.ui-disclosure[data-open="true"] > .ui-disclosure-body { grid-template-rows: 1fr; opacity: 1; }
+:root[data-appearance-motion="reduce"] :is(.ui-disclosure-body, .ui-disclosure-chevron) { transition: none; }
+@media (prefers-reduced-motion: reduce) { :is(.ui-disclosure-body, .ui-disclosure-chevron) { transition: none; } }
 
 /* Shortcut Keys: each group a card of rows, its keys as small keycaps. */
 :root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .keyboard-shortcuts-pane {
@@ -1004,21 +970,9 @@
   border-bottom: 0;
 }
 
-:root[data-theme] .app-shell.layout-file-manager .settings-modal.settings-window .settings-tab-panel .automation-run > summary {
-  gap: 8px;
-}
-
-:root[data-theme] .app-shell.layout-file-manager .settings-modal.settings-window .settings-tab-panel .automation-run > summary > span:last-child {
-  margin-left: auto;
+:root[data-theme] .app-shell.layout-file-manager .settings-modal.settings-window .settings-tab-panel .automation-run-time {
   color: var(--fm-text2);
   font-size: calc(12px * var(--fm-scale));
-}
-
-/* About: the mark centered over the facts, as a Mac app's About window shows it. */
-:root[data-theme] .app-shell.layout-file-manager .settings-modal.settings-window .settings-tab-panel .about-amplefile-brand {
-  display: flex;
-  justify-content: center;
-  padding: 10px 0 14px;
 }
 
 /* Appearance: Preview and Presets share one card, with Presets as its second heading. */
@@ -1479,13 +1433,21 @@
 .settings-value-status, .settings-empty { color: var(--ui-text-muted); }
 .settings-value-status { font-size: var(--amplefile-type-xs); }
 .settings-error-line { color: var(--ui-danger); overflow-wrap: anywhere; }
-.settings-models { container-type: inline-size; min-width: 0; }
+.settings-models { display: grid; gap: 18px; container-type: inline-size; min-width: 0; }
 .settings-models .ai-models-text-action { padding: 0; border: 0; background: transparent; font: inherit; }
 .settings-model-table { width: 100%; table-layout: fixed; border-spacing: 0; background: var(--ui-surface); border: 1px solid var(--ui-border); border-radius: 10px; }
 .settings-model-table th, .settings-model-table td { padding: 10px 12px; text-align: left; }
 .settings-model-table th { width: 32%; overflow-wrap: anywhere; font-weight: 500; }
 .settings-model-table tr + tr > * { border-top: 1px solid var(--ui-border); }
 .settings-model-choice { display: grid; grid-template-columns: minmax(0, 1fr) 76px; align-items: center; gap: 8px; }
+.settings-model-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.settings-model-icon { display: grid; flex: none; place-items: center; width: 18px; }
+.settings-model-icon .fm-ic { font-size: calc(15px * var(--fm-scale, 1)); }
+.settings-model-label { display: grid; gap: 1px; min-width: 0; }
+.settings-model-label small { color: var(--fm-text2, var(--ui-text-muted)); font-size: calc(11.5px * var(--fm-scale, 1)); font-weight: 400; line-height: 1.35; }
+.settings-model-group { display: grid; gap: 6px; }
+.settings-model-group > h3 { margin: 0 4px; }
+.settings-model-loading { margin: 0; }
 .settings-model-choice > button { justify-self: start; }
 .settings-model-table td > small { display: block; margin-top: 6px; }
 .model-setup-note { margin-top: 10px; }
@@ -1502,17 +1464,138 @@
 .search-setting label { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .search-setting p, .search-indexes > p { margin: 4px 0 0; }
 
-.settings-window .professional-setup .ai-models-harness-help { padding-left: 14px; }
 .settings-window .settings-model-table th { white-space: normal; }
 
-.harness-setup-row { display: grid; gap: 4px; min-width: 0; padding: 6px 0; }
-.ai-models-connection-panel .harness-setup-row, .ai-models-connection-panel > .harness-other-apps { padding: 8px 14px; }
-.harness-setup-main, .harness-update, .harness-code { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; }
-.harness-update small { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-/* Every row's action is the same size, whatever its label, so the buttons line up in a column. */
-:is(.harness-setup-main, .harness-update, .harness-code) > .ui-control { flex: none; box-sizing: border-box; min-width: 84px; justify-content: center; text-align: center; }
-.harness-setup-row small { display: block; color: var(--ui-text-muted); }
-.harness-setup-status { margin-inline-start: 8px; font-size: var(--amplefile-type-xs); color: var(--ui-text-muted); }
-.harness-setup-row code { overflow-wrap: anywhere; user-select: text; }
+/* AI Providers and the tour: one row per app or provider. The name, its account
+   line, the status at the right (Ready in green), then the action in one column. */
+.provider-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  column-gap: 12px;
+  row-gap: 6px;
+  min-width: 0;
+  padding: 8px 14px;
+}
+.provider-row-name { display: grid; gap: 1px; min-width: 0; }
+.provider-row-name strong { color: var(--fm-text, var(--ui-text)); font-size: calc(13px * var(--fm-scale, 1)); font-weight: 500; }
+.provider-row-name small { color: var(--fm-text2, var(--ui-text-muted)); font-size: calc(12px * var(--fm-scale, 1)); line-height: 1.35; }
+.provider-row-status { color: var(--fm-text2, var(--ui-text-muted)); font-size: calc(12px * var(--fm-scale, 1)); text-align: right; white-space: nowrap; }
+.provider-row-status.is-ready { color: var(--ui-success); font-weight: 600; }
+/* Every action is the same width, whatever its label, so the buttons make one column. */
+.provider-row-action { display: flex; justify-content: flex-end; gap: 6px; min-width: 96px; }
+.provider-row-action > .ui-control { flex: none; box-sizing: border-box; min-width: 96px; justify-content: center; text-align: center; }
+.provider-row-more { grid-column: 1 / -1; display: grid; justify-items: start; gap: 6px; min-width: 0; }
+.provider-row-more code { overflow-wrap: anywhere; user-select: text; }
+.provider-row[data-layout="embedded"] { padding: 0; }
+.ai-models-connection-panel.provider-list > * + * { border-top: 0.5px solid var(--fm-card-line, var(--ui-border)); }
+.provider-list > .harness-other-apps { padding: 4px 14px; }
+.provider-list > .harness-other-apps .provider-row { padding-inline: 0; border-top: 0.5px solid var(--fm-card-line, var(--ui-border)); }
+.harness-code { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 6px 8px; justify-self: stretch; }
 .harness-code input { display: block; width: 100%; min-width: 0; }
 .harness-code label { min-width: 0; flex: 1 1 10em; }
+
+/* About: the app's icon, name and version centered, as a Mac About panel, then one card of facts. */
+:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .about-page {
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+  padding-top: 4px;
+}
+:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .about-hero {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  text-align: center;
+}
+.about-app-icon { width: 96px; height: 96px; margin-bottom: 6px; user-select: none; }
+:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .about-hero h3 {
+  font-size: calc(20px * var(--fm-scale));
+  font-weight: 650;
+  line-height: 1.2;
+}
+:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .about-hero p {
+  margin: 0;
+  font-size: calc(12px * var(--fm-scale));
+}
+:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .about-card,
+:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .limits-card {
+  justify-self: stretch;
+  margin: 0;
+  overflow: hidden;
+  border: 0.5px solid var(--fm-card-line);
+  border-radius: 10px;
+  background: var(--fm-card);
+}
+:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel :is(.about-card, .limits-rows) {
+  margin: 0;
+}
+:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel :is(.about-card, .limits-rows) > div,
+:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .limits-switch-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  min-height: calc(36px * var(--fm-density));
+  margin: 0;
+  padding: 6px 14px;
+}
+:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel :is(.about-card > div + div, .limits-rows > div + div, .limits-rows + .limits-switch-row) {
+  border-top: 0.5px solid var(--fm-card-line);
+}
+:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel :is(.about-card, .limits-rows) :is(dt, dd),
+:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .limits-switch-row > span {
+  margin: 0;
+  color: var(--fm-text);
+  font-size: calc(13px * var(--fm-scale));
+  font-weight: 400;
+}
+:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel :is(.about-card, .limits-rows) dd {
+  color: var(--fm-text2);
+  text-align: right;
+}
+/* Updates: the status, then its action when there is one, at the row's right. */
+:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .about-updates { grid-template-columns: auto minmax(0, 1fr); }
+:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .about-updates dd {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  min-width: 0;
+}
+.about-update-state { display: grid; justify-items: end; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.about-update-state progress { width: 160px; height: 6px; }
+.about-updates dd > .ui-control { flex: none; }
+:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .icon-credits { justify-self: stretch; }
+:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .icon-credits-list {
+  display: grid;
+  gap: 8px;
+  margin: 6px 0 0;
+  padding: 12px 14px 12px 30px;
+  border: 0.5px solid var(--fm-card-line);
+  border-radius: 10px;
+  background: var(--fm-card);
+  color: var(--fm-text2);
+  font-size: calc(12px * var(--fm-scale));
+  line-height: 1.5;
+}
+.icon-credits-list a { color: var(--fm-link, var(--fm-accent)); }
+
+/* Settings → Automations → Limits: a heading that folds, over groups of label and value rows. */
+:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .limits-groups {
+  display: grid;
+  gap: 16px;
+  padding: 8px 0 2px;
+}
+:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .limits-group { display: grid; gap: 6px; }
+:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .limits-group > h4 { margin: 0 4px; color: var(--fm-text2); }
+:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .limits-rows dt { overflow-wrap: anywhere; }
+:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .limits-rows dd { max-width: 260px; }
+.provider-row-more > .ai-models-key-connection { justify-self: stretch; display: grid; gap: 8px; }
+.provider-row-feedback { padding: 0 14px 8px; }
+
+:root[data-theme] .app-shell.layout-file-manager .settings-window .settings-tab-panel .ai-models-section-note {
+  margin: -4px 0 10px;
+  color: var(--fm-text2);
+  font-size: 13px;
+}

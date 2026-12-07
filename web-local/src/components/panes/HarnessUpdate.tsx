@@ -4,9 +4,13 @@ import { tourCopy } from "../file-manager/product-tour-copy";
 
 const copy = tourCopy.apps;
 
-/** Both surfaces follow the same operation even if the window that started it closes. */
-export function HarnessUpdate({ app, sidebar = false, inline = false, onHide }: {
-  app: SetupRow; sidebar?: boolean; inline?: boolean; onHide?: () => void;
+/**
+ * An AI agent app's update, on its own row (AI Providers and the tour) or in
+ * the sidebar's foot. Both follow the same operation even if the window that
+ * started it closes; the version and progress are the button's tooltip.
+ */
+export function HarnessUpdate({ app, sidebar = false, onHide }: {
+  app: SetupRow; sidebar?: boolean; onHide?: () => void;
 }) {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState(false);
@@ -28,11 +32,10 @@ export function HarnessUpdate({ app, sidebar = false, inline = false, onHide }: 
   }
   const cancel = working && update.cancelId && <button type="button" className={sidebar ? "fm-app-update-cancel" : "ui-control"} disabled={sending}
     onClick={() => void run(update.cancelId)}>{copy.cancel}</button>;
-  // One button on the app's own row; the version and progress are its tooltip.
-  if (inline) return cancel || <button type="button" className="ui-control" disabled={working || Boolean(app.setup && app.setup.phase !== "failed")}
+  if (!sidebar) return cancel || <button type="button" className="ui-control" disabled={working || Boolean(app.setup && app.setup.phase !== "failed")}
     title={failed ? copy.updateFailed : working ? progress : version || undefined} onClick={() => void run()}>
     {failed ? copy.retry : working ? (percent || copy.updating) : copy.update}</button>;
-  if (sidebar) return <div className="fm-update" data-exit-motion="collapse" data-exit-key={app.id}>
+  return <div className="fm-update" data-exit-motion="collapse" data-exit-key={app.id}>
     <button type="button" className={`fm-update-button is-${working ? "installing" : failed ? "error" : "available"}`}
       aria-disabled={working || undefined} onClick={() => void run()}
       title={failed ? copy.appUpdateFailed(app.name) : working ? progress : version || label}>
@@ -45,10 +48,5 @@ export function HarnessUpdate({ app, sidebar = false, inline = false, onHide }: 
     {onHide && !working && <button type="button" className="fm-update-hide" aria-label={copy.hideUpdate(app.name)} title={copy.hide} onClick={onHide}>
       <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 2l6 6M8 2L2 8" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
     </button>}
-  </div>;
-  return <div className="harness-update">
-    <small role="status">{working ? progress : failed ? copy.updateFailed : version}</small>
-    {cancel || <button type="button" className="ui-control" disabled={working || Boolean(app.setup && app.setup.phase !== "failed")}
-      onClick={() => void run()}>{failed ? copy.retry : copy.update}</button>}
   </div>;
 }

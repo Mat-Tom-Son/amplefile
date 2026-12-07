@@ -107,8 +107,7 @@ export function TourSpotlight({ step, live, children, onClose }: {
         rect = new window.DOMRect(rect.left, top, rect.width, Math.max(0, bottom - top));
       }
       const vh = window.innerHeight;
-      const contentHeight = step === "model" ? Math.min(content.offsetHeight, vh / 2) : content.offsetHeight;
-      const { x, y, side, arrow, height } = tourPlacement(rect, panel.offsetWidth, contentHeight, window.innerWidth, vh);
+      const { x, y, side, arrow, height } = tourPlacement(rect, panel.offsetWidth, content.offsetHeight, window.innerWidth, vh);
       const bounds = [rect ? rect.left - 3 : 0, rect ? rect.top - 3 : 0, rect ? rect.width + 6 : 0, rect ? rect.height + 6 : 0];
       const signature = [Boolean(rect), x, y, side, arrow, height, ...bounds].join(",");
       if (signature !== previous) {

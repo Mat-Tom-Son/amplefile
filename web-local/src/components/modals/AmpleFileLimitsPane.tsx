@@ -1,5 +1,6 @@
+import { useEffect, useState, type ReactNode } from "react";
 import { SettingsError } from "../../ui/SettingsControls";
-import { useEffect, useState } from "react";
+import { Disclosure } from "../../ui/Disclosure";
 
 import {
   ampleFileBackgroundJobLimits,
@@ -80,24 +81,22 @@ function ContinuationsSwitch({ fixtureMode = false }: { fixtureMode?: boolean })
 
   const checked = enabled ?? ampleFileRequestContinuationsDefaultEnabled;
   return (
-    <>
-      <h4 id="amplefile-limits-continuations-title">{ampleFileLimitsSettings.continuationsHeading}</h4>
-      <div className="settings-actions">
-        <label htmlFor="amplefile-limits-continuations">
-          <input
-            id="amplefile-limits-continuations"
-            type="checkbox"
-            checked={checked}
-            disabled={enabled === null || busy}
-            onChange={(event) => { void save(event.target.checked); }}
-          />
-          {" "}
-          {ampleFileLimitsSettings.continuationsLabel}
-        </label>
-        {notice ? <span className="settings-save-status" role="status">{notice}</span> : null}
-        {error ? <SettingsError>{error}</SettingsError> : null}
-      </div>
-    </>
+    <LimitGroup id="amplefile-limits-continuations-title" heading={ampleFileLimitsSettings.continuationsHeading} after={<>
+      {notice ? <span className="settings-save-status" role="status">{notice}</span> : null}
+      {error ? <SettingsError>{error}</SettingsError> : null}
+    </>}>
+      <label className="limits-switch-row" htmlFor="amplefile-limits-continuations">
+        <span>{ampleFileLimitsSettings.continuationsLabel}</span>
+        <input
+          id="amplefile-limits-continuations"
+          type="checkbox"
+          role="switch"
+          checked={checked}
+          disabled={enabled === null || busy}
+          onChange={(event) => { void save(event.target.checked); }}
+        />
+      </label>
+    </LimitGroup>
   );
 }
 
@@ -112,13 +111,21 @@ function formatNumber(value: number): string {
   return Number.isInteger(value) ? String(value) : value.toFixed(1);
 }
 
-function LimitRows({ rows }: { rows: Array<[string, string]> }) {
+/** One group of Limits: its heading over a card of label and value rows. */
+function LimitGroup({ id, heading, rows = [], children, after }: {
+  id: string; heading: string; rows?: Array<[string, string]>; children?: ReactNode; after?: ReactNode;
+}) {
   return (
-    <dl className="context-meta-grid">
-      {rows.map(([label, value]) => (
-        <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
-      ))}
-    </dl>
+    <div className="limits-group" role="group" aria-labelledby={id}>
+      <h4 id={id}>{heading}</h4>
+      <div className="limits-card">
+        {rows.length ? <dl className="limits-rows">
+          {rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+        </dl> : null}
+        {children}
+      </div>
+      {after}
+    </div>
   );
 }
 
@@ -128,53 +135,37 @@ export function AmpleFileLimitsPane({ onOpenRecentlyDeleted, fixtureMode = false
   const jobs = ampleFileBackgroundJobLimits;
 
   return (
-    <details className="settings-section settings-limits">
-      <summary className="settings-section-heading settings-limits-summary"><h3 id="amplefile-limits-title">{ampleFileLimitsSettings.heading}</h3></summary>
-
-      <h4 id="amplefile-limits-requests-title">{ampleFileLimitsSettings.requestsHeading}</h4>
-      <LimitRows
-        rows={[
+    <Disclosure className="settings-limits" heading="h3" label={ampleFileLimitsSettings.heading}>
+      <div className="limits-groups">
+        <LimitGroup id="amplefile-limits-requests-title" heading={ampleFileLimitsSettings.requestsHeading} rows={[
           ["Model spending for one request", requests.providerBudgetUsd === null ? "No limit" : `$${formatNumber(requests.providerBudgetUsd)}`],
           ["A question a Worker or the AmpleFile Agent asks", kib(requests.maxQuestionTextBytes)],
           ["An answer you give", kib(requests.maxAnswerTextBytes)],
           ["A result summary", kib(requests.maxResultSummaryBytes)],
           ["Result Details", kib(requests.maxResultDataBytes)],
           ["Kept for", `${requests.retentionDays} days`],
-        ]}
-      />
-      <ContinuationsSwitch fixtureMode={fixtureMode} />
-
-      <h4 id="amplefile-limits-jobs-title">{ampleFileLimitsSettings.jobsHeading}</h4>
-      <LimitRows
-        rows={[
+        ]} />
+        <ContinuationsSwitch fixtureMode={fixtureMode} />
+        <LimitGroup id="amplefile-limits-jobs-title" heading={ampleFileLimitsSettings.jobsHeading} rows={[
           ["How long a job runs", "No limit unless the job sets one"],
           ["Background jobs running on this computer", String(jobs.runningMachineWide)],
           ["A job's command", kib(jobs.maxCommandBytes)],
           ["Output kept for one job", `${kib(jobs.outputSegmentBytes * jobs.outputSegmentsKept)}, the newest part`],
           ["Output a Worker reads at once", `${jobs.readMaxLines.toLocaleString("en-US")} lines or ${kib(jobs.readMaxBytes)}`],
           ["Kept for", `${requests.retentionDays} days after a job ends`],
-        ]}
-      />
-
-      <h4 id="amplefile-limits-automations-title">{ampleFileLimitsSettings.automationsHeading}</h4>
-      <LimitRows
-        rows={[
+        ]} />
+        <LimitGroup id="amplefile-limits-automations-title" heading={ampleFileLimitsSettings.automationsHeading} rows={[
           ["Automation runs at once", String(ampleFileAutomationMaxConcurrentRuns)],
           ["Message a step sends", kib(automation.maxChatMessageBytes)],
           ["Message after filled-in details", kib(automation.maxResolvedMessageBytes)],
           ["One filled-in detail", `${kib(automation.maxPlaceholderTextBytes)}, up to ${automation.maxPlaceholderListItems} items`],
-        ]}
-      />
-
-      <h4 id="amplefile-limits-deleted-title">{ampleFileLimitsSettings.deletedHeading}</h4>
-      <LimitRows rows={[["Kept for", `${ampleFileRecentlyDeletedDefaultRetentionDays} days unless you change it`]]} />
-      {onOpenRecentlyDeleted ? (
-        <div className="settings-actions">
-          <button className="ui-control" type="button" onClick={onOpenRecentlyDeleted}>
-            {ampleFileLimitsSettings.deletedLink}
-          </button>
-        </div>
-      ) : null}
-    </details>
+        ]} />
+        <LimitGroup id="amplefile-limits-deleted-title" heading={ampleFileLimitsSettings.deletedHeading}
+          rows={[["Kept for", `${ampleFileRecentlyDeletedDefaultRetentionDays} days unless you change it`]]}
+          after={onOpenRecentlyDeleted ? <div className="settings-actions">
+            <button className="ui-control" type="button" onClick={onOpenRecentlyDeleted}>{ampleFileLimitsSettings.deletedLink}</button>
+          </div> : null} />
+      </div>
+    </Disclosure>
   );
 }

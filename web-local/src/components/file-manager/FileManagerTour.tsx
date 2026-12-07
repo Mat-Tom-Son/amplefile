@@ -6,6 +6,7 @@ import { fixtureDefaultModel, setFixtureDefaultModel } from "../../fixtures/sett
 import { saveModelChoice } from "../../lib/model-choice";
 import { AmpleFileLockup } from "../brand/AmpleFileBrand";
 import { SettingsError } from "../../ui/SettingsControls";
+import { Disclosure } from "../../ui/Disclosure";
 import { HarnessHelp } from "../panes/HarnessSection";
 import { ModelCatalogList, modelCatalogKey } from "../panes/ModelCatalogList";
 import { TourSpotlight } from "./TourSpotlight";
@@ -38,11 +39,10 @@ export function FileManagerTour({ tour, fixture, folders, hasChats, standard, fi
   const { harnesses, error, check, checking } = useAiAgentApps(fixture);
   const apps = harnesses ?? [];
   const ready = apps.filter(app => providerStatusLabel(app) === "Ready");
-  const others = apps.filter(app => providerStatusLabel(app) !== "Ready");
-  const copilot = ready.length ? others.find(app => app.id === "copilot") : undefined;
-  // Ready apps come first, so the list says which apps can run the Worker now.
-  const visibleApps = [...ready, ...others.filter(app => app === copilot || app.update || (app.id === "pi" && app.installed))];
-  const setupApps = others.filter(app => !visibleApps.includes(app));
+  // Ready apps come first, so the list says which apps can run a Worker now. Pi waits
+  // under Other AI Agent Apps until it is installed, as in Settings.
+  const tucked = apps.filter(app => app.id === "pi" && !app.installed);
+  const listed = [...ready, ...apps.filter(app => !ready.includes(app) && !tucked.includes(app))];
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const [choice, setChoice] = useState(() => fixture ? modelCatalogKey(fixtureDefaultModel()) : "");
@@ -72,11 +72,6 @@ export function FileManagerTour({ tour, fixture, folders, hasChats, standard, fi
   if (step === "chats" && !hasChats) body = copy.chats.empty;
   const next = steps[index + 1];
   const action = step === "opening" ? copy.start : step === "model" && !ready.length ? copy.later : next ? copy.next : copy.done;
-  const setup = step === "model" && <div className="fm-tour-apps">
-    {setupApps.map(app => <HarnessHelp key={app.id} harness={app} compact />)}
-    {!checking && !error && !apps.length && <span>{copy.apps.empty}</span>}
-    <button className="fm-text-button" type="button" disabled={checking} onClick={() => void check()}>{checking ? copy.apps.checking : copy.apps.check}</button>
-  </div>;
   async function selectModel(value: string) {
     const [provider, model] = JSON.parse(value) as [string, string];
     setBusy(true); setProblem("");
@@ -103,22 +98,22 @@ export function FileManagerTour({ tour, fixture, folders, hasChats, standard, fi
       </>}
     </div>}
     {step === "model" && <>
-      {ready.length ? <>
-        <div className="fm-tour-model">
-          <span id="fm-tour-model-label">{copy.defaultModel}</span>
-          <ModelCatalogList id="fm-tour-model" labelledBy="fm-tour-model-label" disabled={busy} value={choice} floatInWindow
-            models={ready.flatMap(app => app.models.map(model => ({
-              ...model, provider: app.id, providerName: app.name, group: model.group ? `${app.name} · ${model.group}` : app.name,
-            })))}
-            onChange={value => void selectModel(value)} />
-        </div>
-      </> : null}
-      {visibleApps.length > 0 && <div className="fm-tour-app-list" role="list" aria-label={copy.apps.title}>
-        {visibleApps.map(app => <div role="listitem" key={app.id}><HarnessHelp harness={app} compact /></div>)}
+      {ready.length > 0 && <div className="fm-tour-model">
+        <span id="fm-tour-model-label">{copy.workerModel}</span>
+        <ModelCatalogList id="fm-tour-model" labelledBy="fm-tour-model-label" disabled={busy} value={choice} floatInWindow
+          models={ready.flatMap(app => app.models.map(model => ({
+            ...model, provider: app.id, providerName: app.name, group: model.group ? `${app.name} · ${model.group}` : app.name,
+          })))}
+          onChange={value => void selectModel(value)} />
       </div>}
-      {ready.length > 0
-        ? setupApps.length > 0 && <details className="fm-tour-other-apps"><summary>{copy.apps.others}</summary>{setup}</details>
-        : setup}
+      {apps.length > 0 && <div className="fm-tour-app-list" role="group" aria-label={copy.apps.title}>
+        {listed.map(app => <HarnessHelp key={app.id} harness={app} compact />)}
+        {tucked.length > 0 && <Disclosure className="fm-tour-other-apps" label={copy.apps.others}>
+          {tucked.map(app => <HarnessHelp key={app.id} harness={app} compact />)}
+        </Disclosure>}
+      </div>}
+      {!checking && !error && !apps.length && <p className="fm-tour-note">{copy.apps.empty}</p>}
+      {!ready.length && <button className="fm-text-button fm-tour-check" type="button" disabled={checking} onClick={() => void check()}>{checking ? copy.apps.checking : copy.apps.check}</button>}
       {(error || problem) && <SettingsError>{error || problem}</SettingsError>}
     </>}
     {step === "message" && <div className="fm-tour-options">{suggestions.map(text =>

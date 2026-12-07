@@ -94,3 +94,24 @@ test("the Limits pane links to Recently deleted rather than setting retention it
   await dom.act(() => { link?.click(); });
   assert.equal(opened, 1);
 });
+
+test("Limits starts folded under a heading that opens to named groups of label and value rows", async (t) => {
+  const dom = await createDomHarness();
+  t.after(() => dom.cleanup());
+  await dom.render(createElement(AmpleFileLimitsPane, { fixtureMode: true }));
+  const toggle = dom.container.querySelector<HTMLButtonElement>("h3 > button[aria-expanded]")!;
+  assert.equal(toggle.textContent, "Limits");
+  assert.equal(toggle.getAttribute("aria-expanded"), "false");
+  const body = document.getElementById(toggle.getAttribute("aria-controls")!)!;
+  assert.ok(body.hasAttribute("inert"), "a folded Limits is out of reach");
+  await dom.act(() => toggle.click());
+  assert.equal(toggle.getAttribute("aria-expanded"), "true");
+  assert.equal(body.hasAttribute("inert"), false);
+  const groups = [...body.querySelectorAll<HTMLElement>('[role="group"]')];
+  assert.deepEqual(groups.map((group) => group.querySelector("h4")!.textContent), ["Requests", "Continuations", "Background Jobs", "Automations", "Recently Deleted"]);
+  for (const group of groups) assert.equal(group.getAttribute("aria-labelledby"), group.querySelector("h4")!.id);
+  // Every limit is one label and one value.
+  for (const row of body.querySelectorAll("dl > div")) assert.deepEqual([...row.children].map((cell) => cell.tagName), ["DT", "DD"]);
+  const continuations = groups[1]!.querySelector<HTMLInputElement>('input[role="switch"]')!;
+  assert.equal(continuations.closest("label")!.textContent, "Continue requests when handed-out work or background jobs finish");
+});

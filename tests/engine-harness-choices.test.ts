@@ -245,7 +245,7 @@ test("an unreadable choices file survives an edit", async () => {
   });
 });
 
-test("a missing model in an existing Chat resolves to the same Default Model shown in the composer", async () => {
+test("a missing model in an existing Chat resolves to the same Worker Model shown in the composer", async () => {
   await withChoices(async (choices, file) => {
     await choices.choose(undefined, { id: "codex", model: "deep" });
     const chat = new EngineConversationClient("existing-chat", dirname(file), { choices, rpc: rpc(), tools: {} as never }, { connectedFolderId: "folder" });

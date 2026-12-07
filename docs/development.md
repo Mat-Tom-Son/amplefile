@@ -379,8 +379,9 @@ A Chat's turns run on the engine:
   `checklist`, `generate_image`, background jobs, managed worktrees, and in the
   desktop app the built-in browser. The engine runs same-folder delegation and the host records each
   delegated task under its parent’s durable request. `generate_image` uses the image models
-  connected in Settings → AI Providers whichever harness runs the Chat, and the
-  picture it makes shows on the Chat's step.
+  connected in Settings → AI Providers, or without a key asks Codex for the picture
+  through a delegated child of the running turn (`codex-pictures.ts`), whichever
+  harness runs the Chat, and the picture it makes shows on the Chat's step.
 - `harness-choices.ts` keeps which harness and model run Chats. AmpleFile
   bundles no harness: it uses the ones already installed, and the engine
   reports which are installed and signed in. It offers them in the order
@@ -389,12 +390,13 @@ A Chat's turns run on the engine:
   keeps its driver and sign-in. Choosing setup switches Codex to its managed
   provider or Antigravity to its dedicated ACP driver. Both resolve local
   executables and support verified downloads. Antigravity uses native prompt
-  steering when its version supports it. A steer that would interrupt and restart a run is refused. There is a default, and a
+  steering when its version supports it. A steer that would interrupt and restart a run is refused. There is a default, which
+  Settings calls the Worker Model (the API and storage say `default`), and a
   Connected Folder or the AmpleFile Agent may have its own choice. Giving one
   of them its own model leaves the others where they were: with no default
   saved yet, what they were running on (the first ready harness's first
   model) is saved as the default. The default changes only through Settings →
-  AI Models, the tour's Default Model choice, or Connect Your AI.
+  AI Models, the tour's Worker Model choice, or Connect Your AI.
   The choices live in the engine's folder. An Automation can pin a model to
   its Chat there, including for answers and continuations after restart.
   A Chat reads its choice before every message, so a change reaches the Chat's

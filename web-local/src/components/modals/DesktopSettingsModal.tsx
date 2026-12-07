@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type * as React from "react";
 import {
   ArrowClockwise20Regular,
@@ -18,17 +18,21 @@ import {
   WindowConsole20Regular,
 } from "@fluentui/react-icons";
 import { SearchSettingsPane } from "./SearchSettingsPane";
-import { SettingsEmpty, SettingsError, SettingsHeading } from "../../ui/SettingsControls";
+import { SettingsEmpty, SettingsError } from "../../ui/SettingsControls";
 import type { ConnectedFolderUiFixture } from "../../fixtures/connected-folder-fixture";
 import { ModalShell } from "../../ui/ModalShell";
 import { errorText } from "../../lib/api";
 import { nextMenuItemIndex, type MenuNavigationKey } from "../../lib/menu-navigation";
 import type { DesktopUpdateStatus } from "../../../../src/shared/desktop-ipc";
 import type { ConnectedFolderSummary } from "../../types";
+import type { ConnectedFolderAppearanceState } from "../../../../src/shared/connected-folder-appearance";
+import { savedConnectedFolderCustomizations } from "../../hooks/useConnectedFolderCustomizations";
+import { useFolderLook } from "../file-manager/file-manager-folder";
 import { buildFixtureUpdateStatus, fixtureAppVersion } from "../../fixtures/settings-fixture";
 import { updateActionLabel, updateIsBusy } from "../../lib/update-status";
 import { showToast } from "../../ui/feedback";
-import { AmpleFileLockup } from "../brand/AmpleFileBrand";
+import { productName } from "../../constants";
+import appIconUrl from "../../../../desktop/assets/brand/AmpleFile.iconset/icon_128x128@2x.png";
 import { AiProvidersPane } from "../panes/AiProvidersPane";
 import { ModelDefaultsPane } from "../panes/ModelDefaultsPane";
 import type { ApplicationAppearanceController } from "../../hooks/useApplicationAppearance";
@@ -53,9 +57,11 @@ export interface SettingsDestination {
 const noFolders: ConnectedFolderSummary[] = [];
 
 
-export function DesktopSettingsModal({ onTakeTour, appearance, onCustomizeConnectedFolder, connectedFolders = noFolders, fixture, connectedFolder, fixtureMode = false, destination, onClose, updateStatus, updateReadFailure, onUpdateAction }: {
+export function DesktopSettingsModal({ onTakeTour, appearance, onCustomizeConnectedFolder, connectedFolders = noFolders, folderAppearance, fixture, connectedFolder, fixtureMode = false, destination, onClose, updateStatus, updateReadFailure, onUpdateAction }: {
   appearance: ApplicationAppearanceController;
   connectedFolders?: ConnectedFolderSummary[];
+  /** The Connected Folders' saved looks, so AI Models draws each folder as the sidebar does. */
+  folderAppearance?: ConnectedFolderAppearanceState;
   fixture?: ConnectedFolderUiFixture | null;
   onCustomizeConnectedFolder?: (connectedFolderId: string) => void;
   connectedFolder: ConnectedFolderSummary | null;
@@ -86,6 +92,13 @@ export function DesktopSettingsModal({ onTakeTour, appearance, onCustomizeConnec
   const shownUpdateStatus = updateStatus ?? fixtureUpdateStatus;
   // The app's shared update action asks before a restart, in the preview too.
   const updateAction = onUpdateAction ?? (fixtureMode ? () => showToast({ text: "Checking for updates is disabled in the preview", tone: "info" }) : undefined);
+  const customizations = useMemo(() => fixture?.customizations ?? savedConnectedFolderCustomizations(folderAppearance), [fixture, folderAppearance]);
+  const lookOf = useFolderLook(customizations);
+  const folderLook = useCallback((connectedFolderId: string) => {
+    const folder = connectedFolders.find((item) => item.id === connectedFolderId);
+    return folder ? lookOf(folder) : undefined;
+  }, [connectedFolders, lookOf]);
+  const appVersion = window.ampleFileDesktop?.app.version ?? (fixtureMode ? fixtureAppVersion : "Development");
 
   const navigate = useCallback((target: SettingsDestination) => {
     setSelected(target);
@@ -211,6 +224,7 @@ export function DesktopSettingsModal({ onTakeTour, appearance, onCustomizeConnec
                 <ModelDefaultsPane
                   fixtureMode={fixtureMode}
                   connectedFolders={connectedFolders}
+                  folderLook={folderLook}
                   focus={page === "ai-models" && selected ? selected : undefined}
                   onOpenProviders={() => navigate({ page: "ai-providers" })}
                 />
@@ -244,24 +258,32 @@ export function DesktopSettingsModal({ onTakeTour, appearance, onCustomizeConnec
             ) : null}
             {page === "about" ? (
               <div className="settings-tab-panel" id="settings-panel-about" role="tabpanel" aria-labelledby="settings-tab-about">
-                <section className="settings-section">
-                  <AmpleFileLockup className="about-amplefile-brand" />
-                  <dl className="context-meta-grid"><div><dt>Version</dt><dd>{window.ampleFileDesktop?.app.version ?? (fixtureMode ? fixtureAppVersion : "Development")}</dd></div><div><dt>License</dt><dd>MIT</dd></div></dl>
-                  {onTakeTour && <button type="button" className="ui-control" onClick={onTakeTour}>{tourCopy.replay}</button>}
-                  <IconCredits />
-                </section>
-                <section className="settings-section update-settings-section" aria-labelledby="desktop-update-settings-title">
-                  <div>
-                    <SettingsHeading id="desktop-update-settings-title">Updates</SettingsHeading>
-                    {!shownUpdateStatus && updateReadFailure
-                      ? <SettingsError onRetry={updateReadFailure.retry}>Couldn’t read update status. {updateReadFailure.message}</SettingsError>
-                      : <p role="status">{shownUpdateStatus?.message ?? (window.ampleFileDesktop?.updates ? "Reading update status…" : "Updates require the desktop app.")}</p>}
-                    {shownUpdateStatus?.error && <SettingsError>{shownUpdateStatus.error}</SettingsError>}
-                    {shownUpdateStatus?.phase === "downloading" && shownUpdateStatus.progressPercent !== null &&
-                      <progress aria-label="Update Download" max={100} value={shownUpdateStatus.progressPercent}>{Math.round(shownUpdateStatus.progressPercent)}%</progress>}
+                <div className="about-page">
+                  <div className="about-hero">
+                    <img className="about-app-icon" src={appIconUrl} alt="" width={96} height={96} draggable={false} />
+                    <h3>{productName}</h3>
+                    <p>Version {appVersion}</p>
                   </div>
-                  {updateAction && shownUpdateStatus?.supported ? <button className="ui-control" type="button" disabled={updateIsBusy(shownUpdateStatus.phase)} onClick={updateAction}><ArrowClockwise20Regular className={shownUpdateStatus.phase === "checking" || shownUpdateStatus.phase === "downloading" ? "spin" : undefined} />{updateActionLabel(shownUpdateStatus)}</button> : null}
-                </section>
+                  <dl className="about-card">
+                    <div><dt>License</dt><dd>MIT</dd></div>
+                    <div className="about-updates">
+                      <dt>Updates</dt>
+                      <dd>
+                        <span className="about-update-state">
+                        {!shownUpdateStatus && updateReadFailure
+                          ? <SettingsError onRetry={updateReadFailure.retry}>Couldn’t read update status. {updateReadFailure.message}</SettingsError>
+                          : <span role="status">{shownUpdateStatus?.message ?? (window.ampleFileDesktop?.updates ? "Reading update status…" : "Updates require the desktop app.")}</span>}
+                        {shownUpdateStatus?.error && <SettingsError>{shownUpdateStatus.error}</SettingsError>}
+                        {shownUpdateStatus?.phase === "downloading" && shownUpdateStatus.progressPercent !== null &&
+                          <progress aria-label="Update Download" max={100} value={shownUpdateStatus.progressPercent}>{Math.round(shownUpdateStatus.progressPercent)}%</progress>}
+                        </span>
+                        {updateAction && shownUpdateStatus?.supported ? <button className="ui-control" type="button" disabled={updateIsBusy(shownUpdateStatus.phase)} onClick={updateAction}><ArrowClockwise20Regular className={shownUpdateStatus.phase === "checking" || shownUpdateStatus.phase === "downloading" ? "spin" : undefined} />{updateActionLabel(shownUpdateStatus)}</button> : null}
+                      </dd>
+                    </div>
+                  </dl>
+                  {onTakeTour && <button type="button" className="ui-control about-tour" onClick={onTakeTour}>{tourCopy.replay}</button>}
+                  <IconCredits />
+                </div>
               </div>
             ) : null}
           </div>

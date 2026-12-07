@@ -28,8 +28,6 @@ export interface ModelDefaults {
   connectedFolders: ModelDefaultsRow[];
 }
 
-/** The AI agent apps whose Chats make pictures with the app's own tool, under its own sign-in. */
-export const providersThatMakePictures: readonly string[] = ["codex"];
 
 /** Whose choice a change sets: the default, the AmpleFile Agent's, or one Connected Folder's. */
 export type ModelDefaultsTarget = { kind: "default" } | { kind: "agent" } | { kind: "connected-folder"; connectedFolderId: string };

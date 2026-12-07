@@ -3,6 +3,7 @@ import { automationCatchUpSentence, automationFollowUpSentence, formatAutomation
 import type { AutomationConnectedFolderRef, AutomationDetailView, AutomationHistoryHopView, AutomationHistoryResponse, AutomationHistoryRunView, AutomationStepView, AutomationSummaryView } from "../../../../src/shared/automation-settings-view";
 import { formatBytes } from "../../lib/format";
 import { SettingsEmpty, SettingsError } from "../../ui/SettingsControls";
+import { Disclosure } from "../../ui/Disclosure";
 
 /** Display a declaration and its run history. The management pane owns reads and actions. */
 export function AutomationDetails({ detail, history, editAction, actions }: {
@@ -150,12 +151,11 @@ function AutomationStep({ step }: { step: AutomationStepView }) {
 
 function AutomationRun({ run }: { run: AutomationHistoryRunView }) {
   return (
-    <details className="automation-run">
-      <summary>
-        <span className={`automation-run-dot ${run.partial ? "partial" : run.outcome}`} aria-hidden="true" />
-        <strong>{outcomeLabel(run.outcome, run.partial)}</strong>
-        <span>{formatDateTime(run.startedAt)}</span>
-      </summary>
+    <Disclosure className="automation-run" label={<>
+      <span className={`automation-run-dot ${run.partial ? "partial" : run.outcome}`} aria-hidden="true" />
+      <strong>{outcomeLabel(run.outcome, run.partial)}</strong>
+      <span className="automation-run-time">{formatDateTime(run.startedAt)}</span>
+    </>}>
       <div className="automation-run-detail">
         {run.cause ? <p>{run.cause}</p> : null}
         {run.detail ? <p>{run.detail}</p> : null}
@@ -171,7 +171,7 @@ function AutomationRun({ run }: { run: AutomationHistoryRunView }) {
           </ol>
         ) : null}
       </div>
-    </details>
+    </Disclosure>
   );
 }
 

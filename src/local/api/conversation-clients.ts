@@ -210,7 +210,7 @@ export async function getClient(
     connectedFolderId,
     ...(state.computerControl ? { computer: state.computerControl } : {}),
     ...(connectedFolderId === ampleFileAgentScopeId ? {} : { workerInstructions: async () => await state.workerInstructions?.getInstructions(connectedFolderRoot) ?? "" }),
-    // Pictures come from the image providers connected in Settings → AI Providers, whichever AI agent app runs the Chat.
+    // Pictures come from the image providers connected in Settings → AI Providers, or from Codex, whichever AI agent app runs the Chat.
     imageKeys: state.imageKeys,
   });
   client.on("event", (event: ChatTurnEvent) => {

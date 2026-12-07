@@ -99,7 +99,7 @@ import { useFileOperations } from "./useFileOperations";
 import { FileOperationsTray } from "./FileOperationsTray";
 import { useConflictQuestion } from "./ConflictDialog";
 import { RecentsGlyph, TrashGlyph } from "./file-manager-glyphs";
-import { FolderIdentityIcon, TintedFolder } from "./file-manager-folder";
+import { FolderIdentityIcon, TintedFolder, useFolderLook } from "./file-manager-folder";
 import { useFolderAutomations } from "../../hooks/useFolderAutomations";
 import { useCalendarDay } from "../../hooks/useCalendarDay";
 // Drives, the Trash, thumbnails, folder sizes, plain-folder search, and the window with no Connected Folder.
@@ -210,6 +210,7 @@ export function FileManagerView({ tour, onConnectSampleFolder, connectedFolder: 
     connectedFolderIds: connectedFolders.map((item) => item.id).join("|"),
   });
   const { customizations } = connectedFolderCustomizations;
+  const folderLook = useFolderLook(customizations);
   const [customizing, setCustomizing] = useState<{ connectedFolderId: string; section?: ConnectedFolderAppearanceSection; onBack?: () => void } | null>(null);
   const customizingConnectedFolder = customizing ? connectedFolders.find((item) => item.id === customizing.connectedFolderId) ?? null : null;
   const standard = useStandardFolders(fixtureMode);
@@ -1411,12 +1412,6 @@ export function FileManagerView({ tour, onConnectSampleFolder, connectedFolder: 
       return;
     }
     handleSelectionKey(event);
-  }
-
-  /** A Connected Folder's folder look: its color, and the icon chosen in Customize, if one was. */
-  function folderLook(target: ConnectedFolderSummary): FolderLook {
-    const identity = resolveIdentity(target, customizations);
-    return { color: identity.color, symbol: customizations[target.id]?.iconName ? identity.Icon : null };
   }
 
   /** A nested Connected Folder's row is drawn as that Connected Folder's folder. */

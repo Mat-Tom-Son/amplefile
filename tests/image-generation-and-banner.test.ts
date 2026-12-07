@@ -7,7 +7,7 @@ import { basename, dirname, join } from "node:path";
 import test from "node:test";
 import { deflateSync } from "node:zlib";
 
-import { chooseImageModel, createImageGenerationTool, generateImageFile, listImageModels } from "../src/local/agent/image-generation-tool.js";
+import { checkReferencePictures, chooseImageModel, createImageGenerationTool, generateImageFile, listImageModels, type CodexPictureRequest } from "../src/local/agent/image-generation-tool.js";
 import { parseAmpleFileCliActArgv } from "../src/local/cli/act-commands.js";
 import { AmpleFileCliError } from "../src/local/cli/protocol.js";
 import { startLocalApi } from "../src/local/server.js";
@@ -45,9 +45,45 @@ test("AmpleFile picks a preferred model among the providers with a key, and says
   assert.equal((await chooseImageModel(both, { provider: "openai", id: "gpt-image-1" })).id, "gpt-image-1");
   await assert.rejects(() => chooseImageModel(both, { provider: "openai", id: "dall-e-9" }), /not an available image model/);
   await assert.rejects(() => chooseImageModel(memoryImageKeys({ google: "k2" }), { provider: "openai", id: "gpt-image-2" }), /add its provider's API key in Settings → AI Providers/);
-  await assert.rejects(() => chooseImageModel(memoryImageKeys()), /No image provider has an API key/);
+  await assert.rejects(() => chooseImageModel(memoryImageKeys()), /No picture maker is set up/);
   assert.ok((await listImageModels(memoryImageKeys({ google: "k2" }))).every((model) => model.provider === "google"));
   assert.deepEqual(await listImageModels(memoryImageKeys()), [], "no key, nothing listed");
+});
+
+test("reference pictures are ordinary pictures inside the folder, few and bounded, and reach Codex as absolute paths", async t => {
+  const root = await mkdtemp(join(tmpdir(), "amplefile-image-references-"));
+  const outside = await mkdtemp(join(tmpdir(), "amplefile-image-outside-"));
+  t.after(() => Promise.all([rm(root, { recursive: true, force: true }), rm(outside, { recursive: true, force: true })]));
+  await mkdir(join(root, "Style"));
+  await mkdir(join(root, ".amplefile"));
+  await writeFile(join(root, "Style", "garden.png"), png(4, 4));
+  await writeFile(join(root, "notes.txt"), "Not a picture.");
+  await writeFile(join(root, ".amplefile", "hidden.png"), png(4, 4));
+  await writeFile(join(outside, "away.png"), png(4, 4));
+  await symlink(join(outside, "away.png"), join(root, "linked.png"));
+  await writeFile(join(root, "huge.png"), Buffer.concat([png(4, 4), Buffer.alloc(20 * 1024 * 1024)]));
+  const real = await checkReferencePictures(root, ["Style/garden.png", join(root, "Style", "garden.png")]);
+  assert.equal(real.length, 1, "two spellings of one picture are one reference");
+  assert.match(real[0]!, /Style\/garden\.png$/);
+  for (const [path, refusal] of [
+    [join(outside, "away.png"), /not inside this folder/], ["../away.png", /not inside this folder/], ["linked.png", /not an ordinary file/],
+    [".amplefile/hidden.png", /not an ordinary file/], ["notes.txt", /not a PNG, JPEG, WebP, or GIF/], ["missing.png", /no picture/],
+    ["huge.png", /larger than 20 MB/],
+  ] as const) await assert.rejects(checkReferencePictures(root, [path]), refusal, path);
+  await assert.rejects(checkReferencePictures(root, Array.from({ length: 5 }, () => "Style/garden.png")), /at most 4/);
+
+  const asked: CodexPictureRequest[] = [];
+  const codex = { ready: async () => true, make: async (request: CodexPictureRequest) => {
+    asked.push(request);
+    return { bytes: png(8, 4), mimeType: "image/png", model: { provider: "codex", id: "gpt-codex", name: "Codex" } };
+  } };
+  const tool = createImageGenerationTool({ root, keys: memoryImageKeys(), codex });
+  assert.equal((tool.parameters as any).properties.references.maxItems, 4);
+  const made = await tool.execute({ prompt: "A garden in this style", references: ["Style/garden.png"], path: "garden.png" }, { signal: new AbortController().signal, cwd: root, callId: "call-1" });
+  assert.match(made.content[0]!.type === "text" ? made.content[0]!.text : "", /with Codex \(codex\)\. Saved it to garden\.png/);
+  assert.deepEqual(asked.map(request => [request.prompt, request.references, request.callId, request.shape]), [["A garden in this style", real, "call-1", "square"]]);
+  assert.deepEqual(await readFile(join(root, "garden.png")), png(8, 4));
+  await assert.rejects(tool.execute({ prompt: "x", references: "Style/garden.png" }, { signal: new AbortController().signal, cwd: root }), /list of picture paths/);
 });
 
 test("invalid image paths are refused before requesting a picture", async t => {

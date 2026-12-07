@@ -10,7 +10,8 @@
 import { providerStatusLabel } from "../../shared/model-defaults.js";
 import { isHarnessApp, isManagedApp, usesHarnessTerminal, type SetupRequest } from "../../shared/harness-setup.js";
 import { normalizeWorkerInstructions } from "../agent/worker-instructions.js";
-import { chooseImageModel, listImageModels } from "../agent/image-generation-tool.js";
+import { chooseImageRoute, codexImageModel, listImageModels } from "../agent/image-generation-tool.js";
+import { codexReady } from "../engine/codex-pictures.js";
 import { imageProviderList, imageProviderName, isImageProviderId } from "../agent/image-provider-keys.js";
 import { normalizeImageModelChoice } from "../agent/image-model-preference.js";
 import { ampleFileAgentRoot, ampleFileAgentScopeId } from "../state-paths.js";
@@ -65,7 +66,8 @@ export async function handleAiModelRoutes({ state, req, res, url, method }: Loca
     return true;
   }
   // Settings → AI Models → Image Model: one choice for every Worker and the
-  // AmpleFile Agent; null is Automatic. Image providers are machine-wide.
+  // AmpleFile Agent; null is Automatic. Image providers are machine-wide, and
+  // Codex is a choice while it is Ready.
   if (method === "GET" && url.pathname === "/api/agent/image-models") {
     sendJson(res, await imageModelSettings(state));
     return true;
@@ -77,9 +79,11 @@ export async function handleAiModelRoutes({ state, req, res, url, method }: Loca
     } else {
       const model = normalizeImageModelChoice(body.model);
       if (!model) throw badRequest("Choose an image model, or null for Automatic.");
-      const models = await listImageModels(state.imageKeys);
+      const { models } = await imageModelSettings(state);
       if (!models.some((item) => item.provider === model.provider && item.id === model.id)) {
-        throw badRequest("That image model's provider has no API key. Add one first, or choose another.");
+        throw badRequest(model.provider === codexImageModel.provider
+          ? "Codex is not ready. Sign in to Codex in AI Providers first, or choose another."
+          : "That image model's provider has no API key. Add one first, or choose another.");
       }
       await state.imageModelPreference.set(model);
     }
@@ -195,12 +199,21 @@ export async function saveWorkerInstructions(
   publishControlHint(state, "models");
 }
 
+/** Codex is Ready on this Mac; false while the Engine is not running. */
+async function codexPicturesReady(state: LocalApiState): Promise<boolean> {
+  const choices = state.engine?.choices;
+  return choices ? codexReady(await choices.list().catch(() => [])) : false;
+}
+
 async function imageModelSettings(state: LocalApiState) {
   const summary = (model: { provider: "openai" | "google"; id: string; name: string }) => ({
     provider: model.provider, providerName: imageProviderName(model.provider), id: model.id, name: model.name,
   });
-  const models = (await listImageModels(state.imageKeys)).map(summary);
-  const automatic = await chooseImageModel(state.imageKeys).then(summary, () => null);
+  const codex = { ...codexImageModel, providerName: "Codex" };
+  const ready = await codexPicturesReady(state);
+  const models = [...(ready ? [codex] : []), ...(await listImageModels(state.imageKeys)).map(summary)];
+  const automatic = await chooseImageRoute(state.imageKeys, async () => ready)
+    .then(route => route.kind === "codex" ? codex : summary(route.model), () => null);
   const selected = await state.imageModelPreference.get();
   return {
     selected: selected ?? null,

@@ -1,8 +1,19 @@
-import type { CSSProperties, ReactNode } from "react";
+import { useCallback, type CSSProperties, type ReactNode } from "react";
 
 import { ConnectedFolderIconGlyph } from "../chrome/common";
 import type { FolderLook } from "./FileEntries";
 import type { ConnectedFolderIconOption } from "../../connected-folder-icons";
+import { useConnectedFolderIdentityResolver } from "../../lib/connected-folder-appearance-context";
+import type { ConnectedFolderCustomizationMap, ConnectedFolderSummary } from "../../types";
+
+/** A Connected Folder's folder look: its color, and the icon chosen in Customize, if one was. */
+export function useFolderLook(customizations: ConnectedFolderCustomizationMap) {
+  const resolveIdentity = useConnectedFolderIdentityResolver();
+  return useCallback((target: ConnectedFolderSummary): FolderLook => {
+    const identity = resolveIdentity(target, customizations);
+    return { color: identity.color, symbol: customizations[target.id]?.iconName ? identity.Icon : null };
+  }, [resolveIdentity, customizations]);
+}
 
 /**
  * A Connected Folder's folder in its own color, with the icon chosen in Customize

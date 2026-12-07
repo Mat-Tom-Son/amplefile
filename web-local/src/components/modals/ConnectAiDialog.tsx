@@ -19,7 +19,7 @@ export function ConnectAiDialog({ onClose, onConnected, fixtureMode = false }: {
         </div>
         {connected ? (
           <div className="connect-ai-dialog-done">
-            <p className="onboarding-connected" role="status"><Check size={18} aria-hidden="true" />Default Model set to {connected.modelName} via {connected.appName}.</p>
+            <p className="onboarding-connected" role="status"><Check size={18} aria-hidden="true" />Worker Model set to {connected.modelName} via {connected.appName}.</p>
             <div className="connect-ai-key-actions"><button className="ui-control ui-control--primary" type="button" autoFocus onClick={onClose}>Done</button></div>
           </div>
         ) : (

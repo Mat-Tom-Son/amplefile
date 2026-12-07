@@ -14,10 +14,12 @@ test("distributed icon artwork has accessible credits and matching packaged noti
   const builder = require("../electron-builder.desktop.cjs");
   assert.ok(builder.files.includes("THIRD_PARTY_NOTICES.md"), "installer must carry artwork notices");
   const document = new JSDOM(renderToStaticMarkup(createElement(IconCredits))).window.document;
-  const disclosure = document.querySelector("details");
+  const disclosure = document.querySelector(".icon-credits");
   assert.ok(disclosure);
-  assert.equal(disclosure.open, false);
-  assert.equal(disclosure.querySelector("summary")?.textContent, "Icon Credits");
+  const toggle = disclosure.querySelector("button")!;
+  assert.equal(toggle.textContent, "Icon Credits");
+  assert.equal(toggle.getAttribute("aria-expanded"), "false", "the credits start closed");
+  assert.ok(document.getElementById(toggle.getAttribute("aria-controls")!)?.hasAttribute("inert"), "a closed list is out of reach");
   assert.match(disclosure.textContent ?? "", /vscode-icons by Roberto Huertas and contributors/);
   const links = [...disclosure.querySelectorAll("a")];
   assert.ok(links.length >= 2);

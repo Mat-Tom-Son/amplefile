@@ -57,7 +57,7 @@ export function ConnectAi({ onConnected, fixtureMode = false }: {
   const shown = open ?? (anyReady ? null : harnesses?.[0]?.id ?? null);
   return <div className="connect-ai connect-harness">
     {harnesses?.length ? <p className="connect-ai-hint">{anyReady
-      ? "Choose the app for your default model."
+      ? "Choose the app for your Worker Model."
       : "Install an AI agent app and sign in. AmpleFile checks again when you return."}</p> : null}
     {!harnesses && checking && !loadError ? <p className="connect-ai-loading" role="status"><Loader2 className="spin" size={16} aria-hidden="true" />Loading AI Agent Apps…</p> : null}
     {harnesses?.length === 0 && !checking && !loadError && <SettingsEmpty>{tourCopy.apps.empty}</SettingsEmpty>}
