@@ -868,7 +868,9 @@ test("Connected Folder unregister suspends automation authority", async () => {
 
 test("automation runs drive live chat hops with receipts, stop honestly, and refuse after shutdown", async () => {
   const sandbox = await mkdtemp(join(tmpdir(), "amplefile-act-automation-run-test-"));
-  const chats = await startFakeEngineChats(holdOrFail(0));
+  // This hop stays live until Stop interrupts it, even when the host is busy.
+  const dispatched = Promise.withResolvers<string>();
+  const chats = await startFakeEngineChats((_id, _send, turn) => dispatched.resolve(turn.text));
   const api = await startLocalApi({
     port: 0,
     stateBase: join(sandbox, "state"),
@@ -912,15 +914,17 @@ test("automation runs drive live chat hops with receipts, stop honestly, and ref
 
     const run = api.automations.runNow(automationId, { requestId: "req-run-now" });
     // The hop dispatches a real turn into a fresh Chat in the target Connected Folder.
-    await waitForAsync(async () => {
-      const conversations = await facade.listConversations({ connectedFolder: connectedFolder.connectedFolder.id });
-      if (!conversations.conversations.length) return false;
-      const status = await facade.conversationStatus({
-        connectedFolder: connectedFolder.connectedFolder.id,
-        conversationId: conversations.conversations[0]!.id,
-      });
-      return status.state === "running";
-    }, 60_000);
+    const assignment = await Promise.race([dispatched.promise, run.then(result => {
+      throw new Error(`Automation ended before dispatching its Chat: ${JSON.stringify(result)}`);
+    })]);
+    assert.match(assignment, /(^|\n)\/hold\b/);
+    const conversations = await facade.listConversations({ connectedFolder: connectedFolder.connectedFolder.id });
+    assert.equal(conversations.conversations.length, 1);
+    const status = await facade.conversationStatus({
+      connectedFolder: connectedFolder.connectedFolder.id,
+      conversationId: conversations.conversations[0]!.id,
+    });
+    assert.equal(status.state, "running");
 
     // The ledger's History-restore fence (conflict rule 7): while this run is
     // active, a whole–Connected Folder restore of the files hop's target Connected Folder refuses
@@ -975,7 +979,6 @@ test("automation runs drive live chat hops with receipts, stop honestly, and ref
 
     closed = true;
     await api.close();
-    await chats.close();
     await assert.rejects(
       () => api.automations.runNow(automationId),
       (error: unknown) => (error as { code?: string }).code === "SERVICE_DAMAGED"
@@ -984,6 +987,7 @@ test("automation runs drive live chat hops with receipts, stop honestly, and ref
     );
   } finally {
     if (!closed) await api.close();
+    await chats.close();
     await rm(sandbox, { recursive: true, force: true });
   }
 });
