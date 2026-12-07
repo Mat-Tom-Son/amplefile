@@ -595,7 +595,10 @@ other surface.
       them, which is why it renames on one disk, and why across disks an
       original stays where it was, with the reason, when it has an extended
       attribute or a hide or lock flag its copy lacks, when it has a Mac
-      access control list, or when its extra metadata could not be read.
+      access control list, or when its extra metadata could not be read. On
+      Linux the same check compares each file, folder and symbolic link,
+      including its extended attributes, POSIX access rules and inode flags.
+      A link is checked without following its target.
     - **Where items go.** Nothing is copied, moved, compressed, or extracted
       into a nested Connected Folder named through its parent, or into a
       folder inside one: the window opens a nested Connected Folder as

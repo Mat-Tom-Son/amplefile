@@ -3,19 +3,22 @@ import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { basename, dirname, join, relative } from "node:path";
 
+import { linuxCopyLacks } from "./linux-file-metadata.js";
+
 /**
- * What a Mac item has besides its contents that a copy made by this app does
+ * What an item has besides its contents that a copy made by this app does
  * not carry (src/local/file-transfer.ts): extended attributes, which hold a
  * resource fork, Finder tags and comments, and a download's quarantine mark,
  * and the flags that hide or lock it. A move across disks copies, so before
  * its original goes, each entry of the original is compared with its copy
  * here, and the original is kept when the copy lacks something it has.
  *
- * The system's own tools are asked, without a shell: `/usr/bin/xattr` for
+ * Linux compares extended attributes (including binary POSIX ACLs) and inode
+ * flags on pinned files, folders and links. An unreadable entry keeps the source.
+ * On macOS the system's own tools are asked, without a shell: `/usr/bin/xattr` for
  * the attributes, `/usr/bin/stat` for the flags, and `/bin/ls` for access
  * control lists. An original stays when its metadata cannot be verified or
- * any entry has an ACL, which the copy engine does not carry. Elsewhere than
- * on the Mac nothing is asked.
+ * any entry has a Mac ACL, which the copy engine does not carry.
  *
  * A disk with no extended attributes of its own (FAT, exFAT) has macOS keep
  * a file's in a companion beside it, named `._file`. The companion is that
@@ -63,13 +66,22 @@ export type MissingExtras = { path: string; name: string } | { unknown: string }
  * contents with the same entries of `copy`.
  */
 export async function extrasCopyLacks(source: string, copy: string, entries: readonly string[]): Promise<MissingExtras> {
-  if (checkedPlatform !== "darwin") return null;
+  if (checkedPlatform !== "darwin" && checkedPlatform !== "linux") return null;
   if (entries.length > limits.maxEntries) return { unknown: `it holds more than ${limits.maxEntries.toLocaleString()} items` };
-  if (entries.some((path) => path.includes("\n"))) return { unknown: "one of its names has a line break in it" };
+  if (checkedPlatform === "darwin" && entries.some((path) => path.includes("\n"))) return { unknown: "one of its names has a line break in it" };
   const present = new Set(entries);
   const deadline = Date.now() + limits.totalTimeoutMs;
   for (const batch of batches(entries)) {
     if (Date.now() > deadline) return { unknown: "the check took too long" };
+    if (checkedPlatform === "linux") {
+      try {
+        const timeout = Math.min(limits.callTimeoutMs, deadline - Date.now());
+        if (timeout <= 0) return { unknown: "the check took too long" };
+        const missing = await linuxCopyLacks(source, copy, batch.map((path) => relative(source, path)), timeout);
+        if (missing) return { path: batch[missing.index]!, name: missing.name };
+      } catch { return { unknown: "the system did not answer" }; }
+      continue;
+    }
     const asked: string[] = [];
     for (const path of batch) {
       if (!isCompanionOf(path, present) || !await hasAppleDoubleHeader(path)) asked.push(path);
@@ -120,7 +132,7 @@ async function hasAppleDoubleHeader(path: string): Promise<boolean> {
 
 /** What an attribute is, in a person's words. */
 export function extraInWords(name: string): string {
-  if (name === "flags") return "a flag that hides or locks it";
+  if (name === "flags") return process.platform === "linux" ? "a filesystem flag" : "a flag that hides or locks it";
   if (name === "ACL") return "additional access rules";
   if (name === "com.apple.ResourceFork") return "a resource fork";
   if (name === "com.apple.metadata:_kMDItemUserTags") return "Finder tags";

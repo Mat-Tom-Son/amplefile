@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, symlink, utimes, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rename, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import test from "node:test";
@@ -179,7 +179,7 @@ test("a plain original that only partly goes counts as moved, is said to be part
   t.after(unlock);
   try {
     // Simulate a restriction encountered only at removal time. The ordinary ACL preflight is covered below.
-    setAttributeCheckForTests({ platform: "linux" });
+    setAttributeCheckForTests({ platform: "win32" });
     t.after(() => setAttributeCheckForTests(null));
     atBoundary(t, "remove", () => run("/bin/chmod", ["+a", "everyone deny delete_child", join(plain, "proj", "sub")]));
     const moved = await transfer(call, { mode: "move", operationId: "partly", sources: [onDisk(join(plain, "proj"))], target: inFolder(work, "") });
@@ -208,6 +208,55 @@ test("a plain original that only partly goes counts as moved, is said to be part
   } finally {
     await unlock();
   }
+});
+
+test("a Linux move across two filesystems keeps originals with binary xattrs, access or default ACLs, and inode flags", { skip: process.platform !== "linux" }, async (t) => {
+  const { call, sandbox } = await sandboxApi(t);
+  const work = await connectedFolder(call, "Work");
+  const plain = await mkdtemp("/dev/shm/amplefile-move-metadata-").catch(() => null);
+  if (!plain) return t.skip("The second temporary filesystem /dev/shm is unavailable.");
+  t.after(() => rm(plain, { recursive: true, force: true }));
+  if ((await lstat(plain)).dev === (await lstat(sandbox)).dev) return t.skip("The test needs two distinct filesystems.");
+  for (const name of ["tagged", "access", "flagged"]) await writeFile(join(plain, name), name);
+  await mkdir(join(plain, "defaults"));
+  await mkdir(join(plain, "links"));
+  await symlink(join(plain, "tagged"), join(plain, "links", "outside"));
+  await symlink("missing", join(plain, "links", "dangling"));
+  const setup = await run("/usr/bin/python3", ["-I", "-S", "-c", `
+import array, errno, fcntl, os, struct, sys
+os.chdir(sys.argv[1])
+try:
+    os.setxattr("tagged", "user.amplefile.test", bytes(range(256)))
+    acl = struct.pack("<I", 2) + b"".join(struct.pack("<HHI", tag, perm, uid) for tag, perm, uid in
+        [(1, 6, 0xffffffff), (2, 4, 65534), (4, 0, 0xffffffff), (16, 4, 0xffffffff), (32, 0, 0xffffffff)])
+    os.setxattr("access", "system.posix_acl_access", acl)
+    os.setxattr("defaults", "system.posix_acl_default", acl)
+    with open("flagged", "rb") as file:
+        flags = array.array("l", [0])
+        fcntl.ioctl(file, 0x80006601 | (flags.itemsize << 16), flags, True)
+        flags[0] |= 0x40  # FS_NODUMP_FL
+        fcntl.ioctl(file, 0x40006602 | (flags.itemsize << 16), flags)
+except OSError as error:
+    if error.errno not in (errno.ENOTTY, errno.EOPNOTSUPP):
+        raise
+    print("unsupported")
+`, plain]);
+  if (setup.stdout.trim() === "unsupported") return t.skip("The test filesystem needs xattrs, POSIX ACLs and inode flags.");
+  const keep = ["tagged", "access", "defaults", "flagged"];
+  const moved = await transfer(call, { mode: "move", sources: [...keep, "links"].map(name => onDisk(join(plain, name))), target: inFolder(work, "") });
+  assert.equal(moved.status, 200, JSON.stringify(moved.body));
+  assert.deepEqual(moved.body!.notRemoved, keep.map(name => onDisk(join(plain, name)).path));
+  assert.deepEqual(moved.body!.moves.map((move: { to: string }) => move.to), ["links"]);
+  for (const [index, reason] of [/extra information.*user.amplefile.test/, /additional access rules/, /additional access rules/, /filesystem flag/].entries()) {
+    assert.match(moved.body!.failures[index].error, reason);
+  }
+  assert.deepEqual((await readdir(plain)).sort(), keep.sort());
+  for (const name of ["tagged", "access", "flagged"]) {
+    assert.equal(await readFile(join(plain, name), "utf8"), name);
+    assert.equal(await readFile(join(work.connectedFolderRoot, name), "utf8"), name);
+  }
+  assert.equal(await readlink(join(work.connectedFolderRoot, "links", "outside")), join(plain, "tagged"));
+  assert.equal(await readlink(join(work.connectedFolderRoot, "links", "dangling")), "missing");
 });
 
 test("across disks, an original with something its copy does not carry stays where it was, and the answer says what", { skip: process.platform !== "darwin" && "extended attributes and flags are read the Mac's way" }, async (t) => {

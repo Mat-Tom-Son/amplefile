@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rename, rm, symlink, utimes, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, mkdtemp, open, readdir, readFile, readlink, realpath, rename, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -450,6 +450,37 @@ test("an original and its copy match only while each still holds what the other 
   assert.equal(await treesMatch(original, join(root, "not-there")), false);
 });
 
+test("Linux metadata comparison checks binary values on pinned trees and refuses a substituted link in the path", { skip: process.platform !== "linux" }, async (t) => {
+  const root = await folder(t);
+  for (const name of ["source", "copy"]) {
+    await mkdir(join(root, name, "nested"), { recursive: true });
+    await writeFile(join(root, name, "nested", "line\nbreak"), "text");
+  }
+  const held = await open(root, "r");
+  t.after(() => held.close());
+  const source = `/proc/self/fd/${held.fd}/source`;
+  const copy = `/proc/self/fd/${held.fd}/copy`;
+  const leaf = join("nested", "line\nbreak");
+  const paths = [source, join(source, leaf)];
+  const set = (name: string, value: string) => exec("/usr/bin/python3", ["-I", "-S", "-c", `
+import errno, os, sys
+try:
+    os.setxattr(sys.argv[1], "user.amplefile.value", bytes.fromhex(sys.argv[2]))
+except OSError as error:
+    if error.errno != errno.EOPNOTSUPP:
+        raise
+    print("unsupported")
+`, join(root, name, leaf), value]);
+  if ((await set("source", "00ff00")).stdout.trim() === "unsupported") return t.skip("The test filesystem needs extended attributes.");
+  await set("copy", "00ff01");
+  assert.deepEqual(await extrasCopyLacks(source, copy, paths), { path: join(source, leaf), name: "user.amplefile.value" });
+  await set("copy", "00ff00");
+  assert.equal(await extrasCopyLacks(source, copy, paths), null);
+  await rename(join(root, "copy", "nested"), join(root, "copy", "elsewhere"));
+  await symlink("elsewhere", join(root, "copy", "nested"));
+  assert.deepEqual(await extrasCopyLacks(source, copy, paths), { unknown: "the system did not answer" });
+});
+
 test("what an item has besides its contents is read from the system, and what cannot be read is not taken as nothing", { skip: process.platform !== "darwin" && "extended attributes and flags are read the Mac's way" }, async (t) => {
   const root = await realpath(await folder(t));
   t.after(() => setAttributeCheckForTests(null));
@@ -494,7 +525,7 @@ test("what an item has besides its contents is read from the system, and what ca
   setAttributeCheckForTests({ maxEntries: 2 });
   assert.deepEqual(await extrasCopyLacks(source, copy, [source, join(source, "plain.txt"), join(source, "sub")]), { unknown: "it holds more than 2 items" });
   // Elsewhere than on the Mac nothing is asked.
-  setAttributeCheckForTests({ platform: "linux" });
+  setAttributeCheckForTests({ platform: "win32" });
   assert.equal(await extrasCopyLacks(source, join(root, "nowhere"), [join(source, "sub", "tagged.txt")]), null);
 
   assert.equal(extraInWords("com.apple.ResourceFork"), "a resource fork");

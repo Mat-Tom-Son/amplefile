@@ -327,7 +327,11 @@ How the item leaves depends on the disk:
   compared byte for byte), the copy holds all of it, no folder in it that
   holds something, nor the folder it is in, is read-only, and the copy
   lacks no extended attribute or hide or lock flag the original has.
-  A Mac original with an access control list stays as well. The host asks
+  On Linux the host compares the original’s extended attributes (including
+  access rules and a folder’s default POSIX ACL), their complete values, and
+  inode flags with the copy, opening each file, folder and link by its identity.
+  A Linux original stays if the copy lacks any of these. A Mac original
+  with an access control list stays as well. On Mac the host asks
   `/usr/bin/xattr`, `/usr/bin/stat`, and `/bin/ls` under a bound and a time
   limit. It keeps originals whose extra metadata it cannot check. The
   checks leave out Finder's `.DS_Store` inside a folder. Inside the journaled

@@ -1,12 +1,12 @@
-import { execFile, spawn } from "node:child_process";
+import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { once } from "node:events";
 import { constants, lstatSync, renameSync, unlinkSync, type BigIntStats } from "node:fs";
 import { access, link, open, type FileHandle } from "node:fs/promises";
 import { dirname, extname, isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 
 import { assertOutsideNestedFolders, resolveConnectedFolderPath, withConnectedFolderHistoryOperation } from "../connected-folder.js";
+import { runLinuxFileMetadata } from "../linux-file-metadata.js";
 import { ordinaryDirectoryRoot, withOrdinaryDirectory } from "../ordinary-directory.js";
 import { generatedImageExtensions } from "./generated-image-store.js";
 
@@ -68,28 +68,10 @@ async function preserveMacImageMetadata(original: BigIntStats, staged: FileHandl
   await staged.truncate(0);
 }
 
-// Python's Linux xattr functions operate directly on inherited descriptors, including
-// POSIX ACLs stored as system.posix_acl_access. The interpreter loads only its stdlib.
 const linuxImageMetadata = `
-import array, errno, fcntl, os, stat
-
-def attributes(fd):
-    return {name: os.getxattr(fd, name) for name in os.listxattr(fd)}
-
 def identity(fd):
     info = os.fstat(fd)
     return info.st_uid, info.st_gid, info.st_mode
-
-def flags(fd):
-    # FS_IOC_GETFLAGS from linux/fs.h; the ioctl is sized as a native long.
-    buffer = array.array("l", [0])
-    try:
-        fcntl.ioctl(fd, 0x80006601 | (buffer.itemsize << 16), buffer, True)
-    except OSError as error:
-        if error.errno in (errno.ENOTTY, errno.EOPNOTSUPP):
-            return None
-        raise
-    return buffer[0]
 
 source, staged = 3, 4
 if flags(source) != flags(staged):
@@ -117,13 +99,7 @@ async function preserveLinuxImageMetadata(target: string, original: BigIntStats,
     try {
       const info = await source.stat({ bigint: true });
       if (info.dev !== original.dev || info.ino !== original.ino || info.ctimeNs !== original.ctimeNs) throw destinationChanged();
-      const child = spawn("/usr/bin/python3", ["-I", "-S", "-c", linuxImageMetadata], {
-        stdio: ["ignore", "ignore", "ignore", source.fd, staged.fd],
-        env: { LC_ALL: "C", PATH: "/usr/bin:/bin" },
-        timeout: 15_000, killSignal: "SIGKILL",
-      });
-      const [status] = await once(child, "close");
-      if (status !== 0) throw new Error("Incomplete metadata copy.");
+      await runLinuxFileMetadata(linuxImageMetadata, [source.fd, staged.fd], [], 15_000);
     } finally { await source.close(); }
   } catch (cause) {
     throw new Error("Could not preserve the existing image’s Linux file information. Choose a new file name.", { cause });
