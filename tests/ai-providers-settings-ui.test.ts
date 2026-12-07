@@ -21,7 +21,7 @@ interface Request {
   finish: (body: unknown, status?: number) => void;
 }
 
-async function setup(t: TestContext, harnesses: AgentHarness[] = []) {
+async function setup(t: TestContext, harnesses: AgentHarness[] | ((path: string) => Promise<AgentHarness[]> | AgentHarness[]) = []) {
   const dom = await createDomHarness();
   const previous = globalThis.fetch;
   const requests: Request[] = [];
@@ -35,7 +35,10 @@ async function setup(t: TestContext, harnesses: AgentHarness[] = []) {
         for (const { id } of JSON.parse(String(init.body)).subscriptions) controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ subscriptionId: id, ready: true })}\n\n`));
       },
     })));
-    if (String(input).startsWith("/api/agent/apps") && init.method !== "POST") return Promise.resolve(Response.json({ harnesses }));
+    if (String(input).startsWith("/api/agent/apps") && init.method !== "POST") {
+      const rows = typeof harnesses === "function" ? harnesses(String(input)) : harnesses;
+      return Promise.resolve(rows).then(harnesses => Response.json({ harnesses }));
+    }
     return new Promise<Response>((resolve) => {
       requests.push({
         path: String(input), init, body: init.body ? JSON.parse(String(init.body)) : null,
@@ -67,6 +70,45 @@ async function setup(t: TestContext, harnesses: AgentHarness[] = []) {
   };
   return { dom, requests, render, finish, type, row, within, button, hint };
 }
+
+const antigravity: AgentHarness = {
+  id: "antigravity", name: "Antigravity", installed: true, ready: false, signedIn: false, models: [],
+  setupUrl: "https://example.test", signInCommand: "", installCommand: "", version: null, message: null,
+};
+
+test("reopening Connect Your AI finds a sign-in completed while the window was closed", async t => {
+  const { ConnectAi } = await import("../web-local/src/components/onboarding/ConnectAi.js");
+  let signedIn = false;
+  const ui = await setup(t, path => path.endsWith("?check=1") && signedIn
+    ? [{ ...antigravity, ready: true, signedIn: true, models: [{ id: "test", name: "Test Model" }] }] : [antigravity]);
+  const dialog = createElement(ConnectAi, { onConnected: () => {} });
+  await ui.dom.render(dialog);
+  assert.match(ui.dom.container.textContent!, /Sign In Needed/);
+  await ui.dom.render(null);
+  signedIn = true;
+  await ui.dom.render(dialog);
+  assert.match(ui.dom.container.textContent!, /Use Antigravity.*Ready · Test Model/);
+});
+
+test("returning from the browser reveals the Antigravity code field while an older status read is still in flight", async t => {
+  const operation = { id: "current", action: "signIn", phase: "working" } as const;
+  const working = { ...antigravity, setup: operation };
+  const earlier = Promise.withResolvers<AgentHarness[]>();
+  let holdRead = false;
+  const ui = await setup(t, path => {
+    if (!holdRead) return [working];
+    if (path.endsWith("?check=1")) return [{ ...working, setup: { ...operation, phase: "code" } }];
+    return earlier.promise;
+  });
+  await ui.render();
+  assert.match(ui.dom.container.textContent!, /Signing in/);
+  holdRead = true;
+  await ui.dom.act(() => { window.dispatchEvent(new window.Event("amplefile-app-setup")); });
+  await ui.dom.act(() => { window.dispatchEvent(new window.Event("focus")); });
+  assert.ok(ui.dom.container.querySelector(".harness-code input"), "the browser return shows the code field");
+  await ui.dom.act(() => { earlier.resolve([working]); });
+  assert.ok(ui.dom.container.querySelector(".harness-code input"), "the older read cannot hide the code field");
+});
 
 test("AI Providers shows what to do when a signed-in app lists no models", async t => {
   const ui = await setup(t, [{

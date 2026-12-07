@@ -45,6 +45,27 @@ test("two restored windows offer first launch once between them", async t => {
   assert.equal(document.querySelectorAll("button").length, 0);
 });
 
+test("an Antigravity sign-in started in the tour remains available in Settings and Connect Your AI", async t => {
+  const { dom, click, button } = await mount(t, "&ai=none");
+  await click("Start Tour");
+  await click("Next");
+  await click("Next");
+  const row = () => dom.container.querySelector('[data-harness-id="antigravity"]')!;
+  const field = () => row().querySelector<HTMLInputElement>("input");
+  const signIn = button("Sign In", row());
+  assert.ok(signIn);
+  await dom.act(() => signIn.click());
+  await dom.waitFor(() => Boolean(field()));
+
+  const { AiProvidersPane } = await import("../web-local/src/components/panes/AiProvidersPane.js");
+  await dom.render(createElement(AiProvidersPane, { fixtureMode: true }));
+  assert.match(field()!.labels![0]!.textContent!, /Code or full URL from the Antigravity sign-in page/);
+  const { ConnectAi } = await import("../web-local/src/components/onboarding/ConnectAi.js");
+  await dom.render(createElement(ConnectAi, { fixtureMode: true, onConnected: () => {} }));
+  assert.ok(field(), "Connect Your AI opens the row waiting for the code");
+  assert.ok(button("Cancel", row()));
+});
+
 test("the tour runs over the file manager, reveals each target, and replays from About", async t => {
   const { dom, click, title, button, requests } = await mount(t, "&appUpdates=codex");
   const cardFocused = () => document.activeElement?.matches(".fm-tour-card");

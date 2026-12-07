@@ -57,12 +57,6 @@ export function FileManagerTour({ tour, fixture, folders, hasChats, standard, fi
     }).catch(caught => { if (!controller.signal.aborted) setProblem(errorText(caught)); });
     return () => controller.abort();
   }, [step, fixture]);
-  useEffect(() => {
-    if (step !== "model") return;
-    const refresh = () => { void check(); };
-    window.addEventListener("focus", refresh);
-    return () => window.removeEventListener("focus", refresh);
-  }, [step, check]);
 
   const entry = copy[step];
   let body = entry.body;

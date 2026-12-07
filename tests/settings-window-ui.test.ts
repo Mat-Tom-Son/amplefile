@@ -400,6 +400,7 @@ test("AI Providers follows an install, retries a failure, cancels sign-in and re
   await dom.act(() => tick!());
   await click("Sign In");
   assert.deepEqual(actions[2], { app: "codex", action: "signIn" });
+  assert.match(row().textContent!, /OpenAI’s sign-in page lists AmpleFile Engine, which connects Codex to your ChatGPT plan/);
   await click("Cancel");
   assert.deepEqual(actions[3], { app: "codex", action: "cancel", id: "attempt" });
   signedIn = true;

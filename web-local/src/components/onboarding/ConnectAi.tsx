@@ -18,7 +18,7 @@ export interface ConnectedAi {
 /**
  * Connect Your AI lets a person choose a default from the setup dialog.
  * Workers run on an AI agent app
- * already on this Mac (Claude Code, Codex, Antigravity, GitHub Copilot, or Pi) with its own
+ * already on this computer (Claude Code, Codex, Antigravity, GitHub Copilot, or Pi) with its own
  * sign-in; AmpleFile bundles none and asks for no key. One that is ready is
  * one click; one that is not shows the single next step, and the list looks
  * again by itself when the person comes back to the window from installing or
@@ -53,8 +53,8 @@ export function ConnectAi({ onConnected, fixtureMode = false }: {
   // An AI agent app is usable when it is ready and has a model to start on.
   const usable = (harness: AgentHarness) => providerStatusLabel(harness) === "Ready";
   const anyReady = harnesses?.some(usable);
-  // With nothing ready, the first harness's next step is already open: there is one thing to do.
-  const shown = open ?? (anyReady ? null : harnesses?.[0]?.id ?? null);
+  const continuing = harnesses?.find(app => app.setup?.phase === "code") ?? harnesses?.find(app => app.setup?.phase === "working");
+  const shown = open ?? continuing?.id ?? (anyReady ? null : harnesses?.[0]?.id ?? null);
   return <div className="connect-ai connect-harness">
     {harnesses?.length ? <p className="connect-ai-hint">{anyReady
       ? "Choose the app for your Worker Model."

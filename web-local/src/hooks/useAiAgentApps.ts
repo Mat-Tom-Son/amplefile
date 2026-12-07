@@ -15,14 +15,14 @@ export function useAiAgentApps(fixtureMode: boolean, sidebar = false) {
   const [harnesses, setHarnesses] = useState<AgentHarness[] | null>(() => fixtureMode ? fixtureHarnesses() : null);
   const [checking, setChecking] = useState(!fixtureMode);
   const [error, setError] = useState<string | null>(null);
-  const pending = useRef<AbortController | null>(null);
+  const pending = useRef<{ controller: AbortController; refresh: boolean } | null>(null);
 
   const check = useCallback(async (refresh = true, options: { replace?: boolean; background?: boolean } = {}) => {
     if (fixtureMode) { setHarnesses(fixtureHarnesses()); return; }
-    if (pending.current && !options.replace) return;
-    pending.current?.abort();
+    if (pending.current && !options.replace && (!refresh || pending.current.refresh)) return;
+    pending.current?.controller.abort();
     const controller = new AbortController();
-    pending.current = controller;
+    pending.current = { controller, refresh };
     if (!options.background) setChecking(true);
     try {
       const result = await api<{ harnesses: AgentHarness[] }>(`/api/agent/apps${refresh ? "?check=1" : ""}`, { signal: controller.signal });
@@ -30,7 +30,7 @@ export function useAiAgentApps(fixtureMode: boolean, sidebar = false) {
     } catch (caught) {
       if (!controller.signal.aborted) setError(errorText(caught));
     } finally {
-      if (pending.current === controller) {
+      if (pending.current?.controller === controller) {
         pending.current = null;
         if (!controller.signal.aborted) setChecking(false);
       }
@@ -42,11 +42,14 @@ export function useAiAgentApps(fixtureMode: boolean, sidebar = false) {
     const read = () => { void check(false, { background: true }); };
     const refresh = () => { void check(true, { background: true }); };
     const changed = () => { void check(false, { background: true, replace: true }); };
-    read();
+    let mounted = true;
+    // Show the snapshot immediately, then pick up sign-in completed while setup was closed.
+    void check(false, { background: true }).then(() => { if (mounted && !sidebar && !fixtureMode) refresh(); });
     const onFocus = sidebar ? read : refresh;
+    const onVisible = () => { if (document.visibilityState === "visible") onFocus(); };
     window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("amplefile-app-setup", changed);
-    const timer = window.setInterval(working || sidebar ? read : refresh, working ? 2000 : sidebar ? 30_000 : 5000);
     // The Engine looks up a harness's newest version only on a full check, so the sidebar
     // asks for one soon after launch and then rarely; its other polls only read.
     const firstCheck = sidebar && !fixtureMode ? window.setTimeout(refresh, 15_000) : undefined;
@@ -55,15 +58,22 @@ export function useAiAgentApps(fixtureMode: boolean, sidebar = false) {
       if (hint === "models" || hint === "reset") read();
     });
     return () => {
-      pending.current?.abort(); pending.current = null;
+      mounted = false;
+      pending.current?.controller.abort(); pending.current = null;
       unsubscribe?.();
       window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("amplefile-app-setup", changed);
-      window.clearInterval(timer);
       window.clearTimeout(firstCheck);
       window.clearInterval(checks);
     };
-  }, [check, fixtureMode, sidebar, working]);
+  }, [check, fixtureMode, sidebar]);
+
+  useEffect(() => {
+    const poll = () => { void check(!working && !sidebar, { background: true }); };
+    const timer = window.setInterval(poll, working ? 2000 : sidebar ? 30_000 : 5000);
+    return () => window.clearInterval(timer);
+  }, [check, sidebar, working]);
 
   const rows: SetupRow[] | null = harnesses?.map(app => ({
     ...app, fixture: fixtureMode,

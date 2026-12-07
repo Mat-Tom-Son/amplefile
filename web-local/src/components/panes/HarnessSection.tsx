@@ -30,7 +30,8 @@ export function HarnessHelp({ harness, compact = false, embedded = false }: { ha
   const showSetupAction = Boolean(working || (!harness.update && status !== "Ready") || (status === "Sign In Needed" && !updating));
   const stateLabel = working ? (setup.action === "install" ? copy.installing(setup.percent) : copy.signingIn) : status;
   const failureText = action === "install" ? copy.installFailed : copy.signInFailed;
-  const account = copy.accounts[id as keyof typeof copy.accounts];
+  const codexSignIn = id === "codex" && action === "signIn" && (harness.signedIn === false || working);
+  const account = codexSignIn ? copy.codexSignIn : copy.accounts[id as keyof typeof copy.accounts];
 
   useEffect(() => { setCode(""); setError(""); setNotice(""); }, [action, status, setup?.id]);
   useEffect(() => {

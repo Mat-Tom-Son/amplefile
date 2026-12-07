@@ -107,7 +107,7 @@ test("with no harness ready, the first one's next step is open, and coming back 
   assert.match(first.textContent!, /Not Installed.*Uses a Claude account.*Copy.*install-claudeAgent/);
   assert.doesNotMatch(document.body.textContent!, /sign-in-codex/);
   await dom.act(() => document.querySelector<HTMLButtonElement>('[data-harness-id="codex"] button')!.click());
-  assert.match(document.querySelector('[data-harness-id="codex"]')!.textContent!, /Uses a ChatGPT account.*Sign In/);
+  assert.match(document.querySelector('[data-harness-id="codex"]')!.textContent!, /OpenAI’s sign-in page lists AmpleFile Engine.*your ChatGPT plan.*Sign In/);
 
   installed = true;
   await dom.act(() => { window.dispatchEvent(new window.Event("focus")); });

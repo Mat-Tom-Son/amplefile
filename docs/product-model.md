@@ -1214,8 +1214,11 @@ Installed**, or **Not Ready**), then its action in one column of equal-width
 buttons. Hovering over the name shows the installed version.
 **Install** downloads Codex or Antigravity through the Engine. An installed
 app can go straight to **Sign In**. The row shows download progress and
-offers **Cancel**. Codex and Antigravity sign in through the system browser. Codex receives the ChatGPT
-callback on this Mac. When Google gives a code, enter it in the Antigravity row.
+offers **Cancel**. Codex and Antigravity sign in through the system browser. For a managed
+Codex sign-in, OpenAI’s consent page names AmpleFile Engine and asks to use the person’s
+ChatGPT plan. The callback returns to this computer. For Antigravity, paste the code or
+the full sign-in page URL into its row. When the provider is ready, setup closes the code
+field automatically. An unfinished sign-in can be continued in Settings or Connect Your AI.
 GitHub Copilot’s **Install** uses the ACP Registry and the Engine’s npm.
 Its row shows **Installing…** and **Cancel** while npm runs. **Sign In** opens
 the installed Copilot CLI in Terminal.
