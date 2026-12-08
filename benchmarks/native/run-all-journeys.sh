@@ -276,7 +276,7 @@ journey engine-lifetime 1280x800 "$smoke" --engine-lifetime "$build/amplefile-en
 journey window-recorder self "$build/record_journeys" "$build" '{evidence}'
 
 for mode in setup questions accessible-question pictures; do
-    journey "window-recorder-$mode" self "$build/record_journeys" '{evidence}' "--$mode-only"
+    journey "window-recorder-$mode" self "$build/record_journeys" "$build" '{evidence}' "--$mode-only"
 done
 for mode in dialog-motion panel-motion pointer-feedback; do
     journey "window-$mode" self window_pilot "--$mode" "$build/amplefile-desktop"
