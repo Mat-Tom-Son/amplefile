@@ -102,7 +102,7 @@ window_pilot() {
 
 drive_reference() {
     mkdir "$evidence"
-    "$smoke" --reference-display "$evidence" "$evidence/reference.png"
+    "$smoke" "$1" "$evidence" "$evidence/reference.png"
 }
 
 folder_actions() (
@@ -110,7 +110,7 @@ folder_actions() (
     AMPLEFILE_CONTENT_DIR=$(mktemp -d /dev/shm/amplefile-journey.XXXXXX)
     trap 'rm -rf -- "$AMPLEFILE_CONTENT_DIR"' EXIT
     mkdir "$evidence"
-    "$smoke" --folder-actions-display "$evidence"
+    "$smoke" "$1" "$evidence"
 )
 
 request_work() {
@@ -265,14 +265,14 @@ fi
 
 # window/README.md and the per-feature READMEs in product-parity.
 journey window-smoke 1280x800 drive_smoke --isolated-display
-journey window-folder-actions 1280x800 folder_actions
+journey window-folder-actions 1280x800 folder_actions --folder-actions-display
 for mode in file-navigation background-menu open-with engine-crash trash child-chats chat-focus \
     still-running tray archives watch rich-links long-chat tour setup pictures attach; do
     journey "window-$mode" 1280x800 drive_smoke "--$mode-display"
 done
 journey window-questions 1440x900 drive_smoke --questions-display
 journey window-questions-accessible 1440x900 drive_smoke --questions-accessible-display
-journey window-reference 1920x1200 drive_reference
+journey window-reference 1920x1200 drive_reference --reference-display
 journey engine-lifetime 1280x800 "$smoke" --engine-lifetime "$build/amplefile-engine" '{evidence}'
 journey window-recorder self "$build/record_journeys" "$build" '{evidence}'
 
