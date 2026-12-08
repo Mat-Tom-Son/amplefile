@@ -687,6 +687,17 @@ fn peer(mode: &str) {
                             "active permission for {kind}"
                         );
                     }
+                    let shell = std::process::Command::new("/bin/sh")
+                        .args(["-c", "printf 'shell ran\n' > acp-shell.txt"])
+                        .status()
+                        .unwrap();
+                    assert!(shell.success());
+                    let mut edited = fs::OpenOptions::new()
+                        .create(true)
+                        .append(true)
+                        .open("acp-edit.txt")
+                        .unwrap();
+                    writeln!(edited, "{session}").unwrap();
                     note(
                         "session/update",
                         json!({"sessionId":session,"update":{"sessionUpdate":"tool_call","toolCallId":"action","title":"Read","status":"in_progress"}}),
@@ -1434,6 +1445,28 @@ fn collaboration_suite() {
                 .iter()
                 .any(|v| v.id == "action" && v.status == "succeeded")
         );
+        if matches!(h, Harness::Copilot | Harness::Antigravity) {
+            let mut continued = request(&docs, h, "interactive");
+            continued.chat_id = finish.request.chat_id.clone();
+            let resumed = engine.start_worker(continued, &a.id).unwrap();
+            let terminal = wait(&engine, resumed.request.id, |r| {
+                assert!(r.interaction.is_none(), "{r:?}");
+                r.status.is_terminal()
+            });
+            assert_eq!(terminal.status, TurnStatus::Succeeded, "{terminal:?}");
+            assert_eq!(terminal.session_id, finish.session_id);
+            assert_eq!(
+                fs::read_to_string(docs.join("acp-shell.txt")).unwrap(),
+                "shell ran\n"
+            );
+            let session = finish.session_id.as_deref().unwrap();
+            assert_eq!(
+                fs::read_to_string(docs.join("acp-edit.txt")).unwrap(),
+                format!("{session}\n{session}\n")
+            );
+            fs::remove_file(docs.join("acp-edit.txt")).unwrap();
+            fs::remove_file(docs.join("acp-shell.txt")).unwrap();
+        }
     }
     println!(
         "PASS live harness questions and streamed tool outcomes without approval cards for all five protocol fixtures."
@@ -1621,7 +1654,7 @@ fn collaboration_suite() {
     let recovered = reopened.request(child.request_id.as_deref().unwrap()).unwrap();
     assert_eq!(recovered["record"]["state"], "done");
     assert_eq!(recovered["results"], result["results"]);
-    assert_eq!(reopened.requests(Some(&a.id)).unwrap().len(), 6);
+    assert_eq!(reopened.requests(Some(&a.id)).unwrap().len(), 8);
     println!(
         "PASS machine-local Agent Chat, request lineage, folder-scoped handoff, report file digest, exactly-once answer, stopped questions, and restart."
     );
