@@ -697,5 +697,21 @@ fn filesystem_without_noreplace_keeps_occupants_and_moves_files_and_folders() ->
     )?;
     assert!(!copied.partial, "{:?}", copied.failed);
     assert_eq!(fs::read(destination.join("renamed"))?, b"source");
+
+    let connected = mount.path().join("Connected");
+    fs::create_dir_all(connected.join("Inbox"))?;
+    let folder = Registry::connect(profile.path(), &connected)?;
+    fs::write(connected.join("notes"), b"registered content")?;
+    amplefile_core::rename_entry(profile.path(), &folder, Path::new("notes"), "renamed")?;
+    amplefile_core::move_entry(
+        profile.path(),
+        &folder,
+        Path::new("renamed"),
+        Path::new("Inbox"),
+    )?;
+    assert_eq!(
+        fs::read(connected.join("Inbox/renamed"))?,
+        b"registered content"
+    );
     Ok(())
 }
