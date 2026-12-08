@@ -10,15 +10,15 @@ Audited 2026-12-08 against rebuild ffc0c1a0 dirty, by reading source only. Neith
 | --- | ---: | ---: | ---: | ---: | ---: |
 | FE-WIN | 0 | 1 | 15 | 39 | 55 |
 | FE-PANEL | 0 | 2 | 2 | 20 | 24 |
-| FE-SET | 0 | 3 | 16 | 21 | 40 |
+| FE-SET | 0 | 3 | 15 | 21 | 39 |
 | BE-ENG | 0 | 1 | 3 | 3 | 7 |
 | BE-DOM | 0 | 0 | 8 | 29 | 37 |
 | BE-PLAT | 0 | 1 | 10 | 13 | 24 |
-| **All** | **0** | **8** | **54** | **125** | **187** |
+| **All** | **0** | **8** | **53** | **125** | **186** |
 
-Kinds: different 85, missing 64, rust-only 20, partial 18.
+Kinds: different 85, missing 63, rust-only 20, partial 18.
 
-**Progress:** 641 closed, 27 blocked and 3 withdrawn as invalid; see [Closed and blocked](#closed-and-blocked).
+**Progress:** 641 closed, 27 blocked and 4 withdrawn as invalid; see [Closed and blocked](#closed-and-blocked).
 
 15 findings are deferred by an owner decision; see [Deferred](#deferred).
 
@@ -64,7 +64,6 @@ Kinds: different 85, missing 64, rust-only 20, partial 18.
 | FE-SET-037 | Settings — File Manager | partial | File Manager rows omit the waiting, elsewhere and give-back states | Show Files states: 'AmpleFile is answering. Turning this off gives them back to {other}.', 'Another file manager is answering for now. AmpleFile takes over when it closes.', 'Set up for another copy of AmpleFile. Turn this on to use this copy.' (warning), 'Off: {other} shows them.'; Open Folders unavailable disables the button with 'This desktop doesn't let AmpleFile change how folders open.' | Show Files detail passes through the host's state string; Open Folders never disables; no warning tone. | Each Show Files / Open Folders state shows the 0.4.1 sentence and unavailable disables the button. |
 | FE-SET-071 | File chooser | missing | The portal 'modal' option is ignored | The chooser window is modal unless the request passes modal=false (default true). | The option is never read; the window is an ordinary top-level window whatever the request asks. | A request with modal=true produces a modal chooser over its parent, and modal=false a non-modal one. |
 | FE-SET-073 | File chooser | different | Chooser is always dark instead of following the desktop's light or dark preference | The chooser page follows prefers-color-scheme live (light or dark) with the Original palette and the file manager's tokens, including the solid accent for selection and the Save/Open button. | Hard-coded dark colors (background 0x222326, text 0xe9e9ed, selected row 0x354b69) through raw gpui::rgb, ignoring both the desktop scheme and Appearance. | With the desktop in light mode the chooser draws light, and switching the desktop to dark repaints it dark. |
-| FE-SET-102 | Visual design | missing | Title-bar window buttons ignore the desktop's button layout | The Linux title bar draws minimize/maximize/close in the order and on the side the desktop publishes (GNOME button-layout through the settings portal, KDE kwinrc), live, with only close when GNOME's default 'appmenu:close' is set. | The toolkit TitleBar draws its fixed control set on the right; no button-layout setting is read. | With GNOME button-layout 'close:minimize', the window shows close then minimize on the left. |
 | FE-SET-126 | Accessibility — Search | missing | Search Stop, Keep Searching, Close Search and the match count are not exposed or announced | While search runs or after it stops short, a role=status note states progress with a Stop or Keep Searching button; errors use role=alert with Try Again; the field has a labelled 'Clear search' button. | Stop, Keep Searching and Close Search buttons and the 'N matches' line are rendered but have no Target or status node in the tree; progress is never announced. | During a long search Orca announces the search status, the Stop button is reachable through AT-SPI, and after stopping a Keep Searching button appears in the tree. |
 | FE-SET-133 | Accessibility — Keyboard | missing | Sidebar rows cannot be reached with the Tab key | Every sidebar destination, drive, Chat row and Add/Eject control is a native button and is in the Tab order. | Sidebar rows (Recents, Trash, folders, drives, Eject) are divs with ids and on_click only; none tracks a focus handle or sets tab_index, so keyboard users cannot move through the sidebar. | From the file list, Tab/Shift+Tab reaches each sidebar item with a visible focus ring, and Return or Space opens it. |
 | FE-SET-142 | Accessibility — File jobs | missing | File jobs tray progress and Stop are not exposed or announced | The tray is a region labelled 'File operations'; each job is a progressbar with aria-valuetext, min and max, and a 'Stop: <job>' button. | FileJobs renders a text line per job ('Copying · 3 of 10 items · …') and a Stop button, but nothing about running jobs is published to the window tree. | During a long copy, the tree shows a progress node with its value text and a 'Stop' button naming the job, and Stop works through AT-SPI. |
@@ -883,6 +882,7 @@ Kinds: different 85, missing 64, rust-only 20, partial 18.
 | FE-WIN-037 | P2 | Item menu lacks Attach to Chat | invalid |  | 0.4.1 never shows this item: itemMenuCapabilities and selectionMenuCapabilities always return attach:false and upload:false (web-local/src/components/file-manager/file-manager-menus.ts) |
 | FE-WIN-040 | P2 | No Add Files Here… | invalid |  | 0.4.1 never shows this item: itemMenuCapabilities and selectionMenuCapabilities always return attach:false and upload:false (web-local/src/components/file-manager/file-manager-menus.ts) |
 | FE-SET-020 | P2 | Settings → Search shows no indexing progress or time estimate | blocked | b76328ce | Blocked in the settings lane; see product-parity/settings/README.md |
+| FE-SET-102 | P2 | Title-bar window buttons ignore the desktop's button layout | invalid |  | The register expected both buttons on the left for close:minimize; 0.4.1 treats the colon as the boundary between sides, and the preview matches 0.4.1 |
 | FE-SET-159 | P2 | No interface zoom; text size tops out at 1.2× | blocked | a1b95bb4 | Whole-window text scaling across fixed-pixel and rem layouts |
 | BE-ENG-041 | P2 | Steering a Copilot turn is refused | invalid |  | 0.4.1's Copilot adapter disables interrupt/restart steering and refuses live steering, so the finding's acceptance check contradicts the release |
 | BE-DOM-079 | P2 | Binary Word and PowerPoint files (.doc, .ppt) are not indexed | blocked | ca2f2a81 | Needs a packaged document reader, decoder or OCR model |

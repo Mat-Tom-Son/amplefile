@@ -7563,8 +7563,13 @@
       },
       "closeWhen": "With GNOME button-layout 'close:minimize', the window shows close then minimize on the left.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "invalid",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "",
+        "status": "invalid",
+        "note": "The register expected both buttons on the left for close:minimize; 0.4.1 treats the colon as the boundary between sides, and the preview matches 0.4.1"
+      }
     },
     {
       "id": "FE-SET-103",

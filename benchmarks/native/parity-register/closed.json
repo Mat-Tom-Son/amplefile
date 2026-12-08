@@ -2716,5 +2716,10 @@
   "FE-WIN-085": {
     "merge": "8a8fdb00",
     "note": "File window parity, third pass"
+  },
+  "FE-SET-102": {
+    "merge": "",
+    "status": "invalid",
+    "note": "The register expected both buttons on the left for close:minimize; 0.4.1 treats the colon as the boundary between sides, and the preview matches 0.4.1"
   }
 }
