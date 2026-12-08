@@ -371,7 +371,10 @@ impl FileManager {
             let label = "Search All Connected Folders";
             let search = Description::new("search-folders-inside", Role::Button, label).press(
                 text_button("search-nested-folders", label),
-                cx.listener(|this, _, _, cx| this.set_search_scope(Scope::AllConnectedFolders, cx)),
+                cx.listener(|this, _, w, cx| {
+                    this.search.input.update(cx, |input, cx| input.focus(w, cx));
+                    this.set_search_scope(Scope::AllConnectedFolders, cx);
+                }),
             );
             body.child(row().px(px(8.)).gap_2().flex_wrap().child(caption(text)).child(search))
         })
@@ -388,7 +391,8 @@ impl FileManager {
             };
             let stop = Description::new("stop-search", Role::Button, "Stop").press(
                 text_button("search-stop", "Stop"),
-                cx.listener(|this, _, _, cx| {
+                cx.listener(|this, _, w, cx| {
+                    this.search.input.update(cx, |input, cx| input.focus(w, cx));
                     this.search.stop();
                     cx.notify();
                 }),
@@ -403,7 +407,10 @@ impl FileManager {
             };
             let resume = Description::new("resume-search", Role::Button, "Keep Searching").press(
                 text_button("search-continue", "Keep Searching"),
-                cx.listener(|this, _, _, cx| this.search_files(true, cx)),
+                cx.listener(|this, _, w, cx| {
+                    this.search.input.update(cx, |input, cx| input.focus(w, cx));
+                    this.search_files(true, cx);
+                }),
             );
             (message, resume)
         } else {
