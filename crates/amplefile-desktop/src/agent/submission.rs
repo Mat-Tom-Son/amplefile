@@ -55,14 +55,23 @@ impl FileManager {
             }
         };
         let state = self.state.clone();
-        let work = cx.background_executor().spawn(async move {
+        let executor = cx.background_executor().clone();
+        let work = executor.clone().spawn(async move {
             let response = reply.wait();
+            let reconciled = wait_for_agent_send(&state, &executor).await.is_ok();
             let draft = crate::chat_drafts::read(&state, &key);
-            (response, draft)
+            (response, draft, reconciled)
         });
         cx.spawn_in(w, async move |this, w| {
-            let (result, draft) = work.await;
+            let (result, draft, reconciled) = work.await;
             let _ = this.update_in(w, |this, w, cx| {
+                if !reconciled {
+                    this.finish_agent_send();
+                    this.agent_state.load_error =
+                        Some("The previous AmpleFile Agent send could not be confirmed.".into());
+                    cx.notify();
+                    return;
+                }
                 this.finish_agent_send();
                 if let Some(draft) = draft {
                     this.chat.refs.items = draft.items;
@@ -71,7 +80,7 @@ impl FileManager {
                     this.refresh_draft_addressing(cx);
                 }
                 match result {
-                    Ok((turn, choice)) => this.accept_agent_send(turn, choice, w, cx),
+                    Ok(turn) => this.accept_agent_send(turn, w, cx),
                     Err(error) => {
                         this.chat.error = Some(error.to_string());
                         if error.kind() == std::io::ErrorKind::NotConnected {
@@ -84,6 +93,7 @@ impl FileManager {
                         }
                     }
                 }
+                this.stage_agent_drafts(w, cx);
                 cx.notify();
             });
         })
@@ -113,13 +123,20 @@ impl FileManager {
     fn accept_agent_send(
         &mut self,
         turn: amplefile_engine::TurnRecord,
-        choice: amplefile_engine::ModelChoice,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.refresh_chat_list(cx);
         self.enter_chat(w, cx);
-        self.chat.models.selected = Some(choice);
+        self.chat.models.selected =
+            turn.request
+                .model
+                .as_ref()
+                .map(|model| amplefile_engine::ModelChoice {
+                    id: turn.request.harness,
+                    model: model.clone(),
+                    thinking: turn.thinking.clone(),
+                });
         let id = turn.request.id;
         if !self.chat.turns.iter().any(|record| record.request.id == id) {
             self.chat.turns.push(turn);

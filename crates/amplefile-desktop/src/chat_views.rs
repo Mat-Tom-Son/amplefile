@@ -437,7 +437,7 @@ impl FileManager {
         let running = self.request_stop_task().is_some();
         let can_send = self.chat.has_message
             && self.chat.refs.checking == 0
-            && (!self.chat.busy || self.chat.opening)
+            && (!self.chat.busy || !self.agent && self.chat.opening)
             && self.chat.deferred_send.is_none();
         let panel_width = if self.agent {
             f32::from(window.viewport_size().width)

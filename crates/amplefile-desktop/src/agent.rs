@@ -142,7 +142,7 @@ pub struct State {
 }
 impl FileManager {
     fn stage_agent_drafts(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.agent_state.pending_drafts.is_empty() {
+        if self.agent_state.sending || self.agent_state.pending_drafts.is_empty() {
             return;
         }
         if let Some(history) = &mut self.agent_history {

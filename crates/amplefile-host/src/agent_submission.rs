@@ -45,7 +45,7 @@ impl AgentSubmission {
 pub struct AgentSendReply(UnixStream);
 
 impl AgentSendReply {
-    pub fn wait(mut self) -> io::Result<(TurnRecord, amplefile_engine::ModelChoice)> {
+    pub fn wait(mut self) -> io::Result<TurnRecord> {
         wire::read::<Response>(&mut self.0)?.into_result()
     }
 }
@@ -134,14 +134,13 @@ impl Server {
                 model: Some(choice.model.clone()),
                 prompt: submission.draft.text.trim().to_owned(),
             };
-            let turn = self.engine.start_agent_message(
+            self.engine.start_agent_message(
                 request,
                 Surface::Popover.label(),
                 None,
                 &submission.draft.items,
                 &submission.addressed_connected_folder_ids,
-            )?;
-            Ok((turn, choice))
+            )
         });
         if let Err(error) = recover(&self.root, &self.engine) {
             eprintln!("Could not reconcile the AmpleFile Agent draft: {error}");

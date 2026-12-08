@@ -7,6 +7,8 @@ const SESSION: &str = "native-window/agent-popover.json";
 #[derive(Default, serde::Deserialize, serde::Serialize)]
 pub(super) struct Session {
     history: Option<HistorySession>,
+    #[serde(default)]
+    incoming_drafts: Vec<String>,
     references: Vec<PendingReferences>,
 }
 
@@ -46,6 +48,7 @@ impl FileManager {
                     edit: history.editing.clone(),
                     title: history.rename.read(cx).value().to_string(),
                 }),
+            incoming_drafts: std::mem::take(&mut self.agent_state.pending_drafts),
             references: std::mem::take(&mut self.agent_state.pending_references),
         };
         if let Err(error) = preferences::write(&self.state.join(SESSION), &session) {
@@ -59,6 +62,9 @@ impl FileManager {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.agent_state
+            .pending_drafts
+            .splice(..0, session.incoming_drafts);
         if let Some(saved) = session.history
             && let Some(history) = &mut self.agent_history
         {

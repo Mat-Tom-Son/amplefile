@@ -122,7 +122,12 @@ impl ChatPanel {
 
     /// Restore an inactive field as initial text. Editing through the toolkit
     /// starts its caret timer even when that field is not focused or visible.
-    pub(super) fn load_text(&mut self, text: String, window: &mut Window, cx: &mut Context<FileManager>) {
+    pub(super) fn load_text(
+        &mut self,
+        text: String,
+        window: &mut Window,
+        cx: &mut Context<FileManager>,
+    ) {
         let input = self.input.read(cx);
         let unchanged = if text.is_empty() {
             input.text().len() == 0
@@ -465,7 +470,7 @@ impl FileManager {
 
     pub fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.chat.unavailable
-            || self.agent_send_pending()
+            || self.agent && (self.agent_send_pending() || self.chat.opening)
             || self.chat.child.is_some()
             || self.chat_lifecycle() != amplefile_core::ChatLifecycle::Active
         {
