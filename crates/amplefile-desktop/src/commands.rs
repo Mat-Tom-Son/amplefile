@@ -266,11 +266,7 @@ pub fn entry_menu(
                         cx,
                     ),
                     4 => this.extract(target.clone(), window, cx),
-                    _ => this.window_action(
-                        amplefile_host::WindowAction::Trash { paths: selected },
-                        window,
-                        cx,
-                    ),
+                    _ => this.request_trash(selected, window, cx),
                 }
             });
         }));

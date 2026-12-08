@@ -421,15 +421,7 @@ impl FileManager {
         }))
         .on_action(cx.listener(|this, _: &PasteFiles, w, cx| this.paste(w, cx)))
         .on_action(cx.listener(|this, _: &TrashFiles, w, cx| {
-            if !this.selected.is_empty() {
-                this.window_action(
-                    WindowAction::Trash {
-                        paths: this.selected.iter().cloned().collect(),
-                    },
-                    w,
-                    cx,
-                )
-            }
+            this.request_trash(this.selected.iter().cloned().collect(), w, cx)
         }))
         .on_action(cx.listener(|this, _: &CancelName, w, cx| {
             if !this.edits.busy {

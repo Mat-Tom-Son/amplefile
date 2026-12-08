@@ -84,12 +84,18 @@ impl FileDialog {
                     .or_else(|| tabs.read(cx).front_focus(cx));
                 let focus = cx.focus_handle();
                 focus.focus(w);
+                let focus_cancel = self.input.is_none()
+                    && self
+                        .confirm
+                        .as_ref()
+                        .is_some_and(|(_, variant, _)| *variant == ButtonVariant::Danger);
                 dialogs.stack.push(Entry {
                     dialog: self,
                     focus,
                     previous,
                     origin,
                     entrance: DialogEntrance::new(),
+                    focus_cancel,
                 });
                 cx.notify();
             })
@@ -103,6 +109,7 @@ struct Entry {
     previous: Option<FocusHandle>,
     origin: Option<FocusHandle>,
     entrance: DialogEntrance,
+    focus_cancel: bool,
 }
 
 #[derive(Default)]
@@ -197,6 +204,18 @@ impl Render for DialogLayer {
                     }
                 });
             }
+            if i == last && std::mem::take(&mut entry.focus_cancel) {
+                let layer = cx.weak_entity();
+                let scope = focused.clone();
+                w.on_next_frame(move |w, cx| {
+                    if let Some(layer) = layer.upgrade()
+                        && layer.read(cx).is_top(&scope)
+                        && scope.is_focused(w)
+                    {
+                        layer.read(cx).focus_control(Window::focus_next, w, cx);
+                    }
+                });
+            }
             let dialog = &entry.dialog;
             let fraction = entry.entrance.sample(w);
             let dismissible = dialog.confirm.is_none();
@@ -262,6 +281,8 @@ impl Render for DialogLayer {
                         .child((dialog.content)()),
                 );
             if let Some((label, variant, accept)) = &dialog.confirm {
+                let danger = *variant == ButtonVariant::Danger;
+                let scope = focused.clone();
                 let accept = accept.clone();
                 let owner = cx.weak_entity();
                 let submit = move |w: &mut Window, cx: &mut App| {
@@ -277,7 +298,11 @@ impl Render for DialogLayer {
                     .on_action({
                         let submit = submit.clone();
                         move |_: &Accept, w, cx| {
-                            submit(w, cx);
+                            if danger && scope.is_focused(w) {
+                                close(w, cx);
+                            } else {
+                                submit(w, cx);
+                            }
                             cx.stop_propagation();
                         }
                     })
