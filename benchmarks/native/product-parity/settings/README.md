@@ -315,8 +315,10 @@ Wayland modality needs GPUI to expose its `xdg_toplevel` for
 
 The tour walk injects a creation collision, a private portal failure, a
 missing created folder and a connection refusal. It asserts the four
-released sentences. It also connects a fresh folder and holds the tour
-through the suggestion debounce. The Pi fixture receives its first
+released sentences. In the Open step, only the highlighted, selected
+folder row is reachable inside the dialog. The walk activates that row
+through AT-SPI, then connects the folder and holds the tour through the
+suggestion debounce. The Pi fixture receives its first
 suggestion prompt after Skip. [AT-SPI runner](../../accessibility/run-parity.sh)
 
 The qualified desktop SHA-256 is

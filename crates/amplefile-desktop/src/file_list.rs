@@ -286,6 +286,8 @@ impl FileManager {
     }
     fn entry(&mut self, i: usize, window: &Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         let file = self.entries[i].clone();
+        let folder = file.kind == EntryKind::Folder;
+        let spotlighted = folder && self.tour.is_expected_folder(&file.path);
         let changed = self.worker_changed(&file.path);
         let selected = self.selected.contains(&file.path);
         let cut = crate::file_clipboard::is_cut(&file.path, cx);
@@ -302,10 +304,9 @@ impl FileManager {
             && window.is_window_active();
         let grid = self.mode == ViewMode::Icons;
         let [date_width, size_width, kind_width] = self.table_columns(window);
-        let folder = file.kind == EntryKind::Folder;
         let mut out = div()
             .id(("entry", i))
-            .when(selected && self.tour.is_expected_folder(&file.path), |d| {
+            .when(selected && spotlighted, |d| {
                 d.relative().children(self.tour.mark(tour::Step::Open, cx))
             })
             .when(selected && focused, |d| {
@@ -519,7 +520,7 @@ impl FileManager {
         let kind_label_for_row = kind_label(&file);
         let columns = self.columns(window);
         let position = file.path;
-        Description::new(
+        let description = Description::new(
             ("file-row", key.0),
             if grid {
                 Role::GridCell
@@ -561,6 +562,13 @@ impl FileManager {
                 let Some(index) = this.entries.index(&position) else {
                     return;
                 };
+                if request.action == Action::Click
+                    && this.tour.is_expected_folder(&position)
+                    && this.entries[index].kind == EntryKind::Folder
+                {
+                    this.open_entry(index, w, cx);
+                    return;
+                }
                 if request.action != Action::ScrollIntoView {
                     this.select(index, false, false, w, cx);
                     return;
@@ -580,9 +588,13 @@ impl FileManager {
                 }
                 cx.notify();
             })),
-        )
-        .wrap(out)
-        .into_any_element()
+        );
+        let description = if spotlighted {
+            description.with_parent(tour::dialog_id())
+        } else {
+            description
+        };
+        description.wrap(out).into_any_element()
     }
     pub(super) fn files(&self, window: &Window, cx: &Context<Self>) -> Div {
         let columns = self.columns(window);

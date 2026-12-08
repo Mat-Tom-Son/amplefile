@@ -278,6 +278,9 @@ ends that preview session.
 
 The first file window offers a tour. **Settings → About → Take the Tour** reopens it over the file manager. The tour walks through making or connecting a folder. Its AI Agent Apps step shows provider readiness, offers the same setup actions as Settings, and lets the person search and save the Worker Model without leaving the tour. The Browser step follows the deferred Browser pane.
 
+The Open step exposes the highlighted folder row inside the tour's accessible
+dialog. Activating the row through AT-SPI opens that folder and advances the tour.
+
 In **Settings → Automations**, select a Connected Folder to filter its Automations. Folder-change Automations show the watched path, extensions, watch state, pending follow-up, and catch-up found in recent runs. Open a run to see its steps and their results. **Edit with AmpleFile Agent** prepares a draft you can review before sending.
 If a step's request needs an answer, the run ends at that step. The question stays in its Chat, and answering it continues the request without replaying later steps.
 The Automation's title and unattended instructions reach the harness as turn context. The Chat saves the step's message, and the request records that an Automation started it.

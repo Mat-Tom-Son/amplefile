@@ -1772,6 +1772,7 @@ def tour_failures(exe, folder, scratch):
     (state / "connected-folder-registry.json").unlink()
     documents = folder.parent / "Documents"
     documents.mkdir(exist_ok=True)
+    (documents / "Another folder").mkdir()
     target = documents / "AmpleFile"
     target.write_text("A file with the name the tour needs")
     programs = scratch / "bin"
@@ -1799,8 +1800,14 @@ def tour_failures(exe, folder, scratch):
             activate(named("Choose a Folder…", "button"))
             named("AmpleFile couldn’t open that folder.", "notification")
             activate(named("Make the Folder", "button"))
-            named("Double-click AmpleFile to open it.", "label")
+            open_step = named("AmpleFile", "dialog")
+            named("Double-click AmpleFile to open it.", "label", open_step)
             eventually("tour created the folder", target.is_dir)
+            spotlight = named("AmpleFile", "list item", open_step)
+            eventually("spotlighted folder is selected", lambda: selected(spotlight))
+            assert [node.name for node in tree(open_step) if node.getRoleName() == "list item"] == [
+                "AmpleFile"
+            ]
             target.rmdir()
             named("AmpleFile couldn’t find the folder in Documents.", "notification")
             activate(named("Skip", "button"))
@@ -1809,14 +1816,16 @@ def tour_failures(exe, folder, scratch):
             activate(named("Take the Tour", "button"))
             activate(named("Start Tour", "button"))
             activate(named("Next", "button"))
-            activate(named("Choose Another Folder…", "button"))
-            activate(named("Documents", "button"))
+            activate(named("Make the Folder", "button"))
+            open_step = named("AmpleFile", "dialog")
+            activate(named("AmpleFile", "list item", open_step))
+            named("AmpleFile — AmpleFile", "frame")
             connect = named("Connect This Folder", "button")
-            (documents / ".amplefile").write_text("A file in the way of the Connected Folder record")
+            (target / ".amplefile").write_text("A file in the way of the Connected Folder record")
             activate(connect)
             named("AmpleFile couldn’t connect this folder.", "notification")
             print("First tour uses the released wording for creation, picker, missing-folder, and connection failures")
-            (documents / ".amplefile").unlink()
+            (target / ".amplefile").unlink()
             activate(named("Connect This Folder", "button"))
             named("Connected Folder", "dialog")
             activate(named("Next", "button"))
@@ -1831,7 +1840,7 @@ def tour_failures(exe, folder, scratch):
             activate(named("Skip", "button"))
             named("Outline the cedar delivery", "button")
             assert "Suggest up to four short requests" in calls.read_text()
-            print("Newly connected folder requests its first new suggestions after the tour")
+            print("The spotlighted folder opens through AT-SPI and requests its first suggestions after the tour")
         finally:
             subprocess.run([exe, "--quit"], timeout=8, check=False)
 
