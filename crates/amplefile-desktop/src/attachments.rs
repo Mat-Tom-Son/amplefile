@@ -240,7 +240,7 @@ impl FileManager {
                         .rounded(px(6.))
                         .px(px(5.))
                         .bg(rgb(Color::Button))
-                        .child(crate::views::entry_glyph(Path::new(path), folder, 14.))
+                        .child(crate::views::glyph(folder, false, 14.))
                         .child(
                             div()
                                 .min_w_0()
