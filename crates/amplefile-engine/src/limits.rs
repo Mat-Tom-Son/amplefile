@@ -1,5 +1,7 @@
 //! Resource bounds shared by the Engine and Settings → Automations → Limits.
 pub const QUESTION_BYTES: usize = 4 * 1024 * 1024;
+pub(crate) const QUESTION_CHOICES: usize = 64;
+pub(crate) const QUESTION_CHOICE_BYTES: usize = 4 * 1024;
 pub const ANSWER_BYTES: usize = 4 * 1024 * 1024;
 pub const SUMMARY_BYTES: usize = 4 * 1024 * 1024;
 pub const RESULT_DATA_BYTES: usize = 16 * 1024 * 1024;
@@ -15,6 +17,12 @@ pub const DECLARED_MESSAGE_BYTES: usize = 4 * 1024 * 1024;
 pub const RESOLVED_MESSAGE_BYTES: usize = 8 * 1024 * 1024;
 pub const PLACEHOLDER_BYTES: usize = 1024 * 1024;
 pub const PLACEHOLDER_ITEMS: usize = 10_000;
+
+pub(crate) fn refusal(message: String) -> std::io::Error {
+    crate::invalid(format!(
+        "{message} Settings → Automations → Limits shows this number."
+    ))
+}
 
 pub(crate) fn forbidden(c: char) -> bool {
     matches!(c,'\u{0}'..='\u{8}'|'\u{b}'|'\u{c}'|'\u{e}'..='\u{1f}'|'\u{7f}'..='\u{9f}'|'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')

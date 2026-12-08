@@ -4,8 +4,8 @@ This pass began with 24 open BE-PLAT findings. The release reference was the
 installed Linux 0.4.1 build. The Rust preview uses its own
 **AmpleFile Rust Development** profile, `amplefile-native-local` package,
 `com.amplefile.desktop.rust-development` application ID and
-`/usr/bin/amplefile-native` command. The four preview-only CLI commands
-remain available pending the owner decision.
+`/usr/bin/amplefile-native` command. The [owner decision checks](decisions/verification.md) record the final
+preview command list.
 
 ## Qualification
 
@@ -28,9 +28,8 @@ remain available pending the owner decision.
   environment and released spawn-failure sentence.
 - The [AppImage driver](appimage-activation.py) verified real FUSE mounts
   on private X11 and D-Bus. After Quit and unmount, the XDG frontend used
-  the preview chooser and returned the selected file URI. The private
-  FileManager1 service opened a fresh preview desktop. Both mounts
-  disappeared afterward. A path with a space exercised D-Bus Exec quoting.
+  the preview chooser and returned the selected file URI. The chooser
+  mount disappeared afterward. A path with a space exercised D-Bus Exec quoting.
   The driver retries initial AT-SPI registration failures in a fresh session.
 - The package verifier extracted a [Fedora RPM](../packages/linux-cli3-rpm.json)
   and [type 2 AppImage](../packages/linux-cli3-appimage.json) from the same
@@ -46,7 +45,7 @@ All numbers in the table have the `BE-PLAT-` prefix.
 
 | State | IDs | Commits and evidence or remaining work |
 | --- | --- | --- |
-| Closed | 090, 089 | `afa379de`, `ec17265b`. Platform coverage validates the stable launcher. Both cold activations and mount cleanup passed using a packaged type 2 AppImage. |
+| Closed | 090 | `afa379de`, `ec17265b`. Platform coverage validates the stable launcher. Chooser cold activation and mount cleanup passed using a packaged type 2 AppImage. |
 | Closed | 073 | `be73f853`. The host refuses expired and future-dated frames. The ledger checks a monotonic deadline before recording admission. A queue expiry leaves a rejected receipt and permits a fresh use of the unaccepted UUID. Host tests verify refusal, retry and replay. Older preview clients without the timestamp use server receipt time. |
 | Closed | 134 | `54ed4ac8`. The host process test drops and reacquires a desktop lease with a held Worker, then verifies idle retirement and a fresh session with the settled turn intact. The window journey also checks reattachment to a deliberately retained Engine. |
 | Closed | 140 | `f9fa81bf`. The host compares fixed-length session tokens through the digest crate's constant-time output type. The CLI process test rejects mismatches at the first, middle and last positions. |
@@ -58,7 +57,8 @@ All numbers in the table have the `BE-PLAT-` prefix.
 | Blocked for this pass | 097, 098 | The local bundle records file digests. The source archive, source-bound artifact record and per-binary Rust and native dependency notices need a complete build workflow. [Bundle assembly](../../../crates/amplefile-host/examples/local_candidate.rs#L29) |
 | Blocked for this pass | 101 | The installed restart confirmation and active-work inventory still need implementation and a window journey. [Settings update surface](../../../crates/amplefile-desktop/src/settings_shell.rs#L392) |
 | Blocked for this pass | 136, 180, 181 | The private Linux secure-storage cases, portable keyring identity and recovery for unreadable imported keys still need work in the Engine. [Keyring](../../../crates/amplefile-engine/src/image_keyring.rs) · [Key import](../../../crates/amplefile-engine/src/image_key_migration.rs#L72) |
-| Blocked for this pass | 173, 174 | Preview File Reveal uses a private name under the side-by-side decision. The system-owner display decision and desktop-tool MIME writes with rollback and fallback remain open. [Integration settings](../../../crates/amplefile-platform/src/linux_file_manager/config.rs#L267) |
+| Superseded | 089, 173 | The owner removed the private preview FileManager1 service. |
+| Blocked for this pass | 174 | Desktop-tool MIME writes with rollback and fallback remain open. [Integration settings](../../../crates/amplefile-platform/src/linux_file_manager/config.rs#L267) |
 | Blocked for this pass | 192 | The preview identity remains distributed across crate and package definitions. [Platform identity](../../../crates/amplefile-platform/src/linux_file_manager/mod.rs#L17) · [Shared product identity](../../../src/shared/product-identity.json) |
 | Blocked for this pass | 218, 220 | The appearance-source and clipboard matrix still needs coverage. [Appearance sources](../../../crates/amplefile-platform/src/appearance_device.rs#L14) · [Clipboard implementation](../../../crates/amplefile-clipboard/src) |
 

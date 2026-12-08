@@ -17,7 +17,6 @@ named, activate, tree = AT["named"], AT["activate"], AT["tree"]
 PORTAL = "org.freedesktop.portal.Desktop"
 PORTAL_PATH = "/org/freedesktop/portal/desktop"
 PICKER = "org.freedesktop.impl.portal.desktop.amplefile_native"
-REVEAL = "com.amplefile.desktop.rust-development.FileManager1"
 DBUS = "org.freedesktop.DBus"
 DBUS_PATH = "/org/freedesktop/DBus"
 
@@ -39,7 +38,7 @@ def appimage_mounts(image):
             if name in line and " - fuse" in line}
 
 
-def configure(image, scratch, folder, bus):
+def configure(image, scratch, folder):
     mounted_before = appimage_mounts(image)
     with process(image, str(folder)) as app:
         AT["focus_window"]("AmpleFile", (1100, 740))
@@ -55,11 +54,6 @@ def configure(image, scratch, folder, bus):
                 (node for node in tree(page) if node.name == label), None,
             ))
 
-        activate(setting("Preview File Reveal"))
-        reveal = eventually("file reveal registration", lambda: registered(scratch, REVEAL))
-        assert str(image) in reveal, reveal
-        eventually("file reveal switch is ready",
-                   lambda: command_bus(bus, "NameHasOwner", "(s)", (REVEAL,)))
         activate(setting("Choose Files in Other Apps"))
         picker = eventually("picker registration", lambda: registered(scratch, PICKER))
         assert str(image) in picker and picker.endswith(" --file-picker-portal"), picker
@@ -70,7 +64,7 @@ def configure(image, scratch, folder, bus):
         if os.environ.get("AMPLEFILE_TEST_REQUIRE_FUSE") == "1":
             eventually("the original AppImage mount to disappear",
                        lambda: not (mounts & appimage_mounts(image)))
-    print("The chooser and File Reveal registered the stable launcher, and the app quit.")
+    print("The chooser registered the stable launcher, and the app quit.")
 
 
 def request_picker(bus, folder, mount_ready):
@@ -143,7 +137,7 @@ def verify(image, scratch):
                 None, Gio.DBusCallFlags.NO_AUTO_START, 1000, None,
             ).unpack()[0])
             AT["at"].Registry.getDesktop(0)
-            configure(image, scratch, folder, bus)
+            configure(image, scratch, folder)
             verify_activation(image, folder, bus)
 
 
@@ -166,21 +160,6 @@ def verify_activation(image, folder, bus):
                    lambda: command_bus(bus, "GetNameOwner", "(s)", (PORTAL,)) != previous)
         request_picker(bus, folder, mount_ready)
         mount_gone()
-        assert not command_bus(bus, "NameHasOwner", "(s)", (REVEAL,))
-        bus.call_sync(
-            REVEAL, "/org/freedesktop/FileManager1", "org.freedesktop.FileManager1",
-            "ShowItems", GLib.Variant("(ass)", ([(folder / "Selected.txt").as_uri()], "")),
-            None, Gio.DBusCallFlags.NONE, 20000, None,
-        )
-        try:
-            AT["focus_window"]("Fixture Folder")
-            mount_ready()
-        finally:
-            subprocess.run([image, "--quit"], check=True, timeout=20)
-        eventually("the File Reveal desktop quit",
-                   lambda: not command_bus(bus, "NameHasOwner", "(s)", (REVEAL,)))
-        mount_gone()
-    print("Preview File Reveal cold-started the desktop and received ShowItems.")
 
 
 def isolated(image):

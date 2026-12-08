@@ -86,7 +86,7 @@ fn main() -> std::io::Result<()> {
     let config = root.join("config/xdg-desktop-portal");
     fs::create_dir_all(&config)?;
     fs::write(config.join("portals.conf"), "[preferred]\ndefault=none\n")?;
-    let manager = LinuxFileManager::open(&bin, &root.join("state"), |_| {})?;
+    let manager = LinuxFileManager::open(&bin, &root.join("state"))?;
     manager.set(Setting::FilePicker, true)?;
     fs::copy(
         config.join("portals.conf"),

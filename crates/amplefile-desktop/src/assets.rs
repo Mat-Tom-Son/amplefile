@@ -30,7 +30,6 @@ impl AssetSource for Assets {
             "about-app.png" => include_bytes!("../../../desktop/assets/brand/AmpleFile.iconset/icon_128x128@2x.png"),
             "back" => include_bytes!("../assets/back.svg"),
             "chat-archive" => include_bytes!("../assets/chat-archive.svg"),
-            "chat-clock" => include_bytes!("../assets/chat-clock.svg"),
             "chat" => include_bytes!("../assets/chat.svg"),
             "check" => include_bytes!("../assets/check.svg"),
             "chevron" => include_bytes!("../assets/chevron.svg"),

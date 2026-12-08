@@ -2,8 +2,10 @@
   "compatible": true,
   "failed": [],
   "failedCount": 0,
-  "nativeCliSha256": "707d5d54569ee1a2db6ff8b804f6ac9440edb3170fd6ac5636fcc3a0858227ce",
-  "nativeEvidenceSha256": "dcc1caa305d77ab0aaa69fea83488a53dc1dadeec3ebcfb6307759fb6ffa0ea6",
+  "nativeCliSha256": "4df9697a3d0932eae53a68afc00ac658df5d0f3b120d833acf5111b11db8c89e",
+  "nativeEvidenceSha256": "79d1e387dba3f2917fd5b9d0dfccdb37d535205367c1190d94f81882922d4a15",
+  "ownerDecisionCount": 0,
+  "ownerDecisions": [],
   "passed": [
     "add",
     "automation-delete",

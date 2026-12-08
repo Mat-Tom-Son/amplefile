@@ -147,9 +147,8 @@ integration. It loads through the same app protocol, session-authenticated
 local API, and navigation guards as the main renderer, but has its own narrow
 preload bridge rather than the main renderer's desktop powers. It keeps the
 AmpleFile Agent reachable when no file manager window is open. The same local API
-serves the AmpleFile Agent's renderer-only needs-you routes (agent questions
-and due snoozes, which the CLI act facade does not expose) and the
-app-composed overview digest.
+serves the AmpleFile Agent's renderer-only routes for questions waiting
+for the person and the app-composed overview digest.
 
 ### Drives and the system Trash
 

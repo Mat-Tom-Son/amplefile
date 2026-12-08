@@ -1,12 +1,12 @@
 //! One phase description serves the Info tile and Customize status.
 use crate::appearance::theme::Color;
-use amplefile_core::SmartSearchStatus;
+use amplefile_core::{IndexPhase, SmartSearchStatus};
 
 #[derive(Clone, Copy)]
 pub(super) enum Phase {
     Off,
     Waiting,
-    Reading,
+    Running(IndexPhase),
     Pending,
     Attention,
     Paused,
@@ -22,7 +22,18 @@ impl Phase {
         match status {
             Some(s) if !s.enabled => Self::Off,
             Some(s) if s.mode == "paused" => Self::Paused,
-            Some(s) if s.indexing_now => Self::Reading,
+            Some(s)
+                if s.progress
+                    .as_ref()
+                    .is_some_and(|p| p.phase == IndexPhase::Failed) =>
+            {
+                Self::Unavailable
+            }
+            Some(s) if s.indexing_now => Self::Running(
+                s.progress
+                    .as_ref()
+                    .map_or(IndexPhase::Checking, |p| p.phase),
+            ),
             Some(s) if s.files.is_none() => Self::Waiting,
             Some(s) if s.unread_files > 0 => Self::Pending,
             Some(s) if s.attention > 0 => Self::Attention,
@@ -35,7 +46,7 @@ impl Phase {
         match self {
             Self::Off => "Smart Search Is Off for This Folder",
             Self::Waiting => "Waiting to Start",
-            Self::Reading => "Reading Files",
+            Self::Running(phase) => phase_label(phase),
             Self::Pending => "Some Files Are Waiting",
             Self::Attention => "Some Files Need Attention",
             Self::Paused => "Paused",
@@ -56,7 +67,7 @@ impl Phase {
         let (text, color) = match self {
             Self::Off => ("⊖", Color::TextSubtle),
             Self::Waiting | Self::Pending => ("◷", Color::IndexBusy),
-            Self::Reading => ("◌", Color::IndexBusy),
+            Self::Running(_) => ("◌", Color::IndexBusy),
             Self::Paused => {
                 return div()
                     .size(px(16.))
@@ -83,6 +94,16 @@ impl Phase {
     }
 }
 
+pub(super) fn phase_label(phase: IndexPhase) -> &'static str {
+    match phase {
+        IndexPhase::Checking => "Checking for Changes",
+        IndexPhase::ReadingFiles => "Reading Files",
+        IndexPhase::ReadingChats => "Reading Chats",
+        IndexPhase::Meaning => "Getting Ready for Smart Search",
+        IndexPhase::Failed => "Search Couldn’t Open",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -95,7 +116,12 @@ mod tests {
             mode: "paused".into(),
             pictures: false,
             indexing_now: true,
-            progress: None,
+            progress: Some(amplefile_core::IndexProgress {
+                phase: IndexPhase::ReadingFiles,
+                done: 12,
+                total: Some(16),
+                seconds_left: None,
+            }),
             files: Some(12),
             pending: Some(4),
             ranking: "words".into(),

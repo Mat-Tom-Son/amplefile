@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import runpy
 from pathlib import Path
 import shutil
 import signal
@@ -53,6 +54,16 @@ def main():
         return False
 
     assert private_display(), "Use a private Xvfb display"
+    if options.side == "release":
+        run(options)
+        return
+
+    accessibility = runpy.run_path(str(HERE.parents[1] / "accessibility/parity.py"))
+    with accessibility["private_accessibility"]():
+        run(options, accessibility)
+
+
+def run(options, accessibility=None):
     output = options.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     scratch = Path(tempfile.mkdtemp(prefix=f"{options.side}.", dir=output))
@@ -73,6 +84,7 @@ def main():
                PI_CODING_AGENT_DIR=str(scratch / "pi"), PYTHONDONTWRITEBYTECODE="1")
     env.pop("WAYLAND_DISPLAY", None)
     if not release:
+        env["NO_AT_BRIDGE"] = "0"
         shutil.copy(HERE / "pi-fixture.py", scratch / "bin/pi")
         (scratch / "bin/pi").chmod(0o700)
         (state / "native-window").mkdir()
@@ -150,6 +162,7 @@ def main():
 
     child = launch()
     restarted_host = None
+    complete = False
     try:
         token = state / ("cli/act-token.json" if release else "native-host/cli-session")
         until(token.exists, "the interactive host")
@@ -211,6 +224,9 @@ def main():
             time.sleep(1)
             capture("archived")
         else:
+            named = accessibility["named"]
+            activate = accessibility["activate"]
+
             def host_request(method, params=None):
                 # Only the disposable desktop profile's socket and credentials.
                 endpoint = Path(os.fsdecode((state / "native-host/socket-path").read_bytes()))
@@ -274,14 +290,17 @@ def main():
             display.type("@")
             time.sleep(.25)
             display.key("Down", "Tab")
+            time.sleep(.3)
             capture("one-line-composer")
             display.key("Shift_L+Return")
+            time.sleep(.2)
             display.type("gather")
+            time.sleep(.3)
             capture("two-line-composer")
             box = (996, 675, 1005, 750)
             assert ink("two-line-composer", box, menu_color) > ink("one-line-composer", box, menu_color) + 30
             checks["composerGrowsForTwoLines"] = True
-            display.key("Return")
+            display.click(1237, 730)
             sent = until(lambda: stored("@Research \ngather"), "the multiline mentioned send")
             assert sent["addressedConnectedFolderIds"] == [research]
             until(lambda: called("prompt", "@Research \ngather"), "delivery to the harness")
@@ -290,31 +309,37 @@ def main():
             checks["mentionAndMultiline"] = True
             checks["rolesRefreshWhileOpen"] = True
             reply = until(lambda: stored("A reply from the fixture."), "the first reply")
-            steps = reply["workTrail"]
+            trail = reply["workTrail"]
+            assert any(step.get("detail") == "Check the outline before revising." for step in trail)
+            steps = [step for step in trail if step["kind"] == "tool"]
             assert [(step["toolName"], step["phase"]) for step in steps] == [
                 ("read", "complete"), ("bash", "complete"), ("edit", "complete"),
+                *[("write", "complete")] * 7,
+            ]
+            assert [step["paths"] for step in steps[3:]] == [
+                ["notes.md"], *[[f"extra-{i:02}.txt"] for i in range(1, 7)],
             ]
             assert steps[1]["detail"].startswith("printf")
             assert steps[2]["detail"] == "- Draft\n+ Workshop draft"
             time.sleep(.5)
             capture("saved-steps")
-            display.click(1080, 410)
-            capture("expanded-steps")
-            detail = (990, 480, 1240, 540)
-            assert ink("saved-steps", detail) == 0
-            assert ink("expanded-steps", detail) > 100, "Expanding must show the saved command and edit"
+            display.click(1080, 419)
+            work_area = (996, 105, 1245, 705)
+            collapsed = ink_bands("saved-steps", work_area)
+            capture("expanded-steps",
+                    ready=lambda: ink_bands("expanded-steps", work_area) >= collapsed + 5)
             checks["expandSavedSteps"] = True
             display.click(1055, 730)
             checks["portableWorkTrail"] = True
             act("chat", "send", *chat, "--message", "fixture waiting")
             until(lambda: called("prompt", "fixture waiting"), "a running turn")
             time.sleep(.4)
-            display.click(75, 265)
+            display.click(75, 250)
             time.sleep(.6)
             capture("working-in-background")
             assert display.client("Research"), "The Worker must be running behind another folder"
             working = lambda rgb: rgb[2] > rgb[0] + 25 and rgb[1] > rgb[0] + 12
-            assert ink("working-in-background", (46, 461, 100, 477), working) > 35
+            assert ink("working-in-background", (46, 443, 104, 461), working) > 35
             checks["backgroundWorking"] = True
             display.click(80, 449)
             time.sleep(.4)
@@ -323,7 +348,7 @@ def main():
             display.type("redirect")
             display.key("Return")
             until((home / "peer/steer-entered").exists, "steering acknowledgement barrier")
-            display.click(75, 265)
+            display.click(75, 250)
             assert display.client("Research")
             pause_steer.unlink()
             assert until(lambda: stored("redirect"), "the same-turn message")["delivery"] == "steer"
@@ -337,11 +362,15 @@ def main():
             checks["steerAcrossChatChange"] = True
 
             act("chat", "send", *chat, "--message", "fixture waiting")
-            time.sleep(.5)
+            named("Stop Worker", "button")
+            composer = named("Message Worker", "entry")
+            assert composer.queryComponent().grabFocus()
+            accessibility["eventually"]("the message box has focus", lambda: accessibility["focused"](composer))
             display.type("follow up")
             display.key("Shift_L+Return")
             display.type("second line")
             draft_text = "follow up\nsecond line"
+            until(lambda: saved_draft() == draft_text, "typing both lines into the composer")
             display.key("Control_L+Return")
             until(lambda: (draft := queue()["draft"]) and draft["content"] == draft_text, "queuing both lines")
             time.sleep(.3)
@@ -353,6 +382,8 @@ def main():
             until(lambda: queue()["draft"] is None, "Edit returning the full bubble to the Message Box")
             display.key("Control_L+Return")
             until(lambda: (draft := queue()["draft"]) and draft["content"] == draft_text, "requeuing the full bubble")
+            time.sleep(.35)
+            display.click(1055, 736)
             display.key("Up")
             until(lambda: queue()["draft"] is None and saved_draft() == draft_text,
                   "Up returning the queued message to the Message Box")
@@ -372,9 +403,13 @@ def main():
             assert sum(call["type"] == "prompt" and call["message"].endswith(follow_up) for call in trace) == 1
             assert not stored(draft_text)
             checks["queuedExactlyOnce"] = True
-            time.sleep(.3)
+            until(lambda: all(row["status"] not in ("queued", "running")
+                              for row in host_request("list", {"chat_id": CHAT})),
+                  "the queued turn settling before compaction")
+            display.click(1055, 736)
             display.type("/compact keep examples")
-            display.key("Return")
+            until(lambda: saved_draft() == "/compact keep examples", "the compaction prompt")
+            display.click(1238, 738)
             until(lambda: any(row.get("kind") == "context_compaction" for row in lines(log)), "the saved compaction note")
             assert not stored("/compact keep examples")
             assert any(c["type"] == "compact" and c.get("customInstructions") == "keep examples"
@@ -382,38 +417,37 @@ def main():
             checks["compact"] = True
 
             act("chat", "archive", *chat)
-            time.sleep(.55)
-            display.click(75, 265)
-            until(lambda: display.client("Research"), "leaving the archived Chat")
-            display.click(80, 449)
-            until(lambda: display.client("Workshop"), "opening the archived sidebar Chat")
             time.sleep(.7)
             capture("archived")
             display.click(1220, 763)
             until(lambda: any(row.get("lifecycle", {}).get("archived") is False for row in lines(log)),
-                  "Restore after reopening the archived Chat from the sidebar")
-            checks["openArchivedFromSidebar"] = True
-            act("chat", "snooze", *chat, "--until", "2030-01-01T00:00:00Z")
-            time.sleep(.55)
-            capture("snoozed")
-            display.click(1200, 763)
-            until(lambda: any(row.get("lifecycle") == {"snoozedUntil": None} for row in lines(log)),
-                  "Resume Now in the window")
+                  "Restore the archived Chat in the window")
             checks["lifecycle"] = True
 
             display.click(1050, 730)
             display.type("draft through quit")
-            display.click(50, 416)
+            display.click(50, 401)
             until(lambda: (state / "native-window/chats-folded.json").exists(), "the Chats disclosure")
             assert json.loads((state / "native-window/chats-folded.json").read_text()) is True
+            previous_token = token.read_bytes()
             close(child)
             child = launch()
-            until(token.exists, "the restarted interactive host")
+            until(lambda: token.exists() and token.read_bytes() != previous_token,
+                  "the restarted interactive host")
+
             focus()
             time.sleep(1)
-            capture("folded-after-quit", ready=lambda: ink("folded-after-quit", (26, 408, 65, 433)) > 10)
+            def restored_sidebar_painted():
+                if ink("folded-after-quit", (26, 392, 65, 410)) > 10:
+                    return True
+                if client := display.client("Workshop"):
+                    # Xvfb has no window manager to request an expose on a remap.
+                    display.expose(client)
+                return False
+
+            capture("folded-after-quit", ready=restored_sidebar_painted)
             assert ink("folded-after-quit", (46, 441, 140, 477)) == 0, "Folded rows returned after Quit"
-            display.click(50, 416)
+            display.click(50, 401)
             until(lambda: json.loads((state / "native-window/chats-folded.json").read_text()) is False,
                   "the reopened Chats disclosure")
             display.click(80, 449)
@@ -423,16 +457,23 @@ def main():
             checks["disclosureAfterQuit"] = True
             time.sleep(.4)
 
-            act("chat", "send", *chat, "--message", "fixture waiting")
+            stopping = act("chat", "send", *chat, "--message", "fixture waiting")
             time.sleep(.5)
             display.type("return to composer")
             display.key("Control_L+Return")
-            time.sleep(.45)
+            until(lambda: (draft := queue()["draft"]) and draft["content"] == "return to composer",
+                  "queuing the draft before Stop")
+            until(lambda: not saved_draft(), "the queued draft leaving the composer")
+            capture("queued-before-stop",
+                    ready=lambda: ink_bands("queued-before-stop", (1110, 594, 1203, 703)) >= 2)
             display.key("Control_L+period")
-            time.sleep(.8)
+            until(lambda: saved_draft() == "return to composer", "Stop returning the queue to the composer")
+            until(lambda: host_request("get", {"id": stopping["taskId"]})["status"] == "stopped",
+                  "the stopped turn settling")
             assert not stored("return to composer")
-            display.key("Return")
-            until(lambda: stored("return to composer"), "queued draft restored by Stop")
+            time.sleep(.5)
+            display.click(1238, 738)
+            until(lambda: stored("return to composer"), "the restored draft sending")
             checks["stopRestoresQueue"] = True
             time.sleep(.4)
 
@@ -459,28 +500,58 @@ def main():
             until(lambda: act("chat", "status", *task)["waitState"] == "waiting", "a durable question")
             time.sleep(.65)
             capture("waiting-for-answer")
-            display.click(50, 416)
+            display.click(50, 401)
             capture("folded-with-attention")
-            badge = (80, 407, 95, 424)
+            badge = (80, 392, 95, 411)
             assert ink("folded-with-attention", badge) > 5, "The folded heading lost its attention count"
             assert ink("folded-with-attention", (46, 441, 140, 477)) == 0
-            display.click(50, 416)
+            display.click(50, 401)
             display.click(1050, 730)
             display.key("Control_L+period")
             ended = until(lambda: (status := act("chat", "status", *task))["waitState"] == "settled" and status,
                           "a stopped request")
             assert ended["request"]["state"] == "stopped"
             checks["stopWaitingRequest"] = True
-            display.click(50, 416)
-            capture("folded-without-attention")
-            assert ink("folded-without-attention", badge) == 0, "The settled question still counts as attention"
-            display.click(50, 416)
+            display.click(50, 401)
+            capture("folded-without-attention",
+                    ready=lambda: ink("folded-without-attention", badge) == 0)
+            display.click(50, 401)
             checks["foldedAttentionCount"] = True
 
             material = workshop / "Material"
             material.mkdir()
             (material / "notes.txt").write_text("Workshop notes for the reply.")
-            act("chat", "send", *chat, "--message", "with an attachment", "--attach", "Material/notes.txt")
+            # The Worker composer accepts the file through the window's drag path.
+            display.key("Control_L+Shift_L+g")
+            time.sleep(.4)
+            display.type("~/Workshop/Material")
+            display.key("Return")
+            until(lambda: display.client("Material"), "opening the attachment's folder")
+
+            def show_attachment_chat(place):
+                # Navigating within the Connected Folder can leave its Chat open.
+                name = f"attachment-in-{place}"
+                chat_title = (1035, 60, 1150, 76)
+                capture(name)
+                if ink(name, chat_title) > 10:
+                    return
+                first_chat = (60, 445, 180, 477)
+                if ink(name, first_chat) == 0:
+                    display.click(50, 429)
+                    capture(name, ready=lambda: ink(name, first_chat) > 0)
+                display.click(76, 455)
+                capture(name, ready=lambda: ink(name, chat_title) > 10)
+
+            show_attachment_chat("material")
+            display.drag((283, 134), (1055, 736))
+            until(lambda: draft_file.exists() and "Material/notes.txt" in
+                  json.loads(draft_file.read_text()).get("items", []), "the dropped file staged in the composer")
+            display.click(75, 279)
+            until(lambda: display.client("Workshop"), "returning to Workshop before sending")
+            show_attachment_chat("workshop")
+            display.click(1055, 736)
+            display.type("with an attachment")
+            display.click(1238, 738)
             attachment = until(lambda: stored("with an attachment"), "an attached message")
             assert attachment["attachments"][0]["sourcePath"] == "Material/notes.txt"
             time.sleep(.6)
@@ -488,37 +559,28 @@ def main():
             display.click(1222, 542)
             until(lambda: display.client("Material"), "the sent attachment opening its containing folder")
             checks["sentAttachmentChipOpens"] = True
-            display.click(75, 295)
+            display.click(75, 279)
             until(lambda: display.client("Workshop"), "returning to Workshop")
             failed = act("chat", "send", *chat, "--message", "fixture failure")
-            record = state / "native-engine-v1/turns" / f"{failed['taskId']}.json"
             def failed_turn():
-                if record.exists():
-                    turn = json.loads(record.read_text())
-                    if turn["status"] == "failed":
-                        return turn
-                return None
+                turn = host_request("get", {"id": failed["taskId"]})
+                return turn if turn["status"] == "failed" else None
 
             failed_turn = until(failed_turn, "the failed reply")
             assert "401" in failed_turn["error"]
-            time.sleep(.4)
+            providers_action = named("Open AI Providers", "button")
             capture("failed-reply")
-            assert ink_bands("failed-reply", (1000, 612, 1205, 670)) == 2
             file_window = display.client("Workshop")
-            display.click(1070, 656)
-            time.sleep(.6)
+            activate(providers_action)
+            named("AI Providers", "scroll pane")
             capture("recovered-providers")
             assert display.client("Workshop") == file_window
-            pane_heading = (420, 84, 720, 128)
-            recovered = frame("recovered-providers").crop(pane_heading).tobytes()
-            assert recovered != frame("failed-reply").crop(pane_heading).tobytes()
             display.key("Escape")
             display.key("Control_L+comma")
-            time.sleep(.35)
-            display.click(284, 161)
-            time.sleep(.6)
+            tabs = named("Settings Pages", "page tab list")
+            activate(named("AI Providers", "page tab", tabs))
+            named("AI Providers", "scroll pane")
             capture("providers-from-settings")
-            assert recovered == frame("providers-from-settings").crop(pane_heading).tobytes()
             display.key("Escape")
             checks["failedReplyRecoveryAction"] = True
 
@@ -583,7 +645,7 @@ def main():
             capture("folder-tabs")
             display.click(65, 50, button=3)
             capture("folder-tab-chat-menu")
-            display.click(110, 152)
+            display.click(110, 126)
             until(lambda: lines(log)[-1].get("lifecycle", {}).get("archived") is True,
                   "Archive on the background folder tab")
             display.click(65, 50)
@@ -595,19 +657,6 @@ def main():
             until(lambda: lines(log)[-1].get("lifecycle", {}).get("archived") is False,
                   "Restore to Active on the folder tab")
             checks["folderTabArchiveAndRestore"] = True
-            display.click(65, 50, button=3)
-            display.move(196, 132)
-            time.sleep(.4)
-            capture("folder-tab-snooze-menu")
-            display.click(280, 150)
-            until(lambda: (value := lines(log)[-1].get("lifecycle", {})).get("snoozedUntil"),
-                  "Snooze from the folder tab submenu")
-            display.click(65, 50, button=3)
-            display.click(110, 129)
-            until(lambda: lines(log)[-1].get("lifecycle") == {"snoozedUntil": None},
-                  "Resume Now from the folder tab menu")
-            checks["folderTabSnoozeAndResume"] = True
-
             display.move(1030, 96)
             time.sleep(.15)
             capture("chat-header-before-right-click")
@@ -634,20 +683,28 @@ def main():
             display.type("discarded copy draft")
             until(lambda: copy_draft.exists() and json.loads(copy_draft.read_text())["text"] == "discarded copy draft",
                   "saving a draft in the copied Chat")
-            display.click(76, 485, button=3)
+            capture("sidebar-before-rename")
+            first_chat_title = (60, 475, 180, 503)
+            if ink("sidebar-before-rename", first_chat_title) == 0:
+                display.click(50, 465)
+                capture("sidebar-before-rename", ready=lambda: ink("sidebar-before-rename", first_chat_title) > 0)
+            display.click(76, 492, button=3)
             capture("sidebar-chat-menu")
-            display.click(110, 504)
+            display.click(110, 511)
             display.key("Control_L+a")
             display.type("renamed copy")
             display.key("Return")
-            until(lambda: lines(copied)[-1]["content"] == "renamed copy", "Rename from the sidebar Chat menu")
-            display.click(76, 485, button=3)
-            display.click(110, 530)
+            until(lambda: any(row.get("kind") == "conversation_title" and row["content"] == "renamed copy"
+                              for row in lines(copied)), "Rename from the sidebar Chat menu")
+            display.click(76, 492, button=3)
+            display.click(110, 566)
+            named("Delete “renamed copy”?", "dialog")
             capture("sidebar-chat-delete")
+            checks["sidebarDeleteShowsRenamedTitle"] = True
             display.key("Tab", "Return")
             until(lambda: not copied.exists() and not copy_draft.exists(), "deleting the sidebar Chat and its draft")
             checks["sidebarRenameAndDeleteDraft"] = True
-
+        complete = True
     finally:
         close(child)
         if restarted_host is not None:
@@ -656,9 +713,9 @@ def main():
             except subprocess.TimeoutExpired:
                 restarted_host.terminate()
                 restarted_host.wait(timeout=5)
-    receipt = {"side": options.side, "window": [1280, 800], "checks": checks,
-               "binarySha256": hashlib.sha256(desktop.read_bytes()).hexdigest(), "screenshots": snapshots}
-    (output / f"{options.side}.json").write_text(json.dumps(receipt, indent=2) + "\n")
+        receipt = {"side": options.side, "window": [1280, 800], "checks": checks, "complete": complete,
+                   "binarySha256": hashlib.sha256(desktop.read_bytes()).hexdigest(), "screenshots": snapshots}
+        (output / f"{options.side}.json").write_text(json.dumps(receipt, indent=2) + "\n")
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 use super::*;
-use amplefile_core::{ChatLifecycle, ChatSummary};
-use chrono::{DateTime, Datelike, Days, Local, NaiveDate, Utc};
+use amplefile_core::ChatSummary;
+use chrono::{DateTime, Datelike, Days, Local, NaiveDate};
 
 pub(crate) struct HistoryRow {
     pub(crate) chat: ChatSummary,
@@ -26,7 +26,6 @@ pub(super) struct Projection {
     pub(super) show_draft: bool,
     pub(super) statuses: HashMap<String, &'static str>,
     day: Option<NaiveDate>,
-    until: Option<DateTime<Utc>>,
 }
 
 impl FileManager {
@@ -41,19 +40,14 @@ impl FileManager {
         let Some(history) = &self.agent_history else {
             return;
         };
-        let now = Utc::now();
-        let today = now.with_timezone(&Local).date_naive();
-        if !history.dirty
-            && history.projection.day == Some(today)
-            && history.projection.until.is_none_or(|until| now < until)
-        {
+        let today = Local::now().date_naive();
+        if !history.dirty && history.projection.day == Some(today) {
             return;
         }
 
         let query = history.last_query.trim().to_lowercase();
         let mut groups: Vec<DayGroup> = Vec::new();
         let mut statuses = HashMap::new();
-        let mut until = None;
         let mut active = 0;
         let mut newest = None;
         let mut question = false;
@@ -65,37 +59,23 @@ impl FileManager {
             .collect();
         chats.sort_by_key(|(_, at)| std::cmp::Reverse(*at));
         for (chat, at) in chats {
-            let snoozed_until = chat
-                .snoozed_until
-                .as_deref()
-                .and_then(|until| DateTime::parse_from_rfc3339(until).ok())
-                .map(|until| until.with_timezone(&Utc))
-                .filter(|until| *until > now);
-            if let Some(expiry) = snoozed_until {
-                until = Some(until.map_or(expiry, |previous: DateTime<Utc>| previous.min(expiry)));
-            }
-
             let activity = history.activity.get(&chat.id);
             let branch = self.extras.branches.attention(SCOPE, &chat.id);
             let running = activity.is_some_and(|row| row.running) || branch.is_some();
-            let status = if activity.is_some_and(|row| row.live_question)
-                || branch == Some("Question · ")
-            {
-                Some("Question")
-            } else if activity.is_some_and(|row| row.question) {
-                Some("Needs Your Answer")
-            } else if running {
-                Some("Working")
-            } else {
-                match chat.lifecycle(now) {
-                    ChatLifecycle::Archived => Some("Archived"),
-                    ChatLifecycle::Snoozed => Some("Snoozed"),
-                    ChatLifecycle::Active if self.agent_state.drafts_present.contains(&chat.id) => {
-                        Some("Draft")
-                    }
-                    ChatLifecycle::Active => None,
-                }
-            };
+            let status =
+                if activity.is_some_and(|row| row.live_question) || branch == Some("Question · ") {
+                    Some("Question")
+                } else if activity.is_some_and(|row| row.question) {
+                    Some("Needs Your Answer")
+                } else if running {
+                    Some("Working")
+                } else if chat.archived_at.is_some() {
+                    Some("Archived")
+                } else if self.agent_state.drafts_present.contains(&chat.id) {
+                    Some("Draft")
+                } else {
+                    None
+                };
             if let Some(status) = status {
                 statuses.insert(chat.id.clone(), status);
             }
@@ -153,7 +133,6 @@ impl FileManager {
                 show_draft,
                 statuses,
                 day: Some(today),
-                until,
             };
             history.dirty = false;
         }

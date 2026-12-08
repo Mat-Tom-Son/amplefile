@@ -2,6 +2,67 @@
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, env, fs, io, path::PathBuf, process::ExitCode};
+/// Apply only the preview changes approved on 2026-12-08 to the reference.
+/// Keep the actual release replies in the input evidence.
+fn owner_expectation(case: &str, reference: &Value) -> Value {
+    let mut expected = reference.clone();
+    if case == "removed-snooze" && reference["command"] == "chat.snooze" && reference["ok"] == true
+    {
+        return json!({
+            "command": null,
+            "envelope": {"error": ["object"], "error.code": ["string"], "error.message": ["string"], "ok": ["boolean"]},
+            "errorCode": "usage",
+            "errorMessage": "Unknown command: chat snooze\nRun 'amplefile help' for usage.",
+            "exitCode": 2,
+            "fields": {"data": ["null"]},
+            "ok": false,
+            "stream": "stderr",
+        });
+    }
+    if let Some(fields) = expected["fields"].as_object_mut() {
+        for key in [
+            "data.conversation.snoozedUntil",
+            "data.conversations[].snoozedUntil",
+            "data.priorLifecycle.snoozedUntil",
+        ] {
+            fields.remove(key);
+        }
+    }
+    let Some(help) = reference["helpText"].as_str() else {
+        return expected;
+    };
+    let mut changed = help.to_owned();
+    if matches!(case, "help-chat" | "help-implicit" | "help-unknown") {
+        changed = changed
+            .replace("|snooze", "")
+            .replace("       amplefile chat snooze --connected-folder <id-or-name> --conversation <id> --until <ISO-time> [--json]\n", "")
+            .replace("rename, snooze, archive", "rename, archive");
+    }
+    match case {
+        "help-implicit" | "help-unknown" => {
+            let line = "  requests list|show  Follow one piece of work across Connected Folders (see 'amplefile help collaborate')\n";
+            changed = changed.replace(line, &format!("{line}  requests checklist  Update a live task’s checklist (preview addition)\n  automations restore Restore a deleted Automation from its receipt (preview addition)\n"));
+        }
+        "help-requests" => {
+            changed = changed
+                .replace("       amplefile requests show --request <id> [--json]\n", "       amplefile requests show --request <id> [--json]\n       amplefile requests checklist [--connected-folder <id-or-name>] --task <id> --items <json> [--json]\n")
+                .replace("so neither verb takes --connected-folder", "so list and show take no --connected-folder")
+                .replace("Worker Chats stay portable and carry none of this.\n", "Worker Chats stay portable and carry none of this.\n\nPreview addition: checklist updates a live task’s checklist. Pass an array\nof items with text and a status of todo, doing, or done. For a Worker task,\npass its --connected-folder.\n");
+        }
+        "help-automations" => {
+            changed = changed
+                .replace("       amplefile automations receipts [--automation <id>] [--json]\n", "       amplefile automations receipts [--automation <id>] [--json]\n       amplefile automations restore --receipt <uuid> [--json]\n")
+                .replace("run immediately. receipts lists per-run receipts. Needs the AmpleFile\napp running.", "run immediately. receipts lists per-run receipts. Needs the AmpleFile\napp running.\n\nPreview addition: restore recovers the declaration removed by the given\ndelete receipt.");
+        }
+        _ => {}
+    }
+    if changed != help {
+        expected["helpTextSha256"] = format!("{:x}", Sha256::digest(changed.as_bytes())).into();
+        expected["helpText"] = changed.into();
+    }
+    expected
+}
+
 fn run() -> Result<bool, Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args_os().skip(1).map(PathBuf::from).collect();
     let [reference, candidate, output] = args.as_slice() else {
@@ -21,8 +82,11 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
     }
     let mut passed = vec![];
     let mut failed = vec![];
+    let mut owner_decisions = vec![];
     for name in x.keys().chain(y.keys()).collect::<BTreeSet<_>>() {
-        let v = x.get(name);
+        let reference = x.get(name);
+        let expected = reference.map(|raw| owner_expectation(name, raw));
+        let v = expected.as_ref();
         let w = y.get(name);
         if v == w
             && v.is_some_and(|v| {
@@ -33,7 +97,11 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
                     && v["envelope"].is_object()
             })
         {
-            passed.push(name);
+            if v == reference {
+                passed.push(name);
+            } else {
+                owner_decisions.push(name);
+            }
         } else {
             let mut differences = vec![];
             if let (Some(v), Some(w)) = (v, w) {
@@ -86,13 +154,18 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
         }
     }
     let ok = failed.is_empty();
-    let report = json!({"scenario":a["scenario"],"releaseEvidenceSha256":format!("{:x}",Sha256::digest(&left)),"nativeEvidenceSha256":format!("{:x}",Sha256::digest(&right)),"releasedCliSha256":a["cliSha256"],"nativeCliSha256":b["cliSha256"],"passedCount":passed.len(),"failedCount":failed.len(),"passed":passed,"failed":failed,"compatible":ok});
+    let report = json!({"scenario":a["scenario"],"releaseEvidenceSha256":format!("{:x}",Sha256::digest(&left)),"nativeEvidenceSha256":format!("{:x}",Sha256::digest(&right)),"releasedCliSha256":a["cliSha256"],"nativeCliSha256":b["cliSha256"],"passedCount":passed.len(),"ownerDecisionCount":owner_decisions.len(),"ownerDecisions":owner_decisions,"failedCount":failed.len(),"passed":passed,"failed":failed,"compatible":ok});
     let file = fs::OpenOptions::new()
         .create_new(true)
         .write(true)
         .open(output)?;
     serde_json::to_writer_pretty(file, &report)?;
-    eprintln!("{} matched, {} differed", passed.len(), failed.len());
+    eprintln!(
+        "{} matched, {} matched owner decisions, {} differed",
+        passed.len(),
+        owner_decisions.len(),
+        failed.len(),
+    );
     Ok(ok)
 }
 fn main() -> io::Result<ExitCode> {

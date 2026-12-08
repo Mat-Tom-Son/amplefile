@@ -172,7 +172,6 @@
         "Smart Search is getting ready. More results may appear.",
         "Smart Search is off for some folders.",
         "Smart Search is off for these folders.",
-        "Smart Search Is Off for This Folder",
         "Smart Search status is unavailable in the preview.",
         "Smart Search status is unavailable.",
         "Smart Search: {}",
@@ -182,7 +181,6 @@
         "Text in Picture",
         "The folder is larger than the index reads, so some files were not seen",
         "This file has changed since it was indexed. Open it to see what it says now.",
-        "Turn On Smart Search",
         "Waiting for Another Folder to Finish",
         "Waiting for This Folder to Finish Another Task"
       ]
@@ -233,12 +231,13 @@
   ],
   "fileManager": [
     {
-      "reason": "Side-by-side decision. The native pane presents the preview's integration and uses a private File Reveal service.",
+      "reason": "Side-by-side decision. The native pane presents the preview's folder handler and file picker. The 2026-12-08 owner decision removes the preview's File Reveal switch.",
       "strings": [
         "AmpleFile is answering.{}",
         "Checking",
         "Folders you open from the desktop and other apps open in AmpleFile.",
         "Let other apps use AmpleFile as your file manager. Each choice changes only your own settings and turns off here.",
+        "Off.",
         "Off: {} shows them.",
         "Open Folders with AmpleFile",
         "Show Files from Other Apps",

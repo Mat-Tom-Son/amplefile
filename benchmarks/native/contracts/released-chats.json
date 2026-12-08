@@ -362,71 +362,6 @@
       "ok": true,
       "stream": "stdout"
     },
-    "chat-snooze": {
-      "command": "chat.snooze",
-      "envelope": {
-        "command": [
-          "string"
-        ],
-        "ok": [
-          "boolean"
-        ],
-        "receiptId": [
-          "string"
-        ]
-      },
-      "errorCode": null,
-      "exitCode": 0,
-      "fields": {
-        "data": [
-          "object"
-        ],
-        "data.connectedFolder": [
-          "object"
-        ],
-        "data.connectedFolder.connectedFolderRoot": [
-          "string"
-        ],
-        "data.connectedFolder.id": [
-          "string"
-        ],
-        "data.connectedFolder.name": [
-          "string"
-        ],
-        "data.conversation": [
-          "object"
-        ],
-        "data.conversation.archivedAt": [
-          "null"
-        ],
-        "data.conversation.createdAt": [
-          "string"
-        ],
-        "data.conversation.id": [
-          "string"
-        ],
-        "data.conversation.snoozedUntil": [
-          "string"
-        ],
-        "data.conversation.title": [
-          "string"
-        ],
-        "data.conversation.updatedAt": [
-          "string"
-        ],
-        "data.priorLifecycle": [
-          "object"
-        ],
-        "data.priorLifecycle.archivedAt": [
-          "null"
-        ],
-        "data.priorLifecycle.snoozedUntil": [
-          "null"
-        ]
-      },
-      "ok": true,
-      "stream": "stdout"
-    },
     "chat-status": {
       "command": "chat.status",
       "envelope": {
@@ -559,6 +494,71 @@
       "ok": true,
       "stream": "stdout"
     },
+    "removed-snooze": {
+      "command": "chat.snooze",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ],
+        "data.conversation": [
+          "object"
+        ],
+        "data.conversation.archivedAt": [
+          "null"
+        ],
+        "data.conversation.createdAt": [
+          "string"
+        ],
+        "data.conversation.id": [
+          "string"
+        ],
+        "data.conversation.snoozedUntil": [
+          "string"
+        ],
+        "data.conversation.title": [
+          "string"
+        ],
+        "data.conversation.updatedAt": [
+          "string"
+        ],
+        "data.priorLifecycle": [
+          "object"
+        ],
+        "data.priorLifecycle.archivedAt": [
+          "null"
+        ],
+        "data.priorLifecycle.snoozedUntil": [
+          "null"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
     "resume-active": {
       "command": null,
       "envelope": {
@@ -648,71 +648,6 @@
         ],
         "data.priorLifecycle.snoozedUntil": [
           "null"
-        ]
-      },
-      "ok": true,
-      "stream": "stdout"
-    },
-    "resume-snoozed": {
-      "command": "chat.resume",
-      "envelope": {
-        "command": [
-          "string"
-        ],
-        "ok": [
-          "boolean"
-        ],
-        "receiptId": [
-          "string"
-        ]
-      },
-      "errorCode": null,
-      "exitCode": 0,
-      "fields": {
-        "data": [
-          "object"
-        ],
-        "data.connectedFolder": [
-          "object"
-        ],
-        "data.connectedFolder.connectedFolderRoot": [
-          "string"
-        ],
-        "data.connectedFolder.id": [
-          "string"
-        ],
-        "data.connectedFolder.name": [
-          "string"
-        ],
-        "data.conversation": [
-          "object"
-        ],
-        "data.conversation.archivedAt": [
-          "null"
-        ],
-        "data.conversation.createdAt": [
-          "string"
-        ],
-        "data.conversation.id": [
-          "string"
-        ],
-        "data.conversation.snoozedUntil": [
-          "null"
-        ],
-        "data.conversation.title": [
-          "string"
-        ],
-        "data.conversation.updatedAt": [
-          "string"
-        ],
-        "data.priorLifecycle": [
-          "object"
-        ],
-        "data.priorLifecycle.archivedAt": [
-          "null"
-        ],
-        "data.priorLifecycle.snoozedUntil": [
-          "string"
         ]
       },
       "ok": true,

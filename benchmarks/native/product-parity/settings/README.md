@@ -113,7 +113,7 @@ implementation or verification gap.
 | 021 | **Partial** | `2c78aed2`. The Search pane labels the existing index states. The Engine needs to expose walking, extraction, settling, and failure phases to match the full release sequence. [Status mapping](../../../../crates/amplefile-desktop/src/settings_search.rs#L179) |
 | 022 | **Closed** | `2c78aed2`. The index test checks paging and real stored file diagnoses. Search's Technical Details renders the results and can reveal a file in the owning window. [Index reader](../../../../crates/amplefile-desktop/src/settings_search.rs#L100) |
 | 026, 027, 028, 029 | **Closed** | `278f8841` and `3bad929`. The Engine test checks catch-up with a real changed file and consumes a one-time schedule. The inspector test covers named suspension, last-run outcome, a pinned model, handoff bounds and the standing residual. [Inspector test](../../../../crates/amplefile-desktop/src/settings_automation_detail.rs#L85) |
-| 037 | **Partial** | `0fdc1e3`, `8f63452`. The preview reports its private File Reveal state and uses separate desktop and picker identities. The private-session test preserves the release’s owned FileManager1 bus name, activation file, folder default, and picker preference. It also removes recognized legacy preview entries and runs the released picker off switch against the shared chooser preference. The standard FileManager1 behavior belongs to the released copy. [Isolation test](../../../../crates/amplefile-platform/tests/file_manager_bus.rs) |
+| 037 | **Partial** | `0fdc1e3`, `8f63452`. The 2026-12-08 owner decision supersedes the File Reveal rows in this pass. The preview retains separate desktop and picker identities. The private-session test checks obsolete FileManager1 entry cleanup, folder defaults, and picker coexistence. [Isolation test](../../../../crates/amplefile-platform/tests/file_manager_bus.rs) |
 | 047, 048, 049, 052 | **Closed** | `d4371d56`. The driver exercises Escape, a three-item sequence, and Apply to all and checks the original bytes. The transfer decision test checks Merge for unchecked children and the release’s thousands separator for a counted clash. The folder warning is rendered before Replace. [Conflict](dialogs.png) |
 | 059 | **Partial** | `d71e0c71` and `3bad929`. The in-place surface saves the Worker Model through the real host. The installed-provider sign-in-to-Done journey needs a ready disposable provider. [Model save](../../../../crates/amplefile-desktop/src/settings_connect_ai.rs#L97) |
 | 095, 096 | **Closed** | `ab61ad83`. Tests check the released icon rules and Fluent catalog. The native fixture shows PDF, Python and Word artwork and applies Rocket through the appearance act before rendering the connected folder. [Rocket and file icons](appearance-light.png) |
@@ -132,7 +132,7 @@ implementation or verification gap.
 | 031 | **Partial** | `9853d99`. The visible proposal headings are aligned. The exact fallback and action feedback still have differences listed in the Automation copy exceptions. [Copy exceptions](string-exceptions.json) |
 | 033 | **Partial** | `278f8841`, `76462ddf`. Mutations show pending text for run, stop, enable, disable, and delete. Replaying every action and checking row-specific pending placement still needs a driver pass. [Automation actions](../../../../crates/amplefile-desktop/src/settings_automations.rs#L371) |
 | 034 | **Closed** | `3d62b5e`. Command Line uses the release’s AppImage and Worker-shell sentence, including its punctuation. The preview names `amplefile-native`. [Command Line](../../../../docs/native-rust.md#command-line-and-outside-agents) |
-| 038 | **Partial** | `0fdc1e3`. The preview explains its private File Reveal and its own folder-handler control. The side-by-side decision requires this description to differ from the release. [File Manager](panes.jpg) |
+| 038 | **Partial** | `0fdc1e3`. The 2026-12-08 owner decision removed this preview row and its descriptive copy. [File Manager](panes.jpg) |
 | 039 | **Closed** | `76462ddf`. The File Picker note is conditional on an actual settings change. The base pane was captured and platform hook tests used isolated XDG directories. [File Manager pane](../../../../crates/amplefile-desktop/src/linux_integration.rs) |
 | 040 | **Partial** | `76462ddf`. The error stays on the affected row. The isolated integration tests exercise the setter. The window run did not induce a live failure. [Error rendering](../../../../crates/amplefile-desktop/src/linux_integration.rs#L211) |
 | 041, 042, 043, 044 | **Closed** | `a29c999`, `2c1c373`, `8f6c31d`. Recently Deleted preserves the rendered retention and empty labels. A stored folder record exercises the origin, size boundaries and local deletion time. The source contract checks the labels the release actually renders. [Pane](../../../../crates/amplefile-desktop/src/settings_deleted.rs) |
@@ -163,8 +163,7 @@ The Settings AT-SPI walk follows Model Settings from the calling Worker's
 Chat to its focused AI Models row among multiple Connected Folders. It then
 installs the preview command, copies its Skill, saves Recently Deleted
 retention, and turns an Automation proposal on, off and deletes it. The
-same walk checks the temporary File Reveal failure stays on its row and that
-retry succeeds. The release string contract has 254 documented exceptions.
+same walk checks that the File Manager page offers the folder handler and picker. The release string contract has 254 documented exceptions.
 [AT-SPI runner](../../accessibility/run-parity.sh)
 
 Original Appearance uses the released white and light grey surfaces in Light
@@ -175,8 +174,8 @@ removes the dialog immediately on close. An exit animation needs an inert
 rendering of the closing card. Backdrop blur needs access to the window
 pixels behind the dialog. [Dialog layer](../../../../crates/amplefile-desktop/src/dialog.rs)
 
-The private File Reveal service and its explanatory copy follow the
-side-by-side decision. The GNOME test places Close and Minimize on the left
+The 2026-12-08 owner decision removes the private service from this preview.
+The GNOME test places Close and Minimize on the left
 for `close,minimize:` and on opposite sides for `close:minimize`, matching
 the tagged release's parsing of the colon. The register asks for both on the
 left for the latter value.

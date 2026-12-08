@@ -278,6 +278,47 @@ impl Engine {
             }
             return self.computer_controls().call(&key, &name, arguments);
         }
+        if name == "job_start" {
+            use crate::{
+                EngineOperation as Op,
+                jobs::{JobSurface, output_pattern},
+            };
+            let until = arguments["until"].as_str();
+            let pattern = output_pattern(until)?;
+            let scope = owner.connected_folder_id.as_deref();
+            let start = Op::JobStart {
+                task,
+                command: crate::child_tools::field(&arguments, "command")?.into(),
+                name: arguments["name"].as_str().map(str::to_owned),
+                cwd: arguments["cwd"].as_str().map(std::path::PathBuf::from),
+                timeout: arguments["timeout"].as_u64(),
+                interactive: arguments["interactive"] == true,
+                service: arguments["service"] == true,
+            };
+            let accepted = self
+                .inner
+                .jobs
+                .start(self, id, scope, &start, JobSurface::Tool)?;
+            let job = crate::child_tools::field(&accepted["job"], "jobId")?.to_owned();
+            let output = self.inner.jobs.operate(
+                self,
+                id,
+                scope,
+                Op::JobOutput {
+                    job,
+                    offset: None,
+                    limit: None,
+                    wait: Some(arguments["wait"].as_f64().unwrap_or(3.0)),
+                    until: until.map(str::to_owned),
+                    task: Some(task),
+                },
+            )?;
+            return Ok(crate::job_tool_reply::started(
+                &output,
+                &arguments["wait"],
+                pattern.as_ref(),
+            ));
+        }
         let result = match name.as_str() {
             "orchestrator_capabilities" => self.capabilities(&owner, &arguments),
             "delegate_task" => self.delegate(&owner, id, &arguments)?,

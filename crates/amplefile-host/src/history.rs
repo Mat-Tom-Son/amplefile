@@ -229,15 +229,48 @@ impl Server {
         folder: &ConnectedFolder,
         effect: impl FnOnce() -> io::Result<T>,
     ) -> io::Result<T> {
+        self.with_settled_check(folder, || self.assert_settled(folder), effect)
+    }
+
+    pub(crate) fn with_settled_deletion<T>(
+        &self,
+        folder: &ConnectedFolder,
+        effect: impl FnOnce() -> io::Result<T>,
+    ) -> io::Result<T> {
+        self.with_settled_check(folder, || self.assert_settled_to_delete(folder), effect)
+    }
+
+    fn with_settled_check<T>(
+        &self,
+        folder: &ConnectedFolder,
+        check: impl FnOnce() -> io::Result<()>,
+        effect: impl FnOnce() -> io::Result<T>,
+    ) -> io::Result<T> {
         let _fence = self
             .work_fence
             .write()
             .map_err(|_| io::Error::other("Active work reservation unavailable"))?;
         self.automations.while_folder_idle(&folder.id, || {
-            self.assert_settled(folder)?;
+            check()?;
             effect()
         })
     }
+
+    pub(crate) fn assert_settled_to_delete(&self, folder: &ConnectedFolder) -> io::Result<()> {
+        self.assert_settled_with(folder, || {
+            "Finish or stop this Connected Folder's outstanding work before deleting.".into()
+        })
+    }
+
+    pub(crate) fn assert_settled_to_move_out(&self, folder: &ConnectedFolder) -> io::Result<()> {
+        self.assert_settled_with(folder, || {
+            format!(
+                "Finish or stop {}’s outstanding work before moving items out of it.",
+                folder.name
+            )
+        })
+    }
+
     pub(crate) fn remove_connected_folder_when_settled<T>(
         &self,
         folder: &ConnectedFolder,
@@ -262,11 +295,18 @@ impl Server {
         result
     }
     pub(crate) fn assert_settled(&self, folder: &ConnectedFolder) -> io::Result<()> {
+        self.assert_settled_with(folder, || {
+            "This Connected Folder has unfinished work.".into()
+        })
+    }
+
+    fn assert_settled_with(
+        &self,
+        folder: &ConnectedFolder,
+        wording: impl FnOnce() -> String,
+    ) -> io::Result<()> {
         if self.engine.has_unsettled_work(&folder.id) {
-            return Err(io::Error::new(
-                io::ErrorKind::WouldBlock,
-                "This Connected Folder has unfinished work.",
-            ));
+            return Err(io::Error::new(io::ErrorKind::WouldBlock, wording()));
         }
         Ok(())
     }

@@ -8,7 +8,6 @@ use std::{
 };
 use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
-const ITEMS: usize = 200_000;
 const RESERVE: u64 = 256 * 1024 * 1024;
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -384,8 +383,8 @@ fn collect(
     items: &mut Vec<ZipInput>,
     depth: usize,
 ) -> io::Result<()> {
-    if items.len() >= ITEMS || depth > 128 {
-        return Err(invalid("Archive selection exceeds the folder walk limit."));
+    if depth > 128 {
+        return Err(invalid("The selected folder tree is too deep to compress."));
     }
     op.current(&entry)?;
     let pin = Pin::get(dir, n)?;
@@ -432,7 +431,7 @@ pub fn prepare_compress(
         .first()
         .and_then(|p| p.parent())
         .ok_or_else(|| invalid("Select items to compress."))?;
-    if paths.len() > 10_000 || paths.iter().any(|p| p.parent() != Some(first)) {
+    if paths.iter().any(|p| p.parent() != Some(first)) {
         return Err(invalid("Select items from one folder."));
     }
     let reg = Registry::load(state)?;

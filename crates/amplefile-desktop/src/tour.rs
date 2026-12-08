@@ -615,16 +615,16 @@ impl FileManager {
         }
     }
     fn tour_prompts(&self) -> Vec<String> {
-        let Some(folder) = &self.folder else {
-            return Vec::new();
-        };
-        if let Some((id, path, prompts)) = &self.extras.tour_suggestions
+        if self.reference_summary().0 == 0
+            && let Some(folder) = &self.folder
+            && let Some((id, path, prompts)) = &self.extras.tour_suggestions
             && id == &folder.id
             && path == &self.path
+            && !prompts.is_empty()
         {
             return prompts.clone();
         }
-        vec!["What’s in here?".into(), "Organize this folder".into()]
+        self.suggested_requests()
     }
     fn tour_folder(&mut self, p: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
         self.tour.target = Some(p.clone());

@@ -1,2981 +1,3113 @@
 {
-  "FE-WIN-033": {
-    "merge": "00aeb483",
-    "note": "Open With: lazy, off-thread discovery with MIME cache; 0.4.1 order, errors and single-file launch"
-  },
-  "BE-PLAT-030": {
-    "merge": "00aeb483",
-    "note": "Open With: lazy, off-thread discovery with MIME cache; 0.4.1 order, errors and single-file launch"
-  },
-  "BE-PLAT-092": {
-    "merge": "00aeb483",
-    "note": "Open With: lazy, off-thread discovery with MIME cache; 0.4.1 order, errors and single-file launch"
-  },
-  "BE-PLAT-175": {
-    "merge": "00aeb483",
-    "note": "Open With: lazy, off-thread discovery with MIME cache; 0.4.1 order, errors and single-file launch"
-  },
-  "FE-WIN-031": {
-    "merge": "00aeb483",
-    "note": "Folder background menu and empty-state New Folder match 0.4.1"
-  },
-  "FE-WIN-057": {
-    "merge": "00aeb483",
-    "note": "Folder background menu and empty-state New Folder match 0.4.1"
-  },
-  "FE-WIN-032": {
-    "merge": "00aeb483",
-    "note": "Folder background menu and empty-state New Folder match 0.4.1"
-  },
-  "FE-SET-046": {
-    "merge": "00aeb483",
-    "note": "Managed Connected Folder delete and restore across disks, with fault-injected recovery"
-  },
-  "BE-DOM-045": {
-    "merge": "00aeb483",
-    "note": "Managed Connected Folder delete and restore across disks, with fault-injected recovery"
-  },
-  "BE-DOM-018": {
-    "merge": "00aeb483",
-    "note": "Managed Connected Folder delete and restore across disks, with fault-injected recovery"
-  },
-  "BE-PLAT-079": {
-    "merge": "00aeb483",
-    "note": "One-time still-running notice after the last visible window closes"
-  },
-  "BE-PLAT-215": {
-    "merge": "00aeb483",
-    "note": "One-time still-running notice after the last visible window closes"
-  },
-  "FE-WIN-110": {
-    "merge": "00aeb483",
-    "status": "blocked",
-    "note": "GPUI 0.2.2 has no outbound drag source on X11 or Wayland; design in product-parity/outbound-drag"
-  },
-  "BE-DOM-033": {
-    "merge": "f1b39041",
-    "note": "Released receipt journals open; damage-tolerant reader; replay protection for every readable admission"
-  },
-  "BE-DOM-037": {
-    "merge": "f1b39041",
-    "note": "Released receipt journals open; damage-tolerant reader; replay protection for every readable admission"
-  },
-  "BE-DOM-038": {
-    "merge": "f1b39041",
-    "note": "Released receipt journals open; damage-tolerant reader; replay protection for every readable admission"
-  },
-  "BE-PLAT-010": {
-    "merge": "f1b39041",
-    "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
-  },
-  "BE-PLAT-011": {
-    "merge": "f1b39041",
-    "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
-  },
-  "BE-PLAT-012": {
-    "merge": "f1b39041",
-    "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
-  },
-  "BE-PLAT-013": {
-    "merge": "f1b39041",
-    "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
-  },
-  "BE-PLAT-014": {
-    "merge": "f1b39041",
-    "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
-  },
-  "BE-PLAT-015": {
-    "merge": "f1b39041",
-    "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
-  },
-  "BE-PLAT-016": {
-    "merge": "f1b39041",
-    "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
-  },
-  "BE-PLAT-017": {
-    "merge": "f1b39041",
-    "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
-  },
-  "BE-PLAT-018": {
-    "merge": "f1b39041",
-    "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
-  },
-  "BE-PLAT-040": {
-    "merge": "f1b39041",
-    "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
-  },
-  "BE-PLAT-041": {
-    "merge": "f1b39041",
-    "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
-  },
-  "BE-PLAT-042": {
-    "merge": "f1b39041",
-    "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
-  },
-  "BE-PLAT-043": {
-    "merge": "f1b39041",
-    "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
-  },
-  "BE-PLAT-044": {
-    "merge": "f1b39041",
-    "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
-  },
-  "BE-PLAT-045": {
-    "merge": "f1b39041",
-    "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
-  },
-  "BE-PLAT-046": {
-    "merge": "f1b39041",
-    "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
-  },
-  "BE-PLAT-047": {
-    "merge": "f1b39041",
-    "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
-  },
-  "BE-PLAT-048": {
-    "merge": "f1b39041",
-    "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
-  },
-  "BE-PLAT-049": {
-    "merge": "f1b39041",
-    "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
-  },
-  "BE-PLAT-050": {
-    "merge": "f1b39041",
-    "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
-  },
-  "BE-PLAT-157": {
-    "merge": "f1b39041",
-    "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
-  },
-  "BE-DOM-111": {
-    "merge": "f1b39041",
-    "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
-  },
-  "BE-PLAT-022": {
-    "merge": "f1b39041",
-    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
-  },
-  "BE-PLAT-023": {
-    "merge": "f1b39041",
-    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
-  },
-  "BE-PLAT-059": {
-    "merge": "f1b39041",
-    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
-  },
-  "BE-PLAT-068": {
-    "merge": "f1b39041",
-    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
-  },
-  "BE-PLAT-070": {
-    "merge": "f1b39041",
-    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
-  },
-  "BE-PLAT-132": {
-    "merge": "f1b39041",
-    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
-  },
-  "BE-PLAT-038": {
-    "merge": "f1b39041",
-    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
-  },
-  "BE-PLAT-201": {
-    "merge": "f1b39041",
-    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
-  },
-  "BE-PLAT-104": {
-    "merge": "f1b39041",
-    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
-  },
-  "BE-PLAT-105": {
-    "merge": "f1b39041",
-    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
-  },
-  "BE-PLAT-106": {
-    "merge": "f1b39041",
-    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
-  },
-  "BE-PLAT-107": {
-    "merge": "f1b39041",
-    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
-  },
-  "BE-PLAT-108": {
-    "merge": "f1b39041",
-    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
-  },
-  "BE-PLAT-109": {
-    "merge": "f1b39041",
-    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
-  },
-  "BE-PLAT-110": {
-    "merge": "f1b39041",
-    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
-  },
-  "BE-PLAT-111": {
-    "merge": "f1b39041",
-    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
-  },
-  "BE-PLAT-112": {
-    "merge": "f1b39041",
-    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
-  },
-  "BE-PLAT-113": {
-    "merge": "f1b39041",
-    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
-  },
-  "BE-PLAT-114": {
-    "merge": "f1b39041",
-    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
-  },
-  "BE-PLAT-115": {
-    "merge": "f1b39041",
-    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
-  },
-  "BE-PLAT-116": {
-    "merge": "f1b39041",
-    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
-  },
-  "BE-PLAT-117": {
-    "merge": "f1b39041",
-    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
-  },
-  "BE-PLAT-118": {
-    "merge": "f1b39041",
-    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
-  },
-  "BE-PLAT-119": {
-    "merge": "f1b39041",
-    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
-  },
-  "BE-PLAT-120": {
-    "merge": "f1b39041",
-    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
-  },
-  "BE-PLAT-198": {
-    "merge": "f1b39041",
-    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
-  },
-  "BE-PLAT-199": {
-    "merge": "f1b39041",
-    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
-  },
-  "BE-PLAT-200": {
-    "merge": "f1b39041",
-    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
-  },
-  "BE-PLAT-202": {
-    "merge": "f1b39041",
-    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
-  },
-  "BE-PLAT-203": {
-    "merge": "f1b39041",
-    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
-  },
-  "BE-PLAT-204": {
-    "merge": "f1b39041",
-    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
-  },
-  "BE-PLAT-205": {
-    "merge": "f1b39041",
-    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
-  },
-  "BE-PLAT-206": {
-    "merge": "f1b39041",
-    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
-  },
-  "BE-PLAT-207": {
-    "merge": "f1b39041",
-    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
-  },
-  "BE-PLAT-208": {
-    "merge": "f1b39041",
-    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
-  },
-  "BE-PLAT-209": {
-    "merge": "f1b39041",
-    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
-  },
-  "BE-PLAT-095": {
-    "merge": "f1b39041",
-    "note": "Preview keys use their own keyring identity with Secret Service and KWallet; libsecret declared in the RPM (DEB build unverified)"
-  },
-  "FE-PANEL-027": {
-    "merge": "fb98b01e",
-    "note": "Workers picker and keyboard selection"
-  },
-  "FE-PANEL-029": {
-    "merge": "fb98b01e",
-    "note": "portable addressed IDs and harness handoff context"
-  },
-  "FE-PANEL-030": {
-    "merge": "fb98b01e",
-    "note": "live harness steering and saved delivery marker"
-  },
-  "FE-PANEL-031": {
-    "merge": "fb98b01e",
-    "note": "queued send and held draft after Stop"
-  },
-  "FE-PANEL-034": {
-    "merge": "fb98b01e",
-    "note": "multiline Worker message"
-  },
-  "FE-PANEL-037": {
-    "merge": "fb98b01e",
-    "note": "Stop while a durable question is waiting"
-  },
-  "FE-PANEL-041": {
-    "merge": "fb98b01e",
-    "note": "archive and snooze banners with Restore and Resume Now"
-  },
-  "FE-PANEL-042": {
-    "merge": "fb98b01e",
-    "note": "archived and snoozed sidebar rows"
-  },
-  "FE-PANEL-044": {
-    "merge": "fb98b01e",
-    "note": "Working in the sidebar after switching folders"
-  },
-  "FE-PANEL-058": {
-    "merge": "fb98b01e",
-    "note": "typed failed reply and matching recovery action"
-  },
-  "FE-WIN-018": {
-    "merge": "fb98b01e",
-    "note": "persisted Chats disclosure with attention count"
-  },
-  "FE-PANEL-028": {
-    "merge": "fb98b01e",
-    "note": "Role purpose refresh"
-  },
-  "FE-PANEL-032": {
-    "merge": "fb98b01e",
-    "note": "queued edit with Up Arrow"
-  },
-  "FE-PANEL-033": {
-    "merge": "fb98b01e",
-    "note": "Stop returns the queued draft"
-  },
-  "FE-PANEL-038": {
-    "merge": "fb98b01e",
-    "note": "slash compaction with optional instructions"
-  },
-  "FE-PANEL-039": {
-    "merge": "fb98b01e",
-    "note": "draft recovery after Quit"
-  },
-  "FE-PANEL-056": {
-    "merge": "fb98b01e",
-    "note": "saved compaction notice"
-  },
-  "FE-PANEL-060": {
-    "merge": "fb98b01e",
-    "note": "portable work trail after settlement"
-  },
-  "FE-PANEL-065": {
-    "merge": "fb98b01e",
-    "note": "sent attachment chip"
-  },
-  "FE-WIN-019": {
-    "merge": "fb98b01e",
-    "note": "empty sidebar without a Chats heading"
-  },
-  "FE-PANEL-071": {
-    "merge": "fb98b01e",
-    "note": "Working\u2026 placeholder"
-  },
-  "FE-PANEL-087": {
-    "merge": "f331f470",
-    "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
-  },
-  "FE-PANEL-088": {
-    "merge": "f331f470",
-    "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
-  },
-  "FE-PANEL-089": {
-    "merge": "f331f470",
-    "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
-  },
-  "FE-PANEL-090": {
-    "merge": "f331f470",
-    "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
-  },
-  "FE-PANEL-092": {
-    "merge": "f331f470",
-    "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
-  },
-  "FE-PANEL-093": {
-    "merge": "f331f470",
-    "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
-  },
-  "FE-PANEL-109": {
-    "merge": "f331f470",
-    "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
-  },
-  "FE-PANEL-111": {
-    "merge": "f331f470",
-    "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
-  },
-  "FE-PANEL-112": {
-    "merge": "f331f470",
-    "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
-  },
-  "FE-PANEL-113": {
-    "merge": "f331f470",
-    "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
-  },
-  "FE-PANEL-114": {
-    "merge": "f331f470",
-    "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
-  },
-  "FE-PANEL-118": {
-    "merge": "f331f470",
-    "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
-  },
-  "FE-PANEL-120": {
-    "merge": "f331f470",
-    "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
-  },
-  "FE-PANEL-122": {
-    "merge": "f331f470",
-    "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
-  },
-  "FE-PANEL-128": {
-    "merge": "f331f470",
-    "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
-  },
-  "FE-SET-155": {
-    "merge": "f331f470",
-    "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
-  },
-  "FE-SET-156": {
-    "merge": "f331f470",
-    "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
-  },
-  "FE-PANEL-096": {
-    "merge": "f331f470",
-    "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
-  },
-  "FE-PANEL-097": {
-    "merge": "f331f470",
-    "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
-  },
-  "FE-PANEL-098": {
-    "merge": "f331f470",
-    "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
-  },
-  "FE-PANEL-103": {
-    "merge": "f331f470",
-    "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
-  },
-  "FE-PANEL-132": {
-    "merge": "f331f470",
-    "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
-  },
-  "FE-WIN-079": {
-    "merge": "f331f470",
-    "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
-  },
-  "FE-SET-134": {
-    "merge": "f331f470",
-    "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
-  },
-  "FE-SET-135": {
-    "merge": "f331f470",
-    "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
-  },
-  "FE-SET-001": {
-    "merge": "b76328ce",
-    "note": "Settings and dialog parity"
-  },
-  "FE-SET-002": {
-    "merge": "b76328ce",
-    "note": "Settings and dialog parity"
-  },
-  "FE-SET-009": {
-    "merge": "b76328ce",
-    "note": "Settings and dialog parity"
-  },
-  "FE-SET-011": {
-    "merge": "b76328ce",
-    "note": "Settings and dialog parity"
-  },
-  "FE-SET-012": {
-    "merge": "b76328ce",
-    "note": "Settings and dialog parity"
-  },
-  "FE-SET-013": {
-    "merge": "b76328ce",
-    "note": "Settings and dialog parity"
-  },
-  "FE-SET-015": {
-    "merge": "b76328ce",
-    "note": "Settings and dialog parity"
-  },
-  "FE-SET-018": {
-    "merge": "b76328ce",
-    "note": "Settings and dialog parity"
-  },
-  "FE-SET-022": {
-    "merge": "b76328ce",
-    "note": "Settings and dialog parity"
-  },
-  "FE-SET-023": {
-    "merge": "b76328ce",
-    "note": "Settings and dialog parity"
-  },
-  "FE-SET-024": {
-    "merge": "b76328ce",
-    "note": "Settings and dialog parity"
-  },
-  "FE-SET-025": {
-    "merge": "b76328ce",
-    "note": "Settings and dialog parity"
-  },
-  "FE-SET-026": {
-    "merge": "b76328ce",
-    "note": "Settings and dialog parity"
-  },
-  "FE-SET-027": {
-    "merge": "b76328ce",
-    "note": "Settings and dialog parity"
-  },
-  "FE-SET-028": {
-    "merge": "b76328ce",
-    "note": "Settings and dialog parity"
-  },
-  "FE-SET-029": {
-    "merge": "b76328ce",
-    "note": "Settings and dialog parity"
-  },
-  "FE-SET-030": {
-    "merge": "b76328ce",
-    "note": "Settings and dialog parity"
-  },
-  "FE-SET-032": {
-    "merge": "b76328ce",
-    "note": "Settings and dialog parity"
-  },
-  "FE-SET-034": {
-    "merge": "b76328ce",
-    "note": "Settings and dialog parity"
-  },
-  "FE-SET-039": {
-    "merge": "b76328ce",
-    "note": "Settings and dialog parity"
-  },
-  "FE-SET-041": {
-    "merge": "b76328ce",
-    "note": "Settings and dialog parity"
-  },
-  "FE-SET-042": {
-    "merge": "b76328ce",
-    "note": "Settings and dialog parity"
-  },
-  "FE-SET-043": {
-    "merge": "b76328ce",
-    "note": "Settings and dialog parity"
-  },
-  "FE-SET-044": {
-    "merge": "b76328ce",
-    "note": "Settings and dialog parity"
-  },
-  "FE-SET-045": {
-    "merge": "b76328ce",
-    "note": "Settings and dialog parity"
-  },
-  "FE-SET-047": {
-    "merge": "b76328ce",
-    "note": "Settings and dialog parity"
-  },
-  "FE-SET-048": {
-    "merge": "b76328ce",
-    "note": "Settings and dialog parity"
-  },
-  "FE-SET-049": {
-    "merge": "b76328ce",
-    "note": "Settings and dialog parity"
-  },
-  "FE-SET-050": {
-    "merge": "b76328ce",
-    "note": "Settings and dialog parity"
-  },
-  "FE-SET-051": {
-    "merge": "b76328ce",
-    "note": "Settings and dialog parity"
-  },
-  "FE-SET-052": {
-    "merge": "b76328ce",
-    "note": "Settings and dialog parity"
-  },
-  "FE-SET-053": {
-    "merge": "b76328ce",
-    "note": "Settings and dialog parity"
-  },
-  "FE-SET-054": {
-    "merge": "b76328ce",
-    "note": "Settings and dialog parity"
-  },
-  "FE-SET-055": {
-    "merge": "b76328ce",
-    "note": "Settings and dialog parity"
-  },
-  "FE-SET-056": {
-    "merge": "b76328ce",
-    "note": "Settings and dialog parity"
-  },
-  "FE-SET-057": {
-    "merge": "b76328ce",
-    "note": "Settings and dialog parity"
-  },
-  "FE-SET-060": {
-    "merge": "b76328ce",
-    "note": "Settings and dialog parity"
-  },
-  "FE-SET-095": {
-    "merge": "b76328ce",
-    "note": "Settings and dialog parity"
-  },
-  "FE-SET-096": {
-    "merge": "b76328ce",
-    "note": "Settings and dialog parity"
-  },
-  "FE-SET-107": {
-    "merge": "b76328ce",
-    "note": "Settings and dialog parity"
-  },
-  "FE-SET-111": {
-    "merge": "b76328ce",
-    "note": "Settings and dialog parity"
-  },
-  "FE-SET-112": {
-    "merge": "b76328ce",
-    "note": "Settings and dialog parity"
-  },
-  "FE-SET-113": {
-    "merge": "b76328ce",
-    "note": "Settings and dialog parity"
-  },
-  "FE-SET-114": {
-    "merge": "b76328ce",
-    "note": "Settings and dialog parity"
-  },
-  "FE-SET-020": {
-    "merge": "b76328ce",
-    "status": "blocked",
-    "note": "Blocked in the settings lane; see product-parity/settings/README.md"
-  },
-  "FE-SET-105": {
-    "merge": "b76328ce",
-    "status": "blocked",
-    "note": "Blocked in the settings lane; see product-parity/settings/README.md"
-  },
-  "FE-SET-106": {
-    "merge": "b76328ce",
-    "status": "blocked",
-    "note": "Blocked in the settings lane; see product-parity/settings/README.md"
-  },
-  "FE-SET-108": {
-    "merge": "b76328ce",
-    "status": "blocked",
-    "note": "Blocked in the settings lane; see product-parity/settings/README.md"
-  },
-  "FE-SET-109": {
-    "merge": "b76328ce",
-    "status": "blocked",
-    "note": "Blocked in the settings lane; see product-parity/settings/README.md"
-  },
-  "BE-ENG-040": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-102": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-017": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-018": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-019": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-020": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-021": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-056": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-057": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-058": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-066": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-068": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-075": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-117": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-119": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-124": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-125": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-127": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-128": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-129": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-105": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-016": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-045": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-046": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-047": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-048": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-049": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-052": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-053": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-054": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-055": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-108": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-109": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-110": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-111": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-114": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-115": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-104": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-012": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-013": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-014": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-028": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-030": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-031": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-032": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-033": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-034": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-035": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-036": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-097": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-098": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-100": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-101": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-107": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-004": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-022": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-023": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-037": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-038": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-039": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-042": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-005": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-026": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-027": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-044": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-077": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-079": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-080": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-081": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-082": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-083": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-084": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-085": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-086": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-087": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-088": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-089": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-090": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-091": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-093": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-094": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-095": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-106": {
-    "merge": "847924a9",
-    "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
-  },
-  "BE-ENG-007": {
-    "merge": "847924a9",
-    "status": "blocked",
-    "note": "Browser tools: declared scope cut"
-  },
-  "BE-ENG-008": {
-    "merge": "847924a9",
-    "status": "blocked",
-    "note": "Browser tools: declared scope cut"
-  },
-  "BE-ENG-009": {
-    "merge": "847924a9",
-    "status": "blocked",
-    "note": "Browser tools: declared scope cut"
-  },
-  "BE-ENG-010": {
-    "merge": "847924a9",
-    "status": "blocked",
-    "note": "Browser tools: declared scope cut"
-  },
-  "BE-ENG-011": {
-    "merge": "847924a9",
-    "status": "blocked",
-    "note": "Browser tools: declared scope cut"
-  },
-  "BE-ENG-050": {
-    "merge": "be844a11",
-    "note": "Signed-out Codex picture refusal"
-  },
-  "FE-PANEL-002": {
-    "merge": "cca6f877",
-    "note": "AmpleFile Agent popover parity"
-  },
-  "FE-PANEL-003": {
-    "merge": "cca6f877",
-    "note": "AmpleFile Agent popover parity"
-  },
-  "FE-PANEL-004": {
-    "merge": "cca6f877",
-    "note": "AmpleFile Agent popover parity"
-  },
-  "FE-PANEL-005": {
-    "merge": "cca6f877",
-    "note": "AmpleFile Agent popover parity"
-  },
-  "FE-PANEL-006": {
-    "merge": "cca6f877",
-    "note": "AmpleFile Agent popover parity"
-  },
-  "FE-PANEL-007": {
-    "merge": "cca6f877",
-    "note": "AmpleFile Agent popover parity"
-  },
-  "FE-PANEL-008": {
-    "merge": "cca6f877",
-    "note": "AmpleFile Agent popover parity"
-  },
-  "FE-PANEL-009": {
-    "merge": "cca6f877",
-    "note": "AmpleFile Agent popover parity"
-  },
-  "FE-PANEL-010": {
-    "merge": "cca6f877",
-    "note": "AmpleFile Agent popover parity"
-  },
-  "FE-PANEL-011": {
-    "merge": "cca6f877",
-    "note": "AmpleFile Agent popover parity"
-  },
-  "FE-PANEL-012": {
-    "merge": "cca6f877",
-    "note": "AmpleFile Agent popover parity"
-  },
-  "FE-PANEL-013": {
-    "merge": "cca6f877",
-    "note": "AmpleFile Agent popover parity"
-  },
-  "FE-PANEL-014": {
-    "merge": "cca6f877",
-    "note": "AmpleFile Agent popover parity"
-  },
-  "FE-PANEL-016": {
-    "merge": "cca6f877",
-    "note": "AmpleFile Agent popover parity"
-  },
-  "FE-PANEL-017": {
-    "merge": "cca6f877",
-    "note": "AmpleFile Agent popover parity"
-  },
-  "FE-PANEL-018": {
-    "merge": "cca6f877",
-    "note": "AmpleFile Agent popover parity"
-  },
-  "FE-PANEL-019": {
-    "merge": "cca6f877",
-    "note": "AmpleFile Agent popover parity"
-  },
-  "FE-PANEL-020": {
-    "merge": "cca6f877",
-    "note": "AmpleFile Agent popover parity"
-  },
-  "FE-PANEL-021": {
-    "merge": "cca6f877",
-    "note": "AmpleFile Agent popover parity"
-  },
-  "FE-PANEL-022": {
-    "merge": "cca6f877",
-    "note": "AmpleFile Agent popover parity"
-  },
-  "FE-PANEL-023": {
-    "merge": "cca6f877",
-    "note": "AmpleFile Agent popover parity"
-  },
-  "FE-PANEL-024": {
-    "merge": "cca6f877",
-    "note": "AmpleFile Agent popover parity"
-  },
-  "FE-PANEL-025": {
-    "merge": "cca6f877",
-    "note": "AmpleFile Agent popover parity"
-  },
-  "FE-SET-154": {
-    "merge": "cca6f877",
-    "note": "AmpleFile Agent popover parity"
-  },
-  "BE-DOM-036": {
-    "merge": "cca6f877",
-    "note": "AmpleFile Agent popover parity"
-  },
-  "BE-PLAT-081": {
-    "merge": "cca6f877",
-    "note": "AmpleFile Agent popover parity"
-  },
-  "BE-PLAT-082": {
-    "merge": "cca6f877",
-    "note": "AmpleFile Agent popover parity"
-  },
-  "BE-PLAT-166": {
-    "merge": "cca6f877",
-    "note": "AmpleFile Agent popover parity"
-  },
-  "BE-PLAT-167": {
-    "merge": "cca6f877",
-    "note": "AmpleFile Agent popover parity"
-  },
-  "BE-PLAT-168": {
-    "merge": "cca6f877",
-    "note": "AmpleFile Agent popover parity"
-  },
-  "BE-PLAT-169": {
-    "merge": "cca6f877",
-    "note": "AmpleFile Agent popover parity"
-  },
-  "BE-PLAT-006": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-007": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-008": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-009": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-019": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-020": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-024": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-025": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-026": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-027": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-028": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-029": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-032": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-051": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-052": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-053": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-057": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-058": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-062": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-063": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-064": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-065": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-066": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-067": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-069": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-071": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-074": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-075": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-077": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-078": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-091": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-121": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-122": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-123": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-124": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-125": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-126": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-128": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-129": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-130": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-131": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-133": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-137": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-138": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-141": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-142": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-143": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-144": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-145": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-147": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-148": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-149": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-150": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-154": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-158": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-160": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-161": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-162": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-163": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-164": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-170": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-171": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-172": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-179": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-182": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-186": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-193": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-197": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-210": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-211": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-212": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-213": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-214": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-216": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-217": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-219": {
-    "merge": "dfaec2d7",
-    "note": "CLI, launch and Linux integration parity"
-  },
-  "BE-PLAT-035": {
-    "merge": "dfaec2d7",
-    "status": "blocked",
-    "note": "Needs the released identity; blocked by the side-by-side decision"
-  },
-  "BE-PLAT-036": {
-    "merge": "dfaec2d7",
-    "status": "blocked",
-    "note": "Needs the released identity; blocked by the side-by-side decision"
-  },
-  "BE-PLAT-076": {
-    "merge": "dfaec2d7",
-    "status": "blocked",
-    "note": "Needs the released identity; blocked by the side-by-side decision"
-  },
-  "BE-PLAT-088": {
-    "merge": "dfaec2d7",
-    "status": "blocked",
-    "note": "Needs the released identity; blocked by the side-by-side decision"
-  },
-  "BE-PLAT-093": {
-    "merge": "dfaec2d7",
-    "status": "blocked",
-    "note": "Needs the released identity; blocked by the side-by-side decision"
-  },
-  "BE-PLAT-094": {
-    "merge": "dfaec2d7",
-    "status": "blocked",
-    "note": "Needs the released identity; blocked by the side-by-side decision"
-  },
-  "BE-PLAT-183": {
-    "merge": "dfaec2d7",
-    "status": "blocked",
-    "note": "Needs the released identity; blocked by the side-by-side decision"
-  },
-  "BE-PLAT-184": {
-    "merge": "dfaec2d7",
-    "status": "blocked",
-    "note": "Needs the released identity; blocked by the side-by-side decision"
-  },
-  "BE-PLAT-185": {
-    "merge": "dfaec2d7",
-    "status": "blocked",
-    "note": "Needs the released identity; blocked by the side-by-side decision"
-  },
-  "BE-PLAT-196": {
-    "merge": "dfaec2d7",
-    "status": "blocked",
-    "note": "Needs the released identity; blocked by the side-by-side decision"
-  },
-  "BE-DOM-002": {
-    "merge": "53bed2e7",
-    "note": "Domain parity: Automations, requests, History and folder removal"
-  },
-  "BE-DOM-003": {
-    "merge": "53bed2e7",
-    "note": "Domain parity: Automations, requests, History and folder removal"
-  },
-  "BE-DOM-004": {
-    "merge": "53bed2e7",
-    "note": "Domain parity: Automations, requests, History and folder removal"
-  },
-  "BE-DOM-064": {
-    "merge": "53bed2e7",
-    "note": "Domain parity: Automations, requests, History and folder removal"
-  },
-  "BE-DOM-065": {
-    "merge": "53bed2e7",
-    "note": "Domain parity: Automations, requests, History and folder removal"
-  },
-  "BE-DOM-103": {
-    "merge": "53bed2e7",
-    "note": "Domain parity: Automations, requests, History and folder removal"
-  },
-  "BE-DOM-105": {
-    "merge": "53bed2e7",
-    "note": "Domain parity: Automations, requests, History and folder removal"
-  },
-  "BE-DOM-106": {
-    "merge": "53bed2e7",
-    "note": "Domain parity: Automations, requests, History and folder removal"
-  },
-  "BE-DOM-107": {
-    "merge": "53bed2e7",
-    "note": "Domain parity: Automations, requests, History and folder removal"
-  },
-  "BE-DOM-108": {
-    "merge": "53bed2e7",
-    "note": "Domain parity: Automations, requests, History and folder removal"
-  },
-  "BE-DOM-110": {
-    "merge": "53bed2e7",
-    "note": "Domain parity: Automations, requests, History and folder removal"
-  },
-  "BE-DOM-114": {
-    "merge": "53bed2e7",
-    "note": "Domain parity: Automations, requests, History and folder removal"
-  },
-  "BE-DOM-115": {
-    "merge": "53bed2e7",
-    "note": "Domain parity: Automations, requests, History and folder removal"
-  },
-  "BE-DOM-116": {
-    "merge": "53bed2e7",
-    "note": "Domain parity: Automations, requests, History and folder removal"
-  },
-  "BE-DOM-117": {
-    "merge": "53bed2e7",
-    "note": "Domain parity: Automations, requests, History and folder removal"
-  },
-  "BE-DOM-118": {
-    "merge": "53bed2e7",
-    "note": "Domain parity: Automations, requests, History and folder removal"
-  },
-  "BE-DOM-119": {
-    "merge": "53bed2e7",
-    "note": "Domain parity: Automations, requests, History and folder removal"
-  },
-  "BE-DOM-120": {
-    "merge": "53bed2e7",
-    "note": "Domain parity: Automations, requests, History and folder removal"
-  },
-  "BE-DOM-121": {
-    "merge": "53bed2e7",
-    "note": "Domain parity: Automations, requests, History and folder removal"
-  },
-  "BE-DOM-122": {
-    "merge": "53bed2e7",
-    "note": "Domain parity: Automations, requests, History and folder removal"
-  },
-  "BE-DOM-123": {
-    "merge": "53bed2e7",
-    "note": "Domain parity: Automations, requests, History and folder removal"
-  },
-  "BE-DOM-124": {
-    "merge": "53bed2e7",
-    "note": "Domain parity: Automations, requests, History and folder removal"
-  },
-  "BE-DOM-125": {
-    "merge": "53bed2e7",
-    "note": "Domain parity: Automations, requests, History and folder removal"
-  },
-  "BE-DOM-126": {
-    "merge": "53bed2e7",
-    "note": "Domain parity: Automations, requests, History and folder removal"
-  },
-  "BE-DOM-129": {
-    "merge": "53bed2e7",
-    "note": "Domain parity: Automations, requests, History and folder removal"
-  },
-  "BE-DOM-130": {
-    "merge": "53bed2e7",
-    "note": "Domain parity: Automations, requests, History and folder removal"
-  },
-  "BE-DOM-131": {
-    "merge": "53bed2e7",
-    "note": "Domain parity: Automations, requests, History and folder removal"
-  },
-  "BE-DOM-132": {
-    "merge": "53bed2e7",
-    "note": "Domain parity: Automations, requests, History and folder removal"
-  },
-  "BE-DOM-133": {
-    "merge": "53bed2e7",
-    "note": "Domain parity: Automations, requests, History and folder removal"
-  },
-  "BE-DOM-134": {
-    "merge": "53bed2e7",
-    "note": "Domain parity: Automations, requests, History and folder removal"
-  },
-  "BE-DOM-135": {
-    "merge": "53bed2e7",
-    "note": "Domain parity: Automations, requests, History and folder removal"
-  },
-  "BE-DOM-139": {
-    "merge": "53bed2e7",
-    "note": "Domain parity: Automations, requests, History and folder removal"
-  },
-  "FE-WIN-037": {
-    "merge": "",
-    "status": "invalid",
-    "note": "0.4.1 never shows this item: itemMenuCapabilities and selectionMenuCapabilities always return attach:false and upload:false (web-local/src/components/file-manager/file-manager-menus.ts)"
-  },
-  "FE-WIN-040": {
-    "merge": "",
-    "status": "invalid",
-    "note": "0.4.1 never shows this item: itemMenuCapabilities and selectionMenuCapabilities always return attach:false and upload:false (web-local/src/components/file-manager/file-manager-menus.ts)"
-  },
-  "FE-WIN-001": {
-    "merge": "a604dd1c",
-    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
-  },
-  "FE-WIN-003": {
-    "merge": "a604dd1c",
-    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
-  },
-  "FE-WIN-004": {
-    "merge": "a604dd1c",
-    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
-  },
-  "FE-WIN-006": {
-    "merge": "a604dd1c",
-    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
-  },
-  "FE-WIN-007": {
-    "merge": "a604dd1c",
-    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
-  },
-  "FE-WIN-008": {
-    "merge": "a604dd1c",
-    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
-  },
-  "FE-WIN-022": {
-    "merge": "a604dd1c",
-    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
-  },
-  "FE-WIN-034": {
-    "merge": "a604dd1c",
-    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
-  },
-  "FE-WIN-038": {
-    "merge": "a604dd1c",
-    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
-  },
-  "FE-WIN-039": {
-    "merge": "a604dd1c",
-    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
-  },
-  "FE-WIN-041": {
-    "merge": "a604dd1c",
-    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
-  },
-  "FE-WIN-042": {
-    "merge": "a604dd1c",
-    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
-  },
-  "FE-WIN-043": {
-    "merge": "a604dd1c",
-    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
-  },
-  "FE-WIN-044": {
-    "merge": "a604dd1c",
-    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
-  },
-  "FE-WIN-045": {
-    "merge": "a604dd1c",
-    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
-  },
-  "FE-WIN-046": {
-    "merge": "a604dd1c",
-    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
-  },
-  "FE-WIN-047": {
-    "merge": "a604dd1c",
-    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
-  },
-  "FE-WIN-048": {
-    "merge": "a604dd1c",
-    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
-  },
-  "FE-WIN-049": {
-    "merge": "a604dd1c",
-    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
-  },
-  "FE-WIN-051": {
-    "merge": "a604dd1c",
-    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
-  },
-  "FE-WIN-065": {
-    "merge": "a604dd1c",
-    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
-  },
-  "FE-WIN-073": {
-    "merge": "a604dd1c",
-    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
-  },
-  "FE-WIN-080": {
-    "merge": "a604dd1c",
-    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
-  },
-  "FE-WIN-081": {
-    "merge": "a604dd1c",
-    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
-  },
-  "FE-WIN-084": {
-    "merge": "a604dd1c",
-    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
-  },
-  "FE-WIN-086": {
-    "merge": "a604dd1c",
-    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
-  },
-  "FE-WIN-087": {
-    "merge": "a604dd1c",
-    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
-  },
-  "FE-WIN-088": {
-    "merge": "a604dd1c",
-    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
-  },
-  "FE-WIN-095": {
-    "merge": "a604dd1c",
-    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
-  },
-  "FE-WIN-096": {
-    "merge": "a604dd1c",
-    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
-  },
-  "FE-WIN-120": {
-    "merge": "a604dd1c",
-    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
-  },
-  "FE-WIN-026": {
-    "merge": "a604dd1c",
-    "status": "blocked",
-    "note": "Browser pane: declared scope cut"
-  },
-  "FE-PANEL-073": {
-    "merge": "9585a53c",
-    "note": "Panel and Worker Chat parity, second pass"
-  },
-  "FE-PANEL-057": {
-    "merge": "9585a53c",
-    "note": "Panel and Worker Chat parity, second pass"
-  },
-  "FE-PANEL-040": {
-    "merge": "9585a53c",
-    "note": "Panel and Worker Chat parity, second pass"
-  },
-  "FE-PANEL-047": {
-    "merge": "9585a53c",
-    "note": "Panel and Worker Chat parity, second pass"
-  },
-  "FE-PANEL-053": {
-    "merge": "9585a53c",
-    "note": "Panel and Worker Chat parity, second pass"
-  },
-  "FE-PANEL-054": {
-    "merge": "9585a53c",
-    "note": "Panel and Worker Chat parity, second pass"
-  },
-  "FE-PANEL-059": {
-    "merge": "9585a53c",
-    "note": "Panel and Worker Chat parity, second pass"
-  },
-  "FE-PANEL-061": {
-    "merge": "9585a53c",
-    "note": "Panel and Worker Chat parity, second pass"
-  },
-  "FE-PANEL-062": {
-    "merge": "9585a53c",
-    "note": "Panel and Worker Chat parity, second pass"
-  },
-  "FE-PANEL-068": {
-    "merge": "9585a53c",
-    "note": "Panel and Worker Chat parity, second pass"
-  },
-  "FE-PANEL-083": {
-    "merge": "9585a53c",
-    "note": "Panel and Worker Chat parity, second pass"
-  },
-  "FE-PANEL-074": {
-    "merge": "9585a53c",
-    "note": "Panel and Worker Chat parity, second pass"
-  },
-  "FE-PANEL-076": {
-    "merge": "9585a53c",
-    "note": "Panel and Worker Chat parity, second pass"
-  },
-  "FE-PANEL-095": {
-    "merge": "9585a53c",
-    "note": "Panel and Worker Chat parity, second pass"
-  },
-  "FE-PANEL-099": {
-    "merge": "9585a53c",
-    "note": "Panel and Worker Chat parity, second pass"
-  },
-  "FE-PANEL-100": {
-    "merge": "9585a53c",
-    "note": "Panel and Worker Chat parity, second pass"
-  },
-  "FE-PANEL-101": {
-    "merge": "9585a53c",
-    "note": "Panel and Worker Chat parity, second pass"
-  },
-  "FE-PANEL-102": {
-    "merge": "9585a53c",
-    "note": "Panel and Worker Chat parity, second pass"
-  },
-  "FE-PANEL-104": {
-    "merge": "9585a53c",
-    "note": "Panel and Worker Chat parity, second pass"
-  },
-  "FE-PANEL-119": {
-    "merge": "9585a53c",
-    "note": "Panel and Worker Chat parity, second pass"
-  },
-  "FE-PANEL-133": {
-    "merge": "9585a53c",
-    "note": "Panel and Worker Chat parity, second pass"
-  },
-  "FE-PANEL-137": {
-    "merge": "9585a53c",
-    "note": "Panel and Worker Chat parity, second pass"
-  },
-  "BE-DOM-062": {
-    "merge": "4a5030b5",
-    "note": "Intentional cross-filesystem Cut journal documented"
-  },
-  "FE-SET-062": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-115": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-121": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-122": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-124": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-125": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-139": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-140": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-141": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-064": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-065": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-066": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-067": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-068": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-077": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-078": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-079": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-080": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-082": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-086": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-087": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-117": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-120": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-123": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-127": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-131": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-144": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-069": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-070": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-074": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-075": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-076": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-081": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-083": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-084": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-085": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-088": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-089": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-090": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-093": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-094": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-128": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-129": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-132": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-136": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-137": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-138": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-157": {
-    "merge": "a1b95bb4",
-    "note": "Accessibility and file chooser parity"
-  },
-  "FE-SET-159": {
-    "merge": "a1b95bb4",
-    "status": "blocked",
-    "note": "Whole-window text scaling across fixed-pixel and rem layouts"
-  },
-  "BE-ENG-041": {
-    "merge": "",
-    "status": "invalid",
-    "note": "0.4.1's Copilot adapter disables interrupt/restart steering and refuses live steering, so the finding's acceptance check contradicts the release"
-  },
-  "BE-DOM-005": {
-    "merge": "ce057a9b",
-    "note": "Domain parity, second pass"
-  },
-  "BE-DOM-006": {
-    "merge": "ce057a9b",
-    "note": "Domain parity, second pass"
-  },
-  "BE-DOM-007": {
-    "merge": "ce057a9b",
-    "note": "Domain parity, second pass"
-  },
-  "BE-DOM-008": {
-    "merge": "ce057a9b",
-    "note": "Domain parity, second pass"
-  },
-  "BE-DOM-014": {
-    "merge": "ce057a9b",
-    "note": "Domain parity, second pass"
-  },
-  "BE-DOM-015": {
-    "merge": "ce057a9b",
-    "note": "Domain parity, second pass"
-  },
-  "BE-DOM-034": {
-    "merge": "ce057a9b",
-    "note": "Domain parity, second pass"
-  },
-  "BE-DOM-035": {
-    "merge": "ce057a9b",
-    "note": "Domain parity, second pass"
-  },
-  "BE-DOM-039": {
-    "merge": "ce057a9b",
-    "note": "Domain parity, second pass"
-  },
-  "BE-DOM-040": {
-    "merge": "ce057a9b",
-    "note": "Domain parity, second pass"
-  },
-  "BE-DOM-042": {
-    "merge": "ce057a9b",
-    "note": "Domain parity, second pass"
-  },
-  "BE-DOM-047": {
-    "merge": "ce057a9b",
-    "note": "Domain parity, second pass"
-  },
-  "BE-DOM-048": {
-    "merge": "ce057a9b",
-    "note": "Domain parity, second pass"
-  },
-  "BE-DOM-051": {
-    "merge": "ce057a9b",
-    "note": "Domain parity, second pass"
-  },
-  "BE-DOM-052": {
-    "merge": "ce057a9b",
-    "note": "Domain parity, second pass"
-  },
-  "BE-DOM-053": {
-    "merge": "ce057a9b",
-    "note": "Domain parity, second pass"
-  },
-  "BE-DOM-054": {
-    "merge": "ce057a9b",
-    "note": "Domain parity, second pass"
-  },
-  "BE-DOM-067": {
-    "merge": "ce057a9b",
-    "note": "Domain parity, second pass"
-  },
-  "BE-DOM-070": {
-    "merge": "ce057a9b",
-    "note": "Domain parity, second pass"
-  },
-  "BE-DOM-071": {
-    "merge": "ce057a9b",
-    "note": "Domain parity, second pass"
-  },
-  "BE-DOM-072": {
-    "merge": "ce057a9b",
-    "note": "Domain parity, second pass"
-  },
-  "BE-DOM-073": {
-    "merge": "ce057a9b",
-    "note": "Domain parity, second pass"
-  },
-  "BE-DOM-082": {
-    "merge": "ce057a9b",
-    "note": "Domain parity, second pass"
-  },
-  "BE-DOM-083": {
-    "merge": "ce057a9b",
-    "note": "Domain parity, second pass"
-  },
-  "BE-DOM-104": {
-    "merge": "ce057a9b",
-    "note": "Domain parity, second pass"
-  },
-  "BE-DOM-112": {
-    "merge": "ce057a9b",
-    "note": "Domain parity, second pass"
-  },
-  "BE-DOM-113": {
-    "merge": "ce057a9b",
-    "note": "Domain parity, second pass"
-  },
-  "BE-DOM-136": {
-    "merge": "ce057a9b",
-    "note": "Domain parity, second pass"
-  },
-  "BE-ENG-003": {
-    "merge": "e2ec5623",
-    "note": "Engine parity, third pass"
-  },
-  "BE-ENG-015": {
-    "merge": "e2ec5623",
-    "note": "Engine parity, third pass"
-  },
-  "BE-ENG-025": {
-    "merge": "e2ec5623",
-    "note": "Engine parity, third pass"
-  },
-  "BE-ENG-051": {
-    "merge": "e2ec5623",
-    "note": "Engine parity, third pass"
-  },
-  "BE-ENG-112": {
-    "merge": "e2ec5623",
-    "note": "Engine parity, third pass"
-  },
-  "BE-ENG-059": {
-    "merge": "e2ec5623",
-    "note": "Engine parity, third pass"
-  },
-  "BE-ENG-072": {
-    "merge": "e2ec5623",
-    "note": "Engine parity, third pass"
-  },
-  "BE-ENG-060": {
-    "merge": "e2ec5623",
-    "note": "Engine parity, third pass"
-  },
-  "BE-ENG-062": {
-    "merge": "e2ec5623",
-    "note": "Engine parity, third pass"
-  },
-  "BE-ENG-064": {
-    "merge": "e2ec5623",
-    "note": "Engine parity, third pass"
-  },
-  "BE-ENG-065": {
-    "merge": "e2ec5623",
-    "note": "Engine parity, third pass"
-  },
-  "BE-ENG-069": {
-    "merge": "e2ec5623",
-    "note": "Engine parity, third pass"
-  },
-  "BE-ENG-071": {
-    "merge": "e2ec5623",
-    "note": "Engine parity, third pass"
-  },
-  "BE-ENG-122": {
-    "merge": "e2ec5623",
-    "note": "Engine parity, third pass"
-  },
-  "BE-ENG-063": {
-    "merge": "e2ec5623",
-    "note": "Engine parity, third pass"
-  },
-  "BE-ENG-074": {
-    "merge": "e2ec5623",
-    "note": "Engine parity, third pass"
-  },
-  "BE-ENG-092": {
-    "merge": "e2ec5623",
-    "note": "Engine parity, third pass"
-  },
-  "BE-ENG-103": {
-    "merge": "e2ec5623",
-    "note": "Engine parity, third pass"
-  },
-  "BE-PLAT-021": {
-    "merge": "dc6d694b",
-    "note": "CLI and platform parity, second pass"
-  },
-  "BE-PLAT-039": {
-    "merge": "dc6d694b",
-    "note": "CLI and platform parity, second pass"
-  },
-  "BE-PLAT-054": {
-    "merge": "dc6d694b",
-    "note": "CLI and platform parity, second pass"
-  },
-  "BE-PLAT-055": {
-    "merge": "dc6d694b",
-    "note": "CLI and platform parity, second pass"
-  },
-  "BE-PLAT-060": {
-    "merge": "dc6d694b",
-    "note": "CLI and platform parity, second pass"
-  },
-  "BE-PLAT-061": {
-    "merge": "dc6d694b",
-    "note": "CLI and platform parity, second pass"
-  },
-  "BE-PLAT-072": {
-    "merge": "dc6d694b",
-    "note": "CLI and platform parity, second pass"
-  },
-  "BE-PLAT-083": {
-    "merge": "dc6d694b",
-    "note": "CLI and platform parity, second pass"
-  },
-  "BE-PLAT-096": {
-    "merge": "dc6d694b",
-    "note": "CLI and platform parity, second pass"
-  },
-  "BE-PLAT-127": {
-    "merge": "dc6d694b",
-    "note": "CLI and platform parity, second pass"
-  },
-  "BE-PLAT-139": {
-    "merge": "dc6d694b",
-    "note": "CLI and platform parity, second pass"
-  },
-  "BE-PLAT-151": {
-    "merge": "dc6d694b",
-    "note": "CLI and platform parity, second pass"
-  },
-  "BE-PLAT-152": {
-    "merge": "dc6d694b",
-    "note": "CLI and platform parity, second pass"
-  },
-  "BE-PLAT-155": {
-    "merge": "dc6d694b",
-    "note": "CLI and platform parity, second pass"
-  },
-  "BE-PLAT-156": {
-    "merge": "dc6d694b",
-    "note": "CLI and platform parity, second pass"
-  },
-  "BE-PLAT-176": {
-    "merge": "dc6d694b",
-    "note": "CLI and platform parity, second pass"
-  },
-  "BE-PLAT-177": {
-    "merge": "dc6d694b",
-    "note": "CLI and platform parity, second pass"
-  },
-  "BE-PLAT-178": {
-    "merge": "dc6d694b",
-    "note": "CLI and platform parity, second pass"
-  },
-  "BE-PLAT-190": {
-    "merge": "dc6d694b",
-    "note": "CLI and platform parity, second pass"
-  },
-  "BE-PLAT-191": {
-    "merge": "dc6d694b",
-    "note": "CLI and platform parity, second pass"
-  },
-  "BE-PLAT-194": {
-    "merge": "dc6d694b",
-    "note": "CLI and platform parity, second pass"
-  },
-  "BE-PLAT-195": {
-    "merge": "dc6d694b",
-    "note": "CLI and platform parity, second pass"
-  },
-  "FE-SET-008": {
-    "merge": "bab6f4bb",
-    "note": "Settings and visuals parity, second pass"
-  },
-  "FE-SET-010": {
-    "merge": "bab6f4bb",
-    "note": "Settings and visuals parity, second pass"
-  },
-  "FE-SET-016": {
-    "merge": "bab6f4bb",
-    "note": "Settings and visuals parity, second pass"
-  },
-  "FE-SET-059": {
-    "merge": "bab6f4bb",
-    "note": "Settings and visuals parity, second pass"
-  },
-  "FE-SET-061": {
-    "merge": "bab6f4bb",
-    "note": "Settings and visuals parity, second pass"
-  },
-  "FE-SET-099": {
-    "merge": "bab6f4bb",
-    "note": "Settings and visuals parity, second pass"
-  },
-  "FE-SET-100": {
-    "merge": "bab6f4bb",
-    "note": "Settings and visuals parity, second pass"
-  },
-  "FE-SET-101": {
-    "merge": "bab6f4bb",
-    "note": "Settings and visuals parity, second pass"
-  },
-  "FE-SET-110": {
-    "merge": "bab6f4bb",
-    "note": "Settings and visuals parity, second pass"
-  },
-  "FE-PANEL-035": {
-    "merge": "1f91827b",
-    "note": "Panel and Worker Chat parity, third pass"
-  },
-  "FE-PANEL-048": {
-    "merge": "1f91827b",
-    "note": "Panel and Worker Chat parity, third pass"
-  },
-  "FE-PANEL-049": {
-    "merge": "1f91827b",
-    "note": "Panel and Worker Chat parity, third pass"
-  },
-  "FE-PANEL-052": {
-    "merge": "1f91827b",
-    "note": "Panel and Worker Chat parity, third pass"
-  },
-  "FE-PANEL-055": {
-    "merge": "1f91827b",
-    "note": "Panel and Worker Chat parity, third pass"
-  },
-  "FE-PANEL-063": {
-    "merge": "1f91827b",
-    "note": "Panel and Worker Chat parity, third pass"
-  },
-  "FE-PANEL-064": {
-    "merge": "1f91827b",
-    "note": "Panel and Worker Chat parity, third pass"
-  },
-  "FE-PANEL-066": {
-    "merge": "1f91827b",
-    "note": "Panel and Worker Chat parity, third pass"
-  },
-  "FE-PANEL-067": {
-    "merge": "1f91827b",
-    "note": "Panel and Worker Chat parity, third pass"
-  },
-  "FE-PANEL-078": {
-    "merge": "1f91827b",
-    "note": "Panel and Worker Chat parity, third pass"
-  },
-  "FE-PANEL-082": {
-    "merge": "1f91827b",
-    "note": "Panel and Worker Chat parity, third pass"
-  },
-  "FE-PANEL-084": {
-    "merge": "1f91827b",
-    "note": "Panel and Worker Chat parity, third pass"
-  },
-  "FE-PANEL-086": {
-    "merge": "1f91827b",
-    "note": "Panel and Worker Chat parity, third pass"
-  },
-  "FE-PANEL-106": {
-    "merge": "1f91827b",
-    "note": "Panel and Worker Chat parity, third pass"
-  },
-  "FE-PANEL-115": {
-    "merge": "1f91827b",
-    "note": "Panel and Worker Chat parity, third pass"
-  },
-  "FE-PANEL-117": {
-    "merge": "1f91827b",
-    "note": "Panel and Worker Chat parity, third pass"
-  },
-  "FE-PANEL-123": {
-    "merge": "1f91827b",
-    "note": "Panel and Worker Chat parity, third pass"
-  },
-  "FE-PANEL-124": {
-    "merge": "1f91827b",
-    "note": "Panel and Worker Chat parity, third pass"
-  },
-  "FE-PANEL-125": {
-    "merge": "1f91827b",
-    "note": "Panel and Worker Chat parity, third pass"
-  },
-  "FE-PANEL-126": {
-    "merge": "1f91827b",
-    "note": "Panel and Worker Chat parity, third pass"
-  },
-  "FE-PANEL-129": {
-    "merge": "1f91827b",
-    "note": "Panel and Worker Chat parity, third pass"
-  },
-  "FE-PANEL-135": {
-    "merge": "1f91827b",
-    "note": "Panel and Worker Chat parity, third pass"
-  },
-  "FE-PANEL-136": {
-    "merge": "1f91827b",
-    "note": "Panel and Worker Chat parity, third pass"
-  },
-  "FE-PANEL-079": {
-    "merge": "1f91827b",
-    "note": "Panel and Worker Chat parity, third pass"
-  },
-  "BE-DOM-009": {
-    "merge": "ca2f2a81",
-    "note": "Domain parity, third pass"
-  },
-  "BE-DOM-010": {
-    "merge": "ca2f2a81",
-    "note": "Domain parity, third pass"
-  },
-  "BE-DOM-013": {
-    "merge": "ca2f2a81",
-    "note": "Domain parity, third pass"
-  },
-  "BE-DOM-017": {
-    "merge": "ca2f2a81",
-    "note": "Domain parity, third pass"
-  },
-  "BE-DOM-019": {
-    "merge": "ca2f2a81",
-    "note": "Domain parity, third pass"
-  },
-  "BE-DOM-023": {
-    "merge": "ca2f2a81",
-    "note": "Domain parity, third pass"
-  },
-  "BE-DOM-025": {
-    "merge": "ca2f2a81",
-    "note": "Domain parity, third pass"
-  },
-  "BE-DOM-026": {
-    "merge": "ca2f2a81",
-    "note": "Domain parity, third pass"
-  },
-  "BE-DOM-031": {
-    "merge": "ca2f2a81",
-    "note": "Domain parity, third pass"
-  },
-  "BE-DOM-032": {
-    "merge": "ca2f2a81",
-    "note": "Domain parity, third pass"
-  },
-  "BE-DOM-043": {
-    "merge": "ca2f2a81",
-    "note": "Domain parity, third pass"
-  },
-  "BE-DOM-056": {
-    "merge": "ca2f2a81",
-    "note": "Domain parity, third pass"
-  },
-  "BE-DOM-066": {
-    "merge": "ca2f2a81",
-    "note": "Domain parity, third pass"
-  },
-  "BE-DOM-074": {
-    "merge": "ca2f2a81",
-    "note": "Domain parity, third pass"
-  },
-  "BE-DOM-075": {
-    "merge": "ca2f2a81",
-    "note": "Domain parity, third pass"
-  },
-  "BE-DOM-076": {
-    "merge": "ca2f2a81",
-    "note": "Domain parity, third pass"
-  },
-  "BE-DOM-078": {
-    "merge": "ca2f2a81",
-    "note": "Domain parity, third pass"
-  },
-  "BE-DOM-087": {
-    "merge": "ca2f2a81",
-    "note": "Domain parity, third pass"
-  },
-  "BE-DOM-088": {
-    "merge": "ca2f2a81",
-    "note": "Domain parity, third pass"
-  },
-  "BE-DOM-091": {
-    "merge": "ca2f2a81",
-    "note": "Domain parity, third pass"
-  },
-  "BE-DOM-092": {
-    "merge": "ca2f2a81",
-    "note": "Domain parity, third pass"
-  },
-  "BE-DOM-096": {
-    "merge": "ca2f2a81",
-    "note": "Domain parity, third pass"
-  },
-  "BE-DOM-097": {
-    "merge": "ca2f2a81",
-    "note": "Domain parity, third pass"
-  },
-  "BE-DOM-098": {
-    "merge": "ca2f2a81",
-    "note": "Domain parity, third pass"
-  },
-  "BE-DOM-101": {
-    "merge": "ca2f2a81",
-    "note": "Domain parity, third pass"
-  },
-  "BE-DOM-127": {
-    "merge": "ca2f2a81",
-    "note": "Domain parity, third pass"
-  },
-  "BE-DOM-079": {
-    "merge": "ca2f2a81",
-    "status": "blocked",
-    "note": "Needs a packaged document reader, decoder or OCR model"
-  },
-  "BE-DOM-080": {
-    "merge": "ca2f2a81",
-    "status": "blocked",
-    "note": "Needs a packaged document reader, decoder or OCR model"
-  },
-  "BE-DOM-081": {
-    "merge": "ca2f2a81",
-    "status": "blocked",
-    "note": "Needs a packaged document reader, decoder or OCR model"
-  },
-  "BE-DOM-095": {
-    "merge": "ca2f2a81",
-    "status": "blocked",
-    "note": "Needs a packaged document reader, decoder or OCR model"
-  },
-  "BE-ENG-043": {
-    "merge": "b54bab12",
-    "note": "Engine parity, fourth pass"
-  },
-  "BE-ENG-061": {
-    "merge": "b54bab12",
-    "note": "Engine parity, fourth pass"
-  },
-  "BE-ENG-067": {
-    "merge": "b54bab12",
-    "note": "Engine parity, fourth pass"
-  },
-  "BE-ENG-070": {
-    "merge": "b54bab12",
-    "note": "Engine parity, fourth pass"
-  },
-  "BE-ENG-076": {
-    "merge": "b54bab12",
-    "note": "Engine parity, fourth pass"
-  },
-  "BE-ENG-096": {
-    "merge": "b54bab12",
-    "note": "Engine parity, fourth pass"
-  },
-  "BE-ENG-099": {
-    "merge": "b54bab12",
-    "note": "Engine parity, fourth pass"
-  },
-  "BE-ENG-116": {
-    "merge": "b54bab12",
-    "note": "Engine parity, fourth pass"
-  },
-  "BE-ENG-118": {
-    "merge": "b54bab12",
-    "note": "Engine parity, fourth pass"
-  },
-  "BE-ENG-120": {
-    "merge": "b54bab12",
-    "note": "Engine parity, fourth pass"
-  },
-  "BE-ENG-126": {
-    "merge": "b54bab12",
-    "note": "Engine parity, fourth pass"
-  },
-  "FE-WIN-002": {
-    "merge": "8a8fdb00",
-    "note": "File window parity, third pass"
-  },
-  "FE-WIN-005": {
-    "merge": "8a8fdb00",
-    "note": "File window parity, third pass"
-  },
-  "FE-WIN-028": {
-    "merge": "8a8fdb00",
-    "note": "File window parity, third pass"
-  },
-  "FE-WIN-029": {
-    "merge": "8a8fdb00",
-    "note": "File window parity, third pass"
-  },
-  "FE-WIN-053": {
-    "merge": "8a8fdb00",
-    "note": "File window parity, third pass"
-  },
-  "FE-WIN-101": {
-    "merge": "8a8fdb00",
-    "note": "File window parity, third pass"
-  },
-  "FE-WIN-102": {
-    "merge": "8a8fdb00",
-    "note": "File window parity, third pass"
-  },
-  "FE-WIN-108": {
-    "merge": "8a8fdb00",
-    "note": "File window parity, third pass"
-  },
-  "FE-WIN-115": {
-    "merge": "8a8fdb00",
-    "note": "File window parity, third pass"
-  },
-  "FE-WIN-116": {
-    "merge": "8a8fdb00",
-    "note": "File window parity, third pass"
-  },
-  "FE-WIN-058": {
-    "merge": "8a8fdb00",
-    "note": "File window parity, third pass"
-  },
-  "FE-WIN-066": {
-    "merge": "8a8fdb00",
-    "note": "File window parity, third pass"
-  },
-  "FE-WIN-068": {
-    "merge": "8a8fdb00",
-    "note": "File window parity, third pass"
-  },
-  "FE-WIN-071": {
-    "merge": "8a8fdb00",
-    "note": "File window parity, third pass"
-  },
-  "FE-WIN-085": {
-    "merge": "8a8fdb00",
-    "note": "File window parity, third pass"
-  },
-  "FE-SET-102": {
-    "merge": "",
-    "status": "invalid",
-    "note": "The register expected both buttons on the left for close:minimize; 0.4.1 treats the colon as the boundary between sides, and the preview matches 0.4.1"
-  },
-  "FE-SET-003": {
-    "merge": "6132c33d",
-    "note": "Settings and accessibility parity, third pass"
-  },
-  "FE-SET-005": {
-    "merge": "6132c33d",
-    "note": "Settings and accessibility parity, third pass"
-  },
-  "FE-SET-031": {
-    "merge": "6132c33d",
-    "note": "Settings and accessibility parity, third pass"
-  },
-  "FE-SET-040": {
-    "merge": "6132c33d",
-    "note": "Settings and accessibility parity, third pass"
-  },
-  "FE-SET-063": {
-    "merge": "6132c33d",
-    "note": "Settings and accessibility parity, third pass"
-  },
-  "FE-SET-073": {
-    "merge": "6132c33d",
-    "note": "Settings and accessibility parity, third pass"
-  },
-  "FE-SET-092": {
-    "merge": "6132c33d",
-    "note": "Settings and accessibility parity, third pass"
-  },
-  "FE-SET-116": {
-    "merge": "6132c33d",
-    "note": "Settings and accessibility parity, third pass"
-  },
-  "FE-SET-119": {
-    "merge": "6132c33d",
-    "note": "Settings and accessibility parity, third pass"
-  },
-  "FE-SET-130": {
-    "merge": "6132c33d",
-    "note": "Settings and accessibility parity, third pass"
-  },
-  "FE-SET-145": {
-    "merge": "6132c33d",
-    "note": "Settings and accessibility parity, third pass"
-  },
-  "FE-SET-146": {
-    "merge": "6132c33d",
-    "note": "Settings and accessibility parity, third pass"
-  },
-  "FE-SET-149": {
-    "merge": "6132c33d",
-    "note": "Settings and accessibility parity, third pass"
-  },
-  "FE-SET-150": {
-    "merge": "6132c33d",
-    "note": "Settings and accessibility parity, third pass"
-  },
-  "FE-SET-153": {
-    "merge": "6132c33d",
-    "note": "Settings and accessibility parity, third pass"
-  },
-  "FE-SET-160": {
-    "merge": "6132c33d",
-    "note": "Settings and accessibility parity, third pass"
-  },
-  "BE-DOM-016": {
-    "merge": "d25a6a92",
-    "note": "Domain parity, fourth pass"
-  },
-  "BE-DOM-020": {
-    "merge": "d25a6a92",
-    "note": "Domain parity, fourth pass"
-  },
-  "BE-DOM-021": {
-    "merge": "d25a6a92",
-    "note": "Domain parity, fourth pass"
-  },
-  "BE-DOM-022": {
-    "merge": "d25a6a92",
-    "note": "Domain parity, fourth pass"
-  },
-  "BE-DOM-046": {
-    "merge": "d25a6a92",
-    "note": "Domain parity, fourth pass"
-  },
-  "BE-DOM-060": {
-    "merge": "d25a6a92",
-    "note": "Domain parity, fourth pass"
-  },
-  "BE-DOM-068": {
-    "merge": "d25a6a92",
-    "note": "Domain parity, fourth pass"
-  },
-  "BE-DOM-069": {
-    "merge": "d25a6a92",
-    "note": "Domain parity, fourth pass"
-  },
-  "BE-DOM-077": {
-    "merge": "d25a6a92",
-    "note": "Domain parity, fourth pass"
-  },
-  "BE-DOM-086": {
-    "merge": "d25a6a92",
-    "note": "Domain parity, fourth pass"
-  },
-  "BE-DOM-090": {
-    "merge": "d25a6a92",
-    "note": "Domain parity, fourth pass"
-  },
-  "BE-DOM-099": {
-    "merge": "d25a6a92",
-    "note": "Domain parity, fourth pass"
-  },
-  "BE-DOM-102": {
-    "merge": "d25a6a92",
-    "note": "Domain parity, fourth pass"
-  },
-  "BE-PLAT-073": {
-    "merge": "9f930b2d",
-    "note": "CLI and platform parity, third pass"
-  },
-  "BE-PLAT-089": {
-    "merge": "9f930b2d",
-    "note": "CLI and platform parity, third pass"
-  },
-  "BE-PLAT-090": {
-    "merge": "9f930b2d",
-    "note": "CLI and platform parity, third pass"
-  },
-  "BE-PLAT-134": {
-    "merge": "9f930b2d",
-    "note": "CLI and platform parity, third pass"
-  },
-  "BE-PLAT-140": {
-    "merge": "9f930b2d",
-    "note": "CLI and platform parity, third pass"
-  },
-  "BE-PLAT-159": {
-    "merge": "9f930b2d",
-    "note": "CLI and platform parity, third pass"
-  },
-  "BE-PLAT-165": {
-    "merge": "9f930b2d",
-    "note": "CLI and platform parity, third pass"
-  },
-  "BE-PLAT-080": {
-    "merge": "9f930b2d",
-    "note": "CLI and platform parity, third pass"
-  },
-  "BE-PLAT-153": {
-    "merge": "9f930b2d",
-    "note": "CLI and platform parity, third pass"
-  },
-  "FE-WIN-014": {
-    "merge": "ee6045b1",
-    "note": "File window parity, fourth pass"
-  },
-  "FE-WIN-023": {
-    "merge": "ee6045b1",
-    "note": "File window parity, fourth pass"
-  },
-  "FE-WIN-024": {
-    "merge": "ee6045b1",
-    "note": "File window parity, fourth pass"
-  },
-  "FE-WIN-025": {
-    "merge": "ee6045b1",
-    "note": "File window parity, fourth pass"
-  },
-  "FE-WIN-035": {
-    "merge": "ee6045b1",
-    "note": "File window parity, fourth pass"
-  },
-  "FE-WIN-050": {
-    "merge": "ee6045b1",
-    "note": "File window parity, fourth pass"
-  },
-  "FE-WIN-054": {
-    "merge": "ee6045b1",
-    "note": "File window parity, fourth pass"
-  },
-  "FE-WIN-055": {
-    "merge": "ee6045b1",
-    "note": "File window parity, fourth pass"
-  },
-  "FE-WIN-059": {
-    "merge": "ee6045b1",
-    "note": "File window parity, fourth pass"
-  },
-  "FE-WIN-060": {
-    "merge": "ee6045b1",
-    "note": "File window parity, fourth pass"
-  },
-  "FE-WIN-089": {
-    "merge": "ee6045b1",
-    "note": "File window parity, fourth pass"
-  },
-  "FE-WIN-090": {
-    "merge": "ee6045b1",
-    "note": "File window parity, fourth pass"
-  },
-  "FE-WIN-091": {
-    "merge": "ee6045b1",
-    "note": "File window parity, fourth pass"
-  },
-  "FE-WIN-092": {
-    "merge": "ee6045b1",
-    "note": "File window parity, fourth pass"
-  },
-  "FE-WIN-093": {
-    "merge": "ee6045b1",
-    "note": "File window parity, fourth pass"
-  },
-  "FE-WIN-094": {
-    "merge": "ee6045b1",
-    "note": "File window parity, fourth pass"
-  },
-  "FE-WIN-098": {
-    "merge": "ee6045b1",
-    "note": "File window parity, fourth pass"
-  },
-  "FE-WIN-099": {
-    "merge": "ee6045b1",
-    "note": "File window parity, fourth pass"
-  },
-  "FE-WIN-100": {
-    "merge": "ee6045b1",
-    "note": "File window parity, fourth pass"
-  },
-  "FE-WIN-104": {
-    "merge": "ee6045b1",
-    "note": "File window parity, fourth pass"
-  },
-  "FE-WIN-105": {
-    "merge": "ee6045b1",
-    "note": "File window parity, fourth pass"
-  },
-  "FE-WIN-106": {
-    "merge": "ee6045b1",
-    "note": "File window parity, fourth pass"
-  },
-  "FE-WIN-107": {
-    "merge": "ee6045b1",
-    "note": "File window parity, fourth pass"
-  },
-  "FE-WIN-111": {
-    "merge": "ee6045b1",
-    "note": "File window parity, fourth pass"
-  },
-  "FE-WIN-112": {
-    "merge": "ee6045b1",
-    "note": "File window parity, fourth pass"
-  },
-  "FE-WIN-113": {
-    "merge": "ee6045b1",
-    "note": "File window parity, fourth pass"
-  }
+ "BE-DOM-002": {
+  "merge": "53bed2e7",
+  "note": "Domain parity: Automations, requests, History and folder removal"
+ },
+ "BE-DOM-003": {
+  "merge": "53bed2e7",
+  "note": "Domain parity: Automations, requests, History and folder removal"
+ },
+ "BE-DOM-004": {
+  "merge": "53bed2e7",
+  "note": "Domain parity: Automations, requests, History and folder removal"
+ },
+ "BE-DOM-005": {
+  "merge": "ce057a9b",
+  "note": "Domain parity, second pass"
+ },
+ "BE-DOM-006": {
+  "merge": "ce057a9b",
+  "note": "Domain parity, second pass"
+ },
+ "BE-DOM-007": {
+  "merge": "ce057a9b",
+  "note": "Domain parity, second pass"
+ },
+ "BE-DOM-008": {
+  "merge": "ce057a9b",
+  "note": "Domain parity, second pass"
+ },
+ "BE-DOM-009": {
+  "merge": "ca2f2a81",
+  "note": "Domain parity, third pass"
+ },
+ "BE-DOM-010": {
+  "merge": "ca2f2a81",
+  "note": "Domain parity, third pass"
+ },
+ "BE-DOM-013": {
+  "merge": "ca2f2a81",
+  "note": "Domain parity, third pass"
+ },
+ "BE-DOM-014": {
+  "merge": "ce057a9b",
+  "note": "Domain parity, second pass"
+ },
+ "BE-DOM-015": {
+  "merge": "ce057a9b",
+  "note": "Domain parity, second pass"
+ },
+ "BE-DOM-016": {
+  "merge": "d25a6a92",
+  "note": "Domain parity, fourth pass"
+ },
+ "BE-DOM-017": {
+  "merge": "ca2f2a81",
+  "note": "Domain parity, third pass"
+ },
+ "BE-DOM-018": {
+  "merge": "00aeb483",
+  "note": "Managed Connected Folder delete and restore across disks, with fault-injected recovery"
+ },
+ "BE-DOM-019": {
+  "merge": "ca2f2a81",
+  "note": "Domain parity, third pass"
+ },
+ "BE-DOM-020": {
+  "merge": "d25a6a92",
+  "note": "Domain parity, fourth pass"
+ },
+ "BE-DOM-021": {
+  "merge": "d25a6a92",
+  "note": "Domain parity, fourth pass"
+ },
+ "BE-DOM-022": {
+  "merge": "d25a6a92",
+  "note": "Domain parity, fourth pass"
+ },
+ "BE-DOM-023": {
+  "merge": "ca2f2a81",
+  "note": "Domain parity, third pass"
+ },
+ "BE-DOM-024": {
+  "merge": "8ae0d3d8",
+  "note": "Backend polish: refusals, Trash contract, job retention, Zip64 compress"
+ },
+ "BE-DOM-025": {
+  "merge": "ca2f2a81",
+  "note": "Domain parity, third pass"
+ },
+ "BE-DOM-026": {
+  "merge": "ca2f2a81",
+  "note": "Domain parity, third pass"
+ },
+ "BE-DOM-028": {
+  "merge": "8ae0d3d8",
+  "note": "Backend polish: refusals, Trash contract, job retention, Zip64 compress"
+ },
+ "BE-DOM-029": {
+  "merge": "8ae0d3d8",
+  "note": "Backend polish: refusals, Trash contract, job retention, Zip64 compress"
+ },
+ "BE-DOM-030": {
+  "merge": "8ae0d3d8",
+  "note": "Backend polish: refusals, Trash contract, job retention, Zip64 compress"
+ },
+ "BE-DOM-031": {
+  "merge": "ca2f2a81",
+  "note": "Domain parity, third pass"
+ },
+ "BE-DOM-032": {
+  "merge": "ca2f2a81",
+  "note": "Domain parity, third pass"
+ },
+ "BE-DOM-033": {
+  "merge": "f1b39041",
+  "note": "Released receipt journals open; damage-tolerant reader; replay protection for every readable admission"
+ },
+ "BE-DOM-034": {
+  "merge": "ce057a9b",
+  "note": "Domain parity, second pass"
+ },
+ "BE-DOM-035": {
+  "merge": "ce057a9b",
+  "note": "Domain parity, second pass"
+ },
+ "BE-DOM-036": {
+  "merge": "cca6f877",
+  "note": "AmpleFile Agent popover parity"
+ },
+ "BE-DOM-037": {
+  "merge": "f1b39041",
+  "note": "Released receipt journals open; damage-tolerant reader; replay protection for every readable admission"
+ },
+ "BE-DOM-038": {
+  "merge": "f1b39041",
+  "note": "Released receipt journals open; damage-tolerant reader; replay protection for every readable admission"
+ },
+ "BE-DOM-039": {
+  "merge": "ce057a9b",
+  "note": "Domain parity, second pass"
+ },
+ "BE-DOM-040": {
+  "merge": "ce057a9b",
+  "note": "Domain parity, second pass"
+ },
+ "BE-DOM-042": {
+  "merge": "ce057a9b",
+  "note": "Domain parity, second pass"
+ },
+ "BE-DOM-043": {
+  "merge": "ca2f2a81",
+  "note": "Domain parity, third pass"
+ },
+ "BE-DOM-045": {
+  "merge": "00aeb483",
+  "note": "Managed Connected Folder delete and restore across disks, with fault-injected recovery"
+ },
+ "BE-DOM-046": {
+  "merge": "d25a6a92",
+  "note": "Domain parity, fourth pass"
+ },
+ "BE-DOM-047": {
+  "merge": "ce057a9b",
+  "note": "Domain parity, second pass"
+ },
+ "BE-DOM-048": {
+  "merge": "ce057a9b",
+  "note": "Domain parity, second pass"
+ },
+ "BE-DOM-051": {
+  "merge": "ce057a9b",
+  "note": "Domain parity, second pass"
+ },
+ "BE-DOM-052": {
+  "merge": "ce057a9b",
+  "note": "Domain parity, second pass"
+ },
+ "BE-DOM-053": {
+  "merge": "ce057a9b",
+  "note": "Domain parity, second pass"
+ },
+ "BE-DOM-054": {
+  "merge": "ce057a9b",
+  "note": "Domain parity, second pass"
+ },
+ "BE-DOM-056": {
+  "merge": "ca2f2a81",
+  "note": "Domain parity, third pass"
+ },
+ "BE-DOM-057": {
+  "merge": "8ae0d3d8",
+  "note": "Backend polish: refusals, Trash contract, job retention, Zip64 compress"
+ },
+ "BE-DOM-058": {
+  "merge": "8ae0d3d8",
+  "note": "Backend polish: refusals, Trash contract, job retention, Zip64 compress"
+ },
+ "BE-DOM-059": {
+  "merge": "8ae0d3d8",
+  "note": "Backend polish: refusals, Trash contract, job retention, Zip64 compress"
+ },
+ "BE-DOM-060": {
+  "merge": "d25a6a92",
+  "note": "Domain parity, fourth pass"
+ },
+ "BE-DOM-062": {
+  "merge": "4a5030b5",
+  "note": "Intentional cross-filesystem Cut journal documented"
+ },
+ "BE-DOM-063": {
+  "merge": "8ae0d3d8",
+  "note": "Backend polish: refusals, Trash contract, job retention, Zip64 compress"
+ },
+ "BE-DOM-064": {
+  "merge": "53bed2e7",
+  "note": "Domain parity: Automations, requests, History and folder removal"
+ },
+ "BE-DOM-065": {
+  "merge": "53bed2e7",
+  "note": "Domain parity: Automations, requests, History and folder removal"
+ },
+ "BE-DOM-066": {
+  "merge": "ca2f2a81",
+  "note": "Domain parity, third pass"
+ },
+ "BE-DOM-067": {
+  "merge": "ce057a9b",
+  "note": "Domain parity, second pass"
+ },
+ "BE-DOM-068": {
+  "merge": "d25a6a92",
+  "note": "Domain parity, fourth pass"
+ },
+ "BE-DOM-069": {
+  "merge": "d25a6a92",
+  "note": "Domain parity, fourth pass"
+ },
+ "BE-DOM-070": {
+  "merge": "ce057a9b",
+  "note": "Domain parity, second pass"
+ },
+ "BE-DOM-071": {
+  "merge": "ce057a9b",
+  "note": "Domain parity, second pass"
+ },
+ "BE-DOM-072": {
+  "merge": "ce057a9b",
+  "note": "Domain parity, second pass"
+ },
+ "BE-DOM-073": {
+  "merge": "ce057a9b",
+  "note": "Domain parity, second pass"
+ },
+ "BE-DOM-074": {
+  "merge": "ca2f2a81",
+  "note": "Domain parity, third pass"
+ },
+ "BE-DOM-075": {
+  "merge": "ca2f2a81",
+  "note": "Domain parity, third pass"
+ },
+ "BE-DOM-076": {
+  "merge": "ca2f2a81",
+  "note": "Domain parity, third pass"
+ },
+ "BE-DOM-077": {
+  "merge": "d25a6a92",
+  "note": "Domain parity, fourth pass"
+ },
+ "BE-DOM-078": {
+  "merge": "ca2f2a81",
+  "note": "Domain parity, third pass"
+ },
+ "BE-DOM-079": {
+  "merge": "ca2f2a81",
+  "note": "Needs a packaged document reader, decoder or OCR model",
+  "status": "blocked"
+ },
+ "BE-DOM-080": {
+  "merge": "ca2f2a81",
+  "note": "Needs a packaged document reader, decoder or OCR model",
+  "status": "blocked"
+ },
+ "BE-DOM-081": {
+  "merge": "ca2f2a81",
+  "note": "Needs a packaged document reader, decoder or OCR model",
+  "status": "blocked"
+ },
+ "BE-DOM-082": {
+  "merge": "ce057a9b",
+  "note": "Domain parity, second pass"
+ },
+ "BE-DOM-083": {
+  "merge": "ce057a9b",
+  "note": "Domain parity, second pass"
+ },
+ "BE-DOM-085": {
+  "merge": "8ae0d3d8",
+  "note": "Backend polish: refusals, Trash contract, job retention, Zip64 compress"
+ },
+ "BE-DOM-086": {
+  "merge": "d25a6a92",
+  "note": "Domain parity, fourth pass"
+ },
+ "BE-DOM-087": {
+  "merge": "ca2f2a81",
+  "note": "Domain parity, third pass"
+ },
+ "BE-DOM-088": {
+  "merge": "ca2f2a81",
+  "note": "Domain parity, third pass"
+ },
+ "BE-DOM-090": {
+  "merge": "d25a6a92",
+  "note": "Domain parity, fourth pass"
+ },
+ "BE-DOM-091": {
+  "merge": "ca2f2a81",
+  "note": "Domain parity, third pass"
+ },
+ "BE-DOM-092": {
+  "merge": "ca2f2a81",
+  "note": "Domain parity, third pass"
+ },
+ "BE-DOM-095": {
+  "merge": "ca2f2a81",
+  "note": "Needs a packaged document reader, decoder or OCR model",
+  "status": "blocked"
+ },
+ "BE-DOM-096": {
+  "merge": "ca2f2a81",
+  "note": "Domain parity, third pass"
+ },
+ "BE-DOM-097": {
+  "merge": "ca2f2a81",
+  "note": "Domain parity, third pass"
+ },
+ "BE-DOM-098": {
+  "merge": "ca2f2a81",
+  "note": "Domain parity, third pass"
+ },
+ "BE-DOM-099": {
+  "merge": "d25a6a92",
+  "note": "Domain parity, fourth pass"
+ },
+ "BE-DOM-100": {
+  "merge": "8ae0d3d8",
+  "note": "Backend polish: refusals, Trash contract, job retention, Zip64 compress"
+ },
+ "BE-DOM-101": {
+  "merge": "ca2f2a81",
+  "note": "Domain parity, third pass"
+ },
+ "BE-DOM-102": {
+  "merge": "d25a6a92",
+  "note": "Domain parity, fourth pass"
+ },
+ "BE-DOM-103": {
+  "merge": "53bed2e7",
+  "note": "Domain parity: Automations, requests, History and folder removal"
+ },
+ "BE-DOM-104": {
+  "merge": "ce057a9b",
+  "note": "Domain parity, second pass"
+ },
+ "BE-DOM-105": {
+  "merge": "53bed2e7",
+  "note": "Domain parity: Automations, requests, History and folder removal"
+ },
+ "BE-DOM-106": {
+  "merge": "53bed2e7",
+  "note": "Domain parity: Automations, requests, History and folder removal"
+ },
+ "BE-DOM-107": {
+  "merge": "53bed2e7",
+  "note": "Domain parity: Automations, requests, History and folder removal"
+ },
+ "BE-DOM-108": {
+  "merge": "53bed2e7",
+  "note": "Domain parity: Automations, requests, History and folder removal"
+ },
+ "BE-DOM-110": {
+  "merge": "53bed2e7",
+  "note": "Domain parity: Automations, requests, History and folder removal"
+ },
+ "BE-DOM-111": {
+  "merge": "f1b39041",
+  "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+ },
+ "BE-DOM-112": {
+  "merge": "ce057a9b",
+  "note": "Domain parity, second pass"
+ },
+ "BE-DOM-113": {
+  "merge": "ce057a9b",
+  "note": "Domain parity, second pass"
+ },
+ "BE-DOM-114": {
+  "merge": "53bed2e7",
+  "note": "Domain parity: Automations, requests, History and folder removal"
+ },
+ "BE-DOM-115": {
+  "merge": "53bed2e7",
+  "note": "Domain parity: Automations, requests, History and folder removal"
+ },
+ "BE-DOM-116": {
+  "merge": "53bed2e7",
+  "note": "Domain parity: Automations, requests, History and folder removal"
+ },
+ "BE-DOM-117": {
+  "merge": "53bed2e7",
+  "note": "Domain parity: Automations, requests, History and folder removal"
+ },
+ "BE-DOM-118": {
+  "merge": "53bed2e7",
+  "note": "Domain parity: Automations, requests, History and folder removal"
+ },
+ "BE-DOM-119": {
+  "merge": "53bed2e7",
+  "note": "Domain parity: Automations, requests, History and folder removal"
+ },
+ "BE-DOM-120": {
+  "merge": "53bed2e7",
+  "note": "Domain parity: Automations, requests, History and folder removal"
+ },
+ "BE-DOM-121": {
+  "merge": "53bed2e7",
+  "note": "Domain parity: Automations, requests, History and folder removal"
+ },
+ "BE-DOM-122": {
+  "merge": "53bed2e7",
+  "note": "Domain parity: Automations, requests, History and folder removal"
+ },
+ "BE-DOM-123": {
+  "merge": "53bed2e7",
+  "note": "Domain parity: Automations, requests, History and folder removal"
+ },
+ "BE-DOM-124": {
+  "merge": "53bed2e7",
+  "note": "Domain parity: Automations, requests, History and folder removal"
+ },
+ "BE-DOM-125": {
+  "merge": "53bed2e7",
+  "note": "Domain parity: Automations, requests, History and folder removal"
+ },
+ "BE-DOM-126": {
+  "merge": "53bed2e7",
+  "note": "Domain parity: Automations, requests, History and folder removal"
+ },
+ "BE-DOM-127": {
+  "merge": "ca2f2a81",
+  "note": "Domain parity, third pass"
+ },
+ "BE-DOM-128": {
+  "merge": "8ae0d3d8",
+  "note": "Backend polish: refusals, Trash contract, job retention, Zip64 compress"
+ },
+ "BE-DOM-129": {
+  "merge": "53bed2e7",
+  "note": "Domain parity: Automations, requests, History and folder removal"
+ },
+ "BE-DOM-130": {
+  "merge": "53bed2e7",
+  "note": "Domain parity: Automations, requests, History and folder removal"
+ },
+ "BE-DOM-131": {
+  "merge": "53bed2e7",
+  "note": "Domain parity: Automations, requests, History and folder removal"
+ },
+ "BE-DOM-132": {
+  "merge": "53bed2e7",
+  "note": "Domain parity: Automations, requests, History and folder removal"
+ },
+ "BE-DOM-133": {
+  "merge": "53bed2e7",
+  "note": "Domain parity: Automations, requests, History and folder removal"
+ },
+ "BE-DOM-134": {
+  "merge": "53bed2e7",
+  "note": "Domain parity: Automations, requests, History and folder removal"
+ },
+ "BE-DOM-135": {
+  "merge": "53bed2e7",
+  "note": "Domain parity: Automations, requests, History and folder removal"
+ },
+ "BE-DOM-136": {
+  "merge": "ce057a9b",
+  "note": "Domain parity, second pass"
+ },
+ "BE-DOM-138": {
+  "merge": "8ae0d3d8",
+  "note": "Backend polish: refusals, Trash contract, job retention, Zip64 compress"
+ },
+ "BE-DOM-139": {
+  "merge": "53bed2e7",
+  "note": "Domain parity: Automations, requests, History and folder removal"
+ },
+ "BE-ENG-003": {
+  "merge": "e2ec5623",
+  "note": "Engine parity, third pass"
+ },
+ "BE-ENG-004": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-005": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-007": {
+  "merge": "847924a9",
+  "note": "Browser tools: declared scope cut",
+  "status": "blocked"
+ },
+ "BE-ENG-008": {
+  "merge": "847924a9",
+  "note": "Browser tools: declared scope cut",
+  "status": "blocked"
+ },
+ "BE-ENG-009": {
+  "merge": "847924a9",
+  "note": "Browser tools: declared scope cut",
+  "status": "blocked"
+ },
+ "BE-ENG-010": {
+  "merge": "847924a9",
+  "note": "Browser tools: declared scope cut",
+  "status": "blocked"
+ },
+ "BE-ENG-011": {
+  "merge": "847924a9",
+  "note": "Browser tools: declared scope cut",
+  "status": "blocked"
+ },
+ "BE-ENG-012": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-013": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-014": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-015": {
+  "merge": "e2ec5623",
+  "note": "Engine parity, third pass"
+ },
+ "BE-ENG-016": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-017": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-018": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-019": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-020": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-021": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-022": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-023": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-025": {
+  "merge": "e2ec5623",
+  "note": "Engine parity, third pass"
+ },
+ "BE-ENG-026": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-027": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-028": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-030": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-031": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-032": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-033": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-034": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-035": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-036": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-037": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-038": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-039": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-040": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-041": {
+  "merge": "",
+  "note": "0.4.1's Copilot adapter disables interrupt/restart steering and refuses live steering, so the finding's acceptance check contradicts the release",
+  "status": "invalid"
+ },
+ "BE-ENG-042": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-043": {
+  "merge": "b54bab12",
+  "note": "Engine parity, fourth pass"
+ },
+ "BE-ENG-044": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-045": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-046": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-047": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-048": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-049": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-050": {
+  "merge": "be844a11",
+  "note": "Signed-out Codex picture refusal"
+ },
+ "BE-ENG-051": {
+  "merge": "e2ec5623",
+  "note": "Engine parity, third pass"
+ },
+ "BE-ENG-052": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-053": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-054": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-055": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-056": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-057": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-058": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-059": {
+  "merge": "e2ec5623",
+  "note": "Engine parity, third pass"
+ },
+ "BE-ENG-060": {
+  "merge": "e2ec5623",
+  "note": "Engine parity, third pass"
+ },
+ "BE-ENG-061": {
+  "merge": "b54bab12",
+  "note": "Engine parity, fourth pass"
+ },
+ "BE-ENG-062": {
+  "merge": "e2ec5623",
+  "note": "Engine parity, third pass"
+ },
+ "BE-ENG-063": {
+  "merge": "e2ec5623",
+  "note": "Engine parity, third pass"
+ },
+ "BE-ENG-064": {
+  "merge": "e2ec5623",
+  "note": "Engine parity, third pass"
+ },
+ "BE-ENG-065": {
+  "merge": "e2ec5623",
+  "note": "Engine parity, third pass"
+ },
+ "BE-ENG-066": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-067": {
+  "merge": "b54bab12",
+  "note": "Engine parity, fourth pass"
+ },
+ "BE-ENG-068": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-069": {
+  "merge": "e2ec5623",
+  "note": "Engine parity, third pass"
+ },
+ "BE-ENG-070": {
+  "merge": "b54bab12",
+  "note": "Engine parity, fourth pass"
+ },
+ "BE-ENG-071": {
+  "merge": "e2ec5623",
+  "note": "Engine parity, third pass"
+ },
+ "BE-ENG-072": {
+  "merge": "e2ec5623",
+  "note": "Engine parity, third pass"
+ },
+ "BE-ENG-074": {
+  "merge": "e2ec5623",
+  "note": "Engine parity, third pass"
+ },
+ "BE-ENG-075": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-076": {
+  "merge": "b54bab12",
+  "note": "Engine parity, fourth pass"
+ },
+ "BE-ENG-077": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-079": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-080": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-081": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-082": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-083": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-084": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-085": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-086": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-087": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-088": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-089": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-090": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-091": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-092": {
+  "merge": "e2ec5623",
+  "note": "Engine parity, third pass"
+ },
+ "BE-ENG-093": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-094": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-095": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-096": {
+  "merge": "b54bab12",
+  "note": "Engine parity, fourth pass"
+ },
+ "BE-ENG-097": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-098": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-099": {
+  "merge": "b54bab12",
+  "note": "Engine parity, fourth pass"
+ },
+ "BE-ENG-100": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-101": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-102": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-103": {
+  "merge": "e2ec5623",
+  "note": "Engine parity, third pass"
+ },
+ "BE-ENG-104": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-105": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-106": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-107": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-108": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-109": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-110": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-111": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-112": {
+  "merge": "e2ec5623",
+  "note": "Engine parity, third pass"
+ },
+ "BE-ENG-114": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-115": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-116": {
+  "merge": "b54bab12",
+  "note": "Engine parity, fourth pass"
+ },
+ "BE-ENG-117": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-118": {
+  "merge": "b54bab12",
+  "note": "Engine parity, fourth pass"
+ },
+ "BE-ENG-119": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-120": {
+  "merge": "b54bab12",
+  "note": "Engine parity, fourth pass"
+ },
+ "BE-ENG-122": {
+  "merge": "e2ec5623",
+  "note": "Engine parity, third pass"
+ },
+ "BE-ENG-124": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-125": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-126": {
+  "merge": "b54bab12",
+  "note": "Engine parity, fourth pass"
+ },
+ "BE-ENG-127": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-128": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-ENG-129": {
+  "merge": "847924a9",
+  "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+ },
+ "BE-PLAT-006": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-007": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-008": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-009": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-010": {
+  "merge": "f1b39041",
+  "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+ },
+ "BE-PLAT-011": {
+  "merge": "f1b39041",
+  "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+ },
+ "BE-PLAT-012": {
+  "merge": "f1b39041",
+  "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+ },
+ "BE-PLAT-013": {
+  "merge": "f1b39041",
+  "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+ },
+ "BE-PLAT-014": {
+  "merge": "f1b39041",
+  "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+ },
+ "BE-PLAT-015": {
+  "merge": "f1b39041",
+  "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+ },
+ "BE-PLAT-016": {
+  "merge": "f1b39041",
+  "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+ },
+ "BE-PLAT-017": {
+  "merge": "f1b39041",
+  "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+ },
+ "BE-PLAT-018": {
+  "merge": "f1b39041",
+  "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+ },
+ "BE-PLAT-019": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-020": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-021": {
+  "merge": "dc6d694b",
+  "note": "CLI and platform parity, second pass"
+ },
+ "BE-PLAT-022": {
+  "merge": "f1b39041",
+  "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+ },
+ "BE-PLAT-023": {
+  "merge": "f1b39041",
+  "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+ },
+ "BE-PLAT-024": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-025": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-026": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-027": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-028": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-029": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-030": {
+  "merge": "00aeb483",
+  "note": "Open With: lazy, off-thread discovery with MIME cache; 0.4.1 order, errors and single-file launch"
+ },
+ "BE-PLAT-032": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-035": {
+  "merge": "dfaec2d7",
+  "note": "Needs the released identity; blocked by the side-by-side decision",
+  "status": "blocked"
+ },
+ "BE-PLAT-036": {
+  "merge": "dfaec2d7",
+  "note": "Needs the released identity; blocked by the side-by-side decision",
+  "status": "blocked"
+ },
+ "BE-PLAT-038": {
+  "merge": "f1b39041",
+  "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+ },
+ "BE-PLAT-039": {
+  "merge": "dc6d694b",
+  "note": "CLI and platform parity, second pass"
+ },
+ "BE-PLAT-040": {
+  "merge": "f1b39041",
+  "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+ },
+ "BE-PLAT-041": {
+  "merge": "f1b39041",
+  "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+ },
+ "BE-PLAT-042": {
+  "merge": "f1b39041",
+  "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+ },
+ "BE-PLAT-043": {
+  "merge": "f1b39041",
+  "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+ },
+ "BE-PLAT-044": {
+  "merge": "f1b39041",
+  "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+ },
+ "BE-PLAT-045": {
+  "merge": "f1b39041",
+  "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+ },
+ "BE-PLAT-046": {
+  "merge": "f1b39041",
+  "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+ },
+ "BE-PLAT-047": {
+  "merge": "f1b39041",
+  "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+ },
+ "BE-PLAT-048": {
+  "merge": "f1b39041",
+  "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+ },
+ "BE-PLAT-049": {
+  "merge": "f1b39041",
+  "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+ },
+ "BE-PLAT-050": {
+  "merge": "f1b39041",
+  "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+ },
+ "BE-PLAT-051": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-052": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-053": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-054": {
+  "merge": "dc6d694b",
+  "note": "CLI and platform parity, second pass"
+ },
+ "BE-PLAT-055": {
+  "merge": "dc6d694b",
+  "note": "CLI and platform parity, second pass"
+ },
+ "BE-PLAT-057": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-058": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-059": {
+  "merge": "f1b39041",
+  "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+ },
+ "BE-PLAT-060": {
+  "merge": "dc6d694b",
+  "note": "CLI and platform parity, second pass"
+ },
+ "BE-PLAT-061": {
+  "merge": "dc6d694b",
+  "note": "CLI and platform parity, second pass"
+ },
+ "BE-PLAT-062": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-063": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-064": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-065": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-066": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-067": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-068": {
+  "merge": "f1b39041",
+  "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+ },
+ "BE-PLAT-069": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-070": {
+  "merge": "f1b39041",
+  "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+ },
+ "BE-PLAT-071": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-072": {
+  "merge": "dc6d694b",
+  "note": "CLI and platform parity, second pass"
+ },
+ "BE-PLAT-073": {
+  "merge": "9f930b2d",
+  "note": "CLI and platform parity, third pass"
+ },
+ "BE-PLAT-074": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-075": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-076": {
+  "merge": "dfaec2d7",
+  "note": "Needs the released identity; blocked by the side-by-side decision",
+  "status": "blocked"
+ },
+ "BE-PLAT-077": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-078": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-079": {
+  "merge": "00aeb483",
+  "note": "One-time still-running notice after the last visible window closes"
+ },
+ "BE-PLAT-080": {
+  "merge": "9f930b2d",
+  "note": "CLI and platform parity, third pass"
+ },
+ "BE-PLAT-081": {
+  "merge": "cca6f877",
+  "note": "AmpleFile Agent popover parity"
+ },
+ "BE-PLAT-082": {
+  "merge": "cca6f877",
+  "note": "AmpleFile Agent popover parity"
+ },
+ "BE-PLAT-083": {
+  "merge": "dc6d694b",
+  "note": "CLI and platform parity, second pass"
+ },
+ "BE-PLAT-088": {
+  "merge": "dfaec2d7",
+  "note": "Needs the released identity; blocked by the side-by-side decision",
+  "status": "blocked"
+ },
+ "BE-PLAT-089": {
+  "merge": "9f930b2d",
+  "note": "CLI and platform parity, third pass"
+ },
+ "BE-PLAT-090": {
+  "merge": "9f930b2d",
+  "note": "CLI and platform parity, third pass"
+ },
+ "BE-PLAT-091": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-092": {
+  "merge": "00aeb483",
+  "note": "Open With: lazy, off-thread discovery with MIME cache; 0.4.1 order, errors and single-file launch"
+ },
+ "BE-PLAT-093": {
+  "merge": "dfaec2d7",
+  "note": "Needs the released identity; blocked by the side-by-side decision",
+  "status": "blocked"
+ },
+ "BE-PLAT-094": {
+  "merge": "dfaec2d7",
+  "note": "Needs the released identity; blocked by the side-by-side decision",
+  "status": "blocked"
+ },
+ "BE-PLAT-095": {
+  "merge": "f1b39041",
+  "note": "Preview keys use their own keyring identity with Secret Service and KWallet; libsecret declared in the RPM (DEB build unverified)"
+ },
+ "BE-PLAT-096": {
+  "merge": "dc6d694b",
+  "note": "CLI and platform parity, second pass"
+ },
+ "BE-PLAT-104": {
+  "merge": "f1b39041",
+  "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+ },
+ "BE-PLAT-105": {
+  "merge": "f1b39041",
+  "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+ },
+ "BE-PLAT-106": {
+  "merge": "f1b39041",
+  "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+ },
+ "BE-PLAT-107": {
+  "merge": "f1b39041",
+  "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+ },
+ "BE-PLAT-108": {
+  "merge": "f1b39041",
+  "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+ },
+ "BE-PLAT-109": {
+  "merge": "f1b39041",
+  "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+ },
+ "BE-PLAT-110": {
+  "merge": "f1b39041",
+  "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+ },
+ "BE-PLAT-111": {
+  "merge": "f1b39041",
+  "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+ },
+ "BE-PLAT-112": {
+  "merge": "f1b39041",
+  "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+ },
+ "BE-PLAT-113": {
+  "merge": "f1b39041",
+  "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+ },
+ "BE-PLAT-114": {
+  "merge": "f1b39041",
+  "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+ },
+ "BE-PLAT-115": {
+  "merge": "f1b39041",
+  "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+ },
+ "BE-PLAT-116": {
+  "merge": "f1b39041",
+  "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+ },
+ "BE-PLAT-117": {
+  "merge": "f1b39041",
+  "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+ },
+ "BE-PLAT-118": {
+  "merge": "f1b39041",
+  "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+ },
+ "BE-PLAT-119": {
+  "merge": "f1b39041",
+  "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+ },
+ "BE-PLAT-120": {
+  "merge": "f1b39041",
+  "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+ },
+ "BE-PLAT-121": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-122": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-123": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-124": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-125": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-126": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-127": {
+  "merge": "dc6d694b",
+  "note": "CLI and platform parity, second pass"
+ },
+ "BE-PLAT-128": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-129": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-130": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-131": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-132": {
+  "merge": "f1b39041",
+  "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+ },
+ "BE-PLAT-133": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-134": {
+  "merge": "9f930b2d",
+  "note": "CLI and platform parity, third pass"
+ },
+ "BE-PLAT-137": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-138": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-139": {
+  "merge": "dc6d694b",
+  "note": "CLI and platform parity, second pass"
+ },
+ "BE-PLAT-140": {
+  "merge": "9f930b2d",
+  "note": "CLI and platform parity, third pass"
+ },
+ "BE-PLAT-141": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-142": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-143": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-144": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-145": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-147": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-148": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-149": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-150": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-151": {
+  "merge": "dc6d694b",
+  "note": "CLI and platform parity, second pass"
+ },
+ "BE-PLAT-152": {
+  "merge": "dc6d694b",
+  "note": "CLI and platform parity, second pass"
+ },
+ "BE-PLAT-153": {
+  "merge": "9f930b2d",
+  "note": "CLI and platform parity, third pass"
+ },
+ "BE-PLAT-154": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-155": {
+  "merge": "dc6d694b",
+  "note": "CLI and platform parity, second pass"
+ },
+ "BE-PLAT-156": {
+  "merge": "dc6d694b",
+  "note": "CLI and platform parity, second pass"
+ },
+ "BE-PLAT-157": {
+  "merge": "f1b39041",
+  "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+ },
+ "BE-PLAT-158": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-159": {
+  "merge": "9f930b2d",
+  "note": "CLI and platform parity, third pass"
+ },
+ "BE-PLAT-160": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-161": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-162": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-163": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-164": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-165": {
+  "merge": "9f930b2d",
+  "note": "CLI and platform parity, third pass"
+ },
+ "BE-PLAT-166": {
+  "merge": "cca6f877",
+  "note": "AmpleFile Agent popover parity"
+ },
+ "BE-PLAT-167": {
+  "merge": "cca6f877",
+  "note": "AmpleFile Agent popover parity"
+ },
+ "BE-PLAT-168": {
+  "merge": "cca6f877",
+  "note": "AmpleFile Agent popover parity"
+ },
+ "BE-PLAT-169": {
+  "merge": "cca6f877",
+  "note": "AmpleFile Agent popover parity"
+ },
+ "BE-PLAT-170": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-171": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-172": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-175": {
+  "merge": "00aeb483",
+  "note": "Open With: lazy, off-thread discovery with MIME cache; 0.4.1 order, errors and single-file launch"
+ },
+ "BE-PLAT-176": {
+  "merge": "dc6d694b",
+  "note": "CLI and platform parity, second pass"
+ },
+ "BE-PLAT-177": {
+  "merge": "dc6d694b",
+  "note": "CLI and platform parity, second pass"
+ },
+ "BE-PLAT-178": {
+  "merge": "dc6d694b",
+  "note": "CLI and platform parity, second pass"
+ },
+ "BE-PLAT-179": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-182": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-183": {
+  "merge": "dfaec2d7",
+  "note": "Needs the released identity; blocked by the side-by-side decision",
+  "status": "blocked"
+ },
+ "BE-PLAT-184": {
+  "merge": "dfaec2d7",
+  "note": "Needs the released identity; blocked by the side-by-side decision",
+  "status": "blocked"
+ },
+ "BE-PLAT-185": {
+  "merge": "dfaec2d7",
+  "note": "Needs the released identity; blocked by the side-by-side decision",
+  "status": "blocked"
+ },
+ "BE-PLAT-186": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-190": {
+  "merge": "dc6d694b",
+  "note": "CLI and platform parity, second pass"
+ },
+ "BE-PLAT-191": {
+  "merge": "dc6d694b",
+  "note": "CLI and platform parity, second pass"
+ },
+ "BE-PLAT-193": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-194": {
+  "merge": "dc6d694b",
+  "note": "CLI and platform parity, second pass"
+ },
+ "BE-PLAT-195": {
+  "merge": "dc6d694b",
+  "note": "CLI and platform parity, second pass"
+ },
+ "BE-PLAT-196": {
+  "merge": "dfaec2d7",
+  "note": "Needs the released identity; blocked by the side-by-side decision",
+  "status": "blocked"
+ },
+ "BE-PLAT-197": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-198": {
+  "merge": "f1b39041",
+  "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+ },
+ "BE-PLAT-199": {
+  "merge": "f1b39041",
+  "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+ },
+ "BE-PLAT-200": {
+  "merge": "f1b39041",
+  "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+ },
+ "BE-PLAT-201": {
+  "merge": "f1b39041",
+  "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+ },
+ "BE-PLAT-202": {
+  "merge": "f1b39041",
+  "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+ },
+ "BE-PLAT-203": {
+  "merge": "f1b39041",
+  "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+ },
+ "BE-PLAT-204": {
+  "merge": "f1b39041",
+  "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+ },
+ "BE-PLAT-205": {
+  "merge": "f1b39041",
+  "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+ },
+ "BE-PLAT-206": {
+  "merge": "f1b39041",
+  "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+ },
+ "BE-PLAT-207": {
+  "merge": "f1b39041",
+  "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+ },
+ "BE-PLAT-208": {
+  "merge": "f1b39041",
+  "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+ },
+ "BE-PLAT-209": {
+  "merge": "f1b39041",
+  "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+ },
+ "BE-PLAT-210": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-211": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-212": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-213": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-214": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-215": {
+  "merge": "00aeb483",
+  "note": "One-time still-running notice after the last visible window closes"
+ },
+ "BE-PLAT-216": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-217": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-219": {
+  "merge": "dfaec2d7",
+  "note": "CLI, launch and Linux integration parity"
+ },
+ "FE-PANEL-002": {
+  "merge": "cca6f877",
+  "note": "AmpleFile Agent popover parity"
+ },
+ "FE-PANEL-003": {
+  "merge": "cca6f877",
+  "note": "AmpleFile Agent popover parity"
+ },
+ "FE-PANEL-004": {
+  "merge": "cca6f877",
+  "note": "AmpleFile Agent popover parity"
+ },
+ "FE-PANEL-005": {
+  "merge": "cca6f877",
+  "note": "AmpleFile Agent popover parity"
+ },
+ "FE-PANEL-006": {
+  "merge": "cca6f877",
+  "note": "AmpleFile Agent popover parity"
+ },
+ "FE-PANEL-007": {
+  "merge": "cca6f877",
+  "note": "AmpleFile Agent popover parity"
+ },
+ "FE-PANEL-008": {
+  "merge": "cca6f877",
+  "note": "AmpleFile Agent popover parity"
+ },
+ "FE-PANEL-009": {
+  "merge": "cca6f877",
+  "note": "AmpleFile Agent popover parity"
+ },
+ "FE-PANEL-010": {
+  "merge": "cca6f877",
+  "note": "AmpleFile Agent popover parity"
+ },
+ "FE-PANEL-011": {
+  "merge": "cca6f877",
+  "note": "AmpleFile Agent popover parity"
+ },
+ "FE-PANEL-012": {
+  "merge": "cca6f877",
+  "note": "AmpleFile Agent popover parity"
+ },
+ "FE-PANEL-013": {
+  "merge": "cca6f877",
+  "note": "AmpleFile Agent popover parity"
+ },
+ "FE-PANEL-014": {
+  "merge": "cca6f877",
+  "note": "AmpleFile Agent popover parity"
+ },
+ "FE-PANEL-016": {
+  "merge": "cca6f877",
+  "note": "AmpleFile Agent popover parity"
+ },
+ "FE-PANEL-017": {
+  "merge": "cca6f877",
+  "note": "AmpleFile Agent popover parity"
+ },
+ "FE-PANEL-018": {
+  "merge": "cca6f877",
+  "note": "AmpleFile Agent popover parity"
+ },
+ "FE-PANEL-019": {
+  "merge": "cca6f877",
+  "note": "AmpleFile Agent popover parity"
+ },
+ "FE-PANEL-020": {
+  "merge": "cca6f877",
+  "note": "AmpleFile Agent popover parity"
+ },
+ "FE-PANEL-021": {
+  "merge": "cca6f877",
+  "note": "AmpleFile Agent popover parity"
+ },
+ "FE-PANEL-022": {
+  "merge": "cca6f877",
+  "note": "AmpleFile Agent popover parity"
+ },
+ "FE-PANEL-023": {
+  "merge": "cca6f877",
+  "note": "AmpleFile Agent popover parity"
+ },
+ "FE-PANEL-024": {
+  "merge": "cca6f877",
+  "note": "AmpleFile Agent popover parity"
+ },
+ "FE-PANEL-025": {
+  "merge": "cca6f877",
+  "note": "AmpleFile Agent popover parity"
+ },
+ "FE-PANEL-027": {
+  "merge": "fb98b01e",
+  "note": "Workers picker and keyboard selection"
+ },
+ "FE-PANEL-028": {
+  "merge": "fb98b01e",
+  "note": "Role purpose refresh"
+ },
+ "FE-PANEL-029": {
+  "merge": "fb98b01e",
+  "note": "portable addressed IDs and harness handoff context"
+ },
+ "FE-PANEL-030": {
+  "merge": "fb98b01e",
+  "note": "live harness steering and saved delivery marker"
+ },
+ "FE-PANEL-031": {
+  "merge": "fb98b01e",
+  "note": "queued send and held draft after Stop"
+ },
+ "FE-PANEL-032": {
+  "merge": "fb98b01e",
+  "note": "queued edit with Up Arrow"
+ },
+ "FE-PANEL-033": {
+  "merge": "fb98b01e",
+  "note": "Stop returns the queued draft"
+ },
+ "FE-PANEL-034": {
+  "merge": "fb98b01e",
+  "note": "multiline Worker message"
+ },
+ "FE-PANEL-035": {
+  "merge": "1f91827b",
+  "note": "Panel and Worker Chat parity, third pass"
+ },
+ "FE-PANEL-036": {
+  "merge": "10ae4493",
+  "note": "Panel and Worker Chat parity, fourth pass"
+ },
+ "FE-PANEL-037": {
+  "merge": "fb98b01e",
+  "note": "Stop while a durable question is waiting"
+ },
+ "FE-PANEL-038": {
+  "merge": "fb98b01e",
+  "note": "slash compaction with optional instructions"
+ },
+ "FE-PANEL-039": {
+  "merge": "fb98b01e",
+  "note": "draft recovery after Quit"
+ },
+ "FE-PANEL-040": {
+  "merge": "9585a53c",
+  "note": "Panel and Worker Chat parity, second pass"
+ },
+ "FE-PANEL-041": {
+  "merge": "fb98b01e",
+  "note": "archive and snooze banners with Restore and Resume Now"
+ },
+ "FE-PANEL-042": {
+  "merge": "fb98b01e",
+  "note": "archived and snoozed sidebar rows"
+ },
+ "FE-PANEL-043": {
+  "merge": "3932f13b",
+  "note": "Owner decisions: archived Chats marked, Snooze removed"
+ },
+ "FE-PANEL-044": {
+  "merge": "fb98b01e",
+  "note": "Working in the sidebar after switching folders"
+ },
+ "FE-PANEL-047": {
+  "merge": "9585a53c",
+  "note": "Panel and Worker Chat parity, second pass"
+ },
+ "FE-PANEL-048": {
+  "merge": "1f91827b",
+  "note": "Panel and Worker Chat parity, third pass"
+ },
+ "FE-PANEL-049": {
+  "merge": "1f91827b",
+  "note": "Panel and Worker Chat parity, third pass"
+ },
+ "FE-PANEL-051": {
+  "merge": "10ae4493",
+  "note": "Panel and Worker Chat parity, fourth pass"
+ },
+ "FE-PANEL-052": {
+  "merge": "1f91827b",
+  "note": "Panel and Worker Chat parity, third pass"
+ },
+ "FE-PANEL-053": {
+  "merge": "9585a53c",
+  "note": "Panel and Worker Chat parity, second pass"
+ },
+ "FE-PANEL-054": {
+  "merge": "9585a53c",
+  "note": "Panel and Worker Chat parity, second pass"
+ },
+ "FE-PANEL-055": {
+  "merge": "1f91827b",
+  "note": "Panel and Worker Chat parity, third pass"
+ },
+ "FE-PANEL-056": {
+  "merge": "fb98b01e",
+  "note": "saved compaction notice"
+ },
+ "FE-PANEL-057": {
+  "merge": "9585a53c",
+  "note": "Panel and Worker Chat parity, second pass"
+ },
+ "FE-PANEL-058": {
+  "merge": "fb98b01e",
+  "note": "typed failed reply and matching recovery action"
+ },
+ "FE-PANEL-059": {
+  "merge": "9585a53c",
+  "note": "Panel and Worker Chat parity, second pass"
+ },
+ "FE-PANEL-060": {
+  "merge": "fb98b01e",
+  "note": "portable work trail after settlement"
+ },
+ "FE-PANEL-061": {
+  "merge": "9585a53c",
+  "note": "Panel and Worker Chat parity, second pass"
+ },
+ "FE-PANEL-062": {
+  "merge": "9585a53c",
+  "note": "Panel and Worker Chat parity, second pass"
+ },
+ "FE-PANEL-063": {
+  "merge": "1f91827b",
+  "note": "Panel and Worker Chat parity, third pass"
+ },
+ "FE-PANEL-064": {
+  "merge": "1f91827b",
+  "note": "Panel and Worker Chat parity, third pass"
+ },
+ "FE-PANEL-065": {
+  "merge": "fb98b01e",
+  "note": "sent attachment chip"
+ },
+ "FE-PANEL-066": {
+  "merge": "1f91827b",
+  "note": "Panel and Worker Chat parity, third pass"
+ },
+ "FE-PANEL-067": {
+  "merge": "1f91827b",
+  "note": "Panel and Worker Chat parity, third pass"
+ },
+ "FE-PANEL-068": {
+  "merge": "9585a53c",
+  "note": "Panel and Worker Chat parity, second pass"
+ },
+ "FE-PANEL-069": {
+  "merge": "10ae4493",
+  "note": "Panel and Worker Chat parity, fourth pass"
+ },
+ "FE-PANEL-070": {
+  "merge": "10ae4493",
+  "note": "Panel and Worker Chat parity, fourth pass"
+ },
+ "FE-PANEL-071": {
+  "merge": "fb98b01e",
+  "note": "Working\u2026 placeholder"
+ },
+ "FE-PANEL-072": {
+  "merge": "10ae4493",
+  "note": "Panel and Worker Chat parity, fourth pass"
+ },
+ "FE-PANEL-073": {
+  "merge": "9585a53c",
+  "note": "Panel and Worker Chat parity, second pass"
+ },
+ "FE-PANEL-074": {
+  "merge": "9585a53c",
+  "note": "Panel and Worker Chat parity, second pass"
+ },
+ "FE-PANEL-075": {
+  "merge": "10ae4493",
+  "note": "Panel and Worker Chat parity, fourth pass"
+ },
+ "FE-PANEL-076": {
+  "merge": "9585a53c",
+  "note": "Panel and Worker Chat parity, second pass"
+ },
+ "FE-PANEL-077": {
+  "merge": "10ae4493",
+  "note": "Panel and Worker Chat parity, fourth pass"
+ },
+ "FE-PANEL-078": {
+  "merge": "1f91827b",
+  "note": "Panel and Worker Chat parity, third pass"
+ },
+ "FE-PANEL-079": {
+  "merge": "1f91827b",
+  "note": "Panel and Worker Chat parity, third pass"
+ },
+ "FE-PANEL-080": {
+  "merge": "10ae4493",
+  "note": "Panel and Worker Chat parity, fourth pass"
+ },
+ "FE-PANEL-081": {
+  "merge": "10ae4493",
+  "note": "Panel and Worker Chat parity, fourth pass"
+ },
+ "FE-PANEL-082": {
+  "merge": "1f91827b",
+  "note": "Panel and Worker Chat parity, third pass"
+ },
+ "FE-PANEL-083": {
+  "merge": "9585a53c",
+  "note": "Panel and Worker Chat parity, second pass"
+ },
+ "FE-PANEL-084": {
+  "merge": "1f91827b",
+  "note": "Panel and Worker Chat parity, third pass"
+ },
+ "FE-PANEL-085": {
+  "merge": "10ae4493",
+  "note": "Panel and Worker Chat parity, fourth pass"
+ },
+ "FE-PANEL-086": {
+  "merge": "1f91827b",
+  "note": "Panel and Worker Chat parity, third pass"
+ },
+ "FE-PANEL-087": {
+  "merge": "f331f470",
+  "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+ },
+ "FE-PANEL-088": {
+  "merge": "f331f470",
+  "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+ },
+ "FE-PANEL-089": {
+  "merge": "f331f470",
+  "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+ },
+ "FE-PANEL-090": {
+  "merge": "f331f470",
+  "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+ },
+ "FE-PANEL-091": {
+  "merge": "10ae4493",
+  "note": "Panel and Worker Chat parity, fourth pass"
+ },
+ "FE-PANEL-092": {
+  "merge": "f331f470",
+  "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+ },
+ "FE-PANEL-093": {
+  "merge": "f331f470",
+  "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+ },
+ "FE-PANEL-094": {
+  "merge": "10ae4493",
+  "note": "Panel and Worker Chat parity, fourth pass"
+ },
+ "FE-PANEL-095": {
+  "merge": "9585a53c",
+  "note": "Panel and Worker Chat parity, second pass"
+ },
+ "FE-PANEL-096": {
+  "merge": "f331f470",
+  "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+ },
+ "FE-PANEL-097": {
+  "merge": "f331f470",
+  "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+ },
+ "FE-PANEL-098": {
+  "merge": "f331f470",
+  "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+ },
+ "FE-PANEL-099": {
+  "merge": "9585a53c",
+  "note": "Panel and Worker Chat parity, second pass"
+ },
+ "FE-PANEL-100": {
+  "merge": "9585a53c",
+  "note": "Panel and Worker Chat parity, second pass"
+ },
+ "FE-PANEL-101": {
+  "merge": "9585a53c",
+  "note": "Panel and Worker Chat parity, second pass"
+ },
+ "FE-PANEL-102": {
+  "merge": "9585a53c",
+  "note": "Panel and Worker Chat parity, second pass"
+ },
+ "FE-PANEL-103": {
+  "merge": "f331f470",
+  "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+ },
+ "FE-PANEL-104": {
+  "merge": "9585a53c",
+  "note": "Panel and Worker Chat parity, second pass"
+ },
+ "FE-PANEL-105": {
+  "merge": "10ae4493",
+  "note": "Panel and Worker Chat parity, fourth pass"
+ },
+ "FE-PANEL-106": {
+  "merge": "1f91827b",
+  "note": "Panel and Worker Chat parity, third pass"
+ },
+ "FE-PANEL-107": {
+  "merge": "10ae4493",
+  "note": "Panel and Worker Chat parity, fourth pass"
+ },
+ "FE-PANEL-109": {
+  "merge": "f331f470",
+  "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+ },
+ "FE-PANEL-111": {
+  "merge": "f331f470",
+  "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+ },
+ "FE-PANEL-112": {
+  "merge": "f331f470",
+  "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+ },
+ "FE-PANEL-113": {
+  "merge": "f331f470",
+  "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+ },
+ "FE-PANEL-114": {
+  "merge": "f331f470",
+  "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+ },
+ "FE-PANEL-115": {
+  "merge": "1f91827b",
+  "note": "Panel and Worker Chat parity, third pass"
+ },
+ "FE-PANEL-116": {
+  "merge": "10ae4493",
+  "note": "Panel and Worker Chat parity, fourth pass"
+ },
+ "FE-PANEL-117": {
+  "merge": "1f91827b",
+  "note": "Panel and Worker Chat parity, third pass"
+ },
+ "FE-PANEL-118": {
+  "merge": "f331f470",
+  "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+ },
+ "FE-PANEL-119": {
+  "merge": "9585a53c",
+  "note": "Panel and Worker Chat parity, second pass"
+ },
+ "FE-PANEL-120": {
+  "merge": "f331f470",
+  "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+ },
+ "FE-PANEL-122": {
+  "merge": "f331f470",
+  "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+ },
+ "FE-PANEL-123": {
+  "merge": "1f91827b",
+  "note": "Panel and Worker Chat parity, third pass"
+ },
+ "FE-PANEL-124": {
+  "merge": "1f91827b",
+  "note": "Panel and Worker Chat parity, third pass"
+ },
+ "FE-PANEL-125": {
+  "merge": "1f91827b",
+  "note": "Panel and Worker Chat parity, third pass"
+ },
+ "FE-PANEL-126": {
+  "merge": "1f91827b",
+  "note": "Panel and Worker Chat parity, third pass"
+ },
+ "FE-PANEL-127": {
+  "merge": "10ae4493",
+  "note": "Panel and Worker Chat parity, fourth pass"
+ },
+ "FE-PANEL-128": {
+  "merge": "f331f470",
+  "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+ },
+ "FE-PANEL-129": {
+  "merge": "1f91827b",
+  "note": "Panel and Worker Chat parity, third pass"
+ },
+ "FE-PANEL-130": {
+  "merge": "10ae4493",
+  "note": "Panel and Worker Chat parity, fourth pass"
+ },
+ "FE-PANEL-131": {
+  "merge": "10ae4493",
+  "note": "Panel and Worker Chat parity, fourth pass"
+ },
+ "FE-PANEL-132": {
+  "merge": "f331f470",
+  "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+ },
+ "FE-PANEL-133": {
+  "merge": "9585a53c",
+  "note": "Panel and Worker Chat parity, second pass"
+ },
+ "FE-PANEL-135": {
+  "merge": "1f91827b",
+  "note": "Panel and Worker Chat parity, third pass"
+ },
+ "FE-PANEL-136": {
+  "merge": "1f91827b",
+  "note": "Panel and Worker Chat parity, third pass"
+ },
+ "FE-PANEL-137": {
+  "merge": "9585a53c",
+  "note": "Panel and Worker Chat parity, second pass"
+ },
+ "FE-PANEL-138": {
+  "merge": "10ae4493",
+  "note": "Panel and Worker Chat parity, fourth pass"
+ },
+ "FE-PANEL-140": {
+  "merge": "10ae4493",
+  "note": "Panel and Worker Chat parity, fourth pass"
+ },
+ "FE-SET-001": {
+  "merge": "b76328ce",
+  "note": "Settings and dialog parity"
+ },
+ "FE-SET-002": {
+  "merge": "b76328ce",
+  "note": "Settings and dialog parity"
+ },
+ "FE-SET-003": {
+  "merge": "6132c33d",
+  "note": "Settings and accessibility parity, third pass"
+ },
+ "FE-SET-005": {
+  "merge": "6132c33d",
+  "note": "Settings and accessibility parity, third pass"
+ },
+ "FE-SET-008": {
+  "merge": "bab6f4bb",
+  "note": "Settings and visuals parity, second pass"
+ },
+ "FE-SET-009": {
+  "merge": "b76328ce",
+  "note": "Settings and dialog parity"
+ },
+ "FE-SET-010": {
+  "merge": "bab6f4bb",
+  "note": "Settings and visuals parity, second pass"
+ },
+ "FE-SET-011": {
+  "merge": "b76328ce",
+  "note": "Settings and dialog parity"
+ },
+ "FE-SET-012": {
+  "merge": "b76328ce",
+  "note": "Settings and dialog parity"
+ },
+ "FE-SET-013": {
+  "merge": "b76328ce",
+  "note": "Settings and dialog parity"
+ },
+ "FE-SET-015": {
+  "merge": "b76328ce",
+  "note": "Settings and dialog parity"
+ },
+ "FE-SET-016": {
+  "merge": "bab6f4bb",
+  "note": "Settings and visuals parity, second pass"
+ },
+ "FE-SET-018": {
+  "merge": "b76328ce",
+  "note": "Settings and dialog parity"
+ },
+ "FE-SET-020": {
+  "merge": "b76328ce",
+  "note": "Blocked in the settings lane; see product-parity/settings/README.md",
+  "status": "blocked"
+ },
+ "FE-SET-022": {
+  "merge": "b76328ce",
+  "note": "Settings and dialog parity"
+ },
+ "FE-SET-023": {
+  "merge": "b76328ce",
+  "note": "Settings and dialog parity"
+ },
+ "FE-SET-024": {
+  "merge": "b76328ce",
+  "note": "Settings and dialog parity"
+ },
+ "FE-SET-025": {
+  "merge": "b76328ce",
+  "note": "Settings and dialog parity"
+ },
+ "FE-SET-026": {
+  "merge": "b76328ce",
+  "note": "Settings and dialog parity"
+ },
+ "FE-SET-027": {
+  "merge": "b76328ce",
+  "note": "Settings and dialog parity"
+ },
+ "FE-SET-028": {
+  "merge": "b76328ce",
+  "note": "Settings and dialog parity"
+ },
+ "FE-SET-029": {
+  "merge": "b76328ce",
+  "note": "Settings and dialog parity"
+ },
+ "FE-SET-030": {
+  "merge": "b76328ce",
+  "note": "Settings and dialog parity"
+ },
+ "FE-SET-031": {
+  "merge": "6132c33d",
+  "note": "Settings and accessibility parity, third pass"
+ },
+ "FE-SET-032": {
+  "merge": "b76328ce",
+  "note": "Settings and dialog parity"
+ },
+ "FE-SET-034": {
+  "merge": "b76328ce",
+  "note": "Settings and dialog parity"
+ },
+ "FE-SET-039": {
+  "merge": "b76328ce",
+  "note": "Settings and dialog parity"
+ },
+ "FE-SET-040": {
+  "merge": "6132c33d",
+  "note": "Settings and accessibility parity, third pass"
+ },
+ "FE-SET-041": {
+  "merge": "b76328ce",
+  "note": "Settings and dialog parity"
+ },
+ "FE-SET-042": {
+  "merge": "b76328ce",
+  "note": "Settings and dialog parity"
+ },
+ "FE-SET-043": {
+  "merge": "b76328ce",
+  "note": "Settings and dialog parity"
+ },
+ "FE-SET-044": {
+  "merge": "b76328ce",
+  "note": "Settings and dialog parity"
+ },
+ "FE-SET-045": {
+  "merge": "b76328ce",
+  "note": "Settings and dialog parity"
+ },
+ "FE-SET-046": {
+  "merge": "00aeb483",
+  "note": "Managed Connected Folder delete and restore across disks, with fault-injected recovery"
+ },
+ "FE-SET-047": {
+  "merge": "b76328ce",
+  "note": "Settings and dialog parity"
+ },
+ "FE-SET-048": {
+  "merge": "b76328ce",
+  "note": "Settings and dialog parity"
+ },
+ "FE-SET-049": {
+  "merge": "b76328ce",
+  "note": "Settings and dialog parity"
+ },
+ "FE-SET-050": {
+  "merge": "b76328ce",
+  "note": "Settings and dialog parity"
+ },
+ "FE-SET-051": {
+  "merge": "b76328ce",
+  "note": "Settings and dialog parity"
+ },
+ "FE-SET-052": {
+  "merge": "b76328ce",
+  "note": "Settings and dialog parity"
+ },
+ "FE-SET-053": {
+  "merge": "b76328ce",
+  "note": "Settings and dialog parity"
+ },
+ "FE-SET-054": {
+  "merge": "b76328ce",
+  "note": "Settings and dialog parity"
+ },
+ "FE-SET-055": {
+  "merge": "b76328ce",
+  "note": "Settings and dialog parity"
+ },
+ "FE-SET-056": {
+  "merge": "b76328ce",
+  "note": "Settings and dialog parity"
+ },
+ "FE-SET-057": {
+  "merge": "b76328ce",
+  "note": "Settings and dialog parity"
+ },
+ "FE-SET-059": {
+  "merge": "bab6f4bb",
+  "note": "Settings and visuals parity, second pass"
+ },
+ "FE-SET-060": {
+  "merge": "b76328ce",
+  "note": "Settings and dialog parity"
+ },
+ "FE-SET-061": {
+  "merge": "bab6f4bb",
+  "note": "Settings and visuals parity, second pass"
+ },
+ "FE-SET-062": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-063": {
+  "merge": "6132c33d",
+  "note": "Settings and accessibility parity, third pass"
+ },
+ "FE-SET-064": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-065": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-066": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-067": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-068": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-069": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-070": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-073": {
+  "merge": "6132c33d",
+  "note": "Settings and accessibility parity, third pass"
+ },
+ "FE-SET-074": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-075": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-076": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-077": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-078": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-079": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-080": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-081": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-082": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-083": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-084": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-085": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-086": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-087": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-088": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-089": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-090": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-092": {
+  "merge": "6132c33d",
+  "note": "Settings and accessibility parity, third pass"
+ },
+ "FE-SET-093": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-094": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-095": {
+  "merge": "b76328ce",
+  "note": "Settings and dialog parity"
+ },
+ "FE-SET-096": {
+  "merge": "b76328ce",
+  "note": "Settings and dialog parity"
+ },
+ "FE-SET-099": {
+  "merge": "bab6f4bb",
+  "note": "Settings and visuals parity, second pass"
+ },
+ "FE-SET-100": {
+  "merge": "bab6f4bb",
+  "note": "Settings and visuals parity, second pass"
+ },
+ "FE-SET-101": {
+  "merge": "bab6f4bb",
+  "note": "Settings and visuals parity, second pass"
+ },
+ "FE-SET-102": {
+  "merge": "",
+  "note": "The register expected both buttons on the left for close:minimize; 0.4.1 treats the colon as the boundary between sides, and the preview matches 0.4.1",
+  "status": "invalid"
+ },
+ "FE-SET-105": {
+  "merge": "b76328ce",
+  "note": "Blocked in the settings lane; see product-parity/settings/README.md",
+  "status": "blocked"
+ },
+ "FE-SET-106": {
+  "merge": "b76328ce",
+  "note": "Blocked in the settings lane; see product-parity/settings/README.md",
+  "status": "blocked"
+ },
+ "FE-SET-107": {
+  "merge": "b76328ce",
+  "note": "Settings and dialog parity"
+ },
+ "FE-SET-108": {
+  "merge": "b76328ce",
+  "note": "Blocked in the settings lane; see product-parity/settings/README.md",
+  "status": "blocked"
+ },
+ "FE-SET-109": {
+  "merge": "b76328ce",
+  "note": "Blocked in the settings lane; see product-parity/settings/README.md",
+  "status": "blocked"
+ },
+ "FE-SET-110": {
+  "merge": "bab6f4bb",
+  "note": "Settings and visuals parity, second pass"
+ },
+ "FE-SET-111": {
+  "merge": "b76328ce",
+  "note": "Settings and dialog parity"
+ },
+ "FE-SET-112": {
+  "merge": "b76328ce",
+  "note": "Settings and dialog parity"
+ },
+ "FE-SET-113": {
+  "merge": "b76328ce",
+  "note": "Settings and dialog parity"
+ },
+ "FE-SET-114": {
+  "merge": "b76328ce",
+  "note": "Settings and dialog parity"
+ },
+ "FE-SET-115": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-116": {
+  "merge": "6132c33d",
+  "note": "Settings and accessibility parity, third pass"
+ },
+ "FE-SET-117": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-119": {
+  "merge": "6132c33d",
+  "note": "Settings and accessibility parity, third pass"
+ },
+ "FE-SET-120": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-121": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-122": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-123": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-124": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-125": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-127": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-128": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-129": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-130": {
+  "merge": "6132c33d",
+  "note": "Settings and accessibility parity, third pass"
+ },
+ "FE-SET-131": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-132": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-134": {
+  "merge": "f331f470",
+  "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+ },
+ "FE-SET-135": {
+  "merge": "f331f470",
+  "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+ },
+ "FE-SET-136": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-137": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-138": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-139": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-140": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-141": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-144": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-145": {
+  "merge": "6132c33d",
+  "note": "Settings and accessibility parity, third pass"
+ },
+ "FE-SET-146": {
+  "merge": "6132c33d",
+  "note": "Settings and accessibility parity, third pass"
+ },
+ "FE-SET-149": {
+  "merge": "6132c33d",
+  "note": "Settings and accessibility parity, third pass"
+ },
+ "FE-SET-150": {
+  "merge": "6132c33d",
+  "note": "Settings and accessibility parity, third pass"
+ },
+ "FE-SET-153": {
+  "merge": "6132c33d",
+  "note": "Settings and accessibility parity, third pass"
+ },
+ "FE-SET-154": {
+  "merge": "cca6f877",
+  "note": "AmpleFile Agent popover parity"
+ },
+ "FE-SET-155": {
+  "merge": "f331f470",
+  "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+ },
+ "FE-SET-156": {
+  "merge": "f331f470",
+  "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+ },
+ "FE-SET-157": {
+  "merge": "a1b95bb4",
+  "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-159": {
+  "merge": "a1b95bb4",
+  "note": "Whole-window text scaling across fixed-pixel and rem layouts",
+  "status": "blocked"
+ },
+ "FE-SET-160": {
+  "merge": "6132c33d",
+  "note": "Settings and accessibility parity, third pass"
+ },
+ "FE-WIN-001": {
+  "merge": "a604dd1c",
+  "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+ },
+ "FE-WIN-002": {
+  "merge": "8a8fdb00",
+  "note": "File window parity, third pass"
+ },
+ "FE-WIN-003": {
+  "merge": "a604dd1c",
+  "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+ },
+ "FE-WIN-004": {
+  "merge": "a604dd1c",
+  "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+ },
+ "FE-WIN-005": {
+  "merge": "8a8fdb00",
+  "note": "File window parity, third pass"
+ },
+ "FE-WIN-006": {
+  "merge": "a604dd1c",
+  "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+ },
+ "FE-WIN-007": {
+  "merge": "a604dd1c",
+  "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+ },
+ "FE-WIN-008": {
+  "merge": "a604dd1c",
+  "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+ },
+ "FE-WIN-014": {
+  "merge": "ee6045b1",
+  "note": "File window parity, fourth pass"
+ },
+ "FE-WIN-018": {
+  "merge": "fb98b01e",
+  "note": "persisted Chats disclosure with attention count"
+ },
+ "FE-WIN-019": {
+  "merge": "fb98b01e",
+  "note": "empty sidebar without a Chats heading"
+ },
+ "FE-WIN-022": {
+  "merge": "a604dd1c",
+  "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+ },
+ "FE-WIN-023": {
+  "merge": "ee6045b1",
+  "note": "File window parity, fourth pass"
+ },
+ "FE-WIN-024": {
+  "merge": "ee6045b1",
+  "note": "File window parity, fourth pass"
+ },
+ "FE-WIN-025": {
+  "merge": "ee6045b1",
+  "note": "File window parity, fourth pass"
+ },
+ "FE-WIN-026": {
+  "merge": "a604dd1c",
+  "note": "Browser pane: declared scope cut",
+  "status": "blocked"
+ },
+ "FE-WIN-028": {
+  "merge": "8a8fdb00",
+  "note": "File window parity, third pass"
+ },
+ "FE-WIN-029": {
+  "merge": "8a8fdb00",
+  "note": "File window parity, third pass"
+ },
+ "FE-WIN-031": {
+  "merge": "00aeb483",
+  "note": "Folder background menu and empty-state New Folder match 0.4.1"
+ },
+ "FE-WIN-032": {
+  "merge": "00aeb483",
+  "note": "Folder background menu and empty-state New Folder match 0.4.1"
+ },
+ "FE-WIN-033": {
+  "merge": "00aeb483",
+  "note": "Open With: lazy, off-thread discovery with MIME cache; 0.4.1 order, errors and single-file launch"
+ },
+ "FE-WIN-034": {
+  "merge": "a604dd1c",
+  "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+ },
+ "FE-WIN-035": {
+  "merge": "ee6045b1",
+  "note": "File window parity, fourth pass"
+ },
+ "FE-WIN-037": {
+  "merge": "",
+  "note": "0.4.1 never shows this item: itemMenuCapabilities and selectionMenuCapabilities always return attach:false and upload:false (web-local/src/components/file-manager/file-manager-menus.ts)",
+  "status": "invalid"
+ },
+ "FE-WIN-038": {
+  "merge": "a604dd1c",
+  "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+ },
+ "FE-WIN-039": {
+  "merge": "a604dd1c",
+  "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+ },
+ "FE-WIN-040": {
+  "merge": "",
+  "note": "0.4.1 never shows this item: itemMenuCapabilities and selectionMenuCapabilities always return attach:false and upload:false (web-local/src/components/file-manager/file-manager-menus.ts)",
+  "status": "invalid"
+ },
+ "FE-WIN-041": {
+  "merge": "a604dd1c",
+  "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+ },
+ "FE-WIN-042": {
+  "merge": "a604dd1c",
+  "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+ },
+ "FE-WIN-043": {
+  "merge": "a604dd1c",
+  "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+ },
+ "FE-WIN-044": {
+  "merge": "a604dd1c",
+  "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+ },
+ "FE-WIN-045": {
+  "merge": "a604dd1c",
+  "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+ },
+ "FE-WIN-046": {
+  "merge": "a604dd1c",
+  "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+ },
+ "FE-WIN-047": {
+  "merge": "a604dd1c",
+  "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+ },
+ "FE-WIN-048": {
+  "merge": "a604dd1c",
+  "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+ },
+ "FE-WIN-049": {
+  "merge": "a604dd1c",
+  "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+ },
+ "FE-WIN-050": {
+  "merge": "ee6045b1",
+  "note": "File window parity, fourth pass"
+ },
+ "FE-WIN-051": {
+  "merge": "a604dd1c",
+  "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+ },
+ "FE-WIN-053": {
+  "merge": "8a8fdb00",
+  "note": "File window parity, third pass"
+ },
+ "FE-WIN-054": {
+  "merge": "ee6045b1",
+  "note": "File window parity, fourth pass"
+ },
+ "FE-WIN-055": {
+  "merge": "ee6045b1",
+  "note": "File window parity, fourth pass"
+ },
+ "FE-WIN-057": {
+  "merge": "00aeb483",
+  "note": "Folder background menu and empty-state New Folder match 0.4.1"
+ },
+ "FE-WIN-058": {
+  "merge": "8a8fdb00",
+  "note": "File window parity, third pass"
+ },
+ "FE-WIN-059": {
+  "merge": "ee6045b1",
+  "note": "File window parity, fourth pass"
+ },
+ "FE-WIN-060": {
+  "merge": "ee6045b1",
+  "note": "File window parity, fourth pass"
+ },
+ "FE-WIN-065": {
+  "merge": "a604dd1c",
+  "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+ },
+ "FE-WIN-066": {
+  "merge": "8a8fdb00",
+  "note": "File window parity, third pass"
+ },
+ "FE-WIN-068": {
+  "merge": "8a8fdb00",
+  "note": "File window parity, third pass"
+ },
+ "FE-WIN-071": {
+  "merge": "8a8fdb00",
+  "note": "File window parity, third pass"
+ },
+ "FE-WIN-073": {
+  "merge": "a604dd1c",
+  "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+ },
+ "FE-WIN-079": {
+  "merge": "f331f470",
+  "note": "Panel parity (Version History with Compare, Customize identity, icons, colors and appearance files, Info tabs)"
+ },
+ "FE-WIN-080": {
+  "merge": "a604dd1c",
+  "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+ },
+ "FE-WIN-081": {
+  "merge": "a604dd1c",
+  "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+ },
+ "FE-WIN-084": {
+  "merge": "a604dd1c",
+  "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+ },
+ "FE-WIN-085": {
+  "merge": "8a8fdb00",
+  "note": "File window parity, third pass"
+ },
+ "FE-WIN-086": {
+  "merge": "a604dd1c",
+  "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+ },
+ "FE-WIN-087": {
+  "merge": "a604dd1c",
+  "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+ },
+ "FE-WIN-088": {
+  "merge": "a604dd1c",
+  "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+ },
+ "FE-WIN-089": {
+  "merge": "ee6045b1",
+  "note": "File window parity, fourth pass"
+ },
+ "FE-WIN-090": {
+  "merge": "ee6045b1",
+  "note": "File window parity, fourth pass"
+ },
+ "FE-WIN-091": {
+  "merge": "ee6045b1",
+  "note": "File window parity, fourth pass"
+ },
+ "FE-WIN-092": {
+  "merge": "ee6045b1",
+  "note": "File window parity, fourth pass"
+ },
+ "FE-WIN-093": {
+  "merge": "ee6045b1",
+  "note": "File window parity, fourth pass"
+ },
+ "FE-WIN-094": {
+  "merge": "ee6045b1",
+  "note": "File window parity, fourth pass"
+ },
+ "FE-WIN-095": {
+  "merge": "a604dd1c",
+  "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+ },
+ "FE-WIN-096": {
+  "merge": "a604dd1c",
+  "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+ },
+ "FE-WIN-098": {
+  "merge": "ee6045b1",
+  "note": "File window parity, fourth pass"
+ },
+ "FE-WIN-099": {
+  "merge": "ee6045b1",
+  "note": "File window parity, fourth pass"
+ },
+ "FE-WIN-100": {
+  "merge": "ee6045b1",
+  "note": "File window parity, fourth pass"
+ },
+ "FE-WIN-101": {
+  "merge": "8a8fdb00",
+  "note": "File window parity, third pass"
+ },
+ "FE-WIN-102": {
+  "merge": "8a8fdb00",
+  "note": "File window parity, third pass"
+ },
+ "FE-WIN-104": {
+  "merge": "ee6045b1",
+  "note": "File window parity, fourth pass"
+ },
+ "FE-WIN-105": {
+  "merge": "ee6045b1",
+  "note": "File window parity, fourth pass"
+ },
+ "FE-WIN-106": {
+  "merge": "ee6045b1",
+  "note": "File window parity, fourth pass"
+ },
+ "FE-WIN-107": {
+  "merge": "ee6045b1",
+  "note": "File window parity, fourth pass"
+ },
+ "FE-WIN-108": {
+  "merge": "8a8fdb00",
+  "note": "File window parity, third pass"
+ },
+ "FE-WIN-110": {
+  "merge": "00aeb483",
+  "note": "GPUI 0.2.2 has no outbound drag source on X11 or Wayland; design in product-parity/outbound-drag",
+  "status": "blocked"
+ },
+ "FE-WIN-111": {
+  "merge": "ee6045b1",
+  "note": "File window parity, fourth pass"
+ },
+ "FE-WIN-112": {
+  "merge": "ee6045b1",
+  "note": "File window parity, fourth pass"
+ },
+ "FE-WIN-113": {
+  "merge": "ee6045b1",
+  "note": "File window parity, fourth pass"
+ },
+ "FE-WIN-115": {
+  "merge": "8a8fdb00",
+  "note": "File window parity, third pass"
+ },
+ "FE-WIN-116": {
+  "merge": "8a8fdb00",
+  "note": "File window parity, third pass"
+ },
+ "FE-WIN-120": {
+  "merge": "a604dd1c",
+  "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+ }
 }

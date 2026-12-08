@@ -345,7 +345,6 @@ impl Server {
             }),
             Command::SetModelReasoning{id,scope,chat,expected,level}=>self.perform(id,"connected-folders.worker.reasoning",Surface::MainWindow,||self.engine.set_reasoning(&scope,chat.as_deref(),Some(&expected),&level).map(|_| ())),
             Command::ActiveTasks { folder_id } => Response::from_result(self.active_tasks(&folder_id)),
-            Command::Probe{harness}=>Response::from_result(Ok(self.engine.probe(harness))),
             Command::FolderAct {id,selector,act,surface,parent} => self.perform_attributed(id,act.name(),admission(surface),parent.as_deref(),|task| {
                 self.folder_act(id,selector,act,task,surface)
             }),

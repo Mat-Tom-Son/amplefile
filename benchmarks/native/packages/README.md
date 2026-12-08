@@ -48,15 +48,13 @@ Build with `local_linux_package appimage BUNDLE OUTPUT_DIRECTORY PINNED_RUNTIME`
 
 
 The [activation driver](../product-parity/appimage-activation.py) enables the
-picker and Preview File Reveal in Settings, quits the application, then
-runs a portal Open request and a preview `ShowItems` request in a private
-session. The driver passed on Fedora with a disposable launcher that started
+picker in Settings, quits the application, then runs a portal Open request
+in a private session. The driver passed on Fedora with a disposable launcher that started
 the preview in a fresh AppDir for each invocation. The real XDG frontend
 also activated a rebuilt type 2 AppImage after Quit removed its initial
-FUSE mount. The chooser returned the selected fixture URI and the preview
-File Reveal service started a new window for the fixture. A second run
-launched the image from a folder containing a space and checked that each
-cold activation released its new mount. The artifact used
+FUSE mount. The chooser returned the selected fixture URI. A second run launched the
+image from a folder containing a space and checked that the chooser released
+its new mount. The artifact used
 fresh preview application binaries and cached document, index and Wayland
 helpers. [Type 2 AppImage verification](linux-cli3-appimage.json)
 

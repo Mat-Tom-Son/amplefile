@@ -336,8 +336,7 @@ impl Server {
                 Ok(json!({
                     "entries": items.entries,
                     "retentionDays": items.retention_days,
-                    "damagedCount": items.damaged.len(),
-                    "damaged": items.damaged
+                    "damagedCount": items.damaged.len()
                 }))
             }
             ManagementAct::RetryManagedTransfer { id } => {
