@@ -8,13 +8,8 @@ use gpui_component::{
     menu::{PopupMenu, PopupMenuItem},
 };
 
-pub fn menu(
-    menu: PopupMenu,
-    view: WeakEntity<FileManager>,
-    folder: Option<ConnectedFolder>,
-) -> PopupMenu {
-    let Some(folder) = folder else { return menu };
-    connected_menu(menu.separator(), view, folder, false)
+pub fn menu(menu: PopupMenu, view: WeakEntity<FileManager>, folder: ConnectedFolder) -> PopupMenu {
+    connected_menu(menu, view, folder, false)
 }
 
 pub(super) fn sidebar_menu(
