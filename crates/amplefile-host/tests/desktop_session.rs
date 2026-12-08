@@ -1212,6 +1212,36 @@ fn trash_stop_preserves_the_unfinished_items_and_reports_the_partial_result() ->
 }
 
 #[test]
+fn receipt_lookup_normalizes_a_target_sent_directly_to_the_host() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let state = temp.path().join("state");
+    let home = temp.path().join("home");
+    let folder = home.join("Notes");
+    fs::create_dir_all(&folder)?;
+    let (_session, window, cli) = start(&state, &home, &home.join("data"))?;
+    let receipt = Uuid::new_v4();
+    window.register(receipt, &folder, Surface::MainWindow)?;
+    let saved = cli.receipt(Uuid::new_v4(), receipt)?;
+    assert_eq!(saved["requestId"], receipt.to_string());
+    assert_eq!(saved["command"], "connected-folders.register");
+    assert_eq!(saved["state"], "ok");
+    let mixed_case = format!("  {}  ", receipt.to_string().to_ascii_uppercase());
+    assert_eq!(cli.receipt(Uuid::new_v4(), mixed_case)?, saved);
+    for invalid_target in [
+        "00000000-0000-0000-0000-000000000000",
+        "01010101-0101-4101-7101-010101010101",
+        "01010101-0101-9101-8101-010101010101",
+    ] {
+        assert!(
+            cli.receipt(Uuid::new_v4(), invalid_target).is_err(),
+            "{invalid_target}"
+        );
+    }
+    window.shutdown()?;
+    Ok(())
+}
+
+#[test]
 fn window_archives_are_receipted_and_cancellable_while_streaming() -> io::Result<()> {
     let temp = tempfile::tempdir()?;
     let state = temp.path().join("state");
@@ -1230,18 +1260,6 @@ fn window_archives_are_receipted_and_cancellable_while_streaming() -> io::Result
     let receipt: Uuid = serde_json::from_value(copied["receiptId"].clone())?;
     let saved = cli.receipt(Uuid::new_v4(), receipt)?;
     assert_eq!(saved["state"], "ok", "{saved}");
-    let mixed_case = format!("  {}  ", receipt.to_string().to_ascii_uppercase());
-    assert_eq!(cli.receipt(Uuid::new_v4(), mixed_case)?, saved);
-    for invalid_target in [
-        "00000000-0000-0000-0000-000000000000",
-        "01010101-0101-4101-7101-010101010101",
-        "01010101-0101-9101-8101-010101010101",
-    ] {
-        assert!(
-            cli.receipt(Uuid::new_v4(), invalid_target).is_err(),
-            "{invalid_target}"
-        );
-    }
     let review = window.window_action(WindowAction::ReviewExtract {
         path: archive.clone(),
     })?;
