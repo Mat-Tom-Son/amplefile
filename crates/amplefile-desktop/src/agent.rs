@@ -2,6 +2,7 @@ use super::*;
 mod history;
 mod history_view;
 mod references;
+mod session;
 mod submission;
 mod view;
 mod window;
@@ -55,9 +56,8 @@ fn toggle_at(
             .update(cx, |_, w, cx| {
                 if let Some(AgentHandle(_, view)) = cx.try_global::<AgentHandle>() {
                     let view = view.clone();
-                    let _ = view.update(cx, |this, cx| this.stash_draft(cx));
+                    let _ = view.update(cx, |this, cx| this.dismiss_agent(w, cx));
                 }
-                w.remove_window();
             })
             .is_ok()
     {
@@ -135,6 +135,7 @@ pub struct State {
     has_received_focus: bool,
     new_chat: Option<String>,
     drafts_present: std::collections::HashSet<String>,
+    pending_references: Vec<session::PendingReferences>,
 }
 impl FileManager {
     fn stage_agent_drafts(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -260,7 +261,7 @@ impl FileManager {
                 })
                 .cloned()
                 .collect();
-            Ok::<_, std::io::Error>((id, saved_draft, chats, folders, drafts_present))
+            Ok::<_, std::io::Error>((id, saved_draft, chats, folders, drafts_present, session::read(&state)))
         });
         cx.spawn_in(w, async move |this, w| {
             let result = work.await;
@@ -268,7 +269,7 @@ impl FileManager {
                 this.chat.busy = false;
                 this.agent_state.loading_chat = false;
                 match result {
-                    Ok((id, saved_draft, chats, folders, drafts_present)) => {
+                    Ok((id, saved_draft, chats, folders, drafts_present, session)) => {
                         this.agent_state.load_error = None;
                         this.agent_state.new_chat = saved_draft;
                         this.agent_state.drafts_present = drafts_present;
@@ -281,6 +282,7 @@ impl FileManager {
                         } else {
                             this.new_agent_chat(w, cx);
                         }
+                        this.restore_agent_session(session, w, cx);
                     }
                     Err(e) => this.agent_state.load_error = Some(e.to_string()),
                 }
@@ -295,6 +297,7 @@ impl FileManager {
 impl FileManager {
     fn dismiss_agent(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.stash_draft(cx);
+        self.save_agent_session(cx);
         w.remove_window();
     }
 }

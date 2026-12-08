@@ -42,21 +42,45 @@ impl FileManager {
     }
 
     fn stage_agent_references(&mut self, references: Vec<String>, cx: &mut Context<Self>) {
-        if self.agent_send_pending() || self.chat.id.is_empty() || self.chat.child.is_some() || references.is_empty() {
+        if self.agent_send_pending()
+            || self.chat.id.is_empty()
+            || self.chat.child.is_some()
+            || references.is_empty()
+        {
             return;
         }
+        self.check_agent_references(
+            super::session::PendingReferences {
+                id: Uuid::new_v4(),
+                chat: self.chat.id.clone(),
+                items: references,
+            },
+            cx,
+        );
+    }
+
+    pub(super) fn check_agent_references(
+        &mut self,
+        pending: super::session::PendingReferences,
+        cx: &mut Context<Self>,
+    ) {
         let state = self.state.clone();
-        let generation = self.chat.generation;
-        let key = (SCOPE.to_owned(), self.chat.id.clone());
-        self.chat.refs.checking += 1;
+        let key = (SCOPE.to_owned(), pending.chat.clone());
+        let id = pending.id;
+        let items = pending.items.clone();
+        self.agent_state.pending_references.push(pending);
+        self.update_agent_reference_checks();
         let read = cx
             .background_executor()
-            .spawn(async move { amplefile_engine::agent_references(&state, &references) });
+            .spawn(async move { amplefile_engine::agent_references(&state, &items) });
         cx.spawn(async move |view, cx| {
             let result = read.await;
             let _ = view.update(cx, |view, cx| {
-                if view.chat.generation == generation {
-                    view.chat.refs.checking = view.chat.refs.checking.saturating_sub(1);
+                view.agent_state
+                    .pending_references
+                    .retain(|pending| pending.id != id);
+                if view.chat.id == key.1 && view.chat.child.is_none() {
+                    view.update_agent_reference_checks();
                     match result {
                         Ok(references) => merge(&mut view.chat.refs.items, references),
                         Err(error) => view.chat.error = Some(error.to_string()),

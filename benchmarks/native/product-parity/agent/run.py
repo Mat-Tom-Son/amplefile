@@ -258,6 +258,13 @@ def main():
             time.sleep(.15)
             x11.key("Control_L+a")
             x11.type("new shopping title")
+            x11.focus(main_window)
+            until(lambda: not agent_window(), "dismissal while editing a title")
+            window = show(main_window)
+            x11.focus(window)
+            assert text_value("Search Chats") == "shopping"
+            assert text_value("Chat Title") == "new shopping title"
+            checks["historyEditorSurvivesDismissal"] = True
             x11.key("Return")
             transcript = logs / "conversation-shopping.jsonl"
             until(lambda: "new shopping title" in transcript.read_text(), "the persisted Chat rename")

@@ -9,6 +9,7 @@ const SEEN: &str = "native-window/agent-replies-seen.json";
 
 pub(crate) struct History {
     pub(crate) query: Entity<InputState>,
+    pub(super) last_query: String,
     pub(crate) open: bool,
     pub(crate) rename: Entity<InputState>,
     pub(crate) editing: Option<Edit>,
@@ -20,6 +21,7 @@ pub(crate) struct History {
     observation: Option<gpui::Task<()>>,
 }
 
+#[derive(Clone, serde::Deserialize, serde::Serialize)]
 pub(crate) enum Edit {
     Menu(String),
     Rename(String),
@@ -43,10 +45,12 @@ impl History {
         }
         let query = cx.new(|cx| InputState::new(w, cx).placeholder("Search Chats"));
         let rename = cx.new(|cx| InputState::new(w, cx).placeholder("Chat Title"));
-        cx.subscribe_in(&query, w, |this, _, event, _, cx| {
+        cx.subscribe_in(&query, w, |this, input, event, _, cx| {
             if matches!(event, InputEvent::Change)
                 && let Some(history) = &mut this.agent_history
+                && input.read(cx).value().as_ref() != history.last_query
             {
+                history.last_query = input.read(cx).value().to_string();
                 history.editing = None;
                 cx.notify();
             }
@@ -64,6 +68,7 @@ impl History {
         .detach();
         Self {
             query,
+            last_query: String::new(),
             open: false,
             rename,
             editing: None,
