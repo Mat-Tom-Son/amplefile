@@ -214,16 +214,36 @@ impl Display {
             .any(|p| p[..3].iter().any(|&channel| channel > 12)))
     }
     pub fn first_frame(&self, id: Window, description: &str) -> Result<()> {
-        if self.manager()?.is_some() {
-            // A mapped GPUI client on Xvfb can keep its black backing store
-            // until the first foreground activation and pointer event.
-            let active = self.c.intern_atom(false, b"_NET_ACTIVE_WINDOW")?.reply()?.atom;
-            let request = ClientMessageEvent::new(32, id, active, [2, CURRENT_TIME, 0, 0, 0]);
-            self.c.send_event(false, self.root, EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY, request)?.check()?;
-            wait(|| Ok(self.c.get_input_focus()?.reply()?.focus == id), "foreground client focus")?;
-            self.point_at(id, 400, 280)?;
+        if self.manager()?.is_none() {
+            return wait(|| self.painted(id), description);
         }
-        wait(|| self.painted(id), description)
+        // A mapped GPUI client on Xvfb can keep its black backing store until
+        // foreground input. Repeat after startup services have finished if
+        // the initial activation arrived before the renderer was ready.
+        let active = self.c.intern_atom(false, b"_NET_ACTIVE_WINDOW")?.reply()?.atom;
+        let request = ClientMessageEvent::new(32, id, active, [2, CURRENT_TIME, 0, 0, 0]);
+        let mut next_wake = Instant::now();
+        let mut x = 400;
+        wait(
+            || {
+                if self.painted(id)? {
+                    return Ok(true);
+                }
+                if Instant::now() >= next_wake {
+                    self.c.send_event(
+                        false,
+                        self.root,
+                        EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
+                        request,
+                    )?.check()?;
+                    self.c.warp_pointer(x11rb::NONE, id, 0, 0, 0, 0, x, 280)?.check()?;
+                    x = if x == 400 { 410 } else { 400 };
+                    next_wake = Instant::now() + Duration::from_millis(250);
+                }
+                Ok(false)
+            },
+            description,
+        )
     }
     pub fn prepare(&self, id: Window) -> Result<()> {
         let geometry = self.c.get_geometry(id)?.reply()?;
