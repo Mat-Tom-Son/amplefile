@@ -56,7 +56,7 @@ the released CLI. In Terminal, receipted commands print a readable response
 and `Receipt: <uuid>`. Scripts can keep using the versioned envelope with
 `--json`.
 
-The preview also exposes these commands.
+These commands are preview-only. The shipped 0.4.1 CLI uses its original command set.
 
 - `requests checklist --task <id> --items <json>` updates the live task's
   checklist. Each item has `text` and a `status` of `todo`, `doing`, or
