@@ -128,7 +128,22 @@ impl ToolServer {
         ];
         if worker {
             list.extend([
-                tool("worktree","Create an isolated Git working copy from a committed revision (default HEAD), registered as a new Connected Folder. Delegate edits to its returned connectedFolderId with chat_handoff. Source files stay unchanged. List copies; archive an idle copy without deleting any files or Git history; restore it later. Only the creating Connected Folder manages these copies: keep archive/restore here, and delegate only file work to children. Changes are never automatically merged. Requires this Connected Folder to be a Git repository root.",json!({"action":{"type":"string","enum":["create","list","archive","restore"]},"ref":{"type":"string","description":"Committed Git revision; local uncommitted changes are not copied."},"id":{"type":"string","description":"Managed working copy id for archive or restore."}}),&["action"]),
+                tool(
+                    "worktree",
+                    "Create an isolated Git working copy from a committed revision (default HEAD), registered as a new Connected Folder. Delegate edits to its returned connectedFolderId with chat_handoff. Source files stay unchanged. List copies; archive an idle copy without deleting any files or Git history; restore it later. Only the creating Connected Folder manages these copies: keep archive/restore here, and delegate only file work to children. Changes are never automatically merged. Requires this Connected Folder to be a Git repository root.",
+                    json!({
+                        "action": { "type": "string", "enum": ["create", "list", "archive", "restore"] },
+                        "ref": {
+                            "type": "string",
+                            "description": "Committed Git revision; local uncommitted changes are not copied."
+                        },
+                        "id": {
+                            "type": "string",
+                            "description": "Managed working copy id for archive or restore."
+                        }
+                    }),
+                    &["action"],
+                ),
                 tool("folder_context","Read the identity and context of this Connected Folder.",json!({}),&[]),
                 tool("folder_search","Search names and file contents in this Connected Folder.",json!({"query":text,"path":text,"cursor":text,"limit":{"type":"integer","minimum":1,"maximum":250}}),&["query"]),
             ]);
