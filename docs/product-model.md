@@ -574,10 +574,12 @@ other surface.
       folder inside one: the window opens a nested Connected Folder as
       itself, and a request that names it through its parent is refused.
   - **Compress and Extract:** Compress writes the archive beside the items
-    under a hidden working name, at any size (with the 64-bit zip records a
-    large archive needs) and with each item's Unix mode, and stores a link
-    as a link; it refuses to start, and stops, when the disk would keep less
-    than 256 MB free. **Extract** works as Finder's Archive Utility does: a
+    under a hidden working name, with the 64-bit ZIP records a large archive
+    needs and with each item's Unix mode, and stores a link as a link. Compress
+    and Extract support ZIP central directories up to 256 MiB, with the entry
+    count limited by that directory size. Compress refuses to start, and stops,
+    when the disk would keep less than 256 MB free. **Extract** works as
+    Finder's Archive Utility does: a
     `.zip`, `.tar`, `.tar.gz`, or `.tgz` whose whole content is one file or
     one folder, of any name, gives that item beside it, so Compress then
     Extract gives the item back; an archive of several items gives a new

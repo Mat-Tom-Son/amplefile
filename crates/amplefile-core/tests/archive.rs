@@ -77,7 +77,7 @@ fn compress_roundtrip_hides_metadata_preserves_links_and_produces_targeted_histo
     Ok(())
 }
 #[test]
-fn compress_writes_zip64_for_more_than_200000_entries() -> io::Result<()> {
+fn compress_and_extract_round_trip_more_than_200000_entries() -> io::Result<()> {
     let (_fixture, state, root) = setup()?;
     let source = root.join("Collection");
     fs::create_dir(&source)?;
@@ -95,12 +95,17 @@ fn compress_writes_zip64_for_more_than_200000_entries() -> io::Result<()> {
         "large-archive",
         never,
     )?;
-    let path = result["path"].as_str().expect("published filename");
-    let mut archive = zip::ZipArchive::new(fs::File::open(path)?)?;
-    assert_eq!(archive.len(), 200_101);
-    let mut last = String::new();
-    std::io::Read::read_to_string(&mut archive.by_name("Collection/99/note-1999")?, &mut last)?;
-    assert_eq!(last, "original bytes");
+    let path = Path::new(result["path"].as_str().expect("published filename"));
+    let review = review_extract(&state, path)?;
+    assert_eq!(review.name, "Collection");
+    let op = FileOperation::default();
+    let result = prepare_extract(&state, path, &review.token, Default::default(), op.clone())?
+        .publish(&state, "extract-large-archive", never)?;
+    assert_eq!(op.status().total_items, Some(200_101));
+    let copy = Path::new(result["path"].as_str().expect("extracted folder"));
+    assert_eq!(copy, root.join("Collection copy"));
+    assert_eq!(fs::read(copy.join("00/note-0000"))?, b"original bytes");
+    assert_eq!(fs::read(copy.join("99/note-1999"))?, b"original bytes");
     Ok(())
 }
 
