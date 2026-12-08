@@ -188,9 +188,19 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     };
     added_row("2")?;
     tabs(1, &[&docs, &docs, &added, &downloads, &added])?;
+    xd(&["key", "ctrl+Page_Down"])?;
+    click_row(&["Downloads"], sidebar, "1")?;
+    xd(&["key", "alt+Left"])?;
+    tabs(2, &[&docs, &docs, &added, &downloads, &added])?;
+    xd(&["key", "ctrl+Page_Up"])?;
     added_row("3")?;
     click_row(&["Remove", "from", "Sidebar"], None, "1")?;
     tabs(1, &[&docs, &docs, &home, &downloads, &home])?;
+    assert_eq!(
+        snapshot().expect("saved tabs")["tabs"][2]["forward"],
+        json!([downloads.as_os_str().as_encoded_bytes()]),
+        "a background tab retained forward history outside the removed place",
+    );
     label_position(&id, evidence, &["removed", "from", "the", "sidebar"], None)?;
 
     click_row(&["Connected", "Project"], sidebar, "3")?;

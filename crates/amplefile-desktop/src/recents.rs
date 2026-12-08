@@ -2,10 +2,16 @@ use super::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum SpecialPlace { Recents, Trash }
+pub enum SpecialPlace {
+    Recents,
+    Trash,
+}
 impl SpecialPlace {
     pub fn name(self) -> &'static str {
-        match self { Self::Recents => "Recents", Self::Trash => "Trash" }
+        match self {
+            Self::Recents => "Recents",
+            Self::Trash => "Trash",
+        }
     }
 }
 #[derive(Clone, PartialEq)]
@@ -15,14 +21,19 @@ pub enum Location {
 }
 impl FileManager {
     pub fn location(&self) -> Location {
-        self.special.map_or_else(|| Location::Folder(self.path.clone()), Location::Special)
+        self.special
+            .map_or_else(|| Location::Folder(self.path.clone()), Location::Special)
     }
-    pub fn is_trash(&self) -> bool { self.special == Some(SpecialPlace::Trash) }
+    pub fn is_trash(&self) -> bool {
+        self.special == Some(SpecialPlace::Trash)
+    }
     pub fn place_name(&self) -> String {
         if let Some(place) = self.special {
             place.name().into()
         } else {
-            self.folder.as_ref().filter(|f| f.root == self.path)
+            self.folder
+                .as_ref()
+                .filter(|f| f.root == self.path)
                 .map_or_else(|| places::folder_name(&self.path), |f| f.name.clone())
         }
     }
@@ -40,7 +51,10 @@ impl FileManager {
     }
     pub fn show_location(&mut self, place: Location, w: &mut Window, cx: &mut Context<Self>) {
         let path = match place {
-            Location::Folder(path) => { self.special = None; path }
+            Location::Folder(path) => {
+                self.special = None;
+                path
+            }
             Location::Special(place) => {
                 self.special = Some(place);
                 self.sort = Sort::Modified;
@@ -82,13 +96,16 @@ impl FileManager {
                         this.sort.apply(&mut entries, this.descending);
                         this.entry_icons.clear();
                         this.entries = entries;
-                        this.replace_folders(folders);
+                        this.replace_folders(folders, cx);
                         this.selected
                             .retain(|p| this.entries.iter().any(|e| e.path == *p));
                         this.cursor = this
                             .entries
                             .iter()
                             .position(|e| this.selected.contains(&e.path));
+                        if this.search.open {
+                            this.search_files(false, cx);
+                        }
                     }
                     Err(e) => {
                         this.entries.clear();

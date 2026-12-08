@@ -322,16 +322,27 @@ impl FileManager {
         view
     }
 
-    fn replace_folders(&mut self, folders: Vec<ConnectedFolder>) {
-        self.entry_icons.set_membership(&folders);
-        self.sidebar_tree = sidebar::FolderTree::new(&folders);
-        let parents: BTreeSet<_> = self
-            .sidebar_tree
-            .parent_indices()
-            .filter_map(|index| folders.get(index))
-            .map(|folder| &folder.id)
-            .collect();
-        self.sidebar_focus.retain(|id, _| parents.contains(id));
+    fn replace_folders(&mut self, folders: Vec<ConnectedFolder>, cx: &mut Context<Self>) {
+        let same_tree = self.folders.len() == folders.len()
+            && self.folders.iter().zip(&folders).all(|(before, after)| {
+                before.id == after.id && before.root == after.root && before.name == after.name
+            });
+        if !same_tree {
+            self.entry_icons.set_membership(&folders);
+            self.sidebar_tree = sidebar::FolderTree::new(&folders);
+            self.sidebar_focus = self
+                .sidebar_tree
+                .parent_indices()
+                .map(|index| {
+                    let id = &folders[index].id;
+                    let focus = self
+                        .sidebar_focus
+                        .remove(id)
+                        .unwrap_or_else(|| cx.focus_handle());
+                    (id.clone(), focus)
+                })
+                .collect();
+        }
         self.folders = folders;
     }
 
@@ -406,7 +417,7 @@ impl FileManager {
                             window.set_window_title(&format!("{} — AmpleFile", this.place_name()));
                         }
                         this.read_smart_search(cx);
-                        this.replace_folders(snapshot.folders);
+                        this.replace_folders(snapshot.folders, cx);
                         this.reveal_sidebar_parents(cx);
                         this.refresh_worker_registry(window, cx);
                         this.read_sidebar_chats(false, cx);
@@ -461,7 +472,9 @@ impl FileManager {
                         {
                             if let Some(saved) = this.chat_for_folder.get(&folder.id).cloned() {
                                 this.restore_chat(saved, window, cx);
-                                this.focus.focus(window);
+                                if this.front_tab {
+                                    this.focus.focus(window);
+                                }
                             } else {
                                 this.restore_folder_composer(window, cx);
                             }
@@ -496,17 +509,20 @@ impl FileManager {
         self.search.close(window, cx);
         self.sidebar_location = None;
         self.stash_draft(cx);
-        window.set_window_title(&format!(
-            "{} — AmpleFile",
-            if let Some(place) = self.special {
-                place.name().into()
-            } else {
-                places::folder_name(&path)
-            }
-        ));
+        if self.front_tab {
+            window.set_window_title(&format!(
+                "{} — AmpleFile",
+                if let Some(place) = self.special {
+                    place.name().into()
+                } else {
+                    places::folder_name(&path)
+                }
+            ));
+            self.clear_name(window, cx);
+            self.focus.focus(window);
+        }
         self.operation_notice = None;
         self.path = path;
-        self.clear_name(window, cx);
         cx.emit(tabs::TabEvent::Navigated);
         self.folder = None;
         self.entries.clear();

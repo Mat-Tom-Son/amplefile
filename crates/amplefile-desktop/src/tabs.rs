@@ -411,7 +411,7 @@ impl FileTabs {
                 manager.update(cx, |m, cx| {
                     m.direction.retain(&keep);
                     m.forward.retain(&keep);
-                    m.replace_folders(remaining.to_vec());
+                    m.replace_folders(remaining.to_vec(), cx);
                     m.chat_for_folder.remove(&removed.id);
                     m.drafts.retain(|(id, _), _| id != &removed.id);
                     m.read_sidebar_chats(true, cx);
@@ -452,7 +452,7 @@ impl FileTabs {
                     .iter()
                     .filter(|f| view.path.starts_with(&f.root))
                     .max_by_key(|f| f.root.components().count());
-                view.replace_folders(folders.to_vec());
+                view.replace_folders(folders.to_vec(), cx);
                 if view.special.is_none()
                     && active.map(|f| &f.id) != view.folder.as_ref().map(|f| &f.id)
                 {
@@ -482,38 +482,32 @@ impl FileTabs {
             .map(PathBuf::from)
             .filter(|path| !belongs(path))
             .unwrap_or_else(|| PathBuf::from("/"));
-        for (i, tab) in self.tabs.iter_mut().enumerate() {
-            let affected = tab.view.as_ref().map_or_else(
-                || tab.saved.special().is_none() && belongs(&tab.saved.path()),
-                |manager| {
-                    let view = manager.read(cx);
-                    view.special.is_none() && belongs(&view.path)
-                },
-            );
-            if !affected {
-                continue;
-            }
-            if i == self.active
-                && let Some(manager) = &tab.view
-            {
+        let keep =
+            |location: &Location| !matches!(location, Location::Folder(path) if belongs(path));
+        for tab in &mut self.tabs {
+            if let Some(manager) = &tab.view {
                 manager.update(cx, |view, cx| {
-                    view.restoring = None;
-                    view.direction.clear();
-                    view.forward.clear();
-                    view.show_location(Location::Folder(fallback.clone()), window, cx);
+                    view.direction.retain(&keep);
+                    view.forward.retain(&keep);
+                    if !keep(&view.location()) {
+                        view.restoring = None;
+                        view.show_location(Location::Folder(fallback.clone()), window, cx);
+                    }
                 });
             } else {
-                let panel = tab
-                    .view
-                    .as_ref()
-                    .map(|view| view.read(cx).panel)
-                    .or(tab.saved.view.panel);
-                if let Some(view) = &tab.view {
-                    view.read(cx).flush_chat_draft(cx);
+                let saved = &mut tab.saved;
+                saved
+                    .back
+                    .retain(|place| place.read().is_some_and(|p| keep(&p)));
+                saved
+                    .forward
+                    .retain(|place| place.read().is_some_and(|p| keep(&p)));
+                if saved.special().is_none() && belongs(&saved.path()) {
+                    saved.location = fallback.as_os_str().as_bytes().to_vec();
+                    saved.view.selected.clear();
+                    saved.view.offset = [0., 0.];
+                    saved.view.query = None;
                 }
-                let mut saved = SavedTab::at(&fallback);
-                saved.view.panel = panel;
-                *tab = Tab::from(saved);
             }
         }
         self.save(cx);
@@ -849,13 +843,15 @@ impl FileManager {
                 .base_handle
                 .set_offset(gpui::point(px(saved.offset[0]), px(saved.offset[1])));
         }
-        if let Some((id, chat)) = saved.chat
-            && self.folder.as_ref().is_some_and(|f| f.id == id)
-        {
+        let saved_chat = saved.chat.filter(|(id, chat)| {
+            self.chat_for_folder.insert(id.clone(), chat.clone());
+            self.folder.as_ref().is_some_and(|f| f.id == *id)
+        });
+        if let Some((_, chat)) = saved_chat {
             if saved.history {
                 self.chat.tab = chat::PanelTab::History;
             }
-            self.open_chat(chat, w, cx);
+            self.restore_chat(chat, w, cx);
         } else if saved.history && self.folder.is_some() {
             self.show_history(cx);
         }
