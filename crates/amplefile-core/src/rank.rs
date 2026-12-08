@@ -286,7 +286,8 @@ pub fn smart_search_scoped(
     query: &str,
     options: &RecallOptions,
 ) -> io::Result<RecallResult> {
-    rank(state, folder, query, options, None)
+    let scope = Scope::new(state, folder, false)?;
+    rank(state, &scope, query, options, None, None)
 }
 
 /// Return other live files in this Connected Folder that read like the selected file.
@@ -302,7 +303,8 @@ pub fn related_files(
         limit,
         ..RecallOptions::default()
     };
-    Ok(rank(state, folder, "", &options, Some(source))?.hits)
+    let scope = Scope::new(state, folder, false)?;
+    Ok(rank(state, &scope, "", &options, Some(source), None)?.hits)
 }
 
 struct RelatedSource {
@@ -375,12 +377,41 @@ fn read_source(
     }))
 }
 
+/// Exclude the current Agent Chat, or only its current request when a cutoff
+/// was recorded. Apply the exclusion before ranking and before returning hits.
+pub struct ChatExclusion<'a> {
+    pub conversation_id: &'a str,
+    pub from: Option<&'a str>,
+}
+
+pub fn smart_search_agent_chats(
+    state: &Path,
+    query: &str,
+    limit: usize,
+    exclude: Option<ChatExclusion<'_>>,
+) -> io::Result<RecallResult> {
+    let Some(scope) = agent_index_scope(state, false)? else {
+        return Ok(RecallResult {
+            query: query.into(),
+            hits: Vec::new(),
+            coverage: json!({"state": "not-indexed", "complete": false, "running": false}),
+        });
+    };
+    let options = RecallOptions {
+        limit,
+        files: false,
+        ..Default::default()
+    };
+    rank(state, &scope, query, &options, None, exclude)
+}
+
 fn rank(
     state: &Path,
-    folder: &ConnectedFolder,
+    scope: &Scope,
     query: &str,
     options: &RecallOptions,
     similar_to: Option<&Path>,
+    exclude_chat: Option<ChatExclusion<'_>>,
 ) -> io::Result<RecallResult> {
     let path = options
         .path
@@ -395,8 +426,13 @@ fn rank(
     if (query.is_empty() && similar_to.is_none()) || query.len() > 16 * 1024 {
         return Err(invalid("Enter a search query of up to 16 KiB."));
     }
-    let scope = Scope::new(state, folder, false)?;
-    let st = status(&scope, state)?;
+    let refreshed = if scope.agent_chats && mode(scope)? == "on" {
+        sync::refresh_agent_for_recall(state)?
+    } else {
+        None
+    };
+    let scope = refreshed.as_ref().unwrap_or(scope);
+    let st = status(scope, state)?;
     let mut result = RecallResult {
         query: query.into(),
         hits: Vec::new(),
@@ -417,13 +453,13 @@ fn rank(
     };
     if !st.enabled {
         result.coverage["disabledReason"] = json!(if st.master_enabled {
-            "Smart Search is off in this Connected Folder."
+            "Smart Search is off for this Connected Folder."
         } else {
             "Smart Search is turned off in Settings → Search."
         });
         return Ok(result);
     }
-    let Some(db) = open_db(&scope, state, false)? else {
+    let Some(db) = open_db(scope, state, false)? else {
         return Ok(result);
     };
     let tx = db.unchecked_transaction().map_err(sql)?;
@@ -493,7 +529,7 @@ fn rank(
     if !reasons.is_empty() {
         result.coverage["pdfsNotRead"] = json!(reasons)
     }
-    let policy = Policy::new(&scope)?;
+    let policy = Policy::new(scope)?;
     let source = if let Some(path) = similar_to {
         let Some(indexed) = read_source(&tx, &policy, path)? else {
             return Ok(result);
@@ -536,10 +572,16 @@ fn rank(
         sources.push(f);
     }
     if options.chats && path.is_empty() {
-        sources.push("SELECT sha256 FROM chat_messages".into())
+        let mut chats = "SELECT sha256 FROM chat_messages".to_owned();
+        if let Some(exclude) = &exclude_chat {
+            chats.push_str(" WHERE conversation_id<>? OR created_at<?");
+            arguments.push(exclude.conversation_id.to_owned().into());
+            arguments.push(exclude.from.map(str::to_owned).into());
+        }
+        sources.push(chats);
     }
     let scope_clause = |column: &str| {
-        if options.files && options.chats && path.is_empty() {
+        if options.files && options.chats && path.is_empty() && exclude_chat.is_none() {
             String::new()
         } else {
             format!(
@@ -729,7 +771,16 @@ fn rank(
         {
             let id: String = row.get(0).map_err(sql)?;
             let m: String = row.get(1).map_err(sql)?;
-            if !chat_fresh(&scope, &id, &m, &key, row.get(5).map_err(sql)?).unwrap_or(false) {
+            let created_at: Option<String> = row.get(4).map_err(sql)?;
+            if exclude_chat.as_ref().is_some_and(|exclude| {
+                id == exclude.conversation_id
+                    && exclude
+                        .from
+                        .is_none_or(|from| created_at.as_deref().is_none_or(|at| at >= from))
+            }) {
+                continue;
+            }
+            if !chat_fresh(scope, &id, &m, &key, row.get(5).map_err(sql)?).unwrap_or(false) {
                 continue;
             }
             let mut hit = base.clone();
@@ -738,7 +789,7 @@ fn rank(
             hit.message_id = Some(m.clone());
             hit.title = row.get(2).map_err(sql)?;
             hit.role = row.get(3).map_err(sql)?;
-            hit.created_at = row.get(4).map_err(sql)?;
+            hit.created_at = created_at;
             if let Some(at) = hit
                 .created_at
                 .as_ref()
@@ -750,7 +801,7 @@ fn rank(
         }
     }
     if let Some(source) = &source
-        && !Policy::new(&scope)?
+        && !Policy::new(scope)?
             .file(&source.path)
             .and_then(|file| file.metadata())
             .is_ok_and(|md| identity(&md) == source.identity)
@@ -758,7 +809,7 @@ fn rank(
         return Ok(result);
     }
     scope.verify_root()?;
-    if mode(&scope)? == "off" {
+    if mode(scope)? == "off" {
         return Err(invalid("Smart Search was turned off during this query."));
     }
     result.hits = best.into_values().collect();

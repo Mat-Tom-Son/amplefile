@@ -19,6 +19,10 @@ pub enum FolderAct {
         path: std::path::PathBuf,
         to: std::path::PathBuf,
     },
+    SetIgnored {
+        paths: Vec<String>,
+        ignored: bool,
+    },
     SmartSearchSet(bool),
     SmartSearchRefresh,
     RankedSearch {
@@ -86,6 +90,7 @@ impl FolderAct {
             Self::DeleteFolder => "connected-folders.delete",
             Self::UnregisterFolder => "connected-folders.unregister",
             Self::Move { .. } => "files.move",
+            Self::SetIgnored { .. } => "files.ignore",
             Self::SmartSearchSet(_) => "smart-search.set",
             Self::SmartSearchRefresh => "smart-search.refresh",
             Self::RankedSearch { .. } => "search",
@@ -161,6 +166,11 @@ impl Server {
                 let pending = amplefile_core::unregister_folder(&self.root, f)?;
                 Ok(json!({"removed":true,"cleanupPending":pending,"storage":f.location.storage}))
             })?,
+            FolderAct::SetIgnored { paths, ignored } => {
+                let update = amplefile_core::set_ignored(&self.root, f, &paths, ignored)?;
+                self.index.folder_changed(&f.id);
+                json!(update)
+            }
             FolderAct::SmartSearchSet(enabled) => json!(amplefile_core::set_smart_search_enabled(
                 &self.root, f, enabled
             )?),

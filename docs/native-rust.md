@@ -205,6 +205,14 @@ The row action renames an idle Chat or moves it into Recently Deleted.
 **Restore** there puts the Chat back under its original id. A Chat with
 unfinished work cannot be deleted.
 
+The Agent’s `recall` tool searches its own Chats through a profile-local
+Smart Search index. It ranks by words and uses meaning when the installed
+search model is available. It skips the current Chat by default. With
+`includeThisChat`, it searches earlier messages in the open Chat and stops at
+the current request. The first `my-chats` recall builds the index when
+Smart Search is on in Settings → Search. After that, background indexing
+keeps it up to date. Turning off Smart Search clears the index.
+
 The Agent composer saves each Chat's draft. Sending clears the draft before
 the host starts the turn. The host restores the draft if the message could
 not be saved, including if the popover closed while the send was in progress.
@@ -241,7 +249,7 @@ An unavailable model pin prevents the run from starting. Settings identifies the
 Turning on a one-time Automation requires a future occurrence within the ten-year horizon.
 At startup, an accepted scheduled run consumes its recorded slot and settles as interrupted. AmpleFile does not replay its steps.
 The Automation receipt journal rotates after 16 MiB once the runs in that segment settle.
-The CLI returns the latest 500 Automation receipts newest first with `--json`. The human-readable listing prints the latest 50 in append order. Status shows runs admitted in the current Engine session, including the latest 500 finished runs. A returned Connected Folder identity is recorded in an affected Automation's suspension details. Turning it on again requires explicit enablement.
+The CLI returns the latest 500 Automation receipts newest first with `--json`. The preview’s human-readable listing prints the latest 50 in append order. Linux 0.4.1 prints the oldest 50 within that 500-receipt window. Status shows runs admitted in the current Engine session, including the latest 500 finished runs. A returned Connected Folder identity is recorded in an affected Automation's suspension details. Turning it on again requires explicit enablement.
 Settings lists Automation proposals up to 64 MiB and identifies missing Connected Folders or invalid one-time dates before Turn On.
 A damaged Automation authority file disables Automations. Settings shows the reason with Try Again and Limits, and command-line Automation requests that need the store report it as unavailable. The file stays in place and the other host services remain available.
 On Linux, a folder watch using the default skip policy takes a fresh baseline after sleep or a failed scan.
@@ -390,12 +398,45 @@ Deleting a file or folder from a Connected Folder uses History when it captured 
 
 Renaming or moving a file within its Connected Folder works while a Worker turn is running. The rename and the command-line move leave a restore point. A move that takes an item out of the Connected Folder waits for its work to settle.
 
+Linux uses atomic no-replace rename where available. If the Linux NFS
+client rejects that operation on a single mount, AmpleFile claims an
+empty destination, records its identity, and checks the claim before
+plain rename. Another process can still substitute the name between the
+last check and the rename. For a folder, another process can also race
+the creation and the first identity read. Other filesystems must support
+the atomic operation. A crash can leave the empty placeholder behind.
+Startup checks the saved parent and placeholder identities and removes an
+unchanged empty claim. The check and removal are separate filesystem calls.
+A crash before the identity record is durable leaves an unrecorded
+placeholder for the person to inspect.
+
+Full History restores stage in machine-local History when it shares the
+Connected Folder’s mount. When History lives on another mount, the preview
+uses a private stage inside the Connected Folder so rollback can rename the
+original files back into place. If rollback itself is interrupted or fails,
+the stage retains the originals and the error gives its location when the
+Engine can report the failure. Startup and Disconnect move abandoned
+stages to **Recently Deleted** as **Interrupted History Restore** folders.
+Reconnect the original Connected Folder if needed, then use **Restore** to
+recover the folder under a free name. A withdrawn item's matching JSON
+file records its original relative path for stages created by this build.
+If Recently Deleted is unavailable, Disconnect keeps the cache until
+recovery can finish. Older in-folder stages created across mounts predate
+the ownership record and stay in the Connected Folder.
+
 Window and CLI content acts refresh the Connected Folder's portable and registry timestamps. Copies retain project configuration such as `.pi/` and `.work-fold/` and omit `.amplefile/` identity. Full History captures reuse verified source and blob identities on supported local volumes. Restore checks the stored bytes. [Domain parity pass 3](../benchmarks/native/product-parity/domain3/README.md)
 
 
 **Delete Connected Folder…** moves a managed folder and its machine-local History into Recently Deleted. Across filesystems, AmpleFile stages and verifies the whole folder before publishing it. If the original changes before publication, the transfer is refused. If the original changes after publication or release is interrupted, AmpleFile keeps and reports the remaining original material. Settings → Recently Deleted restores the folder and its History under its portable identity. Disconnecting or deleting a Connected Folder clears its machine-local appearance. [Managed folder recovery checks](../benchmarks/native/product-parity/folder-actions/README.md)
 
 A managed transfer that cannot settle stays on hold. Engine startup makes one attempt at each saved transfer. In **Settings → Recently Deleted**, choose **Try Again** after the required volumes are available. The entry stays protected from permanent deletion while the transfer is unresolved.
+
+When a Cut takes an item from a Connected Folder to another volume, AmpleFile
+publishes and checks the copy before releasing the original. If History
+cannot recover every part of the original, Recently Deleted keeps it whole
+and the transfer result names the recovery entry. The preview leaves an
+original in place when cross-volume verification cannot preserve ownership,
+extended attributes, flags or hard-link identity.
 
 Cross-filesystem Cut operations intentionally record their transfer state in the preview. After an interruption, the Engine uses those records to reconcile the transfer and holds an interrupted transfer when the saved identities cannot be verified.
 

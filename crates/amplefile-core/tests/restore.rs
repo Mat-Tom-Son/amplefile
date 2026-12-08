@@ -103,3 +103,62 @@ fn corrupt_blob_busy_destination_and_uncaptured_current_bytes_change_nothing() -
     assert_eq!(fs::read(root.join("two"))?, b"live");
     Ok(())
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn full_restore_stages_in_history_when_content_shares_its_mount() -> io::Result<()> {
+    use notify::{
+        Config, EventKind, RecommendedWatcher, RecursiveMode, Watcher, event::CreateKind,
+    };
+    use std::sync::mpsc;
+
+    let temp = tempdir()?;
+    let state = temp.path().join("state");
+    let root = temp.path().join("root");
+    fs::create_dir(&root)?;
+    let folder = Registry::connect(&state, &root)?;
+    fs::write(root.join("note"), "before")?;
+    let cp = save_checkpoint(&state, &folder, None)?.checkpoint;
+    fs::write(root.join("note"), "after")?;
+    let history_path = fs::read_dir(state.join("state/connected-folders"))?
+        .next()
+        .expect("Connected Folder state")?
+        .path()
+        .join("history");
+    let (tx, rx) = mpsc::channel();
+    let mut watcher = RecommendedWatcher::new(tx, Config::default()).map_err(io::Error::other)?;
+    watcher
+        .watch(&root, RecursiveMode::NonRecursive)
+        .map_err(io::Error::other)?;
+    watcher
+        .watch(&history_path, RecursiveMode::NonRecursive)
+        .map_err(io::Error::other)?;
+    restore_checkpoint(&state, &folder, &cp.checkpoint_id)?;
+    // An event emitted on the same watcher after the restore fences earlier
+    // native events without assuming a particular wake or polling delay.
+    let barrier = root.join("restore-done");
+    fs::create_dir(&barrier)?;
+    let mut saw_history_stage = false;
+    loop {
+        let event = rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .map_err(io::Error::other)?
+            .map_err(io::Error::other)?;
+        if let EventKind::Create(CreateKind::Folder) = event.kind {
+            for path in event.paths {
+                if path == barrier {
+                    assert!(saw_history_stage);
+                    assert_eq!(fs::read(root.join("note"))?, b"before");
+                    assert!(
+                        fs::read_dir(history_path.join("restore-staging"))?
+                            .next()
+                            .is_none()
+                    );
+                    return Ok(());
+                }
+                assert!(!path.starts_with(&root), "unexpected staging path {path:?}");
+                saw_history_stage |= path == history_path.join("restore-staging");
+            }
+        }
+    }
+}

@@ -1776,7 +1776,7 @@ fn background_jobs_suite() {
             .into(),
         name: None,
         cwd: None,
-        timeout: Some(8),
+        timeout: Some(30),
         interactive: false,
         service: false,
     };

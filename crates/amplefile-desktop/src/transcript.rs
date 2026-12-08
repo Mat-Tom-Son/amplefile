@@ -12,6 +12,7 @@ pub enum Line {
     Reply(usize),
     Error(usize),
     Working(usize),
+    HistoryNotice(usize, usize),
     Compacted,
     Picture(usize, usize),
     Steps(usize),
@@ -145,6 +146,10 @@ impl Transcript {
             ) && !self.interruptions.contains(&t.assistant_message_id())
             {
                 self.tail.push(Line::Error(i));
+            }
+            if i + 1 == turns.len() {
+                self.tail
+                    .extend((0..t.history_notices.len()).map(|j| Line::HistoryNotice(i, j)));
             }
             if !t.status.is_terminal() && t.reply.is_empty() && !t.compaction && t.tools.is_empty()
             {
