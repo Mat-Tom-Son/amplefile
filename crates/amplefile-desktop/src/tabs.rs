@@ -78,6 +78,8 @@ pub struct SavedView {
     offset: [f32; 2],
     chat: Option<(String, String)>,
     query: Option<String>,
+    #[serde(default)]
+    search_scope: search::Scope,
     history: bool,
 }
 #[derive(Clone, Serialize, Deserialize)]
@@ -159,6 +161,7 @@ impl SavedTab {
                 .search
                 .open
                 .then(|| view.search.input.read(cx).value().to_string()),
+            search_scope: view.search.scope,
             history: view.chat.tab == chat::PanelTab::History
                 || (view.chat.tab == chat::PanelTab::Chat && view.chat.return_to_history),
         });
@@ -816,6 +819,7 @@ impl FileManager {
         } else if saved.history && self.folder.is_some() {
             self.show_history(cx);
         }
+        self.search.scope = saved.search_scope;
         if let Some(q) = saved.query
             && self.special != Some(SpecialPlace::Recents)
         {
