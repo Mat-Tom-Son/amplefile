@@ -54,9 +54,11 @@ collection. The root announces window errors and operation failures
 assertively and other operation notices politely, including during Search,
 in Trash and Recents, and in the AmpleFile Agent. Customize uses the file
 window's dialog collection.
-Settings keeps its page publisher for controls that still use its
-projection. Its painted model selectors, Limits, File Manager rows,
-Automation actions and notices join the same Settings page tree.
+Settings uses the same modal tree. Its page tabs, keyboard focus, inputs,
+model selectors, Limits, Automation actions and status messages come from
+the painted controls. Masked provider credentials expose an editable field
+without publishing its contents. A failed Search folder read keeps the last
+folder rows visible beside the alert and retry.
 
 The front modal exposes its own controls and focus. File-window menus and
 the chooser publish command rows, disabled states, checkboxes for toggles,
@@ -108,6 +110,12 @@ saved in the release. Keys entered or removed in the preview apply to its
 own service. If another Settings window replaces or removes an image-provider
 key, the older editor offers Reload. The Engine checks the saved credential's
 revision before applying either a save or a removal. [Private keyring checks](../benchmarks/native/product-parity/compat/image-keys.md)
+
+On Linux, the desktop reads its appearance preferences from the Settings
+portal and applies changes while the window is open. The portal supplies
+color scheme, accent, contrast, motion, GNOME title-bar button placement,
+and the system font preference where available. KDE button placement uses
+the desktop's local KWin configuration.
 
 The Linux Settings comparison records the preview and release at the same
 window size, including the modal file dialogs and live watched-folder state.

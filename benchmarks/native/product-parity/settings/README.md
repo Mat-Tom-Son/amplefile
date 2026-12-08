@@ -14,10 +14,9 @@ disposable folders behind Settings.
 The reference has blurred modal backgrounds, different control chrome, and
 different pane spacing. The native preview uses a dimmed background, GPUI
 controls, and the release's Original palette values. All panes were observed
-with private profiles. Provider sign-in, the native Wayland permission
-prompts, live GNOME appearance changes, AT-SPI, and the narrow-window layout
-need separate verification. The private D-Bus session could not start
-`org.a11y.Bus`, and it had no PipeWire connection.
+with private profiles. That first private D-Bus session could not start
+`org.a11y.Bus`, and it had no PipeWire connection. The later passes below
+cover dedicated AT-SPI and GNOME preference journeys.
 
 The review window journey checks the Agent toggle, focus of the existing file
 window and restoration of its saved folder when none is open. It also checks
@@ -216,3 +215,46 @@ Formatting is limited to changed code, preserving existing formatting drift
 in the base. Workspace check and the six crate suites passed, followed by a desktop test rerun after expanding the string fixture. The isolated release and native window journeys both passed at 1280×800. The Engine's
 existing ignored live account tests stayed ignored. The toolchain reports a
 future compatibility warning from `proc-macro-error2` 2.0.1.
+
+## Settings4
+
+Settings now publishes its painted controls through the file window’s common
+modal tree. The Settings controls walk checks selected page tabs, the
+calling Worker’s focused model row, model-filter focus, Command Line actions,
+Recently Deleted retention, and the front confirmation dialog. It also
+makes a Search folder read fail, verifies the last folder and status beside
+the scoped alert, then recovers with **Try Again**. The Automation journey
+holds the disposable Engine at the process boundary while inspecting the
+proposal, toggle, and delete pending labels, then lets each act settle.
+
+The string contract checks the production Limits module and the added
+appearance and model control names. There are 213 documented exceptions,
+down from 254. The palette fixture is generated directly from the tagged
+CSS cascade, sRGB mixes, and application palette grounds.
+
+```sh
+python3 scripts/generate-settings-palette-contract.py /home/mat/Documents/Dev/amplefile
+```
+
+The device journey uses a private Settings portal. It checks the original
+Light and Dark surface fills with **Opaque Surfaces**, selected-row text
+and fill, GNOME button placement, High Contrast, and default font changes.
+The fixture sends `SettingChanged` and counts the initial `ReadAll`.
+`Pass::advance` coverage checks published file counts and ETA against a
+controlled clock, including a phase with unread work that was already
+counted and a phase without a known total.
+
+The Settings4 device run verified solid `#0a64d6` and white filename text on
+the focused row, grey `#e8e8e8` when focus left the window, and blue after
+focus returned. It also sampled the window, sidebar, and Info panel in
+both modes. The release's blurred backdrop, dialog scale and exit fade
+still differ. See the [dialog layer](../../../../crates/amplefile-desktop/src/dialog.rs).
+
+The full native journey completed on the Settings4 build after the driver
+waited for the interactive Engine, used the merged Linux bindings, and
+waited for staged copies to publish before reading the results. It
+captured all eleven panes and checked the delete and rename dialogs,
+blank and completed New Folder forms, conflict choices, the 80-character
+Connected Folder limit, and opening Settings from the Agent with and without
+a file window. The released journey, native Search, device appearance,
+and Connect Your AI journeys also completed in private sessions.
