@@ -13,7 +13,9 @@ pub mod appimage;
 mod user_directories;
 #[cfg(target_os = "linux")]
 pub use user_directories::linux_user_directories;
+mod open_target;
 pub mod system_trash;
+pub use open_target::{MAX_OPEN_WINDOWS, OpenTarget};
 
 pub fn checked_name(name: &OsStr) -> io::Result<()> {
     let mut parts = Path::new(name).components();

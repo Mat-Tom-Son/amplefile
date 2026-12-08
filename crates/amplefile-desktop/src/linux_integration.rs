@@ -1,6 +1,6 @@
 use super::*;
 use crate::appearance::theme::Color;
-use amplefile_platform::linux_file_manager::{LinuxFileManager, OpenTarget, Setting};
+use amplefile_platform::linux_file_manager::{LinuxFileManager, Setting};
 use gpui::Global;
 pub struct Service(pub Result<LinuxFileManager, String>);
 impl Global for Service {}
@@ -307,12 +307,4 @@ pub(super) fn observe(
         }
     })
     .detach();
-}
-pub(super) fn reveal(
-    target: OpenTarget,
-    tabs: &mut crate::tabs::FileTabs,
-    w: &mut Window,
-    cx: &mut Context<crate::tabs::FileTabs>,
-) {
-    tabs.handed_target(target.folder, target.selected, w, cx)
 }

@@ -6,7 +6,7 @@ mod desktop_entry;
 mod legacy;
 pub mod open_with;
 pub mod picker;
-pub use bus::OpenTarget;
+pub use crate::OpenTarget;
 use serde::{Deserialize, Serialize};
 use std::{
     fs, io,

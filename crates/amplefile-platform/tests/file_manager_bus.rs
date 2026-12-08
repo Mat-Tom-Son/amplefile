@@ -113,13 +113,25 @@ fn private_session_child() {
         "org.freedesktop.FileManager1",
     )
     .unwrap();
+    let one = root.join("one");
+    let two = root.join("two");
+    let hidden = two.join(".pi");
+    fs::create_dir_all(&one).unwrap();
+    fs::create_dir_all(&hidden).unwrap();
+    fs::write(one.join("a b"), b"first item").unwrap();
+    fs::write(one.join("c"), b"same folder").unwrap();
+    fs::write(two.join("c"), b"second folder").unwrap();
+    fs::write(hidden.join("hidden"), b"hidden item").unwrap();
+    std::os::unix::fs::symlink(&one, root.join("alias")).unwrap();
+    let uri = |path: &Path| url::Url::from_file_path(path).unwrap().to_string();
     let uris = vec![
-        "https://example.org/",
-        "file://elsewhere/x",
-        "file:///x%ZZ",
-        "file:///one/a%20b",
-        "file:///one/c",
-        "file:///two/c",
+        "https://example.org/".to_owned(),
+        "file://elsewhere/x".to_owned(),
+        "file:///x%ZZ".to_owned(),
+        uri(&hidden.join("hidden")),
+        uri(&root.join("alias/a b")),
+        uri(&one.join("c")),
+        uri(&two.join("c")),
     ];
     proxy.call::<_, _, ()>("ShowItems", &(uris, "")).unwrap();
     let got = rx.recv_timeout(Duration::from_secs(2)).unwrap();
@@ -127,14 +139,34 @@ fn private_session_child() {
     assert_eq!(
         got[0],
         fm::OpenTarget {
-            folder: "/one".into(),
-            selected: Some("/one/a b".into())
+            folder: one.clone(),
+            selected: Some(one.join("a b")),
         }
     );
+    let local = uri(&two).replacen("file://", "file://localhost", 1);
     proxy
-        .call::<_, _, ()>("ShowFolders", &(vec!["file://localhost/path"], ""))
+        .call::<_, _, ()>("ShowFolders", &(vec![local], ""))
         .unwrap();
-    assert_eq!(rx.recv().unwrap()[0].selected, None);
+    assert_eq!(
+        rx.recv_timeout(Duration::from_secs(2)).unwrap()[0].folder,
+        two
+    );
+    for _ in 0..8 {
+        proxy
+            .call::<_, _, ()>("ShowFolders", &(vec![uri(&one)], ""))
+            .unwrap();
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(2)).unwrap()[0].selected,
+            None
+        );
+    }
+    let rate_error = proxy
+        .call::<_, _, ()>("ShowItems", &(vec![uri(&one.join("c"))], ""))
+        .unwrap_err();
+    assert!(
+        matches!(rate_error, zbus::Error::MethodError(name, ..) if name.as_str() == "org.freedesktop.DBus.Error.LimitsExceeded")
+    );
+    assert!(rx.try_recv().is_err());
     service.set(Setting::ShowFiles, false).unwrap();
     assert_eq!(fs::read_to_string(&activation).unwrap(), previous);
     let applications = root.join("data/applications");

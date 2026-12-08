@@ -1,4 +1,5 @@
-use super::FILE_REVEAL_BUS;
+use super::{FILE_REVEAL_BUS, OpenTarget};
+use crate::MAX_OPEN_WINDOWS;
 use percent_encoding::percent_decode_str;
 use std::{
     collections::{HashSet, VecDeque},
@@ -8,12 +9,8 @@ use std::{
 };
 use zbus::{
     blocking::{Connection, fdo::DBusProxy},
+    fdo,
 };
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct OpenTarget {
-    pub folder: PathBuf,
-    pub selected: Option<PathBuf>,
-}
 struct FileManager {
     open: Arc<dyn Fn(Vec<OpenTarget>) + Send + Sync>,
     seen: Mutex<VecDeque<Instant>>,
@@ -48,48 +45,45 @@ fn path(uri: &str) -> Option<PathBuf> {
     Some(PathBuf::from(format!("/{decoded}")))
 }
 impl FileManager {
-    fn dispatch(&self, uris: Vec<String>, _startup: &str, reveal: bool) {
+    fn dispatch(&self, uris: Vec<String>, reveal: bool) -> fdo::Result<()> {
         let mut recent = self.seen.lock().unwrap_or_else(|e| e.into_inner());
         let now = Instant::now();
         recent.retain(|t| now.duration_since(*t) < Duration::from_secs(10));
         if recent.len() >= 10 {
-            return;
+            return Err(fdo::Error::LimitsExceeded(
+                "Too many File Manager requests. Try again in a few seconds.".into(),
+            ));
         }
         recent.push_back(now);
         drop(recent);
         let mut folders = HashSet::new();
-        let mut targets = vec![];
-        for p in uris.iter().take(64).filter_map(|u| path(u)) {
-            let folder = if reveal {
-                p.parent().unwrap_or(&p).to_owned()
-            } else {
-                p.clone()
-            };
-            if folders.insert(folder.clone()) {
-                targets.push(OpenTarget {
-                    folder,
-                    selected: reveal.then_some(p),
-                });
-            }
-            if targets.len() == 8 {
-                break;
-            }
-        }
+        let targets: Vec<_> = uris
+            .iter()
+            .take(64)
+            .filter_map(|uri| path(uri))
+            .filter_map(|path| OpenTarget::resolve(&path, reveal))
+            .filter(|target| folders.insert(target.folder.clone()))
+            .take(MAX_OPEN_WINDOWS)
+            .collect();
         if !targets.is_empty() {
             (self.open)(targets);
         }
+        Ok(())
     }
 }
 #[zbus::interface(name = "org.freedesktop.FileManager1")]
 impl FileManager {
-    fn show_folders(&self, uris: Vec<String>, startup_id: &str) {
-        self.dispatch(uris, startup_id, false);
+    fn show_folders(&self, uris: Vec<String>, startup_id: &str) -> fdo::Result<()> {
+        let _ = startup_id;
+        self.dispatch(uris, false)
     }
-    fn show_items(&self, uris: Vec<String>, startup_id: &str) {
-        self.dispatch(uris, startup_id, true);
+    fn show_items(&self, uris: Vec<String>, startup_id: &str) -> fdo::Result<()> {
+        let _ = startup_id;
+        self.dispatch(uris, true)
     }
-    fn show_item_properties(&self, uris: Vec<String>, startup_id: &str) {
-        self.dispatch(uris, startup_id, true);
+    fn show_item_properties(&self, uris: Vec<String>, startup_id: &str) -> fdo::Result<()> {
+        let _ = startup_id;
+        self.dispatch(uris, true)
     }
 }
 pub(super) fn start(open: Arc<dyn Fn(Vec<OpenTarget>) + Send + Sync>) -> zbus::Result<Connection> {

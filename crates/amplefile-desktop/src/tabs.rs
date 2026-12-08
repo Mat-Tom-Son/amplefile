@@ -477,11 +477,6 @@ impl FileTabs {
             });
         }
     }
-    pub fn handed(&mut self, path: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
-        if let Some(view) = &self.tabs[self.active].view {
-            view.update(cx, |v, cx| v.go(path, w, cx));
-        }
-    }
     fn open_special(&mut self, place: SpecialPlace, window: &mut Window, cx: &mut Context<Self>) {
         if self.tabs.len() >= 64 {
             return;
