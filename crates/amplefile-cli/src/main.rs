@@ -6,13 +6,13 @@ mod output;
 mod wait;
 use amplefile_core::{ConnectedFolder, Registry};
 use amplefile_engine::Harness;
-use amplefile_host::{FolderAct, HostClient, Surface};
+use amplefile_host::{CliFile, FolderAct, HostClient, Surface};
 use clap::{Args, CommandFactory, Parser, Subcommand};
 use conversation::Chat;
 use serde_json::{Value, json};
 use std::{
-    env, fs,
-    io::{self, Read, Write},
+    env,
+    io::{self, Write},
     path::{Path, PathBuf},
     process::ExitCode,
     time::Duration,
@@ -527,22 +527,6 @@ fn perform(root: &Path, scope: Scoped, act: FolderAct) -> io::Result<Output> {
     )?;
     Ok(Output::act(name, id, data))
 }
-fn read_prompt(path: PathBuf) -> io::Result<String> {
-    let mut input: Box<dyn Read> = if path == Path::new("-") {
-        Box::new(io::stdin())
-    } else {
-        Box::new(fs::File::open(path)?)
-    };
-    let mut text = String::new();
-    input
-        .by_ref()
-        .take(1024 * 1024 + 1)
-        .read_to_string(&mut text)?;
-    if text.len() > 1024 * 1024 {
-        return Err(invalid("The message exceeds 1 MiB."));
-    }
-    Ok(text)
-}
 fn collaboration_help(command: &clap::Command) -> io::Result<String> {
     let mut text = String::from("Collaborate through AmpleFile\n\n");
     for (group, verb, description) in [
@@ -893,7 +877,7 @@ fn execute(cli: Action) -> io::Result<Output> {
                 Worker::Instructions { scope, input } => {
                     let append = input.append.is_some();
                     let text = if let Some(path) = input.instructions_file {
-                        read_prompt(path)?
+                        CliFile::Instructions.read(&path)?
                     } else {
                         input.append.or(input.instructions).unwrap_or_default()
                     };

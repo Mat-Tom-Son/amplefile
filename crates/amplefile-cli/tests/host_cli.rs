@@ -1528,6 +1528,9 @@ fn message_file_opening_and_validation_use_the_shim_exit_codes() -> io::Result<(
     let mut profile = Profile::new()?;
     profile.start()?;
     fs::write(profile.scratch.join("invalid-utf8"), [0xff])?;
+    fs::write(profile.scratch.join("nul"), b"draft\0text")?;
+    let fifo = profile.scratch.join("fifo");
+    assert!(Command::new("mkfifo").arg(&fifo).status()?.success());
     let oversized = fs::File::create(profile.scratch.join("oversized"))?;
     oversized.set_len(16 * 1024 * 1024 + 1)?;
     for (path, exit, code, message) in [
@@ -1540,6 +1543,24 @@ fn message_file_opening_and_validation_use_the_shim_exit_codes() -> io::Result<(
         ),
         ("invalid-utf8", 2, "usage", "--message-file must be UTF-8."),
         (
+            "nul",
+            2,
+            "usage",
+            "contains unsupported control characters.",
+        ),
+        (
+            "fifo",
+            2,
+            "usage",
+            "--message-file must name a regular file.",
+        ),
+        (
+            "/dev/null",
+            2,
+            "usage",
+            "--message-file must name a regular file.",
+        ),
+        (
             "oversized",
             2,
             "usage",
@@ -1551,7 +1572,7 @@ fn message_file_opening_and_validation_use_the_shim_exit_codes() -> io::Result<(
             exit,
             code,
         );
-        assert!(field(&failure["error"], "message").starts_with(message));
+        assert!(field(&failure["error"], "message").contains(message));
         assert!(failure.get("receiptId").is_none());
     }
     profile.pi()?;

@@ -18,7 +18,7 @@ pub use chat_edit::{ChatEdit, desktop_chat_draft_path};
 pub use person_questions::PersonQuestion;
 mod endpoint;
 mod folder_act;
-pub use cli_input::ActText;
+pub use cli_input::{ActText, CliFile, InputPath};
 pub use conversation::{ConversationAct, Selection};
 mod history;
 mod window;

@@ -1,9 +1,9 @@
 use super::{Output, ReceiptId, client, invalid};
 use amplefile_engine::Harness;
-use amplefile_host::{ActText, ConversationAct, Selection, Surface};
+use amplefile_host::{ActText, CliFile, ConversationAct, InputPath, Selection, Surface};
 use clap::{Args, Subcommand};
 use std::{
-    io::{self, Read},
+    io,
     path::{Path, PathBuf},
 };
 use uuid::Uuid;
@@ -48,28 +48,14 @@ impl Prompt {
     fn read(self) -> io::Result<String> {
         match self.message {
             Some(text) => Ok(text),
-            None => read_message_file(self.message_file.expect("clap requires a message")),
+            None => CliFile::Message.read(
+                &self
+                    .message_file
+                    .ok_or_else(|| invalid("Provide the message."))?,
+            ),
         }
     }
 }
-fn read_message_file(path: PathBuf) -> io::Result<String> {
-    const MAX: usize = 16 * 1024 * 1024;
-    let from_file = |error: io::Error| io::Error::other(error.to_string());
-    if !std::fs::metadata(&path).map_err(from_file)?.is_file() {
-        return Err(invalid("--message-file must name a regular file."));
-    }
-    let mut content = Vec::new();
-    std::fs::File::open(path)
-        .map_err(from_file)?
-        .take(MAX as u64 + 1)
-        .read_to_end(&mut content)
-        .map_err(from_file)?;
-    if content.len() > MAX {
-        return Err(invalid("--message-file exceeds 16777216 bytes."));
-    }
-    String::from_utf8(content).map_err(|_| invalid("--message-file must be UTF-8."))
-}
-
 #[derive(Subcommand)]
 pub enum Chat {
     Copy {
@@ -474,10 +460,10 @@ pub fn agent(root: &Path, agent: Agent) -> io::Result<Output> {
 fn act_text(text: Option<String>, file: Option<PathBuf>) -> io::Result<ActText> {
     match (text, file) {
         (Some(text), None) => Ok(ActText::Inline(text)),
-        (None, Some(path)) => Ok(ActText::File {
+        (None, Some(path)) => Ok(ActText::File(InputPath {
             cwd: std::env::current_dir()?,
             path,
-        }),
+        })),
         _ => Err(invalid("Provide exactly one text source.")),
     }
 }
@@ -537,7 +523,7 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
             parent_task: _,
         } => {
             let prompt = match message_file {
-                Some(file) => Some(read_message_file(file)?),
+                Some(file) => Some(CliFile::Message.read(&file)?),
                 None => message,
             };
             (
@@ -733,7 +719,13 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
                     if path.is_empty() {
                         return Err(invalid("Provide --data <json> or --data @<path>."));
                     }
-                    (None, Some(std::path::absolute(path)?))
+                    (
+                        None,
+                        Some(InputPath {
+                            cwd: std::env::current_dir()?,
+                            path: path.into(),
+                        }),
+                    )
                 }
                 Some(raw) => (
                     Some(

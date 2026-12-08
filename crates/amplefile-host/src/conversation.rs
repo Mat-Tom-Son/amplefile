@@ -1,6 +1,6 @@
 //! Worker and AmpleFile Agent conversations share their lifecycle. The owner
 //! determines the transcript, model choice, and which tasks may be observed.
-use crate::{ActText, Server, Surface, cli_input, folder_ref};
+use crate::{ActText, InputPath, Server, Surface, cli_input, folder_ref};
 use amplefile_core::{ChatMessage, ConnectedFolder, Registry};
 use amplefile_engine::{Harness, TurnRecord, TurnRequest, TurnStatus};
 use chrono::{DateTime, SecondsFormat};
@@ -70,7 +70,7 @@ pub enum ConversationAct {
         outcome: String,
         files: Vec<String>,
         data: Option<Value>,
-        data_file: Option<std::path::PathBuf>,
+        data_file: Option<InputPath>,
     },
     Handoff {
         #[serde(default)]
@@ -89,31 +89,26 @@ impl ConversationAct {
         matches!(
             self,
             Self::Report {
-                summary: ActText::File { .. },
+                summary: ActText::File(_),
                 ..
             } | Self::Ask {
-                question: ActText::File { .. },
+                question: ActText::File(_),
                 ..
             } | Self::Answer {
-                answer: ActText::File { .. },
+                answer: ActText::File(_),
                 ..
             }
         )
     }
 
     pub(crate) fn resolve_text_files(&mut self) -> io::Result<()> {
-        use amplefile_engine::limits::{ANSWER_BYTES, QUESTION_BYTES, SUMMARY_BYTES};
-        let (source, flag, noun, limit) = match self {
-            Self::Report { summary, .. } => {
-                (summary, "--summary-file", "A result summary", SUMMARY_BYTES)
-            }
-            Self::Ask { question, .. } => {
-                (question, "--question-file", "A question", QUESTION_BYTES)
-            }
-            Self::Answer { answer, .. } => (answer, "--answer-file", "An answer", ANSWER_BYTES),
-            _ => return Ok(()),
-        };
-        source.resolve_file(flag, noun, limit)
+        use crate::CliFile;
+        match self {
+            Self::Report { summary, .. } => summary.resolve_file(CliFile::Summary),
+            Self::Ask { question, .. } => question.resolve_file(CliFile::Question),
+            Self::Answer { answer, .. } => answer.resolve_file(CliFile::Answer),
+            _ => Ok(()),
+        }
     }
 
     pub fn name(&self, agent: bool) -> &'static str {
@@ -798,7 +793,7 @@ impl Server {
                     envelope["files"] = json!(files);
                 }
                 if let Some(data) = data_file
-                    .as_deref()
+                    .as_ref()
                     .map(cli_input::result_data)
                     .transpose()?
                     .or(data)

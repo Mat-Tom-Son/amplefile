@@ -42,7 +42,11 @@ For file-backed collaboration inputs, give `chat report --summary-file`,
 `chat ask --question-file` or `chat answer --answer-file` a path relative to
 the calling directory or an absolute path. Agent questions and answers take
 the same file flags. Each text file is bounded at 4 MiB. Use
-`chat report --data @result.json` for JSON data up to 16 MiB.
+`chat report --data @result.json` for JSON data up to 16 MiB. The host
+reads the summary, question or answer before admitting the act, so an
+unreadable or invalid text file leaves no receipt. The host reads
+`--data @file` after admitting the report and verifying the live task. A
+data-file failure on that report has a rejected receipt.
 [Native CLI build and installation](native-linux.md) · [Paired CLI checks](../benchmarks/native/contracts/README.md)
 
 ## What the AmpleFile Agent is
