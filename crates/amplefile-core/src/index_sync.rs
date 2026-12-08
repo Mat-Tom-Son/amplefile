@@ -1224,6 +1224,32 @@ mod tests {
     }
 
     #[test]
+    fn a_locked_index_is_busy_in_status_and_ranked_search() -> io::Result<()> {
+        let (_fixture, state, folder, legacy) = rollback_index()?;
+        legacy.execute_batch("BEGIN EXCLUSIVE").map_err(sql)?;
+        let status = smart_search_status(&state, &folder);
+        let ranked = smart_search(&state, &folder, "cobalt", 5);
+        let is_busy = |error: &io::Error| {
+            error.kind() == io::ErrorKind::WouldBlock
+                && error.to_string() == "Smart Search is busy. Try again."
+        };
+        assert!(
+            status.as_ref().is_err_and(is_busy) && ranked.as_ref().is_err_and(is_busy),
+            "status: {status:?}; ranked: {ranked:?}"
+        );
+
+        let everywhere = smart_search_everywhere(&state, "cobalt", &Default::default())?;
+        assert!(everywhere.not_indexed.is_empty());
+        assert_eq!(everywhere.failed.len(), 1);
+        assert_eq!(everywhere.failed[0]["id"], folder.id);
+
+        legacy.execute_batch("ROLLBACK").map_err(sql)?;
+        assert_eq!(smart_search_status(&state, &folder)?.files, Some(1));
+        assert_eq!(smart_search(&state, &folder, "cobalt", 5)?.hits.len(), 1);
+        Ok(())
+    }
+
+    #[test]
     fn a_legacy_index_migrates_to_wal_and_readers_keep_their_snapshot() -> io::Result<()> {
         let fixture = tempfile::tempdir()?;
         let state = fixture.path().join("state");

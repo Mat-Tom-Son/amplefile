@@ -398,7 +398,9 @@ uses a private scratch database with its own bounded cache. Ranked reads can
 keep using their committed snapshot during a refresh. Turning off Smart Search
 waits for index handles to close before erasing the cache and its sidecars.
 A reader can hold an older rollback-journal index open during startup. Its
-conversion to WAL waits for a later refresh.
+conversion to WAL waits for a later refresh. A status or ranked-search read
+that cannot get a snapshot during the busy timeout reports that the index
+is busy.
 Long files write up to 250 chunks at a time and become searchable when their final group commits. An interrupted scan reuses completed files on the next pass. Lexical results are available during embedding. On Linux, the index service shares up to one eighth of the user’s inotify watch allowance across indexed folders, at most 8,192 watches including its profile watcher. When the watch budget is exhausted, the index service also polls for changes. Linux pauses background indexing in Power Saver or when a discharging battery is below 20 percent. Saved results remain searchable. Ranked results record Markdown headings, and coverage reports truncated Chat transcripts and partially indexed JSON exports.
 
 The Linux CLI comparison checks released read, refusal and mutation responses, including file bytes, Automation copy counts and Chat archive and resume. The window also observes replies submitted by the installed CLI. A person can answer a durable question from either window showing its Worker Chat, with one continuation. [CLI contracts](../benchmarks/native/contracts/README.md) · [Window journeys](../benchmarks/native/window/journeys/receipt.json) · [Two-window questions](../benchmarks/native/window/person-questions/receipt.json)

@@ -247,17 +247,9 @@ fn open_db(scope: &Scope, state: &Path, write: bool) -> io::Result<Option<IndexD
     db.busy_timeout(Duration::from_millis(25)).map_err(sql)?;
     db.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA temp_store=MEMORY;")
         .map_err(sql)?;
-    let version: i64 = match db.query_row("PRAGMA user_version", [], |r| r.get(0)) {
-        Ok(version) => version,
-        // During WAL startup or recovery, a reader may miss this snapshot.
-        // Treat it as unavailable for this read and let the next query retry.
-        Err(error)
-            if !write && error.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy) =>
-        {
-            return Ok(None);
-        }
-        Err(error) => return Err(sql(error)),
-    };
+    let version: i64 = db
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .map_err(sql)?;
     if version == 0 && write {
         let count: i64 = db
             .query_row("SELECT count(*) FROM sqlite_schema", [], |r| r.get(0))
