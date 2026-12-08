@@ -1,10 +1,10 @@
 use super::entries::{Stage, check_parent, fingerprint};
 use super::*;
-use rustix::fs::{Mode, RenameFlags};
+use rustix::fs::Mode;
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    ffi::CString,
+    ffi::{CStr, CString},
     io::Write,
 };
 use xattr::FileExt;
@@ -406,18 +406,12 @@ impl Changes<'_> {
             &json!({"originalPath": path}),
             false,
         )?;
-        check_parent(self.scope, &dir, Path::new(path), &self.scope.id)?;
-        if current_stamp(self.scope, path)? != stamp {
-            return Err(invalid(
-                "An item changed after the safety checkpoint was prepared.",
-            ));
-        }
-        fs::renameat_with(
+        self.rename_into_stage(
             &dir,
-            name.as_str(),
-            &self.stage.dir,
-            slot.as_str(),
-            RenameFlags::NOREPLACE,
+            path,
+            &CString::new(name)?,
+            &CString::new(slot.as_str())?,
+            stamp,
         )?;
         self.effects.push(Effect::Withdrawn {
             path: path.into(),
@@ -434,16 +428,57 @@ impl Changes<'_> {
         super::restore_recovery::crash_after_withdrawal();
         Ok(())
     }
+    fn rename_into_stage(
+        &self,
+        dir: &OwnedFd,
+        path: &str,
+        name: &CStr,
+        slot: &CStr,
+        stamp: &[u8],
+    ) -> io::Result<()> {
+        let check = || {
+            check_parent(self.scope, dir, Path::new(path), &self.scope.id)?;
+            if fingerprint(dir, name)? != stamp {
+                return Err(invalid(
+                    "An item changed after the safety checkpoint was prepared.",
+                ));
+            }
+            Ok(())
+        };
+        check()?;
+        rename_exclusive(self.state, dir, name, &self.stage.dir, slot, || {
+            self.stage.verify_location()?;
+            check()
+        })
+    }
+
+    fn rename_from_stage(
+        &self,
+        dir: &OwnedFd,
+        path: &str,
+        name: &CStr,
+        slot: &CStr,
+        stamp: &[u8],
+    ) -> io::Result<()> {
+        let check = || {
+            check_parent(self.scope, dir, Path::new(path), &self.scope.id)?;
+            if fingerprint(&self.stage.dir, slot)? != stamp {
+                return Err(invalid("A staged item changed during restore."));
+            }
+            Ok(())
+        };
+        check()?;
+        rename_exclusive(self.state, &self.stage.dir, slot, dir, name, || {
+            self.stage.verify_location()?;
+            check()
+        })
+    }
+
     fn publish(&mut self, path: &str, slot: &str) -> io::Result<()> {
         let (dir, name) = self.scope.parent(Path::new(path))?;
-        check_parent(self.scope, &dir, Path::new(path), &self.scope.id)?;
-        fs::renameat_with(
-            &self.stage.dir,
-            slot,
-            &dir,
-            name.as_str(),
-            RenameFlags::NOREPLACE,
-        )?;
+        let slot = CString::new(slot)?;
+        let stamp = fingerprint(&self.stage.dir, &slot)?;
+        self.rename_from_stage(&dir, path, &CString::new(name.as_str())?, &slot, &stamp)?;
         self.record_created(path, &dir, &name, false)
     }
     fn moved(&mut self, from: &str, to: &str, stamp: &[u8]) -> io::Result<()> {
@@ -481,15 +516,14 @@ impl Changes<'_> {
                     }
                     scoped_move(self.state, self.scope, to, from)?;
                 }
-                Effect::Withdrawn { path, slot, .. } => {
+                Effect::Withdrawn { path, slot, stamp } => {
                     let (dir, name) = self.scope.parent(Path::new(path))?;
-                    check_parent(self.scope, &dir, Path::new(path), &self.scope.id)?;
-                    fs::renameat_with(
-                        &self.stage.dir,
-                        slot.as_str(),
+                    self.rename_from_stage(
                         &dir,
-                        name.as_str(),
-                        RenameFlags::NOREPLACE,
+                        path,
+                        &CString::new(name)?,
+                        &CString::new(slot.as_str())?,
+                        stamp,
                     )?;
                     fs::fsync(dir)?;
                 }
@@ -515,14 +549,11 @@ impl Changes<'_> {
                     if *folder {
                         fs::unlinkat(&dir, name.as_str(), AtFlags::REMOVEDIR)?;
                     } else {
-                        let slot = format!("rollback-{}", uuid::Uuid::new_v4());
-                        fs::renameat_with(
-                            &dir,
-                            name.as_str(),
-                            &self.stage.dir,
-                            slot.as_str(),
-                            RenameFlags::NOREPLACE,
-                        )?;
+                        let slot = CString::new(format!("rollback-{}", uuid::Uuid::new_v4()))?;
+                        let stamp = stamp.as_deref().ok_or_else(|| {
+                            invalid("The restored file has no record for rollback.")
+                        })?;
+                        self.rename_into_stage(&dir, path, &CString::new(name)?, &slot, stamp)?;
                     }
                     fs::fsync(dir)?;
                 }
@@ -1219,3 +1250,54 @@ fn apply_checkpoint(
 #[path = "turn_undo.rs"]
 mod turn_undo;
 pub use turn_undo::{undo_worker_changes, worker_changes};
+
+#[cfg(all(test, target_os = "linux"))]
+mod staging_tests {
+    use super::*;
+
+    #[test]
+    fn filesystem_without_noreplace_rolls_back_history_without_replacing_a_new_occupant()
+    -> io::Result<()> {
+        let Some(volume) = std::env::var_os("AMPLEFILE_TEST_NOREPLACE_MOUNT") else {
+            return Ok(());
+        };
+        let profile = tempfile::tempdir()?;
+        let folder = tempfile::tempdir_in(volume)?;
+        let root = folder.path();
+        let registered = Registry::connect(profile.path(), root)?;
+        let scope = Scope::new(profile.path(), &registered, false)?;
+        let stage = Stage::new(&scope.root)?;
+        let stage_path = root.join(&stage.name);
+        let mut changes = Changes {
+            state: profile.path(),
+            scope: &scope,
+            stage,
+            effects: Vec::new(),
+            new_directory_mode: Mode::from_raw_mode(0o755),
+        };
+        std::fs::write(root.join("original"), b"original before restore")?;
+        std::fs::write(stage_path.join("stored-a"), b"first saved file")?;
+        std::fs::write(stage_path.join("stored-b"), b"second saved file")?;
+
+        let stamp = current_stamp(&scope, "original")?;
+        changes.withdraw("original", &stamp)?;
+        changes.publish("restored", "stored-a")?;
+        assert!(!root.join("original").exists());
+        assert_eq!(std::fs::read(root.join("restored"))?, b"first saved file");
+
+        std::fs::write(root.join("late-arrival"), b"keep this")?;
+        let conflict = changes.publish("late-arrival", "stored-b").unwrap_err();
+        assert_eq!(conflict.kind(), io::ErrorKind::AlreadyExists);
+        changes.rollback()?;
+        drop(changes);
+
+        assert_eq!(
+            std::fs::read(root.join("original"))?,
+            b"original before restore"
+        );
+        assert_eq!(std::fs::read(root.join("late-arrival"))?, b"keep this");
+        assert!(!root.join("restored").exists());
+        assert!(!stage_path.exists());
+        Ok(())
+    }
+}

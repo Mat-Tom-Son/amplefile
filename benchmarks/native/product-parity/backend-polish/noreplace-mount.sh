@@ -17,4 +17,4 @@ env HOME="$work/home" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" 
   XDG_CACHE_HOME="$work/cache" TMPDIR="$work/tmp" \
   RUSTUP_HOME="$(rustup show home)" CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" \
   AMPLEFILE_TEST_NOREPLACE_MOUNT="$work/mount" \
-  cargo test --locked --offline -j 2 -p amplefile-core --test transfer filesystem_without_noreplace
+  cargo test --locked --offline -j 2 -p amplefile-core --lib --test transfer filesystem_without_noreplace

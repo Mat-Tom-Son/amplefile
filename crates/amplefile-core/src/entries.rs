@@ -208,6 +208,17 @@ impl Stage {
         self.cleanup_note = Some((records, self.name.clone()));
     }
 
+    pub(super) fn verify_location(&self) -> io::Result<()> {
+        let named = fs::statat(&self.parent, self.name.as_str(), AtFlags::SYMLINK_NOFOLLOW)?;
+        let held = fs::fstat(&self.dir)?;
+        if (named.st_dev, named.st_ino) != (held.st_dev, held.st_ino) {
+            return Err(invalid(
+                "The staging folder changed during this file operation.",
+            ));
+        }
+        Ok(())
+    }
+
     pub(crate) fn sync_parent(&self) -> io::Result<()> {
         fs::fsync(&self.parent)?;
         Ok(())
@@ -218,12 +229,10 @@ impl Drop for Stage {
         if self.preserve {
             return;
         }
-        let matches = || {
-            let named = fs::statat(&self.parent, self.name.as_str(), AtFlags::SYMLINK_NOFOLLOW)?;
-            let held = fs::fstat(&self.dir)?;
-            Ok::<_, rustix::io::Errno>(named.st_dev == held.st_dev && named.st_ino == held.st_ino)
-        };
-        if matches() != Ok(true) || clear_stage(&self.dir).is_err() || matches() != Ok(true) {
+        if self.verify_location().is_err()
+            || clear_stage(&self.dir).is_err()
+            || self.verify_location().is_err()
+        {
             return;
         }
         if fs::unlinkat(&self.parent, self.name.as_str(), AtFlags::REMOVEDIR).is_ok()

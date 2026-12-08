@@ -713,5 +713,29 @@ fn filesystem_without_noreplace_keeps_occupants_and_moves_files_and_folders() ->
         fs::read(connected.join("Inbox/renamed"))?,
         b"registered content"
     );
+
+    let tracked = connected.join("Inbox/renamed");
+    let added = connected.join("Inbox/added");
+    let saved = amplefile_core::save_checkpoint(profile.path(), &folder, Some("Before editing"))?;
+    fs::write(&tracked, b"edited content")?;
+    fs::write(&added, b"added after saving")?;
+    let restored = amplefile_core::restore_checkpoint(
+        profile.path(),
+        &folder,
+        &saved.checkpoint.checkpoint_id,
+    )?;
+    assert_eq!(fs::read(&tracked)?, b"registered content");
+    assert!(!added.exists());
+    amplefile_core::restore_checkpoint(profile.path(), &folder, &restored.safety_checkpoint_id)?;
+    assert_eq!(fs::read(&tracked)?, b"edited content");
+    assert_eq!(fs::read(&added)?, b"added after saving");
+    assert!(
+        fs::read_dir(&connected)?.all(|entry| entry.is_ok_and(|entry| {
+            !entry
+                .file_name()
+                .as_encoded_bytes()
+                .starts_with(b".amplefile-copy-")
+        }))
+    );
     Ok(())
 }

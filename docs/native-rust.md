@@ -527,10 +527,11 @@ File listings and search omit these names even with Show Hidden Files, so
 incomplete transfers and recovery stages cannot be selected as ordinary
 content. Other hidden names with that prefix follow the ordinary visibility rule.
 
-On Linux filesystems that reject exclusive rename, window renames and
-transfers claim an empty destination name before placement. The claim leaves
-an existing name in place. Native transfers record their claims in the
-preview profile so startup can remove verified empty placeholders.
+On Linux filesystems that reject exclusive rename, window renames, transfers
+and History staging claim an empty destination name before placement or
+rollback. The claim leaves an existing name in place. AmpleFile records
+these claims in the preview profile so startup can remove verified empty
+placeholders.
 
 Cross-filesystem Cut operations intentionally record their transfer state in the preview. After an interruption, the Engine uses those records to reconcile the transfer and holds an interrupted transfer when the saved identities cannot be verified.
 

@@ -37,7 +37,9 @@
       "occupied name preserved",
       "plain folder move",
       "staged copy publication",
-      "rename and move inside a newly registered Connected Folder"
+      "rename and move inside a newly registered Connected Folder",
+      "History Restore and its safety checkpoint on the content mount",
+      "History rollback after a destination name was taken during staging"
     ]
   }
 }
