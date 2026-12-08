@@ -50,6 +50,13 @@ impl AddedFolders {
         preferences::write(&Self::file(state), &next.0)?;
         Ok(Some(next))
     }
+
+    fn remove(state: &Path, path: &Path) -> io::Result<Self> {
+        let mut next = Self::load(state)?;
+        next.0.retain(|saved| saved != path);
+        preferences::write(&Self::file(state), &next.0)?;
+        Ok(next)
+    }
 }
 
 fn section(label: &'static str) -> Div {
@@ -117,6 +124,26 @@ impl FileManager {
         .detach();
     }
 
+    fn remove_sidebar_folder(&mut self, path: &Path, w: &mut Window, cx: &mut Context<Self>) {
+        match AddedFolders::remove(&self.state, path) {
+            Ok(next) => {
+                cx.set_global(next);
+                if self.special.is_none()
+                    && self.path.starts_with(path)
+                    && let Some(home) = env::var_os("HOME")
+                {
+                    self.go(home.into(), w, cx);
+                }
+                self.operation_notice = Some(format!(
+                    "{} was removed from the sidebar. The folder is still on your computer.",
+                    places::folder_name(path),
+                ));
+            }
+            Err(error) => self.error = Some(error.to_string()),
+        }
+        cx.notify();
+    }
+
     fn place(
         &self,
         id: usize,
@@ -124,6 +151,7 @@ impl FileManager {
         label: String,
         glyph_name: &'static str,
         connected: bool,
+        added: bool,
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let active = self.special.is_none() && self.path == path;
@@ -166,7 +194,7 @@ impl FileManager {
             .cloned();
         crate::transfers::destination(place, drop_target, cx).context_menu(move |menu, _, _| {
             if !connected {
-                return standard_folder_menu(menu, &view, &target);
+                return standard_folder_menu(menu, &view, &target, added);
             }
             crate::folder_actions::menu(
                 crate::commands::place_menu(menu, view.clone(), target.clone(), true),
@@ -248,7 +276,8 @@ impl FileManager {
             if self.folders.iter().any(|f| f.root == *path) {
                 continue;
             }
-            body = body.child(self.place(index, path.clone(), label.clone(), icon, false, cx));
+            body =
+                body.child(self.place(index, path.clone(), label.clone(), icon, false, false, cx));
         }
         let added = Self::added_places(cx);
         let mut next_id = self.standard.len();
@@ -262,6 +291,7 @@ impl FileManager {
                 places::folder_name(path),
                 "folder",
                 false,
+                true,
                 cx,
             ));
             next_id += 1;
@@ -282,6 +312,7 @@ impl FileManager {
                     f.name.clone(),
                     "folder",
                     true,
+                    false,
                     cx,
                 ),
             ));
@@ -371,7 +402,12 @@ impl FileManager {
     }
 }
 
-fn standard_folder_menu(menu: PopupMenu, view: &WeakEntity<FileManager>, path: &Path) -> PopupMenu {
+fn standard_folder_menu(
+    menu: PopupMenu,
+    view: &WeakEntity<FileManager>,
+    path: &Path,
+    added: bool,
+) -> PopupMenu {
     let menu = crate::commands::folder_navigation_menu(menu, view, path).item(folder_item(
         "Open Terminal Here",
         view,
@@ -385,14 +421,26 @@ fn standard_folder_menu(menu: PopupMenu, view: &WeakEntity<FileManager>, path: &
             PopupMenuItem::new("Show in Finder").on_click(move |_, _, cx| cx.reveal_path(&path)),
         )
     };
-    menu.item(folder_item(
+    let menu = menu.item(folder_item(
         "Connect This Folder",
         view,
         path,
         |this, path, w, cx| {
             this.connect_at(path, w, cx);
         },
-    ))
+    ));
+    if added {
+        menu.separator().item(folder_item(
+            "Remove from Sidebar",
+            view,
+            path,
+            |this, path, w, cx| {
+                this.remove_sidebar_folder(&path, w, cx);
+            },
+        ))
+    } else {
+        menu
+    }
 }
 
 fn folder_item(
@@ -441,6 +489,28 @@ mod tests {
                 .0
                 .is_empty()
         );
+        assert_eq!(
+            std::fs::read_to_string(chosen.join("keep.txt"))?,
+            "ordinary folder"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn removing_a_sidebar_folder_keeps_the_folder_and_other_places() -> io::Result<()> {
+        let fixture = tempfile::tempdir()?;
+        let profile = fixture.path().join("profile");
+        let chosen = fixture.path().join("Folder to Remove");
+        let other = fixture.path().join("Keep in Sidebar");
+        std::fs::create_dir(&chosen)?;
+        std::fs::create_dir(&other)?;
+        std::fs::write(chosen.join("keep.txt"), "ordinary folder")?;
+
+        AddedFolders::load(&profile)?.add(&profile, chosen.clone())?;
+        AddedFolders::load(&profile)?.add(&profile, other.clone())?;
+        AddedFolders::remove(&profile, &chosen)?;
+
+        assert_eq!(AddedFolders::load(&profile)?.0, [other]);
         assert_eq!(
             std::fs::read_to_string(chosen.join("keep.txt"))?,
             "ordinary folder"
