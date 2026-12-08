@@ -1,0 +1,7 @@
+{
+  "productName": "AmpleFile",
+  "profileName": "AmpleFile Rust Development",
+  "packageName": "amplefile-native-local",
+  "appId": "com.amplefile.desktop.rust-development",
+  "cliCommand": "amplefile-native"
+}

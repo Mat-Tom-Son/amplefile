@@ -17,7 +17,7 @@ pub fn image_for_current_binary() -> Option<PathBuf> {
 fn stable_image(executable: &Path, appdir: &Path, image: &Path) -> Option<PathBuf> {
     let mount = appdir.canonicalize().ok()?;
     let image = image.canonicalize().ok()?;
-    (executable.parent()? == mount.join("opt/amplefile-native-local") && image.is_file())
+    (executable.parent()? == mount.join(crate::identity::INSTALL_PREFIX.trim_start_matches('/')) && image.is_file())
         .then_some(image)
 }
 
@@ -41,7 +41,7 @@ mod tests {
         let fixture = tempfile::tempdir()?;
         let fixture_path = fixture.path().canonicalize()?;
         let mount = fixture_path.join("mount");
-        let bundle = mount.join("opt/amplefile-native-local");
+        let bundle = mount.join(crate::identity::INSTALL_PREFIX.trim_start_matches('/'));
         std::fs::create_dir_all(&bundle)?;
         let installed = fixture_path.join("AmpleFile Preview.AppImage");
         std::fs::write(&installed, "AppImage fixture")?;

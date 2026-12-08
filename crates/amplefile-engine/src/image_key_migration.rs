@@ -32,7 +32,7 @@ fn ensure_provider(provider: &str) -> io::Result<()> {
 fn import_requested(state: &Path, selected: Option<&OsStr>) -> bool {
     state
         .file_name()
-        .is_some_and(|name| name != "AmpleFile" && name != "AmpleFile Rust Development")
+        .is_some_and(|name| name != amplefile_core::identity::PRODUCT && name != amplefile_core::identity::PROFILE)
         && selected
             .map(Path::new)
             .filter(|path| path.is_absolute())

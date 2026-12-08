@@ -25,8 +25,8 @@ use uuid::Uuid;
 
 #[derive(Parser)]
 #[command(
-    name = "amplefile-native",
-    bin_name = "amplefile-native",
+    name = amplefile_core::identity::CLI_COMMAND,
+    bin_name = amplefile_core::identity::CLI_COMMAND,
     disable_help_subcommand = true,
     about = "Work with files, Connected Folders, and Worker Chats in AmpleFile."
 )]

@@ -6,16 +6,16 @@ mod desktop_entry;
 mod legacy;
 pub mod open_with;
 pub mod picker;
+pub use crate::identity::DESKTOP_ENTRY as DESKTOP_ID;
 use serde::{Deserialize, Serialize};
 use std::{
     io,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
-pub const DESKTOP_ID: &str = "com.amplefile.desktop.rust-development.desktop";
 pub const PICKER_BUS: &str = "org.freedesktop.impl.portal.desktop.amplefile_native";
 const RELEASE_PICKER_ID: &str = "amplefile";
-const PICKER_ID: &str = "amplefile-native";
+use crate::identity::CLI_COMMAND as PICKER_ID;
 const RELEASE_DESKTOP_ID: &str = "amplefile-desktop.desktop";
 const CHOOSER: &str = "org.freedesktop.impl.portal.FileChooser";
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]

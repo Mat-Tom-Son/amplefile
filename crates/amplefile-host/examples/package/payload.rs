@@ -8,7 +8,7 @@ use std::{
     process::Command,
 };
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-pub const ID: &str = "com.amplefile.desktop.rust-development";
+pub use amplefile_core::identity::APP_ID as ID;
 pub fn checked(cmd: &mut Command) -> Result<()> {
     let result = cmd.status()?;
     if !result.success() {

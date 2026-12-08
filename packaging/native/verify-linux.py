@@ -11,11 +11,12 @@ import subprocess
 import sys
 import tempfile
 
-NAME = "amplefile-native-local"
-APP_ID = "com.amplefile.desktop.rust-development"
+IDENTITY = json.loads(Path(__file__).with_name("product-identity.json").read_bytes())
+NAME = IDENTITY["packageName"]
+APP_ID = IDENTITY["appId"]
 PREFIX = Path("opt") / NAME
 DESKTOP = Path("usr/share/applications") / f"{APP_ID}.desktop"
-ALIAS = Path("usr/bin/amplefile-native")
+ALIAS = Path("usr/bin") / IDENTITY["cliCommand"]
 ICONS = Path("usr/share/icons/hicolor")
 SIZES = (16, 24, 32, 48, 64, 128, 256, 512)
 EXECUTABLES = (
@@ -136,7 +137,7 @@ def verify(artifact, bundle, work):
             ensure((prefix / name).stat().st_mode & stat.S_IXUSR, f"{name} is not executable.")
         command_path = root / ALIAS
         if artifact.suffix == ".deb":
-            script = Path(__file__).with_name("amplefile-native.sh").read_bytes()
+            script = f'#!/bin/sh\nexec /{PREFIX}/amplefile "$@"\n'.encode()
             ensure(not command_path.is_symlink() and command_path.read_bytes() == script
                    and os.access(command_path, os.X_OK), "The DEB preview command script differs.")
         else:

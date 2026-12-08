@@ -70,7 +70,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "-",
                 "--timestamp=none",
                 "--identifier",
-                "com.amplefile.desktop.rust-development.engine",
+                amplefile_core::identity::ENGINE_APP_ID,
             ])
             .arg(&engine)
             .status()?;

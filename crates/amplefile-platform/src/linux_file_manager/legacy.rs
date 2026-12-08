@@ -9,7 +9,7 @@ const FILE_MANAGER_MARK: &str = "# Written by AmpleFile for Settings → File Ma
 const PICKER_MARK: &str = "# Installed by AmpleFile\n";
 pub(super) const PICKER_COPIED: &str = "# Copied by AmpleFile\n";
 pub(super) const PICKER_ADDED: &str = "# AmpleFile added the following FileChooser preference.\n";
-const PACKAGED_PREVIEW: &str = "/opt/amplefile-native-local/amplefile-desktop";
+use crate::identity::INSTALLED_DESKTOP as PACKAGED_PREVIEW;
 
 fn points_to_preview(body: &str, name: &str, flag: &str, launcher: &Path) -> bool {
     let group = "D-BUS Service";

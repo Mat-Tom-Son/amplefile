@@ -1,10 +1,10 @@
 # The native preview has its own install path, desktop identity and profile.
 %global debug_package %{nil}
 %global __os_install_post %{nil}
-Name:           amplefile-native-local
+Name:           %{preview_package}
 Version:        %{candidate_version}
 Release:        %{candidate_revision}.%{candidate_id}
-Summary:        AmpleFile Rust Development file manager
+Summary:        %{preview_profile} file manager
 URL:            https://amplefile.com
 Packager:       Mat-Tom-Son
 License:        MIT AND Apache-2.0
@@ -32,8 +32,8 @@ mkdir -p "%{buildroot}"
 tar -xf "%{SOURCE0}" -C "%{buildroot}"
 
 %files
-/opt/amplefile-native-local
-%{_bindir}/amplefile-native
-%{_datadir}/applications/com.amplefile.desktop.rust-development.desktop
-%{_datadir}/icons/hicolor/*/apps/com.amplefile.desktop.rust-development.*
-%license %{_licensedir}/amplefile-native-local/LICENSE
+/opt/%{preview_package}
+%{_bindir}/%{preview_command}
+%{_datadir}/applications/%{preview_app_id}.desktop
+%{_datadir}/icons/hicolor/*/apps/%{preview_app_id}.*
+%license %{_licensedir}/%{preview_package}/LICENSE
