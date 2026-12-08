@@ -169,9 +169,9 @@ same walk checks that the File Manager page offers the folder handler and picker
 Original Appearance uses the released white and light grey surfaces in Light
 mode and the released application and sidebar colours in Dark mode. The
 comparison still shows differences in card and control chrome, typography and
-the shaded backdrop. The shared dialog layer fades and rises on entry and
-removes the dialog immediately on close. An exit animation needs an inert
-rendering of the closing card. Backdrop blur needs access to the window
+the shaded backdrop. In Settings3 the shared dialog layer faded and rose on
+entry and removed the dialog immediately on close. Card exit motion needs an
+inert rendering of the closing card. Backdrop blur needs access to the window
 pixels behind the dialog. [Dialog layer](../../../../crates/amplefile-desktop/src/dialog.rs)
 
 The 2026-12-08 owner decision removes the private service from this preview.
@@ -249,8 +249,8 @@ counted and a phase without a known total.
 The Settings4 device run verified solid `#0a64d6` and white filename text on
 the focused row, grey `#e8e8e8` when focus left the window, and blue after
 focus returned. It also sampled the window, sidebar, and Info panel in
-both modes. The release's blurred backdrop, dialog scale and exit fade
-still differ. See the [dialog layer](../../../../crates/amplefile-desktop/src/dialog.rs).
+both modes. At Settings4 the release's blurred backdrop, dialog scale and
+exit fade still differed. See the [dialog layer](../../../../crates/amplefile-desktop/src/dialog.rs).
 
 The full native journey completed on the Settings4 build after the driver
 waited for the interactive Engine, used the merged Linux bindings, and
@@ -274,3 +274,47 @@ their pending states. It also retries Search and Image Providers reads while
 their existing rows stay displayed. The keyboard run submits the naming
 dialogs with Return and compares the whole window across Ctrl+T while Settings
 is open.
+
+## Settings5
+
+The release and preview Settings drivers ran in private D-Bus and
+1280 × 800 X11 sessions. The preview also ran the Search index, device
+appearance and Connect Your AI journeys. The `native-failures` run injects
+failed reads for saved appearance presets, AI Models, Image Providers,
+Recently Deleted, File Manager and Search. It checks the scoped alerts,
+available controls or retained data, and retry after repair.
+
+The preview dims the backdrop on entry and fades it over 150 ms on exit.
+Reduced motion skips the fade. The card still disappears on close.
+GPUI's public element API lacks a transform for the entire card and a way
+to paint an inert snapshot of its contents. The release also blurs the
+backdrop. [Dialog motion](../../../../docs/visual-design.md#motion)
+
+Search and Info share the phase descriptions from the published index
+status. The private Search fixture reads 12 files, reports an embedding
+estimate and clears its live work. The Engine status still lacks separate
+signals for battery pause, queue and reservation waits, unavailable
+readers, and watcher failure.
+
+Computer Control's guidance tests cover idle, requesting, stopping and
+active sharing with restricted permissions. The existing GNOME fixture
+covers starting and canceling sharing. This lane's Xvfb run had no
+PipeWire connection. A new live Settings run with both ownership states
+remains open. [GNOME fixture and receipts](../../computer-control/README.md)
+
+The File Manager walk checks the released service description and the
+off and elsewhere notices. **Show Files from Other Apps** remains an
+observed setting in the preview. It can be changed in the released app.
+An unavailable preview folder handler disables its toggle.
+
+The Xvfb chooser walk observed both modal choices and the preview's two
+X11 class fields at first map. On private headless Mutter, the GPUI chooser
+sent `xdg_toplevel.set_app_id("com.amplefile.desktop.rust-development")`.
+Wayland modality needs GPUI to expose its `xdg_toplevel` for
+`xdg_dialog_v1`. Both GNOME switchers still need a rendered icon check.
+
+The tour walk injects a creation collision, a private portal failure, a
+missing created folder and a connection refusal. It asserts the four
+released sentences. It also connects a fresh folder and holds the tour
+through the suggestion debounce. The Pi fixture receives its first
+suggestion prompt after Skip. [AT-SPI runner](../../accessibility/run-parity.sh)

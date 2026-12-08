@@ -21,7 +21,7 @@ Numeric IDs have the `FE-SET-` prefix.
 | 062, 124 | Closed | The chooser walk discovers Places buttons and the file grid, verifies the Connected Folder eligibility and recency rules, exercises both dropdowns, and checks selection and the returned URI. Escape and obsolete row actions leave the request pending. |
 | 115 | Closed | The window walk invokes New Tab, checks selected and inactive tabs, activates an inactive tab, and closes the active tab through its Close Tab button. |
 | 116 | Closed | The Drives walk invokes Mount and Eject through AT-SPI against a removable-volume fixture at the OS command boundary. It also verifies the Engine refuses Eject while a Worker on that volume runs. |
-| 118 | Partial | The Action button opens its accessible menu. AccessKit stores `HasPopup::Menu`. The pinned Unix adapter omits that AT-SPI state, so the button also describes the menu. |
+| 118 | Closed | The window walk reads HasPopup and Expanded from the Action button, opens the menu, traverses its items, and checks Collapsed and trigger focus after Escape. |
 | 119 | Closed | The window and dialog walks verify first-item focus, arrow travel, independent checkboxes, radio choices, separators, submenu navigation and Escape focus restoration. |
 | 121 | Closed | The window walk finds File, Edit, View, and Help, invokes File and Edit commands, and finds Minimize, Maximize, and Close. The 0.4.1 Linux menu template uses Help. |
 | 122 | Closed | The window walk checks the named conflict dialog, default focus, and Apply to all checkbox, then invokes Keep Both and compares all four files. |
@@ -49,8 +49,8 @@ Numeric IDs have the `FE-SET-` prefix.
 | 144 | Closed | The dialog walk opens Preview with Space and closes its named dialog using the AT-SPI action. |
 | 145 | Closed | The window walk opens a saved Chat in each surface and invokes the Worker and Agent New Chat buttons through AT-SPI. |
 | 146 | Closed | The request-work walk finds the running Chat by title, Connected Folder and Working, checks its selected state, and finds its Actions button. The window walk invokes the menu. |
-| 147 | Partial | Draft reference chips appear in a named list with one Remove action per item. The composer still needs the full Attach menu. |
-| 148 | Partial | Rendered steps expose their descriptions and expansion controls. The request-work walk reads live progress and uses its controls. Verify the full sequence of live tool steps and their expansion. |
+| 147 | Partial | Chat drafts and sent messages expose named attachment lists. The Settings walk removes a draft chip and checks its saved state. The tagged release's Chat composer accepts drops and paste and displays removable chips. Its `ChatPanel.tsx` has no Attach menu, so the three requested menu commands remain unresolved. |
+| 148 | Closed | The Settings walk holds a Pi fixture turn before its first tool event, reads Working, then checks the Busy Turn Steps group, the file-read action, and the recorded command disclosure before allowing the reply to finish. |
 | 149 | Closed | The window walk finds the saved reply's file list, opens one file through its named button, and checks the exact path delivered to the desktop opener. |
 | 159 | Blocked | GPUI supplies a platform scale factor and rem sizing. The native layout combines rems and explicit pixel dimensions. Whole-interface zoom needs a per-window layout and input coordinate scale, or shared scalable UI metrics across the fixed-size controls. |
 
@@ -71,11 +71,11 @@ Numeric IDs have the `FE-SET-` prefix.
 | 132 | Closed | The dialog walk finds Standard Folders, Connected Folders, Drives and Chats grouped under Sidebar. |
 | 136–138 | Closed | The window walk checks disabled Back and Forward, the reference's search name, and opens a selected folder through the Path navigation group. |
 | 150, 153 | Closed | The window walk reads Worker and Agent messages as paragraphs with their original wording and verifies the named Send Message button is disabled for an empty draft. |
-| 151, 152 | Partial | The dialog walk checks the selected fixture model, Context details and Compact Chat. The fixture supplies no reasoning levels. The Unix adapter omits the expanded state. |
+| 151, 152 | Closed | The Settings walk checks the expanded Model button's relation to its listbox, named provider groups, selected default, checked reasoning radio, and the Context button's expansion and relation to its details dialog and Compact Chat. |
 | 157 | Closed | The dialog walk enters Settings through the selected tab and finds the page's tab panel. |
-| 158 | Partial | The dialog walk verifies that Limits reveals the existing labels and values. Verify expansion as an AT-SPI state. |
+| 158 | Closed | The dialog walk checks that Limits reports Expanded and Collapsed, and reads a limit value and the Continuations switch while open. |
 | 160 | Closed | The window root publishes alerts and notices for the listing, Search, Trash, Recents and the Agent. The window and dialog walks verify the priority of the AT-SPI announcement events for a sidebar removal during Search and a failed Empty Trash request. Settings also verifies an inline alert and a distinct success status. |
-| 161 | Partial | The Go to Folder walk checks the focused combobox, arrow-selected suggestion and its AT-SPI action. Verification of expanded state and active-suggestion announcements remains open. |
+| 161 | Closed | The Go to Folder walk checks autocomplete and expansion, the controlled listbox, the selected suggestion, and the AT-SPI active-descendant event from the path field to that suggestion after Down. |
 
 ## File-window integration verification
 
@@ -212,8 +212,8 @@ then checks that the reviewed items are removed and the busy status clears.
 Settings participates in the same window tree and modal focus as other
 dialogs. Its private walk checks retained Search data and Automation
 pending labels. The chooser receives its live Light-to-Dark change from a
-private portal `SettingChanged` signal. The pinned Unix adapter still lacks
-the mapping for popup, expanded and combobox active-descendant state.
+private portal `SettingChanged` signal. At Settings4, the pinned Unix adapter
+omitted popup, expanded and combobox active-descendant state.
 
 The Settings4 qualification build is
 `814092e2fccc45b6e072ef0d394c0a9662dce2d24a89e99f97021c75ac8cce41`

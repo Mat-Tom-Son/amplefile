@@ -57,8 +57,9 @@ window's dialog collection.
 Settings uses the same modal tree. Its page tabs, keyboard focus, inputs,
 model selectors, Limits, Automation actions and status messages come from
 the painted controls. Masked provider credentials expose an editable field
-without publishing its contents. A failed Search folder read keeps the last
-folder rows visible beside the alert and retry.
+without publishing its contents. Settings keeps available data visible
+beside a read alert and retry, including the last Search folder rows,
+Image Provider rows, model rows, and Recently Deleted retention.
 
 The front modal exposes its own controls and focus. File-window menus and
 the chooser publish command rows, disabled states, checkboxes for toggles,

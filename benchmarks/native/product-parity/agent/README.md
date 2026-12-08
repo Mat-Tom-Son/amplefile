@@ -8,7 +8,14 @@ The driver pauses the disposable Engine before submitting. It checks that Ctrl+N
 
 The private StatusNotifier watcher exercises tray registration, reactivation after the last window, menu activation and Quit. A held Pi fixture turn changes the tooltip to “AmpleFile — working on a task” and settling it restores “AmpleFile”. Linux RPMs use the system package manager for updates, so the release's RPM tray menu has **AmpleFile Agent**, **Open AmpleFile**, a separator and **Quit AmpleFile**. The preview uses that order.
 
-Wayland gives GPUI a compositor-placed toplevel. The StatusNotifier interface exposes activation and menu actions and omits the icon rectangle and Wayland parent surface. X11 places the popover below the invoking window's title bar or beside the tray pointer. With neither anchor it uses the work-area corner nearest the reserved panel. The geometry test covers top, bottom, left and right panels. GPUI 0.2.2 translates Linux drops to local paths and filters out non-file URLs. A platform drop event carrying text or URI data would allow browser link drags. The composer already stages a lone pasted HTTP or HTTPS URL.
+Wayland gives GPUI a compositor-placed toplevel. A private headless Mutter trace shows the Agent requesting a 400 × 560 minimum size and the preview application ID. Wayland placement and taskbar treatment remain compositor decisions. The StatusNotifier interface exposes activation and menu actions and omits the icon rectangle and Wayland parent surface. X11 places the popover below the invoking window's title bar or beside the tray pointer. With neither anchor it uses the work-area corner nearest the reserved panel. The geometry test covers top, bottom, left and right panels.
+
+The Xdnd fixture stages a file and a folder, reads the drop overlay's AT-SPI
+status and removes both chips. GPUI 0.2.2 gives both Linux backends local
+paths from `text/uri-list` and discards non-file URLs during conversion.
+Wayland still needs a live file and folder drop check. Browser link drags
+need a platform drop event carrying URI or text data. The composer stages
+a lone pasted HTTP or HTTPS URL.
 
 ## Run the checks
 
@@ -18,6 +25,6 @@ env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET XDG_SESSION_TYPE=x11 VK_DRIVER_FILES=/u
 env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET XDG_SESSION_TYPE=x11 dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' python3 benchmarks/native/product-parity/agent/run.py release target/agent-parity
 ```
 
-The native driver uses the system GTK 3 and AT-SPI introspection bindings. Supply `--ocr /path/to/tesseract` for the visual View menu and drop overlay assertions. The tray scenario is `window-smoke --tray-display <evidence-folder>` under the same isolation, with `xdotool` or an XTest adapter for its keyboard and pointer input.
+The native driver uses the system GTK 3 and AT-SPI introspection bindings. Supply `--through-drops` for the geometry, draft and drop journey alone, or `--ocr /path/to/tesseract` for the visual View menu and drop overlay assertions. The tray scenario is `window-smoke --tray-display <evidence-folder>` under the same isolation, with `xdotool` or an XTest adapter for its keyboard and pointer input.
 
 The `window-smoke --still-running-display <evidence-folder>` journey checks the file-window notification with a private D-Bus Notifications service and real screenshot OCR.

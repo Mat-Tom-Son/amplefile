@@ -58,8 +58,9 @@ shows details beside the selection and starts with Limits collapsed.
 
 The [native motion module](../crates/amplefile-desktop/src/motion.rs) contains
 the shared timing and easing. Modal entrance fades the backdrop over 180ms
-and rises the dialog 8px over 260ms. Settings pages rise 4px over 180ms with
-a fade. Reduced motion skips these entrances. The panel transitions between
+and rises the dialog 8px over 260ms. Closing the last modal fades its
+backdrop over 150ms. Settings pages rise 4px over 180ms with a fade.
+Reduced motion skips these effects. The panel transitions between
 Info and Chat, and expanded Chat branches and Worker receipts use the same
 timing module.
 
