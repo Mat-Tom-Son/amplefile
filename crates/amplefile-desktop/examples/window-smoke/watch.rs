@@ -179,19 +179,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     // Create in the second window, then open the resulting folder from
     // the first without a refresh. Neither window receives a navigation hint.
     xd(&["windowraise", &second, "windowfocus", &second])?;
-    let files = accessibility.find_when(
-        atspi::Role::ListBox,
-        "Watch Fixture contents",
-        atspi::in_active_window,
-    )?;
-    let (x, y, width, height) = files.screen_bounds(&accessibility.bus)?;
-    xd(&[
-        "mousemove",
-        &(x + width / 2).to_string(),
-        &(y + height - 24).to_string(),
-        "click",
-        "3",
-    ])?;
+    open_file_list_background(&accessibility, "Watch Fixture contents")?;
     accessibility.activate(atspi::Role::MenuItem, "New Folder Here…")?;
     accessibility.find_when(atspi::Role::Entry, "Name", |entry| {
         let state: Vec<u32> = entry.call("GetState", &())?;

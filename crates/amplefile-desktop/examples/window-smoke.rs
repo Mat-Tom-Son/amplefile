@@ -288,6 +288,20 @@ fn capture(id: &str, dir: &Path, name: &str) -> Result<()> {
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
+fn open_file_list_background(accessibility: &atspi::Session, name: &str) -> Result<()> {
+    let files = accessibility.find_when(atspi::Role::ListBox, name, atspi::in_active_window)?;
+    let (x, y, width, height) = files.screen_bounds(&accessibility.bus)?;
+    xd(&[
+        "mousemove",
+        &(x + width / 2).to_string(),
+        &(y + height - 24).to_string(),
+        "click",
+        "3",
+    ])?;
+    Ok(())
+}
+
 fn drag_between(window: Option<&str>, source: (i32, i32), target: (i32, i32)) -> Result<()> {
     let move_to = |(x, y): (i32, i32)| -> Result<()> {
         let (x, y) = (x.to_string(), y.to_string());
@@ -953,9 +967,17 @@ fn scenario(evidence: &Path) -> Result<()> {
         || tabs().and_then(|s| s["tabs"].as_array().map(Vec::len)) == Some(1),
         "Close Tab",
     )?;
-    thread::sleep(Duration::from_millis(150));
-    xd(&["mousemove", "--window", &id, "827", "60", "click", "1"])?;
-    click_label(&id, evidence, &["New", "Folder"], None)?;
+    #[cfg(target_os = "linux")]
+    {
+        open_file_list_background(&accessibility, "ThinkPad-Desktop contents")?;
+        accessibility.activate(atspi::Role::MenuItem, "New Folder Here…")?;
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        thread::sleep(Duration::from_millis(150));
+        xd(&["mousemove", "--window", &id, "827", "60", "click", "1"])?;
+        click_label(&id, evidence, &["New", "Folder"], None)?;
+    }
     thread::sleep(Duration::from_millis(100));
     xd(&["type", "Test Folder"])?;
     xd(&["key", "Return"])?;
