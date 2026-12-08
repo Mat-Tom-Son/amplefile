@@ -156,6 +156,25 @@ dbus-run-session --config-file="$evidence/bus/session.conf" -- xvfb-run -a -s "-
 # Repeat with the other OCR modes and a new evidence directory each time.
 ```
 
+### Fourth-pass selection
+
+A private Xvfb and Openbox session used lavapipe and the same Connected Folder fixture on both builds. Each size got six timed launches per build, with AB and BA order alternating and a discarded warmup before each timed launch. The standard pilot checked the first three rows before the click, the selected name and size in Info, 12 wheel inputs, and the final filename after End. All 48 timed launches passed. The pre-change comparison used `ed876059` and the fixed build used `b04ea613`. Both ran against `d29ca9a1`.
+
+| Comparison | Files | First row, baseline → candidate | Selection to Info, baseline → candidate | Wheel, baseline → candidate |
+| --- | ---: | ---: | ---: | ---: |
+| Pre-change | 10,000 | 792.8 → 729.7 ms | 275.5 → 234.5 ms | 88.8 → 79.0 ms |
+| Pre-change | 100,000 | 2,037.5 → 1,890.2 ms | 225.2 → 192.0 ms | 84.5 → 70.6 ms |
+| Fixed | 10,000 | 709.1 → 710.3 ms | 252.1 → 265.1 ms | 88.7 → 82.1 ms |
+| Fixed | 100,000 | 1,727.3 → 1,842.5 ms | 209.7 → 208.8 ms | 63.5 → 67.2 ms |
+
+The first-row selection comparison at 100,000 files finished within the 8 ms polling interval on the fixed build. The pre-change run also came in ahead of the baseline on this metric. These runs show mixed first-row and wheel timings under variable shared load.
+
+The full-list work showed up near the end of the listing. At 500 Hz, the gperftools profile of 36 alternating Up and Down selections contained 1,280 samples inside path equality under Info on the baseline and zero on the fixed build. Info now checks that its cursor points at the selected path before it reads the entry. A tab with an empty saved selection skips the listing walk during restore.
+
+The tail-selection pilot verified both final filenames with OCR, then waited for the calibrated filename and size on every input. It collected 12 transitions per launch across six AB / BA pairs at 100,000 files. The fixed build was faster in every pair. The median of each launch's median fell from 297.8 to 246.6 ms, a 17.2% reduction. The one-minute shared load ranged from 17.02 to 27.87. [Raw paired trials, hashes, and CPU sample counts](filewin4-selection.json)
+
+Build the desktop and Engine together at each revision and keep the binaries fixed. Run the earlier six-pair command with `--compare-native-tail-selection` in place of `--compare-native-large-folders` to repeat the tail comparison. The tail mode uses the same approved first-row oracle before moving to the final items.
+
 ## Register disposition
 
 The numbers below use the `FE-WIN-` prefix. The coordinator owns the register.
