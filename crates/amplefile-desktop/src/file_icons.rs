@@ -241,7 +241,7 @@ mod tests {
         assert!(matches!(cache.get(&entry), EntryIcon::Folder(None)));
         let folder: ConnectedFolder = serde_json::from_value(serde_json::json!({
             "name": "Accounts", "id": "space-1234567890abcdef", "connectedFolderRoot": path,
-            "location": {"kind":"linked"}, "createdAt": "", "updatedAt": ""
+            "location": {"kind":"local","storage":"linked"}, "createdAt": "", "updatedAt": ""
         })).unwrap();
         cache.set_membership(&[folder]);
         assert!(matches!(cache.get(&entry), EntryIcon::Folder(Some(id)) if id == "space-1234567890abcdef"));
