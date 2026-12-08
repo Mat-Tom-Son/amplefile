@@ -2771,7 +2771,7 @@ fn automation_suite() {
     item.as_object_mut().unwrap().remove("atOccurrence");
     fs::write(&storage, serde_json::to_vec(&before_claim).unwrap()).unwrap();
     let e = Engine::open_with_programs(&state, paths).unwrap();
-    let s = amplefile_engine::Automations::open(&state, e).unwrap();
+    let s = amplefile_engine::Automations::open(&state, e.clone()).unwrap();
     assert_eq!(
         s.run_status("run-interrupted").unwrap()["outcome"],
         "interrupted"
@@ -2789,6 +2789,33 @@ fn automation_suite() {
             .count(),
         1
     );
+    let removal = "automation-removal01";
+    let mut uses_b = decl;
+    uses_b["id"] = removal.into();
+    uses_b["steps"][0]["message"] = "wait".into();
+    let sum = amplefile_engine::Automations::declaration(uses_b.clone()).unwrap();
+    s.enable(Uuid::new_v4(), "cli", uses_b, sum["digest"].as_str().unwrap()).unwrap();
+    let running = s.run(Uuid::new_v4(), "cli", removal).unwrap();
+    let run_id = running["runId"].as_str().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let waiting = e.list(None).unwrap().into_iter().any(|turn| {
+            turn.status == TurnStatus::Running && turn.request.prompt == "wait" && turn.reply == "Hel"
+        });
+        if waiting { break }
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    assert!(!e.has_unsettled_work(&b.id));
+    s.with_folder_removal(&b.id, || amplefile_core::unregister_folder(&state, &b)).unwrap();
+    assert_eq!(s.run_status(run_id).unwrap()["outcome"], "stopped");
+    let suspended = s.show(removal).unwrap();
+    assert_eq!(suspended["health"], "suspended");
+    assert_eq!(suspended["suspension"]["missingConnectedFolderIds"], json!([b.id]));
+    assert!(amplefile_core::Registry::load(&state).unwrap().select(&b.id).is_err());
+    assert!(two.join("Inbox/meeting.txt").is_file());
+    s.shutdown();
+    e.shutdown();
     println!(
         "PASS digest-pinned Automation, ordered Worker/file/Agent steps, additive History-pinned handoff, dedup, stop and interrupted restart."
     );

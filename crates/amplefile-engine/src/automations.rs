@@ -1301,21 +1301,25 @@ impl Automations {
     ) -> io::Result<T> {
         self.while_folders_idle(&[folder.to_owned()], effect)
     }
-    /// Keep registration removal, its busy check and watcher suspension under
-    /// one Automation admission lock. Call under the host's work fence.
+    /// Keep registration removal and revocation under one admission lock.
+    /// The host checks unsettled requests under its work fence before removing.
     pub fn with_folder_removal<T>(
         &self,
         id: &str,
         effect: impl FnOnce() -> io::Result<T>,
     ) -> io::Result<T> {
         let mut st = lock(&self.inner.state);
-        if Self::busy_folder(&st, id) {
-            return Err(io::Error::new(
-                io::ErrorKind::WouldBlock,
-                "An Automation is using this Connected Folder.",
-            ));
-        }
         let outcome = effect()?;
+        let stopped = st.active.iter()
+            .filter(|(_, active)| active.folders.contains(id))
+            .map(|(run, active)| {
+                active.cancel.store(true, Ordering::Release);
+                if let Some(task) = active.turn {
+                    let _ = self.inner.engine.stop(task);
+                }
+                run.clone()
+            })
+            .collect::<Vec<_>>();
         let mut next = st.file.clone();
         let mut missing = vec![];
         for r in next["automations"]
@@ -1337,6 +1341,9 @@ impl Automations {
                 st.watch.remove(&k);
             }
         }
+        drop(self.inner.drained.wait_while(st, |state| {
+            stopped.iter().any(|run| state.active.contains_key(run))
+        }).unwrap_or_else(|error| error.into_inner()));
         Ok(outcome)
     }
     pub fn while_folders_idle<T>(
