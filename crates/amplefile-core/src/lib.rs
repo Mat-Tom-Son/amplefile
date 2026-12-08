@@ -80,7 +80,7 @@ pub use checkpoint::{list_recents, resolve_chat_file_links};
 mod registrations;
 pub use registrations::{
     create_managed_folder, disconnect_linked_folder, recover_folder_edits, rename_connected_folder,
-    unregister_folder,
+    touch_connected_folder, unregister_folder,
 };
 
 pub use checkpoint::{

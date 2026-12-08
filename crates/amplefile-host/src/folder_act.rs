@@ -290,6 +290,11 @@ impl Server {
                 self.automations.note_placed_files(Some(&f.id), parent, &paths);
             }
         }
+        if matches!(name, "files.create" | "files.mkdir" | "files.rename" | "files.move" | "files.add")
+            || (name == "files.delete" && data["deleted"] == true)
+        {
+            let _ = amplefile_core::touch_connected_folder(&self.root, f);
+        }
         data["connectedFolder"] = folder_ref(f);
         Ok(data)
     }

@@ -1,5 +1,5 @@
 use amplefile_host::{FolderAct, HistoryAct, HostClient, Page, Surface, WindowAction};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::{
     fs, io,
     path::Path,
@@ -235,6 +235,52 @@ fn damaged_automation_authority_leaves_the_host_available() -> io::Result<()> {
     assert_eq!(fs::read(&authority)?, b"{");
     Ok(())
 }
+#[test]
+fn content_acts_update_both_folder_timestamps_and_most_recent_order() -> io::Result<()> {
+    let scratch = tempfile::tempdir()?;
+    let state = scratch.path().join("state");
+    let home = scratch.path().join("home");
+    let root = home.join("First");
+    let other = home.join("Second");
+    fs::create_dir_all(&root)?;
+    fs::create_dir(&other)?;
+    let folder = amplefile_core::Registry::connect(&state, &root)?;
+    std::thread::sleep(Duration::from_millis(10));
+    let neighbor = amplefile_core::Registry::connect(&state, &other)?;
+    assert_eq!(amplefile_core::Registry::load(&state)?.folders()[0].id, neighbor.id);
+    let manifest = root.join(".amplefile/connected-folder.json");
+    let mut portable: Value = serde_json::from_slice(&fs::read(&manifest)?)?;
+    portable["extension"] = json!({"keep":true});
+    fs::write(&manifest, serde_json::to_vec(&portable)?)?;
+    let (_session, window, cli) = start(&state, &home, &home.join("data"))?;
+    let created = WindowAction::Create {
+        parent: root.clone(),
+        name: "draft.txt".into(),
+        directory: false,
+    };
+    window.window_action(created.clone())?;
+    let check = |after: &str| -> io::Result<String> {
+        let registry = amplefile_core::Registry::load(&state)?;
+        let latest = &registry.folders()[0];
+        assert_eq!(latest.id, folder.id);
+        assert!(latest.updated_at.as_str() > after);
+        let portable: Value = serde_json::from_slice(&fs::read(&manifest)?)?;
+        assert_eq!(portable["updatedAt"], latest.updated_at);
+        assert_eq!(portable["extension"], json!({"keep":true}));
+        assert_eq!(registry.select(&neighbor.id)?.updated_at, neighbor.updated_at);
+        Ok(latest.updated_at.clone())
+    };
+    assert!(root.join("draft.txt").is_file());
+    let created_at = check(&folder.updated_at)?;
+    assert!(window.window_action(created).is_err());
+    assert_eq!(amplefile_core::Registry::load(&state)?.folders()[0].updated_at, created_at);
+    std::thread::sleep(Duration::from_millis(10));
+    act(&cli, &folder.id, FolderAct::Rename { path: "draft.txt".into(), name: "notes.txt".into() })?;
+    assert!(root.join("notes.txt").is_file());
+    check(&created_at)?;
+    Ok(())
+}
+
 #[test]
 fn host_actions_repair_registered_manifest_and_keep_the_portable_id() -> io::Result<()> {
     let scratch = tempfile::tempdir()?;
