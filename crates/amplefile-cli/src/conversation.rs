@@ -20,16 +20,18 @@ pub struct Scope {
 pub struct Target {
     #[arg(long)]
     parent_task: Option<String>,
-    #[arg(long, required_unless_present = "task", conflicts_with = "task")]
+    #[arg(long, conflicts_with = "task")]
     conversation: Option<String>,
     #[arg(long)]
     task: Option<String>,
 }
 impl Target {
-    fn select(self) -> Selection {
-        match self.task {
-            Some(id) => Selection::Task(id),
-            None => Selection::Chat(self.conversation.expect("clap requires a Chat or task")),
+    fn select(self, agent: bool) -> io::Result<Selection> {
+        match (self.task, self.conversation) {
+            (Some(id), _) => Ok(Selection::Task(id)),
+            (None, Some(id)) => Ok(Selection::Chat(id)),
+            (None, None) if agent => Ok(Selection::Current),
+            (None, None) => Err(invalid("Provide --conversation <id> or --task <id>.")),
         }
     }
 }
@@ -174,7 +176,7 @@ pub enum Chat {
         #[command(flatten)]
         scope: Scope,
         #[arg(long)]
-        conversation: String,
+        conversation: Option<String>,
     },
     Ask {
         #[arg(long)]
@@ -274,7 +276,7 @@ pub enum Agent {
         attachments: Vec<String>,
         #[command(flatten)]
         receipt: ReceiptId,
-        #[arg(long, required_unless_present = "new", conflicts_with = "new")]
+        #[arg(long, conflicts_with = "new")]
         conversation: Option<String>,
         #[arg(long)]
         new: bool,
@@ -311,7 +313,7 @@ pub enum Agent {
         #[command(flatten)]
         receipt: ReceiptId,
         #[arg(long)]
-        conversation: String,
+        conversation: Option<String>,
     },
     Ask {
         #[arg(long)]
@@ -633,8 +635,9 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
             harness,
             model,
             parent_task: _,
-            ..
+            new,
         } => (
+                use_current: agent && !new,
             scope,
             ConversationAct::Send {
                 attachments,
@@ -646,7 +649,7 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
                 parent: None,
             },
         ),
-        Chat::Status { scope, target } => (scope, ConversationAct::Status(target.select())),
+        Chat::Status { scope, target } => (scope, ConversationAct::Status(target.select(agent)?)),
         Chat::Result {
             scope,
             target,
@@ -654,14 +657,19 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
         } => (
             scope,
             ConversationAct::Result {
-                selection: target.select(),
+                selection: target.select(agent)?,
                 messages: messages.unwrap_or(10),
             },
         ),
         Chat::Abort {
             scope,
             conversation,
-        } => (scope, ConversationAct::Abort { chat: conversation }),
+        } => {
+            if !agent && conversation.is_none() {
+                return Err(invalid("Provide --conversation <id>."));
+            }
+            (scope, ConversationAct::Abort { chat: conversation })
+        }
         Chat::Ask {
             parent_task: _,
             asynchronous,

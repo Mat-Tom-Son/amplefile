@@ -1214,3 +1214,64 @@ fn damaged_prior_native_journal_keeps_valid_rows_and_latest_rejection() -> io::R
     assert_eq!(fs::read_to_string(prior.join("act.jsonl"))?, live);
     Ok(())
 }
+
+#[test]
+fn agent_defaults_follow_the_current_conversation() -> io::Result<()> {
+    let mut profile = Profile::new()?;
+    profile.pi()?;
+    let host = profile.start()?;
+    host.choose_model(
+        Some("amplefile-agent".into()),
+        None,
+        Some(amplefile_engine::ModelChoice {
+            id: amplefile_engine::Harness::Pi,
+            model: "test/model".into(),
+            thinking: None,
+        }),
+    )?;
+
+    for verb in ["status", "result", "abort"] {
+        let refusal = cli_error(profile.cli(&["agent", verb])?, 3, "notFound");
+        assert_eq!(
+            refusal["error"]["message"],
+            "No AmpleFile Agent exists yet. Send a message to start one."
+        );
+    }
+    let mut original = String::new();
+    for text in ["Start the conversation.", "Continue the conversation."] {
+        let sent = profile.success(&["agent", "send", "--message", text])?;
+        let chat = field(&sent, "conversationId");
+        if original.is_empty() {
+            original = chat.to_owned();
+        }
+        assert_eq!(chat, original);
+        profile.success(&[
+            "agent",
+            "wait",
+            "--task",
+            field(&sent, "taskId"),
+            "--timeout",
+            "10",
+        ])?;
+        let status = profile.success(&["agent", "status"])?;
+        assert_eq!(status["conversation"]["id"], original);
+        let result = profile.success(&["agent", "result"])?;
+        assert_eq!(result["conversationId"], original);
+        assert!(
+            result["messages"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| row["content"] == text)
+        );
+    }
+
+    let sent = profile.success(&["agent", "send", "--new", "--message", "Hold parent."])?;
+    let new_chat = field(&sent, "conversationId");
+    assert_ne!(new_chat, original);
+    profile.wait_for_gate("parent.started")?;
+    let aborted = profile.success(&["agent", "abort"])?;
+    assert_eq!(aborted["conversationId"], new_chat);
+    assert_eq!(aborted["aborted"], true);
+    Ok(())
+}

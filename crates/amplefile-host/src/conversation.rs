@@ -14,6 +14,7 @@ use uuid::Uuid;
 pub enum Selection {
     Task(String),
     Chat(String),
+    Current,
 }
 #[derive(Serialize, Deserialize)]
 pub enum ConversationAct {
@@ -36,6 +37,8 @@ pub enum ConversationAct {
         #[serde(default)]
         caller_cwd: Option<std::path::PathBuf>,
         chat: Option<String>,
+        #[serde(default)]
+        use_current: bool,
         prompt: String,
         harness: Option<Harness>,
         model: Option<String>,
@@ -47,7 +50,7 @@ pub enum ConversationAct {
         messages: usize,
     },
     Abort {
-        chat: String,
+        chat: Option<String>,
     },
     Ask {
         task: Uuid,
@@ -147,6 +150,23 @@ fn absent(what: &str) -> io::Error {
         format!("{what} not found in this Chat scope."),
     )
 }
+fn current_agent(root: &Path) -> io::Result<Option<String>> {
+    let now = chrono::Utc::now();
+    Ok(amplefile_core::list_chats(root)?
+        .into_iter()
+        .find(|chat| chat.lifecycle(now) == amplefile_core::ChatLifecycle::Active)
+        .map(|chat| chat.id))
+}
+
+fn require_current_agent(root: &Path) -> io::Result<String> {
+    current_agent(root)?.ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::NotFound,
+            "No AmpleFile Agent exists yet. Send a message to start one.",
+        )
+    })
+}
+
 fn conflict(msg: &str) -> io::Error {
     io::Error::new(io::ErrorKind::WouldBlock, msg)
 }
@@ -387,6 +407,19 @@ impl Server {
         let root = f.map_or(management.as_path(), |f| f.root.as_path());
         let scope = f.map(|f| f.id.as_str());
         let agent = scope.is_none();
+        let act = match act {
+            ConversationAct::Status(Selection::Current) if agent => {
+                ConversationAct::Status(Selection::Chat(require_current_agent(root)?))
+            }
+            ConversationAct::Result {
+                selection: Selection::Current,
+                messages,
+            } if agent => ConversationAct::Result {
+                selection: Selection::Chat(require_current_agent(root)?),
+                messages,
+            },
+            act => act,
+        };
         let mut data = match act {
             ConversationAct::Copy {
                 chat,
@@ -463,6 +496,7 @@ impl Server {
                 attachments,
                 caller_cwd,
                 chat,
+                use_current,
                 prompt,
                 harness,
                 model,
@@ -471,6 +505,11 @@ impl Server {
                 if let Some(chat) = &chat {
                     amplefile_core::read_chat(root, chat)?;
                 }
+                let chat = if chat.is_none() && agent && use_current {
+                    current_agent(root)?
+                } else {
+                    chat
+                };
                 let chat = chat.unwrap_or_else(|| Uuid::new_v4().to_string());
                 let (harness, model) = match harness {
                     Some(h) => (h, model),
@@ -514,6 +553,11 @@ impl Server {
                 sent(&r)
             }
             ConversationAct::Abort { chat } => {
+                let chat = match chat {
+                    Some(chat) => chat,
+                    None if agent => require_current_agent(root)?,
+                    None => return Err(absent("Chat")),
+                };
                 let mut stopped = false;
                 if let Some(r) = self.latest(scope, &chat)? {
                     let status = self.task_status(&r, scope)?;
