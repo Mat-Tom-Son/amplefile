@@ -734,6 +734,23 @@ impl FileTabs {
         self.save(cx);
     }
 
+    fn move_tab(&mut self, dragged: u64, target: u64, cx: &mut Context<Self>) {
+        let (Some(from), Some(to)) = (self.index_of(dragged), self.index_of(target)) else {
+            return;
+        };
+        if from == to {
+            return;
+        }
+        let active = self.tabs[self.active].id;
+        let tab = self.tabs.remove(from);
+        self.tabs.insert(to, tab);
+        if let Some(index) = self.index_of(active) {
+            self.active = index;
+        }
+        self.save(cx);
+        cx.notify();
+    }
+
     fn strip_keys(&mut self, event: &gpui::KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         if event.keystroke.modifiers.modified() {
             return;
@@ -778,6 +795,26 @@ impl FileTabs {
                 view.review_transfer(paths, destination, cut, w, cx)
             });
         }
+    }
+}
+
+#[derive(Clone)]
+struct DraggedTab {
+    id: u64,
+    strip: gpui::EntityId,
+    title: String,
+}
+
+impl Render for DraggedTab {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .rounded_md()
+            .px_2()
+            .py_1()
+            .bg(rgb(Color::Button))
+            .text_color(rgb(Color::Text))
+            .text_size(px(12.))
+            .child(self.title.clone())
     }
 }
 
@@ -896,6 +933,7 @@ impl Render for FileTabs {
                     )
                 })
                 .collect();
+            let owner = cx.entity_id();
             for (i, tab) in self.tabs.iter().enumerate() {
                 let tab_id = tab.id;
                 let name = labels::tab_label(i, &names, &paths);
@@ -927,11 +965,26 @@ impl Render for FileTabs {
                     .min_w(px(85.))
                     .max_w(px(205.))
                     .flex_1()
+                    .flex_shrink_0()
                     .h(px(26.))
                     .rounded_md()
                     .when_some(tooltip.clone(), |tab, text| {
                         tab.tooltip(move |w, cx| Tooltip::new(text.clone()).build(w, cx))
                     })
+                    .on_drag(
+                        DraggedTab {
+                            id: tab_id,
+                            strip: owner,
+                            title: name.clone(),
+                        },
+                        |tab, _, _, cx| cx.new(|_| tab.clone()),
+                    )
+                    .on_drop(cx.listener(move |tabs, drag: &DraggedTab, _, cx| {
+                        if drag.strip == owner {
+                            tabs.move_tab(drag.id, tab_id, cx);
+                            cx.stop_propagation();
+                        }
+                    }))
                     .map(|d| {
                         if selected {
                             d.filled_feedback(rgb(Color::Button))
