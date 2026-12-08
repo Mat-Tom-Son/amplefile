@@ -5889,8 +5889,12 @@
       },
       "closeWhen": "A turn with reasoning shows 'Thought for 3s', which opens its text",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-064",
@@ -5913,8 +5917,12 @@
       },
       "closeWhen": "A reply that wrote files ends with clickable Saved/Edited rows",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-065",
@@ -5967,8 +5975,12 @@
       },
       "closeWhen": "After a reply with a follow-up prompt, a button above the composer fills it",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-072",
@@ -6043,8 +6055,12 @@
       },
       "closeWhen": "With a screen reader, a turn ending says 'The Worker replied.' once",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-089",
@@ -6146,8 +6162,12 @@
       },
       "closeWhen": "The tile shows a phase-colored mark and the phase text",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-107",
@@ -15759,8 +15779,12 @@
       },
       "closeWhen": "While work runs and can take neither steer nor queue, the placeholder and status line appear",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-036",
@@ -15805,8 +15829,12 @@
       },
       "closeWhen": "Each root Chat row has a visible … button opening Rename…/Delete…",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-049",
@@ -15828,8 +15856,12 @@
       },
       "closeWhen": "Hovering a row shows the full label",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-050",
@@ -15899,8 +15931,12 @@
       },
       "closeWhen": "The header shows the harness mark for the Chat's turn model",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-054",
@@ -15949,8 +15985,12 @@
       },
       "closeWhen": "The popover shows '12.3K of 200K tokens' plus the processed total, and the meter has a tooltip",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-057",
@@ -15997,8 +16037,12 @@
       },
       "closeWhen": "The latest settled reply with landing data shows a Turn Summary block",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-068",
@@ -16196,8 +16240,12 @@
       },
       "closeWhen": "A picture has Copy, and a load failure offers Try Again",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-080",
@@ -16269,8 +16317,12 @@
       },
       "closeWhen": "Decide whether drop belongs in the Chat, and match the reference or document it",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-083",
@@ -16322,8 +16374,12 @@
       },
       "closeWhen": "A large Chat opens quickly either way; decide on paging",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-085",
@@ -16368,8 +16424,12 @@
       },
       "closeWhen": "Keep or remove deliberately",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-090",
@@ -16765,8 +16825,12 @@
       },
       "closeWhen": "A low-contrast custom color shows the warning",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-116",
@@ -16811,8 +16875,12 @@
       },
       "closeWhen": "Only .json is offered, and the reference refusal messages appear",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-118",
@@ -16862,8 +16930,12 @@
       },
       "closeWhen": "Role reads as a summary with Edit; editing uses entry lists with the limits shown",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-124",
@@ -16887,8 +16959,12 @@
       },
       "closeWhen": "Both headings have ⓘ notes",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-125",
@@ -16911,8 +16987,12 @@
       },
       "closeWhen": "Customize is one dialog per window and closes with Escape",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-126",
@@ -16934,8 +17014,12 @@
       },
       "closeWhen": "Section order never changes",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-127",
@@ -17008,8 +17092,12 @@
       },
       "closeWhen": "Set Up for Me is drawn as the primary button",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-130",
@@ -17129,8 +17217,12 @@
       },
       "closeWhen": "Choose Another Folder… lists the Standard Folders",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-136",
@@ -17153,8 +17245,12 @@
       },
       "closeWhen": "The difference is accepted on purpose or removed",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-137",

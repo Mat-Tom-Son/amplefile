@@ -2392,5 +2392,101 @@
   "FE-SET-110": {
     "merge": "bab6f4bb",
     "note": "Settings and visuals parity, second pass"
+  },
+  "FE-PANEL-035": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-048": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-049": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-052": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-055": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-063": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-064": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-066": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-067": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-078": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-082": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-084": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-086": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-106": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-115": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-117": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-123": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-124": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-125": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-126": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-129": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-135": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-136": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-079": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
   }
 }
