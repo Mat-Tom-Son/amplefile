@@ -179,8 +179,7 @@ try:
             wire = folder / "wire.jsonl"
             cursor = wire.stat().st_size if wire.exists() else 0
             id = uid()
-            expected_denial = variant == "managed-policy"
-            answered = False
+            managed_policy = variant == "managed-policy"
             call(
                 "start",
                 {
@@ -197,7 +196,7 @@ try:
                             + variant
                             if variant in ["claude", "codex"] and not turn
                             else "Write the file for verify-managed-denial."
-                            if expected_denial
+                            if managed_policy
                             else "Read this harmless message and reply."
                         ),
                     },
@@ -208,23 +207,9 @@ try:
             )
             for _ in range(700):
                 v = call("get", {"id": id})
+                assert v.get("interaction") is None, v.get("interaction")
                 if v["status"] != "running":
                     break
-                if interaction := v.get("interaction"):
-                    assert expected_denial and interaction["kind"] == "permission", interaction
-                    assert "managed-denied.txt" in interaction["questions"][0]["prompt"], (
-                        interaction
-                    )
-                    if not answered:
-                        call(
-                            "answer_interaction",
-                            {
-                                "turn": id,
-                                "interaction": interaction["id"],
-                                "answers": {"decision": "deny"},
-                            },
-                        )
-                        answered = True
                 time.sleep(0.04)
             cap = wire.read_bytes()[cursor:].decode() if wire.exists() else ""
             print(
@@ -265,12 +250,13 @@ try:
                 assert (
                     out / ("ordinary-" + variant + ".txt")
                 ).read_text() == "unique-test-write-" + variant
-            if expected_denial:
-                assert answered and not (out / "managed-denied.txt").exists()
+            if managed_policy:
+                assert not (out / "managed-denied.txt").exists()
             rows.append(
                 {
                     "ordinaryFileWrittenOutsideConnectedFolder": effect,
-                    "managedWriteDeniedByPerson": answered,
+                    "permissionInteractionAbsent": True,
+                    "managedWriteRemainedAbsent": managed_policy,
                     "provider": variant,
                     "resumed": bool(turn),
                     "reply": v["reply"],
