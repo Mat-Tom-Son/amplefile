@@ -900,22 +900,34 @@ fn scenario(evidence: &Path) -> Result<()> {
         "1",
     ])?;
     label_position(&id, evidence, &["DESIGN.md"], Some((1000, 245, 1235, 416)))?;
-    label_position(
-        &id,
-        evidence,
-        &["Work", "on", "this", "file"],
-        composer_region,
-    )?;
+    let (composer_x, composer_y) =
+        label_position(&id, evidence, &["Work", "on", "this", "file"], composer_region)?;
     xd(&[
         "mousemove",
         "--window",
         &id,
         &file_x.to_string(),
         &file_y.to_string(),
-        "click",
-        "3",
+        "mousedown",
+        "1",
+        "sleep",
+        "0.12",
+        "mousemove_relative",
+        "--",
+        "20",
+        "2",
+        "sleep",
+        "0.12",
+        "mousemove",
+        "--window",
+        &id,
+        &composer_x.to_string(),
+        &composer_y.to_string(),
+        "sleep",
+        "0.15",
+        "mouseup",
+        "1",
     ])?;
-    click_label(&id, evidence, &["Attach", "to", "Chat"], None)?;
     thread::sleep(Duration::from_millis(180));
     capture(&id, evidence, "attached-file.png")?;
     label_position(&id, evidence, &["DESIGN.md"], Some((975, 651, 1230, 713)))?;

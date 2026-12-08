@@ -181,28 +181,6 @@ pub fn entry_menu(
     let folder = kind == EntryKind::Folder;
     let state = owner.read(cx);
     let multiple = state.selected.contains(&path) && state.selected.len() > 1;
-    let can_attach = |target: &Path| {
-        state.special.is_none()
-            && state.folder.as_ref().is_some_and(|current| {
-                state
-                    .version_history_folder(target)
-                    .is_some_and(|folder| current.id == folder.id)
-            })
-    };
-    let attach = if multiple {
-        state
-            .entries
-            .iter()
-            .filter(|entry| {
-                entry.kind == EntryKind::File
-                    && state.selected.contains(&entry.path)
-                    && can_attach(&entry.path)
-            })
-            .count()
-            == state.selected.len()
-    } else {
-        kind == EntryKind::File && can_attach(&path)
-    };
     let menu = menu.action_context(state.focus.clone());
     let menu = if multiple {
         let targets: Vec<_> = state.selected.iter().cloned().collect();
@@ -272,10 +250,6 @@ pub fn entry_menu(
                         cx,
                     ),
                     Extract => this.extract(target.clone(), w, cx),
-                    Attach => {
-                        this.panel = true;
-                        this.drop_worker_files(selected, cx);
-                    }
                     VersionHistory => this.open_version_history(&target, w, cx),
                     Rename => this.name(
                         super::file_actions::NameAction::Rename(target.clone()),
@@ -294,9 +268,6 @@ pub fn entry_menu(
     if !multiple && !folder && is_archive(&path) {
         menu = add(menu, "Extract", Extract);
     }
-    if attach {
-        menu = add(menu, "Attach to Chat", Attach);
-    }
     if kind == EntryKind::File && !multiple && state.version_history_folder(&path).is_some() {
         menu = add(menu, "Version History", VersionHistory);
     }
@@ -313,7 +284,6 @@ enum EntryAction {
     Cut,
     Compress,
     Extract,
-    Attach,
     VersionHistory,
     Rename,
     Trash,
