@@ -711,30 +711,36 @@ impl FileManager {
     }
 
     pub(super) fn setup_offer_card(&self, cx: &Context<Self>) -> Div {
-        card()
-            .mx(px(12.))
+        div()
+            .w_full()
+            .min_w_0()
+            .flex_shrink_0()
+            .px(px(12.))
             .mt(px(12.))
-            .p(px(12.))
-            .gap(px(8.))
-            .child("Set Up This Folder")
-            .child(caption(
-                "Your Worker can look this folder over, organize it, and give it a look that fits.",
-            ))
             .child(
-                row()
+                card()
+                    .p(px(12.))
                     .gap(px(8.))
+                    .child("Set Up This Folder")
+                    .child(caption(
+                        "Your Worker can look this folder over, organize it, and give it a look that fits.",
+                    ))
                     .child(
-                        Button::new("setup-worker")
-                            .compact()
-                            .primary()
-                            .label("Set Up for Me")
-                            .on_click(cx.listener(|v, _, w, cx| v.answer_setup(true, w, cx))),
-                    )
-                    .child(
-                        Button::new("dismiss-worker-setup")
-                            .compact()
-                            .label("No Thanks")
-                            .on_click(cx.listener(|v, _, w, cx| v.answer_setup(false, w, cx))),
+                        row()
+                            .gap(px(8.))
+                            .child(
+                                Button::new("setup-worker")
+                                    .compact()
+                                    .primary()
+                                    .label("Set Up for Me")
+                                    .on_click(cx.listener(|v, _, w, cx| v.answer_setup(true, w, cx))),
+                            )
+                            .child(
+                                Button::new("dismiss-worker-setup")
+                                    .compact()
+                                    .label("No Thanks")
+                                    .on_click(cx.listener(|v, _, w, cx| v.answer_setup(false, w, cx))),
+                            ),
                     ),
             )
     }
