@@ -18,7 +18,7 @@ use std::{
 };
 
 mod work_view;
-pub use work_view::{ChatWork, WorkFile, WorkPlacement, WorkerChatActivity};
+pub use work_view::{ChatWork, ChatWorkState, WorkFile, WorkPlacement, WorkerChatActivity};
 
 const JOURNAL_COMPACT_BYTES: u64 = 8 * 1024 * 1024;
 

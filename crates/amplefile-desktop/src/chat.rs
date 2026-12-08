@@ -39,7 +39,7 @@ pub struct ChatPanel {
     pub(super) expanded_steps: BTreeSet<String>,
     pub(super) reply_files: HashMap<String, Vec<crate::chat_steps::ReplyFile>>,
     pub turns: Vec<TurnRecord>,
-    pub reply_notice: Option<Uuid>,
+    pub(super) announcement: crate::chat_views::announcement::State,
     pub models: ModelPicker,
     pub pictures: crate::chat_pictures::Pictures,
     pub form: Option<crate::interactions::AnswerForm>,
@@ -168,7 +168,7 @@ impl ChatPanel {
             expanded_steps: BTreeSet::new(),
             reply_files: HashMap::new(),
             turns: vec![],
-            reply_notice: None,
+            announcement: Default::default(),
             models: ModelPicker::new(window, cx),
             pictures: Default::default(),
             form: None,
@@ -243,7 +243,7 @@ impl ChatPanel {
         self.expanded_steps.clear();
         self.reply_files.clear();
         self.turns.clear();
-        self.reply_notice = None;
+        self.announcement = Default::default();
         self.transcript.load(&[], &[]);
         self.error = None;
         self.retry_error = None;
@@ -761,13 +761,6 @@ impl FileManager {
                                     || current.tools != turn.tools
                                     || current.interaction != turn.interaction)
                             {
-                                if !current.status.is_terminal()
-                                    && turn.status == amplefile_engine::TurnStatus::Succeeded
-                                    && this.front_tab
-                                    && this.panel
-                                {
-                                    this.chat.reply_notice = Some(turn.request.id);
-                                }
                                 *current = turn;
                                 this.chat.transcript.update(&this.chat.turns, false);
                                 cx.notify();

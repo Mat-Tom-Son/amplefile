@@ -6,6 +6,8 @@ use crate::{Engine, lock};
 pub struct ChatWork {
     pub request_id: String,
     pub task_id: Uuid,
+    #[serde(default)]
+    pub state: ChatWorkState,
     pub label: String,
     pub detail: Option<String>,
     pub can_stop: bool,
@@ -22,6 +24,21 @@ pub struct ChatWork {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub placements: Vec<WorkPlacement>,
     pub summary: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChatWorkState {
+    #[default]
+    Unknown,
+    Working,
+    Waiting,
+    HandedOff,
+    Done,
+    Partial,
+    Failed,
+    Stopped,
+    Expired,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -240,6 +257,7 @@ impl Graph {
         Ok(Some(ChatWork {
             request_id,
             task_id,
+            state: serde_json::from_value(record["state"].clone()).unwrap_or_default(),
             label: label.into(),
             detail,
             can_stop,

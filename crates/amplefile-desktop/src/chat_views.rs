@@ -14,6 +14,9 @@ use gpui_component::{
 };
 use std::rc::Rc;
 
+#[path = "chat_announcement.rs"]
+pub(super) mod announcement;
+
 impl FileManager {
     pub(crate) fn chat_harness_mark(&self) -> Option<impl IntoElement + use<>> {
         use amplefile_engine::Harness::*;
@@ -203,32 +206,9 @@ impl FileManager {
             })
     }
 
-    fn transcript_announcement(&self) -> Option<impl IntoElement + use<>> {
-        let label = if !self.chat.questions.rows.is_empty()
-            || self
-                .chat
-                .turns
-                .iter()
-                .any(|turn| !turn.status.is_terminal() && turn.interaction.is_some())
-        {
-            "Worker has a question"
-        } else if self.chat.stopping {
-            "Stopping"
-        } else if self.chat.running().is_some() {
-            "Worker is working"
-        } else {
-            self.chat
-                .turns
-                .last()
-                .filter(|turn| self.chat.reply_notice == Some(turn.request.id))?;
-            if self.agent {
-                "The AmpleFile Agent replied."
-            } else {
-                "The Worker replied."
-            }
-        };
-        let node_id =
-            accessibility::id(("chat-announcement", &self.chat.id, self.chat.reply_notice));
+    fn transcript_announcement(&mut self) -> Option<impl IntoElement + use<>> {
+        let label = self.announcement_label()?;
+        let node_id = accessibility::id(("chat-announcement", &self.chat.id, self.chat.generation));
         Some(
             Description::new("chat-announcement", Role::Status, label)
                 .identified_by(node_id)

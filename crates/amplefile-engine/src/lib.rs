@@ -69,7 +69,7 @@ mod recorded_turn;
 mod retention;
 pub use interactions::{Interaction, InteractionOption, InteractionQuestion, ToolActivity};
 mod requests;
-pub use requests::{ChatWork, WorkFile, WorkPlacement, WorkerChatActivity};
+pub use requests::{ChatWork, ChatWorkState, WorkFile, WorkPlacement, WorkerChatActivity};
 pub const DELEGATED_FOLLOW_UP_NOTE: &str =
     "Continuing with results or questions from delegated work.";
 mod store;
