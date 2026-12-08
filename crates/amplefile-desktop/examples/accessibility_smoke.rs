@@ -236,7 +236,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let accessibility = atspi::Session::start()?;
     let bus = accessibility.bus.clone();
 
-    let _child = ChildGuard(Command::new(&exe).arg(&folder).spawn()?, exe.clone());
+    let child = ChildGuard(Command::new(&exe).arg(&folder).spawn()?, exe.clone());
+    let pid = child.0.id().to_string();
     // Xvfb alone has no focus policy. Focus the mapped window as a normal
     // window manager does, then perform all product interaction through AT-SPI.
     let deadline = Instant::now() + Duration::from_secs(12);
@@ -244,9 +245,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if Command::new("xdotool")
             .args([
                 "search",
+                "--all",
                 "--onlyvisible",
+                "--pid",
+                &pid,
                 "--name",
-                "AmpleFile",
+                "^Accessibility folder",
                 "windowfocus",
             ])
             .stdout(Stdio::null())
