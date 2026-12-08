@@ -45,6 +45,7 @@ def main():
     parser.add_argument("side", choices=["release", "native"])
     parser.add_argument("output", type=Path)
     parser.add_argument("--build", type=Path, default=Path("target/debug"))
+    parser.add_argument("--ocr", type=Path, help="Tesseract executable for the visual menu and overlay checks")
     options = parser.parse_args()
     assert os.environ.get("DBUS_SESSION_BUS_ADDRESS") and private_display(), "Use private Xvfb and D-Bus"
     release = options.side == "release"
@@ -120,27 +121,28 @@ def main():
         gi.require_version("Atspi", "2.0")
         from gi.repository import Atspi, GLib
 
-        def accessible(label, actionable=False):
-            def find():
-                try:
-                    todo = [Atspi.get_desktop(0)]
-                    visited = 0
-                    while todo and visited < 1000:
-                        node = todo.pop()
-                        visited += 1
-                        if node.get_name() == label and (not actionable or node.get_action_iface() is not None):
-                            return node
-                        todo.extend(child for i in range(node.get_child_count())
-                                    if (child := node.get_child_at_index(i)) is not None)
-                except GLib.Error:
-                    return None
+        def find_accessible(label, actionable=False):
+            try:
+                todo = [Atspi.get_desktop(0)]
+                visited = 0
+                while todo and visited < 1000:
+                    node = todo.pop()
+                    visited += 1
+                    if node.get_name() == label and (not actionable or node.get_action_iface() is not None):
+                        return node
+                    todo.extend(child for i in range(node.get_child_count())
+                                if (child := node.get_child_at_index(i)) is not None)
+            except GLib.Error:
                 return None
-            return until(find, f"AT-SPI control {label!r}")
+            return None
+
+        def accessible(label, actionable=False):
+            return until(lambda: find_accessible(label, actionable), f"AT-SPI control {label!r}")
 
         def text_value(label):
             text = accessible(label).get_text_iface()
             assert text is not None, label
-            return text.get_text(0, text.get_character_count())
+            return Atspi.Text.get_text(text, 0, Atspi.Text.get_character_count(text))
 
         def activate(label):
             control = accessible(label, actionable=True)
@@ -159,6 +161,24 @@ def main():
         assert result.returncode == 0, result.stdout + result.stderr
         return json.loads(result.stdout)["data"]
 
+    def engine_pid():
+        # Match only the Engine this journey launched for its disposable profile.
+        for entry in Path("/proc").glob("[0-9]*/cmdline"):
+            try:
+                invocation = entry.read_bytes().split(b"\0")
+                if invocation == [os.fsencode(desktop.with_name("amplefile-engine")),
+                                  b"--desktop-state-root", os.fsencode(state), b""]:
+                    return int(entry.parent.name)
+            except OSError:
+                continue
+        return None
+
+    def popover_receipt(command, chat):
+        journal = state / "cli/receipts/act.jsonl"
+        rows = (json.loads(line) for line in journal.read_text().splitlines())
+        return next((row for row in rows if row["command"] == command and row["outcome"] == "ok"
+                     and row["surface"] == "popover" and row.get("conversationId") == chat), None)
+
     def attrs(window):
         result = WindowAttributes()
         x11.attributes(x11.display, window, ctypes.byref(result))
@@ -176,9 +196,26 @@ def main():
             if children:
                 x11.free(children)
 
-    def capture(window, name):
-        subprocess.run(["import", "-window", str(window), str(output / f"{options.side}-{name}.png")],
+    def capture(window, name, popup=False):
+        if popup:
+            frame = attrs(window)
+            args = ["-window", "root", "-crop", f"{frame.width}x{frame.height}+{frame.x}+{frame.y}", "+repage"]
+        else:
+            args = ["-window", str(window)]
+        subprocess.run(["import", *args, str(output / f"{options.side}-{name}.png")],
                        check=True, timeout=8, env=env)
+
+    def ocr(name):
+        result = subprocess.run([options.ocr.resolve(), output / f"{options.side}-{name}.png",
+                                 "stdout", "--psm", "11", "tsv"],
+                                check=True, capture_output=True, text=True, timeout=8)
+        words = []
+        for line in result.stdout.splitlines():
+            fields = line.split("\t", 11)
+            if len(fields) == 12 and fields[0] == "5":
+                x, y, width, height = map(int, fields[6:10])
+                words.append((fields[11], x + width // 2, y + height // 2))
+        return words
 
     def click(window, x, y):
         frame = attrs(window)
@@ -201,6 +238,25 @@ def main():
                 "version": 1, "purpose": "Collect the source documents.",
             }))
             seen = cli_act("agent", "overview")["seen"]
+        if not release and options.ocr:
+            def view_label():
+                capture(main_window, "file-window")
+                return next((word for word in ocr("file-window") if word[0] == "View" and word[2] < 36), None)
+
+            x11.focus(main_window)
+            view = until(view_label, "the visible View menu")
+            click(main_window, view[1], view[2])
+            capture(main_window, "view-menu", popup=True)
+            menu = ocr("view-menu")
+            toggle = next((word for word in menu if word[0] == "Toggle" and word[2] > 36), None)
+            refresh = next((word for word in menu if word[0] == "Refresh"), None)
+            assert toggle and refresh and toggle[2] < refresh[2], menu
+            click(main_window, toggle[1], toggle[2])
+            via_menu = until(agent_window, "the View menu command opening the Agent")
+            x11.focus(via_menu)
+            x11.key("Control_L+j")
+            until(lambda: not agent_window(), "Ctrl+J closing the Agent opened from View")
+            checks["viewMenuToggleFirst"] = True
         window = show(main_window)
         x11.focus(window)
         time.sleep(.5)
@@ -210,8 +266,10 @@ def main():
         assert abs((a.x + a.width) - (main.x + main.width - 12)) <= 16, checks
         assert abs(a.y - (main.y + 46)) <= 3, checks
         if not release:
-            hints = subprocess.check_output(["xprop", "-id", hex(window), "_NET_WM_STATE"], env=env, text=True)
-            assert "_NET_WM_STATE_SKIP_TASKBAR" in hints and "_NET_WM_STATE_SKIP_PAGER" in hints, hints
+            def taskbar_hints():
+                hints = subprocess.check_output(["xprop", "-id", hex(window), "_NET_WM_STATE"], env=env, text=True)
+                return "_NET_WM_STATE_SKIP_TASKBAR" in hints and "_NET_WM_STATE_SKIP_PAGER" in hints
+            until(taskbar_hints, "the asynchronously applied X11 taskbar hints")
             checks["taskbarHints"] = True
 
         x11.key("Control_L+j")
@@ -248,7 +306,10 @@ def main():
             selected = state / "native-window/agent-chat.json"
             until(lambda: json.loads(selected.read_text()) == "conversation-shopping", "AT-SPI saved Chat selection")
             checks["accessibleSavedChat"] = True
+            x11.type("draft about groceries")
             activate("Chats")
+            accessible("Shopping List · Draft")
+            checks["savedChatDraftStatus"] = True
             x11.type("shopping")
             time.sleep(.25)
             activate("Actions for Shopping List")
@@ -256,7 +317,11 @@ def main():
             capture(window, "chat-actions")
             activate("Rename")
             time.sleep(.15)
-            x11.key("Control_L+a")
+            x11.key("Control_L+a", "BackSpace")
+            until(lambda: not find_accessible("Save"), "Save disabled with an empty title")
+            x11.key("Return")
+            assert text_value("Chat Title") == ""
+            assert popover_receipt("agent.chat.rename", "conversation-shopping") is None
             x11.type("new shopping title")
             x11.focus(main_window)
             until(lambda: not agent_window(), "dismissal while editing a title")
@@ -268,7 +333,12 @@ def main():
             x11.key("Return")
             transcript = logs / "conversation-shopping.jsonl"
             until(lambda: "new shopping title" in transcript.read_text(), "the persisted Chat rename")
+            rename_receipt = until(lambda: popover_receipt("agent.chat.rename", "conversation-shopping"),
+                                   "a successful rename receipt")
+            assert rename_receipt["undoRef"] == {"kind": "chat-title", "value": "Shopping List"}, rename_receipt
             checks["rename"] = True
+            checks["renameReceipt"] = True
+            checks["emptyTitleCannotSave"] = True
             activate("Actions for new shopping title")
             activate("Delete Chat")
             until(lambda: not transcript.exists(), "Chat moved to Recently Deleted")
@@ -276,6 +346,10 @@ def main():
             assert len(manifests) == 1
             manifest = json.loads(manifests[0].read_text())
             assert manifest["reason"] == "agent.chat.delete", manifest
+            deletion = until(lambda: popover_receipt("agent.chat.delete", "conversation-shopping"),
+                             "a successful delete receipt")
+            assert deletion["undoRef"] == {"kind": "recently-deleted-entry", "value": manifest["id"]}, deletion
+            checks["deleteReceipt"] = True
             cli_act("recently-deleted", "restore", "--entry", manifest["id"])
             assert "new shopping title" in transcript.read_text()
             checks["deleteAndRestore"] = True
@@ -335,6 +409,10 @@ def main():
             x11.move(frame.x + 130, frame.y + 245)
             time.sleep(.35)
             capture(window, "drop-overlay")
+            if options.ocr:
+                words = " ".join(word[0] for word in ocr("drop-overlay"))
+                assert "Drop to Add" in words and "Files, folders, or links" in words, words
+                checks["dropOverlayCopy"] = True
             x11.mouse(x11.display, 1, 0, 0)
             x11.sync(x11.display, 0)
             activate("Remove Attachment fixture.txt")
@@ -357,13 +435,29 @@ def main():
             until(lambda: any(row.get("role") == "assistant" for row in agent_messages()), "the fixture reply")
             checks["workerMentionDelivered"] = True
 
-            # Submit a new draft and shift focus in the same keystroke sequence.
+            # Hold this profile's Engine so the dismissal cannot race admission.
             x11.type("send and dismiss fixture waiting")
-            x11.key("Return")
-            x11.focus(main_window)
-            until(lambda: not agent_window(), "dismissal directly after submitting")
+            daemon = until(engine_pid, "the disposable profile's Engine process")
+            engine = os.pidfd_open(daemon)
+            try:
+                signal.pidfd_send_signal(engine, signal.SIGSTOP)
+                try:
+                    x11.key("Return")
+                    until(lambda: not find_accessible("New Chat", actionable=True), "New Chat disabled during the send")
+                    assert text_value("Message the AmpleFile Agent") == ""
+                    x11.key("Control_L+n")
+                    assert json.loads((state / "native-window/agent-chat.json").read_text()) == draft_id
+                    assert not any(row.get("content") == "send and dismiss fixture waiting" for row in agent_messages())
+                    x11.focus(main_window)
+                    until(lambda: not agent_window(), "dismissal before the Engine accepts the message")
+                finally:
+                    signal.pidfd_send_signal(engine, signal.SIGCONT)
+            finally:
+                os.close(engine)
+            checks["noNewChatDuringSend"] = True
             window = show(main_window)
             x11.focus(window)
+            accessible("user: send and dismiss fixture waiting")
             assert text_value("Message the AmpleFile Agent") == ""
             submitted = [row for row in agent_messages()
                          if row.get("role") == "user" and row.get("content") == "send and dismiss fixture waiting"]
@@ -381,6 +475,13 @@ def main():
             assert text_value("Message the AmpleFile Agent") == "steer this reply"
             assert not any(row.get("delivery") == "steer" for row in agent_messages())
             activate("Remove https://example.test/agent-reference")
+            until(lambda: not find_accessible("Remove https://example.test/agent-reference"),
+                  "the reference chip removed")
+            composer = accessible("Message the AmpleFile Agent")
+            assert composer.get_component_iface().grab_focus()
+            until(lambda: Atspi.StateType.FOCUSED in
+                  accessible("Message the AmpleFile Agent").get_state_set().get_states(),
+                  "the composer regaining focus")
             x11.key("Return")
             until(lambda: any(row.get("delivery") == "steer" and row.get("content") == "steer this reply"
                               for row in agent_messages()), "the saved live steer")
@@ -426,7 +527,21 @@ def main():
                        for row in receipts)
             time.sleep(.45)
             capture(window, "work-trail")
+            placement = accessible("Copied Attachment fixture.txt to Research")
+            delegated_row = accessible("Research · Finished")
+            assert accessible("Files and Connected Folders").get_index_in_parent() < placement.get_index_in_parent()
+            assert placement.get_index_in_parent() < delegated_row.get_index_in_parent()
             checks["delegationAndPlacement"] = True
+            pending = cli_act("agent", "send", "--conversation", "conversation-agenda",
+                              "--message", "Choose a draft fixture waiting")
+            cli_act("agent", "ask", "--task", pending["taskId"], "--question", "Which draft should I use?")
+            until(lambda: cli_act("agent", "status", "--task", pending["taskId"])["waitState"] == "waiting",
+                  "the durable question")
+            activate("Chats")
+            accessible("Project Agenda · Needs Your Answer")
+            assert not find_accessible("Project Agenda · New Reply")
+            checks["needsYourAnswerStatus"] = True
+            cli_act("agent", "stop", "--task", pending["taskId"])
             # Run the same desktop with a temporarily absent sibling Engine.
             subprocess.run([desktop, "--quit"], env=env, capture_output=True, check=True, timeout=10)
             child.wait(timeout=12)
@@ -450,9 +565,56 @@ def main():
             accessible("Message the AmpleFile Agent")
             checks["unavailableAndRetry"] = True
 
+            # Exercise GPUI's last-window exit with an accepted turn still running.
+            active_state = Path(retry_state)
+            pointer_properties = [
+                ("_NET_CURRENT_DESKTOP", "0"),
+                ("_NET_WORKAREA", "0, 0, 1280, 860"),
+            ]
+            for name, value in pointer_properties:
+                subprocess.run(["xprop", "-root", "-f", name, "32c", "-set", name, value],
+                               env=retry_env, check=True, timeout=5)
+            isolated_message = "popover only fixture waiting"
+            x11.type(isolated_message)
+            isolated_chat = json.loads((active_state / "native-window/agent-chat.json").read_text())
+            isolated_log = active_state / f"management/.amplefile/conversations/{isolated_chat}.jsonl"
 
+            def isolated_messages():
+                return [json.loads(line) for line in isolated_log.read_text().splitlines()] if isolated_log.exists() else []
 
+            x11.key("Return")
+            until(lambda: isolated_message in calls.read_text(), "the popover-only turn running")
+            assert not any(row["role"] == "assistant" for row in isolated_messages())
+            x11.key("Control_L+j")
+            retry_process.wait(timeout=12)
+            until(lambda: not agent_window(), "the popover-only window closing")
+            preferences = active_state / "desktop-preferences.json"
+            assert not (preferences.exists() and json.loads(preferences.read_text()).get("trayNoticeShown"))
+            (calls.parent / "settle").touch()
+            until(lambda: any(row["role"] == "assistant" and row["content"] == "The first reply is finished."
+                              for row in isolated_messages()), "the saved reply after the only window closes")
 
+            # Retain the same pending batch a dismissal can write before the
+            # read-only validation finishes and verify it resumes on reopen.
+            saved_popup = active_state / "native-window/agent-popover.json"
+            snapshot = json.loads(saved_popup.read_text())
+            snapshot["references"] = [{"id": str(uuid.uuid4()), "chat": isolated_chat, "items": [str(reference)]}]
+            saved_popup.write_text(json.dumps(snapshot))
+            with (scratch / "retry.log").open("a") as log:
+                retry_process = subprocess.Popen([retry_desktop, "--agent"], env=retry_env,
+                                                 stdout=log, stderr=log, start_new_session=True)
+            window = until(agent_window, "the popover-only session reopening")
+            x11.focus(window)
+            accessible("assistant: The first reply is finished.")
+            accessible("Remove Attachment fixture.txt")
+            checks["pendingReferenceResumes"] = True
+            assert text_value("Message the AmpleFile Agent") == ""
+            assert len([row for row in isolated_messages() if row["role"] == "user"]) == 1
+            frame = attrs(window)
+            assert abs(frame.x - 874) <= 2 and frame.y == 294, (frame.x, frame.y)
+            checks["popoverOnlyTurnSurvivesDismissal"] = True
+            checks["popoverOnlyDoesNotNotify"] = True
+            checks["bottomPanelWithoutFileWindow"] = True
 
         (output / f"{options.side}-checks.json").write_text(json.dumps(checks, indent=2) + "\n")
         print(json.dumps(checks))

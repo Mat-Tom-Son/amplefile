@@ -55,6 +55,7 @@ enum Target {
     Divider(panes::Pane),
     ChatBack,
     AgentChats,
+    AgentResultFile(String, String),
     RetryAgent,
     RemoveChatReference(String),
     AgentChat(String),
@@ -65,6 +66,7 @@ enum Target {
     AgentChatTitle,
     AgentChatSave(String),
     NewAgentChat,
+    ResumeAgentDraft,
     Info,
     History,
     Restore(crate::history_panel::Restore),
@@ -408,7 +410,12 @@ impl Contents<'_> {
         );
         let value = input.read(cx).value();
         let mut text = Node::new(Role::TextRun);
-        text.set_character_lengths(value.chars().map(|c| c.len_utf8() as u8).collect::<Vec<_>>());
+        text.set_character_lengths(
+            value
+                .chars()
+                .map(|c| c.len_utf8() as u8)
+                .collect::<Vec<_>>(),
+        );
         text.set_value(value.to_string());
         let text_id = id(("input-text", key));
         node.push_child(text_id);
@@ -783,7 +790,7 @@ fn build(
                 cx,
             );
             if v.agent_unsaved_draft_visible() && !v.agent_send_pending() {
-                t.button(&mut root, "New Chat · Draft", Target::NewAgentChat);
+                t.button(&mut root, "New Chat · Draft", Target::ResumeAgentDraft);
             }
             for row in v.agent_filtered_chats() {
                 let chat = &row.chat;
@@ -804,7 +811,10 @@ fn build(
             match &history.editing {
                 Some(agent::HistoryEdit::Menu(id)) if !history.busy => {
                     t.button(&mut root, "Rename", Target::AgentChatRename(id.clone()));
-                    if !matches!(v.agent_chat_status(id), Some("Question" | "Needs Your Answer")) {
+                    if !matches!(
+                        v.agent_chat_status(id),
+                        Some("Question" | "Needs Your Answer")
+                    ) {
                         t.button(
                             &mut root,
                             "Delete Chat",
@@ -1067,6 +1077,34 @@ fn build(
                 }
             }
         }
+        if v.agent
+            && let Some(work) = &v.chat.questions.work
+        {
+            for (index, label) in crate::chat_work::agent_placement_labels(work)
+                .into_iter()
+                .enumerate()
+            {
+                t.text(&mut root, ("agent-placement", index), label);
+            }
+            if !work.children.is_empty() {
+                t.text(&mut root, "agent-delegated-work", "Delegated Work");
+                for (index, child) in work.children.iter().enumerate() {
+                    t.text(
+                        &mut root,
+                        ("agent-work-child", index),
+                        format!("{} · {}", child.title, child.label),
+                    );
+                }
+            }
+            for file in &work.files {
+                let title = places::folder_name(Path::new(&file.path));
+                t.button(
+                    &mut root,
+                    title,
+                    Target::AgentResultFile(file.connected_folder_id.clone(), file.path.clone()),
+                );
+            }
+        }
         if (v.agent || v.folder.is_some()) && v.chat.child.is_none() {
             if v.agent || v.chat.tab == chat::PanelTab::Chat {
                 for path in &v.chat.refs.items {
@@ -1168,7 +1206,11 @@ fn build(
             }
             if v.request_stop_task().is_some() && !v.chat.stopping {
                 t.button(&mut root, "Stop Worker", Target::Stop)
-            } else if !v.chat.input.read(cx).value().trim().is_empty() && v.chat.refs.checking==0 && (!v.chat.busy||v.chat.opening) && v.chat.deferred_send.is_none() {
+            } else if !v.chat.input.read(cx).value().trim().is_empty()
+                && v.chat.refs.checking == 0
+                && (!v.chat.busy || !v.agent && v.chat.opening)
+                && v.chat.deferred_send.is_none()
+            {
                 t.button(&mut root, "Send", Target::Send)
             }
         }
@@ -1335,9 +1377,25 @@ fn act(
         }
         Target::ChatBack => v.chat_back(w, cx),
         Target::AgentChats => v.toggle_agent_chats(w, cx),
+        Target::AgentResultFile(folder, path) => {
+            if let Some(file) = v
+                .chat
+                .questions
+                .work
+                .as_ref()
+                .and_then(|work| {
+                    work.files
+                        .iter()
+                        .find(|file| file.connected_folder_id == folder && file.path == path)
+                })
+                .cloned()
+            {
+                v.open_work_file(file, cx);
+            }
+        }
         Target::RetryAgent => v.load_agent(w, cx),
         Target::RemoveChatReference(path) => v.remove_chat_reference(&path, cx),
-        Target::NewAgentChat => v.new_agent_chat(w, cx),
+        Target::NewAgentChat | Target::ResumeAgentDraft => v.new_agent_chat(w, cx),
         Target::AgentChat(id) => {
             if v.agent_history.as_ref().is_some_and(|history| history.open)
                 && v.agent_filtered_chats().any(|row| row.chat.id == id)

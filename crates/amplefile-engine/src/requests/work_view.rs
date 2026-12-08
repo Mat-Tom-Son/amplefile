@@ -111,8 +111,10 @@ impl Graph {
                 .entry((folder.into(), chat.into()))
                 .or_insert_with(|| WorkerChatActivity::new(folder, chat));
             current.working |= waiting;
-            let needs_person = waiting && self.waiting_questions(record)
-                .any(|question| question["respondent"] == "person");
+            let needs_person = waiting
+                && self
+                    .waiting_questions(record)
+                    .any(|question| question["respondent"] == "person");
             current.question |= needs_person;
             current.running |= matches!(record["state"].as_str(), Some("working" | "handed_off"));
             current.live_question |= needs_person && record["state"] == "working";
@@ -300,9 +302,10 @@ impl Engine {
                     .or_insert_with(|| WorkerChatActivity::new(folder, chat));
                 status.working = true;
                 status.running = true;
-                let live_question = active.record.interaction.is_some()
-                    || active.record.native_question.is_some();
-                status.question |= live_question;
+                let live_question =
+                    active.record.interaction.is_some() || active.record.native_question.is_some();
+                status.question |=
+                    active.record.interaction.is_some() || active.record.is_agent && live_question;
                 status.live_question |= live_question;
             }
         }

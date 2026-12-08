@@ -56,7 +56,13 @@ impl FileManager {
             .p(px(9.))
             .rounded(px(8.))
             .bg(rgb(0x29292d))
-            .children(self.agent.then(|| agent_placement_labels(work)).into_iter().flatten().map(caption))
+            .children(
+                self.agent
+                    .then(|| agent_placement_labels(work))
+                    .into_iter()
+                    .flatten()
+                    .map(caption),
+            )
             .child(
                 div()
                     .flex()
@@ -141,7 +147,7 @@ impl FileManager {
         Some(card)
     }
 
-    fn open_work_file(&mut self, file: WorkFile, cx: &mut Context<Self>) {
+    pub(super) fn open_work_file(&mut self, file: WorkFile, cx: &mut Context<Self>) {
         let Some(folder) = self
             .folders
             .iter()
@@ -230,11 +236,19 @@ pub(super) fn agent_placement_labels(work: &amplefile_engine::ChatWork) -> Vec<S
     }
     std::iter::once("Files and Connected Folders".to_owned())
         .chain(work.placements.iter().map(|item| match item {
-            WorkPlacement::Copied { name, destination } => format!("Copied {name} to {destination}"),
-            WorkPlacement::Connected { name: Some(name), destination } => {
+            WorkPlacement::Copied { name, destination } => {
+                format!("Copied {name} to {destination}")
+            }
+            WorkPlacement::Connected {
+                name: Some(name),
+                destination,
+            } => {
                 format!("Connected {name} as {destination}")
             }
-            WorkPlacement::Connected { name: None, destination } => format!("Connected {destination}"),
+            WorkPlacement::Connected {
+                name: None,
+                destination,
+            } => format!("Connected {destination}"),
             WorkPlacement::Created(name) => format!("Created {name}"),
             WorkPlacement::Unrecorded(name) => format!("{name} · No recorded placement"),
         }))

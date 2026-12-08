@@ -1377,7 +1377,7 @@ impl Render for FileManager {
         if self.chat.tab == PanelTab::Chat {
             self.prepare_question_inputs(window, cx);
         }
-        self.sync_tour(window,cx);
+        self.sync_tour(window, cx);
         self.prepare_agent_history();
         self.accessibility.update(self, window, cx);
         if self.agent {

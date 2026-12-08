@@ -13,6 +13,7 @@
     "blur": true
   },
   "native": {
+    "viewMenuToggleFirst": true,
     "geometry": [
       870,
       96,
@@ -24,18 +25,31 @@
     "escape": true,
     "blur": true,
     "accessibleSavedChat": true,
+    "savedChatDraftStatus": true,
+    "historyEditorSurvivesDismissal": true,
     "rename": true,
+    "renameReceipt": true,
+    "emptyTitleCannotSave": true,
+    "deleteReceipt": true,
     "deleteAndRestore": true,
     "accessibleNewChat": true,
     "draftPersisted": true,
     "loneLinkAsChip": true,
+    "dropOverlayCopy": true,
     "fileDroppedAsReference": true,
     "workerMentionDelivered": true,
+    "noNewChatDuringSend": true,
+    "sentDraftCannotReplay": true,
     "agentSteering": true,
     "overviewMarkersUnchanged": true,
     "backgroundWorkNavigation": true,
     "delegationAndPlacement": true,
-    "unavailableAndRetry": true
+    "needsYourAnswerStatus": true,
+    "unavailableAndRetry": true,
+    "pendingReferenceResumes": true,
+    "popoverOnlyTurnSurvivesDismissal": true,
+    "popoverOnlyDoesNotNotify": true,
+    "bottomPanelWithoutFileWindow": true
   },
   "tray": {
     "result": "passed",
@@ -54,6 +68,22 @@
       "amplefile-desktop"
     ],
     "result": "passed",
-    "protocolJourneys": 30
+    "protocolJourneys": 30,
+    "hostJourneys": [
+      "agent_send_handoff_survives_lost_reply_and_restores_only_an_unsent_draft",
+      "agent_act_lane_refuses_deleting_a_chat_waiting_for_a_person"
+    ]
+  },
+  "stillRunningNotice": {
+    "privateNotificationService": true,
+    "trayWatcherPresent": false,
+    "firstOfTwoWindowsSilent": true,
+    "settingsStillOpenSilent": true,
+    "lastWindowNotifiedDuringWorkerTurn": true,
+    "title": "AmpleFile is still running",
+    "onceAcrossDesktopProcesses": true,
+    "explicitQuitSilent": true,
+    "workerCompletedWithoutWindow": true,
+    "engineStayedAvailableAfterWorkerSettled": true
   }
 }

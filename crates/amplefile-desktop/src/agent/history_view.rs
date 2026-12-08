@@ -239,7 +239,7 @@ impl FileManager {
                         .gap(px(7.))
                         .child(attention_dot(Some("Working")))
                         .child(background.label.clone())
-                        .child(icon("chevron", 14., crate::views::MUTED)),
+                        .child(icon("forward", 14., crate::views::MUTED)),
                 )
                 .on_click(cx.listener(move |this, _, w, cx| {
                     if count == 1 {
