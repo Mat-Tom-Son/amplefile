@@ -831,7 +831,7 @@ fn main() {
     }
     let (quit, quitting) = async_channel::unbounded::<Option<Box<dyn FnOnce() + Send>>>();
     #[cfg(target_os = "linux")]
-    {
+    let logout_watch = {
         let termination = quit.clone();
         if let Err(error) = amplefile_host::watch_termination(move || {
             let _ = termination.try_send(None);
@@ -843,10 +843,15 @@ fn main() {
             let _ = shutdown.try_send(None);
         });
         let logout = quit.clone();
-        let _ = amplefile_platform::linux_power::watch_logout(move |finished| {
-            let _ = logout.try_send(Some(finished));
-        });
-    }
+        amplefile_platform::linux_power::watch_logout(move |finished| {
+            if let Err(async_channel::TrySendError::Closed(Some(acknowledge))) =
+                logout.try_send(Some(finished))
+            {
+                acknowledge();
+            }
+        })
+        .ok()
+    };
     amplefile_host::own_desktop_session(&state).unwrap_or_else(|error| {
         eprintln!("Could not own the AmpleFile desktop session: {error}");
         std::process::exit(1)
@@ -1090,6 +1095,10 @@ fn main() {
                         if let Some(acknowledge) = finished {
                             acknowledge();
                         }
+                    }
+                    #[cfg(target_os = "linux")]
+                    if let Some(watch) = logout_watch {
+                        watch.unregister();
                     }
                 });
                 task.await;

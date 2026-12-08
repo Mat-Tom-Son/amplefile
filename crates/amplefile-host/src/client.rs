@@ -750,14 +750,14 @@ impl HostClient {
     /// A desktop Quit is complete once the Engine has settled work and
     /// withdrawn this session. An acknowledgment alone only starts shutdown.
     pub fn shutdown_desktop(root: &Path) -> io::Result<()> {
+        let deadline = Instant::now() + Duration::from_secs(3);
         let session = state_directory(root)?.join("session");
-        let client = match Self::connect(root) {
+        let client = match Self::client_for(root, "session") {
             Ok(client) => client,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
             Err(error) => return Err(error),
         };
-        client.shutdown()?;
-        let deadline = Instant::now() + IO_TIMEOUT;
+        client.call_with_deadline::<()>(Command::Shutdown, Some(deadline))?;
         loop {
             match fs::read_to_string(&session) {
                 Ok(token) if token != client.token => return Ok(()),
@@ -894,6 +894,51 @@ mod transport_tests {
             wire::read_response(&stream)?.into_result::<()>()?;
             Ok(())
         })
+    }
+
+    #[test]
+    fn desktop_shutdown_times_out_if_the_window_listener_does_not_answer() -> io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let state = state_directory(root.path())?;
+        private_directory(&state)?;
+        let (endpoint, _general) = Endpoint::listen(&state)?;
+        endpoint.publish(&state)?;
+        let listener = endpoint.window().bind()?;
+        publish_token(&state, "session")?;
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let server = thread::spawn(move || -> io::Result<()> {
+            listener.set_nonblocking(true)?;
+            let deadline = Instant::now() + Duration::from_secs(4);
+            let (stream, _) = loop {
+                match listener.accept() {
+                    Err(error)
+                        if error.kind() == io::ErrorKind::WouldBlock
+                            && Instant::now() < deadline =>
+                    {
+                        thread::sleep(Duration::from_millis(10))
+                    }
+                    result => break result?,
+                }
+            };
+            let budget = wire::RequestBudget::default();
+            let (request, _reservation) = wire::read_request(&stream, &budget, deadline)?;
+            assert!(
+                matches!(request.command, Command::Shutdown),
+                "Shutdown can go straight to the window socket"
+            );
+            let _ = held.recv_timeout(Duration::from_secs(5));
+            Ok(())
+        });
+        let started = Instant::now();
+        let result = HostClient::shutdown_desktop(root.path());
+        let elapsed = started.elapsed();
+        drop(release);
+        server.join().expect("test listener panicked")?;
+        endpoint.window().remove_socket();
+        endpoint.remove(&state);
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::TimedOut);
+        assert!(elapsed < Duration::from_secs(4), "{elapsed:?}");
+        Ok(())
     }
 
     #[test]

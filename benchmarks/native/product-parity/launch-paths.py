@@ -182,10 +182,13 @@ def private_session_manager(state):
 
     client = []
     replies = []
+    unregistered = []
     manager_definition = Gio.DBusNodeInfo.new_for_xml(f"""
         <node><interface name="{service}"><method name="RegisterClient">
           <arg type="s" direction="in"/><arg type="s" direction="in"/>
           <arg type="o" direction="out"/>
+        </method><method name="UnregisterClient">
+          <arg type="o" direction="in"/>
         </method></interface></node>
     """)
     client_definition = Gio.DBusNodeInfo.new_for_xml(f"""
@@ -194,25 +197,41 @@ def private_session_manager(state):
         </method></interface></node>
     """)
 
-    def register(_bus, sender, _path, _interface, _method, parameters, invocation):
-        client.append((sender, parameters.unpack()[0]))
-        invocation.return_value(GLib.Variant("(o)", (client_path,)))
+    def registration(_bus, sender, _path, _interface, method, parameters, invocation):
+        if method == "RegisterClient":
+            client.append((sender, parameters.unpack()[0]))
+            invocation.return_value(GLib.Variant("(o)", (client_path,)))
+        else:
+            unregistered.append((sender, parameters.unpack()[0]))
+            invocation.return_value(GLib.Variant("()", ()))
 
     def respond(_bus, _sender, _path, _interface, _method, parameters, invocation):
         replies.append((parameters.unpack(), (state / "native-host/cli-session").exists()))
         invocation.return_value(GLib.Variant("()", ()))
 
     registrations = [
-        bus.register_object(manager_path, manager_definition.interfaces[0], register, None, None),
+        bus.register_object(manager_path, manager_definition.interfaces[0], registration, None, None),
         bus.register_object(client_path, client_definition.interfaces[0], respond, None, None),
     ]
     loop = GLib.MainLoop()
     dispatch = threading.Thread(target=loop.run)
     dispatch.start()
 
-    def logout(app):
-        sender, desktop = wait_for(lambda: client, "the desktop to register for logout")[0]
+    def registered_client():
+        wait_for(lambda: client, "the desktop to register for logout")
+        sender, desktop = client.pop(0)
         assert desktop == "com.amplefile.desktop.rust-development.desktop", desktop
+        return sender
+
+    def normal_quit(app, start):
+        sender = registered_client()
+        assert start("--quit").wait(timeout=10) == 0
+        assert app.wait(timeout=10) == 0
+        assert (sender, client_path) in unregistered, unregistered
+        print("Normal Quit called UnregisterClient on the GNOME Session Manager.")
+
+    def logout(app):
+        sender = registered_client()
         bus.emit_signal(sender, client_path, client_interface, "QueryEndSession", GLib.Variant("(u)", (0,)))
         assert wait_for(lambda: replies, "logout query acknowledgment")[0] == ((True, ""), True)
         bus.emit_signal(sender, client_path, client_interface, "CancelEndSession", None)
@@ -224,7 +243,7 @@ def private_session_manager(state):
         assert replies[-1] == ((True, ""), False), replies
 
     try:
-        yield logout
+        yield logout, normal_quit
     finally:
         loop.quit()
         dispatch.join(timeout=5)
@@ -416,8 +435,12 @@ def main():
             assert reopened.wait(timeout=10) == 0
             wait_for(lambda: not (state / "native-host/cli-session").exists(), "the Engine quitting")
 
-            logout_fixture = private_session_manager(state) if options else nullcontext()
-            with logout_fixture as logout:
+            logout_fixture = private_session_manager(state) if options else nullcontext((None, None))
+            with logout_fixture as (logout, normal_quit):
+                if normal_quit is not None:
+                    app = start(first)
+                    wait_for(lambda: display.find("Reveal Fixture"), "the normal Quit test window")
+                    normal_quit(app, start)
                 app = start(first)
                 wait_for(lambda: display.find("Reveal Fixture"), "the shutdown test window")
                 wait_for(lambda: state_selection(state, first), "selection before shutdown")

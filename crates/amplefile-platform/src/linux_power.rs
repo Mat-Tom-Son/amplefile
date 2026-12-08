@@ -1,5 +1,6 @@
 //! Desktop power policy uses logind's file-descriptor lifetime.
-use std::{io, time::Duration};
+use futures_lite::{StreamExt, future};
+use std::{io, sync::mpsc, time::Duration};
 use zbus::{
     blocking::{Proxy, connection::Builder},
     proxy::MethodFlags,
@@ -117,53 +118,90 @@ pub fn watch_shutdown(notify: impl FnOnce() + Send + 'static) -> io::Result<()> 
 
 pub type LogoutAcknowledgment = Box<dyn FnOnce() + Send>;
 
+pub struct LogoutWatch {
+    quit: async_channel::Sender<()>,
+    finished: mpsc::Receiver<()>,
+}
+
+impl LogoutWatch {
+    pub fn unregister(self) {
+        self.quit.close();
+        let _ = self.finished.recv_timeout(Duration::from_secs(2));
+    }
+}
+
 /// GNOME asks first, then sends EndSession once logout is committed.
 /// Keep the registered connection alive until the desktop has saved its session.
-pub fn watch_logout(notify: impl FnOnce(LogoutAcknowledgment) + Send + 'static) -> io::Result<()> {
+pub fn watch_logout(
+    notify: impl FnOnce(LogoutAcknowledgment) + Send + 'static,
+) -> io::Result<LogoutWatch> {
+    let (quit, quitting) = async_channel::bounded(1);
+    let (done, finished) = mpsc::channel();
     std::thread::Builder::new()
         .name("AmpleFile Session End".into())
         .spawn(move || {
-            let _ = session_end(notify);
+            let _ = future::block_on(session_end(notify, quitting));
+            let _ = done.send(());
         })?;
-    Ok(())
+    Ok(LogoutWatch { quit, finished })
 }
 
-fn session_end(notify: impl FnOnce(LogoutAcknowledgment)) -> zbus::Result<()> {
+async fn session_end(
+    notify: impl FnOnce(LogoutAcknowledgment),
+    quitting: async_channel::Receiver<()>,
+) -> zbus::Result<()> {
     const SERVICE: &str = "org.gnome.SessionManager";
     const CLIENT: &str = "org.gnome.SessionManager.ClientPrivate";
-    let connection = Builder::session()?
+    let connection = zbus::connection::Builder::session()?
         .method_timeout(Duration::from_secs(2))
-        .build()?;
-    let manager = Proxy::new(&connection, SERVICE, "/org/gnome/SessionManager", SERVICE)?;
-    let Some(path): Option<OwnedObjectPath> = manager.call_with_flags(
-        "RegisterClient",
-        MethodFlags::NoAutoStart.into(),
-        &(crate::linux_file_manager::DESKTOP_ID, ""),
-    )?
+        .build()
+        .await?;
+    let manager =
+        zbus::Proxy::new(&connection, SERVICE, "/org/gnome/SessionManager", SERVICE).await?;
+    let Some(path): Option<OwnedObjectPath> = manager
+        .call_with_flags(
+            "RegisterClient",
+            MethodFlags::NoAutoStart.into(),
+            &(crate::linux_file_manager::DESKTOP_ID, ""),
+        )
+        .await?
     else {
         return Ok(());
     };
-    let client = Proxy::new_owned(connection, SERVICE, path, CLIENT)?;
-    for signal in client.receive_all_signals()? {
+    let client = zbus::Proxy::new_owned(connection, SERVICE, path.clone(), CLIENT).await?;
+    let mut signals = client.receive_all_signals().await?;
+    while let Some(signal) = future::or(
+        async {
+            let _ = quitting.recv().await;
+            None
+        },
+        signals.next(),
+    )
+    .await
+    {
         let header = signal.header();
         match header.member().map(|member| member.as_str()) {
             Some("QueryEndSession") => {
-                client.call::<_, _, ()>("EndSessionResponse", &(true, ""))?
+                client
+                    .call::<_, _, ()>("EndSessionResponse", &(true, ""))
+                    .await?
             }
             Some("EndSession") => {
                 notify(Box::new(move || {
-                    let _ = client.call::<_, _, ()>("EndSessionResponse", &(true, ""));
+                    let _ = future::block_on(
+                        client.call::<_, _, ()>("EndSessionResponse", &(true, "")),
+                    );
                 }));
-                break;
+                return Ok(());
             }
             Some("Stop") => {
                 notify(Box::new(|| {}));
-                break;
+                return Ok(());
             }
             _ => {}
         }
     }
-    Ok(())
+    manager.call("UnregisterClient", &(path,)).await
 }
 
 #[cfg(test)]
