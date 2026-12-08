@@ -172,7 +172,8 @@ cat "$2" >"$HOME/reviewed-install-command"
         "real folder was created",
     )?;
     expect("Double-click AmpleFile to open it.")?;
-    let (x, y) = label_position(&win, evidence, &["AmpleFile"], Some((234, 108, 790, 158)))?;
+    // Keep the horizontal edges of the tour highlight outside the text crop.
+    let (x, y) = label_position(&win, evidence, &["AmpleFile"], Some((265, 124, 380, 143)))?;
     xd(&[
         "mousemove",
         "--window",
@@ -185,14 +186,22 @@ cat "$2" >"$HOME/reviewed-install-command"
         "1",
     ])?;
     expect("Click Connect This Folder in Info to give this folder a Worker.")?;
-    click_label_in(
+    let (x, y) = label_position_excluding_suffix(
         &win,
         evidence,
         &["Connect", "This", "Folder"],
-        None,
         Some((970, 185, 1276, 620)),
-        "1",
+        Some("to"),
     )?;
+    xd(&[
+        "mousemove",
+        "--window",
+        &win,
+        &x.to_string(),
+        &y.to_string(),
+        "click",
+        "1",
+    ])?;
     let folder = docs.join("AmpleFile");
     wait_until(
         || {

@@ -255,14 +255,15 @@ def main(activate_work_control=None):
             display.focus(first_window)
             if options.first_tour:
                 center = (250, 140, 770, 570)
-                click("Start Tour", center)
+                visible("first-tour-opening", ["AmpleFile is a file manager"], center)
+                display.key("Return")
                 visible(None, ["Connect Any Folder"], center)
-                display.click(773, 495)
+                display.key("Return")
                 make_card = (235, 49, 330, 410)
                 visible(None, ["Try a Folder"], make_card)
                 fixture = home / "Documents/AmpleFile"
                 fixture.write_text("An existing file")
-                display.click(319, 189)
+                display.key("Return")
                 visible("create-refused", ["AmpleFile couldn't make the folder"], make_card)
                 assert fixture.read_text() == "An existing file"
                 click("Choose Another Folder", make_card)
