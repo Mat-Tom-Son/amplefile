@@ -988,7 +988,15 @@ def dialogs(exe, folder, scratch):
             activate(named("Restore Before restoring", "button"))
             eventually("History panel restored saved bytes", lambda: note_path.read_bytes() == saved)
             activate(named("Undo Restore", "button"))
-            eventually("History panel undo restored live bytes", lambda: note_path.read_bytes() == live)
+
+            def live_file_restored():
+                try:
+                    return note_path.read_bytes() == live
+                except FileNotFoundError:
+                    # The restore can remove the outgoing file before publishing its replacement.
+                    return False
+
+            eventually("History panel undo restored live bytes", live_file_restored)
             activate(named("Info", "page tab", named("Panel", "page tab list")))
 
             sidebar = named("Sidebar", "landmark")
