@@ -2337,14 +2337,17 @@ done
         serde_json::json!([folder.join("window-name.txt")])
     );
     assert!(!placed.exists());
-    assert_busy(
-        window
-            .window_action(WindowAction::Paste {
-                sources: vec![folder.join("window-name.txt")],
-                destination: home.clone(),
-                cut: true,
-            })
-            .unwrap_err(),
+    let departure = window
+        .window_action(WindowAction::Paste {
+            sources: vec![folder.join("window-name.txt")],
+            destination: home.clone(),
+            cut: true,
+        })
+        .unwrap_err();
+    assert_eq!(departure.kind(), io::ErrorKind::WouldBlock);
+    assert_eq!(
+        departure.to_string(),
+        "Finish or stop Notes’s outstanding work before moving items out of it."
     );
     assert!(folder.join("window-name.txt").is_file());
     assert!(!home.join("window-name.txt").exists());
@@ -2587,9 +2590,11 @@ done
                         .is_err()
                 );
                 let (send, receive) = mpsc::channel();
-                scope.spawn(|| {
-                    let reply = window.window_action(WindowAction::Create {
-                        parent: sibling.clone(),
+                let client = &window;
+                let parent = sibling.clone();
+                scope.spawn(move || {
+                    let reply = client.window_action(WindowAction::Create {
+                        parent,
                         name: "Independent File.txt".into(),
                         directory: false,
                     });

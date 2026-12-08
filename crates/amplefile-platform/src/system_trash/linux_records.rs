@@ -746,12 +746,14 @@ mod tests {
     #[test]
     fn empty_trash_includes_payloads_and_stray_records_added_after_listing() -> io::Result<()> {
         let fixture = tempfile::tempdir()?;
-        let path = fixture.path().join("Trash");
+        let path = fixture
+            .path()
+            .join(format!(".Trash-{}", rustix::process::getuid().as_raw()));
         let files = path.join("files");
         let info = path.join("info");
         fs::create_dir_all(&files)?;
         fs::create_dir(&info)?;
-        let bin = Bin::open(&path, &path)?;
+        let bin = Bin::open(&path, &fixture.path().join("unrelated-home/Trash"))?;
         let mut listed = Vec::new();
         bin.entries(&mut listed)?;
         assert!(listed.is_empty());
@@ -771,7 +773,7 @@ mod tests {
             || Ok(vec![(stray.clone(), id)]),
             |_, _, _| true,
         )?;
-        assert!(result.failed.is_empty());
+        assert!(result.failed.is_empty(), "{:?}", result.failed);
         assert_eq!(result.removed.len(), 1);
         assert_eq!(result.stray_records_removed, 1);
         assert!(!new_file.exists() && !stray.exists() && !cache.exists());
