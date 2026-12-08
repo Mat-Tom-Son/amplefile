@@ -1022,10 +1022,19 @@ fn live_parent_attributes_collaboration_lifecycle_automations_and_jobs() -> io::
         &["automations", "disable", "--automation", automation_id],
     )?;
     let waited = profile.cli(&[
-        "automations", "wait", "--automation", automation_id,
-        "--run", field(&run["run"], "runId"), "--timeout", "10",
+        "automations",
+        "wait",
+        "--automation",
+        automation_id,
+        "--run",
+        field(&run["run"], "runId"),
+        "--timeout",
+        "10",
     ])?;
-    assert_eq!(serde_json::from_slice::<Value>(&waited.stdout)?["data"]["run"]["state"], "settled");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&waited.stdout)?["data"]["run"]["state"],
+        "settled"
+    );
     attributed(
         &profile,
         task,

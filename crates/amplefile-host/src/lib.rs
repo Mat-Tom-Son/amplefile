@@ -21,7 +21,7 @@ pub use window::WindowAction;
 mod wire;
 pub use folder_act::{FolderAct, folder_ref};
 mod command_line;
-pub use command_line::SKILL as OUTSIDE_AGENT_SKILL;
+pub use command_line::outside_agent_skill;
 mod computer_control;
 pub mod folder_setup;
 mod pictures;
@@ -408,7 +408,12 @@ impl HostClient {
         act: ManagementAct,
         surface: Surface,
     ) -> io::Result<serde_json::Value> {
-        self.call(Command::Management { id, act, surface, parent: self.parent.clone() })
+        self.call(Command::Management {
+            id,
+            act,
+            surface,
+            parent: self.parent.clone(),
+        })
     }
     pub fn request_read(
         &self,
@@ -509,7 +514,10 @@ impl HostClient {
         })
     }
     pub fn receipt(&self, id: Uuid, target: impl ToString) -> io::Result<serde_json::Value> {
-        self.call(Command::Receipt { id, target: target.to_string() })
+        self.call(Command::Receipt {
+            id,
+            target: target.to_string(),
+        })
     }
     pub fn stop_from(
         &self,
@@ -736,7 +744,15 @@ impl Server {
         parent: Option<Uuid>,
         effect: impl FnOnce() -> io::Result<T>,
     ) -> Response {
-        ledger::perform(&self.ledger, id, name, surface, parent.map(|id| id.to_string()).as_deref(), |_| true, |_| effect())
+        ledger::perform(
+            &self.ledger,
+            id,
+            name,
+            surface,
+            parent.map(|id| id.to_string()).as_deref(),
+            |_| true,
+            |_| effect(),
+        )
     }
     fn start(
         &self,

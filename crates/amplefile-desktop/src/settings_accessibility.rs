@@ -251,9 +251,11 @@ impl Control {
                 s.show_outside_skill = !s.show_outside_skill;
                 cx.notify()
             }
-            Self::CopySkill => cx.write_to_clipboard(gpui::ClipboardItem::new_string(
-                amplefile_host::OUTSIDE_AGENT_SKILL.into(),
-            )),
+            Self::CopySkill => {
+                if let Some(text) = s.data["skillText"].as_str() {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.to_owned()));
+                }
+            }
             #[cfg(target_os = "linux")]
             Self::FileManagerSetting(i, enabled) => {
                 if let Some(row) = crate::linux_integration::ROWS.get(i) {
@@ -920,7 +922,9 @@ impl SettingsTree {
                                 Control::RemoveCommand(None),
                                 None,
                             );
-                        } else if !s.data["packagedCommand"].is_string() {
+                        } else if !s.data["packagedCommand"].is_string()
+                            && s.data["binary"].is_string()
+                        {
                             add(
                                 "Add to Terminal".into(),
                                 Role::Button,
@@ -930,14 +934,26 @@ impl SettingsTree {
                         }
                         for (id, name) in [("claude", "Claude Code"), ("codex", "Codex")] {
                             let installed = s.data["skills"][id]["installed"].as_str();
-                            if installed == Some("current") {
+                            if s.data["skills"][id]["available"] == false {
+                                add(
+                                    "Not Installed".into(),
+                                    Role::Label,
+                                    Control::CopyNotice(name.into()),
+                                    None,
+                                );
+                            }
+                            if matches!(installed, Some("current" | "outdated")) {
                                 add(
                                     format!("Remove {name} Skill"),
                                     Role::Button,
                                     Control::RemoveCommand(Some(id.into())),
                                     None,
                                 );
-                            } else if installed != Some("occupied") {
+                            }
+                            if !matches!(installed, Some("current" | "occupied"))
+                                && s.data["skillText"].is_string()
+                                && s.data["skills"][id]["available"] == true
+                            {
                                 add(
                                     format!(
                                         "{} {name} Skill",
@@ -953,25 +969,27 @@ impl SettingsTree {
                                 );
                             }
                         }
-                        add(
-                            if s.show_outside_skill {
-                                "Hide Skill"
-                            } else {
-                                "Show Skill"
-                            }
-                            .into(),
-                            Role::Button,
-                            Control::ShowSkill,
-                            None,
-                        );
-                        add("Copy Skill".into(), Role::Button, Control::CopySkill, None);
-                        if s.show_outside_skill {
+                        if let Some(text) = s.data["skillText"].as_str() {
                             add(
-                                amplefile_host::OUTSIDE_AGENT_SKILL.into(),
-                                Role::Label,
-                                Control::CopyNotice("outside".into()),
+                                if s.show_outside_skill {
+                                    "Hide Skill"
+                                } else {
+                                    "Show Skill"
+                                }
+                                .into(),
+                                Role::Button,
+                                Control::ShowSkill,
                                 None,
                             );
+                            add("Copy Skill".into(), Role::Button, Control::CopySkill, None);
+                            if s.show_outside_skill {
+                                add(
+                                    text.to_owned(),
+                                    Role::Label,
+                                    Control::CopyNotice("outside".into()),
+                                    None,
+                                );
+                            }
                         }
                     }
                     #[cfg(target_os = "linux")]

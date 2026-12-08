@@ -445,8 +445,7 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
         | Chat::Report { parent_task, .. }
         | Chat::Handoff { parent_task, .. }
         | Chat::Send { parent_task, .. }
-        | Chat::Copy { parent_task, .. }
-        => parent_task.clone(),
+        | Chat::Copy { parent_task, .. } => parent_task.clone(),
         _ => None,
     };
     let edit = |scope: Scope, edit: amplefile_host::ChatEdit| {

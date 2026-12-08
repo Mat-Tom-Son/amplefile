@@ -305,7 +305,10 @@ impl Server {
         let mut value = json!({"task":{"taskId":r.request.id,"state":state(r),"conversationId":r.request.chat_id,"messageId":r.status.is_terminal().then(||r.assistant_message_id()),"error":r.error,"endedAt":r.ended_at_ms.and_then(timestamp)},
             "waitState":wait,"waiting":waiting,"request":request});
         if r.is_agent {
-            let attachments = record.get("attachments").cloned().unwrap_or_else(|| json!([]));
+            let attachments = record
+                .get("attachments")
+                .cloned()
+                .unwrap_or_else(|| json!([]));
             let actions = record.get("actions").cloned().unwrap_or_else(|| json!([]));
             value["dispositions"] = attachment_dispositions(&attachments, &actions);
             value["attachments"] = attachments;
@@ -780,10 +783,13 @@ fn attachment_dispositions(attachments: &Value, actions: &Value) -> Value {
     let actions = actions.as_array().map(Vec::as_slice).unwrap_or_default();
     let matches_source = |action: &Value, target: &Value| {
         action["command"] == "files.add"
-            && action["sources"].as_array().is_some_and(|sources| sources.contains(target))
+            && action["sources"]
+                .as_array()
+                .is_some_and(|sources| sources.contains(target))
     };
     let matches_folder = |action: &Value, target: &Value| {
-        action["command"] == "connected-folders.register" && &action["connectedFolderRoot"] == target
+        action["command"] == "connected-folders.register"
+            && &action["connectedFolderRoot"] == target
     };
     attachments.as_array().into_iter().flatten().map(|attachment| {
         if attachment["kind"] != "url" && let Some(target) = attachment.get("target") {

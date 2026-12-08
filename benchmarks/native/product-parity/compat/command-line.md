@@ -1,0 +1,7 @@
+# Command Line and Skill coexistence
+
+The native Skill follows Linux 0.4.1's `src/shared/outside-agent-skill.ts` content. It uses a separate Skill directory and renders the command belonging to the current installation. Fake-home tests cover the two packaged command names, the local alias, an existing shadow, missing or foreign files, and replacing or removing an older native Skill. The CLI test checks the generated recipes' verbs and flags against the built command tree.
+
+The candidate package still ships `/usr/bin/amplefile-native`. The final package command name and the treatment of a released Skill when its package is replaced need the owner's decision. Installing both apps uses two distinct Skill paths. The preview's Add to Terminal action uses a user-local native alias, so it is available for AppImage and development users and does not supersede the released command.
+
+The Xvfb window check used a disposable profile and fake home at 1280 × 800. The Command Line page showed Claude Code as **Not Installed** and offered **Add Skill** for Codex even though the released Skill was already present. **Add to Terminal** created the native alias, **Add Skill** wrote the native Skill, and **Remove** removed its directory. The released fixture kept its original bytes. The existing window-smoke driver now checks both Skill paths. The local machine lacked its OCR and X11 command-line tools, so the check used XTest input and inspected the rendered Settings page directly.
