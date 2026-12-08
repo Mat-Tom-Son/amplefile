@@ -3,13 +3,15 @@ use std::{
     collections::VecDeque,
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     time::Duration,
 };
 
 const SIZE_CACHE_LIMIT: usize = 128;
+const CONCURRENT_SIZE_WALKS: usize = 2;
 static CALCULATING: Measurement = Measurement::Calculating;
+static SIZE_WALKS: AtomicUsize = AtomicUsize::new(0);
 
 #[derive(Default)]
 pub struct SelectedInfo {
@@ -39,6 +41,34 @@ struct SizeWalk {
 impl Drop for SizeWalk {
     fn drop(&mut self) {
         self.cancelled.store(true, Ordering::Relaxed);
+    }
+}
+
+struct WalkPermit;
+
+impl Drop for WalkPermit {
+    fn drop(&mut self) {
+        SIZE_WALKS.fetch_sub(1, Ordering::Release);
+    }
+}
+
+async fn acquire_size_walk(
+    executor: &gpui::BackgroundExecutor,
+    cancelled: &AtomicBool,
+) -> std::io::Result<WalkPermit> {
+    loop {
+        if cancelled.load(Ordering::Relaxed) {
+            return Err(std::io::ErrorKind::Interrupted.into());
+        }
+        if SIZE_WALKS
+            .fetch_update(Ordering::Acquire, Ordering::Relaxed, |count| {
+                (count < CONCURRENT_SIZE_WALKS).then_some(count + 1)
+            })
+            .is_ok()
+        {
+            return Ok(WalkPermit);
+        }
+        executor.timer(Duration::from_millis(45)).await;
     }
 }
 fn item_date(time: std::time::SystemTime) -> String {
@@ -461,7 +491,9 @@ impl FileManager {
             path: path.clone(),
             cancelled: cancelled.clone(),
         });
+        let executor = cx.background_executor().clone();
         let work = cx.background_executor().spawn(async move {
+            let _permit = acquire_size_walk(&executor, &cancelled).await?;
             amplefile_core::measure_folder_size_until_cancelled(&path, &cancelled)
         });
         cx.spawn(async move |this, cx| {
