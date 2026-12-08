@@ -265,9 +265,12 @@ impl DirectoryWatches {
         // an unvisited path before installing another kernel watch.
         let count = self.installed.entry(kind.id().to_owned()).or_default();
         if *count >= allowance {
-            let stale = pending.watches.iter().rev().find(|(path, watch)| {
-                watch.id() == kind.id() && !seen.contains(*path)
-            }).map(|(path, _)| path.clone());
+            let stale = pending
+                .watches
+                .iter()
+                .rev()
+                .find(|(path, watch)| watch.id() == kind.id() && !seen.contains(*path))
+                .map(|(path, _)| path.clone());
             if let Some(stale) = stale {
                 pending.watches.remove(&stale);
                 *count -= 1;
@@ -589,7 +592,7 @@ mod tests {
             degraded: false,
             capacity: 4,
             allowances: BTreeMap::new(),
-        installed: BTreeMap::new(),
+            installed: BTreeMap::new(),
         };
         let scan = |watches: &mut DirectoryWatches, folder: &str| -> io::Result<usize> {
             let mut seen = BTreeSet::new();

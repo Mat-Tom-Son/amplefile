@@ -1,6 +1,9 @@
 use crate::{
     folder::path_reserved,
-    portable::{atomic_json, child_dir, ensure_dir_at, invalid, json_at, optional, root_dir, root_dir_no_link},
+    portable::{
+        atomic_json, child_dir, ensure_dir_at, invalid, json_at, optional, root_dir,
+        root_dir_no_link,
+    },
     registry::{
         ConnectedFolder, FolderIdentity, FolderLocation, MANIFEST, REGISTRY, Registry,
         identity_from, registry_data, separated, usual_root,
@@ -163,7 +166,9 @@ impl Registry {
             if fs::canonicalize(path).is_ok_and(|resolved| usual_root(&resolved) == root)
                 && root_dir_no_link(path)
                     .and_then(|current| Ok(unix::fstat(current)?))
-                    .is_ok_and(|current| (current.st_dev, current.st_ino) == (pinned.st_dev, pinned.st_ino))
+                    .is_ok_and(|current| {
+                        (current.st_dev, current.st_ino) == (pinned.st_dev, pinned.st_ino)
+                    })
             {
                 Ok(())
             } else {
@@ -234,7 +239,9 @@ impl Registry {
             // before Connect starts. Only the matching portable identity
             // authorizes repairing that kind of registration.
             if existing.root != root
-                && !manifest.as_ref().and_then(|value| identity_from(value.clone()).ok())
+                && !manifest
+                    .as_ref()
+                    .and_then(|value| identity_from(value.clone()).ok())
                     .is_some_and(|identity| identity.id == existing.id)
             {
                 return Err(moved());

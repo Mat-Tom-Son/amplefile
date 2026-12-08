@@ -601,9 +601,15 @@ fn reconnecting_a_released_written_registration_keeps_its_history_key() -> io::R
     let before = fs::read(&file)?;
     let old_manifest = fs::read(physical.join(".amplefile/connected-folder.json"))?;
     let error = Registry::connect(&state, &written).unwrap_err();
-    assert_eq!(error.to_string(), "The Connected Folder registration changed.");
+    assert_eq!(
+        error.to_string(),
+        "The Connected Folder registration changed."
+    );
     assert!(!other.join(".amplefile").exists());
     assert_eq!(fs::read(&file)?, before);
-    assert_eq!(fs::read(physical.join(".amplefile/connected-folder.json"))?, old_manifest);
+    assert_eq!(
+        fs::read(physical.join(".amplefile/connected-folder.json"))?,
+        old_manifest
+    );
     Ok(())
 }

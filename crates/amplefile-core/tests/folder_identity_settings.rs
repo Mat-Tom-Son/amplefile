@@ -177,7 +177,10 @@ fn released_managed_root_through_symlinked_config_can_be_deleted_and_restored() 
     fs::remove_file(&alias)?;
     symlink(&outside, &alias)?;
     assert!(delete_managed_folder(&profile, f, "refuse-escape").is_err());
-    assert_eq!(fs::read(outside_base.join("project/notes.txt"))?, b"portable content");
+    assert_eq!(
+        fs::read(outside_base.join("project/notes.txt"))?,
+        b"portable content"
+    );
     Ok(())
 }
 
@@ -201,8 +204,8 @@ fn a_registration_cannot_delete_a_managed_root_nested_under_the_content_base() -
 
     let registrations = Registry::load(scratch.path())?;
     let child = registrations.select(&child.id)?;
-    let error = delete_managed_folder(scratch.path(), child, "refuse-nested-managed-root")
-        .unwrap_err();
+    let error =
+        delete_managed_folder(scratch.path(), child, "refuse-nested-managed-root").unwrap_err();
     assert_eq!(
         error.to_string(),
         "The managed folder is outside its registered content directory."
@@ -211,7 +214,10 @@ fn a_registration_cannot_delete_a_managed_root_nested_under_the_content_base() -
     assert_eq!(fs::read(root.join("child.txt"))?, b"inner content");
     assert_eq!(fs::read(manifest)?, identity);
     assert!(list_recently_deleted(scratch.path())?.entries.is_empty());
-    assert_eq!(Registry::load(scratch.path())?.select(&child.id)?.root, root);
+    assert_eq!(
+        Registry::load(scratch.path())?.select(&child.id)?.root,
+        root
+    );
     Ok(())
 }
 

@@ -29,7 +29,10 @@ impl Automations {
         Ok(stamps)
     }
 
-    pub(super) fn last_settled_runs(&self, automations: &[Value]) -> io::Result<HashMap<String, Value>> {
+    pub(super) fn last_settled_runs(
+        &self,
+        automations: &[Value],
+    ) -> io::Result<HashMap<String, Value>> {
         let stamps = self.journal_stamps()?;
         let ids: HashSet<_> = automations
             .iter()
@@ -44,7 +47,9 @@ impl Automations {
         }
         let mut latest = HashMap::new();
         self.visit_receipts(None, |run| {
-            if run["scope"] != "run" || matches!(run["outcome"].as_str(), Some("accepted" | "queued")) {
+            if run["scope"] != "run"
+                || matches!(run["outcome"].as_str(), Some("accepted" | "queued"))
+            {
                 return;
             }
             let Some(id) = run["automationId"].as_str().filter(|id| ids.contains(*id)) else {
@@ -55,7 +60,8 @@ impl Automations {
             };
             let value = latest.entry(id.to_owned()).or_insert(Value::Null);
             if value["startedAt"].as_str().is_none_or(|old| old <= start) {
-                *value = json!({"startedAt":start,"outcome":run["outcome"],"partial":run["partial"]});
+                *value =
+                    json!({"startedAt":start,"outcome":run["outcome"],"partial":run["partial"]});
             }
         })?;
         cache.latest = Some((stamps, ids, latest.clone()));

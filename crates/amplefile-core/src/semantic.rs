@@ -377,7 +377,12 @@ pub(super) fn index_pending(
         .query_row(
             &format!("SELECT count(*), count(*) FILTER (WHERE {PENDING}) {CHUNKS}"),
             [ID],
-            |row| Ok((row.get::<_, u32>(0)? as usize, row.get::<_, u32>(1)? as usize)),
+            |row| {
+                Ok((
+                    row.get::<_, u32>(0)? as usize,
+                    row.get::<_, u32>(1)? as usize,
+                ))
+            },
         )
         .map_err(sql)?;
     if pending == 0 {
@@ -390,11 +395,15 @@ pub(super) fn index_pending(
             "SELECT c.id, coalesce(t.tries,0) {CHUNKS} AND {PENDING} ORDER BY c.id LIMIT {LIMIT}"
         ))
         .map_err(sql)?
-        .query_map([ID], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, u32>(1)?)))
+        .query_map([ID], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, u32>(1)?))
+        })
         .map_err(sql)?
         .collect::<Result<Vec<_>, _>>()
         .map_err(sql)?;
-    let mut read = db.prepare("SELECT body FROM chunks WHERE id=?").map_err(sql)?;
+    let mut read = db
+        .prepare("SELECT body FROM chunks WHERE id=?")
+        .map_err(sql)?;
     let mut endings = 0;
     for (chunk, tries) in waiting {
         verify()?;
@@ -508,9 +517,8 @@ for line in sys.stdin:
             format!("poison {}\nhealthy", "word ".repeat(399)),
         )?;
         for expected in [1, 2, 2] {
-            let (_, more) = super::super::sync::refresh_watching(
-                &state, &folder, &mut |_| {}, &|| false,
-            )?;
+            let (_, more) =
+                super::super::sync::refresh_watching(&state, &folder, &mut |_| {}, &|| false)?;
             assert!(!more);
             let scope = Scope::new(&state, &folder, false)?;
             let db = open_db(&scope, &state, false)?.expect("index database");
@@ -539,17 +547,23 @@ for line in sys.stdin:
         // An exactly full batch does not request another pass. With one
         // more eligible passage, the next pass processes only the remainder.
         std_fs::write(root.join("exact.txt"), "first ".repeat(400 * 400))?;
-        let (_, more) = super::super::sync::refresh_watching(&state, &folder, &mut |_| {}, &|| false)?;
+        let (_, more) =
+            super::super::sync::refresh_watching(&state, &folder, &mut |_| {}, &|| false)?;
         assert!(!more);
         std_fs::write(root.join("next.txt"), "second ".repeat(400 * 400))?;
         std_fs::write(root.join("final.txt"), "final passage")?;
-        let (_, more) = super::super::sync::refresh_watching(&state, &folder, &mut |_| {}, &|| false)?;
+        let (_, more) =
+            super::super::sync::refresh_watching(&state, &folder, &mut |_| {}, &|| false)?;
         assert!(more);
-        let (_, more) = super::super::sync::refresh_watching(&state, &folder, &mut |_| {}, &|| false)?;
+        let (_, more) =
+            super::super::sync::refresh_watching(&state, &folder, &mut |_| {}, &|| false)?;
         assert!(!more);
         let scope = Scope::new(&state, &folder, false)?;
         let db = open_db(&scope, &state, false)?.expect("index database");
-        assert_eq!(count(&db, "SELECT count(*) FROM vectors WHERE length(encoded)>0").map_err(sql)?, 802);
+        assert_eq!(
+            count(&db, "SELECT count(*) FROM vectors WHERE length(encoded)>0").map_err(sql)?,
+            802
+        );
         stop();
         Ok(())
     }

@@ -320,20 +320,27 @@ mod tests {
         let target = Registry::connect(&profile, &target)?;
         let engine = Engine::open_with_programs(&profile, HashMap::new())?;
         let service = Automations::open_with_capacity(&profile, engine.clone(), 0)?;
-        let declaration = |id: &str| json!({
-            "kind":"amplefile.automation","version":5,"id":id,"createdBy":"human",
-            "createdAt":"2025-01-01T00:00:00.000Z","title":"Queued copy",
-            "trigger":{"kind":"manual"},
-            "steps":[{"kind":"files","id":"copy","fromConnectedFolder":source.id,
-                "from":{"kind":"paths","paths":["notes.txt"]},
-                "toConnectedFolder":target.id,"to":"Inbox"}]
-        });
+        let declaration = |id: &str| {
+            json!({
+                "kind":"amplefile.automation","version":5,"id":id,"createdBy":"human",
+                "createdAt":"2025-01-01T00:00:00.000Z","title":"Queued copy",
+                "trigger":{"kind":"manual"},
+                "steps":[{"kind":"files","id":"copy","fromConnectedFolder":source.id,
+                    "from":{"kind":"paths","paths":["notes.txt"]},
+                    "toConnectedFolder":target.id,"to":"Inbox"}]
+            })
+        };
         let old = "automation-old-receipt";
         let busy = "automation-busy-receipts";
         for id in [old, busy] {
             let declaration = declaration(id);
             let pinned = Automations::declaration(declaration.clone())?;
-            service.enable(Uuid::new_v4(), "cli", declaration, pinned["digest"].as_str().unwrap())?;
+            service.enable(
+                Uuid::new_v4(),
+                "cli",
+                declaration,
+                pinned["digest"].as_str().unwrap(),
+            )?;
         }
         let old_request = Uuid::new_v4();
         let old_receipt = service.run(old_request, "cli", old)?;
@@ -349,10 +356,22 @@ mod tests {
             newest = service.run(Uuid::new_v4(), "cli", busy)?;
         }
         let newest_run = newest["runId"].as_str().unwrap();
-        assert_eq!(lock(&service.inner.runs).records.len(), super::super::RECENT_RUNS);
-        assert_eq!(service.status_view(busy, live_run)?["run"]["state"], "queued");
-        assert_eq!(service.status_view(busy, newest_run)?["run"]["state"], "settled");
-        assert_eq!(service.status_view(old, old_run).unwrap_err().kind(), io::ErrorKind::NotFound);
+        assert_eq!(
+            lock(&service.inner.runs).records.len(),
+            super::super::RECENT_RUNS
+        );
+        assert_eq!(
+            service.status_view(busy, live_run)?["run"]["state"],
+            "queued"
+        );
+        assert_eq!(
+            service.status_view(busy, newest_run)?["run"]["state"],
+            "settled"
+        );
+        assert_eq!(
+            service.status_view(old, old_run).unwrap_err().kind(),
+            io::ErrorKind::NotFound
+        );
 
         let before = service.receipts(Some(old))?;
         assert_eq!(service.run(old_request, "cli", old)?["outcome"], "skipped");
@@ -360,7 +379,10 @@ mod tests {
         for _ in 0..2 {
             let summaries = service.settings_summaries()?;
             assert_eq!(
-                summaries.iter().find(|row| row["automationId"] == old).unwrap()["lastRun"]["outcome"],
+                summaries
+                    .iter()
+                    .find(|row| row["automationId"] == old)
+                    .unwrap()["lastRun"]["outcome"],
                 "skipped"
             );
         }

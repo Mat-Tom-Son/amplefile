@@ -771,17 +771,18 @@ fn automation_receipts_keep_the_latest_rows_in_each_output_order() -> io::Result
     let mut profile = Profile::new()?;
     let journal = profile.state.join("automations");
     fs::create_dir_all(&journal)?;
-    for (name, entries) in [
-        ("receipts.1.jsonl", 0..300),
-        ("receipts.jsonl", 300..503),
-    ] {
+    for (name, entries) in [("receipts.1.jsonl", 0..300), ("receipts.jsonl", 300..503)] {
         let mut file = fs::File::create(journal.join(name))?;
         for entry in entries {
-            writeln!(file, "{}", serde_json::json!({
-                "v": 1, "at": "2026-01-01T00:00:00.000Z", "scope": "automation",
-                "outcome": "enabled", "automationId": "index-order",
-                "detail": format!("fixture-{entry:03}"),
-            }))?;
+            writeln!(
+                file,
+                "{}",
+                serde_json::json!({
+                    "v": 1, "at": "2026-01-01T00:00:00.000Z", "scope": "automation",
+                    "outcome": "enabled", "automationId": "index-order",
+                    "detail": format!("fixture-{entry:03}"),
+                })
+            )?;
         }
     }
     let _host = profile.start()?;
@@ -795,10 +796,20 @@ fn automation_receipts_keep_the_latest_rows_in_each_output_order() -> io::Result
         assert_eq!(entry["detail"], format!("fixture-{expected:03}"));
     }
 
-    let human = profile.command(env!("CARGO_BIN_EXE_amplefile")).args(args).output()?;
-    assert!(human.status.success(), "{}", String::from_utf8_lossy(&human.stderr));
+    let human = profile
+        .command(env!("CARGO_BIN_EXE_amplefile"))
+        .args(args)
+        .output()?;
+    assert!(
+        human.status.success(),
+        "{}",
+        String::from_utf8_lossy(&human.stderr)
+    );
     let human = String::from_utf8(human.stdout).map_err(io::Error::other)?;
-    let entries: Vec<_> = human.lines().filter_map(|line| line.split_once("fixture-")).collect();
+    let entries: Vec<_> = human
+        .lines()
+        .filter_map(|line| line.split_once("fixture-"))
+        .collect();
     assert_eq!(entries.len(), 50);
     for ((_, entry), expected) in entries.into_iter().zip(453..503) {
         assert_eq!(entry, format!("{expected:03}"));

@@ -199,7 +199,12 @@ fn insert_chunks(db: &Connection, sha: &str, offset: usize, pieces: &[Chunk]) ->
         zip.write_all(piece.body.as_bytes())?;
         db.execute(
             "INSERT INTO chunks(sha256,ordinal,location,body) VALUES(?,?,?,?)",
-            params![sha, (offset + i) as i64, piece.location.to_string(), zip.finish()?],
+            params![
+                sha,
+                (offset + i) as i64,
+                piece.location.to_string(),
+                zip.finish()?
+            ],
         )
         .map_err(sql)?;
         db.execute(
@@ -260,7 +265,10 @@ impl Sync<'_, '_> {
         self.check_running()?;
         self.policy.scope.verify_root()?;
         if mode(self.policy.scope)? != "on" {
-            return Err(io::Error::new(io::ErrorKind::Interrupted, "Smart Search is paused."));
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "Smart Search is paused.",
+            ));
         }
         Ok(())
     }
@@ -452,7 +460,9 @@ impl Sync<'_, '_> {
         }) {
             return Ok(None);
         }
-        Ok(Some(previous.map_or(0, |p| if p.1 == READER_VERSION { p.2 } else { 0 })))
+        Ok(Some(previous.map_or(0, |p| {
+            if p.1 == READER_VERSION { p.2 } else { 0 }
+        })))
     }
     fn write_file_content(
         &mut self,
@@ -635,12 +645,7 @@ impl Sync<'_, '_> {
                     search::decode_text(&bytes)
                 } {
                     let (pieces, truncated) = chunks(&text, kind);
-                    self.write_file_content(
-                        &sha,
-                        kind,
-                        &pieces,
-                        truncated || partial_export,
-                    )?;
+                    self.write_file_content(&sha, kind, &pieces, truncated || partial_export)?;
                     key = Some(sha);
                     status = "indexed"
                 } else {
@@ -1034,10 +1039,22 @@ mod tests {
             false
         };
         let error = refresh_watching(&state, &folder, &mut |_| {}, &swap).unwrap_err();
-        assert_eq!(error.to_string(), "The Connected Folder changed during this operation.");
-        assert_eq!(count(&db, "SELECT count(*) FROM chunks").map_err(sql)?, CONTENT_SLICE);
-        assert_eq!(count(&db, "SELECT count(*) FROM files WHERE status='pending'").map_err(sql)?, 1);
-        assert_eq!(count(&db, "SELECT count(*) FROM files WHERE status='indexed'").map_err(sql)?, 0);
+        assert_eq!(
+            error.to_string(),
+            "The Connected Folder changed during this operation."
+        );
+        assert_eq!(
+            count(&db, "SELECT count(*) FROM chunks").map_err(sql)?,
+            CONTENT_SLICE
+        );
+        assert_eq!(
+            count(&db, "SELECT count(*) FROM files WHERE status='pending'").map_err(sql)?,
+            1
+        );
+        assert_eq!(
+            count(&db, "SELECT count(*) FROM files WHERE status='indexed'").map_err(sql)?,
+            0
+        );
         assert_eq!(count(&db, "SELECT count(*) FROM contents").map_err(sql)?, 0);
 
         std::fs::remove_dir(&root)?;
@@ -1045,7 +1062,11 @@ mod tests {
         let finished = refresh_smart_search(&state, &folder)?;
         assert_eq!(finished.files, Some(1));
         assert_eq!(finished.chunks, Some(count_chunks));
-        assert!(!smart_search(&state, &folder, "telescope", 2)?.hits.is_empty());
+        assert!(
+            !smart_search(&state, &folder, "telescope", 2)?
+                .hits
+                .is_empty()
+        );
         Ok(())
     }
 
@@ -1065,8 +1086,9 @@ mod tests {
             let count = checks.get() + 1;
             checks.set(count);
             count.is_multiple_of(20)
-                && smart_search_status(&state, &folder)
-                    .is_ok_and(|status| status.files.is_some_and(|files| files >= CONTENT_SLICE) && status.indexing_now)
+                && smart_search_status(&state, &folder).is_ok_and(|status| {
+                    status.files.is_some_and(|files| files >= CONTENT_SLICE) && status.indexing_now
+                })
         };
         let result = refresh_watching(&state, &folder, &mut |_| {}, &cancel);
         assert!(matches!(result, Err(error) if error.kind() == io::ErrorKind::Interrupted));
