@@ -1,14 +1,30 @@
 #!/usr/bin/env bash
 set -euo pipefail
-mode=${1:?Use native or release}
-case "$mode" in native|release) ;; *) exit 2 ;; esac
+mode=${1:?Use native, native-fuse, or release}
+case "$mode" in native|native-fuse|release) ;; *) exit 2 ;; esac
 work=$(mktemp -d "$PWD/target/domain5-$mode.XXXXXX")
 mkdir -p "$work"/{home,config,data,cache,runtime,profile,tmp}
 chmod 700 "$work/runtime"
 # Chromium uses TMPDIR in an AF_UNIX name. Keep that spelling short.
 socket_path=$(mktemp -d /tmp/af5.XXXXXX)
 ln -s "$work/tmp" "$socket_path/tmp"
-trap 'rm -f -- "$socket_path/tmp"; rmdir -- "$socket_path"' EXIT
+cleanup() {
+  local result=0
+  if [[ "$mode" == native-fuse ]] && mountpoint -q "$work/Physical"; then
+    fusermount3 -u "$work/Physical" || result=$?
+  fi
+  rm -f -- "$socket_path/tmp"
+  rmdir -- "$socket_path"
+  return "$result"
+}
+trap cleanup EXIT
+if [[ "$mode" == native-fuse ]]; then
+  mkdir "$work/Physical"
+  truncate -s 48M "$work/ext4.img"
+  mkfs.ext4 -q -F "$work/ext4.img"
+  fuse2fs -o fakeroot "$work/ext4.img" "$work/Physical"
+  mountpoint -q "$work/Physical"
+fi
 printf '%s\n' "$work"
 env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u AT_SPI_BUS_ADDRESS -u DBUS_SESSION_BUS_ADDRESS \
   HOME="$work/home" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" \

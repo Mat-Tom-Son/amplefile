@@ -9,7 +9,8 @@ import sys
 import uuid
 
 mode, scratch = sys.argv[1], Path(sys.argv[2]).resolve(strict=True)
-assert mode in ("release", "native")
+assert mode in ("release", "native", "native-fuse")
+native = mode.startswith("native")
 for key in ("HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME",
             "XDG_RUNTIME_DIR", "TMPDIR", "AMPLEFILE_DESKTOP_STATE_DIR"):
     assert Path(os.environ[key]).resolve().is_relative_to(scratch), key
@@ -20,7 +21,7 @@ pointer, key = at["pointer"], at["key"]
 eventually, process, tree = at["eventually"], at["process"], at["tree"]
 state = Path(os.environ["AMPLEFILE_DESKTOP_STATE_DIR"])
 disk = scratch / "Physical"
-disk.mkdir()
+disk.mkdir(exist_ok=mode == "native-fuse")
 link = scratch / "As Chosen"
 link.symlink_to(disk)
 folder = link / "Project"
@@ -29,7 +30,7 @@ contents = {f"Document {i}.txt": f"Restore this document {i}.\n" for i in range(
 for name, content in contents.items():
     (folder / name).write_text(content)
 
-if mode == "native":
+if native:
     desktop = repo / "target/debug/amplefile-desktop"
     cli = repo / "target/debug/amplefile"
     args = [folder]
@@ -127,7 +128,7 @@ with ExitStack() as stack:
     log = stack.enter_context((scratch / "app.log").open("w"))
     window = stack.enter_context(process(desktop, *args, stdout=log, stderr=subprocess.STDOUT))
     try:
-        if mode == "native":
+        if native:
             at["focus_window"]("Project", (1280, 800), (1280, 800))
         else:
             x11 = runpy.run_path(str(repo / "benchmarks/native/product-parity/settings/x11.py"))
@@ -137,13 +138,13 @@ with ExitStack() as stack:
             bounds = x11["attributes"](wid)
             assert (bounds.width, bounds.height) == (1280, 800)
             at["activate"](node("Skip", ("button",)))
-        if mode == "native":
+        if native:
             eventually("Engine's private command session", (state / "native-host/cli-session").is_file)
         else:
             eventually("released private profile", lambda: (state / "cli").is_dir(), timeout=20)
         registered = command("connected-folders", "register", "--path", str(folder))["connectedFolder"]
         assert registered["connectedFolderRoot"] == str(folder)
-        if mode == "native":
+        if native:
             key("r", "Control_L")
         else:
             project = node("Project", ("button", "tree item", "list item"))
@@ -164,7 +165,7 @@ with ExitStack() as stack:
         eventually("Undo restores all the original bytes", lambda: all(
             (folder / name).read_text() == content for name, content in contents.items()))
         evidence.update(writtenRoot=True, undoRestored=True, display="1280×800", lane=mode)
-        if mode == "native":
+        if native:
             nested = folder / "Nested"
             nested.mkdir()
             key("r", "Control_L")
@@ -178,7 +179,7 @@ with ExitStack() as stack:
         (scratch / "result.json").write_text(json.dumps(evidence, indent=2) + "\n")
         print(json.dumps(evidence))
     finally:
-        if mode == "native":
+        if native:
             subprocess.run([desktop, "--quit"], timeout=20, check=False)
         else:
             key("q", "Control_L")

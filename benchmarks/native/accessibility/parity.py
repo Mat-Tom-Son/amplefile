@@ -19,7 +19,11 @@ from xml.sax.saxutils import escape
 
 import pyatspi as at
 from gi.repository import Gio, GLib
-from portal_settings import PortalSettings, portal_frontend
+
+# Load the sibling helper for direct and runpy-based window journeys.
+portal_settings = runpy.run_path(str(Path(__file__).with_name("portal_settings.py")))
+PortalSettings = portal_settings["PortalSettings"]
+portal_frontend = portal_settings["portal_frontend"]
 
 ROOT = Path(__file__).resolve().parents[3]
 PORTAL_PATH = "/org/freedesktop/portal/desktop"

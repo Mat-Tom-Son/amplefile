@@ -138,11 +138,14 @@ Engine registers the child, then invokes the original menu item and reads
 the refusal from AT-SPI. It also opens a Standard Folder, checks that the root
 file’s text match precedes its subfolder’s match, and opens system Trash.
 These reads leave both journals byte-for-byte unchanged.
+The `native-fuse` run repeats the window check with the Connected Folder on
+an unprivileged fuse2fs mount. Its History Undo restores all three files there.
 [Recorded results](domain5-evidence.json)
 
 ```sh
 bash benchmarks/native/product-parity/backend-polish/domain5-window.sh release
 bash benchmarks/native/product-parity/backend-polish/domain5-window.sh native
+bash benchmarks/native/product-parity/backend-polish/domain5-window.sh native-fuse
 bash benchmarks/native/product-parity/backend-polish/noreplace-mount.sh
 ```
 

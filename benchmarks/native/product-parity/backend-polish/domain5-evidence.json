@@ -1,5 +1,6 @@
 {
   "releasePackage": "amplefile-desktop-0.4.1-1.x86_64",
+  "mergedRebuild": "29047475",
   "release": {
     "rows": 3,
     "restorePoints": 1,
@@ -25,6 +26,22 @@
     "undoRestored": true,
     "display": "1280×800",
     "lane": "native",
+    "nestedConnectRefusal": "Nested already has its own Worker.",
+    "filesBeforeSubfolders": true,
+    "standardSearchAndTrashUnjournaled": true
+  },
+  "previewOnFuse": {
+    "rows": 3,
+    "restorePoints": 1,
+    "coveredFiles": [
+      "Document 1.txt",
+      "Document 2.txt",
+      "Document 3.txt"
+    ],
+    "writtenRoot": true,
+    "undoRestored": true,
+    "display": "1280×800",
+    "lane": "native-fuse",
     "nestedConnectRefusal": "Nested already has its own Worker.",
     "filesBeforeSubfolders": true,
     "standardSearchAndTrashUnjournaled": true
