@@ -80,8 +80,12 @@ exec /usr/bin/gio "$@"
     fs::write(
         bin.join("gsettings"),
         r#"#!/bin/sh
-printf 'theme\n' >> "$FIXTURE_TRACE"
-printf 'Fixture\n'
+if [ "$*" = "get org.gnome.desktop.interface icon-theme" ]; then
+    printf 'theme\n' >> "$FIXTURE_TRACE"
+    printf 'Fixture\n'
+else
+    exec /usr/bin/gsettings "$@"
+fi
 "#,
     )?;
     for helper in ["gio", "gsettings"] {
@@ -166,9 +170,23 @@ printf 'Fixture\n'
         "PDF fixture window",
     )?;
     xd(&["windowfocus", &id])?;
-    click_label_in(&id, evidence, &["Estimate.pdf"], None, None, "3")?;
-    let menu = Some((260, 120, 650, 420));
-    let (_, open) = label_position(&id, evidence, &["Open"], menu)?;
+    let (x, y) = label_position(&id, evidence, &["Estimate.pdf"], None)?;
+    // The file stays in the same row throughout this fixture. Reuse its
+    // position after the picker, when selection changes the text contrast.
+    let click_file = |button| {
+        xd(&[
+            "mousemove",
+            "--window",
+            &id,
+            &x.to_string(),
+            &y.to_string(),
+            "click",
+            button,
+        ])
+    };
+    click_file("3")?;
+    let menu = Some((x + 7, y + 7, x + 172, y + 284));
+    let (_, open) = label_position_excluding_suffix(&id, evidence, &["Open"], menu, Some("With"))?;
     let (_, with) = label_position(&id, evidence, &["Open", "With"], menu)?;
     let (_, path) = label_position(&id, evidence, &["Copy", "File", "Path"], menu)?;
     let (_, info) = label_position(&id, evidence, &["Get", "Info"], menu)?;
@@ -186,14 +204,7 @@ printf 'Fixture\n'
         || fs::read_to_string(home.join("viewer-arguments")).is_ok_and(|s| s == expected),
         "selected PDF delivered to chosen desktop entry",
     )?;
-    click_label_in(
-        &id,
-        evidence,
-        &["Estimate.pdf"],
-        None,
-        Some((230, 112, 515, 155)),
-        "3",
-    )?;
+    click_file("3")?;
     click_label(&id, evidence, &["Open", "With"], None)?;
     label_position(&id, evidence, &["Other", "Application"], None)?;
     assert_eq!(
@@ -215,14 +226,7 @@ printf 'Fixture\n'
         &app,
         fs::read_to_string(&app)?.replace("Chosen Viewer", "Updated Viewer"),
     )?;
-    click_label_in(
-        &id,
-        evidence,
-        &["Estimate.pdf"],
-        None,
-        Some((230, 112, 515, 155)),
-        "3",
-    )?;
+    click_file("3")?;
     click_label(&id, evidence, &["Open", "With"], None)?;
     label_position(&id, evidence, &["Updated", "Viewer"], None)?;
     assert_eq!(
@@ -234,21 +238,9 @@ printf 'Fixture\n'
         "editing a desktop entry invalidated cached choices"
     );
     xd(&["key", "Escape"])?;
-    let (x, y) = label_position(&id, evidence, &["Estimate.pdf"], Some((230, 110, 510, 150)))?;
-    let x = x.to_string();
-    let y = y.to_string();
-    xd(&[
-        "mousemove",
-        "--window",
-        &id,
-        &x,
-        &y,
-        "click",
-        "1",
-        "key",
-        "ctrl+a",
-    ])?;
-    xd(&["mousemove", "--window", &id, &x, &y, "click", "3"])?;
+    click_file("1")?;
+    xd(&["key", "ctrl+a"])?;
+    click_file("3")?;
     label_position(
         &id,
         evidence,
@@ -256,7 +248,13 @@ printf 'Fixture\n'
         Some((313, 139, 435, 200)),
     )?;
     capture(&id, evidence, "multi-selection.png")?;
-    assert!(!crate::window_words(&id, evidence)?.contains("Open With"));
+    let menu_words = crate::window_words(&id, evidence)?;
+    for label in ["Open With", "Get Info", "Rename"] {
+        assert!(
+            !menu_words.contains(label),
+            "{label} appeared for several selected items"
+        );
+    }
     fs::write(
         evidence.join("open-with.json"),
         serde_json::to_vec_pretty(&json!({
@@ -266,6 +264,7 @@ printf 'Fixture\n'
             "desktopEntryEditsInvalidateCache": true,
             "singleFileMenuOrder": true,
             "openWithAbsentForMultiSelection": true,
+            "getInfoAndRenameAbsentForMultiSelection": true,
             "menuOrder": ["Default Viewer (Default)", "Chosen Viewer", "Other Application…"],
             "chosenApplicationReceivedSelectedPdf": true,
             "portalPickedDesktopEntryReceivedSelectedPdf": true

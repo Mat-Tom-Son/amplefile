@@ -687,6 +687,7 @@ impl Render for FileTabs {
                     div()
                         .id(("folder-tab", i))
                         .flex()
+                        .items_center()
                         .min_w(px(85.))
                         .max_w(px(205.))
                         .flex_1()
@@ -694,7 +695,7 @@ impl Render for FileTabs {
                         .rounded_md()
                         .map(|d| {
                             if i == self.active {
-                                d.filled_feedback(rgb(Color::ButtonHover))
+                                d.filled_feedback(rgb(Color::Button))
                             } else {
                                 d.control_feedback()
                             }

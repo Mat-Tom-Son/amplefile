@@ -137,7 +137,7 @@ impl Engine {
     }
     pub fn migrate_image_provider_key(&self, provider: &str) -> io::Result<bool> {
         provider_name(provider)?;
-        let _write = lock(&self.inner.image_keys);
+        let _io = lock(&self.inner.image_key_io);
         let state = &self.inner.store.base;
         let path = image_keyring::marker(state, provider);
         if path.try_exists()? {
@@ -147,6 +147,7 @@ impl Engine {
             return Ok(false);
         };
         save_migrated_key(state, provider, &key)?;
+        lock(&self.inner.image_keys).remove(provider);
         Ok(true)
     }
 
@@ -154,10 +155,10 @@ impl Engine {
         &self,
         provider: &str,
     ) -> io::Result<Option<zeroize::Zeroizing<String>>> {
-        let mut fallback = lock(&self.inner.image_keys);
+        let _io = lock(&self.inner.image_key_io);
         let state = &self.inner.store.base;
-        if let Some(key) = fallback.get(provider) {
-            return Ok(Some(key.clone()));
+        if let Some(key) = lock(&self.inner.image_keys).get(provider).cloned() {
+            return Ok(Some(key));
         }
         if image_keyring::slot(state, provider)?.is_some() {
             return image_keyring::get(state, provider);
@@ -167,7 +168,7 @@ impl Engine {
             && save_migrated_key(state, provider, key).is_err()
         {
             // An unavailable secret store need not discard the already unlocked key.
-            fallback.insert(provider.to_owned(), key.clone());
+            lock(&self.inner.image_keys).insert(provider.to_owned(), key.clone());
         }
         Ok(key)
     }
@@ -178,10 +179,10 @@ impl Engine {
         if key.is_some_and(|v| v.is_empty() || v.len() > 8192 || v.chars().any(char::is_control)) {
             return Err(invalid("Enter a valid API key."));
         }
-        let mut fallback = lock(&self.inner.image_keys);
+        let _io = lock(&self.inner.image_key_io);
         let base = &self.inner.store.base;
         image_keyring::set(base, provider, key)?;
-        fallback.remove(provider);
+        lock(&self.inner.image_keys).remove(provider);
         Ok(())
     }
     pub(super) fn picture_model(&self, requested: &Value) -> io::Result<Value> {

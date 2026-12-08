@@ -248,6 +248,7 @@ struct Inner {
     activity: Arc<Mutex<activity::Activity>>,
     claude_login: Mutex<Option<String>>,
     catalog_stale: AtomicBool,
+    image_key_io: Mutex<()>,
     image_keys: Mutex<HashMap<String, zeroize::Zeroizing<String>>>,
     computer: amplefile_computer::ComputerControl,
     pi_extension: pi_extension::Cache,
@@ -333,6 +334,7 @@ impl Engine {
                 activity: Default::default(),
                 claude_login: Mutex::default(),
                 catalog_stale: AtomicBool::new(false),
+                image_key_io: Mutex::default(),
                 image_keys: Mutex::default(),
                 computer: amplefile_computer::ComputerControl::for_profile(&store.base),
                 pi_extension: Default::default(),
@@ -830,7 +832,6 @@ impl Engine {
         let Some(active) = state.active.get(&id) else {
             return;
         };
-        self.inner.computer.close(&id.to_string());
         let asking = active.asking;
         let mut record = active.record.clone();
         record.status = if asking {
@@ -889,6 +890,7 @@ impl Engine {
         let follow = !state.shutting_down;
         self.inner.drained.notify_all();
         drop(state);
+        self.inner.computer.close(&id.to_string());
         if follow {
             self.deliver_queued_answers(folder.as_deref(), &chat);
             self.follow(id);

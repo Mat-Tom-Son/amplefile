@@ -6,7 +6,9 @@ mod output;
 mod wait;
 use amplefile_core::{ConnectedFolder, Registry};
 use amplefile_engine::Harness;
-use amplefile_host::{CliFile, FolderAct, HostClient, Surface};
+use amplefile_host::{
+    CliFile, FolderAct, HostClient, Surface, normalize_cli_request_id, normalize_receipt_target,
+};
 use clap::{Args, CommandFactory, Parser, Subcommand};
 use conversation::Chat;
 use serde_json::{Value, json};
@@ -105,7 +107,7 @@ struct OptionalScope {
 }
 #[derive(Args)]
 struct ReceiptId {
-    #[arg(long, value_parser = request_id)]
+    #[arg(long, value_parser = normalize_cli_request_id)]
     request_id: Option<Uuid>,
 }
 impl ReceiptId {
@@ -347,42 +349,11 @@ enum Requests {
 #[derive(Subcommand)]
 enum Receipts {
     Show {
-        #[arg(long, value_parser = receipt_lookup_id)]
+        #[arg(long, value_parser = normalize_receipt_target)]
         id: String,
         #[command(flatten)]
         receipt: ReceiptId,
     },
-}
-
-fn request_id(value: &str) -> Result<Uuid, &'static str> {
-    let value = value.trim().to_ascii_lowercase();
-    value
-        .parse::<Uuid>()
-        .ok()
-        .filter(|id| {
-            id.hyphenated().to_string() == value
-                && matches!(value.as_bytes()[14], b'1'..=b'8')
-                && matches!(value.as_bytes()[19], b'8' | b'9' | b'a' | b'b')
-        })
-        .ok_or("--request-id must be a UUID.")
-}
-
-fn receipt_lookup_id(value: &str) -> Result<String, &'static str> {
-    let value = value.trim();
-    if let Ok(id) = request_id(value) {
-        return Ok(id.to_string());
-    }
-    if value.len() <= 256
-        && !value.chars().any(char::is_control)
-        && let Some((prefix @ ("settings" | "work-ui"), suffix)) = value.split_once(':')
-        && !suffix.is_empty()
-    {
-        return Ok(match request_id(suffix) {
-            Ok(id) => format!("{prefix}:{id}"),
-            Err(_) => value.to_owned(),
-        });
-    }
-    Err("Provide a UUID or a Settings or Work UI receipt id of up to 256 bytes.")
 }
 
 #[derive(Subcommand)]

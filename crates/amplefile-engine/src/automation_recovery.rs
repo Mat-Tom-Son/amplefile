@@ -3,7 +3,7 @@
 use super::{Automations, record, stamp};
 use crate::{
     Uuid,
-    automation_declaration::{digest, field, normalize},
+    automation_declaration::{digest, field, normalize_stored},
     invalid, lock, now, store,
 };
 use serde_json::{Value, json};
@@ -56,7 +56,7 @@ impl Automations {
                     "Disable this Automation and let its run finish before deleting it.",
                 ));
             }
-            if digest(&normalize(row["declaration"].clone())?)? != row["digest"] {
+            if digest(&normalize_stored(row["declaration"].clone())?)? != row["digest"] {
                 return Err(invalid("The recorded Automation digest changed."));
             }
             let result = json!({"automationId":id,"deleted":true,"digest":row["digest"],"finalHealth":row["health"]});
@@ -111,7 +111,7 @@ impl Automations {
             ));
         }
         let original = &claim["record"];
-        let d = normalize(original["declaration"].clone())?;
+        let d = normalize_stored(original["declaration"].clone())?;
         let id = field(&d, "id")?;
         let sum = digest(&d)?;
         if original["digest"] != sum {
@@ -143,5 +143,89 @@ impl Automations {
         claim["restored"] = result.clone();
         save(&path, &claim)?;
         Ok(result)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Engine, automation_declaration::normalize};
+
+    #[test]
+    fn an_older_declaration_keeps_its_paths_and_digest_through_delete_and_restore() {
+        let fixture = tempfile::tempdir().unwrap();
+        let profile = fixture.path().join("profile");
+        let source = fixture.path().join("source");
+        let destination = fixture.path().join("destination");
+        fs::create_dir(&source).unwrap();
+        fs::create_dir(&destination).unwrap();
+        let from = amplefile_core::Registry::connect(&profile, &source).unwrap();
+        let to = amplefile_core::Registry::connect(&profile, &destination).unwrap();
+        let id = "automation-legacy-copy";
+        let declaration = json!({
+            "kind": "amplefile.automation",
+            "version": 1,
+            "id": id,
+            "createdAt": "2026-01-01T00:00:00.000Z",
+            "createdBy": "human",
+            "title": "Copy Notes",
+            "trigger": {"kind": "manual"},
+            "steps": [{
+                "kind": "files",
+                "id": "copy",
+                "fromConnectedFolder": from.id,
+                "from": {"kind": "paths", "paths": ["notes:old.md"]},
+                "toConnectedFolder": to.id,
+                "to": "incoming"
+            }]
+        });
+        assert!(normalize(declaration.clone()).is_err());
+        let sum = digest(&declaration).unwrap();
+        let authority = profile.join("automations/automations.json");
+        fs::create_dir_all(authority.parent().unwrap()).unwrap();
+        save(
+            &authority,
+            &json!({
+                "schemaVersion": 3,
+                "automations": [{
+                    "declaration": declaration,
+                    "digest": sum,
+                    "health": "disabled",
+                    "grants": [{
+                        "digest": sum,
+                        "requestId": Uuid::new_v4(),
+                        "enabledAt": "2026-01-01T00:00:00.000Z",
+                        "surface": "cli"
+                    }]
+                }]
+            }),
+        )
+        .unwrap();
+        let engine = Engine::open_with_programs(&profile, Default::default()).unwrap();
+        let automations = Automations::open(&profile, engine.clone()).unwrap();
+        let deletion = Uuid::new_v4();
+        assert_eq!(
+            automations.delete(deletion, "cli", id).unwrap()["digest"],
+            sum
+        );
+        assert!(automations.show(id).is_err());
+        drop(automations);
+
+        let automations = Automations::open(&profile, engine).unwrap();
+        let restore = Uuid::new_v4();
+        let result = automations
+            .restore_deleted(restore, "cli", deletion)
+            .unwrap();
+        assert_eq!(result["digest"], sum);
+        assert_eq!(
+            automations
+                .restore_deleted(restore, "cli", deletion)
+                .unwrap(),
+            result
+        );
+        let row = automations.show(id).unwrap();
+        assert_eq!(row["declaration"], declaration);
+        assert_eq!(row["health"], "disabled");
+        assert_eq!(row["grants"], json!([]));
     }
 }
