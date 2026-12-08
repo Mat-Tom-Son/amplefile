@@ -82,6 +82,8 @@ mod views;
 mod window_book;
 #[cfg(target_os = "linux")]
 mod window_titlebar;
+#[cfg(target_os = "linux")]
+mod application_menu;
 
 use amplefile_core::{ConnectedFolder, FileEntry, state_root};
 use gpui::{
@@ -875,6 +877,9 @@ fn main() {
             KeyBinding::new(&format!("{cmd}-l"), FocusChat, None),
             KeyBinding::new(&format!("{cmd}-,"), settings::OpenSettings, None),
         ]);
+        #[cfg(target_os = "linux")]
+        application_menu::bind(cx);
+        #[cfg(not(target_os = "linux"))]
         cx.set_menus(vec![
             Menu {
                 name: "AmpleFile".into(),

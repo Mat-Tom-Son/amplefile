@@ -665,7 +665,7 @@ impl Render for FileTabs {
                         .rounded_full()
                         .bg(rgb(Color::BrandSignal)),
                 );
-            body = body.child(crate::window_titlebar::titlebar(
+            body = crate::application_menu::window_actions(body).child(crate::window_titlebar::titlebar(
                 _window,
                 cx,
                 badge,
