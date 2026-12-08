@@ -78,7 +78,7 @@ fn chat_dialogs(d: &Display, id: u32, log: &Path, mode: &str, reduced: bool) -> 
         "saved exact replacement chat title",
     )?;
     wait(|| Ok(backdrop()? == rename[0].1), "dismissed rename")?;
-    let (x, y) = menu("New title", "Delete Chat")?;
+    let (x, y) = menu("New title", "Delete…")?;
     let delete = watch(backdrop, || d.click(id, x, y))?;
     expect_entrance(&delete, "Delete Chat", mode, reduced)?;
     d.click(id, 330, 300)?;
