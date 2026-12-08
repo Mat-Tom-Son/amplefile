@@ -24,19 +24,13 @@ fn trial(d: &Display, binary: &Path, reduced: bool) -> Result<Value> {
     let id = id.unwrap();
     d.first_frame(id, "first file window paint")?;
     d.prepare(id)?;
-    // Measure from the actual tabs and scan above their text.
-    let (x, y, _, _) = d.control_bounds(id, "page tab", "Info")?;
-    let history = d.control_bounds(id, "page tab", "History")?;
-    let distance = history.0 - x;
-    let thumb = || {
-        d.color_x(
-            id,
-            x,
-            y + 3,
-            (distance + history.2) as u16,
-            [0x4c, 0x47, 0x47],
-        )
-    };
+    // A single tab-list rectangle avoids mixing separately sampled tab bounds
+    // while the file window settles on its final layout.
+    let (x, y, width, _) = d.control_bounds(id, "page tab list", "Panel")?;
+    let (history_x, history_y) = d.control_center(id, "page tab", "History")?;
+    const TRACK_INSET: i16 = 2;
+    let distance = ((width - 2 * TRACK_INSET) / 2) as usize;
+    let thumb = || d.color_x(id, x, y + TRACK_INSET + 3, width as u16, [0x4c, 0x47, 0x47]);
     wait(
         || Ok(thumb()?.is_some_and(|x| x < 60)),
         "Info thumb painted",
@@ -44,7 +38,7 @@ fn trial(d: &Display, binary: &Path, reduced: bool) -> Result<Value> {
     let initial = thumb()?.ok_or("Info thumb disappeared")?;
     let mut trace = vec![(0, initial)];
     let start = Instant::now();
-    d.click(id, history.0 + history.2 / 2, history.1 + history.3 / 2)?;
+    d.click(id, history_x, history_y)?;
     d.point_at(id, 600, 650)?;
     for tick in 1..=120 {
         sleep((start + Duration::from_millis(tick * 5)).saturating_duration_since(Instant::now()));
@@ -56,11 +50,11 @@ fn trial(d: &Display, binary: &Path, reduced: bool) -> Result<Value> {
     }
     let reached = trace
         .last()
-        .is_some_and(|&(elapsed, x)| x == initial + distance as usize && elapsed < 550);
+        .is_some_and(|&(elapsed, x)| x == initial + distance && elapsed < 550);
     let progressed = trace.windows(2).all(|pair| pair[0].1 < pair[1].1);
     if !reached || !progressed || (reduced && trace.len() != 2) || (!reduced && trace.len() < 4) {
         return Err(
-            format!("Unexpected segmented-control pixels, reduced={reduced}: {trace:?}").into(),
+            format!("Unexpected segmented-control pixels, reduced={reduced}, expected travel {distance}: {trace:?}").into(),
         );
     }
     // GPUI intentionally presents its current scene for one second after input.
@@ -76,7 +70,7 @@ fn trial(d: &Display, binary: &Path, reduced: bool) -> Result<Value> {
         );
     }
     Ok(
-        json!({"reducedMotion": reduced, "edgeChangesMsAndPx": trace, "idleSampleMs": 1600, "idleFrames": idle}),
+        json!({"reducedMotion": reduced, "edgeChangesMsAndPx": trace, "expectedTravelPx": distance, "idleSampleMs": 1600, "idleFrames": idle}),
     )
 }
 
