@@ -161,8 +161,12 @@ pub fn scenario(ev: &Path) -> Result<()> {
         return Err("Trash keyboard commands changed its backing folder".into());
     }
 
+    accessibility
+        .find(atspi::Role::ListItem, "Field notes.txt")?
+        .grab_focus(&bus)?;
     xd(&["key", "Delete"])?;
-    label_position(&id, ev, &["Cancel"], Some((400, 160, 870, 330)))?;
+    accessibility.find(atspi::Role::Button, "Cancel")?;
+    accessibility.find(atspi::Role::Button, "Delete Immediately")?;
     capture(&id, ev, "trash-confirm.png")?;
     xd(&["key", "Escape"])?;
     only_owned(&host, &[notes.clone(), budget.clone()])?;
@@ -206,7 +210,8 @@ pub fn scenario(ev: &Path) -> Result<()> {
     only_owned(&host, &[notes.clone(), budget.clone()])?;
     press("Field notes.txt")?;
     press("Delete Immediately…")?;
-    label_position(&id, ev, &["Cancel"], Some((400, 160, 870, 330)))?;
+    accessibility.find(atspi::Role::Button, "Cancel")?;
+    accessibility.find(atspi::Role::Button, "Delete Immediately")?;
     xd(&["key", "Return"])?;
     wait_until(
         || listing(&host).is_ok_and(|l| l.total_items == 1),
