@@ -361,7 +361,7 @@ fn preserve_intent(intent: &Value) -> bool {
         && intent["managedBase"].is_null()
         && intent["managedRootIdentity"].is_null()
         && intent["managedRootClaimed"] == false
-        && intent["phase"] == "requested"
+        && matches!(intent["phase"].as_str(), Some("requested" | "app-state-removed"))
 }
 fn finish_unregistration(state: &Path, lease: &OwnedFd, intent: &Value) -> io::Result<()> {
     let (mut registry, data) = registry_data(state)?;

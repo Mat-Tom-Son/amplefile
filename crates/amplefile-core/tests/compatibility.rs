@@ -487,3 +487,36 @@ fn recents_retains_released_lexical_order_for_equal_times_and_skips_linked_stand
     assert_eq!(names, want);
     Ok(())
 }
+
+#[test]
+fn legacy_app_state_removed_intent_finishes_without_erasing_the_linked_folder() -> io::Result<()> {
+    let temp = tempdir()?;
+    let state = temp.path().join("profile");
+    let folder = mkdir(temp.path(), "Project");
+    let f = Registry::connect(&state, &folder)?;
+    fs::write(folder.join("notes.txt"), "portable bytes")?;
+    let cache = state_for(&state, &folder);
+    fs::create_dir_all(&cache)?;
+    fs::write(cache.join("cache"), "old local state")?;
+    let registry_file = state.join(REGISTRY);
+    let mut raw: Value = serde_json::from_slice(&fs::read(&registry_file)?)?;
+    raw["pendingRemovals"] = json!([{
+        "connectedFolderId": f.id,
+        "connectedFolderRoot": folder,
+        "storage": "linked",
+        "phase": "app-state-removed",
+        "managedBase": null,
+        "managedRootIdentity": null,
+        "managedRootClaimed": false,
+        "transactionId": "space-removal_4d12af4f-3b1d-4332-862b-47ea62c04a39"
+    }]);
+    fs::write(&registry_file, serde_json::to_vec(&raw)?)?;
+    amplefile_core::recover_folder_edits(&state)?;
+    let recovered: Value = serde_json::from_slice(&fs::read(&registry_file)?)?;
+    assert_eq!(recovered["connectedFolders"], json!([]));
+    assert_eq!(recovered["pendingRemovals"], json!([]));
+    assert!(!cache.exists());
+    assert_eq!(fs::read(folder.join("notes.txt"))?, b"portable bytes");
+    assert_eq!(Registry::connect(&state, &folder)?.id, f.id);
+    Ok(())
+}
