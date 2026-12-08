@@ -153,3 +153,61 @@ fn interval_run_takes_an_owed_folder_baseline_before_copying() -> io::Result<()>
     engine.shutdown();
     Ok(())
 }
+
+#[test]
+fn suspension_interrupts_active_runs_and_resumes_each_due_slot_once() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let profile = temp.path().join("state");
+    let source = temp.path().join("source");
+    let destination = temp.path().join("destination");
+    fs::create_dir(&source)?;
+    fs::create_dir(&destination)?;
+    fs::write(source.join("item.txt"), b"scheduled input")?;
+    let a = Registry::connect(&profile, &source)?;
+    let b = Registry::connect(&profile, &destination)?;
+    let engine = Engine::open_with_programs(&profile, HashMap::new())?;
+    let service = Automations::open(&profile, engine.clone())?;
+    let doc = json!({
+        "kind":"amplefile.automation","version":5,"id":"automation-powerslot","createdBy":"human",
+        "createdAt":"2025-01-01T00:00:00.000Z","title":"Deliver scheduled input",
+        "trigger":{"kind":"interval","intervalMinutes":1},
+        "steps":[{"kind":"files","id":"copy","fromConnectedFolder":a.id,"from":{
+            "kind":"paths","paths":["item.txt"]},"toConnectedFolder":b.id,"to":"Inbox"}]
+    });
+    let pinned = Automations::declaration(doc.clone())?;
+    let row = service.enable(Uuid::new_v4(), "cli", doc, field(&pinned, "digest")?)?;
+    let id = "automation-powerslot";
+    amplefile_core::save_checkpoint(&profile, &b, None)?;
+    let dest_state = fs::read_dir(profile.join("state/connected-folders"))?
+        .find_map(|row| row.ok().filter(|row| row.file_name().to_string_lossy().starts_with("destination-")))
+        .unwrap();
+    let lock_file = File::open(dest_state.path().join("history"))?;
+    lock_file.lock()?;
+    let active = service.run(Uuid::new_v4(), "cli", id)?;
+    let run = field(&active, "runId")?;
+    service.suspend_locked(&mut lock(&service.inner.state));
+    lock_file.unlock()?;
+    let limit = std::time::Instant::now() + Duration::from_secs(5);
+    while service.run_status(run)?["outcome"] == "accepted" {
+        assert!(std::time::Instant::now() < limit);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(service.run_status(run)?["outcome"], "interrupted");
+    let wake = millis(&row["lastScheduledAt"]).unwrap() + 61_000;
+    service.tick_one(&row, wake)?;
+    assert!(service.run(Uuid::new_v4(), "cli", id).is_err());
+    assert_eq!(service.receipts(Some(id))?.iter().filter(|r| r["scope"] == "run").count(), 2);
+    service.resume_locked(&mut lock(&service.inner.state), wake);
+    service.tick_one(&row, wake)?;
+    let receipts = service.receipts(Some(id))?;
+    let catchup = receipts.iter().find(|r| r["outcome"] == "accepted" && r["cause"]["kind"] == "resume")
+        .expect("the missed slot starts as a resume run");
+    wait_for_run(&service, field(catchup, "runId")?)?;
+    service.tick_one(&row, wake + 1)?;
+    assert_eq!(service.receipts(Some(id))?.iter().filter(|r| {
+        r["outcome"] == "accepted" && r["cause"]["kind"] == "resume"
+    }).count(), 1);
+    service.shutdown();
+    engine.shutdown();
+    Ok(())
+}

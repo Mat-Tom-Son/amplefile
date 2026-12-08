@@ -1007,6 +1007,15 @@ fn serve_with_owner(root: &Path, desktop_lease: Option<Arc<fs::File>>) -> io::Re
         peers: AtomicUsize::new(0),
     });
     server.queue_changed();
+    #[cfg(target_os = "linux")]
+    let power_watch = {
+        let owner = Arc::downgrade(&server);
+        server.automations.power_watch(move || {
+            if let Some(owner) = owner.upgrade() {
+                owner.scheduler.wake();
+            }
+        }).ok()
+    };
     let owner = Arc::clone(&server);
     let scheduler = thread::Builder::new()
         .name("amplefile-automations".into())
@@ -1058,6 +1067,8 @@ fn serve_with_owner(root: &Path, desktop_lease: Option<Arc<fs::File>>) -> io::Re
     server.scheduler.wake();
     let _ = scheduler.join();
     let _ = retention.join();
+    #[cfg(target_os = "linux")]
+    drop(power_watch);
     index.shutdown();
     server.automations.shutdown();
     server.engine.shutdown();

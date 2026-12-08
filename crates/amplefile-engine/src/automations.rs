@@ -100,6 +100,7 @@ struct Active {
     folders: BTreeSet<String>,
     cancel: Arc<AtomicBool>,
     turn: Option<Uuid>,
+    interrupted: bool,
 }
 struct ChatCheckpoints {
     folder: ConnectedFolder,
@@ -143,6 +144,8 @@ struct State {
     watch: HashMap<String, Watch>,
     watch_epoch: u64,
     suspended_ms: Option<u64>,
+    suspended: bool,
+    missed_through: u64,
     quitting: bool,
 }
 #[path = "automation_history.rs"]
@@ -176,6 +179,8 @@ impl Automations {
                     watch: HashMap::new(),
                     watch_epoch: 0,
                     suspended_ms: suspend_offset(),
+                    suspended: false,
+                    missed_through: now(),
                     quitting: false,
                 }),
                 drained: Condvar::new(),
@@ -518,6 +523,7 @@ impl Automations {
     }
     pub fn run(&self, receipt: Uuid, surface: &str, id: &str) -> io::Result<Value> {
         self.ensure_operational()?;
+        self.observe_resume(suspend_offset());
         let mut cause = json!({"kind":"run-now","requestId":receipt});
         if surface != "cli" {
             cause["surface"] = surface.into();
@@ -577,6 +583,9 @@ impl Automations {
         }
         let row = record(&state.file, id)?.clone();
         self.exact(&row)?;
+        if state.suspended {
+            return Err(io::Error::new(io::ErrorKind::WouldBlock, "Automation scheduling is suspended."));
+        }
         self.check_models(&row["declaration"])?;
         let overlaps = state.active.values().any(|a| a.automation == id);
         if overlaps && cause["kind"] == "run-now" && !state.quitting {
@@ -643,6 +652,7 @@ impl Automations {
                     .collect(),
                 cancel: cancel.clone(),
                 turn: None,
+                interrupted: false,
             },
         );
         for w in state.watch.values_mut() {
@@ -678,7 +688,8 @@ impl Automations {
             if cancel.load(Ordering::Acquire) || failure.is_some() {
                 hop["outcome"] = "skipped".into();
                 hop["detail"] = if cancel.load(Ordering::Acquire) {
-                    if lock(&self.inner.state).quitting {
+                    let state = lock(&self.inner.state);
+                    if state.quitting || state.active.get(run).is_some_and(|active| active.interrupted) {
                         "The run was interrupted before this hop.".into()
                     } else {
                         "The run was stopped before this hop.".into()
@@ -949,7 +960,7 @@ impl Automations {
             .get(run)
             .is_some_and(|a| a.cancel.load(Ordering::Acquire));
         r["startedAt"] = r["at"].clone();
-        r["outcome"] = if state.quitting {
+        r["outcome"] = if state.quitting || state.active.get(run).is_some_and(|active| active.interrupted) {
             "interrupted"
         } else if stop {
             "stopped"
@@ -1019,11 +1030,27 @@ impl Automations {
         let old = st.suspended_ms.replace(offset);
         // Suspend-inclusive time advances during sleep. Monotonic time and a
         // wall-clock adjustment do not make an observer miss its baseline.
-        if old.is_none_or(|old| offset.saturating_sub(old) < 20) {
+        if st.suspended || old.is_none_or(|old| offset.saturating_sub(old) < 20) {
             return;
         }
+        self.suspend_locked(&mut st);
+        self.resume_locked(&mut st, now());
+    }
+
+    fn suspend_locked(&self, st: &mut State) {
+        if st.suspended || st.quitting {
+            return;
+        }
+        st.suspended = true;
         st.watch_epoch = st.watch_epoch.wrapping_add(1);
-        let State { file, watch, .. } = &mut *st;
+        let State { file, watch, active, .. } = st;
+        for run in active.values_mut() {
+            run.interrupted = true;
+            run.cancel.store(true, Ordering::Release);
+            if let Some(task) = run.turn {
+                let _ = self.inner.engine.stop(task);
+            }
+        }
         for row in file["automations"].as_array().into_iter().flatten() {
             let declaration = &row["declaration"];
             let trigger = &declaration["trigger"];
@@ -1033,6 +1060,32 @@ impl Automations {
                 watch.entry(id.to_owned()).or_default().begin_gap("asleep", trigger["ifMissed"] == "run");
             }
         }
+    }
+
+    fn resume_locked(&self, st: &mut State, ms: u64) {
+        if st.suspended && !st.quitting {
+            st.suspended = false;
+            st.missed_through = ms;
+            st.suspended_ms = suspend_offset();
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn power_watch(
+        &self,
+        on_resume: impl Fn() + Send + 'static,
+    ) -> io::Result<crate::automation_power::PowerWatch> {
+        let service = self.clone();
+        crate::automation_power::PowerWatch::start(move |sleeping| {
+            let mut state = lock(&service.inner.state);
+            if sleeping {
+                service.suspend_locked(&mut state);
+            } else {
+                service.resume_locked(&mut state, now());
+                drop(state);
+                on_resume();
+            }
+        })
     }
 
     /// Poll from the app-lifetime host. One call takes at most one due slot
@@ -1090,6 +1143,7 @@ impl Automations {
             "interval" | "at" => {
                 let mut state = lock(&self.inner.state);
                 if state.quitting
+                    || state.suspended
                     || state.active.len() >= crate::limits::RUNNING_AUTOMATIONS
                     || state.active.values().any(|a| a.automation == id)
                 {
@@ -1118,7 +1172,7 @@ impl Automations {
                         return Ok(());
                     }
                     let slot = stamp(when);
-                    if ms > when + 60000 && trigger["ifMissed"] == "skip" {
+                    if when <= state.missed_through && trigger["ifMissed"] == "skip" {
                         current["health"] = "completed".into();
                         let missed = format!("missed-{id}-{when}");
                         current["atOccurrence"] =
@@ -1127,17 +1181,19 @@ impl Automations {
                         self.append(json!({"scope":"run","outcome":"skipped","automationId":id,"runId":missed,"digest":row["digest"],"cause":{"kind":"resume","slotAt":slot}}))?;
                         self.save(&next)?;
                         state.file = next;
+                        self.append(json!({"scope":"automation","outcome":"completed","automationId":id,"digest":row["digest"],"runId":missed}))?;
                         return Ok(());
                     }
 
                     when
                 };
+                let kind = if slot <= state.missed_through { "resume" } else { "scheduled" };
                 let slot = stamp(slot);
                 return self
                     .admit_locked(
                         occurrence(&slot),
                         id,
-                        json!({"kind":"scheduled","slotAt":slot}),
+                        json!({"kind":kind,"slotAt":slot}),
                         state,
                     )
                     .map(|_| ());
@@ -1146,7 +1202,7 @@ impl Automations {
                 let folder = self.folder(field(trigger, "connectedFolder")?)?;
                 let epoch = {
                     let mut st = lock(&self.inner.state);
-                    if st.quitting {
+                    if st.quitting || st.suspended {
                         return Ok(());
                     }
                     if !st.active.is_empty() {

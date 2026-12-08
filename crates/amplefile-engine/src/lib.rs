@@ -12,6 +12,8 @@ mod automation_declaration;
 mod automation_message;
 mod automation_watch;
 mod automations;
+#[cfg(target_os = "linux")]
+mod automation_power;
 pub mod limits;
 pub use attachments::{Attachment,worker_file_references};
 pub use automations::Automations;
