@@ -1,6 +1,6 @@
 //! One revisioned, session-local follow-up for a running Worker Chat.
 use crate::{
-    HostClient, Server, Surface,
+    ChatAdmission, HostClient, Server, Surface,
     wire::{Command, Response},
 };
 use amplefile_engine::{ChatBusy, TurnRequest, TurnStatus};
@@ -324,6 +324,7 @@ impl Server {
                 None,
                 &draft.attachments,
                 &draft.addressed_connected_folder_ids,
+                ChatAdmission::FollowUp,
             );
             match &admission {
                 Ok(_) => accepted = true,

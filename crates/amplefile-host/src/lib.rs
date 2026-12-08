@@ -558,6 +558,11 @@ impl HostClient {
     }
 }
 
+enum ChatAdmission {
+    Send,
+    FollowUp,
+}
+
 struct Server {
     chat_queues: Mutex<chat_queue::Queues>,
     file_undo: Mutex<window_undo::Tokens>,
@@ -698,7 +703,7 @@ impl Server {
             Command::Stop{id,receipt_id,surface}=>self.perform(receipt_id,"chat.abort",surface,||self.engine.stop(id)),
             Command::Start { request, surface, expected, attachments, addressed_connected_folder_ids } => {
                 self.perform(request.id, "chat.send", surface, || {
-                    self.start(request, expected.as_deref(), surface, None, &attachments, &addressed_connected_folder_ids)
+                    self.start(request, expected.as_deref(), surface, None, &attachments, &addressed_connected_folder_ids, ChatAdmission::Send)
                 })
             },
             Command::Register{id,folder,surface,parent}=>self.perform_attributed(id,"connected-folders.register",surface,parent,||{
@@ -805,6 +810,7 @@ impl Server {
         parent: Option<Uuid>,
         attachments: &[String],
         addressed_connected_folder_ids: &[String],
+        admission: ChatAdmission,
     ) -> io::Result<TurnRecord> {
         let _admission = self
             .work_fence
@@ -834,6 +840,11 @@ impl Server {
                 io::ErrorKind::InvalidData,
                 "The Connected Folder identity has changed",
             ));
+        }
+        if matches!(admission, ChatAdmission::FollowUp) {
+            // Chat deletion takes this same reservation exclusively. A queued
+            // continuation can only enter the existing Chat it was written in.
+            amplefile_core::chat_summary(&path, &request.chat_id)?;
         }
         request.cwd = path;
         self.engine.start_worker_message(

@@ -330,14 +330,31 @@ fn settled_delete_removes_only_the_deleted_chats_saved_draft() -> io::Result<()>
     };
     assert_eq!(delete().unwrap_err().kind(), io::ErrorKind::WouldBlock);
     assert!(draft.is_file());
+
+    let follow_up = "this must not recreate a deleted Chat";
+    edit(host, &folder, turn.request.id, message(follow_up, &[]))?;
+    let barrier = profile.peer.join("pause-catalog");
+    fs::write(&barrier, [])?;
     fs::write(profile.peer.join("settle"), [])?;
-    until("the Chat settling before deletion", || {
-        host.get(turn.request.id)
-            .ok()
-            .filter(|r| r.status == TurnStatus::Succeeded)
+    until("the queued send preparing its model", || {
+        profile.peer.join("catalog-entered").is_file().then_some(())
     })?;
     assert!(delete()?["recentlyDeleted"].is_object());
     assert!(!draft.exists());
     assert_eq!(fs::read(other)?, br#"{"text":"An unrelated draft"}"#);
+
+    fs::remove_file(barrier)?;
+    until("the queued send refusing a deleted Chat", || {
+        let queue = host.chat_queue(&folder, CHAT).ok()?;
+        queue.error.is_some().then_some(())
+    })?;
+    assert_eq!(host.list(Some(CHAT))?.len(), 1);
+    assert_eq!(profile.prompts(follow_up), 0);
+    assert_eq!(
+        amplefile_core::chat_summary(&profile.folder, CHAT)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::NotFound,
+    );
     Ok(())
 }
