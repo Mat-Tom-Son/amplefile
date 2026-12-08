@@ -1,14 +1,9 @@
-#[path = "file_list.rs"]
-mod file_list;
-pub(super) use file_list::TypeSelect;
 #[path = "inspector.rs"]
 mod inspector;
-#[path = "toolbar.rs"]
-mod toolbar;
 #[path = "trash_contents.rs"]
 mod trash_contents;
 use super::chat::PanelTab;
-use super::places::{bytes, date, kind_label};
+use super::places::{bytes, kind_label};
 use super::*;
 use crate::appearance::rgb;
 use crate::appearance::theme::Color;

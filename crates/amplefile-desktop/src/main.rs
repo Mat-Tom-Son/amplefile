@@ -31,6 +31,7 @@ mod file_clipboard;
 mod file_delete_dialog;
 mod file_icons;
 mod file_jobs;
+mod file_list;
 mod file_menu;
 mod file_menu_popup;
 mod file_undo;
@@ -77,6 +78,7 @@ mod status_item;
 #[cfg(target_os = "linux")]
 mod still_running_notice;
 mod tabs;
+mod toolbar;
 mod tour;
 mod transcript;
 mod transfers;
@@ -189,7 +191,7 @@ struct FileManager {
     item_info: item_info::SelectedInfo,
     inspector_focus: [FocusHandle; 2],
     hidden: bool,
-    type_select: views::TypeSelect,
+    type_select: file_list::TypeSelect,
     mode: ViewMode,
     sort: Sort,
     descending: bool,
@@ -606,81 +608,6 @@ impl FileManager {
         })
         .detach();
         cx.notify()
-    }
-    fn select(
-        &mut self,
-        index: usize,
-        extend: bool,
-        toggle: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.is_trash() {
-            self.select_trash(index, extend, toggle, window, cx);
-            return;
-        }
-        let Some(entry) = self.entries.get(index) else {
-            return;
-        };
-        self.focus.focus(window);
-        if extend {
-            let anchor = self.anchor.unwrap_or(index).min(self.entries.len() - 1);
-            if !toggle {
-                self.selected.clear();
-            }
-            for e in &self.entries[index.min(anchor)..=index.max(anchor)] {
-                self.selected.insert(e.path.clone());
-            }
-        } else if toggle {
-            if !self.selected.remove(&entry.path) {
-                self.selected.insert(entry.path.clone());
-            }
-            self.anchor = Some(index);
-        } else {
-            self.selected.clear();
-            self.selected.insert(entry.path.clone());
-            self.anchor = Some(index);
-        }
-        let old = self.cursor;
-        self.cursor = Some(index);
-        if self.chat.tab == chat::PanelTab::History {
-            self.show_history(cx);
-        }
-        self.refresh_item_info(cx);
-        let columns = self.columns(window);
-        self.scroll.scroll_to_item(
-            index / columns,
-            if old.is_some_and(|v| index < v) {
-                ScrollStrategy::Top
-            } else {
-                ScrollStrategy::Bottom
-            },
-        );
-        cx.notify();
-    }
-    fn step(&mut self, delta: isize, extend: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_trash() {
-            let next = self.trash.next(delta);
-            self.select_trash(next, extend, false, window, cx);
-            return;
-        }
-        self.step_entries(delta * self.columns(window) as isize, extend, window, cx);
-    }
-    fn step_entries(
-        &mut self,
-        delta: isize,
-        extend: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.entries.is_empty() {
-            return;
-        }
-        let last = self.entries.len() - 1;
-        let next = self.cursor.map_or(if delta < 0 { last } else { 0 }, |i| {
-            i.saturating_add_signed(delta).min(last)
-        });
-        self.select(next, extend, false, window, cx)
     }
     fn open_entry(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(e) = self.entries.get(index) else {

@@ -17,7 +17,7 @@ fn cell(width: f32, column: usize) -> Div {
 }
 
 impl FileManager {
-    pub(super) fn trash_files(&self, mut area: Div, w: &Window, cx: &Context<Self>) -> Div {
+    pub(crate) fn trash_files(&self, mut area: Div, w: &Window, cx: &Context<Self>) -> Div {
         if self.search.open {
             area = area.child(
                 row()

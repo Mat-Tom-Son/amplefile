@@ -1,7 +1,12 @@
 use super::*;
+use crate::appearance::rgb;
+use crate::controls::icon_button;
 use crate::menus::MenuButton;
 use crate::semantics::Description;
+use crate::views::{BLUE, CONTROL, button, icon, row, styled_glyph, with_separator};
 use accesskit::Role;
+use gpui::{Div, FontWeight, div};
+use gpui_component::Placement;
 
 impl FileManager {
     fn toolbar_navigation(&self, cx: &Context<Self>) -> impl IntoElement {
