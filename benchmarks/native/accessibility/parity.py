@@ -313,7 +313,9 @@ def seed(folder, state):
     }))
     (state / "native-window").mkdir()
     (state / "native-window/tour-done.json").write_text("true")
-    (folder / "Parity note.txt").write_text("A queryable fact for the accessibility probe.\n")
+    note = folder / "Parity note.txt"
+    note.write_text("A queryable fact for the accessibility probe.\n")
+    os.utime(note, (1704067200, 1704067200))  # January 1, 2024, UTC
     collisions = folder / "Conflict destination"
     collisions.mkdir()
     (collisions / "Parity note.txt").write_text("Original destination content.\n")
@@ -479,11 +481,26 @@ def dialogs(exe, folder, scratch):
             activate(named("Go to Folder", "button", named("Path", "landmark")))
             path_dialog = named("Go to Folder", "dialog")
             path_field = named("Folder or file path", "combo box", path_dialog)
+            assert path_field.queryComponent().grabFocus()
+            eventually("path field is focused", lambda: focused(path_field))
             assert path_field.queryEditableText().setTextContents(str(folder / "Conflict"))
             completions = named("Completions", "list box", path_dialog)
             option = named("Conflict source", "list item", completions)
+            at.Registry.generateKeyboardEvent(0xFF54, None, at.KEY_SYM)
+            try:
+                eventually("Go to Folder announces the active completion", lambda: any(
+                    node.getRoleName() == "list item" and node.name.startswith("Conflict ") and focused(node)
+                    for node in tree()
+                ))
+            except AssertionError:
+                print([(node.getRoleName(), node.name, selected(node), focused(node))
+                       for node in tree()][:80], file=sys.stderr)
+                raise
             assert all(node.name != "Settings" for node in tree())
-            activate(named("Close Go to Folder", "button", path_dialog))
+            activate(option)
+            named("Conflict source — AmpleFile", "frame")
+            activate(named(folder.name, "button", named("Sidebar", "landmark")))
+            named(f"{folder.name} — AmpleFile", "frame")
             named("Settings", "button", named("Sidebar", "landmark"))
             view = named("View", "panel")
             icons = named("Icons", "toggle button", view)
@@ -498,6 +515,7 @@ def dialogs(exe, folder, scratch):
             eventually("Size sort descending", lambda: header.description == "Descending")
 
             note = named("Parity note.txt", "list item")
+            assert "Plain text, Jan 1, 2024 at 12:00 AM" in note.description, note.description
             activate(note)
             eventually("Preview target selected", lambda: selected(note))
             key("space")
@@ -506,11 +524,19 @@ def dialogs(exe, folder, scratch):
             eventually("Preview closed", lambda: not any(n.name == "Preview of Parity note.txt" for n in tree()))
 
             sidebar = named("Sidebar", "landmark")
+            for section in ("Standard Folders", "Connected Folders", "Drives", "Chats"):
+                named(section, "panel", sidebar)
             assert selected(named(folder.name, "button", sidebar))
             trash_button = named("Trash", "button", sidebar)
             activate(trash_button)
             eventually("only the current sidebar place is selected", lambda:
                        [n.name for n in walk(sidebar) if selected(n)] == ["Trash"])
+            deleted = named("Date Deleted", "column header")
+            assert deleted.description == "Descending", deleted.description
+            by_name = named("Name", "column header")
+            activate(by_name)
+            eventually("Trash Name is the only sorted header",
+                       lambda: by_name.description == "Ascending" and not deleted.description)
             trash_row = named("Private discard.txt", "list item")
             activate(named("Empty Trash…", "button"))
             empty = named("Empty the Trash?", "dialog")
@@ -722,7 +748,7 @@ def chooser(exe, folder, scratch):
         assert filename.queryEditableText().setTextContents("nested/name")
         eventually("invalid filename entered", lambda: value(filename) == "nested/name")
         activate(named("Save", "button", save_window))
-        named("Enter a file name without a slash.", "alert", save_window)
+        named("Enter a file name without a slash.", "notification", save_window)
         assert not save(), "an invalid filename answered the Save request"
         alternative = named("Part10.py", "table row", save_window)
         pointer(alternative, "b1d")
@@ -852,7 +878,6 @@ def chooser_keys(exe, folder, scratch):
     print("Chooser list, filter, path and folder shortcuts passed through AT-SPI keyboard events")
 
 
-
 def caret_idle(exe, folder, scratch):
     sampler = os.environ["AMPLEFILE_WINDOW_CPU_SAMPLER"]
 
@@ -926,6 +951,7 @@ def isolated(mode, exe):
         os.environ["XDG_SESSION_TYPE"] = "x11"
         os.environ["XDG_CURRENT_DESKTOP"] = "KDE"
         os.environ["NO_AT_BRIDGE"] = "0"
+        os.environ["TZ"] = "UTC"
         os.environ.pop("WAYLAND_DISPLAY", None)
         home = scratch / "home"
         folder = home / "Accessibility Folder"
@@ -938,6 +964,19 @@ def isolated(mode, exe):
             with process("/usr/libexec/at-spi2-registryd"), process(
                 "/usr/libexec/at-spi-bus-launcher", "--a11y=1", "--screen-reader=1",
             ):
+                registry = Gio.DBusConnection.new_for_address_sync(
+                    os.environ["AT_SPI_BUS_ADDRESS"],
+                    Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION,
+                    None, None,
+                )
+                try:
+                    eventually("AT-SPI registry owns its private bus name", lambda: registry.call_sync(
+                        "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                        "NameHasOwner", GLib.Variant("(s)", ("org.a11y.atspi.Registry",)), None,
+                        Gio.DBusCallFlags.NONE, 1000, None,
+                    ).unpack()[0])
+                finally:
+                    registry.close_sync(None)
                 eventually("accessibility enabled on the session bus", lambda: portal.call_sync(
                     "org.a11y.Bus", "/org/a11y/bus", "org.freedesktop.DBus.Properties",
                     "Get", GLib.Variant("(ss)", ("org.a11y.Status", "IsEnabled")),

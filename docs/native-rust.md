@@ -47,10 +47,12 @@ Click a segment in the path bar to copy its absolute path. Double-click a folder
 
 Native controls can publish their role, name, state, focus, and activation
 alongside their GPUI element. The description uses the painted control's
-bounds and the command it already invokes. The file window also keeps its
-existing semantic projections for virtualized files, History, Settings, and
-other surfaces that have their own accessibility code. Modal descriptions
-put focus and controls in the active dialog.
+bounds and the command it already invokes. The toolbar, sidebar, folder tabs,
+Search, path bar, Go to Folder, Trash rows, and Worker receipts describe their
+own controls. The file window also has projections for virtualized ordinary
+files and older surfaces. Only the front modal exposes controls and focus.
+The file window and chooser reuse their trees across unchanged paints and
+send AccessKit the nodes whose semantics changed.
 
 **Choose Files in Other Apps** uses the preview's portal backend and its own
 Connected Folder registry. The chooser lists Places and Connected Folders
@@ -58,8 +60,10 @@ beside sortable Name, Date Modified, Size, and Kind columns. The path field
 accepts an absolute path or a path starting with `~`. In the listing,
 Return opens a highlighted folder. Ctrl+Return accepts that folder in a
 folder-selection request. Ctrl+L selects the path field and Ctrl+H toggles
-hidden files. A Save request asks for confirmation before returning an
-existing filename to the calling app.
+hidden files. The file grid exposes its focused row when the arrow keys move.
+Escape closes an open file-type or option dropdown and returns to the
+chooser. A Save request asks for confirmation before returning an existing
+filename to the calling app.
 
 [Linux AT-SPI checks](../benchmarks/native/accessibility/README.md)
 

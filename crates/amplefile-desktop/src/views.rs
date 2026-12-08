@@ -440,7 +440,10 @@ impl FileManager {
             .map(|pane| with_separator(pane, Placement::Right))
             .child(
                 body.children(
-                    chats.map(|chats| chats.children(self.tour.mark(tour::Step::Chats, cx))),
+                    chats.map(|chats| {
+                        Description::new("sidebar-chats-section", Role::Group, "Chats")
+                            .wrap(chats.children(self.tour.mark(tour::Step::Chats, cx)))
+                    }),
                 ),
             )
             .child(
