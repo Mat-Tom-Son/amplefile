@@ -74,7 +74,15 @@ Keyboard navigation in the transcript takes Home, End, Page Up and Page Down. [W
 
 Drag across a reply to select text. The message’s Copy action copies its original Markdown. Click a filename in a Worker paragraph, list, quote or table cell to reveal the file and keep the Chat open. Inline code can name a file. Fenced code stays literal. Its Copy button copies just the code, including indentation and line breaks. AmpleFile checks that the target still belongs to the Connected Folder and is unambiguous when clicked. [Chat layout and file links](../benchmarks/native/product-parity/chat-layout/README.md)
 
-The Engine requests full filesystem access for first and resumed Codex turns and keeps MCP questions enabled. For Claude Code, it negotiates `bypassPermissions` with the installed CLI before sending the prompt. If settings disable bypass, it tries Auto and then Default. The Worker can present a tool confirmation when the active policy requires it. [Installed CLI permission checks](../benchmarks/native/engine/worker-permissions/run.py)
+The Engine requests full filesystem access for first and resumed Codex turns. It declines Codex command, file and MCP approval requests in-band. For Claude Code, it negotiates `bypassPermissions` with the installed CLI before sending the prompt. If settings disable bypass, it tries Auto and then Default. Claude Code permission requests receive a decline with guidance to use `chat ask`. Active Copilot and Antigravity Chats use ACP’s per-call grant in full-access mode. The Engine selects an offered `allow_once` option only for the active session. Live harness questions still appear in their owning Chat. [Installed CLI permission checks](../benchmarks/native/engine/worker-permissions/run.py)
+
+Workers receive the release’s operations, scratch, Role and tool feedback guides, using the preview’s `amplefile-native` command. The AmpleFile Agent receives its own operations guide, including the Computer Control setup pointer. The native standing instructions travel as a harness appendix where supported. System-prompt transport varies by adapter.
+
+The Engine adds the host clock, task and request identities and the applicable History checkpoint before the user's message. A Worker sees the Roles of its directly nested Connected Folders and the Workers named by the composer. Delegation identifies the parent with an opaque handle and carries the assignment and report instruction. The AmpleFile Agent receives the current registry. An accepted answer identifies its question in the new turn’s context. The portable transcript stores the actual message.
+
+An imported Chat, or a Chat whose saved vendor session no longer corresponds to its transcript, continues by sending settled portable user and assistant messages to a fresh harness session. The replay budget is 8 MiB of serialized message records. A Chat above that budget asks the person to start a new Chat. Lower-level transport and selected model context limits can still apply. Worker and AmpleFile Agent attachments keep their explicit references, and selected small UTF-8 files share a 64 KiB inline text budget.
+
+Compact Chat checks the stored model selection and uses its saved session. Pi accepts custom compaction instructions. ACP sessions compact only when their loaded command list offers `/compact`.
 
 Once a Worker reply is saved, the selected provider can name the Chat in a separate request. The sidebar and open Chat share that title. The sidebar Chat Actions menu offers **Rename…** and **Delete…**. A folder tab showing a Chat also offers **Make a Copy**. A manual title takes precedence if the provider answers later.
 
@@ -153,6 +161,16 @@ env -u WAYLAND_DISPLAY AMPLEFILE_TEST_X11_FOCUS="$(command -v xdotool)" \
 
 The separate `vendor_loopback` Engine example exercises real installed provider executables against scripted local model peers. Pass `--product-bin /absolute/path/to/target/release` to include Claude Code's call through the native MCP server and CLI. Its output identifies which vendors actually ran.
 
+## Computer Control on Linux
+
+The person chooses the monitor in the desktop's Wayland chooser. Stop on a controlling turn, screen lock and a sleep notification revoke the grant. A new turn needs a new share. A malformed action or an ordinary helper refusal leaves the grant active. The model uses the current image's pixel coordinates and follows successful actions with their successor image. The tool catalog only offers a Shared Screen root in Wayland sessions. [Wayland qualification](../benchmarks/native/computer-control/wayland-parity.json)
+
+Application observations show a folded outline with up to 150 rendered nodes. On X11, explicit physical clicks and keypresses can activate their observed window. A coordinate action requires an image from that observation. Desktop setup status ages to Last Check Passed after five minutes.
+
+X11 pairs a native window and its accessibility root only when each is the other's unambiguous match in the same process. Ambiguous roots can still use accessibility controls. This protects screenshots and coordinate input from going to another window with the same title.
+
+Computer Control tools refuse fields outside their advertised schema so a misspelled target field cannot change how an action is interpreted. **Take Over** in Settings → Computer Control revokes the selected turn's control and makes that turn's previous references unusable. The rest of its Chat can continue.
+
 ## Build a complete local Fedora bundle
 
 The three application binaries run independently of Electron, Chromium, Node and a local web server. The external harness runs in its vendor-provided runtime. The separate document reader and embedding worker link upstream native libraries. The desktop discovers both helpers and the pinned Granite model beside the Engine. System Tesseract and its English language data support offline OCR. The RPM and DEB declare libsecret for image-provider secure storage. Fedora package dependencies also include the Vulkan loader and XDG desktop utilities.
@@ -191,6 +209,6 @@ A private Sway/Xwayland session rendered on the Radeon 740M. Two runs per app se
 
 ### External coding harnesses and pictures
 
-The Engine gives each accepted harness turn a scoped connection to its product tools. A Worker can ask for a picture, add a verified Chat image to its Connected Folder, and show the resulting file. The direct OpenAI and Google image providers use machine-local OS credential storage. AI Providers manages the keys and AI Models holds the machine-wide image model choice. The installed CLI has no credential-management verbs. [Harness inventories](../benchmarks/native/engine/linux-harness-tools.json) · [Pi tool invocation](../benchmarks/native/engine/linux-pi-mcp.json) · [Picture round trip](../benchmarks/native/accessibility/picture-roundtrip.json)
+The Engine gives each accepted harness turn a scoped connection to its product tools. Pi registers the catalog through a built-in extension attached only to that turn. The installed CLI remains available to the Worker's shell. [Pi tool registration and execution](../benchmarks/native/engine/pi-native-tools/receipt.json) A Worker can ask for a picture, add a verified Chat image to its Connected Folder, and show the resulting file. The direct OpenAI and Google image providers use machine-local OS credential storage. AI Providers manages the keys and AI Models holds the machine-wide image model choice. The installed CLI has no credential-management verbs. [Harness inventories](../benchmarks/native/engine/linux-harness-tools.json) · [Pi tool invocation](../benchmarks/native/engine/linux-pi-mcp.json) · [Picture round trip](../benchmarks/native/accessibility/picture-roundtrip.json)
 
 The private RPM upgrade and AppImage continuation have their own reproducible paths. The platform package checks and Apple-silicon build instructions live with their evidence. [Native package verification](../benchmarks/native/packages/README.md)

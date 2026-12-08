@@ -7,6 +7,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
+
 fn quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\"'\"'"))
 }
@@ -41,8 +42,9 @@ impl Engine {
         } else {
             format!("exec {run}")
         };
+        // The Engine's runtime comes first; the person's own PATH and ~/.local/bin stay reachable.
         Ok(format!(
-            "cd \"$HOME\" && export PATH={} && {command}",
+            "cd \"$HOME\" && export PATH={}:\"$PATH\":\"$HOME/.local/bin\" && {command}",
             quote(&path.to_string_lossy())
         ))
     }
@@ -159,6 +161,7 @@ mod tests {
             let output = Command::new("/bin/sh")
                 .args(args)
                 .env("HOME", home.path())
+                .env("PATH", "/private/inherited/bin")
                 .output()?;
             assert!(output.status.success(), "{:?}", output.stderr);
             outputs.push(String::from_utf8(output.stdout).unwrap());
@@ -167,12 +170,42 @@ mod tests {
         assert_eq!(
             outputs[0],
             format!(
-                "login\\n{}\\n{}\\n",
+                "login\\n{}\\n{}:/private/inherited/bin:{}/.local/bin\\n",
                 home.path().display(),
-                engine.runtime_path()?.to_string_lossy()
+                engine.runtime_path()?.to_string_lossy(),
+                home.path().display()
             )
             .replace("\\n", "\n")
         );
+        assert!(!script.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn setup_terminal_keeps_inherited_path_and_can_find_local_tools() -> io::Result<()> {
+        let scratch = tempfile::tempdir()?;
+        let terminal_home = scratch.path().join("home");
+        let local = terminal_home.join(".local/bin");
+        fs::create_dir_all(&local)?;
+        let utility = local.join("local-fixture-command");
+        fs::write(&utility, b"#!/bin/sh\nprintf 'tool ran\\n'")?;
+        fs::set_permissions(&utility, fs::Permissions::from_mode(0o700))?;
+        let stage = scratch.path().join("stage");
+        fs::create_dir(&stage)?;
+        let script = stage.join("setup.command");
+        // The same PATH prefix terminal_setup_command writes, with a command found only in ~/.local/bin.
+        write_script(
+            &script,
+            "cd \"$HOME\" && export PATH='/engine/runtime':\"$PATH\":\"$HOME/.local/bin\" && exec local-fixture-command",
+        )?;
+        let output = Command::new("/bin/sh")
+            .arg(&script)
+            .env_clear()
+            .env("HOME", &terminal_home)
+            .env("PATH", "/usr/bin:/bin")
+            .output()?;
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "tool ran\n");
         assert!(!script.exists());
         Ok(())
     }

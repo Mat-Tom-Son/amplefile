@@ -17,13 +17,35 @@ fn field<'a>(v: &'a Value, key: &str) -> io::Result<&'a str> {
     })
 }
 fn fail(v: &Value, reason: &str) -> io::Error {
-    io::Error::other(
-        v.as_str()
-            .unwrap_or(reason)
-            .chars()
-            .take(2048)
-            .collect::<String>(),
-    )
+    provider_error(v.as_str().unwrap_or(reason))
+}
+
+pub(super) fn provider_error(message: &str) -> io::Error {
+    use std::sync::LazyLock;
+    static STATUS: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r#"(?i)^\s*(?:[a-z][\w ]{0,40}(?:failed|error):\s*)?(?:HTTP(?:/[\d.]+)?\s+)?(4\d\d|5\d\d)\b|\bAPI error \((4\d\d|5\d\d)\)|\b(4\d\d|5\d\d) status code\b|"(?:code|status|statusCode)"\s*:\s*"?(4\d\d|5\d\d)\b"#)
+            .expect("compiled HTTP status patterns")
+    });
+    let status = STATUS.captures(message).and_then(|capture| {
+        capture
+            .iter()
+            .skip(1)
+            .flatten()
+            .next()?
+            .as_str()
+            .parse::<u16>()
+            .ok()
+    });
+    let error = match status {
+        Some(401) => "The model provider rejected the harness’s sign-in (HTTP 401). Check the AI agent app in Settings → AI Providers, then try again.".to_owned(),
+        Some(402) => "The model provider reported a credit or billing limit (HTTP 402). Check its available credit or reduce the maximum response length before trying again.".to_owned(),
+        Some(403) => "The model provider refused this request for this account (HTTP 403); the account or key may not have access to this model. Choose another model, or check the account's access with the provider.".to_owned(),
+        Some(429) => "The model provider is limiting requests for this account or its usage quota is used up (HTTP 429). Wait before trying again, or choose a model from another provider.".to_owned(),
+        Some(status @ (408 | 500..=599)) => format!("The model provider failed or could not be reached (HTTP {status}). This is usually temporary: try again later, or choose a model from another provider."),
+        Some(status) => format!("The model provider rejected the request as invalid (HTTP {status}) for this model. Sending the same request again will fail the same way; a different model, or a shorter or simpler request, may succeed."),
+        None => message.chars().take(2048).collect(),
+    };
+    io::Error::other(error)
 }
 
 pub fn codex_init(wire: &mut Wire) -> io::Result<Value> {
@@ -78,6 +100,7 @@ pub fn codex(
                 }
                 continue;
             }
+            wire.decline_server_request(&event)?;
             if event["params"]["threadId"] != thread_id {
                 continue;
             }
@@ -216,7 +239,11 @@ pub fn codex(
                             | "imageGeneration"
                     )
                 {
-                    let label = item["tool"].as_str().unwrap_or(kind);
+                    let label = if kind == "imageGeneration" {
+                        "generate_image"
+                    } else {
+                        item["tool"].as_str().unwrap_or(kind)
+                    };
                     let status = if m == "item/started" {
                         "running"
                     } else if item["status"] == "failed" || item["error"].is_object() {
@@ -375,6 +402,9 @@ pub fn claude(
             steerable = true;
         }
         if record.compaction {
+            if message["type"] == "control_request" {
+                wire.decline_server_request(&message)?;
+            }
             if message["type"] == "system" && message["subtype"] == "compact_boundary" {
                 compacted = true;
             }
@@ -493,11 +523,7 @@ pub fn claude(
             Some("control_request") if message["parent_tool_use_id"].as_str().is_some_and(|id| children.iter().any(|c|c.id==id && c.ended.is_none()))
                 && wire.scoped_interaction(&message,message["parent_tool_use_id"].as_str())? => {}
             Some("control_request") if message["parent_tool_use_id"].is_null() && wire.interaction(&message)? => {}
-            Some("control_request") => {
-                return Err(io::Error::other(
-                    "Claude Code requested an interaction this adapter cannot complete.",
-                ));
-            }
+            Some("control_request") => wire.decline_server_request(&message)?,
             _ => {}
         }
     }
@@ -612,6 +638,30 @@ pub fn acp(
             json!({"sessionId":session,"configId":field(option,"id")?,"value":level}),
         )?;
     }
+    if record.compaction {
+        wire.wait_for_acp_compact(&session)?;
+        let request = wire.request(
+            "session/prompt",
+            json!({"sessionId":session,"prompt":[{"type":"text","text":"/compact"}]}),
+        )?;
+        wire.set_cancel(
+            json!({"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":session}}),
+        );
+        let result = loop {
+            let event = wire.next(None)?;
+            if event.get("method").is_none() && event["id"].as_u64() == Some(request) {
+                break process::result(&event)?;
+            }
+            wire.handle_server_request(&event)?;
+        };
+        if result["stopReason"] != "end_turn" {
+            return Err(fail(
+                &result["stopReason"],
+                "This harness did not complete compaction.",
+            ));
+        }
+        return Ok(());
+    }
     let prompt = if standing.is_empty() || system {
         record.request.prompt.clone()
     } else {
@@ -644,7 +694,23 @@ pub fn acp(
     let mut first = None;
     loop {
         let event = wire.next(None)?;
-        wire.handle_server_request(&event)?;
+        if event["method"] == "session/request_permission"
+            && event["params"]["sessionId"] == session
+            && let Some(request_id) = event.get("id")
+            && let Some(option) = event["params"]["options"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|option| option["kind"] == "allow_once")
+                .filter_map(|option| option["optionId"].as_str())
+                .find(|id| !id.trim().is_empty())
+        {
+            // The active Chat has full access. Select a per-call grant only.
+            wire.send(json!({"jsonrpc":"2.0","id":request_id,
+                "result":{"outcome":{"outcome":"selected","optionId":option}}}))?;
+        } else {
+            wire.handle_server_request(&event)?;
+        }
         if event.get("method").is_none()
             && let Some(reply_id) = event["id"].as_u64()
         {

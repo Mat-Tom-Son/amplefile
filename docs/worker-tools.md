@@ -5,6 +5,8 @@ these tools to every Chat through its host tool server, whichever harness runs
 the Chat. All use the accepted turn's request, authority, Stop and receipts. The CLI remains
 available to every shell-capable agent.
 
+The [Rust preview](native-rust.md) registers its own scoped catalog on the harness connection. Pi loads the catalog through a turn-specific extension. The preview’s AmpleFile Agent uses `amplefile-native` for collaboration and can use native long-running jobs and checklists. The preview also provides `folder_context` and `folder_search` to Workers and `connected_folders` to the AmpleFile Agent.
+
 ## Structured collaboration
 
 `chat_handoff`, `chat_steer`, `chat_copy`, `chat_report`, `chat_ask`,
@@ -14,6 +16,8 @@ ordinary structured input, so code, quotes, dollar signs and newlines never
 pass through a shell. A handoff defaults to the same Connected Folder; another
 destination must be named explicitly. Child ownership, file copies, selected
 results and one-time delivery follow the [collaboration contract](collaboration-contract.md).
+The Rust preview derives a turn-scoped receipt key from the MCP request identity, tool name and arguments, or from a tool's explicit `clientRequestId` when its schema supports that field. A retry that arrives with a new transport ID has no implicit connection to the earlier call.
+
 After compaction, `chat_children` (CLI `chat children --connected-folder <id>
 --task <own-task-id> --json`) recovers the caller's delegated task handles so
 `chat_wait` can read a result again. It exposes no unrelated Chats.
@@ -38,6 +42,8 @@ newlines or Ctrl-C, with an optional EOF. The CLI equivalents are `jobs start
 <id> --text <text> [--eof]`. Input is limited to 64 KiB per call and is never
 copied into an act receipt. Inspect output before retrying uncertain input.
 
+The Rust preview accepts whole-second job timeouts and waits. It caps an individual wait at 600 seconds. `job_output` without a job lists this Chat's jobs and live jobs in the same Connected Folder.
+
 The terminal relay uses macOS's `/usr/bin/expect`, which allocates a PTY without
 requiring Electron to have a controlling terminal. Both the relay and the
 terminal's process group are stopped and drained before settlement and
@@ -51,6 +57,8 @@ kernel reservation against deletion/restore/registration removal, and quit
 stops it. End services explicitly when the task no longer needs them.
 
 ## The built-in browser
+
+The built-in Browser pane and all `browser_*` tools are outside the Rust preview's scope. The following describes the released 0.4.1 desktop.
 
 Every Worker and the AmpleFile Agent in the desktop app carry the `browser_*`
 tools over AmpleFile's [built-in browser](built-in-browser.md): list the open

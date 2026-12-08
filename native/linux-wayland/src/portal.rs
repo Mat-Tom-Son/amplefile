@@ -134,6 +134,7 @@ impl SharedScreen {
         let watched = session.clone();
         let (closed_sender, closed) = watch::channel(false);
         let lock_sender = closed_sender.clone();
+        let sleep_sender = closed_sender.clone();
         let (subscribed, ready) = oneshot::channel();
         // ASHPD's signal stream borrows Session. A scoped watcher owns an Arc
         // and subscribes before Start; no self-reference or unsafe lifetime.
@@ -184,6 +185,7 @@ impl SharedScreen {
             screen.close().await.ok();
             return Err(error.context("Desktop screen-lock monitoring is unavailable"));
         }
+        screen.monitor_sleep(sleep_sender).await?;
         let mut revoked = screen.closed.clone();
         let operation = async {
             remote
@@ -270,6 +272,23 @@ impl SharedScreen {
         Ok(screen)
     }
 
+    async fn monitor_sleep(&mut self, stopped: watch::Sender<bool>) -> Result<()> {
+        let (ready, subscribed) = oneshot::channel();
+        self.watchers.push(tokio::spawn(async move {
+            crate::session_lock::monitor_sleep(ready).await;
+            stopped.send_replace(true);
+        }));
+        if let Err(error) = subscribed
+            .await
+            .context("Sleep monitor ended")
+            .and_then(|r| r)
+        {
+            self.close().await.ok();
+            return Err(error.context("Desktop sleep monitoring is unavailable"));
+        }
+        Ok(())
+    }
+
     pub fn closed_signal(&self) -> watch::Receiver<bool> {
         self.closed.clone()
     }
@@ -324,6 +343,7 @@ impl SharedScreen {
             devices: 0,
             alive: true,
         };
+        let sleep_sender = closed_sender.clone();
         let (lock_ready, lock_subscribed) = oneshot::channel();
         screen.watchers.push(tokio::spawn(async move {
             crate::session_lock::monitor_logind(lock_ready).await;
@@ -337,6 +357,7 @@ impl SharedScreen {
             screen.close().await.ok();
             return Err(error.context("Desktop lock monitoring is unavailable"));
         }
+        screen.monitor_sleep(sleep_sender).await?;
         let mut revoked = screen.closed.clone();
         let operation = async {
             cast.select_sources(

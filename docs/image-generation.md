@@ -8,6 +8,18 @@ in a Chat on any AI agent app. In a Worker Chat the picture shows under the
 reply, and it becomes a file in the folder only when the person adds it or
 asked the Worker to save it there.
 
+## Rust preview on Linux
+
+The preview uses the same image-provider routes and a native `generate_image` tool. Worker pictures, and the preview's AmpleFile Agent pictures, use the machine-local generated-image store. A Worker can save to a relative path as part of its turn. In the preview the AmpleFile Agent returns the generated-image file for placement through a Worker.
+
+On Linux, an explicit path can replace an unchanged, writable, single-link image of the returned format. The staged file must preserve its owner, access rules and extended attributes. Images carrying executable privileges or integrity signatures are refused. A different returned extension uses a free filename or refuses. Explicit image saves use the Worker's before- and after-turn History capture. Add to Folder remains its own file operation.
+
+Provider requests use a bounded connection timeout and remain interruptible by Stop. The preview limits responses to 71 MiB of encoded data and 50 MiB of picture bytes. Preview images must fit within 16,384 pixels per side and 32 million pixels in total. A damaged model preference falls back to Automatic.
+
+A preview key stays in the machine's native secure storage under a profile-specific account. Linux uses Secret Service or KWallet. The preview validates newly entered keys, stores a nonsecret backend marker, and keeps its own entries apart from released Safe Storage. An explicit import from a separate profile copy reads the released key and writes it to the preview's credential slot.
+
+The remaining sections describe the released desktop.
+
 ## The tool
 
 Every session has a native `generate_image` tool

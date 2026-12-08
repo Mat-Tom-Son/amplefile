@@ -19,6 +19,9 @@ pub use registry::{
     state_root,
 };
 
+#[cfg(target_os = "linux")]
+pub use checkpoint::ImagePublication;
+
 pub use checkpoint::{
     FileVersion, RestoredFile, SavedCheckpoint, current_version_hash, list_file_versions,
     read_file_version, restore_file_version, save_checkpoint,
