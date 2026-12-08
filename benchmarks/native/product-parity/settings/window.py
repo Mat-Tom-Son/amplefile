@@ -366,6 +366,7 @@ def exercise_native():
         assert not inbox.exists()
         print("Rename selected and replaced the existing name", flush=True)
         renamed.rename(inbox)
+        accessible_control("--wait", "list item", "Inbox")
 
         keys("Control_L+comma")
         settle(lambda: len(windows()) == 1, "Settings created an extra window")
