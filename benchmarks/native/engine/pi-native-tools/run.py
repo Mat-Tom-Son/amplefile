@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 import subprocess
 import shutil
@@ -30,7 +31,16 @@ class Model(BaseHTTPRequestHandler):
             assert required in tools, required
         last = next((m for m in reversed(body["messages"]) if m["role"] == "tool"), None)
         if last is None:
-            delta = {"role":"assistant","tool_calls":[{"index":0,"id":"workflow-caps","type":"function","function":{"name":"orchestrator_capabilities","arguments":"{}"}}]}
+            messages = [
+                part["text"] if isinstance(part, dict) else part
+                for row in body["messages"]
+                for part in (row["content"] if isinstance(row["content"], list) else [row["content"]])
+                if isinstance(part, str) or isinstance(part, dict) and part.get("type") == "text"
+            ]
+            call = re.search(r'Start amplefileCall at "([^"]+)"', "\n".join(messages))
+            assert call, "Expected the Engine's MCP call identifier in the model instructions"
+            arguments = json.dumps({"amplefileCall": call[1]})
+            delta = {"role":"assistant","tool_calls":[{"index":0,"id":"workflow-caps","type":"function","function":{"name":"orchestrator_capabilities","arguments":arguments}}]}
             finish = "tool_calls"
             seen.append({"advertised":tools})
         else:
