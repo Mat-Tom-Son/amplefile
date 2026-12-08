@@ -77,8 +77,14 @@ fn compress_roundtrip_hides_metadata_preserves_links_and_produces_targeted_histo
     Ok(())
 }
 #[test]
-fn compress_writes_zip64_for_more_than_200000_entries() -> io::Result<()> {
-    let (_fixture, state, root) = setup()?;
+fn compress_and_extract_round_trip_more_than_200000_entries() -> io::Result<()> {
+    // Over 400,000 directory entries and a large archive: keep them on disk under
+    // Cargo's target directory, not in a RAM-backed /tmp.
+    let fixture = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
+    let state = fixture.path().join("state");
+    let root = fixture.path().join("notes");
+    fs::create_dir(&root)?;
+    Registry::connect(&state, &root)?;
     let source = root.join("Collection");
     fs::create_dir(&source)?;
     for group in 0..100 {
@@ -95,12 +101,85 @@ fn compress_writes_zip64_for_more_than_200000_entries() -> io::Result<()> {
         "large-archive",
         never,
     )?;
-    let path = result["path"].as_str().expect("published filename");
-    let mut archive = zip::ZipArchive::new(fs::File::open(path)?)?;
-    assert_eq!(archive.len(), 200_101);
-    let mut last = String::new();
-    std::io::Read::read_to_string(&mut archive.by_name("Collection/99/note-1999")?, &mut last)?;
-    assert_eq!(last, "original bytes");
+    let path = Path::new(result["path"].as_str().expect("published filename"));
+    let review = review_extract(&state, path)?;
+    assert_eq!(review.name, "Collection");
+    let op = FileOperation::default();
+    let result = prepare_extract(&state, path, &review.token, Default::default(), op.clone())?
+        .publish(&state, "extract-large-archive", never)?;
+    assert_eq!(op.status().total_items, Some(200_101));
+    let copy = Path::new(result["path"].as_str().expect("extracted folder"));
+    assert_eq!(copy, root.join("Collection copy"));
+    assert_eq!(fs::read(copy.join("00/note-0000"))?, b"original bytes");
+    assert_eq!(fs::read(copy.join("99/note-1999"))?, b"original bytes");
+    Ok(())
+}
+
+#[test]
+fn compress_refuses_names_that_cannot_round_trip() -> io::Result<()> {
+    let (fixture, state, connected) = setup()?;
+    let standard = fixture.path().join("standard");
+    fs::create_dir(&standard)?;
+    for (folder, name, message) in [
+        (
+            &standard,
+            r"report\draft",
+            "The selected item has a path that cannot be extracted.",
+        ),
+        (
+            &connected,
+            r"report\draft",
+            "Choose a content path inside this Connected Folder.",
+        ),
+        (
+            &connected,
+            "a:b",
+            "An archive entry would land outside its folder. Nothing was extracted.",
+        ),
+    ] {
+        let source = folder.join(name);
+        fs::write(&source, "keep these bytes")?;
+        let result = prepare_compress(
+            &state,
+            std::slice::from_ref(&source),
+            FileOperation::default(),
+        );
+        assert_eq!(
+            result.err().expect("Compress refused the name").to_string(),
+            message
+        );
+        assert_eq!(fs::read(source)?, b"keep these bytes");
+        assert!(!folder.join(format!("{name}.zip")).exists());
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn compress_refuses_an_archive_path_over_4096_bytes() -> io::Result<()> {
+    use rustix::fs::{self as unix, Mode, OFlags};
+
+    let (_fixture, state, root) = setup()?;
+    let source = root.join("Deep");
+    fs::create_dir(&source)?;
+    let mut parent = unix::open(&source, OFlags::RDONLY | OFlags::DIRECTORY, Mode::empty())?;
+    let component = "x".repeat(255);
+    // Walk by descriptor so this fixture can exceed PATH_MAX on disk.
+    for _ in 0..16 {
+        unix::mkdirat(&parent, component.as_str(), Mode::from_raw_mode(0o700))?;
+        parent = unix::openat(
+            &parent,
+            component.as_str(),
+            OFlags::RDONLY | OFlags::DIRECTORY,
+            Mode::empty(),
+        )?;
+    }
+    let result = prepare_compress(&state, &[source], FileOperation::default());
+    assert_eq!(
+        result.err().expect("Compress refused the path").to_string(),
+        "Archive entry path is too long."
+    );
+    assert!(!root.join("Deep.zip").exists());
     Ok(())
 }
 

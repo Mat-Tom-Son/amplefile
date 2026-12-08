@@ -371,62 +371,113 @@ fn stream(
     }
     Ok(total)
 }
-struct ZipInput {
-    entry: String,
-    pin: Pin,
-}
-fn collect(
+type VisitArchiveEntry<'a> = dyn FnMut(&OwnedFd, &CStr, &str, Pin) -> io::Result<()> + 'a;
+
+fn walk_archive(
     dir: &OwnedFd,
-    n: &CStr,
-    entry: String,
+    key: &CStr,
+    entry: &str,
+    pin: Pin,
     op: &FileOperation,
-    items: &mut Vec<ZipInput>,
-    depth: usize,
+    visit: &mut VisitArchiveEntry<'_>,
 ) -> io::Result<()> {
-    if depth > 128 {
-        return Err(invalid("The selected folder tree is too deep to compress."));
-    }
-    op.current(&entry)?;
-    let pin = Pin::get(dir, n)?;
     if !matches!(pin.kind(), "folder" | "file" | "link") {
         return Ok(());
     }
-    items.push(ZipInput {
-        entry: entry.clone(),
-        pin,
-    });
+    op.current(entry)?;
+    if extract::parts(entry)?.as_deref() != Some(Path::new(entry)) {
+        return Err(invalid(
+            "The selected item has a path that cannot be extracted.",
+        ));
+    }
+    visit(dir, key, entry, pin)?;
     if pin.kind() == "folder" {
-        let child = directory(dir, n)?;
-        if !crate::portable::same_mount(dir, &child)? {
-            return Err(invalid("A selected folder contains a mounted filesystem."));
+        let child = directory(dir, key)?;
+        if Pin::from(&fs::fstat(&child)?) != pin {
+            return Err(invalid("A selected folder changed during compression."));
         }
-        for s in names(&child)? {
-            if !path_reserved(Path::new(&s))
-                && s != ".DS_Store"
-                && !s
+        for item in fs::Dir::read_from(&child)? {
+            op.update(|_| {})?;
+            let item = item?;
+            let key = item.file_name();
+            let leaf = key.to_str().map_err(io::Error::other)?;
+            if !matches!(leaf, "." | ".." | ".DS_Store")
+                && !path_reserved(Path::new(leaf))
+                && !leaf
                     .strip_prefix(".amplefile-copy-")
                     .is_some_and(|v| uuid::Uuid::parse_str(v).is_ok())
             {
-                collect(
+                walk_archive(
                     &child,
-                    &name(&s)?,
-                    format!("{entry}/{s}"),
+                    key,
+                    &format!("{entry}/{leaf}"),
+                    Pin::get(&child, key)?,
                     op,
-                    items,
-                    depth + 1,
+                    visit,
                 )?;
             }
         }
-        pin.same_entry(dir, n)?;
     }
-    Ok(())
+    pin.same_entry(dir, key)
 }
+
+fn write_zip_entry(
+    zip: &mut ZipWriter<io::BufWriter<File>>,
+    parent: &OwnedFd,
+    key: &CStr,
+    entry: &str,
+    pin: Pin,
+    op: &FileOperation,
+) -> io::Result<()> {
+    use chrono::{Datelike, Timelike};
+    #[allow(clippy::useless_conversion)] // RawMode is u16 on Darwin and u32 on Linux.
+    let mut opt = SimpleFileOptions::default()
+        .unix_permissions(u32::from(pin.mode & 0o777))
+        .large_file(pin.len >= u32::MAX as i64 - 0x100000);
+    if let Some(dt) =
+        DateTime::from_timestamp(pin.mtime, 0).map(|dt| dt.with_timezone(&chrono::Local))
+        && let Ok(t) = zip::DateTime::from_date_and_time(
+            dt.year().min(2107) as u16,
+            dt.month() as u8,
+            dt.day() as u8,
+            dt.hour() as u8,
+            dt.minute() as u8,
+            dt.second() as u8,
+        )
+    {
+        opt = opt.last_modified_time(t);
+    }
+    match pin.kind() {
+        "folder" => {
+            zip.add_directory(entry, opt)?;
+        }
+        "link" => {
+            let dest = fs::readlinkat(parent, key, Vec::new())?;
+            zip.add_symlink(entry, dest.to_str().map_err(io::Error::other)?, opt)?;
+        }
+        _ => {
+            let mut input = file_at(parent, key.to_str().map_err(io::Error::other)?)?;
+            if Pin::from(&fs::fstat(&input)?) != pin {
+                return Err(invalid("A source changed before compression."));
+            }
+            zip.start_file(
+                entry,
+                opt.compression_method(zip::CompressionMethod::Deflated),
+            )?;
+            let count = stream(&mut input, zip, op, parent, pin.len as u64)?;
+            if count != pin.len as u64 {
+                return Err(invalid("A source changed during compression."));
+            }
+        }
+    }
+    op.item()
+}
+
 pub fn prepare_compress(
     state: &Path,
     paths: &[PathBuf],
     op: FileOperation,
 ) -> io::Result<PreparedArchive> {
-    use chrono::{Datelike, Timelike};
     let first = paths
         .first()
         .and_then(|p| p.parent())
@@ -437,7 +488,6 @@ pub fn prepare_compress(
     let reg = Registry::load(state)?;
     let mut seen = BTreeSet::new();
     let mut inputs = Vec::new();
-    let mut items = Vec::new();
     op.update(|s| s.stage = "preparing".into())?;
     for p in paths {
         let ep = Endpoint::new(state, &reg, p, true)?;
@@ -446,27 +496,47 @@ pub fn prepare_compress(
             return Err(invalid("Select each item once."));
         }
         inputs.push(Witness::new(&ep, p, true)?);
-        collect(
-            &ep.dir,
-            &ep.name,
-            ep.name.to_str().map_err(io::Error::other)?.into(),
-            &op,
-            &mut items,
-            0,
-        )?;
     }
     let base = first.canonicalize()?;
     let dir = crate::portable::root_dir_no_link(&base)?;
-    let bytes = items
-        .iter()
-        .filter(|i| i.pin.kind() == "file")
-        .try_fold(0u64, |n, i| n.checked_add(i.pin.len as u64))
-        .ok_or_else(|| invalid("Archive size is too large."))?;
+    let walk = |visit: &mut VisitArchiveEntry<'_>| {
+        for input in &inputs {
+            check_dir(&dir, input.parent)?;
+            let leaf = input
+                .path
+                .file_name()
+                .ok_or_else(|| invalid("Invalid archive source filename."))?;
+            let entry = path_text(Path::new(leaf))?;
+            walk_archive(&dir, &name(entry)?, entry, input.pin, &op, visit)?;
+        }
+        Ok::<_, io::Error>(())
+    };
+    // Count for progress and verify that the write sees the same selection without
+    // retaining one witness per member in addition to the ZIP writer's directory.
+    let (mut items, mut bytes) = (0, 0u64);
+    let mut planned = Sha256::new();
+    let mut witness = Vec::new();
+    let mut include = |hash: &mut Sha256, entry: &str, pin: Pin| -> io::Result<()> {
+        witness.clear();
+        serde_json::to_writer(&mut witness, &(entry, pin))?;
+        hash.update(&witness);
+        Ok(())
+    };
+    walk(&mut |_, _, entry, pin| {
+        include(&mut planned, entry, pin)?;
+        items += 1;
+        if pin.kind() == "file" {
+            bytes = bytes
+                .checked_add(pin.len as u64)
+                .ok_or_else(|| invalid("Archive size is too large."))?;
+        }
+        Ok(())
+    })?;
     reserve(&dir, 0)?;
     op.update(|s| {
         s.stage = "compressing".into();
-        s.total_items = Some(items.len() as u64);
-        s.total_bytes = Some(bytes)
+        s.total_items = Some(items);
+        s.total_bytes = Some(bytes);
     })?;
     let stage = archive_stage(state, &base, &dir)?;
     let filename = if paths.len() == 1 {
@@ -487,79 +557,18 @@ pub fn prepare_compress(
         256 * 1024,
         create_output(&stage.dir, &filename)?,
     ));
-    let mut current_path = PathBuf::new();
-    let mut parent = rustix::io::dup(&dir)?;
-    for item in items {
-        op.current(&item.entry)?;
-        // A directory descriptor is reused across siblings. Open every component
-        // without following symlinks and verify both mount and manifest witnesses.
-        let entry = Path::new(&item.entry);
-        let next = entry
-            .parent()
-            .ok_or_else(|| invalid("Invalid archive entry."))?;
-        if next != current_path {
-            parent = rustix::io::dup(&dir)?;
-            for component in next.components() {
-                let child = child_dir(&parent, path_text(Path::new(component.as_os_str()))?)?;
-                if !crate::portable::same_mount(&parent, &child)? {
-                    return Err(invalid("A mount changed during compression."));
-                }
-                parent = child;
-            }
-            current_path = next.into();
-        }
-        let leaf = entry
-            .file_name()
-            .and_then(OsStr::to_str)
-            .ok_or_else(|| invalid("Invalid archive entry filename."))?;
-        let leaf_key = name(leaf)?;
-        item.pin.same_entry(&parent, &leaf_key)?;
-        #[allow(clippy::useless_conversion)] // RawMode is u16 on Darwin and u32 on Linux.
-        let mut opt = SimpleFileOptions::default()
-            .unix_permissions(u32::from(item.pin.mode & 0o777))
-            .large_file(item.pin.len >= u32::MAX as i64);
-        if let Some(dt) =
-            DateTime::from_timestamp(item.pin.mtime, 0).map(|dt| dt.with_timezone(&chrono::Local))
-            && let Ok(t) = zip::DateTime::from_date_and_time(
-                dt.year().min(2107) as u16,
-                dt.month() as u8,
-                dt.day() as u8,
-                dt.hour() as u8,
-                dt.minute() as u8,
-                dt.second() as u8,
-            )
-        {
-            opt = opt.last_modified_time(t);
-        }
-        match item.pin.kind() {
-            "folder" => {
-                zip.add_directory(&item.entry, opt)?;
-            }
-            "link" => {
-                let dest = fs::readlinkat(&parent, leaf_key.as_c_str(), Vec::new())?;
-                zip.add_symlink(&item.entry, dest.to_str().map_err(io::Error::other)?, opt)?;
-            }
-            _ => {
-                let mut input = file_at(&parent, leaf)?;
-                if Pin::from(&fs::fstat(&input)?) != item.pin {
-                    return Err(invalid("A source changed before compression."));
-                }
-                zip.start_file(
-                    &item.entry,
-                    opt.compression_method(zip::CompressionMethod::Deflated),
-                )?;
-                let count = stream(&mut input, &mut zip, &op, &dir, item.pin.len as u64)?;
-                if count != item.pin.len as u64 {
-                    return Err(invalid("A source changed during compression."));
-                }
-            }
-        }
-        item.pin.same_entry(&parent, &leaf_key)?;
-        op.item()?;
+    let mut written = Sha256::new();
+    walk(&mut |parent, key, entry, pin| {
+        include(&mut written, entry, pin)?;
+        write_zip_entry(&mut zip, parent, key, entry, pin, &op)
+    })?;
+    if written.finalize() != planned.finalize() {
+        return Err(invalid("The selected items changed during compression."));
     }
     let mut buffered = zip.finish()?;
     buffered.flush()?;
-    let file = buffered.get_ref();
+    let file = buffered.get_mut();
+    extract::zip_directory_bounds(file)?;
     file.set_permissions(std::fs::Permissions::from_mode(0o644))?;
     file.sync_all()?;
     let stamp = fingerprint(&stage.dir, &name(&filename)?)?;

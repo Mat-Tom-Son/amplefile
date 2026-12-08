@@ -164,7 +164,8 @@ fn describe(
         )
     } else if matches!(status, Some(400 | 413 | 415 | 422)) && IMAGE.is_match(message) {
         format!(
-            "The model provider rejected an image in this request for {model}{at}. If the work needs to look at pictures, choose a model that accepts images (`amplefile-native automations models` and Settings → AI Models say which do); otherwise leave images out."
+            "The model provider rejected an image in this request for {model}{at}. If the work needs to look at pictures, choose a model that accepts images (`{} automations models` and Settings → AI Models say which do); otherwise leave images out.",
+            amplefile_core::identity::CLI_COMMAND
         )
     } else if class == Some("validation_error") || matches!(status, Some(400..=407 | 409..=499)) {
         format!(

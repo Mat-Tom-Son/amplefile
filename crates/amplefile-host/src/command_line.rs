@@ -9,7 +9,7 @@ use std::{
 };
 
 const SKILL: &str = include_str!("../../amplefile-cli/src/outside-agent.md");
-const NATIVE_NAME: &str = "amplefile-native";
+use amplefile_core::identity::CLI_COMMAND as NATIVE_NAME;
 const RELEASED_NAME: &str = "amplefile";
 const TARGETS: [&str; 2] = ["codex", "claude"];
 
@@ -85,7 +85,11 @@ fn read_skill(path: &Path) -> io::Result<Option<String>> {
 fn owned_skill(text: &str) -> bool {
     text.strip_prefix("---\n")
         .and_then(|s| s.split_once("\n---"))
-        .is_some_and(|(front, _)| front.lines().any(|s| s.trim() == "name: amplefile-native"))
+        .is_some_and(|(front, _)| {
+            front
+                .lines()
+                .any(|s| s.trim().strip_prefix("name: ") == Some(NATIVE_NAME))
+        })
 }
 
 fn render_skill(command: &Path) -> Option<String> {
@@ -101,7 +105,12 @@ fn render_skill(command: &Path) -> Option<String> {
     } else {
         format!("'{}'", path.replace('\'', "'\"'\"'"))
     };
-    Some(SKILL.replace("{{command}}", &word))
+    Some(
+        SKILL
+            .replace("{{preview_cli}}", NATIVE_NAME)
+            .replace("{{preview_profile}}", amplefile_core::identity::PROFILE)
+            .replace("{{command}}", &word),
+    )
 }
 
 impl CommandLine {

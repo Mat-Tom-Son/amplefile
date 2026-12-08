@@ -1,0 +1,41 @@
+{
+  "status": "verified",
+  "sourceCommit": "2b4b9965e4fb80590b59d11592741f9405586d6c",
+  "bundleVersion": "0.1.0",
+  "architecture": "x64",
+  "manifest": {
+    "name": "manifest.json",
+    "bytes": 378959,
+    "sha256": "cac677f37a4f8c25c92f06bcb84a4d4d9904f10bd0e91775b84c40091c3dfe4b"
+  },
+  "artifacts": [
+    {
+      "name": "AmpleFile-Rust-0.1.0-cac677f37a4f-x86_64.AppImage",
+      "bytes": 237423096,
+      "sha256": "3227a1173f609da479c673b1a02dad76452de4955697273422ba139b12c8e551"
+    },
+    {
+      "name": "amplefile-native-local-0.1.0-1.cac677f37a4f.x86_64.rpm",
+      "bytes": 243922464,
+      "sha256": "0a87f9503732d90e0d054f6f6c4acfa162b31b02c75e5438383ef4a4332a4225"
+    },
+    {
+      "name": "amplefile-native-local_0.1.0-1+cac677f37a4f_amd64.deb",
+      "bytes": 231916956,
+      "sha256": "ae5e393346635e85f14ac855d4490c5081497944680687fd2547fe02170ed7de"
+    }
+  ],
+  "sourceArchive": {
+    "name": "AmpleFile-Rust-linux-source.tar.gz",
+    "bytes": 29852702,
+    "sha256": "eaaada1ed3b34edb1db0b0cbf4f835205a7a7b3ade52ab129447ee7e9a3b282b"
+  },
+  "buildRecord": {
+    "name": "linux-build.json",
+    "bytes": 1030,
+    "sha256": "29035d44f56d22acd09a22e729997d7acc532b92ac59d47ed81c7b024361c698"
+  },
+  "checksumsVerified": true,
+  "ubuntuMaxGlibcSymbolVersion": "2.39",
+  "debCommandStdout": "AmpleFile 0.1.0"
+}

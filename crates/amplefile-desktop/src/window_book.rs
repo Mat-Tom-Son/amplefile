@@ -172,7 +172,7 @@ fn open(target: OpenTarget, s: SavedWindow, explicit: bool, mark_ready: bool, cx
             title: Some("AmpleFile".into()),
             ..Default::default()
         }),
-        app_id: Some("com.amplefile.desktop.rust-development".into()),
+        app_id: Some(amplefile_core::identity::APP_ID.into()),
         ..Default::default()
     };
     let id = s.id.clone();

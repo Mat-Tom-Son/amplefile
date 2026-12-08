@@ -433,7 +433,8 @@ fn rank(
         None
     };
     let scope = refreshed.as_ref().unwrap_or(scope);
-    let st = status(scope, state)?;
+    let index_mode = mode(scope)?;
+    let indexing_now = index_mode == "on" && refresh_in_progress(scope)?;
     let mut result = RecallResult {
         query: query.into(),
         hits: Vec::new(),
@@ -446,14 +447,14 @@ fn rank(
             "ranking": "lexical",
             "embedder": "none",
             "lexicalOnlyReason": "embedder-unavailable",
-            "lastSyncAt": st.last_sync_at,
+            "lastSyncAt": null,
             "walk": null,
-            "running": st.indexing_now,
+            "running": indexing_now,
             "staleHits": 0
         }),
     };
-    if !st.enabled {
-        result.coverage["disabledReason"] = json!(if st.master_enabled {
+    if index_mode == "off" {
+        result.coverage["disabledReason"] = json!(if settings::enabled_at(scope.state_lease()?)? {
             "Smart Search is off for this Connected Folder."
         } else {
             "Smart Search is turned off in Settings → Search."
@@ -502,6 +503,8 @@ fn rank(
         "SELECT count(*) FROM files WHERE status='unreadable' AND reason='interrupted'",
     )
     .map_err(sql)?;
+    let chunks = count(&tx, "SELECT count(*) FROM chunks").map_err(sql)?;
+    let chat_messages = count(&tx, "SELECT count(*) FROM chat_messages").map_err(sql)?;
     result.coverage = json!({
         "state": if words_complete{"words-only"}else{"partial"},
         "complete": false,
@@ -509,9 +512,9 @@ fn rank(
         "chatsComplete": chats_complete,
         "vectors": "none",
         "files": files,
-        "chatMessages": st.chat_messages,
+        "chatMessages": chat_messages,
         "chunks": {
-            "total": st.chunks,
+            "total": chunks,
             "embedded": 0,
             "embeddable": embeddable
         },
@@ -521,8 +524,8 @@ fn rank(
         "embedder": "none",
         "ranking": "lexical",
         "lexicalOnlyReason": "embedder-unavailable",
-        "lastSyncAt": st.last_sync_at,
-        "running": st.indexing_now,
+        "lastSyncAt": meta("lastSyncAt")?,
+        "running": indexing_now,
         "walk": walk,
         "staleHits": 0
     });
@@ -545,7 +548,7 @@ fn rank(
             .map(|word| Term::new(word, 1., true))
             .collect()
     } else {
-        ranking_terms(&tx, query, st.chunks.unwrap_or(0))?
+        ranking_terms(&tx, query, chunks)?
     };
     let literal = query
         .split_whitespace()
@@ -632,7 +635,7 @@ fn rank(
         result.coverage["embedder"] = json!(semantic::ID);
         result.coverage["chunks"]["embedded"] = json!(attempted);
         result.coverage["chunks"]["embeddable"] = json!(total);
-        if words_complete && total == embedded && !st.indexing_now {
+        if words_complete && total == embedded && !indexing_now {
             result.coverage["state"] = json!("complete");
             result.coverage["complete"] = json!(true)
         } else {

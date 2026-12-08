@@ -1,0 +1,43 @@
+{
+  "status": "verified",
+  "sourceCommit": "7b16986d3e371138470786c41abe7a9f01d8e763",
+  "bundleVersion": "0.1.0",
+  "architecture": "x64",
+  "manifest": {
+    "name": "manifest.json",
+    "bytes": 378959,
+    "sha256": "2019bdb114409563e4405b5ab51c932af66bd04f538620a1cbb5daf96b6b2283"
+  },
+  "artifacts": [
+    {
+      "name": "AmpleFile-Rust-0.1.0-2019bdb11440-x86_64.AppImage",
+      "bytes": 237382136,
+      "sha256": "fa67f191e5fa3e558931067cd67af3b56cc9fe822c22b25e1e35a56b0d26570a"
+    },
+    {
+      "name": "amplefile-native-local-0.1.0-1.2019bdb11440.x86_64.rpm",
+      "bytes": 243862077,
+      "sha256": "5a242a64d2dd96f7c2ab85d09a8137face5b5970ecb4f05ae07b8bc9e2c7fc13"
+    },
+    {
+      "name": "amplefile-native-local_0.1.0-1+2019bdb11440_amd64.deb",
+      "bytes": 231886260,
+      "sha256": "6d2a3fa3d9fc109ffd7ae3324b21502b4e2f6bff2ba66f0a1b10e0ed5b0d41db"
+    }
+  ],
+  "sourceArchive": {
+    "name": "AmpleFile-Rust-linux-source.tar.gz",
+    "bytes": 29864317,
+    "sha256": "8f0d0a2d167b5666351bb7bee27d8200c92d01ee10ca4bade4464a518ee0114c"
+  },
+  "buildRecord": {
+    "name": "linux-build.json",
+    "bytes": 1030,
+    "sha256": "da96229bc1e0d8648edb4391c5f3e9cf6db9d07ee5a63aaf412c3a4c384eccf8"
+  },
+  "sourceRecordSha256": "aba08867be2104ed24935b63a3bacfb5e5d5faa5097bc7fd3e29c1ceab489e1f",
+  "checksumsVerified": true,
+  "ubuntuMaxGlibcSymbolVersion": "2.39",
+  "debCommandStdout": "AmpleFile 0.1.0",
+  "rpmLicense": "MIT AND Apache-2.0 AND Artistic-2.0 AND BSD-2-Clause AND BSD-3-Clause AND BlueOak-1.0.0 AND CC-BY-3.0 AND CC0-1.0 AND ISC AND Unicode-3.0 AND Zlib"
+}

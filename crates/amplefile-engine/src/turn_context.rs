@@ -25,7 +25,12 @@ pub(crate) fn standing(
     }
     let mut parts = Vec::new();
     if record.is_agent {
-        parts.extend([AGENT.to_owned(), AGENT_GUIDE.trim_end().to_owned()]);
+        parts.extend([
+            AGENT.to_owned(),
+            AGENT_GUIDE
+                .trim_end()
+                .replace("{{preview_cli}}", amplefile_core::identity::CLI_COMMAND),
+        ]);
     } else if let Some(id) = &record.connected_folder_id {
         parts.push(WORKER.to_owned());
         let instructions = worker_instructions(state, id)?;
@@ -41,7 +46,11 @@ pub(crate) fn standing(
             "## AmpleFile's guides\n\nBefore starting work a guide covers, read that guide in full and follow it:\n\n- `{}`: setting up, organizing or tidying this Connected Folder, getting started with it, or giving it a look (the window's Set Up for Me and Organize ask for this).",
             state.join("guides/set-up-connected-folder.md").display()
         ));
-        parts.push(WORKER_GUIDE.trim_end().to_owned());
+        parts.push(
+            WORKER_GUIDE
+                .trim_end()
+                .replace("{{preview_cli}}", amplefile_core::identity::CLI_COMMAND),
+        );
     }
     parts.push(TOOL_FEEDBACK.trim_end().to_owned());
     if let Some(title) = automation_title {
@@ -337,7 +346,7 @@ fn render(context: Context<'_>) -> io::Result<String> {
                 "Current AmpleFile profile snapshot for this exact request (authoritative):".into(),
                 serde_json::to_string_pretty(&Snapshot { connected_folders: folders })?,
                 "This snapshot replaces every Connected Folder name, id, and path from earlier conversation messages or tool results.".into(),
-                "Never inspect an older Connected Folder path from conversation memory. Use the current snapshot and rerun `amplefile-native --json connected-folders list` before making registry claims.".into(),
+                format!("Never inspect an older Connected Folder path from conversation memory. Use the current snapshot and rerun `{} --json connected-folders list` before making registry claims.", amplefile_core::identity::CLI_COMMAND),
                 "If a CLI result disagrees with this snapshot, stop and report that the CLI reached a different AmpleFile profile instead of searching either set of paths.".into(),
                 "parentConnectedFolderId marks a Connected Folder registered inside another: its Worker owns that part of the parent's folder.".into(),
                 "rolePurpose, when present, is the one-line purpose that Connected Folder's Role gives it; route work to the Worker whose purpose fits, and read `connected-folders role show --connected-folder <id>` for the rest of its Role.".into(),
@@ -460,10 +469,15 @@ mod tests {
             if variant == "agent" {
                 // The preview and installed release have separate CLI names.
                 // Compare the original words after checking the preview command.
-                let preview_command = "`amplefile-native --json connected-folders list`";
-                assert_eq!(actual.matches(preview_command).count(), 1);
-                actual =
-                    actual.replace(preview_command, "`amplefile --json connected-folders list`");
+                let preview_command = format!(
+                    "`{} --json connected-folders list`",
+                    amplefile_core::identity::CLI_COMMAND
+                );
+                assert_eq!(actual.matches(&preview_command).count(), 1);
+                actual = actual.replace(
+                    &preview_command,
+                    "`amplefile --json connected-folders list`",
+                );
             }
             assert_eq!(actual, expected[variant].as_str().unwrap(), "{variant}");
         }

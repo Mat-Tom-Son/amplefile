@@ -23,7 +23,8 @@ pub fn text(topic: &[String]) -> String {
                 command.find_subcommand(part).cloned()
             });
         if let Some(mut selected) = selected {
-            selected = selected.bin_name(format!("amplefile-native {topic}"));
+            selected =
+                selected.bin_name(format!("{} {topic}", amplefile_core::identity::CLI_COMMAND));
             return selected.render_long_help().to_string();
         }
     }
@@ -45,7 +46,7 @@ pub fn text(topic: &[String]) -> String {
     page(name)
         .or_else(|| page("root"))
         .unwrap_or_default()
-        .to_owned()
+        .replace("{{preview_cli}}", amplefile_core::identity::CLI_COMMAND)
 }
 
 #[cfg(test)]

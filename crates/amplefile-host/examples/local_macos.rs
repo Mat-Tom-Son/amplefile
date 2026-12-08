@@ -13,7 +13,7 @@ use std::{
     process::Command,
 };
 
-const MAIN: &str = "AmpleFile Rust Development.app";
+use amplefile_core::identity::MAC_BUNDLE as MAIN;
 const ICON: &[u8] = include_bytes!("../../../desktop/assets/icon.icns");
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const EXECUTABLES: [&str; 5] = [

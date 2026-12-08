@@ -9,7 +9,7 @@ const FILE_MANAGER_MARK: &str = "# Written by AmpleFile for Settings → File Ma
 const PICKER_MARK: &str = "# Installed by AmpleFile\n";
 pub(super) const PICKER_COPIED: &str = "# Copied by AmpleFile\n";
 pub(super) const PICKER_ADDED: &str = "# AmpleFile added the following FileChooser preference.\n";
-const PACKAGED_PREVIEW: &str = "/opt/amplefile-native-local/amplefile-desktop";
+use crate::identity::INSTALLED_DESKTOP as PACKAGED_PREVIEW;
 
 fn points_to_preview(body: &str, name: &str, flag: &str, launcher: &Path) -> bool {
     let group = "D-BUS Service";
@@ -75,8 +75,7 @@ pub(super) fn file_manager(data: &Path, launcher: &Path) -> io::Result<bool> {
 }
 
 pub(super) fn private_file_reveal(data: &Path) -> io::Result<bool> {
-    const NAME: &str = "com.amplefile.desktop.rust-development.FileManager1";
-    const MARK: &str = "# com.amplefile.desktop.rust-development FileManager1\n";
+    use crate::identity::{LEGACY_FILE_REVEAL_BUS as NAME, LEGACY_FILE_REVEAL_MARK as MARK};
     let path = data.join(format!("dbus-1/services/{NAME}.service"));
     let Some(body) = config::regular_text(&path)? else {
         return Ok(false);

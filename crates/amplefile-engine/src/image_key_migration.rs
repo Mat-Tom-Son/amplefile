@@ -1,12 +1,16 @@
 //! Import the two released image-provider records. No arbitrary filenames,
 //! keychain identities, export API, or external process enter this path.
-use crate::{image_keyring, invalid};
+use crate::{
+    image_keyring::{self, ReleasedPassword},
+    invalid,
+};
 use aes::cipher::{BlockDecryptMut, KeyIvInit, block_padding::Pkcs7};
 use std::{
     ffi::OsStr,
     io::{self, Read},
     num::NonZeroU32,
-    path::Path,
+    path::{Path, PathBuf},
+    sync::Mutex,
 };
 use zeroize::Zeroizing;
 fn format() -> (&'static [u8], NonZeroU32) {
@@ -29,71 +33,132 @@ fn ensure_provider(provider: &str) -> io::Result<()> {
 // Import is opt-in for a separately named copy, for one Engine launch.
 // The released and default preview profiles never inspect the old key files.
 fn import_requested(state: &Path, selected: Option<&OsStr>) -> bool {
-    state
-        .file_name()
-        .is_some_and(|name| name != "AmpleFile" && name != "AmpleFile Rust Development")
-        && selected
-            .map(Path::new)
-            .filter(|path| path.is_absolute())
-            .and_then(|path| path.canonicalize().ok())
-            .as_deref()
-            == Some(state)
+    state.file_name().is_some_and(|name| {
+        name != amplefile_core::identity::PRODUCT && name != amplefile_core::identity::PROFILE
+    }) && selected
+        .map(Path::new)
+        .filter(|path| path.is_absolute())
+        .and_then(|path| path.canonicalize().ok())
+        .as_deref()
+        == Some(state)
 }
 
-fn each(state: &Path, provider: &str) -> io::Result<Vec<Vec<u8>>> {
+// Serializes inspection and quarantine of a separately selected profile copy.
+static INSPECTING: Mutex<()> = Mutex::new(());
+
+fn folder(state: &Path, provider: &str) -> io::Result<Option<PathBuf>> {
     ensure_provider(provider)?;
     let selected = std::env::var_os("AMPLEFILE_IMPORT_RELEASED_IMAGE_KEYS");
-    if !import_requested(state, selected.as_deref()) {
-        return Ok(Vec::new());
-    }
+    Ok(import_requested(state, selected.as_deref()).then(|| state.join("secure-settings")))
+}
+
+fn each(directory: &Path, provider: &str) -> io::Result<Vec<(PathBuf, Vec<u8>)>> {
     let mut records = vec![];
     for ext in ["bin", "bin.bak"] {
-        let path = state
-            .join("secure-settings")
-            .join(format!("{provider}.{ext}"));
+        let path = directory.join(format!("{provider}.{ext}"));
         match crate::attachments::opened(&path) {
-            Ok(fd) => {
-                let m = fd.metadata()?;
-                if !m.is_file() || m.len() > 16400 {
-                    continue;
-                }
+            Ok(fd) if fd.metadata()?.is_file() => {
                 let mut bytes = Vec::new();
                 fd.take(16401).read_to_end(&mut bytes)?;
-                if bytes.len() <= 16400 {
-                    records.push(bytes)
-                }
+                records.push((path, bytes));
             }
+            Ok(_) => return Err(invalid("Expected an ordinary credential record.")),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => return Err(e),
         }
     }
     Ok(records)
 }
-pub(super) fn status(state: &Path, provider: &str) -> io::Result<(bool, bool)> {
-    let records = each(state, provider)?;
-    let ready = records.iter().any(|b| {
-        b.strip_prefix(format().0)
-            .is_some_and(|rest| !rest.is_empty() && rest.len().is_multiple_of(16))
-    });
-    Ok((ready, !ready && !records.is_empty()))
+
+fn inspect(
+    directory: &Path,
+    provider: &str,
+    for_status: bool,
+) -> io::Result<(Option<Zeroizing<String>>, bool)> {
+    let records = each(directory, provider)?;
+    if !records.is_empty() {
+        let (header, _) = format();
+        let valid = records
+            .iter()
+            .filter(|(_, record)| record.len() <= 16400)
+            .filter_map(|(_, record)| record.strip_prefix(header))
+            .filter(|cipher| !cipher.is_empty() && cipher.len().is_multiple_of(16))
+            .collect::<Vec<_>>();
+        match image_keyring::with_released_password(|pass| decode(pass, &valid)) {
+            Ok(ReleasedPassword::Decoded(key)) => return Ok((Some(key), false)),
+            Ok(ReleasedPassword::Missing) => return Ok((None, false)),
+            Err(_) if for_status => return Ok((None, false)),
+            Err(error) => return Err(error),
+            Ok(ReleasedPassword::Invalid) => {}
+        }
+        // Only quarantine after obtaining a password and failing decryption.
+        let id = uuid::Uuid::new_v4();
+        for (path, _) in records {
+            let mut held = path.as_os_str().to_owned();
+            held.push(format!(".unreadable-{id}"));
+            std::fs::rename(path, held)?;
+        }
+        return Ok((None, true));
+    }
+    Ok((None, !unreadable_records(directory, provider)?.is_empty()))
 }
+
+fn unreadable_records(directory: &Path, provider: &str) -> io::Result<Vec<PathBuf>> {
+    let names = match std::fs::read_dir(directory) {
+        Ok(names) => names,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error),
+    };
+    let primary = format!("{provider}.bin.unreadable-");
+    let backup = format!("{provider}.bin.bak.unreadable-");
+    let mut records = Vec::new();
+    for item in names {
+        let item = item?;
+        let name = item.file_name();
+        if let Some(name) = name.to_str()
+            && (name.starts_with(&primary) || name.starts_with(&backup))
+            && !name.ends_with(".superseded")
+            && item.file_type()?.is_file()
+        {
+            records.push(item.path());
+        }
+    }
+    Ok(records)
+}
+
+pub(super) fn supersede(state: &Path, provider: &str) -> io::Result<()> {
+    let Some(directory) = folder(state, provider)? else {
+        return Ok(());
+    };
+    let _guard = crate::lock(&INSPECTING);
+    for path in unreadable_records(&directory, provider)? {
+        let mut destination = path.as_os_str().to_owned();
+        destination.push(".superseded");
+        std::fs::rename(path, destination)?;
+    }
+    Ok(())
+}
+
+pub(super) fn status(state: &Path, provider: &str) -> io::Result<(bool, bool)> {
+    let Some(directory) = folder(state, provider)? else {
+        return Ok((false, false));
+    };
+    let _guard = crate::lock(&INSPECTING);
+    let (value, reentry) = inspect(&directory, provider, true)?;
+    Ok((value.is_some(), reentry))
+}
+
 pub(super) fn read(state: &Path, provider: &str) -> io::Result<Option<Zeroizing<String>>> {
-    let records = each(state, provider)?;
-    if records.is_empty() {
+    let Some(directory) = folder(state, provider)? else {
         return Ok(None);
+    };
+    let _guard = crate::lock(&INSPECTING);
+    let (value, reentry) = inspect(&directory, provider, false)?;
+    if reentry {
+        Err(unreadable())
+    } else {
+        Ok(value)
     }
-    let (header, _) = format();
-    let valid = records
-        .iter()
-        .filter_map(|record| record.strip_prefix(header))
-        .filter(|cipher| !cipher.is_empty() && cipher.len().is_multiple_of(16))
-        .collect::<Vec<_>>();
-    if valid.is_empty() {
-        return Err(unreadable());
-    }
-    image_keyring::with_released_password(|pass| decode(pass, &valid))?
-        .map(Some)
-        .ok_or_else(unreadable)
 }
 
 fn unreadable() -> io::Error {

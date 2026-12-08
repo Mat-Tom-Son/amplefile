@@ -46,7 +46,7 @@ impl Server {
         folder: &ConnectedFolder,
         edit: ChatEdit,
     ) -> io::Result<Value> {
-        let _reservation = self
+        let reservation = self
             .work_fence
             .write()
             .map_err(|_| io::Error::other("Chat reservation unavailable"))?;
@@ -82,7 +82,7 @@ impl Server {
                 ));
             }
             if matches!(edit, ChatEdit::Delete(_)) {
-                return self.engine.while_chat_settled(&folder.id, &chat, || {
+                let change = self.engine.while_chat_settled(&folder.id, &chat, || {
                     let result =
                         amplefile_core::delete_chat(&self.root, folder, &chat, &id.to_string())?;
                     if result["recentlyDeleted"]["sourceRemoval"].is_null()
@@ -94,6 +94,8 @@ impl Server {
                     }
                     Ok(result)
                 });
+                drop(reservation);
+                return change?.finish();
             }
             match edit {
                 ChatEdit::Rename { title, .. } => {
@@ -135,12 +137,13 @@ impl Server {
             self.engine
                 .revoke_computer_sharing(Some(&folder.id), Some(&chat))
         });
-        let appended = append_chat_message_pinned(&folder.root, &folder.id, &chat, &event);
+        let edited = append_chat_message_pinned(&folder.root, &folder.id, &chat, &event)
+            .and_then(|()| chat_summary(&folder.root, &chat));
+        drop(reservation);
         if let Some(stop) = stop {
             stop();
         }
-        appended?;
-        result["conversation"] = json!(chat_summary(&folder.root, &chat)?);
+        result["conversation"] = json!(edited?);
         Ok(result)
     }
 }
@@ -197,11 +200,11 @@ impl Server {
     }
 
     pub(crate) fn delete_agent_chat(&self, id: Uuid, chat: &str) -> io::Result<Value> {
-        let _reservation = self
+        let reservation = self
             .work_fence
             .write()
             .map_err(|_| io::Error::other("Chat reservation unavailable"))?;
-        self.engine.while_agent_chat_settled(chat, || {
+        let change = self.engine.while_agent_chat_settled(chat, || {
             let result = amplefile_core::delete_agent_chat(&self.root, chat, &id.to_string())?;
             if result["recentlyDeleted"]["sourceRemoval"].is_null()
                 && let Err(error) =
@@ -211,6 +214,8 @@ impl Server {
                 eprintln!("Could not remove the deleted Chat's draft: {error}");
             }
             Ok(result)
-        })
+        });
+        drop(reservation);
+        change?.finish()
     }
 }

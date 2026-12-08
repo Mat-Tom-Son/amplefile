@@ -373,7 +373,7 @@ impl Sync<'_, '_> {
                     };
                     self.db
                         .prepare_cached(
-                            "INSERT INTO seen_files(path,identity,size,mtime) VALUES (?,?,?,?)",
+                            "INSERT INTO scan.seen_files(path,identity,size,mtime) VALUES (?,?,?,?)",
                         )
                         .and_then(|mut stmt| stmt.execute(params![name_in_index, id, size, mtime]))
                         .map_err(sql)?;
@@ -394,7 +394,7 @@ impl Sync<'_, '_> {
             let observed = self
                 .db
                 .prepare_cached(
-                    "SELECT rowid,path,identity,size,mtime FROM seen_files
+                    "SELECT rowid,path,identity,size,mtime FROM scan.seen_files
                  WHERE rowid>? AND identity IS NOT NULL ORDER BY rowid LIMIT ?",
                 )
                 .map_err(sql)?
@@ -424,7 +424,7 @@ impl Sync<'_, '_> {
                      ON CONFLICT(path) DO UPDATE SET status='pending'"
                 ).and_then(|mut stmt| stmt.execute(params![path, size, mtime, id])).map_err(sql)?;
                 self.db
-                    .prepare_cached("UPDATE seen_files SET tries=? WHERE rowid=?")
+                    .prepare_cached("UPDATE scan.seen_files SET tries=? WHERE rowid=?")
                     .and_then(|mut stmt| stmt.execute(params![tries, row]))
                     .map_err(sql)?;
                 to_read += 1;
@@ -436,7 +436,7 @@ impl Sync<'_, '_> {
                 self.start_slice()?;
                 let removed = self.db.execute(
                     "DELETE FROM files WHERE path IN
-                     (SELECT path FROM files WHERE path NOT IN (SELECT path FROM seen_files) LIMIT ?)",
+                     (SELECT path FROM files WHERE path NOT IN (SELECT path FROM scan.seen_files) LIMIT ?)",
                     [COMPARE_SLICE as u32],
                 ).map_err(sql)?;
                 self.commit()?;
@@ -457,7 +457,7 @@ impl Sync<'_, '_> {
         let mut read = self
             .db
             .prepare(
-                "SELECT path,identity,tries FROM seen_files WHERE tries IS NOT NULL ORDER BY rowid",
+                "SELECT path,identity,tries FROM scan.seen_files WHERE tries IS NOT NULL ORDER BY rowid",
             )
             .map_err(sql)?;
         let mut rows = read.query([]).map_err(sql)?;
@@ -1004,25 +1004,17 @@ fn refresh_scope(
     let root = scope.state_lease()?;
     let is_stopped = || cancelled() || !settings::enabled_at(root).unwrap_or(false);
     let cancelled: &dyn Fn() -> bool = &is_stopped;
-    let lock = settings::lock(record, "index-refresh.lock")?;
-    loop {
-        if cancelled() {
-            return Err(io::Error::new(
-                io::ErrorKind::Interrupted,
-                "Indexing stopped.",
-            ));
-        }
-        match fs::flock(&lock, FlockOperation::NonBlockingLockExclusive) {
-            Ok(()) => break,
-            Err(rustix::io::Errno::WOULDBLOCK) => std::thread::sleep(Duration::from_millis(50)),
-            Err(e) => return Err(e.into()),
-        }
-    }
+    let lease = settings::RefreshLease::acquire(record, cancelled)?;
     if mode(scope)? != "on" {
         return Err(invalid("Smart Search is paused."));
     }
     let mut progress = progress::Pass::start(record);
-    let result = run_pass(scope, state, monitor, cancelled, &mut progress);
+    let result = match run_pass(scope, state, monitor, cancelled, &mut progress) {
+        // A legacy index needs exclusive access to enter WAL mode. Let the
+        // coordinator retry contention while readers use the committed rows.
+        Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(true),
+        outcome => outcome,
+    };
     if result
         .as_ref()
         .is_err_and(|error| error.kind() != io::ErrorKind::Interrupted)
@@ -1032,9 +1024,40 @@ fn refresh_scope(
         progress.fail();
     }
     drop(progress);
-    drop(lock);
+    drop(lease);
     let more = result?;
     Ok((status(scope, state)?, more))
+}
+
+impl IndexDb {
+    fn attach_file_scan(&mut self) -> io::Result<()> {
+        let dir = &self.lease.dir;
+        // A refresh owns the scope's refresh lease. Reclaim any scratch file
+        // left by an interrupted process before opening a fresh database.
+        optional(fs::unlinkat(dir, SCAN_DB, AtFlags::empty()).map_err(Into::into))?;
+        fs::openat(
+            dir,
+            SCAN_DB,
+            fs::OFlags::WRONLY | fs::OFlags::CREATE | fs::OFlags::EXCL | fs::OFlags::CLOEXEC,
+            fs::Mode::from_raw_mode(0o600),
+        )?;
+        self.lease.has_scratch = true;
+        let index = self
+            .path()
+            .ok_or_else(|| invalid("Missing Smart Search path."))?;
+        let scratch = Path::new(index).with_file_name(SCAN_DB);
+        self.execute("ATTACH DATABASE ? AS scan", [path_text(&scratch)?])
+            .map_err(sql)?;
+        self.execute_batch(
+            "PRAGMA scan.journal_mode=OFF;
+             PRAGMA scan.synchronous=OFF;
+             PRAGMA scan.cache_size=-2048;
+             CREATE TABLE scan.seen_files(
+                 path TEXT PRIMARY KEY, identity TEXT, size INTEGER, mtime REAL, tries INTEGER
+             );",
+        )
+        .map_err(sql)
+    }
 }
 
 fn run_pass(
@@ -1044,16 +1067,13 @@ fn run_pass(
     cancelled: &dyn Fn() -> bool,
     progress: &mut progress::Pass<'_>,
 ) -> io::Result<bool> {
-    let db = open_db(scope, state, true)?.ok_or_else(|| invalid("Missing Smart Search index."))?;
-    // The bundled SQLite defaults to an in-memory temp database. Allow the
-    // enumerated file list to spill and bound its cached pages independently
-    // of the durable index.
-    db.pragma_update(None, "temp_store", "FILE").map_err(sql)?;
-    db.execute_batch(
-        "CREATE TEMP TABLE seen_files(path TEXT PRIMARY KEY, identity TEXT, size INTEGER, mtime REAL, tries INTEGER);
-         CREATE TEMP TABLE seen_chats(id TEXT PRIMARY KEY);
-         PRAGMA temp.cache_size = -2048;"
-    ).map_err(sql)?;
+    let mut db =
+        open_db(scope, state, true)?.ok_or_else(|| invalid("Missing Smart Search index."))?;
+    if !scope.agent_chats {
+        db.attach_file_scan()?;
+    }
+    db.execute_batch("CREATE TEMP TABLE seen_chats(id TEXT PRIMARY KEY);")
+        .map_err(sql)?;
     let tx = Transaction::new_unchecked(&db, TransactionBehavior::Immediate).map_err(sql)?;
     let pictures = !scope.agent_chats
         && preferences(scope.state_lease()?)?
@@ -1149,6 +1169,220 @@ mod tests {
     use super::*;
     use std::cell::Cell;
 
+    fn rollback_index() -> io::Result<(tempfile::TempDir, PathBuf, ConnectedFolder, Connection)> {
+        let fixture = tempfile::tempdir()?;
+        let state = fixture.path().join("state");
+        let root = fixture.path().join("folder");
+        std::fs::create_dir(&root)?;
+        let folder = Registry::connect(&state, &root)?;
+        std::fs::write(root.join("notes.txt"), "A cobalt archive.")?;
+        set_smart_search_enabled(&state, &folder, true)?;
+        refresh_smart_search(&state, &folder)?;
+        let legacy = Connection::open(
+            state
+                .join("state/connected-folders")
+                .join(state_key(&root))
+                .join("index/index.sqlite"),
+        )
+        .map_err(sql)?;
+        let journal: String = legacy
+            .query_row("PRAGMA journal_mode=DELETE", [], |row| row.get(0))
+            .map_err(sql)?;
+        assert_eq!(journal, "delete");
+        Ok((fixture, state, folder, legacy))
+    }
+
+    #[test]
+    fn a_legacy_reader_defers_wal_migration_until_the_next_pass() -> io::Result<()> {
+        let (_fixture, state, folder, legacy) = rollback_index()?;
+        let snapshot = legacy.unchecked_transaction().map_err(sql)?;
+        assert_eq!(
+            count(&snapshot, "SELECT count(*) FROM files").map_err(sql)?,
+            1
+        );
+        std::fs::write(folder.root.join("new.txt"), "The alpine crossing.")?;
+
+        let (status, retry) = refresh_watching(&state, &folder, &mut |_| {}, &|| false)?;
+        assert!(retry);
+        assert_eq!(status.files, Some(1));
+        assert!(status.progress.is_none());
+        assert_eq!(smart_search(&state, &folder, "cobalt", 5)?.hits.len(), 1);
+        drop(snapshot);
+        let file = legacy.path().expect("on-disk index").to_owned();
+        drop(legacy);
+
+        let (status, retry) = refresh_watching(&state, &folder, &mut |_| {}, &|| false)?;
+        assert!(!retry);
+        assert_eq!(status.files, Some(2));
+        let reopened = Connection::open(file).map_err(sql)?;
+        let journal: String = reopened
+            .query_row("PRAGMA journal_mode", [], |row| row.get(0))
+            .map_err(sql)?;
+        assert_eq!(journal, "wal");
+        assert_eq!(smart_search(&state, &folder, "alpine", 5)?.hits.len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn a_locked_index_is_busy_in_status_and_ranked_search() -> io::Result<()> {
+        let (_fixture, state, folder, legacy) = rollback_index()?;
+        legacy.execute_batch("BEGIN EXCLUSIVE").map_err(sql)?;
+        let status = smart_search_status(&state, &folder);
+        let ranked = smart_search(&state, &folder, "cobalt", 5);
+        let is_busy = |error: &io::Error| {
+            error.kind() == io::ErrorKind::WouldBlock
+                && error.to_string() == "Smart Search is busy. Try again."
+        };
+        assert!(
+            status.as_ref().is_err_and(is_busy) && ranked.as_ref().is_err_and(is_busy),
+            "status: {status:?}; ranked: {ranked:?}"
+        );
+
+        let everywhere = smart_search_everywhere(&state, "cobalt", &Default::default())?;
+        assert!(everywhere.not_indexed.is_empty());
+        assert_eq!(everywhere.failed.len(), 1);
+        assert_eq!(everywhere.failed[0]["id"], folder.id);
+
+        legacy.execute_batch("ROLLBACK").map_err(sql)?;
+        assert_eq!(smart_search_status(&state, &folder)?.files, Some(1));
+        assert_eq!(smart_search(&state, &folder, "cobalt", 5)?.hits.len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn a_legacy_index_migrates_to_wal_and_readers_keep_their_snapshot() -> io::Result<()> {
+        let fixture = tempfile::tempdir()?;
+        let state = fixture.path().join("state");
+        let root = fixture.path().join("folder");
+        std::fs::create_dir(&root)?;
+        let folder = Registry::connect(&state, &root)?;
+        set_smart_search_enabled(&state, &folder, true)?;
+        let note = root.join("notes.txt");
+        std::fs::write(&note, "The first revision describes a cobalt archive.")?;
+        refresh_smart_search(&state, &folder)?;
+        let index = state
+            .join("state/connected-folders")
+            .join(state_key(&root))
+            .join("index");
+        let file = index.join("index.sqlite");
+        {
+            let legacy = Connection::open(&file).map_err(sql)?;
+            let mode: String = legacy
+                .query_row("PRAGMA journal_mode=DELETE", [], |row| row.get(0))
+                .map_err(sql)?;
+            assert_eq!(mode, "delete");
+        }
+        refresh_smart_search(&state, &folder)?;
+        let scope = Scope::new(&state, &folder, false)?;
+        let writer = open_db(&scope, &state, true)?.expect("writer");
+        let journal: String = writer
+            .pragma_query_value(None, "journal_mode", |row| row.get(0))
+            .map_err(sql)?;
+        assert_eq!(journal, "wal");
+        for (pragma, want) in [
+            ("synchronous", 1),
+            ("wal_autocheckpoint", 128),
+            ("busy_timeout", 25),
+        ] {
+            let value: i64 = writer
+                .pragma_query_value(None, pragma, |row| row.get(0))
+                .map_err(sql)?;
+            assert_eq!(value, want, "{pragma}");
+        }
+        drop(writer);
+        assert!(!index.join("index.sqlite-wal").exists());
+        assert!(!index.join("index.sqlite-shm").exists());
+
+        // Reset must wait for even a read-only WAL snapshot before unlinking it.
+        let (ready, erased) = std::thread::scope(|threads| -> io::Result<_> {
+            let reader = open_db(&scope, &state, false)?.expect("reader");
+            let snapshot = reader.unchecked_transaction().map_err(sql)?;
+            let contents = |db: &Connection| -> io::Result<String> {
+                db.query_row(
+                    "SELECT identity FROM files WHERE path='notes.txt'",
+                    [],
+                    |row| row.get(0),
+                )
+                .map_err(sql)
+            };
+            let old = contents(&snapshot)?;
+            std::fs::write(&note, "The new revision describes the alpine crossing.")?;
+            refresh_smart_search(&state, &folder)?;
+            assert_eq!(contents(&snapshot)?, old);
+            assert_eq!(smart_search(&state, &folder, "alpine", 5)?.hits.len(), 1);
+            assert!(index.join("index.sqlite-wal").exists());
+
+            let reset = threads.spawn(|| set_smart_search_master(&state, false));
+            let deadline = std::time::Instant::now() + Duration::from_secs(30);
+            let marker = state.join("search-index-off");
+            while !marker.exists() && !reset.is_finished() && std::time::Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let ready = marker.exists() && !reset.is_finished() && file.exists();
+            drop(snapshot);
+            drop(reader);
+            Ok((ready, !reset.join().expect("reset thread")?))
+        })?;
+        assert!(ready && erased);
+        assert!(!index.exists());
+        assert!(set_smart_search_master(&state, true)?);
+        refresh_smart_search(&state, &folder)?;
+        assert_eq!(smart_search(&state, &folder, "alpine", 5)?.hits.len(), 1);
+        drop(scope);
+        assert!(!crate::unregister_folder(&state, &folder)?);
+        assert!(!index.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn file_scan_uses_private_scratch_and_cleans_up_after_cancellation() -> io::Result<()> {
+        let fixture = tempfile::tempdir()?;
+        let state = fixture.path().join("profile");
+        let root = fixture.path().join("folder");
+        std::fs::create_dir(&root)?;
+        let folder = Registry::connect(&state, &root)?;
+        std::fs::write(root.join("notes.txt"), "The charcoal drawing.")?;
+        set_smart_search_enabled(&state, &folder, true)?;
+        let scope = Scope::new(&state, &folder, true)?;
+        let index = state
+            .join("state/connected-folders")
+            .join(state_key(&root))
+            .join("index");
+        let mut writer = open_db(&scope, &state, true)?.expect("writer");
+        let temp: i64 = writer
+            .query_row("PRAGMA temp_store", [], |row| row.get(0))
+            .map_err(sql)?;
+        assert_eq!(temp, 2);
+        writer.attach_file_scan()?;
+        assert!(index.join(SCAN_DB).is_file());
+        let journal: String = writer
+            .query_row("PRAGMA scan.journal_mode", [], |row| row.get(0))
+            .map_err(sql)?;
+        assert_eq!(journal, "off");
+        let synchronous: i64 = writer
+            .query_row("PRAGMA scan.synchronous", [], |row| row.get(0))
+            .map_err(sql)?;
+        assert_eq!(synchronous, 0);
+        drop(writer);
+        assert!(!index.join(SCAN_DB).exists());
+
+        drop(scope);
+        std::fs::write(index.join(SCAN_DB), "scratch left by a stopped process")?;
+        let walking = Cell::new(false);
+        let stop = || walking.get();
+        let mut monitor = |_: &Path| {
+            assert!(index.join(SCAN_DB).is_file());
+            walking.set(true);
+        };
+        let error = refresh_watching(&state, &folder, &mut monitor, &stop).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::Interrupted);
+        assert!(walking.get());
+        assert!(!index.join(SCAN_DB).exists());
+        refresh_smart_search(&state, &folder)?;
+        assert_eq!(smart_search(&state, &folder, "charcoal", 5)?.hits.len(), 1);
+        Ok(())
+    }
+
     #[test]
     fn refresh_reports_its_live_phase_separately_from_committed_counts() -> io::Result<()> {
         let fixture = tempfile::tempdir()?;
@@ -1189,6 +1423,75 @@ mod tests {
         assert!(!finished.indexing_now);
         assert!(finished.progress.is_none());
         Ok(())
+    }
+
+    #[test]
+    fn a_child_waiting_to_exec_does_not_keep_the_finished_refresh_active() -> io::Result<()> {
+        use std::{
+            net::Shutdown,
+            os::unix::{net::UnixStream, process::CommandExt},
+            process::Command,
+        };
+
+        struct ReleaseChild(UnixStream);
+        impl Drop for ReleaseChild {
+            fn drop(&mut self) {
+                let _ = self.0.shutdown(Shutdown::Both);
+            }
+        }
+
+        let fixture = tempfile::tempdir()?;
+        let state = fixture.path().join("state");
+        let root = fixture.path().join("folder");
+        std::fs::create_dir(&root)?;
+        std::fs::write(root.join("notes.txt"), "A searchable fixture.")?;
+        let folder = Registry::connect(&state, &root)?;
+        set_smart_search_enabled(&state, &folder, true)?;
+
+        let (observer, child) = UnixStream::pair()?;
+        observer.set_read_timeout(Some(Duration::from_secs(60)))?;
+        std::thread::scope(|threads| -> io::Result<()> {
+            let mut release = ReleaseChild(observer);
+            let mut child = Some(child);
+            let mut process = None;
+            let mut monitor = |_: &Path| {
+                if let Some(child) = child.take() {
+                    process = Some(threads.spawn(move || {
+                        let mut command = Command::new("/bin/sh");
+                        command.args(["-c", ":"]);
+                        // Only async-signal-safe I/O between fork and exec.
+                        unsafe {
+                            command.pre_exec(move || {
+                                rustix::io::retry_on_intr(|| rustix::io::write(&child, &[1]))?;
+                                rustix::io::retry_on_intr(|| rustix::io::read(&child, &mut [0]))?;
+                                Ok(())
+                            });
+                        }
+                        command.status()
+                    }));
+                    release
+                        .0
+                        .read_exact(&mut [0])
+                        .expect("child reached pre-exec");
+                }
+            };
+            let (finished, _) = refresh_watching(&state, &folder, &mut monitor, &|| false)?;
+            let independently_observed = smart_search_status(&state, &folder)?;
+            drop(release);
+            assert!(
+                process
+                    .expect("child started")
+                    .join()
+                    .expect("child joined")?
+                    .success()
+            );
+            assert!(
+                !finished.indexing_now,
+                "the returned refresh status is still active"
+            );
+            assert!(!independently_observed.indexing_now);
+            Ok(())
+        })
     }
 
     #[test]
