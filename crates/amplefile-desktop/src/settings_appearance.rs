@@ -309,7 +309,7 @@ impl Settings {
                     let owned = view.clone();
                     menu = menu.entry(
                         PopupMenuItem::new(choice_text(choice.key, value, label))
-                            .checked(value == current)
+                            .radio(value == current)
                             .on_click(move |_, _, cx| {
                                 let _ = owned
                                     .update(cx, |s, cx| s.choose_appearance(choice.key, value, cx));
@@ -348,17 +348,14 @@ impl Settings {
                         app::Accent::Hex(v) => v,
                         app::Accent::System => theme::PREVIEW_SYSTEM_ACCENT,
                     };
-                    menu.entry(
-                        PopupMenuItem::new("Device Accent")
-                            .checked(!custom)
-                            .on_click(move |_, _, cx| {
-                                let _ = system.update(cx, |s, cx| {
-                                    s.choose_appearance("accent", "system", cx)
-                                });
-                            }),
-                    )
+                    menu.entry(PopupMenuItem::new("Device Accent").radio(!custom).on_click(
+                        move |_, _, cx| {
+                            let _ = system
+                                .update(cx, |s, cx| s.choose_appearance("accent", "system", cx));
+                        },
+                    ))
                     .entry(
-                        PopupMenuItem::new("Custom Color").checked(custom).on_click(
+                        PopupMenuItem::new("Custom Color").radio(custom).on_click(
                             move |_, w, cx| {
                                 let _ = custom_view.update(cx, |s, cx| {
                                     let hex = format!("#{value:06x}");

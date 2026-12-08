@@ -427,7 +427,7 @@ impl Dialog {
                             let dialog = dialog.clone();
                             menu = menu.entry(
                                 PopupMenuItem::new(label.clone())
-                                    .checked(index == current)
+                                    .radio(index == current)
                                     .on_click(move |_, w, cx| {
                                         let _ = dialog.update(cx, |this, cx| {
                                             this.filter = index;
@@ -485,7 +485,7 @@ impl Dialog {
                                         let value = value.clone();
                                         menu = menu.entry(
                                             PopupMenuItem::new(title.clone())
-                                                .checked(selected)
+                                                .radio(selected)
                                                 .on_click(move |_, _, cx| {
                                                     let _ = dialog.update(cx, |this, cx| {
                                                         this.choices[i] = value.clone();

@@ -40,10 +40,16 @@ pub(crate) fn bind_keys(cx: &mut App) {
 
 type Content = dyn Fn(&mut Window, &mut App) -> AnyElement;
 
+#[derive(Clone, Copy)]
+enum SelectionMark {
+    CheckBox(bool),
+    Radio(bool),
+}
+
 pub(crate) struct PopupMenuItem {
     label: SharedString,
     disabled: bool,
-    checked: Option<bool>,
+    mark: Option<SelectionMark>,
     command: Option<Box<dyn Action>>,
     click: Option<Click>,
     content: Option<Box<Content>>,
@@ -56,7 +62,7 @@ impl PopupMenuItem {
         Self {
             label: label.into(),
             disabled: false,
-            checked: None,
+            mark: None,
             command: None,
             click: None,
             content: None,
@@ -68,8 +74,8 @@ impl PopupMenuItem {
         self
     }
 
-    pub(crate) fn checked(mut self, checked: bool) -> Self {
-        self.checked = Some(checked);
+    pub(crate) fn radio(mut self, checked: bool) -> Self {
+        self.mark = Some(SelectionMark::Radio(checked));
         self
     }
 
@@ -112,17 +118,72 @@ impl Row {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Travel {
+    Previous,
+    Next,
+    First,
+    Last,
+}
+
+struct MenuFocus<T> {
+    trigger: Option<T>,
+    submenu: Option<usize>,
+}
+
+impl<T> MenuFocus<T> {
+    fn new(trigger: Option<T>) -> Self {
+        Self {
+            trigger,
+            submenu: None,
+        }
+    }
+
+    fn travel(controls: &[Option<T>], current: Option<usize>, direction: Travel) -> Option<usize> {
+        let enabled = || {
+            controls
+                .iter()
+                .enumerate()
+                .filter_map(|(index, focus)| focus.as_ref().map(|_| index))
+        };
+        match direction {
+            Travel::First => enabled().next(),
+            Travel::Last => enabled().next_back(),
+            Travel::Previous => enabled()
+                .rev()
+                .find(|index| current.is_none_or(|current| *index < current))
+                .or_else(|| enabled().next_back()),
+            Travel::Next => enabled()
+                .find(|index| current.is_none_or(|current| *index > current))
+                .or_else(|| enabled().next()),
+        }
+    }
+
+    fn focus_row<'a>(&mut self, controls: &'a [Option<T>], index: usize) -> Option<&'a T> {
+        let control = controls.get(index)?.as_ref()?;
+        self.submenu = None;
+        Some(control)
+    }
+
+    fn show_submenu(&mut self, index: Option<usize>) -> bool {
+        std::mem::replace(&mut self.submenu, index) != index
+    }
+
+    fn return_focus(&self, focus_is_inside: bool) -> Option<&T> {
+        self.trigger.as_ref().filter(|_| focus_is_inside)
+    }
+}
+
 pub(crate) struct PopupMenu {
     label: String,
     id: gpui::EntityId,
     root: WeakEntity<Self>,
     parent: Option<(WeakEntity<Self>, usize)>,
-    previous: Option<FocusHandle>,
+    navigation: MenuFocus<FocusHandle>,
     command_focus: Option<FocusHandle>,
     focus: FocusHandle,
     rows: Vec<Row>,
     controls: Vec<Option<FocusHandle>>,
-    open: Option<usize>,
     scroll: ScrollHandle,
     bounds: Rc<Cell<Bounds<Pixels>>>,
 }
@@ -141,12 +202,11 @@ impl PopupMenu {
                 id: cx.entity_id(),
                 root: cx.weak_entity(),
                 parent: None,
-                previous: w.focused(cx),
+                navigation: MenuFocus::new(w.focused(cx)),
                 command_focus: None,
                 focus: cx.focus_handle(),
                 rows: Vec::new(),
                 controls: Vec::new(),
-                open: None,
                 scroll: ScrollHandle::new(),
                 bounds: Default::default(),
             };
@@ -185,7 +245,7 @@ impl PopupMenu {
     }
 
     pub(crate) fn returning_to(mut self, previous: FocusHandle) -> Self {
-        self.previous = Some(previous);
+        self.navigation.trigger = Some(previous);
         self
     }
 
@@ -209,7 +269,9 @@ impl PopupMenu {
         command: Box<dyn Action>,
         checked: bool,
     ) -> Self {
-        self.entry(PopupMenuItem::new(label).checked(checked).action(command))
+        let mut item = PopupMenuItem::new(label).action(command);
+        item.mark = Some(SelectionMark::CheckBox(checked));
+        self.entry(item)
     }
 
     pub(crate) fn label(mut self, label: impl Into<SharedString>) -> Self {
@@ -264,34 +326,15 @@ impl PopupMenu {
     }
 
     fn focus_row(&mut self, index: usize, w: &mut Window, cx: &mut Context<Self>) {
-        if let Some(Some(focus)) = self.controls.get(index) {
-            self.open = None;
+        if let Some(focus) = self.navigation.focus_row(&self.controls, index) {
             self.scroll.scroll_to_item(index);
             focus.focus(w);
             cx.notify();
         }
     }
 
-    fn navigate(&mut self, key: &str, w: &mut Window, cx: &mut Context<Self>) {
-        let current = self.current(w);
-        let enabled = || {
-            self.controls
-                .iter()
-                .enumerate()
-                .filter_map(|(i, focus)| focus.as_ref().map(|_| i))
-        };
-        let target = match key {
-            "home" => enabled().next(),
-            "end" => enabled().next_back(),
-            "up" => enabled()
-                .rev()
-                .find(|i| current.is_none_or(|current| *i < current))
-                .or_else(|| enabled().next_back()),
-            _ => enabled()
-                .find(|i| current.is_none_or(|current| *i > current))
-                .or_else(|| enabled().next()),
-        };
-        if let Some(index) = target {
+    fn navigate(&mut self, direction: Travel, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(index) = MenuFocus::travel(&self.controls, self.current(w), direction) {
             self.focus_row(index, w, cx);
         }
     }
@@ -299,7 +342,7 @@ impl PopupMenu {
     fn choose(&mut self, index: usize, event: &ClickEvent, w: &mut Window, cx: &mut Context<Self>) {
         match self.rows.get(index) {
             Some(Row::Submenu(_, child, _)) => {
-                self.open = Some(index);
+                self.navigation.show_submenu(Some(index));
                 child.read(cx).focus_first(w);
                 cx.notify();
             }
@@ -335,8 +378,9 @@ impl PopupMenu {
     }
 
     fn dismiss(&self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.focus.contains_focused(w, cx)
-            && let Some(previous) = &self.previous
+        if let Some(previous) = self
+            .navigation
+            .return_focus(self.focus.contains_focused(w, cx))
         {
             previous.focus(w);
         }
@@ -345,7 +389,7 @@ impl PopupMenu {
 
     fn contains(&self, position: &Point<Pixels>, cx: &App) -> bool {
         self.bounds.get().contains(position)
-            || self.open.and_then(|i| self.rows.get(i)).is_some_and(|row| {
+            || self.navigation.submenu.and_then(|i| self.rows.get(i)).is_some_and(|row| {
                 matches!(row, Row::Submenu(_, child, _) if child.read(cx).contains(position, cx))
             })
     }
@@ -397,7 +441,7 @@ impl Render for PopupMenu {
         let icon_column = self
             .rows
             .iter()
-            .any(|row| matches!(row, Row::Command(item) if item.checked.is_some()));
+            .any(|row| matches!(row, Row::Command(item) if item.mark.is_some()));
         let count = self.rows.len();
         let mut items = div()
             .id("items")
@@ -415,8 +459,10 @@ impl Render for PopupMenu {
             let (label, role, checked, disabled, submenu, content, shortcut) = match entry {
                 Row::Separator if i + 1 == count => continue,
                 Row::Separator => {
+                    // AccessKit has no generic separator role. Its Unix adapter
+                    // maps DocPageBreak to a passive AT-SPI separator.
                     items = items.child(
-                        Description::new(("menu-separator", i), Role::Splitter, "")
+                        Description::new(("menu-separator", i), Role::DocPageBreak, "")
                             .wrap(div().h(px(1.)).my_0p5().bg(rgb(Color::Border))),
                     );
                     continue;
@@ -433,6 +479,13 @@ impl Render for PopupMenu {
                     (label.clone(), Role::MenuItem, None, false, true, None, None)
                 }
                 Row::Command(item) => {
+                    let (role, checked) = match item.mark {
+                        Some(SelectionMark::CheckBox(checked)) => {
+                            (Role::MenuItemCheckBox, Some(checked))
+                        }
+                        Some(SelectionMark::Radio(checked)) => (Role::MenuItemRadio, Some(checked)),
+                        None => (Role::MenuItem, None),
+                    };
                     let shortcut = item.command.as_deref().and_then(|action| {
                         self.command_focus
                             .as_ref()
@@ -441,12 +494,8 @@ impl Render for PopupMenu {
                     });
                     (
                         item.label.clone(),
-                        if item.checked.is_some() {
-                            Role::MenuItemRadio
-                        } else {
-                            Role::MenuItem
-                        },
-                        item.checked,
+                        role,
+                        checked,
                         item.disabled,
                         false,
                         item.content.as_ref().map(|render| render(w, cx)),
@@ -464,7 +513,7 @@ impl Render for PopupMenu {
                     }
                     if submenu {
                         node.set_has_popup(accesskit::HasPopup::Menu);
-                        node.set_expanded(self.open == Some(i));
+                        node.set_expanded(self.navigation.submenu == Some(i));
                     }
                 });
             let mut row = div()
@@ -503,12 +552,8 @@ impl Render for PopupMenu {
                     .focus(|row| row.bg(rgb(Color::ButtonHover)))
                     .hover(|row| row.bg(rgb(Color::ButtonHover)))
                     .on_hover(cx.listener(move |menu, hovered, _, cx| {
-                        if *hovered {
-                            let branch = submenu.then_some(i);
-                            if menu.open != branch {
-                                menu.open = branch;
-                                cx.notify();
-                            }
+                        if *hovered && menu.navigation.show_submenu(submenu.then_some(i)) {
+                            cx.notify();
                         }
                     }))
                     .on_click(move |event, w, cx| click(event, w, cx));
@@ -523,26 +568,29 @@ impl Render for PopupMenu {
             }
             items = items.child(description.wrap(row));
         }
-        let submenu = self.open.and_then(|i| match self.rows.get(i)? {
-            Row::Submenu(_, child, row) => {
-                let row = row.get();
-                let right = self.bounds.get().right();
-                let open_left = right + px(230.) > w.viewport_size().width;
-                let (edge, x) = if open_left {
-                    (Corner::TopRight, self.bounds.get().left())
-                } else {
-                    (Corner::TopLeft, right)
-                };
-                Some(
-                    anchored()
-                        .anchor(edge)
-                        .position(point(x, row.top()))
-                        .snap_to_window_with_margin(px(8.))
-                        .child(child.clone()),
-                )
-            }
-            _ => None,
-        });
+        let submenu = self
+            .navigation
+            .submenu
+            .and_then(|i| match self.rows.get(i)? {
+                Row::Submenu(_, child, row) => {
+                    let row = row.get();
+                    let right = self.bounds.get().right();
+                    let open_left = right + px(230.) > w.viewport_size().width;
+                    let (edge, x) = if open_left {
+                        (Corner::TopRight, self.bounds.get().left())
+                    } else {
+                        (Corner::TopLeft, right)
+                    };
+                    Some(
+                        anchored()
+                            .anchor(edge)
+                            .position(point(x, row.top()))
+                            .snap_to_window_with_margin(px(8.))
+                            .child(child.clone()),
+                    )
+                }
+                _ => None,
+            });
         let root = self.parent.is_none();
         outer.wrap(
             div()
@@ -552,10 +600,14 @@ impl Render for PopupMenu {
                 .track_focus(&self.focus)
                 .popover_style(cx)
                 .key_context(CONTEXT)
-                .on_action(cx.listener(|menu, _: &Previous, w, cx| menu.navigate("up", w, cx)))
-                .on_action(cx.listener(|menu, _: &Next, w, cx| menu.navigate("down", w, cx)))
-                .on_action(cx.listener(|menu, _: &First, w, cx| menu.navigate("home", w, cx)))
-                .on_action(cx.listener(|menu, _: &Last, w, cx| menu.navigate("end", w, cx)))
+                .on_action(
+                    cx.listener(|menu, _: &Previous, w, cx| menu.navigate(Travel::Previous, w, cx)),
+                )
+                .on_action(cx.listener(|menu, _: &Next, w, cx| menu.navigate(Travel::Next, w, cx)))
+                .on_action(
+                    cx.listener(|menu, _: &First, w, cx| menu.navigate(Travel::First, w, cx)),
+                )
+                .on_action(cx.listener(|menu, _: &Last, w, cx| menu.navigate(Travel::Last, w, cx)))
                 .on_action(cx.listener(|menu, _: &Close, w, cx| menu.close_branch(w, cx)))
                 .on_action(cx.listener(|menu, _: &CloseAll, w, cx| menu.close_all(w, cx)))
                 .on_action(cx.listener(|menu, _: &Back, w, cx| {
@@ -586,5 +638,53 @@ impl Render for PopupMenu {
                         .inset_0(),
                 ),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MenuFocus, Travel};
+
+    #[test]
+    fn travels_and_wraps_between_enabled_commands() {
+        let rows = [
+            None,
+            Some("Open"),
+            None,
+            Some("Recent"),
+            None,
+            Some("Quit"),
+            None,
+        ];
+        for (from, key, expected) in [
+            (None, Travel::Next, Some(1)),
+            (None, Travel::Previous, Some(5)),
+            (Some(1), Travel::Next, Some(3)),
+            (Some(3), Travel::Previous, Some(1)),
+            (Some(5), Travel::Next, Some(1)),
+            (Some(1), Travel::Previous, Some(5)),
+            (Some(3), Travel::First, Some(1)),
+            (Some(3), Travel::Last, Some(5)),
+        ] {
+            assert_eq!(MenuFocus::travel(&rows, from, key), expected);
+        }
+        assert_eq!(
+            MenuFocus::<&str>::travel(&[None, None], None, Travel::Next),
+            None
+        );
+    }
+
+    #[test]
+    fn submenu_close_returns_to_its_row_and_dismiss_returns_to_the_trigger() {
+        let mut menu = MenuFocus::new(Some("Action"));
+        let rows = [Some("Open Recent"), None, Some("Quit")];
+        assert!(menu.show_submenu(Some(0)));
+        assert_eq!(menu.submenu, Some(0));
+        assert_eq!(menu.focus_row(&rows, 1), None);
+        assert_eq!(menu.submenu, Some(0));
+        assert_eq!(menu.focus_row(&rows, 0), Some(&"Open Recent"));
+        assert_eq!(menu.submenu, None);
+        assert_eq!(menu.return_focus(true), Some(&"Action"));
+        assert_eq!(menu.return_focus(false), None);
     }
 }

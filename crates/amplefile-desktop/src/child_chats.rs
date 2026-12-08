@@ -371,7 +371,7 @@ fn menu_entry(
         let owner = view.clone();
         let key = key.clone();
         PopupMenuItem::new(label.clone())
-            .checked(checked)
+            .radio(checked)
             .on_click(move |_, w, cx| {
                 let _ = owner.update(cx, |v, cx| v.open_chat(key.clone(), w, cx));
             })

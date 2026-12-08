@@ -248,7 +248,7 @@ impl VersionHistory {
                                 .fold(menu, |menu, (id, label)| {
                                     let view = view.clone();
                                     menu.entry(
-                                        PopupMenuItem::new(label).checked(id == selected).on_click(
+                                        PopupMenuItem::new(label).radio(id == selected).on_click(
                                             move |_, _, cx| {
                                                 let _ = view.update(cx, |view, cx| {
                                                     view.set_comparison_target(id.clone(), cx);
