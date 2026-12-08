@@ -57,17 +57,20 @@ impl<'a> Saved<'a> {
     }
     pub fn remove(&self) -> io::Result<()> {
         let mut removed = false;
+        let mut failure = None;
         for path in [&self.record, &self.marker] {
             match fs::remove_file(path) {
                 Ok(()) => removed = true,
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                Err(error) => return Err(error),
+                Err(error) => {
+                    failure.get_or_insert(error);
+                }
             }
         }
         if removed && let Some(parent) = self.record.parent() {
             File::open(parent)?.sync_all()?;
         }
-        Ok(())
+        failure.map_or(Ok(()), Err)
     }
     pub fn load(&self, w: &mut Watch) -> bool {
         !self.dirty() && self.read(w).is_ok()

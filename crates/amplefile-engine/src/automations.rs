@@ -1282,7 +1282,7 @@ impl Automations {
                             .as_str()
                             .is_some_and(|id| missing.contains(&id))
                     {
-                        saved_snapshot::Saved::new(&self.inner.root, id, trigger)?.remove()?;
+                        self.retire_folder_snapshot(id, trigger);
                     }
                 }
             }
@@ -1543,12 +1543,22 @@ impl Automations {
                 st.watch.remove(&k);
                 let trigger = &record(&st.file, &k)?["declaration"]["trigger"];
                 if trigger["kind"] == "files-changed" && trigger["connectedFolder"] == id {
-                    saved_snapshot::Saved::new(&self.inner.root, &k, trigger)?.remove()?;
+                    self.retire_folder_snapshot(&k, trigger);
                 }
             }
         }
         Ok(outcome)
     }
+    fn retire_folder_snapshot(&self, id: &str, trigger: &Value) {
+        if let Err(error) = saved_snapshot::Saved::new(&self.inner.root, id, trigger)
+            .and_then(|saved| saved.remove())
+        {
+            eprintln!(
+                "AmpleFile could not remove the Automation folder snapshot for {id}: {error}"
+            );
+        }
+    }
+
     pub fn while_folders_idle<T>(
         &self,
         folder_ids: &[String],

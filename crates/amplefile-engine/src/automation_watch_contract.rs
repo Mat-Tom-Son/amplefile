@@ -464,3 +464,46 @@ fn a_blocked_first_look_keeps_administration_responsive() -> io::Result<()> {
         Ok(())
     })
 }
+
+#[test]
+fn snapshot_cleanup_failure_does_not_fail_folder_removal_or_suspension() -> io::Result<()> {
+    for via_tick in [false, true] {
+        let temp = tempfile::tempdir()?;
+        let profile = temp.path().join("state");
+        let source = temp.path().join("source");
+        fs::create_dir(&source)?;
+        let folder = Registry::connect(&profile, &source)?;
+        let engine = Engine::open_with_programs(&profile, HashMap::new())?;
+        let service = Automations::open(&profile, engine)?;
+        let id = "automation-snapshot-cleanup";
+        let document = json!({
+            "kind":"amplefile.automation","version":6,"id":id,"createdBy":"human",
+            "createdAt":"2025-01-01T00:00:00.000Z","title":"Watch files",
+            "trigger":{"kind":"files-changed","connectedFolder":folder.id,"watch":{
+                "kind":"tree","path":"","recursive":false,"extensions":[".txt"]
+            },"ifMissed":"run","debounceSeconds":1,"cooldownMinutes":0},
+            "steps":[{"kind":"agent","id":"notify","message":"Saw new files"}]
+        });
+        let pinned = Automations::declaration(document.clone())?;
+        service.enable(Uuid::new_v4(), "cli", document, field(&pinned, "digest")?)?;
+        let snapshot = profile
+            .join("automations/folder-snapshots")
+            .join(format!("{id}.json"));
+        fs::remove_file(&snapshot)?;
+        fs::create_dir(&snapshot)?;
+        let marker = snapshot.with_extension("running");
+        fs::write(&marker, [])?;
+        let remove = || amplefile_core::unregister_folder(&profile, &folder);
+        if via_tick {
+            remove()?;
+            service.tick()?;
+        } else {
+            service.with_folder_removal(&folder.id, remove)?;
+        }
+        assert_eq!(service.show(id)?["health"], "suspended");
+        assert!(Registry::load(&profile)?.select(&folder.id).is_err());
+        assert!(!marker.exists());
+        assert!(snapshot.is_dir());
+    }
+    Ok(())
+}
