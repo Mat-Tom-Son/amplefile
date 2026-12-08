@@ -602,6 +602,8 @@ def main():
             until(lambda: display.client("Material"), "the sent attachment opening its containing folder")
             assert notes.read_text() == "Workshop notes for the reply."
             checks["sentAttachmentChipOpens"] = True
+            assert native_button("Workshop").get_action_iface().do_action(0)
+            until(lambda: display.client("Workshop"), "returning to the Workshop folder")
             open_workshop_chat()
             failed = act("chat", "send", *chat, "--message", "fixture failure")
             record = state / "native-engine-v1/turns" / f"{failed['taskId']}.json"
