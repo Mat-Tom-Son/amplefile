@@ -116,7 +116,7 @@ impl Control {
             Self::Retention | Self::CopyNotice(_) => (),
             Self::Close => crate::dialog::close(w, cx),
             Self::Page(p) => s.select_page(p, w, cx),
-            Self::TakeTour => s.take_tour(w,cx),
+            Self::TakeTour => s.take_tour(w, cx),
             Self::IconCredits => {
                 s.icon_credits = !s.icon_credits;
                 cx.notify();
@@ -242,7 +242,7 @@ impl Control {
             Self::AutomationToggle(id, enabled) => {
                 s.act(ManagementAct::SetAutomationEnabled { id, enabled }, cx)
             }
-            Self::AutomationRun(id, stop) => s.run_or_stop(id,stop,cx),
+            Self::AutomationRun(id, stop) => s.run_or_stop(id, stop, cx),
             Self::AutomationDelete(id, name) => s.confirm_delete_automation(id, name, w, cx),
             Self::SaveRetention => s.save_retention(cx),
             Self::RestoreItem(id) => s.act(ManagementAct::RestoreRecentlyDeleted { id }, cx),
@@ -351,7 +351,10 @@ impl SettingsTree {
                     node.set_label(label);
                     #[cfg(target_os = "linux")]
                     if let Control::FileManagerSetting(i, _) = &act
-                        && let Some(detail) = crate::linux_integration::ROWS.get(*i).and_then(|row| row.detail(&s.data)) {
+                        && let Some(detail) = crate::linux_integration::ROWS
+                            .get(*i)
+                            .and_then(|row| row.detail(&s.data))
+                    {
                         node.set_description(detail);
                     }
                     #[cfg(target_os = "linux")]
@@ -412,7 +415,12 @@ impl SettingsTree {
                 match s.page {
                     _ if s.read_failed && s.data.is_null() => (),
                     Page::About => {
-                        add("Take the Tour".into(),Role::Button,Control::TakeTour,None);
+                        add(
+                            "Take the Tour".into(),
+                            Role::Button,
+                            Control::TakeTour,
+                            None,
+                        );
                         add(
                             "Icon Credits".into(),
                             Role::Button,
@@ -746,7 +754,15 @@ impl SettingsTree {
                                 );
                             }
                         }
-                        for (id,name) in s.automation_filters(){let selected=s.automation_folder==id;add(format!("Filter by Connected Folder, {name}"),Role::RadioButton,Control::AutomationFilter(id),Some(selected));}
+                        for (id, name) in s.automation_filters() {
+                            let selected = s.automation_folder == id;
+                            add(
+                                format!("Filter by Connected Folder, {name}"),
+                                Role::RadioButton,
+                                Control::AutomationFilter(id),
+                                Some(selected),
+                            );
+                        }
                         for row in s.visible_automations() {
                             if let (Some(id), Some(title)) =
                                 (row["automationId"].as_str(), row["title"].as_str())
@@ -789,13 +805,46 @@ impl SettingsTree {
                                             None,
                                         );
                                     }
-                                    if let Some(activity)=s.run_activity(){add(activity,Role::Label,Control::AutomationHistoryText("active".into(),0),None);}
-                                    let runs=s.data["history"]["runs"].as_array().into_iter().flatten();
-                                    for run in runs{if let Some(key)=run["runId"].as_str(){
-                                        let open=s.automation_expanded.contains(key);
-                                        add(automations_page::progress::title(run),Role::Button,Control::AutomationHistory(key.into()),Some(open));
-                                        if open {for (n,line) in automations_page::progress::lines(run,&s.data["connectedFolders"]).into_iter().enumerate(){add(line,Role::Label,Control::AutomationHistoryText(key.into(),n),None);}}
-                                    }}
+                                    if let Some(activity) = s.run_activity() {
+                                        add(
+                                            activity,
+                                            Role::Label,
+                                            Control::AutomationHistoryText("active".into(), 0),
+                                            None,
+                                        );
+                                    }
+                                    let runs =
+                                        s.data["history"]["runs"].as_array().into_iter().flatten();
+                                    for run in runs {
+                                        if let Some(key) = run["runId"].as_str() {
+                                            let open = s.automation_expanded.contains(key);
+                                            add(
+                                                automations_page::progress::title(run),
+                                                Role::Button,
+                                                Control::AutomationHistory(key.into()),
+                                                Some(open),
+                                            );
+                                            if open {
+                                                for (n, line) in automations_page::progress::lines(
+                                                    run,
+                                                    &s.data["connectedFolders"],
+                                                )
+                                                .into_iter()
+                                                .enumerate()
+                                                {
+                                                    add(
+                                                        line,
+                                                        Role::Label,
+                                                        Control::AutomationHistoryText(
+                                                            key.into(),
+                                                            n,
+                                                        ),
+                                                        None,
+                                                    );
+                                                }
+                                            }
+                                        }
+                                    }
                                     if matches!(
                                         row["health"].as_str(),
                                         Some("enabled" | "disabled" | "suspended")
@@ -1096,13 +1145,24 @@ impl SettingsTree {
                             );
                             if enabled {
                                 for (label, action) in super::search_page::page_actions(s) {
-                                    add(label.into(), Role::Button, Control::SearchFolder(None, action), None);
+                                    add(
+                                        label.into(),
+                                        Role::Button,
+                                        Control::SearchFolder(None, action),
+                                        None,
+                                    );
                                 }
                                 for folder in super::search_page::folder_rows(s) {
                                     let name = &folder.name;
-                                    let description = folder.details.as_deref().unwrap_or(&folder.status);
+                                    let description =
+                                        folder.details.as_deref().unwrap_or(&folder.status);
                                     let label = format!("{name}, {description}");
-                                    add(label.clone(), Role::Label, Control::CopyNotice(label), None);
+                                    add(
+                                        label.clone(),
+                                        Role::Label,
+                                        Control::CopyNotice(label),
+                                        None,
+                                    );
                                     for (path, reason, action) in folder.files {
                                         add(
                                             format!("{path} · {reason}"),
@@ -1112,7 +1172,12 @@ impl SettingsTree {
                                         );
                                     }
                                     for (label, action) in folder.actions {
-                                        add(format!("{label}, {name}"), Role::Button, Control::SearchFolder(Some(folder.id.clone()), action), None);
+                                        add(
+                                            format!("{label}, {name}"),
+                                            Role::Button,
+                                            Control::SearchFolder(Some(folder.id.clone()), action),
+                                            None,
+                                        );
                                     }
                                 }
                             }

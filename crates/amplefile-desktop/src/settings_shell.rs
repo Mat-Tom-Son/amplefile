@@ -1,5 +1,5 @@
-use crate::appearance::theme::Color;
 use super::*;
+use crate::appearance::theme::Color;
 use crate::controls::ControlFeedback;
 use gpui::ScrollHandle;
 
@@ -262,10 +262,30 @@ impl Settings {
                             "ctrl" => "Ctrl".into(),
                             "shift" => "Shift".into(),
                             "alt" => "Alt".into(),
-                            "up" => if cfg!(target_os = "macos") { "↑" } else { "Arrow up" }.into(),
-                            "down" => if cfg!(target_os = "macos") { "↓" } else { "Arrow down" }.into(),
-                            "left" => if cfg!(target_os = "macos") { "←" } else { "Arrow left" }.into(),
-                            "right" => if cfg!(target_os = "macos") { "→" } else { "Arrow right" }.into(),
+                            "up" => if cfg!(target_os = "macos") {
+                                "↑"
+                            } else {
+                                "Arrow up"
+                            }
+                            .into(),
+                            "down" => if cfg!(target_os = "macos") {
+                                "↓"
+                            } else {
+                                "Arrow down"
+                            }
+                            .into(),
+                            "left" => if cfg!(target_os = "macos") {
+                                "←"
+                            } else {
+                                "Arrow left"
+                            }
+                            .into(),
+                            "right" => if cfg!(target_os = "macos") {
+                                "→"
+                            } else {
+                                "Arrow right"
+                            }
+                            .into(),
                             "pageup" => "Page Up".into(),
                             "pagedown" => "Page Down".into(),
                             "enter" => "Enter".into(),
@@ -293,7 +313,10 @@ impl Settings {
                         .min_h(px(31.))
                         .px(px(9.))
                         .gap(px(5.))
-                        .when(i > 0, |r| r.border_t_1().border_color(crate::appearance::rgb(Color::Border)))
+                        .when(i > 0, |r| {
+                            r.border_t_1()
+                                .border_color(crate::appearance::rgb(Color::Border))
+                        })
                         .child(div().flex_1().min_w_0().child(label))
                         .child(caps),
                 );

@@ -561,7 +561,9 @@ enum SettingsWindow<H> {
 }
 
 fn settings_window<H>(requesting: Option<H>, front: Option<H>) -> SettingsWindow<H> {
-    requesting.or(front).map_or(SettingsWindow::Restore, SettingsWindow::File)
+    requesting
+        .or(front)
+        .map_or(SettingsWindow::Restore, SettingsWindow::File)
 }
 
 pub(super) fn open_from(
@@ -579,7 +581,10 @@ pub(super) fn open_from(
 
 pub(super) fn connect_from_agent(w: &Window, cx: &mut App) {
     with_file_window(Some(w.window_handle()), cx, |w, cx| {
-        if let Ok(tabs) = Root::read(w, cx).view().clone().downcast::<crate::tabs::FileTabs>()
+        if let Ok(tabs) = Root::read(w, cx)
+            .view()
+            .clone()
+            .downcast::<crate::tabs::FileTabs>()
             && let Some(view) = tabs.read(cx).front_view()
         {
             view.update(cx, |owner, cx| connect_your_ai(owner, w, cx));
@@ -599,20 +604,23 @@ fn with_file_window(
                 .update(cx, |_, w, cx| crate::dialog::can_show(w, cx))
                 .unwrap_or(false)
         });
-        let target = match settings_window(requesting_file_window, crate::window_book::front_window(cx)) {
-            SettingsWindow::File(window) => Some(window),
-            SettingsWindow::Restore => crate::window_book::ensure_front_window(cx),
-        };
+        let target =
+            match settings_window(requesting_file_window, crate::window_book::front_window(cx)) {
+                SettingsWindow::File(window) => Some(window),
+                SettingsWindow::Restore => crate::window_book::ensure_front_window(cx),
+            };
         if let Some(window) = target {
-            let opened = window.update(cx, |_, w, cx| {
-                if crate::dialog::can_show(w, cx) {
-                    w.activate_window();
-                    open(w, cx);
-                    true
-                } else {
-                    false
-                }
-            }).unwrap_or(false);
+            let opened = window
+                .update(cx, |_, w, cx| {
+                    if crate::dialog::can_show(w, cx) {
+                        w.activate_window();
+                        open(w, cx);
+                        true
+                    } else {
+                        false
+                    }
+                })
+                .unwrap_or(false);
             if opened && let Some(origin) = active.filter(|origin| *origin != window) {
                 crate::agent::dismiss(origin, cx);
             }

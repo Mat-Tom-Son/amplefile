@@ -1,5 +1,5 @@
-use crate::appearance::theme::Color;
 use super::{Placement, *};
+use crate::appearance::theme::Color;
 use crate::{controls::Button, dialog::FileDialog};
 use amplefile_core::{ConflictChoice, ConflictPolicy, InsideChoice};
 use chrono::{DateTime, Local};
@@ -183,7 +183,10 @@ fn inside_caption(conflict: &Conflict) -> Option<String> {
     Some(match conflict.inside_clashes {
         None => "Items inside with the same names, if merged:".into(),
         Some(1) => "1 item inside with the same name, if merged:".into(),
-        Some(count) => format!("{} items inside with the same name, if merged:", grouped_count(count)),
+        Some(count) => format!(
+            "{} items inside with the same name, if merged:",
+            grouped_count(count)
+        ),
     })
 }
 
@@ -260,14 +263,17 @@ impl Render for Conflicts {
             .text_color(crate::appearance::rgb(Color::Text))
             .child(div().font_semibold().child(format!(
                 "“{}” already exists in {}",
-                conflict.name,
-                self.destination_name,
+                conflict.name, self.destination_name,
             )))
-            .child(div().text_color(crate::appearance::rgb(Color::TextMuted)).child(if folder {
-                "Replace removes the existing folder and everything in it."
-            } else {
-                "Keep Both gives the incoming item a new name."
-            }))
+            .child(
+                div()
+                    .text_color(crate::appearance::rgb(Color::TextMuted))
+                    .child(if folder {
+                        "Replace removes the existing folder and everything in it."
+                    } else {
+                        "Keep Both gives the incoming item a new name."
+                    }),
+            )
             .child(
                 v_flex()
                     .gap_1()
@@ -413,7 +419,10 @@ mod tests {
         );
         assert!(inside_caption(&review.conflicts[2]).is_none());
         review.conflicts[2].inside_clashes = Some(12345);
-        assert_eq!(inside_caption(&review.conflicts[2]).as_deref(), Some("12,345 items inside with the same name, if merged:"));
+        assert_eq!(
+            inside_caption(&review.conflicts[2]).as_deref(),
+            Some("12,345 items inside with the same name, if merged:")
+        );
         decisions.all = true;
         decisions.inside = InsideChoice::Replace;
         assert!(decisions.answer(&review.conflicts[1], ConflictChoice::Merge, 3));

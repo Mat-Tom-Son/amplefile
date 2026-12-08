@@ -2,8 +2,8 @@
 use crate::appearance::theme::Color;
 use crate::{controls::Button, motion::DialogEntrance, tabs::FileTabs};
 use gpui::{
-    AnyElement, App, Context, Entity, EntityId, FocusHandle, Focusable, IntoElement, KeyBinding, MouseButton,
-    Render, SharedString, Window, actions, div, prelude::*, px, relative,
+    AnyElement, App, Context, Entity, EntityId, FocusHandle, Focusable, IntoElement, KeyBinding,
+    MouseButton, Render, SharedString, Window, actions, div, prelude::*, px, relative,
 };
 use gpui_component::{
     ActiveTheme, Disableable, IconName, Root, Sizable, StyledExt,
@@ -210,7 +210,11 @@ pub fn refresh(w: &Window, cx: &mut App) {
 pub fn close_owned(owner: EntityId, w: &mut Window, cx: &mut App) {
     if let Some(layer) = layer(w, cx) {
         layer.update(cx, |layer, cx| {
-            let Some(index) = layer.stack.iter().position(|entry| entry.dialog.owner == Some(owner)) else {
+            let Some(index) = layer
+                .stack
+                .iter()
+                .position(|entry| entry.dialog.owner == Some(owner))
+            else {
                 return;
             };
             if index + 1 == layer.stack.len() {
@@ -426,14 +430,19 @@ impl Render for DialogLayer {
             };
             let blocked = dialog.blocked.as_ref().is_some_and(|check| check());
             if let Some((label, variant, accept)) = &dialog.confirm {
-                let enabled = !blocked && dialog.confirm_enabled.as_ref().is_none_or(|check| check(cx));
+                let enabled = !blocked
+                    && dialog
+                        .confirm_enabled
+                        .as_ref()
+                        .is_none_or(|check| check(cx));
                 let danger = *variant == ButtonVariant::Danger;
                 let scope = focused.clone();
                 let accept = accept.clone();
                 let owner = cx.weak_entity();
                 let submit = move |w: &mut Window, cx: &mut App| {
                     let Some(owner) = owner.upgrade() else { return };
-                    if enabled && owner.read(cx).is_top(&focused)
+                    if enabled
+                        && owner.read(cx).is_top(&focused)
                         && accept(w, cx)
                         && owner.read(cx).is_top(&focused)
                     {

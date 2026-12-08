@@ -1,5 +1,5 @@
-use crate::appearance::theme::Color;
 use super::*;
+use crate::appearance::theme::Color;
 use crate::{folder_panel::FolderStyle, models};
 use amplefile_core::Registry;
 use gpui_component::popover::Popover;
@@ -110,7 +110,11 @@ impl ModelColumns {
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .text_color(rgb(if enabled { Color::Text } else { Color::TextMuted }))
+                            .text_color(rgb(if enabled {
+                                Color::Text
+                            } else {
+                                Color::TextMuted
+                            }))
                             .text_size(px(crate::appearance::text_size()))
                             .child(name.clone()),
                     )
@@ -247,7 +251,11 @@ impl Settings {
                     row.relative()
                         .track_focus(focus)
                         .rounded(px(7.))
-                        .focus(|style| style.border_1().border_color(crate::appearance::rgb(Color::AccentText)))
+                        .focus(|style| {
+                            style
+                                .border_1()
+                                .border_color(crate::appearance::rgb(Color::AccentText))
+                        })
                         .on_key_down(cx.listener(move |s, event: &gpui::KeyDownEvent, w, cx| {
                             if s.model_destination_focus.is_focused(w)
                                 && matches!(event.keystroke.key.as_ref(), "enter" | "space")
@@ -314,7 +322,8 @@ impl Settings {
                     .min_h(px(46.))
                     .gap(px(12.))
                     .when(i != 0 && i != 2, |r| {
-                        r.border_t_1().border_color(crate::appearance::rgb(Color::Border))
+                        r.border_t_1()
+                            .border_color(crate::appearance::rgb(Color::Border))
                     })
                     .child(label)
                     .child(controls),

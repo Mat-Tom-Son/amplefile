@@ -50,7 +50,10 @@ impl Engine {
 
 fn write_script(script: &Path, invocation: &str) -> io::Result<()> {
     let mut file = fs::File::create_new(script)?;
-    writeln!(file, "#!/bin/sh\n/bin/rm -f -- \"$0\"\n/bin/rmdir -- \"${{0%/*}}\"")?;
+    writeln!(
+        file,
+        "#!/bin/sh\n/bin/rm -f -- \"$0\"\n/bin/rmdir -- \"${{0%/*}}\""
+    )?;
     writeln!(file, "{invocation}")?;
     file.sync_all()?;
     fs::set_permissions(script, fs::Permissions::from_mode(0o700))
@@ -135,7 +138,10 @@ mod tests {
     fn the_copied_and_launched_commands_use_the_engine_executable_and_path() -> io::Result<()> {
         let home = tempfile::tempdir()?;
         let program = home.path().join("copilot's fixture");
-        fs::write(&program, b"#!/bin/sh\nprintf '%s\\n' \"$1\" \"$PWD\" \"$PATH\"\n")?;
+        fs::write(
+            &program,
+            b"#!/bin/sh\nprintf '%s\\n' \"$1\" \"$PWD\" \"$PATH\"\n",
+        )?;
         fs::set_permissions(&program, fs::Permissions::from_mode(0o700))?;
         let engine = Engine::open_with_programs(
             &home.path().join("state"),
@@ -146,14 +152,27 @@ mod tests {
         let script = stage.path().join("Copilot.command");
         write_script(&script, &invocation)?;
         let mut outputs = Vec::new();
-        for args in [vec![std::ffi::OsStr::new("-c"), invocation.as_ref()], vec![script.as_os_str()]] {
-            let output = Command::new("/bin/sh").args(args).env("HOME", home.path()).output()?;
+        for args in [
+            vec![std::ffi::OsStr::new("-c"), invocation.as_ref()],
+            vec![script.as_os_str()],
+        ] {
+            let output = Command::new("/bin/sh")
+                .args(args)
+                .env("HOME", home.path())
+                .output()?;
             assert!(output.status.success(), "{:?}", output.stderr);
             outputs.push(String::from_utf8(output.stdout).unwrap());
         }
         assert_eq!(outputs[0], outputs[1]);
-        assert_eq!(outputs[0], format!("login\\n{}\\n{}\\n",
-            home.path().display(), engine.runtime_path()?.to_string_lossy()).replace("\\n", "\n"));
+        assert_eq!(
+            outputs[0],
+            format!(
+                "login\\n{}\\n{}\\n",
+                home.path().display(),
+                engine.runtime_path()?.to_string_lossy()
+            )
+            .replace("\\n", "\n")
+        );
         assert!(!script.exists());
         Ok(())
     }

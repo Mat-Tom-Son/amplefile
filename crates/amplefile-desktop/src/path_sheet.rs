@@ -1,5 +1,5 @@
-use crate::appearance::theme::Color;
 use super::*;
+use crate::appearance::theme::Color;
 use crate::controls::ControlFeedback;
 use crate::path_entry::{self, Completion};
 use gpui::{Div, KeyBinding, ScrollHandle, WeakEntity, div};
@@ -303,8 +303,15 @@ impl Render for PathSheet {
                     .items_center()
                     .gap_1()
                     .child(Input::new(&self.input).w_full())
-                    .when(!self.input.read(cx).value().is_empty(), |field| field.child(
-                        crate::controls::icon_button("clear-path", "Clear", "close", false, true)
+                    .when(!self.input.read(cx).value().is_empty(), |field| {
+                        field.child(
+                            crate::controls::icon_button(
+                                "clear-path",
+                                "Clear",
+                                "close",
+                                false,
+                                true,
+                            )
                             .on_click(cx.listener(|s, _, w, cx| {
                                 s.input.update(cx, |input, cx| {
                                     input.set_value("", w, cx);
@@ -312,7 +319,8 @@ impl Render for PathSheet {
                                 });
                                 s.refresh(cx);
                             })),
-                    )),
+                        )
+                    }),
             )
             .child(list)
             .when_some(

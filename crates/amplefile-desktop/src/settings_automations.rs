@@ -153,9 +153,13 @@ impl Settings {
                             col()
                                 .min_w_0()
                                 .gap_0()
-                                .child(row().justify_between().gap_2()
-                                    .child(div().min_w_0().truncate().child(title))
-                                    .child(note(status).flex_shrink_0()))
+                                .child(
+                                    row()
+                                        .justify_between()
+                                        .gap_2()
+                                        .child(div().min_w_0().truncate().child(title))
+                                        .child(note(status).flex_shrink_0()),
+                                )
                                 .child(note(progress::trigger(&r["trigger"])).truncate())
                                 .child(note(timing).truncate()),
                         )

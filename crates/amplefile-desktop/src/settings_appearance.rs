@@ -1,5 +1,5 @@
-use crate::appearance::theme::Color;
 use super::*;
+use crate::appearance::theme::Color;
 use crate::appearance::{self as app, Appearance, Palette, Preset};
 use gpui_component::menu::{DropdownMenu, PopupMenuItem};
 use std::{collections::VecDeque, io};
@@ -226,7 +226,10 @@ impl Settings {
                 .p_2()
                 .bg(gpui::rgb(ground.canvas))
                 .child(sample)
-                .when(selected, |b| b.border_2().border_color(crate::appearance::rgb(Color::AccentText)))
+                .when(selected, |b| {
+                    b.border_2()
+                        .border_color(crate::appearance::rgb(Color::AccentText))
+                })
                 .on_click(cx.listener(move |s, _, _, cx| s.apply_builtin(v, cx)));
             presets = presets.child(
                 col()
@@ -300,7 +303,10 @@ impl Settings {
                 row()
                     .px(px(14.))
                     .py(px(6.))
-                    .when(!first, |row| row.border_t_1().border_color(crate::appearance::rgb(Color::Border)))
+                    .when(!first, |row| {
+                        row.border_t_1()
+                            .border_color(crate::appearance::rgb(Color::Border))
+                    })
                     .justify_between()
                     .child(choice.label)
                     .child(control),
@@ -485,12 +491,13 @@ fn preview() -> Div {
                 r.bg(crate::appearance::rgb(Color::ActiveSelection))
                     .text_color(gpui::rgb(app::selection_text()))
             })
-            .child(
-                gpui::svg()
-                    .path(icon)
-                    .size(px(size + 2.))
-                    .text_color(rgb(if icon == "folder" { Color::AccentText } else { Color::Text })),
-            )
+            .child(gpui::svg().path(icon).size(px(size + 2.)).text_color(rgb(
+                if icon == "folder" {
+                    Color::AccentText
+                } else {
+                    Color::Text
+                },
+            )))
             .child(div().min_w_0().flex_1().truncate().child(name))
             .child(div().w(px(85.)).truncate().child(date))
     };

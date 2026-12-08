@@ -56,7 +56,10 @@ fn details(e: &Value) -> Vec<String> {
     if !e["deletedAt"].is_null() {
         let mut line = format!("Deleted {}", date(&e["deletedAt"], "%b %-d, %-I:%M %p"));
         if e["held"].is_null() && !e["restoreBy"].is_null() {
-            line.push_str(&format!(" · Kept until {}", date(&e["restoreBy"], "%b %-d")))
+            line.push_str(&format!(
+                " · Kept until {}",
+                date(&e["restoreBy"], "%b %-d")
+            ))
         }
         lines.push(line);
     }
@@ -79,7 +82,9 @@ fn details(e: &Value) -> Vec<String> {
             .join(", ");
         let more = if skipped.len() > 3 {
             format!(", and {} more", skipped.len() - 3)
-        } else { String::new() };
+        } else {
+            String::new()
+        };
         lines.push(format!(
             "History could not keep a copy of {} {}: {names}{more}.",
             skipped.len(),
@@ -135,9 +140,7 @@ impl Settings {
                 .filter_map(|d| d["id"].as_str())
                 .collect::<Vec<_>>()
                 .join(", ");
-            body = body.child(note(format!(
-                "Some items could not be read. ({ids})"
-            )));
+            body = body.child(note(format!("Some items could not be read. ({ids})")));
         }
         let entries = self.data["entries"]
             .as_array()
@@ -235,7 +238,10 @@ mod tests {
     #[test]
     fn release_metadata_for_a_deleted_folder_preserves_units_time_and_origin() {
         use chrono::TimeZone;
-        let removed = Local.with_ymd_and_hms(2025, 11, 17, 13, 5, 0).single().unwrap();
+        let removed = Local
+            .with_ymd_and_hms(2025, 11, 17, 13, 5, 0)
+            .single()
+            .unwrap();
         let data = serde_json::json!({
             "kind": "folder", "connectedFolderName": "Examples",
             "sizeBytes": 10500, "sizeApproximate": true,
@@ -245,7 +251,10 @@ mod tests {
         let lines = details(&data);
         assert_eq!(lines[0], "Folder from Examples · at least 10 KB");
         assert_eq!(lines[1], "Deleted Nov 17, 1:05 PM · Kept until Nov 17");
-        assert_eq!(lines[2], "History could not keep a copy of 1 file: readme.txt (kept out of History).");
+        assert_eq!(
+            lines[2],
+            "History could not keep a copy of 1 file: readme.txt (kept out of History)."
+        );
         assert_eq!(deleted_size(38), "38 B");
         assert_eq!(deleted_size(1536), "1.5 KB");
         assert_eq!(deleted_size(1280), "1.3 KB");

@@ -1,9 +1,14 @@
 //! Shared file glyphs and Connected Folder symbols from the released renderer.
-use gpui::{Img, Resource, SharedString, prelude::*, px};
 use amplefile_core::{ConnectedFolder, EntryKind, FileEntry};
+use gpui::{Img, Resource, SharedString, prelude::*, px};
 use regex::bytes::{RegexSet, RegexSetBuilder};
 use serde::Deserialize;
-use std::{borrow::Cow, collections::HashMap, path::{Path, PathBuf}, sync::LazyLock};
+use std::{
+    borrow::Cow,
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::LazyLock,
+};
 
 #[derive(Default, Deserialize)]
 struct FileMap {
@@ -125,7 +130,9 @@ impl FileIcon {
         let light = format!("{icon}-light.svg");
         Self {
             dark: format!("file-artwork/{icon}.svg").into(),
-            light: ARTWORK.contains_key(&light).then(|| format!("file-artwork/{light}").into()),
+            light: ARTWORK
+                .contains_key(&light)
+                .then(|| format!("file-artwork/{light}").into()),
         }
     }
 
@@ -135,10 +142,12 @@ impl FileIcon {
         } else {
             &self.dark
         };
-        gpui::img(gpui::ImageSource::Resource(Resource::Embedded(asset.clone())))
-            .size(px(size))
-            .flex_shrink_0()
-            .object_fit(gpui::ObjectFit::Contain)
+        gpui::img(gpui::ImageSource::Resource(Resource::Embedded(
+            asset.clone(),
+        )))
+        .size(px(size))
+        .flex_shrink_0()
+        .object_fit(gpui::ObjectFit::Contain)
     }
 }
 
@@ -167,10 +176,14 @@ pub(super) struct EntryIcons {
 
 impl EntryIcons {
     pub(super) fn set_membership(&mut self, folders: &[ConnectedFolder]) {
-        let roots = folders.iter().map(|f| (f.root.clone(), f.id.clone())).collect();
+        let roots = folders
+            .iter()
+            .map(|f| (f.root.clone(), f.id.clone()))
+            .collect();
         if self.roots != roots {
             self.roots = roots;
-            self.entries.retain(|_, entry| entry.kind != EntryKind::Folder);
+            self.entries
+                .retain(|_, entry| entry.kind != EntryKind::Folder);
         }
     }
 
@@ -183,15 +196,26 @@ impl EntryIcons {
     }
 
     pub(super) fn get(&mut self, file: &FileEntry) -> &EntryIcon {
-        if self.entries.get(&file.path).is_none_or(|old| old.name != file.name || old.kind != file.kind) {
+        if self
+            .entries
+            .get(&file.path)
+            .is_none_or(|old| old.name != file.name || old.kind != file.kind)
+        {
             let icon = if file.kind == EntryKind::Folder {
                 EntryIcon::Folder(self.roots.get(&file.path).cloned())
             } else {
                 EntryIcon::File(FileIcon::resolve(&file.path))
             };
-            return &self.entries.entry(file.path.clone()).insert_entry(CachedEntry {
-                name: file.name.clone(), kind: file.kind, icon,
-            }).into_mut().icon;
+            return &self
+                .entries
+                .entry(file.path.clone())
+                .insert_entry(CachedEntry {
+                    name: file.name.clone(),
+                    kind: file.kind,
+                    icon,
+                })
+                .into_mut()
+                .icon;
         }
         &self.entries[&file.path].icon
     }
@@ -236,15 +260,20 @@ mod tests {
             modified: None,
         };
         let mut cache = EntryIcons::default();
-        assert!(matches!(cache.get(&entry), EntryIcon::File(icon) if icon.dark.as_ref() == "file-artwork/file-type-pdf.svg"));
+        assert!(
+            matches!(cache.get(&entry), EntryIcon::File(icon) if icon.dark.as_ref() == "file-artwork/file-type-pdf.svg")
+        );
         entry.kind = EntryKind::Folder;
         assert!(matches!(cache.get(&entry), EntryIcon::Folder(None)));
         let folder: ConnectedFolder = serde_json::from_value(serde_json::json!({
             "name": "Accounts", "id": "space-1234567890abcdef", "connectedFolderRoot": path,
             "location": {"kind":"local","storage":"linked"}, "createdAt": "", "updatedAt": ""
-        })).unwrap();
+        }))
+        .unwrap();
         cache.set_membership(&[folder]);
-        assert!(matches!(cache.get(&entry), EntryIcon::Folder(Some(id)) if id == "space-1234567890abcdef"));
+        assert!(
+            matches!(cache.get(&entry), EntryIcon::Folder(Some(id)) if id == "space-1234567890abcdef")
+        );
         cache.set_membership(&[]);
         assert!(matches!(cache.get(&entry), EntryIcon::Folder(None)));
     }
