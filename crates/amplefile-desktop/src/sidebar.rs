@@ -227,11 +227,11 @@ impl FileManager {
             if !connected {
                 return standard_folder_menu(menu, &view, &target, added);
             }
-            crate::folder_actions::menu(
-                crate::commands::place_menu(menu, view.clone(), target.clone(), true),
-                view.clone(),
-                context.clone(),
-            )
+            if let Some(folder) = &context {
+                crate::folder_actions::sidebar_menu(menu, view.clone(), folder.clone())
+            } else {
+                menu
+            }
         })
     }
     pub(super) fn sidebar(&mut self, window: &Window, cx: &Context<Self>) -> Div {
