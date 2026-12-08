@@ -2488,5 +2488,129 @@
   "FE-PANEL-079": {
     "merge": "1f91827b",
     "note": "Panel and Worker Chat parity, third pass"
+  },
+  "BE-DOM-009": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-010": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-013": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-017": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-019": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-023": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-025": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-026": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-031": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-032": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-043": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-056": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-066": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-074": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-075": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-076": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-078": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-087": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-088": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-091": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-092": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-096": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-097": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-098": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-101": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-127": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-079": {
+    "merge": "ca2f2a81",
+    "status": "blocked",
+    "note": "Needs a packaged document reader, decoder or OCR model"
+  },
+  "BE-DOM-080": {
+    "merge": "ca2f2a81",
+    "status": "blocked",
+    "note": "Needs a packaged document reader, decoder or OCR model"
+  },
+  "BE-DOM-081": {
+    "merge": "ca2f2a81",
+    "status": "blocked",
+    "note": "Needs a packaged document reader, decoder or OCR model"
+  },
+  "BE-DOM-095": {
+    "merge": "ca2f2a81",
+    "status": "blocked",
+    "note": "Needs a packaged document reader, decoder or OCR model"
   }
 }
