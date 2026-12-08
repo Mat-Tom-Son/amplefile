@@ -2468,15 +2468,19 @@ fn archiving_and_disconnecting_revoke_a_settled_share() -> io::Result<()> {
     let fixture = tempfile::tempdir()?;
     let install = fixture.path();
     let engine = install.join("engine");
-    fs::hard_link(env!("CARGO_BIN_EXE_amplefile-engine"), &engine)?;
-    fs::hard_link(&helper, install.join("amplefile-wayland"))?;
+    let place_binary =
+        |from: &Path, to: &Path| fs::hard_link(from, to).or_else(|_| fs::copy(from, to).map(drop));
+    place_binary(Path::new(env!("CARGO_BIN_EXE_amplefile-engine")), &engine)?;
+    place_binary(&helper, &install.join("amplefile-wayland"))?;
+    let mut digest = Sha256::new();
+    io::copy(&mut fs::File::open(&helper)?, &mut digest)?;
     fs::write(
         install.join("wayland-helper.json"),
         serde_json::to_vec(&json!({
             "schema": "amplefile.wayland-helper-source.v1",
             "protocolVersion": 1,
             "target": "x86_64-unknown-linux-gnu",
-            "binarySha256": format!("{:x}", Sha256::digest(fs::read(helper)?)),
+            "binarySha256": format!("{:x}", digest.finalize()),
         }))?,
     )?;
     let state = install.join("state");
