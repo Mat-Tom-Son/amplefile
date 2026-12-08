@@ -152,13 +152,13 @@ An unavailable model pin prevents the run from starting. Settings identifies the
 Turning on a one-time Automation requires a future occurrence within the ten-year horizon.
 The Automation receipt journal rotates after 16 MiB once the runs in that segment settle.
 Settings lists Automation proposals up to 64 MiB and identifies missing Connected Folders or invalid one-time dates before Turn On.
-A damaged Automation authority file disables Automations and shows the reason in Settings. The file stays in place and the other host services remain available.
+A damaged Automation authority file disables Automations. Settings shows the reason with Try Again and Limits, and command-line Automation requests that need the store report it as unavailable. The file stays in place and the other host services remain available.
 On Linux, a folder watch using the default skip policy takes a fresh baseline after sleep or a failed scan.
 A folder watch that opts into catch-up records whether the gap came from sleep, Turn Off, or an unavailable folder.
 When another Automation is ready to run before that first scan, AmpleFile takes the baseline before its first step.
 Settings and the CLI show the current folder-watch state or next scheduled time.
 A rename, move, or removal attributed to a run records the file identity that left. An unrelated arrival at that vacated name can start a follow-up.
-On Linux, a logind sleep notification interrupts active Automation runs and holds admissions. After wake, an eligible missed scheduled slot runs with a resume cause.
+On Linux, a logind sleep notification interrupts active Automation runs and holds admissions. After launch or wake, eligible missed slots run with a resume cause and the release’s deterministic catch-up delay.
 Removing a Connected Folder reserves it, stops the Automations that reference it, and waits for their running hops to drain before removing the registration or moving a managed folder. Other unfinished requests still prevent removal. Enabled Automations that referenced the removed folder become suspended.
 
 In **Customize Connected Folder**, edit the Name, search the release’s icon catalog, and choose a color from the presets or enter a custom hex value. The preview uses the window’s folder artwork. **Appearance Options** imports and exports version-1 appearance proposals, including the version-2 color identity. The Worker section offers a model override and saves Instructions when you leave the field or press Command+Return on Mac (Ctrl+Return on Linux). An unreadable Role shows its error and can be re-read in place.
