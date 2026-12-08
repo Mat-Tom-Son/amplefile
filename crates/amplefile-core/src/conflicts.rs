@@ -1681,6 +1681,15 @@ pub fn move_back(
     let mut moved = move_path(state, source, target, identity.0, identity.1)?;
     let arrival = Arrival::from_unit(&u, &moved.path, moved.original_removed);
     finish_arrivals(state, &reg, &[arrival], &mut answer);
+    moved.safety_checkpoint_id = answer
+        .restore_points
+        .iter()
+        .find(|point| {
+            point["connectedFolderId"].as_str()
+                == u.source_owner.as_deref().or(u.target_owner.as_deref())
+        })
+        .and_then(|point| point["checkpointId"].as_str())
+        .map(str::to_owned);
     if let Some(error) = answer.failed {
         moved.note = Some(format!(
             "The item was placed, but History could not save its restore point. {}",

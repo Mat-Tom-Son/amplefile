@@ -2057,12 +2057,30 @@ fn window_undo_redo_preserves_exact_plain_and_connected_items() -> io::Result<()
     })?;
     let dest = destination.join("link");
     assert_eq!(fs::read_link(&dest)?, renamed);
+    let journal = state.join("cli/receipts/act.jsonl");
+    let offset = fs::metadata(&journal)?.len() as usize;
     let redo = reverse(&moved)?;
     assert_eq!(fs::read_link(&source)?, renamed);
     assert!(!dest.exists());
     reverse(&redo)?;
     assert_eq!(fs::read_link(&dest)?, renamed);
     assert!(!source.exists());
+    let rows: Vec<Value> = fs::read_to_string(journal)?[offset..]
+        .lines()
+        .map(serde_json::from_str)
+        .collect::<Result<_, _>>()?;
+    assert_eq!(
+        rows.iter()
+            .filter(|row| row["outcome"] == "ok")
+            .map(|row| row["command"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["files.move", "files.delete"]
+    );
+    assert!(
+        rows.iter()
+            .filter(|row| row["outcome"] == "ok")
+            .all(|row| row["checkpointId"].is_string())
+    );
     let copy = win.window_action(WindowAction::Paste {
         sources: vec![renamed.clone()],
         destination: destination.clone(),

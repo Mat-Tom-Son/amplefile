@@ -13,6 +13,8 @@ pub struct MovedPath {
     pub original_removed: bool,
     pub partly_removed: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub safety_checkpoint_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub retained_original: Option<PathBuf>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
@@ -635,6 +637,7 @@ pub fn move_path(
         path: target.path,
         original_removed: r.original_removed,
         partly_removed: r.partly_removed,
+        safety_checkpoint_id: None,
         retained_original: r
             .retained
             .map(|stage| source.dir_path.join(stage).join(source_name)),

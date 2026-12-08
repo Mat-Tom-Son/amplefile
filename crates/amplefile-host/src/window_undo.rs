@@ -1,6 +1,6 @@
 //! Ephemeral file-window inverses. The window holds opaque, one-use tokens;
 //! ownership, History points and the observed filesystem entries stay here.
-use crate::{Server, WindowAction};
+use crate::{Server, Surface, WindowAction};
 use amplefile_core::{self as core, CheckpointGuard, ConnectedFolder, Registry};
 use amplefile_platform::{Entry, system_trash};
 use serde_json::{Value, json};
@@ -758,19 +758,38 @@ impl Server {
                 self.history_step(r, &f.id, &result.safety_checkpoint_id)
             }
             Step::Move { from, to, identity } => {
-                from.check(self, r)?;
-                let mut parents = to.parents(self, r, created_parents)?;
-                to.scope(self, r, &to.path)?;
-                let moved = core::move_back(&self.root, &from.path, &to.path, *identity)?;
-                if !moved.original_removed || moved.partly_removed {
-                    return Err(changed(&format!(
-                        "A copy was placed at {}. {}",
-                        moved.path.display(),
-                        moved.note.unwrap_or_default()
-                    )));
+                let owner = from.owner.as_ref().or(to.owner.as_ref());
+                let mut move_file = || -> io::Result<Value> {
+                    from.check(self, r)?;
+                    let mut parents = to.parents(self, r, created_parents)?;
+                    to.scope(self, r, &to.path)?;
+                    let moved = core::move_back(&self.root, &from.path, &to.path, *identity)?;
+                    if !moved.original_removed || moved.partly_removed {
+                        return Err(changed(&format!(
+                            "A copy was placed at {}. {}",
+                            moved.path.display(),
+                            moved.note.unwrap_or_default()
+                        )));
+                    }
+                    parents.keep();
+                    created_parents.extend(parents.created.iter().cloned());
+                    Ok(json!({
+                        "connectedFolderId": owner,
+                        "path": moved.path,
+                        "safetyCheckpointId": moved.safety_checkpoint_id,
+                    }))
+                };
+                if from.owner != to.owner {
+                    let act = if from.owner.is_some() {
+                        "files.delete"
+                    } else {
+                        "files.move"
+                    };
+                    self.perform(Uuid::new_v4(), act, Surface::MainWindow, move_file)
+                        .into_result::<Value>()?;
+                } else {
+                    move_file()?;
                 }
-                parents.keep();
-                created_parents.extend(parents.created.iter().cloned());
                 self.move_step(r, &to.path, &from.path)
             }
             Step::Remove { at, stamp } => {
