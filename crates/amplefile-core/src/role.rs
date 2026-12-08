@@ -15,6 +15,9 @@ use std::{
     time::SystemTime,
 };
 
+const PURPOSE_LIMIT: usize = 280;
+const ENTRY_LIMIT: usize = 140;
+const LIST_LIMIT: usize = 8;
 const FILE_LIMIT: usize = 32 * 1024;
 
 #[derive(Default, Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -37,59 +40,84 @@ pub struct Role {
     pub fields: RoleFields,
     pub updated_at: String,
 }
-fn line(s: &str, max: usize, strict: bool) -> io::Result<String> {
-    let s = s
+fn invalid_role_input(message: String) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, message)
+}
+
+fn line(value: &str) -> String {
+    value
         .split(|c: char| c.is_ascii_control() || c.is_whitespace() || c == '\u{feff}')
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>()
-        .join(" ");
-    if strict && s.encode_utf16().count() > max {
-        return Err(invalid(&format!(
-            "Use at most {max} characters for this Role field."
+        .join(" ")
+}
+
+fn truncate(value: String, max: usize) -> String {
+    let mut units = 0;
+    let cut = value.char_indices().find_map(|(index, ch)| {
+        units += ch.len_utf16();
+        (units > max).then_some(index)
+    });
+    if let Some(cut) = cut {
+        value[..cut].trim_end().to_owned()
+    } else {
+        value
+    }
+}
+
+fn clean_list(values: Vec<String>, label: &str, strict: bool) -> io::Result<Option<Vec<String>>> {
+    let mut out = Vec::new();
+    for value in values {
+        let mut value = line(&value);
+        if strict && value.encode_utf16().count() > ENTRY_LIMIT {
+            return Err(invalid_role_input(format!(
+                "Each {} entry must be {ENTRY_LIMIT} characters or fewer.",
+                label.to_lowercase()
+            )));
+        }
+        if !strict {
+            value = truncate(value, ENTRY_LIMIT);
+        }
+        if !value.is_empty() && !out.contains(&value) {
+            out.push(value);
+        }
+    }
+    if strict && out.len() > LIST_LIMIT {
+        return Err(invalid_role_input(format!(
+            "{label} can hold at most {LIST_LIMIT} entries."
         )));
     }
-    let mut n = 0;
-    Ok(s.chars()
-        .take_while(|c| {
-            n += c.len_utf16();
-            n <= max
-        })
-        .collect::<String>()
-        .trim_end()
-        .to_owned())
-}
-fn clean_list(values: Vec<String>, strict: bool) -> io::Result<Option<Vec<String>>> {
-    let mut out = vec![];
-    for s in values {
-        let s = line(&s, 140, strict)?;
-        if !s.is_empty() && !out.contains(&s) {
-            out.push(s);
-        }
-    }
-    if strict && out.len() > 8 {
-        return Err(invalid("Each Role list can have at most eight entries."));
-    }
-    out.truncate(8);
+    out.truncate(LIST_LIMIT);
     Ok((!out.is_empty()).then_some(out))
 }
+
 impl RoleFields {
     fn apply(&mut self, input: RoleFields, strict: bool) -> io::Result<()> {
-        if let Some(s) = input.purpose {
-            let s = line(&s, 280, strict)?;
-            self.purpose = (!s.is_empty()).then_some(s);
+        if let Some(value) = input.purpose {
+            let mut value = line(&value);
+            if strict && value.encode_utf16().count() > PURPOSE_LIMIT {
+                return Err(invalid_role_input(format!(
+                    "The purpose must be {PURPOSE_LIMIT} characters or fewer."
+                )));
+            }
+            if !strict {
+                value = truncate(value, PURPOSE_LIMIT);
+            }
+            self.purpose = (!value.is_empty()).then_some(value);
         }
-        for (dest, edit) in [
-            (&mut self.ask_for, input.ask_for),
-            (&mut self.produces, input.produces),
-            (&mut self.accepts, input.accepts),
+        for (dest, edit, label) in [
+            (&mut self.ask_for, input.ask_for, "Ask for"),
+            (&mut self.produces, input.produces, "Produces"),
+            (&mut self.accepts, input.accepts, "Accepts"),
         ] {
             if let Some(items) = edit {
-                *dest = clean_list(items, strict)?;
+                *dest = clean_list(items, label, strict)?;
             }
         }
         Ok(())
     }
 }
+
 fn stored(dir: &OwnedFd) -> io::Result<(bool, Option<Role>)> {
     let conflict = |message| io::Error::new(io::ErrorKind::AlreadyExists, message);
     let unreadable = || {

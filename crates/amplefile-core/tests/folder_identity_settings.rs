@@ -384,3 +384,40 @@ fn role_refuses_malformed_and_unsafe_files_without_replacing_them() -> io::Resul
     }
     Ok(())
 }
+
+#[test]
+fn role_validation_names_each_oversized_field_and_leaves_the_role_untouched() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().join("Workshop");
+    fs::create_dir(&root)?;
+    let folder = Registry::connect(&temp.path().join("state"), &root)?;
+    let path = root.join(".amplefile/role.json");
+    let saved = br#"{"version":1,"purpose":"Summarize"}"#;
+    fs::write(&path, saved)?;
+    let entries = (0..9).map(|i| format!("entry {i}")).collect::<Vec<_>>();
+    for (values, message) in [
+        (
+            json!({"purpose": "🍎".repeat(141)}),
+            "The purpose must be 280 characters or fewer.",
+        ),
+        (
+            json!({"askFor": ["a".repeat(141)]}),
+            "Each ask for entry must be 140 characters or fewer.",
+        ),
+        (
+            json!({"produces": entries}),
+            "Produces can hold at most 8 entries.",
+        ),
+        (
+            json!({"accepts": ["a".repeat(141)]}),
+            "Each accepts entry must be 140 characters or fewer.",
+        ),
+    ] {
+        let fields = serde_json::from_value(values)?;
+        let error = change_role(&folder, Some(fields)).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(error.to_string(), message);
+        assert_eq!(fs::read(&path)?, saved);
+    }
+    Ok(())
+}
