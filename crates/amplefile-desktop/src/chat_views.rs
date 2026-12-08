@@ -45,14 +45,6 @@ impl FileManager {
                     log.child(caption(
                         "This Chat is unavailable. Choose another Chat in the sidebar.",
                     ))
-                    .child(
-                        Button::new("retry-read-chat")
-                            .compact()
-                            .label("Try Again")
-                            .on_click(
-                                cx.listener(|v, _, w, cx| v.open_chat(v.chat.id.clone(), w, cx)),
-                            ),
-                    )
                 })
                 .when(
                     !self.chat.opening && !self.chat.unavailable && !self.agent,
@@ -326,14 +318,17 @@ impl FileManager {
                         .group_hover("chat-message", |d| d.opacity(1.))
                         .in_focus(|d| d.opacity(1.))
                         .child(copy)
-                        .when(steered, |footer| footer.child(caption("Sent Mid-Turn")))
-                        .when(copied, |footer| footer.child(caption("Copied Message")))
                         .child(
-                            div().text_size(px(11.)).text_color(rgb(MUTED)).child(
-                                time.with_timezone(&chrono::Local)
-                                    .format("%b %-d, %-I:%M %p")
-                                    .to_string(),
-                            ),
+                            div()
+                                .text_size(px(11.))
+                                .text_color(rgb(MUTED))
+                                .child(
+                                    time.with_timezone(&chrono::Local)
+                                        .format("%b %-d, %-I:%M %p")
+                                        .to_string(),
+                                )
+                                .when(steered, |footer| footer.child(caption("Sent Mid-Turn")))
+                                .when(copied, |footer| footer.child(caption("Copied Message"))),
                         ),
                 )
             })
@@ -442,8 +437,19 @@ impl FileManager {
         let mentions = self.worker_mentions(cx);
         let mention_keys = mentions.is_some();
         footer
+            .relative()
             .when(chat_panel, |footer| footer.px(px(22.)))
-            .children(mentions)
+            .when_some(mentions, |footer, menu| {
+                footer.child(
+                    div()
+                        .absolute()
+                        .bottom(gpui::relative(1.))
+                        .left(px(22.))
+                        .right(px(22.))
+                        .mb(px(4.))
+                        .child(gpui::deferred(menu).with_priority(1)),
+                )
+            })
             .children(self.reference_chips(cx))
             .child(
                 row()
@@ -498,7 +504,7 @@ impl FileManager {
                         icon_button(
                             "send-stop",
                             if self.chat.stopping {
-                                "Stopping"
+                                "Stopping (Ctrl+.)"
                             } else if running {
                                 "Stop Worker (Ctrl+.)"
                             } else {
