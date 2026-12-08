@@ -607,7 +607,25 @@ fn scenario(evidence: &Path) -> Result<()> {
         "painted file manager",
     )?;
     capture(&id, evidence, "ordinary.png")?;
-    xd(&["mousemove", "--window", &id, "1100", "772", "click", "1"])?;
+    // The inspector starts with a reduced folder summary while it reads Info.
+    // Wait for the full summary so the Connect button has reached its final row.
+    label_position(&id, evidence, &["Contains"], Some((975, 250, 1267, 330)))?;
+    let (connect_x, connect_y) = label_position_excluding_suffix(
+        &id,
+        evidence,
+        &["Connect", "This", "Folder"],
+        Some((975, 405, 1267, 570)),
+        Some("to"),
+    )?;
+    xd(&[
+        "mousemove",
+        "--window",
+        &id,
+        &connect_x.to_string(),
+        &connect_y.to_string(),
+        "click",
+        "1",
+    ])?;
     wait_until(
         || sample.join(".amplefile/connected-folder.json").is_file(),
         "Connect This Folder",
