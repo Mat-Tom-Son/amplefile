@@ -1256,6 +1256,11 @@ impl Graph {
             }
             let mut r = self.records.get(&id).cloned().ok_or_else(missing)?;
             current = r["parentRequestId"].as_str().map(str::to_owned);
+            if matches!(r["state"].as_str(), Some("stopped" | "expired")) {
+                continue;
+            }
+            let latest = rows(&r, "turns").last().ok_or_else(missing)?;
+            let turn_state = latest["state"].as_str();
             let has = |key: &str, value: &str| rows(&r, key).any(|t| t["state"] == value);
             let children = rows(&r, "childRequestIds")
                 .map(|v| {
@@ -1266,9 +1271,10 @@ impl Graph {
                 })
                 .collect::<Vec<_>>();
             let outcome = rows(&r, "results")
+                .filter(|item| item["taskId"] == latest["taskId"])
                 .last()
                 .and_then(|item| item["outcome"].as_str());
-            let state = if !r["stopRequestedAt"].is_null() || has("turns", "aborted") {
+            let state = if !r["stopRequestedAt"].is_null() || turn_state == Some("aborted") {
                 "stopped"
             } else if r["limitHit"]["limit"] == "providerBudget" {
                 "failed"
@@ -1277,7 +1283,9 @@ impl Graph {
                 .any(|q| q["asynchronous"] != true)
             {
                 "waiting"
-            } else if has("turns", "running") || has("turns", "accepted") || has("jobs", "running")
+            } else if matches!(turn_state, Some("running" | "accepted"))
+                || r["continuationState"] == "pending"
+                || has("jobs", "running")
             {
                 "working"
             } else if self.waiting_questions(&r).next().is_some() || children.contains(&"waiting") {
@@ -1287,8 +1295,8 @@ impl Graph {
                 .any(|s| matches!(*s, "working" | "handed_off"))
             {
                 "handed_off"
-            } else if has("turns", "failed")
-                || has("turns", "interrupted")
+            } else if matches!(turn_state, Some("failed" | "interrupted"))
+                || r["continuationState"] == "failed"
                 || has("jobs", "interrupted")
                 || children.contains(&"failed")
             {

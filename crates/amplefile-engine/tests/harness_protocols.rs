@@ -362,7 +362,7 @@ fn peer(mode: &str) {
                         json!({"threadId":session,"turnId":turn,"item":{"type":"commandExecution","id":"action","status":"completed"}}),
                     );
                 }
-                if prompt.starts_with("finish on signal") {
+                if prompt.starts_with("finish on signal") || prompt == "fail on signal" {
                     let deadline = Instant::now() + Duration::from_secs(5);
                     while !Path::new("finish-turn").exists() {
                         assert!(Instant::now() < deadline, "Missing release signal");
@@ -406,7 +406,7 @@ fn peer(mode: &str) {
                 if prompt == "wait" {
                     continue;
                 }
-                if prompt == "fail" {
+                if matches!(prompt, "fail" | "fail on signal") {
                     note(
                         "turn/completed",
                         json!({"threadId":session,"turn":{"id":turn,"status":"failed","error":{"message":"synthetic provider failure"}}}),
@@ -880,6 +880,7 @@ fn main() {
         Some("runtime-permissions") => runtime_permissions(),
         Some("runtime-permissions-private") => runtime_permissions_private(),
         Some("automation-contract") => automation_suite(),
+        Some("request-contract") => request_latest_turn(),
         _ => {
             runtime_permissions();
             product_tools();
@@ -888,6 +889,7 @@ fn main() {
             automatic_title_suite();
             budget_suite();
             collaboration_suite();
+            request_latest_turn();
             automatic_delivery_suite();
             async_answers_and_parent_reads();
             background_jobs_suite();
@@ -1250,6 +1252,46 @@ fn collaboration_suite() {
     println!(
         "PASS machine-local Agent Chat, request lineage, folder-scoped handoff, report file digest, exactly-once answer, stopped questions, and restart."
     );
+}
+
+fn request_latest_turn() {
+    for first_turn_fails in [true, false] {
+        let temp = tempfile::tempdir().unwrap();
+        let state = temp.path().join("state");
+        let source = temp.path().join("source");
+        fs::create_dir(&source).unwrap();
+        let folder = amplefile_core::Registry::connect(&state, &source).unwrap();
+        let programs = HashMap::from([(Harness::Codex, env::current_exe().unwrap())]);
+        let e = Engine::open_with_programs(&state, programs).unwrap();
+        let first = e.start_worker(request(
+            &source,
+            Harness::Codex,
+            if first_turn_fails { "fail on signal" } else { "finish on signal" },
+        ), &folder.id).unwrap();
+        wait(&e, first.request.id, |r| r.reply == "Hel");
+        let owner = Some(folder.id.as_str());
+        if !first_turn_fails {
+            e.report(Uuid::new_v4(), owner, first.request.id, json!({
+                "summary":"The first attempt did not work.", "outcome":"failed"
+            })).unwrap();
+        }
+        let question = e.ask_with_options(
+            Uuid::new_v4(), owner, first.request.id, amplefile_engine::QuestionInput {
+                text: "What should I use next?", options: &[], respondent: "person", asynchronous: true,
+            }
+        ).unwrap();
+        fs::write(source.join("finish-turn"), b"ready").unwrap();
+        let terminal = wait(&e, first.request.id, |r| r.status.is_terminal());
+        assert_eq!(terminal.status, if first_turn_fails { TurnStatus::Failed } else { TurnStatus::Succeeded });
+        let next = e.answer(Uuid::new_v4(), owner, question["questionId"].as_str().unwrap(), "Use the new file.").unwrap();
+        assert_eq!(wait(&e, next.request.id, |r| r.status.is_terminal()).status, TurnStatus::Succeeded);
+        let rid = first.request_id.as_deref().unwrap();
+        assert_eq!(next.request_id.as_deref(), Some(rid));
+        let result = e.request(rid).unwrap();
+        assert_eq!(result["record"]["state"], "done", "{result}");
+        assert_eq!(result["record"]["turns"].as_array().unwrap().len(), 2);
+        e.shutdown();
+    }
 }
 
 fn async_answers_and_parent_reads() {
