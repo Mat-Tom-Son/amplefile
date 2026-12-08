@@ -8,10 +8,20 @@ fn date(value: &Value, pattern: &str) -> String {
         .unwrap_or_default()
 }
 fn deleted_size(bytes: u64) -> String {
-    if bytes >= 1 << 30 {
-        format!("{:.1} GB", (bytes as f64 * 10. / (1u64 << 30) as f64).round() / 10.)
+    const KB: u64 = 1 << 10;
+    const MB: u64 = 1 << 20;
+    const GB: u64 = 1 << 30;
+    let (unit, label) = match bytes {
+        0..1024 => return format!("{bytes} B"),
+        KB..MB => (KB, "KB"),
+        MB..GB => (MB, "MB"),
+        _ => (GB, "GB"),
+    };
+    if unit == KB && bytes >= 10 * KB {
+        format!("{} {label}", (bytes + KB / 2) / KB)
     } else {
-        crate::places::bytes(bytes)
+        let tenths = (u128::from(bytes) * 10 + u128::from(unit / 2)) / u128::from(unit);
+        format!("{}.{} {label}", tenths / 10, tenths % 10)
     }
 }
 fn details(e: &Value) -> Vec<String> {
@@ -224,7 +234,8 @@ mod tests {
 
     #[test]
     fn release_metadata_for_a_deleted_folder_preserves_units_time_and_origin() {
-        let removed = Local::now();
+        use chrono::TimeZone;
+        let removed = Local.with_ymd_and_hms(2025, 11, 17, 13, 5, 0).single().unwrap();
         let data = serde_json::json!({
             "kind": "folder", "connectedFolderName": "Examples",
             "sizeBytes": 10500, "sizeApproximate": true,
@@ -233,11 +244,12 @@ mod tests {
         });
         let lines = details(&data);
         assert_eq!(lines[0], "Folder from Examples · at least 10 KB");
-        assert_eq!(lines[1], format!("Deleted {} · Kept until {}",
-            removed.format("%b %-d, %-I:%M %p"), removed.format("%b %-d")));
+        assert_eq!(lines[1], "Deleted Nov 17, 1:05 PM · Kept until Nov 17");
         assert_eq!(lines[2], "History could not keep a copy of 1 file: readme.txt (kept out of History).");
         assert_eq!(deleted_size(38), "38 B");
         assert_eq!(deleted_size(1536), "1.5 KB");
+        assert_eq!(deleted_size(1280), "1.3 KB");
+        assert_eq!(deleted_size(12800), "13 KB");
         assert_eq!(deleted_size(1 << 30), "1.0 GB");
     }
 }
