@@ -359,7 +359,6 @@ pub(crate) fn prepare_verified_copy(
     let policy = CopyPolicy {
         source_owner: None,
         allow_top_link: true,
-        omit_reserved: false,
         preserve_whole_tree: true,
         destination: (crate::portable::device(&outroot), outroot.st_ino),
     };

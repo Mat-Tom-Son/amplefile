@@ -37,6 +37,10 @@ def choose(conn, sender, path, interface, method, parameters, call):
         else "field-notes-appearance.proposal"
     )
     _, _, options = parameters.unpack()
+    if method == "OpenFile":
+        assert options["filters"] == [("JSON Files", [(0, "*.json")])], options
+        with (base / "open-tokens").open("a") as log:
+            print(options["handle_token"], file=log)
     name = sender.lstrip(":").replace(".", "_")
     handle = f"/org/freedesktop/portal/desktop/request/{name}/{options['handle_token']}"
     call.return_value(GLib.Variant("(o)", (handle,)))

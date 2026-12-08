@@ -18,18 +18,7 @@ pub struct FolderStyle {
 }
 impl FolderStyle {
     pub(crate) fn from_record(id: &str, value: &Value) -> Self {
-        let hex = value["primary"]["referenceHex"]
-            .as_str()
-            .or_else(|| value["color"].as_str());
-        // Released Connected Folders without an explicit color keep the
-        // same named palette entry when they move between devices.
-        let palette = crate::appearance::theme::FOLDER_DEFAULT_COLORS;
-        let hash = id.encode_utf16().fold(0u32, |hash, ch| {
-            hash.wrapping_mul(31).wrapping_add(u32::from(ch))
-        });
-        let color = hex
-            .and_then(|h| u32::from_str_radix(h.strip_prefix('#')?, 16).ok())
-            .unwrap_or(palette[(hash as usize) % palette.len()]);
+        let color = amplefile_core::folder_accent(id, value);
         let icon = value["iconName"].as_str().and_then(|name| {
             crate::connected_folder_icons::resolve(name).or(match name {
                 "download" | "downloads" | "inbox" => Some("archive"),
@@ -61,7 +50,11 @@ pub struct FolderPanel {
     pub pending: Option<(String, String)>,
     pub templates: Vec<Value>,
     pub(super) suggestion_read: Option<crate::folder_suggestions::Reading>,
+    pub(super) tour_suggestions: Option<(String, PathBuf, Vec<String>)>,
     template_scope: Option<String>,
+    template_read: u64,
+    pub(super) templates_loading: bool,
+    pub(super) templates_error: Option<String>,
     pub changing: bool,
     pub templates_collapsed: bool,
     pub worker_configured: Option<bool>,
@@ -252,6 +245,10 @@ impl FileManager {
             return;
         }
         self.extras.template_scope = scope.clone();
+        self.extras.template_read += 1;
+        let ticket = self.extras.template_read;
+        self.extras.templates_loading = scope.is_some();
+        self.extras.templates_error = None;
         self.extras.templates.clear();
         self.extras.changing = false;
         let Some(scope) = scope else { return };
@@ -267,15 +264,20 @@ impl FileManager {
         cx.spawn(async move |this, cx| {
             let result = read.await;
             let _ = this.update(cx, |this, cx| {
-                if this.extras.template_scope.as_ref() == Some(&scope)
-                    && let Ok(result) = result
-                {
-                    this.extras.templates = result["suggestions"]
-                        .as_array()
-                        .cloned()
-                        .unwrap_or_default();
-                    cx.notify()
+                if this.extras.template_read != ticket {
+                    return;
                 }
+                this.extras.templates_loading = false;
+                match result {
+                    Ok(result) => {
+                        this.extras.templates = result["suggestions"]
+                            .as_array()
+                            .cloned()
+                            .unwrap_or_default();
+                    }
+                    Err(error) => this.extras.templates_error = Some(error.to_string()),
+                }
+                cx.notify();
             });
         })
         .detach()

@@ -11,6 +11,8 @@ pub struct PersonQuestion {
     pub text: String,
     pub options: Vec<String>,
     pub asked_at: String,
+    #[serde(default)]
+    pub saved_answer: Option<String>,
 }
 impl HostClient {
     pub fn person_questions(

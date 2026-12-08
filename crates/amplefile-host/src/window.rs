@@ -515,8 +515,51 @@ impl Server {
             }
             WindowAction::PutBack { id } => self.put_back_from_trash(&reg, &id),
         }?;
+        self.touch_window_changes(&reg, &original, &result);
         self.record_window_change(&reg, &original, &mut result);
         Ok(result)
+    }
+
+    fn touch_window_changes(&self, registry: &Registry, action: &WindowAction, result: &Value) {
+        let mut changed = std::collections::BTreeSet::new();
+        let mut add = |path: &Path| {
+            if let Some(folder) = registry.context(path) {
+                changed.insert(folder.id.as_str());
+            }
+        };
+        let paths = |key: &str| {
+            result[key]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(Path::new)
+        };
+        match action {
+            WindowAction::Create { parent, .. } => add(parent),
+            WindowAction::Rename { path, .. } => add(path),
+            WindowAction::Trash { .. } => paths("trashed").for_each(add),
+            WindowAction::Paste { .. } | WindowAction::ResolveTransfer { .. } => {
+                paths("written").for_each(&mut add);
+                paths("merged").for_each(&mut add);
+                for moved in result["moves"].as_array().into_iter().flatten() {
+                    if let Some(path) = moved["from"].as_str() {
+                        add(Path::new(path));
+                    }
+                }
+                for removed in result["replaced"].as_array().into_iter().flatten() {
+                    if let Some(path) = removed["path"].as_str() {
+                        add(Path::new(path));
+                    }
+                }
+            }
+            _ => {}
+        }
+        for id in changed {
+            if let Ok(folder) = registry.select(id) {
+                let _ = amplefile_core::touch_connected_folder(&self.root, folder);
+            }
+        }
     }
 }
 

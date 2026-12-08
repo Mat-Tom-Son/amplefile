@@ -1,0 +1,22 @@
+{
+  "finding": [
+    "FE-PANEL-066",
+    "FE-PANEL-067"
+  ],
+  "states": {
+    "latest-landing": {
+      "visible": [
+        "Turn Summary",
+        "Checked the workshop brief"
+      ],
+      "sha256": "63c060e768a6c21dfa8388b70aebfa9c3fd8fdb09a904eb77e674cead432f907"
+    },
+    "draft-filled": {
+      "visible": [
+        "Expand the outline"
+      ],
+      "sha256": "ea2dea45cb2377a8715f69c519d60c1d5a2bcc4a4578f694bcf51c78d4814b23"
+    }
+  },
+  "transcriptUnchanged": true
+}

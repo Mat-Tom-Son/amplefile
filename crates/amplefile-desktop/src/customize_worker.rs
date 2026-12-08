@@ -1,7 +1,7 @@
 use super::*;
 use crate::{models, views::caption};
 use amplefile_engine::{HarnessModels, ModelChoice};
-use gpui_component::{Disableable as _, h_flex, v_flex};
+use gpui_component::{h_flex, v_flex};
 
 pub(super) struct Models {
     filter: Entity<InputState>,
@@ -62,7 +62,12 @@ impl Customize {
         .detach();
     }
 
-    fn choose_worker_model(&mut self, choice: Option<ModelChoice>, cx: &mut Context<Self>) {
+    fn choose_worker_model(
+        &mut self,
+        choice: Option<ModelChoice>,
+        window: gpui::AnyWindowHandle,
+        cx: &mut Context<Self>,
+    ) {
         if self.models.loading || self.models.saving {
             return;
         }
@@ -75,16 +80,22 @@ impl Customize {
         });
         cx.spawn(async move |view, cx| {
             let result = work.await;
-            let _ = view.update(cx, |view, cx| {
-                view.models.saving = false;
-                match result {
-                    Ok(()) => {
-                        models::changed(cx);
-                        view.read_models(cx);
+            let _ = window.update(cx, |_, w, cx| {
+                let _ = view.update(cx, |view, cx| {
+                    view.models.saving = false;
+                    match result {
+                        Ok(()) => {
+                            models::changed(cx);
+                            view.read_models(cx);
+                        }
+                        Err(error) => {
+                            view.cancel_pending_close();
+                            view.models.error = Some(error.to_string());
+                        }
                     }
-                    Err(error) => view.models.error = Some(error.to_string()),
-                }
-                cx.notify();
+                    view.close_if_saved(w, cx);
+                    cx.notify();
+                });
             });
         })
         .detach();
@@ -95,7 +106,7 @@ impl Customize {
         if !self.loaded || self.instructions_save == FieldSave::Saving {
             return;
         }
-        let text = self.inputs[4].read(cx).value().to_string();
+        let text = self.instructions_input.read(cx).value().to_string();
         if text == self.instructions {
             return;
         }
@@ -124,7 +135,7 @@ impl Customize {
                         view.instructions_error = Some(error.to_string());
                     }
                 }
-                view.close_if_saved(w);
+                view.close_if_saved(w, cx);
                 cx.notify();
             });
         })
@@ -132,7 +143,7 @@ impl Customize {
         cx.notify();
     }
 
-    pub(super) fn worker_section(&self, cx: &Context<Self>) -> gpui::Div {
+    pub(super) fn worker_section(&self, w: &Window, cx: &Context<Self>) -> gpui::Div {
         let picker = &self.models;
         let label = if picker.loading {
             "Loading Models…".into()
@@ -159,6 +170,7 @@ impl Customize {
                     .child(
                         Button::new("worker-model")
                             .label(label)
+                            .accessible()
                             .compact()
                             .disabled(picker.loading || picker.saving)
                             .on_click(cx.listener(|view, _, _, cx| {
@@ -171,35 +183,47 @@ impl Customize {
                 v_flex().child(caption(error.clone())).child(
                     Button::new("retry-worker-models")
                         .label("Try Again")
+                        .accessible()
                         .on_click(cx.listener(|view, _, _, cx| view.read_models(cx))),
                 )
             }));
         if picker.open {
+            let window = w.window_handle();
             section = section
-                .child(Input::new(&picker.filter))
+                .child(crate::semantics::input(
+                    "search-worker-models",
+                    "Search Models",
+                    &picker.filter,
+                    cx,
+                    Input::new(&picker.filter),
+                ))
                 .child(models::options(
                     &picker.catalog,
                     picker.choice.as_ref(),
                     &picker.filter.read(cx).value().to_lowercase(),
-                    |view, choice, cx| view.choose_worker_model(Some(choice), cx),
+                    move |view, choice, cx| view.choose_worker_model(Some(choice), window, cx),
                     cx,
                 ))
                 .when(picker.overridden, |section| {
                     section.child(
                         Button::new("use-worker-default")
                             .label("Use Default")
+                            .accessible()
                             .compact()
-                            .on_click(
-                                cx.listener(|view, _, _, cx| view.choose_worker_model(None, cx)),
-                            ),
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                view.choose_worker_model(None, window, cx)
+                            })),
                     )
                 });
         }
         section
             .child(
-                div()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child("Instructions"),
+                crate::views::row().gap(px(5.))
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child("Instructions"))
+                    .child(super::role::info_note(
+                        "instructions-note", "About Instructions",
+                        "These instructions stay on this computer and apply to every message the Worker receives.",
+                    )),
             )
             .child(
                 div()
@@ -213,9 +237,10 @@ impl Customize {
                         },
                     ))
                     .child(
-                        Input::new(&self.inputs[4])
+                        crate::semantics::input("worker-instructions", "Instructions", &self.instructions_input, cx,
+                            Input::new(&self.instructions_input)
                             .disabled(self.instructions_save == FieldSave::Saving)
-                            .w_full(),
+                            .w_full()),
                     ),
             )
             .children(match self.instructions_save {
@@ -226,6 +251,7 @@ impl Customize {
             .children(self.instructions_error.as_ref().map(|error| {
                 v_flex().child(caption(error.clone())).child(
                     Button::new("retry-instructions")
+                        .accessible()
                         .compact()
                         .label("Try Again")
                         .on_click(cx.listener(|view, _, w, cx| view.save_instructions(w, cx))),

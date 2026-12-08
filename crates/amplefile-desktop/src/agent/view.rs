@@ -86,29 +86,7 @@ impl FileManager {
                     .on_click(cx.listener(|this, _, w, cx| this.new_agent_chat(w, cx))),
             )
             .when(!history && child.is_none(), |pane| {
-                let harness = self
-                    .chat
-                    .turns
-                    .last()
-                    .filter(|turn| !turn.status.is_terminal())
-                    .map(|turn| turn.request.harness)
-                    .or_else(|| self.chat.models.selected.as_ref().map(|choice| choice.id))
-                    .or_else(|| self.chat.turns.last().map(|turn| turn.request.harness));
-                pane.children(harness.map(|harness| {
-                    use amplefile_engine::Harness::*;
-                    let asset = match harness {
-                        ClaudeCode => "harness-claude",
-                        Codex => "harness-codex",
-                        Antigravity => "harness-antigravity",
-                        Copilot => "harness-copilot",
-                        Pi => "harness-pi",
-                    };
-                    Button::new("agent-harness")
-                        .ghost()
-                        .compact()
-                        .child(crate::views::icon(asset, 14., crate::views::MUTED))
-                        .tooltip(harness.label())
-                }))
+                pane.children(self.chat_harness_mark())
             });
         with_separator(pane, gpui_component::Placement::Bottom)
     }

@@ -20,12 +20,18 @@ pub(super) struct Node {
     pub text: String,
     pub rect: Value,
     pub capabilities: Vec<String>,
+    actions: Vec<String>,
+    offscreen: bool,
+    picture_only: bool,
     pub(super) value_readable: bool,
     depth: usize,
     pub(super) parent: Option<usize>,
     pub(super) end: usize,
     pub(super) focused: bool,
     pub(super) truncated: bool,
+    pub(super) scroll_extent: Option<(u64, u64)>,
+    pub(super) text_input: bool,
+    pub(super) can_focus: bool,
     actionable: bool,
 }
 #[derive(Clone)]
@@ -38,6 +44,8 @@ pub(super) struct Capture {
     pub nodes: Vec<Node>,
     pub image_size: Option<(u64, u64)>,
     pub text_search_allowed: bool,
+    pub(super) last_element_id: usize,
+    pub(super) note: note::WindowNote,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -232,8 +240,10 @@ impl Data {
         } else {
             ""
         };
+        let note = note::WindowNote::observe(&nodes, &result, previous.map(|cap| &cap.note));
+        let note_text = note.render(root);
         let mut text = format!(
-            "Observed {} {} {} — {}\n\nOutline ({} nodes, stateId {id}{render_limit}):\n{rendered}",
+            "Observed {} {} {} — {}\n\n{note_text}\n\nOutline ({} nodes, stateId {id}{render_limit}):\n{rendered}",
             mode.label(),
             root.id,
             root.app,
@@ -254,6 +264,11 @@ impl Data {
         if self.captures.len() >= 8 {
             self.captures.remove(0);
         }
+        let last_element_id = nodes
+            .iter()
+            .filter_map(|node| node.id.strip_prefix("@e")?.parse::<usize>().ok())
+            .max()
+            .unwrap_or(0);
         self.captures.push(Capture {
             id,
             look,
@@ -264,8 +279,71 @@ impl Data {
             image_size,
             text_search_allowed: mode != ObservationMode::Semantic
                 && result["readText"]["executed"] != true,
+            last_element_id,
+            note,
         });
         Ok(answer)
+    }
+
+    pub(super) async fn expand(
+        &mut self,
+        backend: &Arc<Mutex<HelperState>>,
+        capture: &Capture,
+        args: &Value,
+        epoch: u64,
+    ) -> Result<Value> {
+        const MAX_EXPANDED_NODES: usize = 4096;
+        let reference = field(args, "ref", 128)?;
+        let depth = args["depth"].as_u64().unwrap_or(3).clamp(1, 8) as usize;
+        let index = capture
+            .nodes
+            .iter()
+            .position(|node| node.id == reference)
+            .ok_or_else(|| bad("This element belongs to another observation."))?;
+        let target = &capture.nodes[index];
+        let needs_refresh = target.truncated || capture.note.region_changed(&capture.nodes, target);
+        let Some(current) = self
+            .captures
+            .last_mut()
+            .filter(|current| needs_refresh && current.id == capture.id && current.epoch == epoch)
+        else {
+            return Ok(capture.render_subtree(index, depth));
+        };
+
+        let retained = capture.nodes.len() - (target.end - index);
+        let budget = (MAX_EXPANDED_NODES - retained).min(512);
+        if budget <= target.end - index && budget < 512 {
+            return Ok(capture.render_subtree(index, depth));
+        }
+        let scoped = platform::look(
+            backend,
+            &json!({
+                "rootRef":capture.root.wire, "baseLookId":capture.look, "scopeRef":target.wire,
+                "includeImage":false, "readText":"auto", "maxDepth":20, "maxNodes":budget,
+            }),
+        )
+        .await
+        .map_err(native_error)?;
+        let look = field(&scoped, "lookId", 256)?;
+        let mut nodes = Vec::new();
+        flatten(&scoped["outline"], None, 0, &mut nodes);
+        let outside = capture.nodes[..index]
+            .iter()
+            .chain(&capture.nodes[target.end..])
+            .map(|node| node.wire.as_str())
+            .collect::<HashSet<_>>();
+        if nodes.is_empty()
+            || nodes
+                .iter()
+                .any(|node| outside.contains(node.wire.as_str()))
+        {
+            return Err(bad(
+                "The subtree could not be observed. Observe the window again.",
+            ));
+        }
+        current.graft(index, nodes);
+        current.look = look.to_owned();
+        Ok(current.render_subtree(index, depth))
     }
 }
 fn image_reason(mode: &str, nodes: &[Node]) -> Option<&'static str> {
@@ -301,14 +379,29 @@ pub(super) fn flatten(v: &Value, parent: Option<usize>, depth: usize, into: &mut
     let index = into.len();
     let caps = [
         ("press", "canPress"),
-        ("setText", "canSetValue"),
-        ("readText", "valueReadable"),
+        ("focus", "canFocus"),
+        ("setValue", "canSetValue"),
         ("scroll", "canScroll"),
+        ("increment", "canIncrement"),
+        ("decrement", "canDecrement"),
+        ("textInput", "isTextInput"),
     ]
     .iter()
     .filter(|(_, flag)| v[*flag] == true)
     .map(|(k, _)| (*k).into())
     .collect();
+    let actions = v["actions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .take(64)
+        .filter_map(Value::as_str)
+        .map(|s| s.chars().take(128).collect::<String>())
+        .collect::<Vec<_>>();
+    let actionable = ["canPress", "canFocus", "canSetValue", "pictureOnly"]
+        .iter()
+        .any(|flag| v[*flag] == true)
+        || !actions.is_empty();
     into.push(Node {
         id: format!("@e{}", index + 1),
         wire: wire.to_owned(),
@@ -320,18 +413,21 @@ pub(super) fn flatten(v: &Value, parent: Option<usize>, depth: usize, into: &mut
         text: clipped(&v["description"], 256),
         rect: v["rect"].clone(),
         capabilities: caps,
+        actions,
+        offscreen: v["offscreen"] == true,
+        picture_only: v["pictureOnly"] == true,
         value_readable: v["valueReadable"] != false && v.get("value").is_some(),
         depth,
         parent,
         end: index + 1,
         focused: v["focused"] == true,
         truncated: v["truncated"] == true,
-        actionable: ["canPress", "canFocus", "canSetValue", "pictureOnly"]
-            .iter()
-            .any(|flag| v[*flag] == true)
-            || v["actions"]
-                .as_array()
-                .is_some_and(|actions| !actions.is_empty()),
+        scroll_extent: v["scrollExtent"]["seen"]
+            .as_u64()
+            .zip(v["scrollExtent"]["total"].as_u64()),
+        text_input: v["isTextInput"] == true,
+        can_focus: v["canFocus"] == true,
+        actionable,
     });
     for child in v["children"].as_array().into_iter().flatten() {
         flatten(child, Some(index), depth + 1, into);
@@ -420,11 +516,107 @@ impl Node {
     }
 }
 impl Capture {
-    pub(super) fn node(&self, id: &str) -> Result<&Node> {
+    pub(super) fn node_index(&self, id: &str) -> Result<usize> {
         self.nodes
             .iter()
-            .find(|n| n.id == id)
+            .position(|node| node.id == id)
             .ok_or_else(|| bad("This element belongs to another observation."))
+    }
+
+    pub(super) fn note_after_action(&mut self, response: &mut Value, reference: Option<&str>) {
+        if let Some(target) = reference.and_then(|id| self.node(id).ok()) {
+            let key = note::region_key(note::region_ancestor(&self.nodes, target));
+            let before = self.note.render(&self.root);
+            self.note.mark_action(&key);
+            let after = self.note.render(&self.root);
+            if let Some(text) = response["content"][0]["text"].as_str() {
+                response["content"][0]["text"] = text.replacen(&before, &after, 1).into();
+            }
+        }
+    }
+
+    pub(super) fn search(&self, args: &Value) -> Result<Value> {
+        let mut response = self.inspect("search_ui", args)?;
+        if let Some(text) = response["content"][0]["text"].as_str() {
+            response["content"][0]["text"] =
+                format!("{}\n\n{text}", self.note.render(&self.root)).into();
+        }
+        Ok(response)
+    }
+
+    fn graft(&mut self, index: usize, mut subtree: Vec<Node>) {
+        let target = &self.nodes[index];
+        let depth = target.depth;
+        let end = target.end;
+        let old_refs: HashMap<_, _> = self.nodes[index..end]
+            .iter()
+            .map(|node| (node.wire.as_str(), node.id.as_str()))
+            .collect();
+        for (offset, node) in subtree.iter_mut().enumerate() {
+            node.id = if offset == 0 {
+                target.id.clone()
+            } else if let Some(id) = old_refs.get(node.wire.as_str()) {
+                (*id).to_owned()
+            } else {
+                self.last_element_id += 1;
+                format!("@e{}", self.last_element_id)
+            };
+            node.depth += depth;
+        }
+        self.nodes.splice(index..end, subtree);
+
+        let mut ancestors: Vec<usize> = Vec::new();
+        for index in 0..self.nodes.len() {
+            while ancestors.len() > self.nodes[index].depth {
+                if let Some(closed) = ancestors.pop() {
+                    self.nodes[closed].end = index;
+                }
+            }
+            self.nodes[index].parent = ancestors.last().copied();
+            ancestors.push(index);
+        }
+        let end = self.nodes.len();
+        for index in ancestors {
+            self.nodes[index].end = end;
+        }
+    }
+
+    fn render_subtree(&self, index: usize, depth: usize) -> Value {
+        let target = &self.nodes[index];
+        let nodes = self.nodes[index..target.end]
+            .iter()
+            .filter(|node| node.depth <= target.depth + depth)
+            .take(150)
+            .collect::<Vec<_>>();
+        let path = self.path(target);
+        let mut text = format!(
+            "{} {} {}\npath: {path}\n",
+            target.id,
+            target.role,
+            json!(label(target))
+        );
+        for node in &nodes {
+            use std::fmt::Write as _;
+            let _ = write!(
+                text,
+                "\n{}{} {} {}{}",
+                "  ".repeat(node.depth - target.depth),
+                node.id,
+                node.role,
+                json!(label(node)),
+                if node.truncated { " [truncated]" } else { "" },
+            );
+        }
+        let subtree = nodes.iter().map(|n| n.summary(false)).collect::<Vec<_>>();
+        json!({
+            "content":[{"type":"text","text":text}],
+            "structuredContent":{"stateId":self.id,"result":{"subtree":subtree}},
+            "isError":false,
+        })
+    }
+
+    pub(super) fn node(&self, id: &str) -> Result<&Node> {
+        Ok(&self.nodes[self.node_index(id)?])
     }
 
     pub(super) fn search_has_actionable_match(&self, result: &Value) -> bool {
@@ -437,20 +629,41 @@ impl Capture {
     }
     pub(super) fn inspect(&self, name: &str, p: &Value) -> Result<Value> {
         let info = match name {
-            "inspect_ui" => self.node(field(p, "ref", 128)?)?.summary(true),
-            "expand_ui" => {
+            "inspect_ui" => {
                 let node = self.node(field(p, "ref", 128)?)?;
-                let next = self.nodes.iter().position(|n| n.id == node.id).unwrap();
-                let depth = p["depth"].as_u64().unwrap_or(3).clamp(1, 8) as usize;
-                let subtree = self.nodes[next..]
-                    .iter()
-                    .enumerate()
-                    .take_while(|(i, n)| *i == 0 || n.depth > node.depth)
-                    .filter(|(_, n)| n.depth <= node.depth + depth)
-                    .take(48)
-                    .map(|(_, n)| n.summary(false))
-                    .collect::<Vec<_>>();
-                json!({"subtree":subtree})
+                let mut detail = node.summary(true);
+                let mut annotations = [
+                    (node.offscreen, "offscreen"),
+                    (node.picture_only, "pictureOnly"),
+                    (node.truncated, "truncated"),
+                ]
+                .into_iter()
+                .filter(|(present, _)| *present)
+                .map(|(_, label)| label.to_owned())
+                .collect::<Vec<_>>();
+                if let Some((seen, total)) = node.scroll_extent {
+                    annotations.push(format!("scrollable {seen}/{total}"));
+                }
+                let path = self.path(node);
+                let list = |items: &[String]| {
+                    if items.is_empty() {
+                        "none".to_owned()
+                    } else {
+                        items.join(",")
+                    }
+                };
+                let text = format!(
+                    "{} {} {}\npath: {path}\nrect: {}\nactions: {}\ncapabilities: {}\nannotations: {}",
+                    node.id, node.role, json!(label(node)), node.rect,
+                    list(&node.actions), list(&node.capabilities), list(&annotations),
+                );
+                detail["actions"] = json!(node.actions);
+                detail["annotations"] = json!(annotations);
+                detail["path"] = json!(path);
+                return Ok(json!({
+                    "content":[{"type":"text","text":text}],
+                    "structuredContent":{"stateId":self.id,"result":detail},"isError":false,
+                }));
             }
             "search_ui" => {
                 let query = normalized(p["text"].as_str().unwrap_or(""));
@@ -474,8 +687,9 @@ impl Capture {
                             || !cap.is_empty()
                                 && !node.capabilities.iter().any(|flag| {
                                     normalized(flag) == cap
-                                        || flag == "setText"
-                                            && matches!(cap.as_str(), "setvalue" | "set_text")
+                                        || flag == "setValue"
+                                            && matches!(cap.as_str(), "settext" | "set_text")
+                                        || node.value_readable && cap == "readtext"
                                 })
                         {
                             return None;
@@ -514,6 +728,9 @@ impl Capture {
                         summary["label"] = json!(label(node));
                         summary["path"] = json!(self.path(node));
                         summary["matchReason"] = json!(ranked.reason);
+                        if ranked.reason == "fuzzy" {
+                            summary["score"] = json!(f64::from(ranked.score) / 1000.0);
+                        }
                         summary
                     })
                     .collect::<Vec<_>>();
@@ -529,37 +746,45 @@ impl Capture {
             _ => unreachable!(),
         };
         let structured = json!({"stateId":self.id,"result":info});
-        if name == "search_ui" {
-            let matches = info["matches"].as_array().into_iter().flatten();
-            let lines = matches
-                .map(|row| {
-                    format!(
-                        "{} {} ({})",
-                        row["ref"].as_str().unwrap_or(""),
-                        row["path"].as_str().unwrap_or(""),
-                        row["matchReason"].as_str().unwrap_or("")
-                    )
-                })
-                .collect::<Vec<_>>();
-            let mut text = if lines.is_empty() {
-                "No matching elements.".into()
-            } else {
+        let lines = info["matches"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|row| {
+                let score = row["score"]
+                    .as_f64()
+                    .map_or(String::new(), |score| format!(" {score:.2}"));
+                let label = row["label"]
+                    .as_str()
+                    .filter(|value| !value.is_empty())
+                    .unwrap_or("(unlabeled)");
                 format!(
-                    "Found {} matching elements. StateId {}.\n{}",
-                    info["totalMatches"],
-                    self.id,
-                    lines.join("\n")
+                    "{} {} {} [{}{score}]\n  path: {}",
+                    row["ref"].as_str().unwrap_or(""),
+                    row["role"].as_str().unwrap_or("Unknown"),
+                    json!(label),
+                    row["matchReason"].as_str().unwrap_or(""),
+                    row["path"].as_str().unwrap_or("")
                 )
-            };
-            if let Some(detail) = info["detail"].as_str() {
-                text.push('\n');
-                text.push_str(detail);
-            }
-            return Ok(
-                json!({"content":[{"type":"text","text":text}],"structuredContent":structured,"isError":false}),
-            );
+            })
+            .collect::<Vec<_>>();
+        let total = info["totalMatches"].as_u64().unwrap_or(0);
+        let plural = if total == 1 { "" } else { "es" };
+        let mut text = format!(
+            "Found {total} outline match{plural}; returned {}.",
+            lines.len()
+        );
+        if let Some(detail) = info["detail"].as_str() {
+            text.push(' ');
+            text.push_str(detail);
         }
-        Ok(output(structured, None))
+        if !lines.is_empty() {
+            text.push('\n');
+            text.push_str(&lines.join("\n"));
+        }
+        Ok(
+            json!({"content":[{"type":"text","text":text}],"structuredContent":structured,"isError":false}),
+        )
     }
 
     fn path(&self, node: &Node) -> String {
@@ -575,7 +800,7 @@ impl Capture {
     }
 }
 
-fn label(node: &Node) -> &str {
+pub(super) fn label(node: &Node) -> &str {
     [&node.name, &node.text, &node.value]
         .into_iter()
         .find(|value| !value.trim().is_empty())

@@ -102,11 +102,19 @@ impl SelectionChanges {
 }
 impl X11 {
     pub fn write(&self, files: &Files, only_if_owned: Option<&str>) -> io::Result<()> {
-        self.write_inner(files, only_if_owned)
+        self.write_inner(files.formats()?, files.token.clone(), only_if_owned)
             .map_err(io::Error::other)
     }
-    fn write_inner(&self, files: &Files, only_if_owned: Option<&str>) -> Result<()> {
-        let entries = files.formats()?;
+    pub fn write_png(&self, bytes: Vec<u8>) -> io::Result<()> {
+        self.write_inner(vec![("image/png", bytes.into())], None, None)
+            .map_err(io::Error::other)
+    }
+    fn write_inner(
+        &self,
+        entries: Vec<(&str, Arc<[u8]>)>,
+        token: Option<String>,
+        only_if_owned: Option<&str>,
+    ) -> Result<()> {
         let (conn, screen) = x11rb::connect(None)?;
         let atoms = Atoms::new(&conn)?.reply()?;
         let mut offers = Vec::new();
@@ -145,7 +153,7 @@ impl X11 {
             conn.ungrab_server()?;
             conn.flush()?;
         }
-        *owner = files.token.clone().map(|k| (window, k));
+        *owner = token.map(|k| (window, k));
         thread::Builder::new()
             .name("X11 file selection".into())
             .spawn(move || {

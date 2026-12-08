@@ -3,6 +3,7 @@
 use super::*;
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use std::{
+    cell::Cell,
     collections::BTreeSet,
     sync::{
         Arc, Condvar, Mutex,
@@ -12,7 +13,20 @@ use std::{
     time::Instant,
 };
 
-const MAX_WATCHES: usize = 8192;
+fn watch_budget(limit: Option<&str>) -> usize {
+    limit
+        .and_then(|value| value.trim().parse::<usize>().ok())
+        .filter(|&value| value > 0)
+        .map_or(8_192, |value| (value / 8).min(8_192))
+}
+
+fn system_watch_budget() -> usize {
+    #[cfg(target_os = "linux")]
+    let limit = std::fs::read_to_string("/proc/sys/fs/inotify/max_user_watches").ok();
+    #[cfg(not(target_os = "linux"))]
+    let limit: Option<String> = None;
+    watch_budget(limit.as_deref())
+}
 #[derive(Clone, PartialEq, Eq)]
 enum Watch {
     Content(String),
@@ -131,8 +145,9 @@ impl Signals {
         })
     }
 
-    fn take(&self, poll: bool) -> Option<(bool, BTreeSet<String>)> {
+    fn take(&self, poll: bool, power_check: Option<Instant>) -> Option<(bool, BTreeSet<String>)> {
         let mut p = self.changes.lock().unwrap();
+        let rescan = poll.then(|| Instant::now() + Duration::from_secs(60));
         while !self.stopping.load(Ordering::Acquire) {
             if p.reconcile || !p.dirty.is_empty() {
                 let elapsed = p.started.get_or_insert_with(Instant::now).elapsed();
@@ -150,11 +165,17 @@ impl Signals {
                     std::mem::take(&mut p.dirty),
                 ));
             }
-            if poll {
-                let (next, status) = self.wake.wait_timeout(p, Duration::from_secs(60)).unwrap();
+            if let Some(deadline) = rescan.into_iter().chain(power_check).min() {
+                let (next, status) = self
+                    .wake
+                    .wait_timeout(p, deadline.saturating_duration_since(Instant::now()))
+                    .unwrap();
                 p = next;
                 if status.timed_out() {
-                    p.reconcile = true;
+                    return Some((
+                        std::mem::take(&mut p.reconcile) || Some(deadline) == rescan,
+                        std::mem::take(&mut p.dirty),
+                    ));
                 }
             } else {
                 p = self.wake.wait(p).unwrap();
@@ -203,39 +224,79 @@ struct DirectoryWatches {
     backend: Option<RecommendedWatcher>,
     signals: Arc<Signals>,
     degraded: bool,
+    capacity: usize,
+    allowances: BTreeMap<String, usize>,
+    installed: BTreeMap<String, usize>,
 }
 impl DirectoryWatches {
+    fn rebalance(&mut self, folders: impl ExactSizeIterator<Item = String>) {
+        let count = folders.len().max(1);
+        let share = self.capacity / count;
+        let remainder = self.capacity % count;
+        self.allowances = folders
+            .enumerate()
+            .map(|(i, id)| (id, share + usize::from(i < remainder)))
+            .collect();
+        let mut available = self.allowances.clone();
+        self.retain(|_, watch| {
+            let Some(slots) = available.get_mut(watch.id()).filter(|slots| **slots > 0) else {
+                return false;
+            };
+            *slots -= 1;
+            true
+        });
+    }
+
     fn install(&mut self, path: &Path, kind: Watch, seen: &mut BTreeSet<PathBuf>) {
-        if self.backend.is_none() {
+        let Some(backend) = self.backend.as_mut() else {
+            return;
+        };
+        let allowance = self.allowances.get(kind.id()).copied().unwrap_or(0);
+        let mut pending = self.signals.changes.lock().unwrap();
+        if pending.watches.get(path) == Some(&kind) {
+            seen.insert(path.into());
             return;
         }
-        if seen.len() >= MAX_WATCHES {
+        if seen.len() >= allowance || pending.watches.contains_key(path) {
             self.degraded = true;
             return;
         }
-        seen.insert(path.into());
-        let mut pending = self.signals.changes.lock().unwrap();
-        if pending.watches.get(path) == Some(&kind) {
-            return;
+        // A watch from the previous walk can occupy this folder's slot. Replace
+        // an unvisited path before installing another kernel watch.
+        let count = self.installed.entry(kind.id().to_owned()).or_default();
+        if *count >= allowance {
+            let stale = pending
+                .watches
+                .iter()
+                .rev()
+                .find(|(path, watch)| watch.id() == kind.id() && !seen.contains(*path))
+                .map(|(path, _)| path.clone());
+            if let Some(stale) = stale {
+                pending.watches.remove(&stale);
+                *count -= 1;
+                drop(pending);
+                let _ = backend.unwatch(&stale);
+                pending = self.signals.changes.lock().unwrap();
+            } else {
+                self.degraded = true;
+                return;
+            }
         }
-        if pending.watches.len() >= MAX_WATCHES {
+        if pending.watches.len() >= self.capacity {
             self.degraded = true;
             return;
         }
         pending.watches.insert(path.into(), kind);
         drop(pending);
-        if self
-            .backend
-            .as_mut()
-            .unwrap()
-            .watch(path, RecursiveMode::NonRecursive)
-            .is_err()
-        {
+        if backend.watch(path, RecursiveMode::NonRecursive).is_ok() {
+            *count += 1;
+            seen.insert(path.into());
+        } else {
             self.signals.changes.lock().unwrap().watches.remove(path);
             self.degraded = true;
         }
     }
-    fn retain(&mut self, keep: impl Fn(&Path, &Watch) -> bool) {
+    fn retain(&mut self, mut keep: impl FnMut(&Path, &Watch) -> bool) {
         let mut p = self.signals.changes.lock().unwrap();
         let removed: Vec<_> = p
             .watches
@@ -244,7 +305,14 @@ impl DirectoryWatches {
             .map(|(path, _)| path.clone())
             .collect();
         for path in &removed {
-            p.watches.remove(path);
+            if let Some(watch) = p.watches.remove(path)
+                && let Some(count) = self.installed.get_mut(watch.id())
+            {
+                *count -= 1;
+                if *count == 0 {
+                    self.installed.remove(watch.id());
+                }
+            }
         }
         drop(p);
         if let Some(backend) = &mut self.backend {
@@ -254,11 +322,36 @@ impl DirectoryWatches {
         }
     }
 }
-fn run(state: PathBuf, signals: Arc<Signals>) {
+struct PowerMonitor {
+    read: Box<dyn Fn() -> bool + Send>,
+    interval: Duration,
+    last: Cell<Option<(Instant, bool)>>,
+}
+
+impl PowerMonitor {
+    fn next_check(&self) -> Option<Instant> {
+        self.last.get().map(|(at, _)| at + self.interval)
+    }
+
+    fn paused(&self) -> bool {
+        if let Some((at, paused)) = self.last.get()
+            && at.elapsed() < self.interval
+        {
+            return paused;
+        }
+        let paused = (self.read)();
+        self.last.set(Some((Instant::now(), paused)));
+        paused
+    }
+}
+
+fn run(state: PathBuf, signals: Arc<Signals>, power: PowerMonitor) {
     let root = state.clone();
     let events = Arc::clone(&signals);
-    let backend = notify::recommended_watcher(move |event| events.event(&root, event))
-        .ok()
+    let budget = system_watch_budget();
+    let backend = (budget > 0)
+        .then(|| notify::recommended_watcher(move |event| events.event(&root, event)).ok())
+        .flatten()
         .and_then(|mut w| {
             w.watch(&state, RecursiveMode::NonRecursive).ok()?;
             Some(w)
@@ -267,9 +360,20 @@ fn run(state: PathBuf, signals: Arc<Signals>) {
         degraded: backend.is_none(),
         backend,
         signals: Arc::clone(&signals),
+        capacity: budget.saturating_sub(1), // The profile watcher uses one slot.
+        allowances: BTreeMap::new(),
+        installed: BTreeMap::new(),
     };
     let mut opted = BTreeMap::new();
-    while let Some((reconcile, mut dirty)) = signals.take(watches.degraded) {
+    let mut parked = BTreeSet::new();
+    while let Some((reconcile, mut dirty)) = signals.take(
+        watches.degraded,
+        if parked.is_empty() {
+            None
+        } else {
+            power.next_check()
+        },
+    ) {
         if reconcile {
             let config = (|| -> io::Result<_> {
                 let profile = root_dir(&state)?;
@@ -292,7 +396,7 @@ fn run(state: PathBuf, signals: Arc<Signals>) {
                     continue;
                 }
             }
-            watches.retain(|_, w| opted.contains_key(w.id()));
+            watches.rebalance(opted.keys().cloned());
             dirty.extend(opted.keys().cloned());
         }
         let revision = signals.revision.load(Ordering::Acquire);
@@ -300,6 +404,7 @@ fn run(state: PathBuf, signals: Arc<Signals>) {
             signals.stopping.load(Ordering::Acquire)
                 || signals.revision.load(Ordering::Acquire) != revision
         };
+        dirty.append(&mut parked);
         for id in dirty {
             if cancelled() {
                 break;
@@ -307,10 +412,15 @@ fn run(state: PathBuf, signals: Arc<Signals>) {
             let Some(folder) = opted.get(&id) else {
                 continue;
             };
+            if power.paused() {
+                parked.insert(id);
+                continue;
+            }
             let Some(scan) = signals.begin_scan(&id) else {
                 continue;
             };
-            let scan_cancelled = || cancelled() || scan.cancelled.load(Ordering::Acquire);
+            let scan_cancelled =
+                || cancelled() || scan.cancelled.load(Ordering::Acquire) || power.paused();
             let meta = folder.root.join(".amplefile");
             let logs = meta.join("conversations");
             let settings = state
@@ -336,6 +446,9 @@ fn run(state: PathBuf, signals: Arc<Signals>) {
                         signals.dirty(id);
                     }
                 }
+                Err(_) if power.paused() => {
+                    parked.insert(id);
+                }
                 Err(_) if !scan_cancelled() => {
                     watches.degraded = true;
                 }
@@ -352,6 +465,24 @@ pub struct SmartSearchService {
 }
 impl SmartSearchService {
     pub fn start(state: &Path) -> io::Result<Self> {
+        Self::start_with_power(state, || false)
+    }
+
+    pub fn start_with_power(
+        state: &Path,
+        paused: impl Fn() -> bool + Send + 'static,
+    ) -> io::Result<Self> {
+        Self::start_with_monitor(
+            state,
+            PowerMonitor {
+                read: Box::new(paused),
+                interval: Duration::from_secs(20),
+                last: Cell::new(None),
+            },
+        )
+    }
+
+    fn start_with_monitor(state: &Path, power: PowerMonitor) -> io::Result<Self> {
         let state = state.canonicalize()?;
         if !smart_search_master_enabled(&state)?
             && let Err(err) = set_smart_search_master(&state, false)
@@ -370,7 +501,7 @@ impl SmartSearchService {
         let owned = Arc::clone(&signals);
         let worker = thread::Builder::new()
             .name("amplefile-smart-search".into())
-            .spawn(move || run(state, owned))?;
+            .spawn(move || run(state, owned, power))?;
         Ok(Self {
             signals,
             worker: Mutex::new(Some(worker)),
@@ -440,6 +571,103 @@ impl Drop for SmartSearchService {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn index_watch_capacity_is_shared_and_rebalanced_between_folders() -> io::Result<()> {
+        for (limit, expected) in [
+            (None, 8192),
+            (Some("broken"), 8192),
+            (Some("0"), 8192),
+            (Some("127"), 15),
+            (Some("65536\n"), 8192),
+            (Some("1048576"), 8192),
+        ] {
+            assert_eq!(watch_budget(limit), expected);
+        }
+        let files = tempfile::tempdir()?;
+        let service = SmartSearchService::start(files.path())?;
+        let mut watches = DirectoryWatches {
+            backend: Some(notify::recommended_watcher(|_| {}).map_err(io::Error::other)?),
+            signals: Arc::clone(&service.signals),
+            degraded: false,
+            capacity: 4,
+            allowances: BTreeMap::new(),
+            installed: BTreeMap::new(),
+        };
+        let scan = |watches: &mut DirectoryWatches, folder: &str| -> io::Result<usize> {
+            let mut seen = BTreeSet::new();
+            for name in ["One", "Two", "Three", "Four", "Five"] {
+                let dir = files.path().join(folder).join(name);
+                std::fs::create_dir_all(&dir)?;
+                watches.install(&dir, Watch::Content(folder.into()), &mut seen);
+            }
+            Ok(seen.len())
+        };
+        watches.rebalance(["First".to_owned()].into_iter());
+        assert_eq!(scan(&mut watches, "First")?, 4);
+        watches.rebalance(["First".to_owned(), "Second".to_owned()].into_iter());
+        assert_eq!(scan(&mut watches, "First")?, 2);
+        assert_eq!(scan(&mut watches, "Second")?, 2);
+        assert_eq!(service.signals.changes.lock().unwrap().watches.len(), 4);
+        watches.rebalance(["Second".to_owned()].into_iter());
+        assert_eq!(scan(&mut watches, "Second")?, 4);
+        assert!(watches.degraded);
+        service.shutdown();
+        Ok(())
+    }
+
+    #[test]
+    fn low_power_parks_pending_index_work_and_automatically_resumes_it() -> io::Result<()> {
+        let scratch = tempfile::tempdir()?;
+        let state = scratch.path().join("profile");
+        let root = scratch.path().join("Project");
+        std::fs::create_dir(&root)?;
+        std::fs::write(root.join("notes.txt"), "telescope in the archive")?;
+        let folder = Registry::connect(&state, &root)?;
+        set_smart_search_enabled(&state, &folder, true)?;
+        let paused = Arc::new(AtomicBool::new(true));
+        let power = Arc::clone(&paused);
+        let (probe, sampled) = std::sync::mpsc::channel();
+        let service = SmartSearchService::start_with_monitor(
+            &state,
+            PowerMonitor {
+                read: Box::new(move || {
+                    let value = power.load(Ordering::Acquire);
+                    let _ = probe.send(value);
+                    value
+                }),
+                interval: Duration::from_millis(40),
+                last: Cell::new(None),
+            },
+        )?;
+        for _ in 0..2 {
+            assert!(
+                sampled
+                    .recv_timeout(Duration::from_secs(5))
+                    .expect("power check")
+            );
+        }
+        assert_eq!(smart_search_status(&state, &folder)?.last_sync_at, None);
+        assert!(
+            smart_search(&state, &folder, "telescope", 2)?
+                .hits
+                .is_empty()
+        );
+        paused.store(false, Ordering::Release);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            if smart_search(&state, &folder, "telescope", 2)?.hits.len() == 1 {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "index should resume without a new file event"
+            );
+            thread::sleep(Duration::from_millis(25));
+        }
+        service.shutdown();
+        Ok(())
+    }
 
     #[test]
     fn pause_cancels_in_flight_work_and_prevents_rescanning_until_release() -> io::Result<()> {

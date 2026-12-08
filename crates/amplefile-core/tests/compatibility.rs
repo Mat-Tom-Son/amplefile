@@ -235,7 +235,7 @@ fn a_registered_path_cannot_reconnect_over_another_registered_identity() -> io::
     let refusal = Registry::connect_with_identity(&state, &first).unwrap_err();
     assert_eq!(
         refusal.to_string(),
-        "This Connected Folder identity is already registered to another folder."
+        "This Connected Folder identity is already linked to another folder."
     );
     assert_eq!(fs::read(&first_manifest)?, original);
     assert_eq!(fs::read(&second_manifest)?, original);
@@ -370,10 +370,56 @@ fn pending_removals_refuse_without_overwriting() -> io::Result<()> {
         json!([{"connectedFolderId":f.id,"connectedFolderRoot":root,"storage":"managed"}]);
     fs::write(state.join(REGISTRY), reg.to_string())?;
     let child = mkdir(&root, "child");
-    assert!(Registry::connect(&state, &child).is_err());
+    let refused = Registry::connect(&state, &child).unwrap_err();
+    assert_eq!(refused.kind(), io::ErrorKind::AlreadyExists);
+    assert_eq!(
+        refused.to_string(),
+        "This folder belongs to a Connected Folder that is still being removed. Wait for its cleanup before registering it."
+    );
     assert!(!child.join(".amplefile").exists());
     assert!(Registry::load(&state)?.folders().is_empty());
-    assert!(Registry::connect(&state, &root).is_err());
+    assert_eq!(
+        Registry::connect(&state, &root).unwrap_err().to_string(),
+        "This Connected Folder is still being removed. Restart AmpleFile to retry its cleanup."
+    );
+    Ok(())
+}
+
+#[test]
+fn connect_refusals_name_the_released_filesystem_boundaries() -> io::Result<()> {
+    let tmp = tempdir()?;
+    let parent = mkdir(tmp.path(), "holder");
+    let state = mkdir(&parent, "profile");
+    let ordinary = mkdir(tmp.path(), "ordinary");
+    let link = tmp.path().join("link");
+    std::os::unix::fs::symlink(&ordinary, &link)?;
+    for (path, expected) in [
+        (
+            Path::new("/").to_path_buf(),
+            "A filesystem root cannot be used as a Connected Folder.",
+        ),
+        (
+            link.join("."),
+            "A Connected Folder cannot be a symbolic link or junction.",
+        ),
+        (
+            tmp.path().join("missing"),
+            "The folder selected for this Connected Folder does not exist.",
+        ),
+        (
+            parent,
+            "Linked folders cannot contain, or be contained by, AmpleFile application data. Choose a different folder.",
+        ),
+        (
+            mkdir(&state, "inside"),
+            "Linked folders cannot contain, or be contained by, AmpleFile application data. Choose a different folder.",
+        ),
+    ] {
+        assert_eq!(
+            Registry::connect(&state, &path).unwrap_err().to_string(),
+            expected
+        );
+    }
     Ok(())
 }
 
@@ -485,5 +531,85 @@ fn recents_retains_released_lexical_order_for_equal_times_and_skips_linked_stand
         .map(|i| format!("Item-{i:03}.txt"))
         .collect::<Vec<_>>();
     assert_eq!(names, want);
+    Ok(())
+}
+
+#[test]
+fn legacy_app_state_removed_intent_finishes_without_erasing_the_linked_folder() -> io::Result<()> {
+    let temp = tempdir()?;
+    let state = temp.path().join("profile");
+    let folder = mkdir(temp.path(), "Project");
+    let f = Registry::connect(&state, &folder)?;
+    fs::write(folder.join("notes.txt"), "portable bytes")?;
+    let cache = state_for(&state, &folder);
+    fs::create_dir_all(&cache)?;
+    fs::write(cache.join("cache"), "old local state")?;
+    let registry_file = state.join(REGISTRY);
+    let mut raw: Value = serde_json::from_slice(&fs::read(&registry_file)?)?;
+    raw["pendingRemovals"] = json!([{
+        "connectedFolderId": f.id,
+        "connectedFolderRoot": folder,
+        "storage": "linked",
+        "phase": "app-state-removed",
+        "managedBase": null,
+        "managedRootIdentity": null,
+        "managedRootClaimed": false,
+        "transactionId": "space-removal_4d12af4f-3b1d-4332-862b-47ea62c04a39"
+    }]);
+    fs::write(&registry_file, serde_json::to_vec(&raw)?)?;
+    amplefile_core::recover_folder_edits(&state)?;
+    let recovered: Value = serde_json::from_slice(&fs::read(&registry_file)?)?;
+    assert_eq!(recovered["connectedFolders"], json!([]));
+    assert_eq!(recovered["pendingRemovals"], json!([]));
+    assert!(!cache.exists());
+    assert_eq!(fs::read(folder.join("notes.txt"))?, b"portable bytes");
+    assert_eq!(Registry::connect(&state, &folder)?.id, f.id);
+    Ok(())
+}
+
+#[test]
+fn reconnecting_a_released_written_registration_keeps_its_history_key() -> io::Result<()> {
+    let fixture = tempdir()?;
+    let state = fixture.path().join("profile");
+    let storage = mkdir(fixture.path(), "Storage");
+    let physical = mkdir(&storage, "Project");
+    let alias = fixture.path().join("alias");
+    symlink(&storage, &alias)?;
+    let written = alias.join("Project");
+    let original = Registry::connect(&state, &physical)?;
+    let file = state.join(REGISTRY);
+    let mut data: Value = serde_json::from_slice(&fs::read(&file)?)?;
+    data["connectedFolders"][0]["connectedFolderRoot"] = json!(written);
+    fs::write(&file, serde_json::to_vec(&data)?)?;
+    fs::write(physical.join("notes.txt"), "original content")?;
+    let registration = Registry::load(&state)?;
+    let prior = registration.select(&original.id)?;
+    let captured = amplefile_core::save_checkpoint(&state, prior, Some("Before reconnect"))?;
+    let (reconnected, new_identity) = Registry::connect_with_identity(&state, &written)?;
+    assert!(!new_identity);
+    assert_eq!(reconnected.root, written);
+    assert_eq!(reconnected.id, original.id);
+    assert_eq!(
+        list_checkpoints(&state, &written)?[0].checkpoint_id,
+        captured.checkpoint.checkpoint_id
+    );
+
+    let other_storage = mkdir(fixture.path(), "Other storage");
+    let other = mkdir(&other_storage, "Project");
+    fs::remove_file(&alias)?;
+    symlink(&other_storage, &alias)?;
+    let before = fs::read(&file)?;
+    let old_manifest = fs::read(physical.join(".amplefile/connected-folder.json"))?;
+    let error = Registry::connect(&state, &written).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "The Connected Folder registration changed."
+    );
+    assert!(!other.join(".amplefile").exists());
+    assert_eq!(fs::read(&file)?, before);
+    assert_eq!(
+        fs::read(physical.join(".amplefile/connected-folder.json"))?,
+        old_manifest
+    );
     Ok(())
 }

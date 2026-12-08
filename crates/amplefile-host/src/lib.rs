@@ -983,7 +983,8 @@ impl Server {
             Command::WorkerChatActivity => Response::from_result(Ok(self.engine.worker_chat_activity())),
             Command::ChatWork { folder, chat } => Response::from_result(self.chat_work(&folder, &chat)),
             Command::ContinueChatWork { id, folder, chat, request } => {
-                self.perform(id, "chat.continue", Surface::MainWindow, || {
+                let surface = if folder == "amplefile-agent" { Surface::Popover } else { Surface::MainWindow };
+                self.perform(id, "chat.continue", surface, || {
                     let _reservation = self.work_fence.read()
                         .map_err(|_| io::Error::other("Active work reservation unavailable."))?;
                     self.engine.continue_chat_work(id, &folder, &chat, &request)
@@ -1031,6 +1032,7 @@ impl Server {
             Command::Register{id,folder,surface,parent}=>self.perform_attributed(id,"connected-folders.register",surface,parent.as_deref(),|_|{
                 let _fence=self.work_fence.write().map_err(|_|io::Error::other("Active work reservation unavailable"))?;
                 let (folder,new_identity)=amplefile_core::Registry::connect_with_identity(&self.root,&folder)?;
+                let _ = self.automations.note_folder_registered(&folder.id);
                 if new_identity && matches!(surface, Surface::MainWindow) {folder_setup::offer(&self.root,&folder.id)?;}
                 Ok(serde_json::json!({"id":folder.id,"name":folder.name,"connectedFolderRoot":folder.root}))
             }),
@@ -1247,6 +1249,12 @@ fn serve_with_owner(
     }
     #[cfg(target_os = "linux")]
     let _status_item = linux_tray::start(root, &engine);
+    #[cfg(target_os = "linux")]
+    let index = amplefile_core::SmartSearchService::start_with_power(
+        root,
+        amplefile_platform::linux_power::pause_background_indexing,
+    )?;
+    #[cfg(not(target_os = "linux"))]
     let index = amplefile_core::SmartSearchService::start(root)?;
     let automations = amplefile_engine::Automations::open(root, engine.clone())?;
     let cli_dir = root.join("cli");

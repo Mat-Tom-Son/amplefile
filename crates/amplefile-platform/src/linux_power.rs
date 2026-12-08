@@ -9,6 +9,50 @@ const LOGIN: &str = "org.freedesktop.login1";
 const PATH: &str = "/org/freedesktop/login1";
 const MANAGER: &str = "org.freedesktop.login1.Manager";
 
+/// Query Power Profiles Daemon and each discharging supply on Linux. The
+/// bounded D-Bus call also works when powerprofilesctl is absent.
+pub fn pause_background_indexing() -> bool {
+    if low_battery(std::path::Path::new("/sys/class/power_supply")) {
+        return true;
+    }
+    let Ok(connection) = Builder::system()
+        .and_then(|builder| builder.method_timeout(Duration::from_secs(2)).build())
+    else {
+        return false;
+    };
+    get_power_profile(&connection).as_deref() == Some("power-saver")
+}
+
+fn get_power_profile(connection: &zbus::blocking::Connection) -> Option<String> {
+    for (service, path) in [
+        (
+            "org.freedesktop.UPower.PowerProfiles",
+            "/org/freedesktop/UPower/PowerProfiles",
+        ),
+        ("net.hadess.PowerProfiles", "/net/hadess/PowerProfiles"),
+    ] {
+        if let Ok(profile) = Proxy::new(connection, service, path, service)
+            .and_then(|proxy| proxy.get_property("ActiveProfile"))
+        {
+            return Some(profile);
+        }
+    }
+    None
+}
+
+fn low_battery(supplies: &std::path::Path) -> bool {
+    let Ok(entries) = supplies.read_dir() else {
+        return false;
+    };
+    entries.filter_map(Result::ok).any(|entry| {
+        let path = entry.path();
+        std::fs::read_to_string(path.join("status"))
+            .is_ok_and(|status| status.trim() == "Discharging")
+            && std::fs::read_to_string(path.join("capacity"))
+                .is_ok_and(|value| value.trim().parse::<u8>().is_ok_and(|percent| percent < 20))
+    })
+}
+
 #[derive(Default)]
 pub struct SleepInhibitor {
     running: bool,

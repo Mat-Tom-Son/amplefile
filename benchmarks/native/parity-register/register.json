@@ -5889,8 +5889,12 @@
       },
       "closeWhen": "A turn with reasoning shows 'Thought for 3s', which opens its text",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-064",
@@ -5913,8 +5917,12 @@
       },
       "closeWhen": "A reply that wrote files ends with clickable Saved/Edited rows",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-065",
@@ -5967,8 +5975,12 @@
       },
       "closeWhen": "After a reply with a follow-up prompt, a button above the composer fills it",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-072",
@@ -6043,8 +6055,12 @@
       },
       "closeWhen": "With a screen reader, a turn ending says 'The Worker replied.' once",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-089",
@@ -6146,8 +6162,12 @@
       },
       "closeWhen": "The tile shows a phase-colored mark and the phase text",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-107",
@@ -8654,8 +8674,12 @@
       },
       "closeWhen": "Updating Claude Code from Settings shows progress there, as in 0.4.1.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "b54bab12",
+        "note": "Engine parity, fourth pass"
+      }
     },
     {
       "id": "BE-ENG-044",
@@ -9172,8 +9196,12 @@
       },
       "closeWhen": "Results after several observations of a window include the region note.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "b54bab12",
+        "note": "Engine parity, fourth pass"
+      }
     },
     {
       "id": "BE-ENG-062",
@@ -9357,8 +9385,12 @@
       },
       "closeWhen": "act_ui [{click ref:@eText},{typeText text:'abc'}] and [{click x,y},{keypress ['Return']}] behave as in 0.4.1: caret placed by click, keys to the focused control.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "b54bab12",
+        "note": "Engine parity, fourth pass"
+      }
     },
     {
       "id": "BE-ENG-068",
@@ -9445,8 +9477,12 @@
       },
       "closeWhen": "expand_ui on a truncated container in a large window returns its children.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "b54bab12",
+        "note": "Engine parity, fourth pass"
+      }
     },
     {
       "id": "BE-ENG-071",
@@ -9740,8 +9776,12 @@
       },
       "closeWhen": "Creating a file in a Connected Folder advances its registry and manifest updatedAt, and it sorts first in Registry::load.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-010",
@@ -9765,8 +9805,12 @@
       },
       "closeWhen": "With ~/.config a symlink, deleting a managed Connected Folder registered by 0.4.1 moves it into Recently Deleted.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-011",
@@ -9847,8 +9891,12 @@
       },
       "closeWhen": "Creating twelve Connected Folders in a fresh profile gives twelve distinct accents in appearance.json or the id picks.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-014",
@@ -10137,8 +10185,12 @@
       },
       "closeWhen": "Copying a folder that contains .pi/settings.json to another folder produces a copy with that file.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-044",
@@ -10243,8 +10295,12 @@
       },
       "closeWhen": "A second full capture of an unchanged folder reads no file contents (observable via a read counter or timing on a multi-GB folder), while restore still reads real bytes.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-067",
@@ -10466,8 +10522,12 @@
       },
       "closeWhen": "Quitting midway through the first index of a large folder keeps the files already read; the next launch continues rather than restarting.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-075",
@@ -10492,8 +10552,12 @@
       },
       "closeWhen": "A passage that reliably kills the index worker is recorded and skipped while later passages get vectors.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-076",
@@ -10518,8 +10582,12 @@
       },
       "closeWhen": "With power saver on or battery under 20% discharging, background indexing stops and resumes afterwards.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-077",
@@ -10570,8 +10638,12 @@
       },
       "closeWhen": "A tree recall lists the folder holding the strongest hit first and orders hits strong-before-weak.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-079",
@@ -10594,8 +10666,13 @@
       },
       "closeWhen": "A .doc and a .ppt with known words are found by recall.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "blocked",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "status": "blocked",
+        "note": "Needs a packaged document reader, decoder or OCR model"
+      }
     },
     {
       "id": "BE-DOM-080",
@@ -10619,8 +10696,13 @@
       },
       "closeWhen": "A .pages document's text is returned by recall.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "blocked",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "status": "blocked",
+        "note": "Needs a packaged document reader, decoder or OCR model"
+      }
     },
     {
       "id": "BE-DOM-081",
@@ -10643,8 +10725,13 @@
       },
       "closeWhen": "A photo with sparse rotated lettering that Tesseract misses is found by its label text.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "blocked",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "status": "blocked",
+        "note": "Needs a packaged document reader, decoder or OCR model"
+      }
     },
     {
       "id": "BE-DOM-082",
@@ -15759,8 +15846,12 @@
       },
       "closeWhen": "While work runs and can take neither steer nor queue, the placeholder and status line appear",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-036",
@@ -15805,8 +15896,12 @@
       },
       "closeWhen": "Each root Chat row has a visible … button opening Rename…/Delete…",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-049",
@@ -15828,8 +15923,12 @@
       },
       "closeWhen": "Hovering a row shows the full label",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-050",
@@ -15899,8 +15998,12 @@
       },
       "closeWhen": "The header shows the harness mark for the Chat's turn model",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-054",
@@ -15949,8 +16052,12 @@
       },
       "closeWhen": "The popover shows '12.3K of 200K tokens' plus the processed total, and the meter has a tooltip",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-057",
@@ -15997,8 +16104,12 @@
       },
       "closeWhen": "The latest settled reply with landing data shows a Turn Summary block",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-068",
@@ -16196,8 +16307,12 @@
       },
       "closeWhen": "A picture has Copy, and a load failure offers Try Again",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-080",
@@ -16269,8 +16384,12 @@
       },
       "closeWhen": "Decide whether drop belongs in the Chat, and match the reference or document it",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-083",
@@ -16322,8 +16441,12 @@
       },
       "closeWhen": "A large Chat opens quickly either way; decide on paging",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-085",
@@ -16368,8 +16491,12 @@
       },
       "closeWhen": "Keep or remove deliberately",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-090",
@@ -16765,8 +16892,12 @@
       },
       "closeWhen": "A low-contrast custom color shows the warning",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-116",
@@ -16811,8 +16942,12 @@
       },
       "closeWhen": "Only .json is offered, and the reference refusal messages appear",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-118",
@@ -16862,8 +16997,12 @@
       },
       "closeWhen": "Role reads as a summary with Edit; editing uses entry lists with the limits shown",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-124",
@@ -16887,8 +17026,12 @@
       },
       "closeWhen": "Both headings have ⓘ notes",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-125",
@@ -16911,8 +17054,12 @@
       },
       "closeWhen": "Customize is one dialog per window and closes with Escape",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-126",
@@ -16934,8 +17081,12 @@
       },
       "closeWhen": "Section order never changes",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-127",
@@ -17008,8 +17159,12 @@
       },
       "closeWhen": "Set Up for Me is drawn as the primary button",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-130",
@@ -17129,8 +17284,12 @@
       },
       "closeWhen": "Choose Another Folder… lists the Standard Folders",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-136",
@@ -17153,8 +17312,12 @@
       },
       "closeWhen": "The difference is accepted on purpose or removed",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "1f91827b",
+        "note": "Panel and Worker Chat parity, third pass"
+      }
     },
     {
       "id": "FE-PANEL-137",
@@ -19643,8 +19806,12 @@
       },
       "closeWhen": "The reported runtime mode matches the mode each child really runs with.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "b54bab12",
+        "note": "Engine parity, fourth pass"
+      }
     },
     {
       "id": "BE-ENG-077",
@@ -20172,8 +20339,12 @@
       },
       "closeWhen": "tool_search returns the same tools for the same queries as 0.4.1.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "b54bab12",
+        "note": "Engine parity, fourth pass"
+      }
     },
     {
       "id": "BE-ENG-097",
@@ -20256,8 +20427,12 @@
       },
       "closeWhen": "Decided and documented; a Copilot transcript does not repeat the instructions in every user message.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "b54bab12",
+        "note": "Engine parity, fourth pass"
+      }
     },
     {
       "id": "BE-ENG-100",
@@ -20734,8 +20909,12 @@
       },
       "closeWhen": "The refusal texts match 0.4.1, or the difference is a recorded wording decision.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "b54bab12",
+        "note": "Engine parity, fourth pass"
+      }
     },
     {
       "id": "BE-ENG-117",
@@ -20794,8 +20973,12 @@
       },
       "closeWhen": "Validation matches 0.4.1, or the differences are documented.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "b54bab12",
+        "note": "Engine parity, fourth pass"
+      }
     },
     {
       "id": "BE-ENG-119",
@@ -20852,8 +21035,12 @@
       },
       "closeWhen": "inspect_ui output carries 0.4.1's fields, and its capability names work in search_ui.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "b54bab12",
+        "note": "Engine parity, fourth pass"
+      }
     },
     {
       "id": "BE-ENG-121",
@@ -21028,8 +21215,12 @@
       },
       "closeWhen": "Deleting a Chat whose turn holds the shared desktop stops sharing.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "b54bab12",
+        "note": "Engine parity, fourth pass"
+      }
     },
     {
       "id": "BE-ENG-127",
@@ -21140,8 +21331,12 @@
       },
       "closeWhen": "A registry with a linked intent in phase 'app-state-removed' is finalized on first lock.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-018",
@@ -21191,8 +21386,12 @@
       },
       "closeWhen": "bannerName ' Aurora ' reads back as 'aurora'.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-020",
@@ -21293,11 +21492,15 @@
       },
       "closeWhen": "The watch budget follows /proc/sys/fs/inotify/max_user_watches as in 0.4.1.",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
       "slice": "BE-DOM",
       "relatedSlices": [
         "BE-DOM search"
-      ]
+      ],
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-024",
@@ -21343,8 +21546,12 @@
       },
       "closeWhen": "A managed delete with a nested registration returns the 0.4.1 message.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-026",
@@ -21372,8 +21579,12 @@
       },
       "closeWhen": "Each Connect refusal returns the 0.4.1 text.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-027",
@@ -21497,8 +21708,12 @@
       },
       "closeWhen": "The doc matches the code, or the code implements the check.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-032",
@@ -21521,8 +21736,12 @@
       },
       "closeWhen": "The doc matches the code, or the code implements the starting color.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-047",
@@ -21787,8 +22006,12 @@
       },
       "closeWhen": "Both lanes accept the same maximum selection.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-057",
@@ -22063,8 +22286,12 @@
       },
       "closeWhen": "Defaults and maximum page budgets equal 0.4.1's.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-088",
@@ -22090,8 +22317,12 @@
       },
       "closeWhen": "Each invalid input returns its own 0.4.1 message.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-089",
@@ -22165,8 +22396,12 @@
       },
       "closeWhen": "A non-UTF-8 entry is either searched or counted so coverage is incomplete.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-092",
@@ -22190,8 +22425,12 @@
       },
       "closeWhen": "Chat matches format previews like file matches and read records up to 16 MiB.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-093",
@@ -22264,8 +22503,13 @@
       },
       "closeWhen": "Text in an AVIF picture is searchable with picture reading on.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "blocked",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "status": "blocked",
+        "note": "Needs a packaged document reader, decoder or OCR model"
+      }
     },
     {
       "id": "BE-DOM-096",
@@ -22287,8 +22531,12 @@
       },
       "closeWhen": "A 20 MiB transcript is indexed for its first 16 MiB/5,000 messages and marked partial.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-097",
@@ -22311,8 +22559,12 @@
       },
       "closeWhen": "A 10 MiB JSONL export is found by words from its first 4 MiB.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-098",
@@ -22335,8 +22587,12 @@
       },
       "closeWhen": "A Markdown hit's location includes its section heading.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-099",
@@ -22405,8 +22661,12 @@
       },
       "closeWhen": "An unversioned smart-search.json leaves every Connected Folder off.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-102",
@@ -22451,8 +22711,12 @@
       },
       "closeWhen": "chat ask with a repeated or multi-line --option is refused.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-128",

@@ -11,8 +11,8 @@ mod reader;
 #[path = "semantic.rs"]
 mod semantic;
 pub use rank::{
-    AcrossRecallResult, RecallGroup, RecallHit, RecallOptions, RecallResult, related_files,
-    smart_search, smart_search_everywhere, smart_search_scoped,
+    AcrossRecallResult, RecallGroup, RecallHit, RecallOptions, RecallResult, order_across_hits,
+    related_files, smart_search, smart_search_everywhere, smart_search_scoped,
 };
 #[path = "search_settings.rs"]
 mod settings;
@@ -25,7 +25,7 @@ mod progress;
 pub use progress::{IndexPhase, IndexProgress};
 const SCHEMA: &str = include_str!("index_schema.sql");
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SmartSearchStatus {
     pub enabled: bool,
@@ -42,6 +42,10 @@ pub struct SmartSearchStatus {
     #[serde(skip)]
     pub indexing_now: bool,
     #[serde(skip)]
+    pub attention: usize,
+    #[serde(skip)]
+    pub unread_files: usize,
+    #[serde(skip)]
     pub progress: Option<IndexProgress>,
 }
 
@@ -55,17 +59,7 @@ fn preferences(root: &OwnedFd) -> io::Result<serde_json::Map<String, Value>> {
             .cloned()
             .ok_or_else(|| invalid("Malformed Smart Search preferences."));
     }
-    let mut rows = v
-        .as_object()
-        .cloned()
-        .ok_or_else(|| invalid("Malformed Smart Search preferences."))?;
-    rows.retain(|id, row| {
-        !(id != "amplefile-agent"
-            && row["mode"] == "on"
-            && row["pictures"] != false
-            && row["dirty"] == true)
-    });
-    Ok(rows)
+    Ok(Default::default())
 }
 fn mode(scope: &Scope) -> io::Result<String> {
     let root = scope._state_lease.as_ref().unwrap();
@@ -202,6 +196,9 @@ fn open_db(scope: &Scope, state: &Path, write: bool) -> io::Result<Option<Connec
         let tx = db.unchecked_transaction().map_err(sql)?;
         tx.execute_batch(SCHEMA).map_err(sql)?;
         tx.commit().map_err(sql)?;
+    } else if version == 0 && refresh_in_progress(scope)? {
+        // The writer creates the SQLite file before it commits the first schema.
+        return Ok(None);
     } else if version != 16 {
         return Err(invalid(
             "This version of the Smart Search index is not supported.",
@@ -267,6 +264,8 @@ fn status(scope: &Scope, state: &Path) -> io::Result<SmartSearchStatus> {
         chat_messages: None,
         pending: None,
         last_sync_at: None,
+        attention: 0,
+        unread_files: 0,
     };
     if result.enabled
         && let Some(db) = open_db(scope, state, false)?
@@ -280,6 +279,13 @@ fn status(scope: &Scope, state: &Path) -> io::Result<SmartSearchStatus> {
             )
             .map_err(sql)?,
         );
+        result.attention = count(
+            &db,
+            "SELECT count(*) FROM files WHERE status NOT IN ('indexed','pending')",
+        )
+        .map_err(sql)?;
+        result.unread_files =
+            count(&db, "SELECT count(*) FROM files WHERE status='pending'").map_err(sql)?;
         result.chunks = Some(count(&db, "SELECT count(*) FROM chunks").map_err(sql)?);
         result.chat_messages = Some(count(&db, "SELECT count(*) FROM chat_messages").map_err(sql)?);
         if semantic::ready()

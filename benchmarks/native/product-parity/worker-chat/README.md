@@ -24,9 +24,9 @@ The [reference receipt](evidence/review-release.json) and [native receipt](evide
 | Closed | FE-PANEL-058, 060, 065 | The 401 recovery card opens Settings. Expanding the saved work line paints the details and the portable trail carries the command and edit. The native driver drops a file into the Message Box and activates its named sent chip to open the containing folder. The released Worker CLI rejects `chat send --attach`. |
 | Capture only | FE-PANEL-056, 071 | The compaction notice is saved and the running placeholder is visible. The window driver does not independently assert their exact rendered wording. |
 
-## Findings still open
+## Findings from the earlier Worker Chat pass
 
-The status **Partial** includes both paths with an implementation awaiting a full parity check and paths left for later work. The register keeps these findings open.
+This table records that pass. The [panel3 disposition](../panel/README.md#panel3-disposition) records the subsequent Chat, Work, and announcement checks.
 
 | Status | Findings | Remaining work |
 | --- | --- | --- |

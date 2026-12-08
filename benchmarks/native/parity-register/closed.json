@@ -2392,5 +2392,269 @@
   "FE-SET-110": {
     "merge": "bab6f4bb",
     "note": "Settings and visuals parity, second pass"
+  },
+  "FE-PANEL-035": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-048": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-049": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-052": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-055": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-063": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-064": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-066": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-067": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-078": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-082": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-084": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-086": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-106": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-115": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-117": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-123": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-124": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-125": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-126": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-129": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-135": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-136": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "FE-PANEL-079": {
+    "merge": "1f91827b",
+    "note": "Panel and Worker Chat parity, third pass"
+  },
+  "BE-DOM-009": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-010": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-013": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-017": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-019": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-023": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-025": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-026": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-031": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-032": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-043": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-056": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-066": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-074": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-075": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-076": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-078": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-087": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-088": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-091": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-092": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-096": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-097": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-098": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-101": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-127": {
+    "merge": "ca2f2a81",
+    "note": "Domain parity, third pass"
+  },
+  "BE-DOM-079": {
+    "merge": "ca2f2a81",
+    "status": "blocked",
+    "note": "Needs a packaged document reader, decoder or OCR model"
+  },
+  "BE-DOM-080": {
+    "merge": "ca2f2a81",
+    "status": "blocked",
+    "note": "Needs a packaged document reader, decoder or OCR model"
+  },
+  "BE-DOM-081": {
+    "merge": "ca2f2a81",
+    "status": "blocked",
+    "note": "Needs a packaged document reader, decoder or OCR model"
+  },
+  "BE-DOM-095": {
+    "merge": "ca2f2a81",
+    "status": "blocked",
+    "note": "Needs a packaged document reader, decoder or OCR model"
+  },
+  "BE-ENG-043": {
+    "merge": "b54bab12",
+    "note": "Engine parity, fourth pass"
+  },
+  "BE-ENG-061": {
+    "merge": "b54bab12",
+    "note": "Engine parity, fourth pass"
+  },
+  "BE-ENG-067": {
+    "merge": "b54bab12",
+    "note": "Engine parity, fourth pass"
+  },
+  "BE-ENG-070": {
+    "merge": "b54bab12",
+    "note": "Engine parity, fourth pass"
+  },
+  "BE-ENG-076": {
+    "merge": "b54bab12",
+    "note": "Engine parity, fourth pass"
+  },
+  "BE-ENG-096": {
+    "merge": "b54bab12",
+    "note": "Engine parity, fourth pass"
+  },
+  "BE-ENG-099": {
+    "merge": "b54bab12",
+    "note": "Engine parity, fourth pass"
+  },
+  "BE-ENG-116": {
+    "merge": "b54bab12",
+    "note": "Engine parity, fourth pass"
+  },
+  "BE-ENG-118": {
+    "merge": "b54bab12",
+    "note": "Engine parity, fourth pass"
+  },
+  "BE-ENG-120": {
+    "merge": "b54bab12",
+    "note": "Engine parity, fourth pass"
+  },
+  "BE-ENG-126": {
+    "merge": "b54bab12",
+    "note": "Engine parity, fourth pass"
   }
 }

@@ -1,0 +1,73 @@
+{
+  "finding": [
+    "FE-PANEL-055",
+    "FE-PANEL-062",
+    "FE-PANEL-063",
+    "FE-PANEL-064"
+  ],
+  "window": [
+    1280,
+    800
+  ],
+  "states": {
+    "folded-steps": {
+      "visible": [
+        "Read a file, ran a command"
+      ],
+      "sha256": "ddeeebef0eb4519af0768cf982f28a280fbe466d28309bc771ddb6c0971a92df"
+    },
+    "recorded-reasoning": {
+      "visible": [
+        "Check the outline before revising"
+      ],
+      "sha256": "46d44e804a4546f95a5ae6df23a64563f4793d821e0d04589a39cd9d3911feff"
+    },
+    "expanded-steps": {
+      "visible": [
+        "Read ideas.md"
+      ],
+      "sha256": "e6135e7fabed02a54bd3413d066c33dd5846780333b6de49b2a85ddef6a08d68"
+    },
+    "recorded-command": {
+      "visible": [
+        "Recorded Command",
+        "Read the Workshop notes"
+      ],
+      "sha256": "87610c10e7d7e61f77a9d51aa3dd4efe91cadcb0fd009f617a40336730b17341"
+    },
+    "captured-edit": {
+      "visible": [
+        "Captured when this edit completed",
+        "Workshop draft"
+      ],
+      "sha256": "2ae8d12192d385c9a158d34054f39fc1d6a7c4aa5ae991b20595abf3cb01eb78"
+    },
+    "reply-files": {
+      "visible": [
+        "Files from this reply",
+        "Edited ideas.md",
+        "Saved notes.md"
+      ],
+      "sha256": "2ae8d12192d385c9a158d34054f39fc1d6a7c4aa5ae991b20595abf3cb01eb78"
+    },
+    "all-reply-files": {
+      "visible": [
+        "Saved extra-06.txt"
+      ],
+      "sha256": "4fba5e60e99a7bf5c3fee4fdd73be95773f32f003bae1a32d122935e9fc578a6"
+    },
+    "context-tooltip": {
+      "visible": [
+        "tokens processed in this Chat"
+      ],
+      "sha256": "b1663f1067bb3dd6ed51bd0ec066433c799077cda8ca753e4a5c846d1ec81e84"
+    },
+    "context-meter": {
+      "visible": [
+        "12.3K of 200K tokens",
+        "tokens processed in this Chat"
+      ],
+      "sha256": "0601ff1ed05abbaa05388d775031c6d0952978ff35f9a10db81bad9d273d8ad2"
+    }
+  }
+}

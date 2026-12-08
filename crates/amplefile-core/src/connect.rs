@@ -1,6 +1,9 @@
 use crate::{
     folder::path_reserved,
-    portable::{atomic_json, child_dir, ensure_dir_at, invalid, json_at, optional, root_dir},
+    portable::{
+        atomic_json, child_dir, ensure_dir_at, invalid, json_at, optional, root_dir,
+        root_dir_no_link,
+    },
     registry::{
         ConnectedFolder, FolderIdentity, FolderLocation, MANIFEST, REGISTRY, Registry,
         identity_from, registry_data, separated, usual_root,
@@ -123,6 +126,11 @@ pub(crate) fn projected_path(path: &Path) -> io::Result<PathBuf> {
     }
 }
 
+const STATE_OVERLAP: &str = "Linked folders cannot contain, or be contained by, AmpleFile application data. Choose a different folder.";
+const IDENTITY_IN_USE: &str = "This Connected Folder identity is already linked to another folder.";
+const REMOVAL_PENDING: &str =
+    "This Connected Folder is still being removed. Restart AmpleFile to retry its cleanup.";
+
 impl Registry {
     /// Explicitly register one ordinary directory. Reads never create identity.
     pub fn connect(state: &Path, folder: &Path) -> io::Result<ConnectedFolder> {
@@ -134,27 +142,49 @@ impl Registry {
         state: &Path,
         folder: &Path,
     ) -> io::Result<(ConnectedFolder, bool)> {
-        if !fs::symlink_metadata(folder)?.is_dir() {
-            return Err(invalid("Choose a folder, not a link."));
+        let folder = crate::registry::lexical(folder)?;
+        if folder.parent().is_none() {
+            return Err(invalid(
+                "A filesystem root cannot be used as a Connected Folder.",
+            ));
         }
-        let root = usual_root(&fs::canonicalize(folder)?);
+        let missing = || invalid("The folder selected for this Connected Folder does not exist.");
+        match optional(fs::symlink_metadata(&folder))? {
+            Some(info) if info.is_symlink() => {
+                return Err(invalid(
+                    "A Connected Folder cannot be a symbolic link or junction.",
+                ));
+            }
+            Some(info) if info.is_dir() => {}
+            _ => return Err(missing()),
+        }
+        let root = usual_root(&fs::canonicalize(&folder)?);
+        let dir = root_dir_no_link(&root)?;
+        let pinned = unix::fstat(&dir)?;
+        let moved = || invalid("The Connected Folder registration changed.");
+        let verify = |path: &Path| -> io::Result<()> {
+            if fs::canonicalize(path).is_ok_and(|resolved| usual_root(&resolved) == root)
+                && root_dir_no_link(path)
+                    .and_then(|current| Ok(unix::fstat(current)?))
+                    .is_ok_and(|current| {
+                        (current.st_dev, current.st_ino) == (pinned.st_dev, pinned.st_ino)
+                    })
+            {
+                Ok(())
+            } else {
+                Err(moved())
+            }
+        };
         let state = usual_root(&projected_path(state)?);
-        if root.parent().is_none()
-            || root.to_str().is_none()
-            || path_reserved(folder)
-            || path_reserved(&root)
-            || state.starts_with(&root)
-        {
+        if root.to_str().is_none() || path_reserved(&folder) || path_reserved(&root) {
             return Err(invalid(
                 "Choose a content folder outside AmpleFile application data.",
             ));
         }
         // Allow a linked descendant of a managed folder only if that managed
         // ancestor is present in this registry.
-        if !state.exists() && root.starts_with(&state) {
-            return Err(invalid(
-                "Choose a folder outside AmpleFile application data.",
-            ));
+        if state.starts_with(&root) || (!state.exists() && root.starts_with(&state)) {
+            return Err(invalid(STATE_OVERLAP));
         }
         fs::DirBuilder::new()
             .recursive(true)
@@ -164,36 +194,68 @@ impl Registry {
         unix::flock(&state_dir, FlockOperation::LockExclusive)?;
         crate::registrations::recover_unregistrations(&state, &state_dir)?;
         let (mut raw, data) = registry_data(&state)?;
-        let existing = data.connected_folders.iter().find(|f| f.root == root);
+        let existing = data
+            .connected_folders
+            .iter()
+            .find(|f| f.root == folder)
+            .or_else(|| data.connected_folders.iter().find(|f| f.root == root));
         if !separated(&root, &state, &data.connected_folders)
             && !existing.is_some_and(|f| f.location.storage == "managed")
         {
-            return Err(invalid(
-                "Choose a folder outside AmpleFile application data.",
-            ));
+            return Err(invalid(STATE_OVERLAP));
         }
         if data.pending_removals.iter().any(|r| {
-            root == r.connected_folder_root
-                || (r.storage == "managed"
-                    && r.folder_disposition.as_deref() != Some("preserve")
-                    && root.starts_with(&r.connected_folder_root))
+            root != r.connected_folder_root
+                && folder != r.connected_folder_root
+                && r.storage == "managed"
+                && r.folder_disposition.as_deref() != Some("preserve")
+                && (root.starts_with(&r.connected_folder_root)
+                    || folder.starts_with(&r.connected_folder_root))
         }) {
-            return Err(invalid("A Connected Folder removal is in progress."));
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "This folder belongs to a Connected Folder that is still being removed. Wait for its cleanup before registering it.",
+            ));
         }
-        let dir = crate::portable::root_dir_no_link(&root)?;
-        let metadata = ensure_dir_at(&dir, ".amplefile")?;
+        if data
+            .pending_removals
+            .iter()
+            .any(|r| root == r.connected_folder_root || folder == r.connected_folder_root)
+        {
+            return Err(invalid(REMOVAL_PENDING));
+        }
+        verify(&folder)?;
+        if let Some(existing) = existing {
+            verify(&existing.root)?;
+        }
+        let metadata = if existing.is_some_and(|existing| existing.root != root) {
+            child_dir(&dir, ".amplefile").map_err(|_| moved())?
+        } else {
+            ensure_dir_at(&dir, ".amplefile")?
+        };
         let manifest = manifest_document(&metadata)?;
         if let Some(existing) = existing {
+            // An old written alias can resolve to a different directory even
+            // before Connect starts. Only the matching portable identity
+            // authorizes repairing that kind of registration.
+            if existing.root != root
+                && !manifest
+                    .as_ref()
+                    .and_then(|value| identity_from(value.clone()).ok())
+                    .is_some_and(|identity| identity.id == existing.id)
+            {
+                return Err(moved());
+            }
             if let Some(id) = manifest
                 .as_ref()
                 .and_then(|document| document["id"].as_str())
                 && id != existing.id
                 && data.connected_folders.iter().any(|folder| folder.id == id)
             {
-                return Err(invalid(
-                    "This Connected Folder identity is already registered to another folder.",
-                ));
+                return Err(invalid(IDENTITY_IN_USE));
             }
+            verify(&folder)?;
+            verify(&existing.root)?;
             write_registered_identity(&metadata, existing, manifest)?;
             return Ok((existing.clone(), false));
         }
@@ -208,19 +270,19 @@ impl Registry {
         });
         let owner = data.connected_folders.iter().find(|f| f.id == id);
         if let Some(prior) = owner {
-            if portable.is_none()
-                || data
-                    .pending_removals
-                    .iter()
-                    .any(|r| r.connected_folder_id == id)
-                || optional(fs::symlink_metadata(&prior.root))?.is_some()
+            if data
+                .pending_removals
+                .iter()
+                .any(|r| r.connected_folder_id == id)
             {
-                return Err(invalid(
-                    "This Connected Folder identity is already registered to another folder.",
-                ));
+                return Err(invalid(REMOVAL_PENDING));
+            }
+            if portable.is_none() || optional(fs::symlink_metadata(&prior.root))?.is_some() {
+                return Err(invalid(IDENTITY_IN_USE));
             }
             relocate(&state_dir, &prior.root, &root, &id)?;
         }
+        verify(&folder)?;
         let provider_hint = root
             .components()
             .any(|c| {
@@ -266,6 +328,9 @@ impl Registry {
         // If power is lost between these atomic publications, the deterministic
         // retry adopts the intact portable identity and relocation marker.
         atomic_json(&state_dir, REGISTRY, &raw, true)?;
+        if portable.is_none() {
+            let _ = crate::appearance::give_starting_accent(&state, &state_dir, &folder.id);
+        }
         Ok((folder, portable.is_none()))
     }
 }

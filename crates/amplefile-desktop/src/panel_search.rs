@@ -8,6 +8,7 @@ pub(super) enum Phase {
     Waiting,
     Reading,
     Pending,
+    Attention,
     Paused,
     Unavailable,
     Ready,
@@ -23,7 +24,8 @@ impl Phase {
             Some(s) if s.mode == "paused" => Self::Paused,
             Some(s) if s.indexing_now => Self::Reading,
             Some(s) if s.files.is_none() => Self::Waiting,
-            Some(s) if s.pending.unwrap_or_default() > 0 => Self::Pending,
+            Some(s) if s.unread_files > 0 => Self::Pending,
+            Some(s) if s.attention > 0 => Self::Attention,
             Some(_) => Self::Ready,
             None => Self::Waiting,
         }
@@ -35,6 +37,7 @@ impl Phase {
             Self::Waiting => "Waiting to Start",
             Self::Reading => "Reading Files",
             Self::Pending => "Some Files Are Waiting",
+            Self::Attention => "Some Files Need Attention",
             Self::Paused => "Paused",
             Self::Unavailable => "Search Couldn’t Open",
             Self::Ready => "Search Is Up to Date",
@@ -70,6 +73,7 @@ impl Phase {
                     }));
             }
             Self::Unavailable => ("⊗", Color::IndexProblem),
+            Self::Attention => ("⚠", Color::IndexProblem),
             Self::Ready => ("✓", Color::IndexReady),
         };
         div()
@@ -98,6 +102,8 @@ mod tests {
             chunks: None,
             chat_messages: None,
             last_sync_at: None,
+            attention: 0,
+            unread_files: 4,
         };
         assert_eq!(Phase::for_status(Some(&status), false).label(), "Paused");
         assert_eq!(
@@ -114,7 +120,13 @@ mod tests {
             Phase::for_status(Some(&status), false).label(),
             "Some Files Are Waiting"
         );
-        status.pending = Some(0);
+        status.unread_files = 0;
+        status.attention = 4;
+        assert_eq!(
+            Phase::for_status(Some(&status), false).label(),
+            "Some Files Need Attention"
+        );
+        status.attention = 0;
         assert_eq!(
             Phase::for_status(Some(&status), false).label(),
             "Search Is Up to Date"

@@ -20,3 +20,12 @@ The [X11 parity receipt](x11-parity.json) uses `private-display.sh` with `AMPLEF
 The [Engine round 3 X11 receipt](engine3-x11.json) adds `AMPLEFILE_TEST_SPARSE_X11=1` to exercise sparsely labeled windows and closure after an action. It also checks that inspection can read the preceding snapshot after an action while input using that snapshot is refused. This run used Xvfb, real GTK and a private AT-SPI registry connected through an isolated bus. Running `private_display` with `AMPLEFILE_TEST_WAYLAND_OUTLINE=1` uses the same accessibility fixture to exercise the Wayland application-root path in visual mode.
 
 The [Engine round 3 GNOME receipt](engine3-gnome.json) includes runs with `AMPLEFILE_WAYLAND_TEST_END=settings-cancel` and `AMPLEFILE_WAYLAND_TEST_END=stop`. Include `amplefile-desktop`, `amplefile-engine`, and `private_display` alongside the native helper in `/qual`. The first run opens the real GNOME chooser from Computer Control in Settings, closes it through Stop Sharing, and observes a real GTK Wayland window in visual mode with no screen share. The second run grants the share and verifies actual input, ownership and revocation.
+
+Engine round 4 adds two X11 fixture modes to `private-display.sh`.
+`AMPLEFILE_TEST_EXPANSION_X11=1` finds a truncated region in a 650-plus-control
+GTK window, expands it, and reads a row omitted from the initial accessibility
+scan. `AMPLEFILE_TEST_CARET_X11=1` inserts text inside an existing GTK entry at
+the caret established by a ref click, then sends Return to the entry after a
+coordinate click. The same fixture checks inspection paths, action names,
+capability search and the exploration note after a delivered action.
+[Engine round 4 report](../engine/engine4.md)

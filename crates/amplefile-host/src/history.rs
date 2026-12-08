@@ -239,7 +239,10 @@ impl Server {
                 .write()
                 .map_err(|_| io::Error::other("Connected Folder reservation unavailable."))?;
             self.assert_settled(folder)?;
-            effect()
+            let stop = self.engine.revoke_computer_sharing(Some(&folder.id), None);
+            let result = effect();
+            stop();
+            result
         })
     }
     pub(crate) fn assert_settled(&self, folder: &ConnectedFolder) -> io::Result<()> {

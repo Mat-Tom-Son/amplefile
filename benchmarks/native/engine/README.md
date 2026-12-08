@@ -1,5 +1,8 @@
 # Worker and Automation qualification on Linux
 
+The [Engine round 4 parity report](engine4.md) covers Worker tools, Computer
+Control, Copilot's instruction transcript, and the Claude Code update flow.
+
 The [keyboard-to-visible-reply comparison](reply-visible/README.md) covers 32 controlled Worker turns and four live Codex turns on the installed release and the frozen Rust desktop.
 
 These scenarios use two real desktop programs, the installed AmpleFile 0.4.1 CLI and its Rust counterpart, and a release-installed Pi executable. A private OpenAI-compatible loopback peer supplies known model events without a provider account. Pi executes its own file tool and sends the result back to the peer. The released and native apps each use an independently seeded profile and an ordinary Connected Folder with a portable Chat.

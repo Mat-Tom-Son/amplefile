@@ -15,7 +15,6 @@ pub enum Line {
     Compacted,
     Picture(usize, usize),
     Steps(usize),
-    Question,
     Queued,
     Work,
 }
@@ -27,6 +26,9 @@ pub struct Transcript {
     portable: Vec<usize>,
     persisted: HashSet<String>,
     interruptions: HashSet<String>,
+    assistant_turns: HashMap<Uuid, Vec<usize>>,
+    saved_turns: HashMap<usize, Uuid>,
+    pub(super) latest_assistant: Option<usize>,
     pictures: HashSet<String>,
     tail: Vec<Line>,
     queued: bool,
@@ -52,6 +54,9 @@ impl Transcript {
             portable: vec![],
             persisted: HashSet::new(),
             interruptions: HashSet::new(),
+            assistant_turns: HashMap::new(),
+            saved_turns: HashMap::new(),
+            latest_assistant: None,
             pictures: HashSet::new(),
             tail: vec![],
             queued: false,
@@ -74,6 +79,26 @@ impl Transcript {
             .filter_map(|img| img.get("id")?.as_str().map(str::to_owned))
             .collect();
         self.persisted = messages.iter().map(|m| m.id.clone()).collect();
+        self.assistant_turns.clear();
+        self.saved_turns.clear();
+        self.latest_assistant = None;
+        for (index, message) in messages
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| m.role == "assistant")
+        {
+            if message.kind.is_none() {
+                self.latest_assistant = Some(index);
+            }
+            if let Some(turn) = message
+                .details
+                .get("turnId")
+                .and_then(|id| id.as_str()?.parse().ok())
+            {
+                self.assistant_turns.entry(turn).or_default().push(index);
+                self.saved_turns.insert(index, turn);
+            }
+        }
         self.interruptions = messages
             .iter()
             .filter(|m| m.details.get("interruption").is_some_and(|v| v.is_object()))
@@ -94,7 +119,6 @@ impl Transcript {
         let prefix = self.portable.len();
         let old = self.tail.len();
         self.tail.clear();
-        let mut question = false;
         for (i, t) in turns.iter().enumerate() {
             if t.compaction
                 && t.status == amplefile_engine::TurnStatus::Succeeded
@@ -128,7 +152,6 @@ impl Transcript {
             }
         }
         for (i, t) in turns.iter().enumerate() {
-            let active = !t.status.is_terminal();
             for (j, tool) in t.tools.iter().enumerate() {
                 if let Some(image) = &tool.image
                     && !self.pictures.contains(&image.id)
@@ -136,15 +159,27 @@ impl Transcript {
                     self.tail.push(Line::Picture(i, j));
                 }
             }
-            question |= active && t.interaction.is_some() && t.native_question.is_none();
-        }
-        if question {
-            self.tail.push(Line::Question);
         }
         self.list.splice(prefix..prefix + old, self.tail.len());
         if following {
             self.end();
         }
+    }
+
+    pub(super) fn replies_for_turn<'a>(
+        &'a self,
+        turn: Uuid,
+        messages: &'a [ChatMessage],
+    ) -> impl Iterator<Item = &'a ChatMessage> {
+        self.assistant_turns
+            .get(&turn)
+            .into_iter()
+            .flatten()
+            .map(|&i| &messages[i])
+    }
+
+    pub(super) fn saved_turn(&self, index: usize) -> Option<Uuid> {
+        self.saved_turns.get(&index).copied()
     }
     pub fn update_appearance(&mut self, turns: &[TurnRecord]) {
         let revision = crate::appearance::revision();

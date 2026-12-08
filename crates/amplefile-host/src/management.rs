@@ -420,23 +420,27 @@ impl Server {
                             "Missing Connected Folder identity.",
                         )
                     })?;
-                service.while_folder_idle(folder, || {
+                let managed = entry["kind"] == "connected-folder"
+                    && entry["reason"] == "connected-folders.delete";
+                let result = service.while_folder_idle(folder, || {
                     if self.engine.has_unsettled_work(folder) {
                         return Err(io::Error::new(
                             io::ErrorKind::WouldBlock,
                             "This Connected Folder has unfinished work.",
                         ));
                     }
-                    if entry["kind"] == "connected-folder"
-                        && entry["reason"] == "connected-folders.delete"
-                    {
+                    if managed {
                         let recovered = amplefile_core::restore_managed_folder(&self.root, &id)?;
                         return Ok(json!({"entry":entry,"restored":recovered}));
                     }
                     Ok(json!(amplefile_core::restore_recently_deleted(
                         &self.root, &id
                     )?))
-                })
+                })?;
+                if managed {
+                    let _ = service.note_folder_registered(folder);
+                }
+                Ok(result)
             }
             ManagementAct::DeleteAutomation { id } => {
                 let result = service.delete(receipt, s, &id)?;

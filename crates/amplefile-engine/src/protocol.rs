@@ -182,9 +182,22 @@ pub fn codex(
                 }
             }
             Some("item/agentMessage/delta") if params["turnId"] == turn_id => {
+                sink.finish_thought()?;
                 let id = field(params, "itemId")?;
                 let text = params["delta"].as_str().unwrap_or_default();
                 messages.update(id, text, false, sink)?;
+            }
+            Some("item/reasoning/summaryTextDelta") if params["turnId"] == turn_id => {
+                sink.thought(params["delta"].as_str().unwrap_or_default())?;
+            }
+            Some("item/started" | "item/completed")
+                if params["turnId"] == turn_id && params["item"]["type"] == "reasoning" =>
+            {
+                if event["method"] == "item/started" {
+                    sink.thought("")?;
+                } else {
+                    sink.finish_thought()?;
+                }
             }
             Some("item/completed")
                 if params["turnId"] == turn_id && params["item"]["type"] == "agentMessage" =>
@@ -215,6 +228,9 @@ pub fn codex(
                     } else {
                         item["tool"].as_str().unwrap_or(kind)
                     };
+                    if kind == "mcpToolCall" && item["server"] == "amplefile" {
+                        sink.bind_picture_call(id, label, &item["arguments"])?;
+                    }
                     let status = if m == "item/started" {
                         "running"
                     } else if item["status"] == "failed" || item["error"].is_object() {
@@ -245,7 +261,18 @@ pub fn codex(
                     let detail = item["command"]
                         .as_str()
                         .or_else(|| (!diff.is_empty()).then_some(diff.as_str()));
-                    sink.tool_detail(id, label, status, detail)?;
+                    sink.tool_paths(
+                        id,
+                        label,
+                        status,
+                        detail,
+                        item["changes"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter(|change| change["kind"]["type"] != "delete")
+                            .filter_map(|change| change["path"].as_str()),
+                    )?;
                     if kind == "imageGeneration"
                         && status == "succeeded"
                         && let Err(e) = sink.codex_image(id, item)
@@ -255,6 +282,7 @@ pub fn codex(
                 }
             }
             Some("turn/completed") if params["turn"]["id"] == turn_id => {
+                sink.finish_thought()?;
                 return if params["turn"]["status"] == "completed" {
                     sink.usage(usage.finish(model.as_deref()))
                 } else {
@@ -418,6 +446,7 @@ pub fn claude(
                     Some("tool_use") => {
                         let id = part["id"].as_str().unwrap_or("");
                         let name = part["name"].as_str().unwrap_or("Tool");
+                        sink.bind_picture_call(id, name, &part["input"])?;
                         if matches!(name, "Write" | "Edit" | "MultiEdit" | "NotebookEdit") {
                             sink.files.add(
                                 id,
@@ -432,7 +461,14 @@ pub fn claude(
                             "Read" | "Write" => part["input"]["file_path"].as_str(),
                             _ => None,
                         };
-                        sink.tool_detail(id, name, "running", detail)?;
+                        let path = match name {
+                            "Read" | "Write" | "Edit" | "MultiEdit" => {
+                                part["input"]["file_path"].as_str()
+                            }
+                            "NotebookEdit" => part["input"]["notebook_path"].as_str(),
+                            _ => None,
+                        };
+                        sink.tool_paths(id, name, "running", detail, path.into_iter())?;
                     }
                     Some("tool_result") => sink.tool(
                         part["tool_use_id"].as_str().unwrap_or(""),
@@ -455,12 +491,29 @@ pub fn claude(
             }
             Some("stream_event") => {
                 let e = &message["event"];
-                if e["type"] == "content_block_delta"
-                    && e["delta"]["type"] == "text_delta"
-                    && message["parent_tool_use_id"].is_null()
-                {
-                    sink.append(e["delta"]["text"].as_str().unwrap_or_default())?;
-                    saw_output = true;
+                if message["parent_tool_use_id"].is_null() {
+                    match e["type"].as_str() {
+                        Some("content_block_start")
+                            if matches!(
+                                e["content_block"]["type"].as_str(),
+                                Some("thinking" | "redacted_thinking")
+                            ) =>
+                        {
+                            sink.thought(
+                                e["content_block"]["thinking"].as_str().unwrap_or_default(),
+                            )?;
+                        }
+                        Some("content_block_delta") if e["delta"]["type"] == "thinking_delta" => {
+                            sink.thought(e["delta"]["thinking"].as_str().unwrap_or_default())?;
+                        }
+                        Some("content_block_delta") if e["delta"]["type"] == "text_delta" => {
+                            sink.finish_thought()?;
+                            sink.append(e["delta"]["text"].as_str().unwrap_or_default())?;
+                            saw_output = true;
+                        }
+                        Some("content_block_stop") => sink.finish_thought()?,
+                        _ => {}
+                    }
                 }
             }
             Some("assistant") if !saw_output && message["parent_tool_use_id"].is_null() => {
@@ -473,8 +526,12 @@ pub fn claude(
                 }
             }
             Some("result") => {
+                sink.finish_thought()?;
                 if let Some(model) = model.as_deref() {
-                    sink.context_usage(last_context,message["modelUsage"][model]["contextWindow"].as_u64())?;
+                    sink.context_usage(
+                        last_context,
+                        message["modelUsage"][model]["contextWindow"].as_u64(),
+                    )?;
                 }
                 if !finalizing && wire.claude_result_owed(&message) {
                     sink.claude_usage(&message, model.as_deref(), record.session_id.is_some())?;
@@ -642,10 +699,22 @@ pub fn acp(
                 "This harness did not complete compaction.",
             ));
         }
+        if record.request.harness == crate::Harness::Copilot
+            && let Err(error) = sink.remember_copilot_instructions(record, &session, "")
+        {
+            eprintln!("Could not reset Copilot's Chat instructions: {error}");
+        }
         return Ok(());
     }
-    let prompt = if standing.is_empty() || system {
+    let copilot = record.request.harness == crate::Harness::Copilot;
+    let instructions_due = !copilot || sink.copilot_instructions_due(record, &session, standing);
+    let prompt = if standing.is_empty() || system || !instructions_due {
         record.request.prompt.clone()
+    } else if copilot {
+        format!(
+            "<amplefile_instructions>\n\nAmpleFile's standing instructions for this Chat. They hold for the whole Chat and are not part of the person's message.\n\n{standing}\n\n</amplefile_instructions>\n\n{}",
+            record.request.prompt
+        )
     } else {
         format!("{standing}\n\n{}", record.request.prompt)
     };
@@ -716,6 +785,7 @@ pub fn acp(
                 None
             };
             if let Some(result) = terminal {
+                sink.finish_thought()?;
                 let result = result?;
                 if result["stopReason"] != "end_turn" {
                     return Err(fail(
@@ -728,6 +798,14 @@ pub fn acp(
                     sink.usage(crate::usage::antigravity(&result, model))?;
                 }
                 if !background.hold(wire) {
+                    if copilot
+                        && instructions_due
+                        && !standing.is_empty()
+                        && let Err(error) =
+                            sink.remember_copilot_instructions(record, &session, standing)
+                    {
+                        eprintln!("Could not remember Copilot's Chat instructions: {error}");
+                    }
                     return Ok(());
                 }
             }
@@ -766,16 +844,19 @@ pub fn acp(
                             .filter_map(|l| l["path"].as_str()),
                     );
                 }
-                sink.tool(
-                    update["toolCallId"].as_str().unwrap_or(""),
-                    update["title"].as_str().unwrap_or(""),
-                    status,
-                )?;
+                let call = update["toolCallId"].as_str().unwrap_or("");
+                let title = update["title"].as_str().unwrap_or("");
+                let tool = update["_meta"]["toolName"].as_str().unwrap_or(title);
+                sink.bind_picture_call(call, tool, &update["rawInput"])?;
+                sink.tool(call, title, status)?;
             }
             if update["sessionUpdate"] == "agent_message_chunk"
                 && update["content"]["type"] == "text"
             {
+                sink.finish_thought()?;
                 sink.append(update["content"]["text"].as_str().unwrap_or_default())?;
+            } else if update["sessionUpdate"] == "agent_thought_chunk" {
+                sink.thought(update["content"]["text"].as_str().unwrap_or_default())?;
             }
         }
     }
@@ -831,11 +912,23 @@ pub fn pi(
                 return Err(fail(&event["error"], "Pi rejected the request."));
             }
             Some("message_update") if event["assistantMessageEvent"]["type"] == "text_delta" => {
+                sink.finish_thought()?;
                 sink.append(
                     event["assistantMessageEvent"]["delta"]
                         .as_str()
                         .unwrap_or_default(),
                 )?
+            }
+            Some("message_update") => {
+                let update = &event["assistantMessageEvent"];
+                match update["type"].as_str() {
+                    Some("thinking_start") => sink.thought("")?,
+                    Some("thinking_delta") => {
+                        sink.thought(update["delta"].as_str().unwrap_or_default())?
+                    }
+                    Some("thinking_end") => sink.finish_thought()?,
+                    _ => {}
+                }
             }
             Some("message_end")
                 if event["message"]["role"] == "assistant"
@@ -884,6 +977,7 @@ pub fn pi(
                 }
             }
             Some("agent_settled") => {
+                sink.finish_thought()?;
                 if event["aborted"] == true {
                     return Err(io::Error::new(
                         io::ErrorKind::Interrupted,
@@ -898,6 +992,7 @@ pub fn pi(
             Some("tool_execution_start" | "tool_execution_end") => {
                 let id = event["toolCallId"].as_str().unwrap_or("");
                 let name = event["toolName"].as_str().unwrap_or("");
+                sink.bind_picture_call(id, name, &event["args"])?;
                 let starting = event["type"] == "tool_execution_start";
                 if starting && matches!(name, "write" | "edit") {
                     sink.files
@@ -909,7 +1004,10 @@ pub fn pi(
                     "read" | "write" => event["args"]["path"].as_str(),
                     _ => None,
                 };
-                sink.tool_detail(
+                let path = matches!(name, "read" | "write" | "edit")
+                    .then(|| event["args"]["path"].as_str())
+                    .flatten();
+                sink.tool_paths(
                     id,
                     name,
                     if starting {
@@ -920,6 +1018,7 @@ pub fn pi(
                         "succeeded"
                     },
                     detail,
+                    path.into_iter(),
                 )?;
             }
             Some("extension_ui_request") if wire.interaction(&event)? => {}

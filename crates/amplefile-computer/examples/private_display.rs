@@ -114,6 +114,45 @@ fn main() -> io::Result<()> {
             .map(str::to_owned)
             .ok_or_else(|| io::Error::other(format!("Missing {name} in {v}")))
     };
+    if std::env::var_os("AMPLEFILE_TEST_EXPANSION_X11").is_some() {
+        let roots = call(
+            "first",
+            "find_roots",
+            json!({"pid":pid,"text":"Truncated accessibility fixture"}),
+        )?;
+        let root = roots["roots"][0]["ref"].as_str().unwrap();
+        inspect(root)?;
+        let observed = c.call(
+            "first",
+            "observe_ui",
+            json!({"root":root,"mode":"semantic"}),
+        )?;
+        let text = observed["content"][0]["text"].as_str().unwrap();
+        assert!(
+            text.contains("never-looked   (subtree not walked)"),
+            "{text}"
+        );
+        let observed = &observed["structuredContent"];
+        let state = observed["stateId"].as_str().unwrap();
+        assert_eq!(observed["complete"], false);
+        let scope = search(state, "Expansion scope")?;
+        assert!(search(state, "Scoped row 126").is_err());
+        let expanded = call("first", "expand_ui", json!({"stateId":state,"ref":scope}))?;
+        let subtree = expanded["result"]["subtree"].as_array().unwrap();
+        assert_eq!(subtree.len(), 133);
+        assert_eq!(subtree[0]["ref"], scope);
+        let row = search(state, "Scoped row 126")?;
+        assert_eq!(
+            call("first", "read_text", json!({"stateId":state,"ref":row}))?["text"],
+            "scope value 126"
+        );
+        c.close("first");
+        c.close("second");
+        println!(
+            "PASS a scoped expansion reads the omitted GTK branch and its refs work for read_text."
+        );
+        return Ok(());
+    }
     let private = search(state, "Private field")?;
     assert!(call("first", "read_text", json!({"stateId":state,"ref":private})).is_err());
     let title = search(state, "Document title")?;
@@ -129,7 +168,21 @@ fn main() -> io::Result<()> {
     assert!(details["result"]["capabilities"]
         .as_array()
         .unwrap()
-        .contains(&json!("setText")));
+        .contains(&json!("setValue")));
+    assert!(details["result"]["actions"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("setValue")));
+    assert!(details["result"]["path"]
+        .as_str()
+        .unwrap()
+        .contains("Document title"));
+    let editable = call(
+        "first",
+        "search_ui",
+        json!({"stateId":state,"capability":"textInput","text":"Document title"}),
+    )?;
+    assert_eq!(editable["result"]["matches"][0]["ref"], title);
     assert!(
         call(
             "first",
@@ -152,6 +205,7 @@ fn main() -> io::Result<()> {
         diff.contains("Changes (") && diff.contains("value=\"Winter report\""),
         "{diff}"
     );
+    assert!(diff.contains("changed   (acted here)"), "{diff}");
     let original = call("first", "inspect_ui", json!({"stateId":state,"ref":title}))?;
     assert_eq!(original["result"]["name"], "Document title");
     assert!(call(
@@ -192,6 +246,42 @@ fn main() -> io::Result<()> {
         .any(|v| v["type"] == "image"
             && v["mimeType"] == "image/png"
             && v["data"].as_str().unwrap_or("").len() > 100));
+    if std::env::var_os("AMPLEFILE_TEST_CARET_X11").is_some() {
+        let state = shot["structuredContent"]["stateId"].as_str().unwrap();
+        let title = search(state, "Document title")?;
+        let inserted = call(
+            "first",
+            "act_ui",
+            json!({"stateId":state,"actions":[
+                {"action":"setText","ref":title,"text":"iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii"},
+                {"action":"click","ref":title},
+                {"action":"typeText","text":"abc"}
+            ]}),
+        )?;
+        let state = inserted["stateId"].as_str().unwrap();
+        let title = search(state, "Document title")?;
+        let details = call("first", "inspect_ui", json!({"stateId":state,"ref":title}))?;
+        let value = details["result"]["value"].as_str().unwrap();
+        let (left, right) = value.split_once("abc").unwrap();
+        assert!(!left.is_empty() && !right.is_empty(), "{value}");
+        let shot = call("first", "observe_ui", json!({"root":root,"mode":"visual"}))?;
+        let state = shot["stateId"].as_str().unwrap();
+        let rect = &details["result"]["rect"];
+        let x = rect["x"].as_f64().unwrap() + rect["w"].as_f64().unwrap() / 2.0;
+        let y = rect["y"].as_f64().unwrap() + rect["h"].as_f64().unwrap() / 2.0;
+        call(
+            "first",
+            "act_ui",
+            json!({"stateId":state,"actions":[
+                {"action":"click","x":x,"y":y},
+                {"action":"keypress","keys":["Return"]}
+            ],"expect":{"text":format!("Saved {value}"),"timeoutMs":1500}}),
+        )?;
+        println!("PASS a ref click places the caret and Return follows the focused field.");
+        c.close("first");
+        c.close("second");
+        return Ok(());
+    }
     let inactive_x11 = std::env::var_os("AMPLEFILE_TEST_INACTIVE_X11").is_some();
     if inactive_x11 {
         let before = call(
