@@ -581,13 +581,17 @@ impl FileManager {
                 view = view.child(frame.page.apply(info.child(content).children(connect)));
             }
             PanelTab::Chat => {
-                view = view.child(frame.page.apply(self.transcript(window, cx)));
+                view = view
+                    .children(self.chat_notice(cx))
+                    .child(frame.page.apply(self.transcript(window, cx)));
             }
             PanelTab::History => {
                 view = view.child(frame.page.apply(self.history_contents(cx)));
             }
         }
-        view = view.children(self.chat_notice(cx));
+        if tab != PanelTab::Chat {
+            view = view.children(self.chat_notice(cx));
+        }
         if self.chat.unavailable {
             return view;
         }
