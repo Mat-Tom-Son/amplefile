@@ -487,6 +487,7 @@ pub(crate) struct Sink<'a> {
     reply_len: usize,
     thought: Option<(String, Instant, String)>,
     next_thought: usize,
+    picture_calls: std::collections::HashMap<String, String>,
 }
 fn copilot_instructions_token(record: &TurnRecord, session: &str, instructions: &str) -> [u8; 32] {
     use sha2::{Digest, Sha256};
@@ -568,6 +569,38 @@ impl Sink<'_> {
     }
     pub fn tool(&mut self, id: &str, name: &str, status: &str) -> io::Result<()> {
         self.tool_detail(id, name, status, None)
+    }
+
+    pub fn bind_picture_call(&mut self, id: &str, tool: &str, args: &Value) -> io::Result<()> {
+        let direct = matches!(tool, "generate_image" | "mcp__amplefile__generate_image");
+        let proxy = matches!(tool, "tool_call" | "mcp__amplefile__tool_call")
+            && args["name"] == "generate_image";
+        if !(direct || proxy)
+            || id.is_empty()
+            || id.len() > 1024
+            || self.picture_calls.contains_key(id)
+        {
+            return Ok(());
+        }
+        let Some(call) = args["amplefileCall"]
+            .as_str()
+            .and_then(|call| crate::harness_tool::call_id(self.id, call).ok())
+        else {
+            return Ok(());
+        };
+        let canonical = crate::generated_image::activity_id(call);
+        self.engine.update(self.id, false, |record| {
+            if let Some(index) = record.tools.iter().position(|step| step.id == id) {
+                if record.tools.iter().any(|step| step.id == canonical) {
+                    record.tools.remove(index);
+                } else {
+                    record.tools[index].id = canonical.clone();
+                    record.tools[index].name = "generate_image".into();
+                }
+            }
+        })?;
+        self.picture_calls.insert(id.to_owned(), canonical);
+        Ok(())
     }
 
     pub fn tool_detail(
@@ -656,6 +689,9 @@ impl Sink<'_> {
             .filter(|s| !s.is_empty())
             .map(|s| s.chars().take(8192).collect());
         let save = self.checkpoint_due();
+        let (id, name) = self.picture_calls.get(id).map_or((id, name), |canonical| {
+            (canonical.as_str(), "generate_image")
+        });
         self.engine.update(self.id, save, |r| {
             if let Some(t) = r.tools.iter_mut().find(|t| t.id == id) {
                 t.status = status.into();
@@ -810,6 +846,7 @@ pub(crate) fn run(
         reply_len: 0,
         thought: None,
         next_thought: 0,
+        picture_calls: Default::default(),
         cwd: &record.request.cwd,
         files: Default::default(),
     };

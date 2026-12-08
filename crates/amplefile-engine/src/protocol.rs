@@ -228,6 +228,9 @@ pub fn codex(
                     } else {
                         item["tool"].as_str().unwrap_or(kind)
                     };
+                    if kind == "mcpToolCall" && item["server"] == "amplefile" {
+                        sink.bind_picture_call(id, label, &item["arguments"])?;
+                    }
                     let status = if m == "item/started" {
                         "running"
                     } else if item["status"] == "failed" || item["error"].is_object() {
@@ -443,6 +446,7 @@ pub fn claude(
                     Some("tool_use") => {
                         let id = part["id"].as_str().unwrap_or("");
                         let name = part["name"].as_str().unwrap_or("Tool");
+                        sink.bind_picture_call(id, name, &part["input"])?;
                         if matches!(name, "Write" | "Edit" | "MultiEdit" | "NotebookEdit") {
                             sink.files.add(
                                 id,
@@ -840,11 +844,11 @@ pub fn acp(
                             .filter_map(|l| l["path"].as_str()),
                     );
                 }
-                sink.tool(
-                    update["toolCallId"].as_str().unwrap_or(""),
-                    update["title"].as_str().unwrap_or(""),
-                    status,
-                )?;
+                let call = update["toolCallId"].as_str().unwrap_or("");
+                let title = update["title"].as_str().unwrap_or("");
+                let tool = update["_meta"]["toolName"].as_str().unwrap_or(title);
+                sink.bind_picture_call(call, tool, &update["rawInput"])?;
+                sink.tool(call, title, status)?;
             }
             if update["sessionUpdate"] == "agent_message_chunk"
                 && update["content"]["type"] == "text"
@@ -988,6 +992,7 @@ pub fn pi(
             Some("tool_execution_start" | "tool_execution_end") => {
                 let id = event["toolCallId"].as_str().unwrap_or("");
                 let name = event["toolName"].as_str().unwrap_or("");
+                sink.bind_picture_call(id, name, &event["args"])?;
                 let starting = event["type"] == "tool_execution_start";
                 if starting && matches!(name, "write" | "edit") {
                     sink.files

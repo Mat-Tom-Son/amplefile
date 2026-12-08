@@ -253,6 +253,19 @@ fn peer(mode: &str) {
             return;
         }
         if mode == "pi" && v["type"] == "prompt" {
+            let prompt = v["message"].as_str().unwrap_or_default();
+            if let Some(call) = prompt
+                .rsplit("\n\n")
+                .next()
+                .unwrap_or(prompt)
+                .strip_prefix("picture step fixture ")
+                .and_then(|prompt| prompt.strip_suffix(" wait to steer"))
+            {
+                emit(
+                    json!({"type":"tool_execution_start","toolCallId":"fixture-picture-event",
+                    "toolName":"generate_image","args":{"amplefileCall":call}}),
+                );
+            }
             if v["message"]
                 .as_str()
                 .is_some_and(|s| s.ends_with("record work activity"))
@@ -4328,11 +4341,28 @@ fn product_tools() {
             .is_empty()
     );
 
-    let mut request_image = request(&root, Harness::Pi, "wait to steer");
+    let mut request_image = request(&root, Harness::Pi, "");
+    let picture_call = {
+        use sha2::{Digest, Sha256};
+        let mut hash = Sha256::new();
+        hash.update(b"amplefile-harness-call\0");
+        hash.update(request_image.id.as_bytes());
+        let mut bytes = [0; 16];
+        bytes.copy_from_slice(&hash.finalize()[..16]);
+        let template = uuid::Builder::from_random_bytes(bytes)
+            .into_uuid()
+            .to_string();
+        format!("{}000001", &template[..template.len() - 6])
+            .parse::<Uuid>()
+            .unwrap()
+    };
+    request_image.prompt = format!("picture step fixture {picture_call} wait to steer");
     request_image.chat_id = "picture-owner".into();
     let image_turn = e.start_worker(request_image, &own.id).unwrap();
     let picture_task = image_turn.request.id;
-    wait(&e, picture_task, |r| r.can_steer);
+    wait(&e, picture_task, |r| {
+        r.can_steer && r.tools.iter().any(|step| step.name == "generate_image")
+    });
     let image = |args| call(picture_task, Uuid::new_v4(), "generate_image", args);
     #[cfg(target_os = "linux")]
     let (original, meta) = {
@@ -4363,7 +4393,7 @@ fn product_tools() {
     let mut refs = direct.clone();
     refs["references"] = json!([alias.join("reference.png")]);
     let result = e
-        .harness_tool(picture_task, Uuid::new_v4(), "generate_image".into(), refs)
+        .harness_tool(picture_task, picture_call, "generate_image".into(), refs)
         .unwrap();
     assert_eq!(
         result["content"][0]["text"],
@@ -4373,6 +4403,14 @@ fn product_tools() {
     assert_eq!(produced["width"], 2, "{produced}");
     assert_eq!(produced["height"], 3);
     let image_id = produced["imageId"].as_str().unwrap();
+    let record = e.get(picture_task).unwrap();
+    let steps = record
+        .tools
+        .iter()
+        .filter(|step| step.name == "generate_image")
+        .collect::<Vec<_>>();
+    assert_eq!(steps.len(), 1, "{steps:?}");
+    assert_eq!(steps[0].image.as_ref().unwrap().id, image_id);
     let pic = amplefile_engine::read_generated_image(&state, image_id).unwrap();
     assert_eq!(fs::read(root.join("Pictures/orchid.png")).unwrap(), pic.1);
     #[cfg(target_os = "linux")]
