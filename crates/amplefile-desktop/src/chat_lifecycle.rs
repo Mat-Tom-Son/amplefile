@@ -362,7 +362,15 @@ impl FileManager {
                                     {
                                         v.show_folder_panel(v.chat.return_to_history, w, cx);
                                     }
-                                    v.drafts.remove(&(folder, id));
+                                    let key = (folder, id);
+                                    v.drafts.remove(&key);
+                                    if let Err(error) =
+                                        crate::chat_drafts::write(&v.state, &key, None)
+                                    {
+                                        v.operation_notice = Some(format!(
+                                            "Could not remove the Chat draft: {error}"
+                                        ));
+                                    }
                                 }
                             }
                             v.read_sidebar_chats(true, cx);
