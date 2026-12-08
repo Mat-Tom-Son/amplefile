@@ -223,7 +223,13 @@ impl Automations {
             .recursive(true)
             .create(svc.inner.root.join("automations/folder-snapshots"))?;
         let mut unfinished = BTreeMap::new();
+        let mut missed_once = BTreeMap::new();
         for r in svc.receipts(None)? {
+            if r["scope"] == "automation" && r["outcome"] == "completed"
+                && let Some(id) = r["runId"].as_str()
+            {
+                missed_once.remove(id);
+            }
             if r["scope"] == "run"
                 && let Some(id) = r["runId"].as_str()
             {
@@ -232,10 +238,16 @@ impl Automations {
                     unfinished.insert(id.to_owned(), r);
                 } else {
                     unfinished.remove(id);
+                    if r["outcome"] == "skipped" && r["occurrenceId"].is_string() {
+                        missed_once.insert(id.to_owned(), r);
+                    }
                 }
             }
         }
         svc.recover_interrupted_runs(unfinished)?;
+        for run in missed_once.into_values() {
+            svc.finish_skipped_once(&mut lock(&svc.inner.state), &run)?;
+        }
         svc.attach_observer();
         Ok(svc)
     }
@@ -678,6 +690,48 @@ impl Automations {
         }
         self.save(&next)?;
         state.file = next;
+        Ok(())
+    }
+    fn skip_one_time(&self, state: &mut State, mut run: Value) -> io::Result<()> {
+        if let Ok(existing) = self.run_status(field(&run, "runId")?)
+            && existing["outcome"] == "skipped"
+            && existing["occurrenceId"].is_string()
+        {
+            return self.finish_skipped_once(state, &existing);
+        }
+        let occurrence = at_occurrence(
+            field(&run, "automationId")?,
+            field(&run, "digest")?,
+            field(&run["cause"], "slotAt")?,
+            field(&run, "runId")?,
+            now(),
+        );
+        run["occurrenceId"] = occurrence["occurrenceId"].clone();
+        let run = self.append(run)?;
+        self.finish_skipped_once(state, &run)
+    }
+    fn finish_skipped_once(&self, state: &mut State, run: &Value) -> io::Result<()> {
+        let id = field(run, "automationId")?;
+        let Ok(row) = record(&state.file, id) else {
+            return Ok(());
+        };
+        let trigger = &row["declaration"]["trigger"];
+        if row["digest"] != run["digest"]
+            || trigger["kind"] != "at"
+            || trigger["ifMissed"] != "skip"
+            || trigger["at"] != run["cause"]["slotAt"]
+        {
+            return Ok(());
+        }
+        if row["health"] == "enabled" {
+            self.claim_slot(state, id, run)?;
+        } else if row["atOccurrence"]["runId"] != run["runId"] {
+            return Ok(());
+        }
+        self.append(json!({
+            "scope":"automation","outcome":"completed","automationId":id,
+            "digest":run["digest"],"runId":run["runId"],
+        }))?;
         Ok(())
     }
     fn admit_locked<'a>(
@@ -1431,18 +1485,11 @@ impl Automations {
                 }
                 let slot = stamp(due.at);
                 if due.skip {
-                    let mut next = state.file.clone();
-                    let current = record_mut(&mut next, id)?;
-                    current["health"] = "completed".into();
                     let missed = format!("missed-{id}-{}", due.at);
-                    current["atOccurrence"] =
-                        at_occurrence(id, field(row, "digest")?, &slot, &missed, ms);
-                    current["atOccurrence"]["finishedAt"] = stamp(ms).into();
-                    self.append(json!({"scope":"run","outcome":"skipped","automationId":id,"runId":missed,"digest":row["digest"],"cause":{"kind":"resume","slotAt":slot}}))?;
-                    self.save(&next)?;
-                    state.file = next;
-                    self.append(json!({"scope":"automation","outcome":"completed","automationId":id,"digest":row["digest"],"runId":missed}))?;
-                    return Ok(());
+                    return self.skip_one_time(&mut state, json!({
+                        "scope":"run","outcome":"skipped","automationId":id,"runId":missed,
+                        "digest":row["digest"],"cause":{"kind":"resume","slotAt":slot}
+                    }));
                 }
                 let kind = if due.resume { "resume" } else { "scheduled" };
                 let key = if due.resume {
