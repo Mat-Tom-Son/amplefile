@@ -65,18 +65,11 @@ impl FileTabs {
         let has_right = index + 1 < self.tabs.len();
         let owner = cx.weak_entity();
         let focus = window.focused(cx);
-        let popup = PopupMenu::build(window, cx, |menu, window, cx| {
+        let popup = PopupMenu::build(window, cx, |menu, _, _| {
             let mut menu = menu.when_some(focus, PopupMenu::action_context);
             if let Some((chat, summary)) = chat {
-                menu = crate::chat_lifecycle::tab_menu(
-                    menu,
-                    chat.owner,
-                    chat.folder,
-                    summary,
-                    window,
-                    cx,
-                )
-                .separator();
+                menu = crate::chat_lifecycle::tab_menu(menu, chat.owner, chat.folder, summary)
+                    .separator();
             }
             let close = owner.clone();
             let others = owner.clone();

@@ -9,7 +9,7 @@ mod registry;
 mod size;
 
 pub use chats::{
-    ChatLifecycle, ChatMessage, ChatSummary, append_agent_chat_message, append_automatic_title,
+    ChatMessage, ChatSummary, append_agent_chat_message, append_automatic_title,
     append_chat_message_pinned, chat_summary, list_chats, read_chat, valid_chat_id,
 };
 pub use folder::{

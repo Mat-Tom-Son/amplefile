@@ -950,7 +950,11 @@ The message box in Info keeps its draft and staged file references with the
 tab and folder where they were entered, until a Chat takes the message.
 A failed AI status check or closing **Connect Your AI** leaves the draft in Info.
 
-A Chat is **Active**, **Snoozed** (deferred until a future local time, when it
+In the Rust preview, a Chat is **Active** or **Archived**. An archived Chat
+opens for reading with **Restore** in place of the composer. Older snooze
+records have no effect on the preview.
+
+In the Electron release, a Chat is **Active**, **Snoozed** (deferred until a future local time, when it
 returns to Active), or **Archived** (kept as reference). Snoozing or archiving
 never deletes or rewrites the transcript; the state is an append-only
 lifecycle event in the Chat's portable `.amplefile/conversations/` log. A

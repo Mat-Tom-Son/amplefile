@@ -183,8 +183,8 @@ then hands the work there.
   with its UTC offset, the IANA time zone, and the platform. The host reads it
   when the turn starts and sends it in the per-turn context, not the system
   prompt, so it stays current and the cached prompt prefix is unchanged. The
-  AmpleFile Agent resolves the absolute times `at` Automations and
-  `chat snooze --until` take from it.
+  AmpleFile Agent resolves absolute times for `at` Automations from it.
+  The Electron release also uses it for `chat snooze --until`.
 - **How the last turn ended.** When the Chat's previous turn ended without an
   answer — it failed, was stopped, or was cut off when AmpleFile closed — the
   next turn context says so in one host-owned line with the turn's recorded

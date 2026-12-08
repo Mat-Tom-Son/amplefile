@@ -51,8 +51,7 @@ data-file failure on that report has a rejected receipt.
 The `--instructions-file` and `--command-file` flags take paths to files. A
 file named `-` can be passed as `./-`. These flags do not read standard input.
 
-Run `amplefile-native help <family>` for command-family examples from
-the released CLI. In Terminal, receipted commands print a readable response
+Run `amplefile-native help <family>` for command-family examples. In Terminal, receipted commands print a readable response
 and `Receipt: <uuid>`. Scripts can keep using the versioned envelope with
 `--json`.
 

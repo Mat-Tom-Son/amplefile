@@ -182,8 +182,8 @@ chrome, Settings, or any trust surface.
 | Abort turn | **Stop** | direct verb | `chat abort …` | — | n/a | no active turn is an honest no-op |
 | Status, result, list | the Chat in the panel | direct verb (content-bearing act reads) | `chat status`, `chat result`, `chats list` | — | n/a | — |
 | Rename Chat | Sidebar Chat menu → Rename… | direct verb | `chat rename --connected-folder <id> --conversation <id> --title <t>` | prior title | rename back; a person-authored title always wins over a generated one | refused while that Chat's turn or compaction runs |
-| Snooze Chat | — | direct verb | `chat snooze --connected-folder <id> --conversation <id> --until <ISO>` | prior lifecycle state | `chat resume` | a future time is required; one lifecycle change per act; refused while a turn or compaction runs; never rewrites the transcript |
-| Archive Chat | — | direct verb | `chat archive --connected-folder <id> --conversation <id>` | prior lifecycle state | `chat resume` | same as snooze |
+| Snooze Chat (Electron release) | — | direct verb | `chat snooze --connected-folder <id> --conversation <id> --until <ISO>` | prior lifecycle state | `chat resume` | a future time is required; one lifecycle change per act; refused while a turn or compaction runs; never rewrites the transcript |
+| Archive Chat | — | direct verb | `chat archive --connected-folder <id> --conversation <id>` | prior lifecycle state | `chat resume` | one lifecycle change per act; refused while a turn or compaction runs; never rewrites the transcript |
 | Resume Chat | **Resume Now** or **Restore** on a snoozed or archived Chat | direct verb | `chat resume --connected-folder <id> --conversation <id>` | prior lifecycle state | archive or snooze again | refused while a turn or compaction runs |
 | Compact Chat | Context popover → **Compact Chat**, `/compact` | direct verb | `chat compact --connected-folder <id> --conversation <id>` | kernel task id | none; compaction summarizes and deletes nothing | refused while a turn runs; registers the same kernel `compaction` task and active-work reservation as the desktop |
 | Copy Chat | — | direct verb | `chat copy --connected-folder <id> --conversation <id> [--title <t>] [--task <own-task-id>] [--message <text>]` | copied-from Chat, message count, started task id | archive or delete the copy; the original is never written | a running turn is left out of the copy; refused while compacting; with `--task`, only the caller's own Chat or one it handed work to |
@@ -195,7 +195,7 @@ chrome, Settings, or any trust surface.
 
 Lifecycle events are append-only entries in the Chat's portable
 `.amplefile/conversations/` log; the act lane adds receipts, not a second
-lifecycle store. Snooze verbs take an explicit `--until`.
+lifecycle store. The Electron release takes an explicit `--until` for snooze.
 
 `chat wait` and `agent wait` are polls in the CLI shim and settle on either a
 terminal turn or a task that is waiting on an answer, printing the status
@@ -488,6 +488,9 @@ would amount to one is refused at parse time.
   "Open AmpleFile…" with exit code 6 is the honest failure.
 
 ## Conflict rules mirrored from the desktop
+
+The Rust preview supports archive and restore and ignores legacy snooze records.
+The Electron release additionally supports snooze.
 
 1. A Chat's rename, snooze, archive, resume, and compact are refused while
    that Chat's agent turn or compaction is active. One lifecycle change per

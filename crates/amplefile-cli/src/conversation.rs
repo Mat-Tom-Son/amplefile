@@ -93,16 +93,6 @@ pub enum Chat {
         #[arg(long)]
         title: String,
     },
-    Snooze {
-        #[arg(long)]
-        parent_task: Option<String>,
-        #[command(flatten)]
-        scope: Scope,
-        #[arg(long)]
-        conversation: String,
-        #[arg(long)]
-        until: String,
-    },
     Archive {
         #[arg(long)]
         parent_task: Option<String>,
@@ -481,7 +471,6 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
     let parent = match &chat {
         Chat::Compact { parent_task, .. }
         | Chat::Rename { parent_task, .. }
-        | Chat::Snooze { parent_task, .. }
         | Chat::Archive { parent_task, .. }
         | Chat::Resume { parent_task, .. }
         | Chat::Steer { parent_task, .. }
@@ -570,20 +559,6 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
                 amplefile_host::ChatEdit::Rename {
                     chat: conversation,
                     title,
-                },
-            );
-        }
-        Chat::Snooze {
-            parent_task: _,
-            scope,
-            conversation,
-            until,
-        } => {
-            return edit(
-                scope,
-                amplefile_host::ChatEdit::Snooze {
-                    chat: conversation,
-                    until,
                 },
             );
         }

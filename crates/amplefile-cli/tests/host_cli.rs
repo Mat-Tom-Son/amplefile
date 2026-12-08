@@ -382,16 +382,6 @@ fn released_parent_flags_reach_host_admission() -> io::Result<()> {
         ],
         &[
             "chat",
-            "snooze",
-            "--connected-folder",
-            "Example",
-            "--conversation",
-            "chat",
-            "--until",
-            "2027-01-01T12:00:00Z",
-        ],
-        &[
-            "chat",
             "archive",
             "--connected-folder",
             "Example",
@@ -1077,7 +1067,6 @@ fn live_parent_attributes_collaboration_lifecycle_automations_and_jobs() -> io::
     ])?;
     for (verb, extra) in [
         ("rename", &["--title", "New title"][..]),
-        ("snooze", &["--until", "2030-01-01T00:00:00Z"]),
         ("archive", &[]),
         ("resume", &[]),
         ("compact", &[]),
@@ -2256,5 +2245,68 @@ fn role_cli_reports_the_released_flag_and_storage_refusals() -> io::Result<()> {
         assert_eq!(error["error"]["message"], expected);
         assert_eq!(fs::read(&role)?, content);
     }
+    Ok(())
+}
+
+#[test]
+fn legacy_snoozed_chat_can_be_listed_read_and_continued() -> io::Result<()> {
+    let mut profile = Profile::new()?;
+    profile.pi()?;
+    profile.start()?;
+    let folder = profile.success(&["connected-folders", "create", "--name", "Legacy"])?;
+    let id = field(&folder["connectedFolder"], "id");
+    let root = PathBuf::from(field(&folder["connectedFolder"], "connectedFolderRoot"));
+    let logs = root.join(".amplefile/conversations");
+    fs::create_dir_all(&logs)?;
+    let log = logs.join("legacy.jsonl");
+    let transcript = concat!(
+        r#"{"role":"user","id":"original","content":"An existing message","createdAt":"2026-01-01T00:00:00Z"}"#,
+        "\n",
+        r#"{"role":"system","id":"lifecycle","kind":"conversation_lifecycle","content":"","createdAt":"2026-01-02T00:00:00Z","lifecycle":{"snoozedUntil":"2099-01-01T00:00:00Z"}}"#,
+        "\n",
+    );
+    fs::write(&log, transcript)?;
+    let listed = profile.success(&["chats", "list", "--connected-folder", id])?;
+    let chat = &listed["conversations"][0];
+    assert_eq!(chat["id"], "legacy");
+    assert_eq!(chat["title"], "New Chat");
+    assert_eq!(chat["archivedAt"], Value::Null);
+    assert!(chat.get("snoozedUntil").is_none());
+    let result = profile.success(&[
+        "chat",
+        "result",
+        "--connected-folder",
+        id,
+        "--conversation",
+        "legacy",
+    ])?;
+    assert_eq!(result["messages"][0]["content"], "An existing message");
+    let sent = profile.success(&[
+        "chat",
+        "send",
+        "--connected-folder",
+        id,
+        "--conversation",
+        "legacy",
+        "--harness",
+        "pi",
+        "--model",
+        "test/model",
+        "--message",
+        "Continue this Chat.",
+    ])?;
+    profile.success(&[
+        "chat",
+        "wait",
+        "--connected-folder",
+        id,
+        "--task",
+        field(&sent, "taskId"),
+        "--timeout",
+        "10",
+    ])?;
+    assert!(fs::read_to_string(log)?.starts_with(transcript));
+    let obsolete = cli_error(profile.cli(&["chat", "snooze"])?, 2, "usage");
+    assert_eq!(obsolete["error"]["message"], "Unknown command: chat snooze");
     Ok(())
 }

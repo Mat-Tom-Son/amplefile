@@ -30,31 +30,6 @@ pub struct ChatSummary {
     pub created_at: String,
     pub updated_at: String,
     pub archived_at: Option<String>,
-    pub snoozed_until: Option<String>,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum ChatLifecycle {
-    Active,
-    Snoozed,
-    Archived,
-}
-
-impl ChatSummary {
-    pub fn lifecycle(&self, now: chrono::DateTime<chrono::Utc>) -> ChatLifecycle {
-        if self.archived_at.is_some() {
-            ChatLifecycle::Archived
-        } else if self
-            .snoozed_until
-            .as_deref()
-            .and_then(|time| chrono::DateTime::parse_from_rfc3339(time).ok())
-            .is_some_and(|time| time > now)
-        {
-            ChatLifecycle::Snoozed
-        } else {
-            ChatLifecycle::Active
-        }
-    }
 }
 
 fn valid_id(id: &str) -> bool {
@@ -97,7 +72,8 @@ pub(crate) fn parse_line(line: &[u8]) -> Option<ChatMessage> {
         if patch.is_empty()
             || patch.iter().any(|(key, val)| match key.as_str() {
                 "archived" => !val.is_boolean(),
-                "snoozedUntil" => !val.is_null() && !val.is_string(),
+                // Old portable transcripts may contain this field. It has no effect.
+                "snoozedUntil" => false,
                 _ => true,
             })
         {
@@ -144,7 +120,6 @@ impl SummaryBuilder {
                 created_at: String::new(),
                 updated_at: String::new(),
                 archived_at: None,
-                snoozed_until: None,
             },
             has_message: false,
             manual: None,
@@ -161,9 +136,6 @@ impl SummaryBuilder {
             let patch = &m.details["lifecycle"];
             if let Some(archived) = patch.get("archived").and_then(Value::as_bool) {
                 self.summary.archived_at = archived.then(|| m.created_at.clone());
-            }
-            if let Some(snooze) = patch.get("snoozedUntil") {
-                self.summary.snoozed_until = snooze.as_str().map(str::to_owned);
             }
         } else {
             self.summary.updated_at = m.created_at.clone();

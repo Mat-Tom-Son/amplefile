@@ -763,21 +763,9 @@ def file_window(exe, folder, scratch):
             assert inactive.queryComponent().grabFocus()
             eventually("tab trigger is focused before opening its menu", lambda: focused(inactive))
             pointer(inactive, "b3c")
-            context = named("Context Menu", "menu")
-            snooze = named("Snooze", "menu item", context)
-            activate(snooze)
-            submenu = named("Snooze", "menu", context)
-            hour = named("In 1 hour", "menu item", submenu)
-            eventually("Snooze opens with its first option focused", lambda: focused(hour))
-            key("Left")
-            eventually("Left returns focus to Snooze", lambda: focused(snooze))
-            assert not any(n.getRoleName() == "menu" for n in list(walk(context))[1:])
-            key("Right")
-            eventually("Right opens Snooze from the keyboard", lambda:
-                       focused(named("In 1 hour", "menu item", named("Snooze", "menu", context))))
+            named("Archive", "menu item", named("Context Menu", "menu"))
             key("Escape")
-            eventually("Escape closes only the submenu", lambda: focused(snooze))
-            key("Escape")
+
             def restored_tab_focus():
                 if focused(inactive):
                     return True

@@ -15,7 +15,7 @@ suites are the implementation authority. This document holds the closed source
 inventory, the section and ordering rules, the marker contract, and the
 non-goals.
 
-**Needs you** carries live harness questions, recorded collaboration questions, due snoozes, and requests waiting on
+**Needs you** carries live harness questions, recorded collaboration questions, and requests waiting on
 a person's answer, and nothing else. Nothing in the digest waits to be allowed,
 so no surface that renders it offers a control that allows an action.
 
@@ -74,7 +74,7 @@ turn must not be hidden by churn.
 - `chat-question`: a Connected Folder Chat whose newest transcript message
   carries a recorded follow-up prompt, while Active and not running. It clears
   when the person replies, never merely because it was looked at.
-- `due-snooze`.
+- `due-snooze` (Electron release).
 
 The headline stays a fixed template over typed fields: a question's own text
 is model output, so it is not in the digest. The item's `ref` carries the

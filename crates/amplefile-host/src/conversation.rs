@@ -177,10 +177,9 @@ fn absent(what: &str) -> io::Error {
     )
 }
 fn current_agent(root: &Path) -> io::Result<Option<String>> {
-    let now = chrono::Utc::now();
     Ok(amplefile_core::list_chats(root)?
         .into_iter()
-        .find(|chat| chat.lifecycle(now) == amplefile_core::ChatLifecycle::Active)
+        .find(|chat| chat.archived_at.is_none())
         .map(|chat| chat.id))
 }
 

@@ -501,7 +501,7 @@ impl FileManager {
         if self.chat.unavailable
             || self.agent && (self.agent_send_pending() || self.chat.opening)
             || self.chat.child.is_some()
-            || self.chat_lifecycle() != amplefile_core::ChatLifecycle::Active
+            || self.chat_archived()
         {
             return;
         }
@@ -537,10 +537,7 @@ impl FileManager {
     }
 
     pub(super) fn send_recovery(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.chat.busy
-            || self.request_stop_task().is_some()
-            || self.chat_lifecycle() != amplefile_core::ChatLifecycle::Active
-        {
+        if self.chat.busy || self.request_stop_task().is_some() || self.chat_archived() {
             return;
         }
         self.start_message("Continue where you left off.".into(), false, window, cx);

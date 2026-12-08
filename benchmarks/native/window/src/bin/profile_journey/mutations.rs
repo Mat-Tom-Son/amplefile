@@ -362,14 +362,21 @@ pub(super) fn chats(app: &App, output: &Path) -> Result<()> {
     j.act("abort-idle", &args("abort"))?;
     let mut snooze = args("snooze");
     snooze.extend(["--until", "2099-09-01T12:00:00Z"]);
-    let snoozed = j.act("chat-snooze", &snooze)?;
-    ensure(
-        snoozed["data"]["conversation"]["snoozedUntil"]
-            .as_str()
-            .is_some_and(|v| v.starts_with("2099-09-01")),
-        "Snooze did not persist",
-    )?;
-    j.act("resume-snoozed", &args("resume"))?;
+    let refusal = j.call("removed-snooze", &snooze, app.release)?;
+    if app.release {
+        ensure(
+            refusal["data"]["conversation"]["snoozedUntil"]
+                .as_str()
+                .is_some_and(|v| v.starts_with("2099-09-01")),
+            "The released CLI must still snooze",
+        )?;
+        // Return the released fixture to the same active state as the preview.
+        contracts::probe(app, &args("resume")).and_then(|(_, reply)| {
+            ensure(reply["ok"] == true, "The released CLI must resume a snoozed Chat")
+        })?;
+    } else {
+        ensure(refusal["error"]["code"] == "usage", "Removed snooze must be a usage error")?;
+    }
     j.call("resume-active", &args("resume"), false)?;
     j.act("chat-archive", &args("archive"))?;
     j.call("archive-archived", &args("archive"), false)?;

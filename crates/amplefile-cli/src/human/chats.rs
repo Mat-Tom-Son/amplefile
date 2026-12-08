@@ -5,8 +5,6 @@ use std::fmt::Write;
 fn lifecycle(chat: &Value) -> &'static str {
     if chat["archivedAt"].is_string() {
         " (archived)"
-    } else if chat["snoozedUntil"].is_string() {
-        " (snoozed)"
     } else {
         ""
     }
@@ -33,10 +31,6 @@ pub(super) fn render(command: &str, data: &Value) -> String {
             "Renamed Chat [{id}] to \"{title}\" in {folder} (was \"{}\").",
             get(data, "priorTitle"),
         ),
-        "chat.snooze" => format!(
-            "Snoozed Chat {label} until {} in {folder}. Resume it with 'chat resume'.",
-            get(chat, "snoozedUntil"),
-        ),
         "chat.archive" => {
             format!("Archived Chat {label} in {folder}. Restore it with 'chat resume'.")
         }
@@ -44,8 +38,6 @@ pub(super) fn render(command: &str, data: &Value) -> String {
             let prior = &data["priorLifecycle"];
             let was = if prior["archivedAt"].is_string() {
                 " (was archived)".into()
-            } else if prior["snoozedUntil"].is_string() {
-                format!(" (was snoozed until {})", get(prior, "snoozedUntil"))
             } else {
                 String::new()
             };

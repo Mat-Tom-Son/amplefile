@@ -393,12 +393,6 @@ def main():
             until(lambda: any(row.get("lifecycle", {}).get("archived") is False for row in lines(log)),
                   "Restore after reopening the archived Chat from the sidebar")
             checks["openArchivedFromSidebar"] = True
-            act("chat", "snooze", *chat, "--until", "2030-01-01T00:00:00Z")
-            time.sleep(.55)
-            capture("snoozed")
-            display.click(1200, 763)
-            until(lambda: any(row.get("lifecycle") == {"snoozedUntil": None} for row in lines(log)),
-                  "Resume Now in the window")
             checks["lifecycle"] = True
 
             display.click(1050, 730)
@@ -583,7 +577,7 @@ def main():
             capture("folder-tabs")
             display.click(65, 50, button=3)
             capture("folder-tab-chat-menu")
-            display.click(110, 152)
+            display.click(110, 126)
             until(lambda: lines(log)[-1].get("lifecycle", {}).get("archived") is True,
                   "Archive on the background folder tab")
             display.click(65, 50)
@@ -595,19 +589,6 @@ def main():
             until(lambda: lines(log)[-1].get("lifecycle", {}).get("archived") is False,
                   "Restore to Active on the folder tab")
             checks["folderTabArchiveAndRestore"] = True
-            display.click(65, 50, button=3)
-            display.move(196, 132)
-            time.sleep(.4)
-            capture("folder-tab-snooze-menu")
-            display.click(280, 150)
-            until(lambda: (value := lines(log)[-1].get("lifecycle", {})).get("snoozedUntil"),
-                  "Snooze from the folder tab submenu")
-            display.click(65, 50, button=3)
-            display.click(110, 129)
-            until(lambda: lines(log)[-1].get("lifecycle") == {"snoozedUntil": None},
-                  "Resume Now from the folder tab menu")
-            checks["folderTabSnoozeAndResume"] = True
-
             display.move(1030, 96)
             time.sleep(.15)
             capture("chat-header-before-right-click")
