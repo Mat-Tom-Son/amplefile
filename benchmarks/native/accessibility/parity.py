@@ -116,6 +116,24 @@ def activate(node):
 
 
 @contextmanager
+def private_accessibility_bus():
+    with process("dbus-daemon", "--session", "--nofork", "--print-address=1",
+                 stdout=subprocess.PIPE, text=True) as bus:
+        address = bus.stdout.readline().strip()
+        assert address
+        os.environ["AT_SPI_BUS_ADDRESS"] = address
+        with process("/usr/libexec/at-spi2-registryd"), process(
+            "/usr/libexec/at-spi-bus-launcher", "--a11y=1", "--screen-reader=1",
+        ):
+            subprocess.run(["gdbus", "wait", "--address", address,
+                            "--timeout", "5", "org.a11y.atspi.Registry"], check=True)
+            subprocess.run(["gdbus", "wait", "--session", "--timeout", "5", "org.a11y.Bus"],
+                           check=True)
+            at.Registry.getDesktop(0)
+            yield
+
+
+@contextmanager
 def announcements():
     received = []
 
