@@ -10,8 +10,8 @@ mod clipboard;
 #[cfg(target_os = "linux")]
 #[path = "support/picture_fixture.rs"]
 mod picture_fixture;
-#[cfg(target_os="linux")]
-#[path="support/provider_settings.rs"]
+#[cfg(target_os = "linux")]
+#[path = "support/provider_settings.rs"]
 mod provider_settings;
 #[cfg(target_os = "linux")]
 #[path = "support/standard_folders.rs"]
@@ -183,7 +183,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if env::var_os("AMPLEFILE_A11Y_PROVIDER_TEST").is_some() {
             let fixture_bin = base.path().join("home/.local/bin");
             let path = env::var_os("PATH").unwrap_or_default();
-            cmd.env("PATH", env::join_paths(std::iter::once(fixture_bin).chain(env::split_paths(&path)))?);
+            cmd.env(
+                "PATH",
+                env::join_paths(std::iter::once(fixture_bin).chain(env::split_paths(&path)))?,
+            );
         }
         let exit = cmd
             .env("GSETTINGS_BACKEND", "memory")
@@ -207,8 +210,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(case) = &standard_case {
         standard_folders::prepare(&base, case)?;
     }
-    let provider_test=env::var_os("AMPLEFILE_A11Y_PROVIDER_TEST").is_some();
-    if provider_test {provider_settings::unlock(&base)?; provider_settings::install_agent_fixture(&base)?;}
+    let provider_test = env::var_os("AMPLEFILE_A11Y_PROVIDER_TEST").is_some();
+    if provider_test {
+        provider_settings::unlock(&base)?;
+        provider_settings::install_agent_fixture(&base)?;
+    }
     let folder = base.join("Accessibility folder");
     fs::create_dir(&folder)?;
     let selected_path = folder.join("Selected note.txt");
@@ -346,8 +352,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     wait_for(&bus, "Close Settings")?;
     // Bare Xvfb has no window manager to focus a newly opened settings window.
     if !Command::new("xdotool")
-        .args(["search", "--onlyvisible", "--name", "^Settings", "windowfocus", "--sync"])
-        .status()?.success() {
+        .args([
+            "search",
+            "--onlyvisible",
+            "--name",
+            "^Settings",
+            "windowfocus",
+            "--sync",
+        ])
+        .status()?
+        .success()
+    {
         return Err("Could not give the Settings window keyboard focus".into());
     }
     activate(&bus, "Text Size, Comfortable")?;
@@ -375,7 +390,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     check_preference("textSize", "comfortable")?;
     activate(&bus, "AI Models")?;
     wait_for(&bus, "Worker Model")?;
-    let ready=amplefile_host::HostClient::connect(&state)?.model_catalog(false)?.iter().any(|h|h.ready());
+    let ready = amplefile_host::HostClient::connect(&state)?
+        .model_catalog(false)?
+        .iter()
+        .any(|h| h.ready());
     if ready {
         activate(&bus, "Worker Model")?;
         wait_for(&bus, "Search Models")?;
@@ -383,7 +401,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         activate(&bus, "Open AI Providers")?;
         wait_for(&bus, "AI Providers")?;
     }
-    if provider_test {provider_settings::verify(&bus,&base,activate)?;}
+    if provider_test {
+        provider_settings::verify(&bus, &base, activate)?;
+    }
     let mut hasher = <sha2::Sha256 as sha2::Digest>::new();
     std::io::copy(&mut fs::File::open(&exe)?, &mut hasher)?;
     let digest = format!("{:x}", sha2::Digest::finalize(hasher));
