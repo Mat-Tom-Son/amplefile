@@ -227,6 +227,32 @@ def main():
         x11.key("Control_L+j")
         return until(agent_window, "the 400×560 popover")
 
+    def stop_desktop(process, executable, profile_env, native):
+        def quit_native():
+            try:
+                subprocess.run([executable, "--quit"], env=profile_env,
+                               capture_output=True, check=False, timeout=10)
+            except subprocess.TimeoutExpired:
+                pass
+
+        if native:
+            quit_native()
+            try:
+                process.wait(timeout=6)
+            except subprocess.TimeoutExpired:
+                pass
+        if process.poll() is None:
+            os.killpg(process.pid, signal.SIGTERM)
+            try:
+                process.wait(timeout=6)
+            except subprocess.TimeoutExpired:
+                os.killpg(process.pid, signal.SIGKILL)
+                process.wait()
+        # The first Quit can reach the UI while its Engine is already
+        # backgrounded. With the owner exited, Quit reaches the host directly.
+        if native:
+            quit_native()
+
     try:
         main_window = until(lambda: x11.client(None, (800, 600)), "the file manager")
         if not release:
@@ -619,20 +645,9 @@ def main():
         (output / f"{options.side}-checks.json").write_text(json.dumps(checks, indent=2) + "\n")
         print(json.dumps(checks))
     finally:
-        if not release:
-            subprocess.run([desktop, "--quit"], env=env, capture_output=True, check=False, timeout=10)
-        if child.poll() is None:
-            os.killpg(child.pid, signal.SIGTERM)
-            try:
-                child.wait(timeout=6)
-            except subprocess.TimeoutExpired:
-                os.killpg(child.pid, signal.SIGKILL)
-                child.wait()
+        stop_desktop(child, desktop, env, not release)
         if retry_process is not None:
-            subprocess.run([retry_desktop, "--quit"], env=retry_env, capture_output=True, check=False, timeout=10)
-            if retry_process.poll() is None:
-                os.killpg(retry_process.pid, signal.SIGTERM)
-                retry_process.wait(timeout=6)
+            stop_desktop(retry_process, retry_desktop, retry_env, True)
         if drag_source is not None and drag_source.poll() is None:
             drag_source.terminate()
             drag_source.wait(timeout=6)
