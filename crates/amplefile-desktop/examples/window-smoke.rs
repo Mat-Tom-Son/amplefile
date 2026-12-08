@@ -131,7 +131,7 @@ fn peer() -> Result<()> {
                     json!({"type":"assistant","message":{"content":[{"type":"tool_use","id":"provider-worker","name":"Agent","input":{"description":"Native researcher","prompt":"Review prices","model":"smoke-model"}}]}}),
                     json!({"type":"assistant","parent_tool_use_id":"provider-worker","message":{"content":[{"type":"tool_use","id":"provider-nested","name":"Agent","input":{"description":"Native reviewer","prompt":"Review tax","model":"smoke-model"}}]}}),
                     json!({"type":"assistant","uuid":"reply-step","parent_tool_use_id":"provider-nested","message":{"content":[{"type":"text","text":"The estimate includes tax."}]}}),
-                    json!({"type":"control_request","request_id":"child-question","parent_tool_use_id":"provider-nested","request":{"subtype":"can_use_tool","tool_name":"Read","input":{"file_path":"estimate.txt"}}}),
+                    json!({"type":"control_request","request_id":"child-question","parent_tool_use_id":"provider-nested","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[{"question":"Which estimate should I use?","multiSelect":true,"options":[{"label":"Estimate with tax"},{"label":"Estimate without tax"}]}]}}}),
                 ] {
                     println!("{event}");
                 }
@@ -175,10 +175,12 @@ fn peer() -> Result<()> {
             if msg["response"]["response"]["behavior"] != "allow" {
                 return Err("Unexpected answer to the native question".into());
             }
-            if !native_child
-                && msg["response"]["response"]["updatedInput"]["answers"]["Which fixture should I use?"]
-                    != "Workshop notes"
-            {
+            let (question, answer) = if native_child {
+                ("Which estimate should I use?", "Estimate with tax")
+            } else {
+                ("Which fixture should I use?", "Workshop notes")
+            };
+            if msg["response"]["response"]["updatedInput"]["answers"][question] != answer {
                 return Err("The fixture received a different answer".into());
             }
             if native_child {

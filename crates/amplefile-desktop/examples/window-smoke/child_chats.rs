@@ -205,10 +205,9 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     press("Open Native researcher")?;
     press("Open Native reviewer")?;
     atspi::wait_for(&bus, "Back to Native researcher")?;
-    let panel = Some((950, 40, 1280, 785));
-    click_label_in(&win, evidence, &["Allow", "once"], None, panel, "1")?;
+    accessibility.activate(atspi::Role::CheckBox, "Estimate with tax")?;
     capture(&win, evidence, "provider-question.png")?;
-    click_label_in(&win, evidence, &["Send", "Answer"], None, panel, "1")?;
+    accessibility.activate(atspi::Role::Button, "Send Answer")?;
     wait_until(
         || {
             host.get(provider)
