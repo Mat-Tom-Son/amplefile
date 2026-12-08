@@ -1,6 +1,7 @@
 //! Exercise real sidebar gestures, folder links and their context menu.
 use super::*;
 use std::collections::BTreeSet;
+use std::os::unix::fs::PermissionsExt;
 
 pub(super) fn scenario(evidence: &Path) -> Result<()> {
     let home = evidence.join("home");
@@ -14,6 +15,8 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     let other = home.join("Archive");
     let missing = home.join("Missing");
     let original = added.join("Original.txt");
+    let terminal = evidence.join("record-terminal");
+    let terminal_cwd = evidence.join("terminal-cwd");
     for folder in [
         &docs, &downloads, &added, &connected, &other, &missing, &config,
     ] {
@@ -24,6 +27,18 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         "XDG_DOCUMENTS_DIR=\"$HOME/Documents\"\nXDG_DOWNLOAD_DIR=\"$HOME/Downloads\"\n",
     )?;
     fs::write(&original, b"Original content")?;
+    fs::write(
+        &terminal,
+        b"#!/bin/sh\nprintf '%s\\n' \"$PWD\" > \"$AMPLEFILE_TEST_TERMINAL_CWD\"\n",
+    )?;
+    fs::set_permissions(&terminal, fs::Permissions::from_mode(0o700))?;
+    let terminal_picker = evidence.join("xdg-terminal-exec");
+    fs::write(&terminal_picker, b"#!/bin/sh\nexit 1\n")?;
+    fs::set_permissions(&terminal_picker, fs::Permissions::from_mode(0o700))?;
+    let search_path = env::join_paths(
+        std::iter::once(evidence.to_owned())
+            .chain(env::split_paths(&env::var_os("PATH").unwrap_or_default()).collect::<Vec<_>>()),
+    )?;
     fs::write(docs.join("Plain.txt"), b"Plain content")?;
     symlink(&added, docs.join("Folder shortcut"))?;
     symlink(&original, docs.join("File shortcut"))?;
@@ -60,6 +75,9 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
             .env("XDG_CACHE_HOME", evidence.join("cache"))
             .env("AMPLEFILE_DESKTOP_STATE_DIR", &profile)
             .env("AMPLEFILE_DISABLE_LOGIN_SHELL_ENV", "1")
+            .env("PATH", search_path)
+            .env("TERMINAL", &terminal)
+            .env("AMPLEFILE_TEST_TERMINAL_CWD", &terminal_cwd)
             .arg(&docs)
             .spawn()?,
         profile,
@@ -232,6 +250,17 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     assert!(previous < next, "View menu tab commands are out of order");
     xd(&["key", "Escape"])?;
 
+    click_row(&["Plain.txt"], list, "1")?;
+    click_row(&["File"], titlebar, "1")?;
+    click_row(&["Open", "Terminal", "Here"], popup, "1")?;
+    wait_until(
+        || {
+            fs::read_to_string(&terminal_cwd)
+                .is_ok_and(|cwd| cwd.trim_end() == docs.to_string_lossy())
+        },
+        "File → Open Terminal Here used the folder shown with a file selected",
+    )?;
+
     click_row(&["Edit"], titlebar, "1")?;
     click_row(&["Select", "All"], popup, "1")?;
     label_position(&id, evidence, &["4", "Items", "Selected"], info)?;
@@ -250,7 +279,10 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     xd(&["key", "Escape"])?;
     click_row(&["Downloads"], sidebar, "1")?;
     title("Downloads")?;
-    xd(&["key", "ctrl+n"])?;
+    click_row(&["Recents"], sidebar, "1")?;
+    title("Recents")?;
+    click_row(&["File"], titlebar, "1")?;
+    click_row(&["New", "Window"], popup, "1")?;
     let windows = || {
         fs::read(prefs.join("windows.json"))
             .ok()
@@ -271,7 +303,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
                     tabs["tabs"][0]["location"] == json!(downloads.as_os_str().as_encoded_bytes())
                 })
         },
-        "New Window opened at the front window’s folder",
+        "New Window opened the folder underlying the front window’s Recents",
     )?;
     let mut new_id = String::new();
     wait_until(
@@ -298,6 +330,8 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         "Close Window closed the new file window",
     )?;
     xd(&["windowfocus", &id])?;
+    title("Recents")?;
+    click_row(&["Downloads"], sidebar, "1")?;
     title("Downloads")?;
     xd(&["key", "ctrl+f"])?;
     click_row(&["All", "Connected", "Folders"], None, "1")?;
@@ -451,6 +485,23 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     )?;
     registered(&drop_zone)?;
     title("Drop Zone")?;
+    let registry = amplefile_core::Registry::load(prefs.parent().expect("fixture profile"))?;
+    let recent_ids = [&drop_zone, &docs].map(|path| {
+        registry
+            .context(path)
+            .expect("registered fixture")
+            .id
+            .as_str()
+    });
+    wait_until(
+        || {
+            fs::read(prefs.join("recent-connected-folders.json"))
+                .ok()
+                .and_then(|data| serde_json::from_slice::<Vec<String>>(&data).ok())
+                .is_some_and(|ids| ids.iter().take(2).map(String::as_str).eq(recent_ids))
+        },
+        "Open Recent saved the visited Connected Folders in order",
+    )?;
     label_position(&id, evidence, &["Drop", "Zone"], sidebar)?;
     fs::create_dir(drop_zone.join("Keyboard Target"))?;
     fs::write(drop_zone.join(".Hidden Fixture.txt"), "a hidden file")?;
@@ -472,6 +523,72 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     title("Drop Zone")?;
     xd(&["key", "Return"])?;
     title("Keyboard Target")?;
+
+    let nested = drop_zone.join("Keyboard Target");
+    let unreadable = nested.join("Unreadable");
+    fs::create_dir(&unreadable)?;
+    fs::write(unreadable.join("Recovered.txt"), b"recovered")?;
+    fs::set_permissions(&unreadable, fs::Permissions::from_mode(0))?;
+    // Restore the fixture even if locating or opening the inaccessible folder fails.
+    let permission_check = (|| -> Result<_> {
+        click_row(&["Unreadable"], list, "1")?;
+        xd(&["key", "ctrl+Down"])?;
+        title("Unreadable")?;
+        let body = Some((230, 255, 955, 690));
+        label_position(&id, evidence, &["Permission", "denied"], body)?;
+        label_position(&id, evidence, &["Go", "to", "Enclosing", "Folder"], body)?;
+        label_position(&id, evidence, &["Try", "Again"], body)
+    })();
+    fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o700))?;
+    at(permission_check?, "1")?;
+    label_position(&id, evidence, &["Recovered.txt"], list)?;
+
+    click_row(&["Help"], titlebar, "1")?;
+    label_position(&id, evidence, &["Shortcut", "Keys"], popup)?;
+    label_position(&id, evidence, &["About", "AmpleFile"], popup)?;
+    xd(&["key", "Escape"])?;
+
+    let tab_strip = Some((0, 39, 1275, 75));
+    let downloads_tab = label_position(&id, evidence, &["Downloads"], tab_strip)?;
+    at(downloads_tab, "3")?;
+    let tab_menu = Some((510, 65, 1276, 300));
+    label_position(&id, evidence, &["Close", "Tab"], tab_menu)?;
+    label_position(&id, evidence, &["Close", "Other", "Tabs"], tab_menu)?;
+    label_position(
+        &id,
+        evidence,
+        &["Close", "Tabs", "to", "the", "Right"],
+        tab_menu,
+    )?;
+    xd(&["key", "Escape"])?;
+    let file = label_position(&id, evidence, &["Recovered.txt"], list)?;
+    drag_to_composer(&id, file, downloads_tab)?;
+    wait_until(
+        || {
+            !unreadable.join("Recovered.txt").exists()
+                && fs::read(downloads.join("Recovered.txt"))
+                    .is_ok_and(|bytes| bytes == b"recovered")
+        },
+        "dropping on a background tab moved the file to that tab's folder",
+    )?;
+    title("Unreadable")?;
+    let count = snapshot()
+        .and_then(|saved| saved["tabs"].as_array().map(Vec::len))
+        .ok_or("Cannot read the folder tab count")?;
+    let downloads_location = json!(downloads.as_os_str().as_encoded_bytes());
+    at(downloads_tab, "2")?;
+    wait_until(
+        || {
+            snapshot().is_some_and(|saved| {
+                saved["tabs"].as_array().is_some_and(|tabs| {
+                    tabs.len() + 1 == count
+                        && tabs.iter().all(|tab| tab["location"] != downloads_location)
+                })
+            })
+        },
+        "middle-click closed the background Downloads tab",
+    )?;
+    title("Unreadable")?;
     println!("Folder links, tab insertion, sidebar removal, application menus and search passed.");
     Ok(())
 }
