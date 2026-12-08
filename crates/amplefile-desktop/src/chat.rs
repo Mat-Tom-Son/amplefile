@@ -6,6 +6,17 @@ use amplefile_host::HostClient;
 use gpui_component::input::{InputEvent, InputState};
 use std::{io, time::Duration};
 
+enum SendError {
+    NeedsAiSetup,
+    Transport(io::Error),
+}
+
+impl From<io::Error> for SendError {
+    fn from(error: io::Error) -> Self {
+        Self::Transport(error)
+    }
+}
+
 #[derive(Copy, Clone, Eq, PartialEq)]
 pub enum PanelTab {
     Info,
@@ -534,7 +545,15 @@ impl FileManager {
         self.chat.models.open = false;
         let work = cx.background_executor().spawn(async move {
             let client = HostClient::launch(&state)?;
-            let choice = client.resolve_model(Some(&scope), Some(&chat_id))?;
+            let choice = client
+                .resolve_model(Some(&scope), Some(&chat_id))
+                .map_err(|error| {
+                    if error.kind() == io::ErrorKind::NotConnected {
+                        SendError::NeedsAiSetup
+                    } else {
+                        SendError::Transport(error)
+                    }
+                })?;
             let request = TurnRequest {
                 id: Uuid::new_v4(),
                 chat_id,
@@ -543,7 +562,7 @@ impl FileManager {
                 model: Some(choice.model.clone()),
                 prompt: message,
             };
-            Ok::<_, io::Error>((
+            Ok::<_, SendError>((
                 if agent {
                     client.start_agent_attached(request, send_refs)?
                 } else {
@@ -593,10 +612,7 @@ impl FileManager {
                         this.chat.transcript.update(&this.chat.turns, true);
                         this.watch(id, cx);
                     }
-                    Err(e)
-                        if e.kind() == io::ErrorKind::NotConnected
-                            && e.to_string().starts_with("Connect an AI agent app") =>
-                    {
+                    Err(SendError::NeedsAiSetup) => {
                         crate::settings::open(
                             this.state.clone(),
                             this.folder.clone(),
@@ -604,7 +620,7 @@ impl FileManager {
                             cx,
                         );
                     }
-                    Err(e) => this.chat.error = Some(e.to_string()),
+                    Err(SendError::Transport(error)) => this.chat.error = Some(error.to_string()),
                 }
                 cx.notify();
             });
