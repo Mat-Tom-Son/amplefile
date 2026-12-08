@@ -29,6 +29,7 @@ enum Target {
     Files,
     File(PathBuf),
     Folder(PathBuf),
+    AddSidebarFolder,
     Chat(String, String),
     Branch(String,String),
     Child(String),
@@ -585,6 +586,7 @@ fn build(
         nav.set_label("Sidebar");
         t.button(&mut nav, "Recents", Target::Recents);
         t.button(&mut nav, "Trash", Target::Trash);
+        t.button(&mut nav, sidebar::ADD_STANDARD_FOLDER, Target::AddSidebarFolder);
         for (path, label, _) in &v.standard {
             // Two XDG places can share a path. A registered place is exposed
             // under its Connected Folder name, just as it is in the sidebar.
@@ -593,6 +595,14 @@ fn build(
                 && !t.actions.contains_key(&id(&target))
             {
                 t.button(&mut nav, label.clone(), target);
+            }
+        }
+        for path in FileManager::added_places(cx) {
+            let target = Target::Folder(path.clone());
+            if !v.folders.iter().any(|folder| &folder.root == path)
+                && !t.actions.contains_key(&id(&target))
+            {
+                t.button(&mut nav, places::folder_name(path), target);
             }
         }
         for f in &v.folders {
@@ -1484,6 +1494,7 @@ fn act(
             }
         }
         Target::Folder(path) => v.go(path, w, cx),
+        Target::AddSidebarFolder => v.pick_sidebar_folder(w, cx),
         Target::Chat(owner, chat) => {
             if let Some(f) = v.folders.iter().find(|f| f.id == owner).cloned() {
                 v.visit_chat(f, chat, w, cx)

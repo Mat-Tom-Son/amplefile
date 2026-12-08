@@ -276,6 +276,7 @@ impl FileManager {
         trash::observe(window, cx);
         smart_search::observe(cx);
         if !agent {
+            sidebar::AddedFolders::observe(&view.state, cx);
             let host_state = view.state.clone();
             cx.background_executor()
                 .spawn(async move {

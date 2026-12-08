@@ -2,9 +2,51 @@
 use super::*;
 use crate::appearance::rgb;
 use crate::controls::ControlFeedback;
-use crate::views::{BLUE, MUTED, column, icon, row, selection_marker, styled_glyph, with_separator};
+use crate::views::{
+    BLUE, MUTED, column, icon, row, selection_marker, styled_glyph, with_separator,
+};
 use gpui::{Div, FontWeight, div};
 use gpui_component::{Placement, menu::ContextMenuExt, tooltip::Tooltip};
+use std::io;
+
+pub(super) const ADD_STANDARD_FOLDER: &str = "Add a Folder to the Sidebar";
+
+#[derive(Default)]
+pub(super) struct AddedFolders(Vec<PathBuf>);
+
+impl gpui::Global for AddedFolders {}
+
+impl AddedFolders {
+    fn file(state: &Path) -> PathBuf {
+        state.join("native-window/sidebar-folders.json")
+    }
+
+    fn load(state: &Path) -> io::Result<Self> {
+        let paths: Option<Vec<PathBuf>> = preferences::read(&Self::file(state))?;
+        Ok(Self(paths.unwrap_or_default()))
+    }
+
+    pub(super) fn observe(state: &Path, cx: &mut Context<FileManager>) {
+        if !cx.has_global::<Self>() {
+            cx.set_global(Self::load(state).unwrap_or_default());
+        }
+        cx.observe_global::<Self>(|_, cx| cx.notify()).detach();
+    }
+
+    fn add(&self, state: &Path, path: PathBuf) -> io::Result<Option<Self>> {
+        if self.0.contains(&path) {
+            return Ok(None);
+        }
+        // Re-read the file to avoid replacing saved places after a read error.
+        let mut next = Self::load(state)?;
+        if next.0.contains(&path) {
+            return Ok(Some(next));
+        }
+        next.0.push(path);
+        preferences::write(&Self::file(state), &next.0)?;
+        Ok(Some(next))
+    }
+}
 
 fn section(label: &'static str) -> Div {
     div()
@@ -17,6 +59,60 @@ fn section(label: &'static str) -> Div {
         .child(label)
 }
 impl FileManager {
+    pub(super) fn added_places<'a>(cx: &'a App) -> impl Iterator<Item = &'a PathBuf> {
+        cx.global::<AddedFolders>()
+            .0
+            .iter()
+            .filter(|path| path.is_absolute())
+    }
+
+    pub(super) fn pick_sidebar_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let prompt = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some("Add".into()),
+        });
+        let background = cx.background_executor().clone();
+        cx.spawn_in(window, async move |this, window| {
+            let result = match prompt.await {
+                Ok(Ok(Some(paths))) => {
+                    let Some(path) = paths.into_iter().next() else {
+                        return;
+                    };
+                    background
+                        .spawn(async move {
+                            let path = std::fs::canonicalize(path)?;
+                            if path.is_dir() {
+                                Ok(path)
+                            } else {
+                                Err(io::Error::other("Choose a folder."))
+                            }
+                        })
+                        .await
+                }
+                Ok(Err(error)) => Err(io::Error::other(error)),
+                _ => return,
+            };
+            let _ = this.update_in(window, |this, window, cx| {
+                if let Err(error) = result.and_then(|path| {
+                    if !this.standard.iter().any(|(root, _, _)| root == &path)
+                        && let Some(places) =
+                            cx.global::<AddedFolders>().add(&this.state, path.clone())?
+                    {
+                        cx.set_global(places);
+                    }
+                    this.go(path, window, cx);
+                    Ok(())
+                }) {
+                    this.error = Some(error.to_string());
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
     fn place(
         &self,
         id: usize,
@@ -89,7 +185,9 @@ impl FileManager {
                     .gap(px(9.))
                     .px(px(12.))
                     .rounded(px(6.))
-                    .filled_feedback(rgb(selection_marker(self.special == Some(SpecialPlace::Recents))))
+                    .filled_feedback(rgb(selection_marker(
+                        self.special == Some(SpecialPlace::Recents),
+                    )))
                     .child(icon("history", 17., BLUE))
                     .child("Recents")
                     .on_click(cx.listener(|this, _, w, cx| this.go_recent(w, cx)))
@@ -102,7 +200,9 @@ impl FileManager {
                                         let view = view.clone();
                                         move |_, _, cx| {
                                             let _ = view.update(cx, |_, cx| {
-                                                cx.emit(crate::tabs::TabEvent::OpenSpecial(SpecialPlace::Recents))
+                                                cx.emit(crate::tabs::TabEvent::OpenSpecial(
+                                                    SpecialPlace::Recents,
+                                                ))
                                             });
                                         }
                                     }),
@@ -126,12 +226,46 @@ impl FileManager {
                         menu.menu("Open in New Tab", Box::new(crate::trash::OpenTrashTab))
                     }),
             )
-            .child(section("Standard Folders"));
+            .child(
+                section("Standard Folders")
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child({
+                        div()
+                            .id("add-sidebar-folder")
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .size(px(18.))
+                            .rounded(px(4.))
+                            .control_feedback()
+                            .child(icon("plus", 12., MUTED))
+                            .tooltip(|w, cx| Tooltip::new(ADD_STANDARD_FOLDER).build(w, cx))
+                            .on_click(cx.listener(|this, _, w, cx| this.pick_sidebar_folder(w, cx)))
+                    }),
+            );
         for (index, (path, label, icon)) in self.standard.iter().enumerate() {
             if self.folders.iter().any(|f| f.root == *path) {
                 continue;
             }
             body = body.child(self.place(index, path.clone(), label.clone(), icon, false, cx));
+        }
+        let added = Self::added_places(cx);
+        let mut next_id = self.standard.len();
+        for path in added {
+            if self.folders.iter().any(|f| f.root == *path) {
+                continue;
+            }
+            body = body.child(self.place(
+                next_id,
+                path.clone(),
+                places::folder_name(path),
+                "folder",
+                false,
+                cx,
+            ));
+            next_id += 1;
         }
         let mut folders = column()
             .relative()
@@ -144,7 +278,7 @@ impl FileManager {
                 .any(|p| p.root != f.root && f.root.starts_with(&p.root));
             folders = folders.child(div().w_full().flex().when(nested, |d| d.pl(px(12.))).child(
                 self.place(
-                    i + self.standard.len(),
+                    i + next_id,
                     f.root.clone(),
                     f.name.clone(),
                     "folder",
@@ -161,21 +295,36 @@ impl FileManager {
             let available = target.mount_point.is_some() || target.mountable;
             let mut entry = row()
                 .id(("drive-place", i))
-                .w_full().h(px(29.)).gap(px(8.)).px(px(12.)).rounded(px(6.))
-                .when(available, |d| d.control_feedback().on_click(cx.listener(move |this, _, w, cx| {
-                    if let Some(p) = &target.mount_point {
-                        this.go(p.clone(), w, cx)
-                    } else {
-                        this.drive_action(target.clone(), false, w, cx)
-                    }
-                })))
+                .w_full()
+                .h(px(29.))
+                .gap(px(8.))
+                .px(px(12.))
+                .rounded(px(6.))
+                .when(available, |d| {
+                    d.control_feedback()
+                        .on_click(cx.listener(move |this, _, w, cx| {
+                            if let Some(p) = &target.mount_point {
+                                this.go(p.clone(), w, cx)
+                            } else {
+                                this.drive_action(target.clone(), false, w, cx)
+                            }
+                        }))
+                })
                 .child(icon("drive", 17., BLUE))
-                .child(div().flex_1().min_w_0().truncate().child(drive.name.clone()));
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .child(drive.name.clone()),
+                );
             if drive.ejectable && drive.mount_point.is_some() {
                 entry = entry.child(
                     div()
                         .id(("eject-drive", i))
-                        .rounded(px(4.)).px(px(3.)).control_feedback()
+                        .rounded(px(4.))
+                        .px(px(3.))
+                        .control_feedback()
                         .child("⏏")
                         .tooltip(|w, cx| Tooltip::new("Eject").build(w, cx))
                         .on_click(cx.listener(move |this, _, w, cx| {
@@ -220,5 +369,34 @@ impl FileManager {
                         )
                     })),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn added_folder_survives_reloading_the_profile_without_duplicate_rows() -> io::Result<()> {
+        let fixture = tempfile::tempdir()?;
+        let profile = fixture.path().join("profile");
+        let chosen = fixture.path().join("Project Files");
+        std::fs::create_dir(&chosen)?;
+        std::fs::write(chosen.join("keep.txt"), "ordinary folder")?;
+
+        AddedFolders::load(&profile)?.add(&profile, chosen.clone())?;
+        let reloaded = AddedFolders::load(&profile)?;
+        assert_eq!(reloaded.0, [chosen.clone()]);
+        assert!(reloaded.add(&profile, chosen.clone())?.is_none());
+        assert!(
+            AddedFolders::load(&fixture.path().join("other-profile"))?
+                .0
+                .is_empty()
+        );
+        assert_eq!(
+            std::fs::read_to_string(chosen.join("keep.txt"))?,
+            "ordinary folder"
+        );
+        Ok(())
     }
 }
