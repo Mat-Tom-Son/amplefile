@@ -1164,7 +1164,7 @@ fn act(
         }
         Target::ModelMenu => v.show_models(false, w, cx),
         Target::ShowContext => {v.chat.models.context_open=!v.chat.models.context_open;v.chat.models.open=false;cx.notify();},
-        Target::CompactChat => v.compact_current_chat(cx),
+        Target::CompactChat => v.compact_current_chat(None, None, w, cx),
         Target::ComposerSettings(providers) => {
             v.chat.models.open=false;
             settings::open(v.state.clone(),v.folder.clone(),if providers.is_some() { settings::Page::Providers } else { settings::Page::Models },cx);

@@ -79,6 +79,12 @@ impl EngineOperation {
         }
     }
 }
+impl crate::Harness {
+    /// Commands implemented by the installed adapter's compaction protocol.
+    pub fn offers_compaction(self) -> bool {
+        matches!(self, Self::ClaudeCode | Self::Codex | Self::Pi)
+    }
+}
 impl Engine {
     pub fn compact(
         &self,
@@ -104,10 +110,7 @@ impl Engine {
                 "Codex does not accept custom compaction instructions.",
             ));
         }
-        if matches!(
-            req.harness,
-            crate::Harness::Antigravity | crate::Harness::Copilot
-        ) {
+        if !req.harness.offers_compaction() {
             return Err(crate::invalid(
                 "This ACP adapter has no verified compaction command.",
             ));

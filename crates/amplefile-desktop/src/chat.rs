@@ -411,6 +411,18 @@ impl FileManager {
         if self.chat.busy || self.chat.running().is_some() || self.chat.refs.checking>0 || prompt.is_empty() {
             return;
         }
+        if let Some(instructions) = prompt.strip_prefix("/compact")
+            && instructions.chars().next().is_none_or(char::is_whitespace)
+        {
+            let extra = instructions.trim();
+            self.compact_current_chat(
+                (!extra.is_empty()).then(|| extra.to_owned()),
+                Some(prompt),
+                window,
+                cx,
+            );
+            return;
+        }
         let chat_id = self.chat.id.clone();
         if self.chat.events.is_none() {
             self.observe_chat(

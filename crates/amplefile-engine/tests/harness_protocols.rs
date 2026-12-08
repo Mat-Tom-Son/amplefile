@@ -1821,9 +1821,13 @@ fn attachments_suite() {
         let done = wait(&e, task.request.id, |r| r.status.is_terminal());
         assert_eq!(done.status, TurnStatus::Succeeded, "{done:?}");
         assert!(done.compaction);
+        let after = amplefile_core::read_chat(&cwd, &chat).unwrap();
+        let (notice, kept) = after.split_last().unwrap();
+        assert_eq!(notice.kind.as_deref(), Some("context_compaction"));
+        assert_eq!(notice.role, "system");
         assert_eq!(
-            amplefile_core::read_chat(&cwd, &chat).unwrap().len(),
-            before.len()
+            serde_json::to_value(kept).unwrap(),
+            serde_json::to_value(before).unwrap()
         );
     }
     println!(

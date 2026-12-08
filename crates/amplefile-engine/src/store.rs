@@ -168,9 +168,6 @@ impl Store {
     }
 
     pub fn deliver(&self, record: &TurnRecord, settled: bool) -> io::Result<()> {
-        if record.compaction {
-            return Ok(());
-        }
         use amplefile_core::{ChatMessage, append_chat_message_pinned};
         let pin = record.connected_folder_id.as_deref();
         if !record.is_agent && pin.is_none() {
@@ -181,6 +178,23 @@ impl Store {
             return Err(io::Error::other(
                 "The Connected Folder has moved or disconnected.",
             ));
+        }
+        if record.compaction {
+            if !settled || record.status != TurnStatus::Succeeded {
+                return Ok(());
+            }
+            let mut note = ChatMessage::turn(
+                record.assistant_message_id(),
+                "system",
+                "Earlier messages were summarized. Your Chat history is still available.".into(),
+                record.ended_at_ms.unwrap_or(record.started_at_ms),
+            );
+            note.kind = Some("context_compaction".into());
+            return if let Some(pin) = pin {
+                append_chat_message_pinned(&request.cwd, pin, &request.chat_id, &note)
+            } else {
+                amplefile_core::append_agent_chat_message(&self.base, &request.chat_id, &note)
+            };
         }
         let append = |id: String, role: &str, content: &str, timestamp_ms| {
             let mut message = ChatMessage::turn(id, role, content.to_owned(), timestamp_ms);

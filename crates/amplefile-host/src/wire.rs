@@ -154,6 +154,8 @@ pub enum Command {
         id: Uuid,
         scope: Option<String>,
         chat: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        instructions: Option<String>,
     },
     SetModelReasoning {
         id: Uuid,

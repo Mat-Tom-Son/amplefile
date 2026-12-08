@@ -75,6 +75,9 @@ impl FileManager {
         let text = match line {
             Line::Portable(i) => {
                 let m = &self.chat.messages[i];
+                if m.kind.as_deref() == Some("context_compaction") {
+                    return wrap.child(caption(m.content.clone())).into_any_element();
+                }
                 pictures.extend(
                     crate::chat_pictures::portable(m)
                         .filter_map(|item| serde_json::from_value(item.clone()).ok()),
@@ -115,6 +118,13 @@ impl FileManager {
                     t.error.clone().unwrap_or_default(),
                     None,
                 )
+            }
+            Line::Compacted => {
+                return wrap
+                    .child(caption(
+                        "Earlier messages were summarized. Your Chat history is still available.",
+                    ))
+                    .into_any_element();
             }
             Line::Working(i) => {
                 let t = &self.chat.turns[i];

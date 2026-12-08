@@ -284,9 +284,20 @@ impl HostClient {
             choice,
         })
     }
-    pub fn compact_chat(&self, scope: Option<String>, chat: String) -> io::Result<TurnRecord> {
-        self.call(Command::CompactChat { id: Uuid::new_v4(), scope, chat })
+    pub fn compact_chat(
+        &self,
+        scope: Option<String>,
+        chat: String,
+        instructions: Option<String>,
+    ) -> io::Result<TurnRecord> {
+        self.call(Command::CompactChat {
+            id: Uuid::new_v4(),
+            scope,
+            chat,
+            instructions,
+        })
     }
+
     pub fn set_model_reasoning(&self, scope: String, chat: Option<String>, expected: amplefile_engine::ModelChoice, level: String) -> io::Result<()> {
         self.call(Command::SetModelReasoning { id: Uuid::new_v4(), scope, chat, expected, level })
     }

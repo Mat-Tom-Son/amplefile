@@ -14,6 +14,7 @@ pub enum Line {
     Reply(usize),
     Error(usize),
     Working(usize),
+    Compacted,
     Tool(usize, usize),
     Question,
 }
@@ -50,7 +51,8 @@ impl Transcript {
         self.portable = messages
             .iter()
             .enumerate()
-            .filter(|(_, m)| matches!(m.role.as_str(), "user" | "assistant"))
+            .filter(|(_, m)| matches!(m.role.as_str(), "user" | "assistant")
+                || m.kind.as_deref() == Some("context_compaction"))
             .map(|(i, _)| i)
             .collect();
         self.pictures = messages
@@ -75,7 +77,12 @@ impl Transcript {
         self.tail.clear();
         let mut question = false;
         for (i, t) in turns.iter().enumerate() {
-            if !self.persisted.contains(&t.user_message_id()) {
+            if t.compaction && t.status == amplefile_engine::TurnStatus::Succeeded
+                && !self.persisted.contains(&t.assistant_message_id())
+            {
+                self.tail.push(Line::Compacted);
+            }
+            if !t.compaction && !self.persisted.contains(&t.user_message_id()) {
                 self.tail.push(Line::Prompt(i));
             }
             if !t.reply.is_empty() && !self.persisted.contains(&t.assistant_message_id()) {
@@ -84,7 +91,7 @@ impl Transcript {
             if t.error.is_some() {
                 self.tail.push(Line::Error(i));
             }
-            if !t.status.is_terminal() && t.reply.is_empty() {
+            if !t.status.is_terminal() && t.reply.is_empty() && !t.compaction {
                 self.tail.push(Line::Working(i));
             }
         }
