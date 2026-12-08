@@ -1,5 +1,7 @@
 //! Measure just the public Settings and window surfaces, from a private display.
 use super::*;
+const SURFACE_SAMPLE: (i16, i16) = (565, 609);
+const PANEL_SAMPLE: (i16, i16) = (1100, 580);
 fn focus(id: u32) -> Result<()> {
     xd(&["windowactivate", "--sync", &id.to_string()])
 }
@@ -42,7 +44,12 @@ fn capture(id: u32, out: &Path, label: &str) -> Result<Value> {
 }
 fn observed(d: &Display, id: u32, colors: [u32; 2], out: &Path, label: &str) -> Result<Value> {
     focus(id)?;
-    let sample = || -> Result<[u32; 2]> { Ok([d.pixel(id, 565, 609)?, d.pixel(id, 1100, 490)?]) };
+    let sample = || -> Result<[u32; 2]> {
+        Ok([
+            d.pixel(id, SURFACE_SAMPLE.0, SURFACE_SAMPLE.1)?,
+            d.pixel(id, PANEL_SAMPLE.0, PANEL_SAMPLE.1)?,
+        ])
+    };
     if let Err(err) = wait(|| Ok(sample()? == colors), label) {
         let _ = capture(id, out, &format!("failed-{label}"));
         return Err(format!(
@@ -192,7 +199,7 @@ pub fn measure(binary: &Path, out: &Path) -> Result<()> {
             format!("Observed file row pitches {standard_pitch} and {compact_pitch}").into(),
         );
     }
-    let report = json!({"schemaVersion":1,"desktopSha256":sha(binary)?,"windowManager":wm,"fileClientPixels":[1280,800],"sampleCoordinates":[[565,609],[1100,490]],"standardRowPitch":standard_pitch,"compactRowPitch":compact_pitch,"frames":frames});
+    let report = json!({"schemaVersion":1,"desktopSha256":sha(binary)?,"windowManager":wm,"fileClientPixels":[1280,800],"sampleCoordinates":[SURFACE_SAMPLE,PANEL_SAMPLE],"standardRowPitch":standard_pitch,"compactRowPitch":compact_pitch,"frames":frames});
     fs::write(out.join("raw.json"), serde_json::to_vec_pretty(&report)?)?;
     focus(first)?;
     xd(&["key", "ctrl+q"])?;
