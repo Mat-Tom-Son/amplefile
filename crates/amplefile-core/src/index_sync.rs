@@ -231,11 +231,6 @@ fn finish_content(
     .map_err(sql)?;
     Ok(())
 }
-struct ObservedFile {
-    path: PathBuf,
-    info: std::fs::Metadata,
-}
-
 struct Sync<'a, 's> {
     db: &'a Connection,
     transaction: Option<Transaction<'a>>,
@@ -245,7 +240,6 @@ struct Sync<'a, 's> {
     now: String,
     visited: usize,
     files: usize,
-    observed: Vec<ObservedFile>,
     complete: bool,
     walk_stopped_by: Option<&'static str>,
     chats_complete: bool,
@@ -360,21 +354,29 @@ impl Sync<'_, '_> {
                 DiskType::RegularFile => {
                     self.files += 1;
                     let name_in_index = path_text(&path)?;
-                    self.db
-                        .execute("INSERT INTO seen_files VALUES (?)", [name_in_index])
-                        .map_err(sql)?;
                     #[cfg(target_os = "macos")]
-                    if stat.st_flags & 0x40000000 != 0 {
-                        continue;
-                    }
-                    let Ok(file) = file_at(dir, name) else {
+                    let online_only = stat.st_flags & 0x40000000 != 0;
+                    #[cfg(not(target_os = "macos"))]
+                    let online_only = false;
+                    let (id, size, mtime) = if online_only {
+                        (None, None, None)
+                    } else if let Ok(file) = file_at(dir, name) {
+                        let info = file.metadata()?;
+                        (
+                            Some(identity(&info)),
+                            Some(info.len() as i64),
+                            Some(info.mtime() as f64 * 1000. + info.mtime_nsec() as f64 / 1e6),
+                        )
+                    } else {
                         self.complete = false;
-                        continue;
+                        (None, None, None)
                     };
-                    self.observed.push(ObservedFile {
-                        path,
-                        info: file.metadata()?,
-                    });
+                    self.db
+                        .prepare_cached(
+                            "INSERT INTO seen_files(path,identity,size,mtime) VALUES (?,?,?,?)",
+                        )
+                        .and_then(|mut stmt| stmt.execute(params![name_in_index, id, size, mtime]))
+                        .map_err(sql)?;
                 }
                 _ => {}
             }
@@ -384,26 +386,48 @@ impl Sync<'_, '_> {
         }
         Ok(())
     }
-    fn compare_files(&mut self) -> io::Result<Vec<PathBuf>> {
-        let observed = std::mem::take(&mut self.observed);
-        let mut reading = Vec::new();
-        let mut files = observed.into_iter();
-        while files.len() > 0 {
+    fn compare_files(&mut self) -> io::Result<usize> {
+        let mut to_read = 0;
+        let mut offset = 0i64;
+        loop {
             self.check_running()?;
+            let observed = self
+                .db
+                .prepare_cached(
+                    "SELECT rowid,path,identity,size,mtime FROM seen_files
+                 WHERE rowid>? AND identity IS NOT NULL ORDER BY rowid LIMIT ?",
+                )
+                .map_err(sql)?
+                .query_map(params![offset, COMPARE_SLICE as u32], |row| {
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, i64>(3)?,
+                        row.get::<_, f64>(4)?,
+                    ))
+                })
+                .map_err(sql)?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(sql)?;
+            if observed.is_empty() {
+                break;
+            }
             self.start_slice()?;
-            for ObservedFile { path, info } in files.by_ref().take(COMPARE_SLICE) {
-                let name = path_text(&path)?;
-                let id = identity(&info);
-                if self.reader_tries(name, &id)?.is_none() {
+            for (row, path, id, size, mtime) in observed {
+                offset = row;
+                let Some(tries) = self.reader_tries(&path, &id)? else {
                     continue;
-                }
-                let mtime = info.mtime() as f64 * 1000. + info.mtime_nsec() as f64 / 1e6;
-                self.db.execute(
+                };
+                self.db.prepare_cached(
                     "INSERT INTO files(path,size,mtime_ms,identity,status) VALUES(?,?,?,?,'pending')
-                     ON CONFLICT(path) DO UPDATE SET status='pending'",
-                    params![name, info.len() as i64, mtime, id],
-                ).map_err(sql)?;
-                reading.push(path);
+                     ON CONFLICT(path) DO UPDATE SET status='pending'"
+                ).and_then(|mut stmt| stmt.execute(params![path, size, mtime, id])).map_err(sql)?;
+                self.db
+                    .prepare_cached("UPDATE seen_files SET tries=? WHERE rowid=?")
+                    .and_then(|mut stmt| stmt.execute(params![tries, row]))
+                    .map_err(sql)?;
+                to_read += 1;
             }
             self.commit()?;
         }
@@ -421,28 +445,38 @@ impl Sync<'_, '_> {
                 }
             }
         }
-        Ok(reading)
+        Ok(to_read)
     }
 
-    fn read_files(
-        &mut self,
-        paths: Vec<PathBuf>,
-        progress: &mut progress::Pass<'_>,
-    ) -> io::Result<()> {
-        let already_read = self.files - paths.len();
-        if !paths.is_empty() {
-            progress.phase_at(IndexPhase::ReadingFiles, Some(self.files), already_read);
+    fn read_files(&mut self, to_read: usize, progress: &mut progress::Pass<'_>) -> io::Result<()> {
+        if to_read == 0 {
+            return Ok(());
         }
-        for (i, path) in paths.into_iter().enumerate() {
+        let mut done = self.files - to_read;
+        progress.phase_at(IndexPhase::ReadingFiles, Some(self.files), done);
+        let mut read = self
+            .db
+            .prepare(
+                "SELECT path,identity,tries FROM seen_files WHERE tries IS NOT NULL ORDER BY rowid",
+            )
+            .map_err(sql)?;
+        let mut rows = read.query([]).map_err(sql)?;
+        while let Some(row) = rows.next().map_err(sql)? {
             self.check_running()?;
-            match self.policy.file(&path) {
+            let path: String = row.get(0).map_err(sql)?;
+            let id: String = row.get(1).map_err(sql)?;
+            let tries: u32 = row.get(2).map_err(sql)?;
+            match self.policy.file(Path::new(&path)) {
                 Ok(file) => {
-                    self.file(file, path_text(&path)?)?;
-                    self.commit()?;
+                    self.file(file, &path, &id, tries)?;
+                    if self.transaction.is_some() {
+                        self.commit()?;
+                    }
                 }
                 Err(_) => self.complete = false,
             }
-            progress.advance(already_read + i + 1);
+            done += 1;
+            progress.advance(done);
         }
         Ok(())
     }
@@ -450,17 +484,17 @@ impl Sync<'_, '_> {
         let path_kind = kind(Path::new(path));
         let previous = self
             .db
-            .query_row(
+            .prepare_cached(
                 "SELECT status,reader_version,reader_tries FROM files WHERE path=? AND identity=?",
-                params![path, id],
-                |r| {
-                    Ok((
-                        r.get::<_, String>(0)?,
-                        r.get::<_, u32>(1)?,
-                        r.get::<_, u32>(2)?,
-                    ))
-                },
             )
+            .map_err(sql)?
+            .query_row(params![path, id], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, u32>(1)?,
+                    r.get::<_, u32>(2)?,
+                ))
+            })
             .optional()
             .map_err(sql)?;
         if previous.as_ref().is_some_and(|p| {
@@ -510,12 +544,12 @@ impl Sync<'_, '_> {
         Ok(true)
     }
 
-    fn file(&mut self, mut file: File, path: &str) -> io::Result<()> {
+    fn file(&mut self, mut file: File, path: &str, id: &str, mut tries: u32) -> io::Result<()> {
         let info = file.metadata()?;
-        let id = identity(&info);
-        let Some(mut tries) = self.reader_tries(path, &id)? else {
+        if identity(&info) != id {
+            self.complete = false;
             return Ok(());
-        };
+        }
         let format = reader::format(Path::new(path));
         let path_kind = kind(Path::new(path));
         let export = Path::new(path)
@@ -995,7 +1029,10 @@ fn run_pass(
     progress: &mut progress::Pass<'_>,
 ) -> io::Result<bool> {
     let db = open_db(scope, state, true)?.ok_or_else(|| invalid("Missing Smart Search index."))?;
-    db.execute_batch("CREATE TEMP TABLE seen_files(path TEXT PRIMARY KEY); CREATE TEMP TABLE seen_chats(id TEXT PRIMARY KEY);").map_err(sql)?;
+    db.execute_batch(
+        "CREATE TEMP TABLE seen_files(path TEXT PRIMARY KEY, identity TEXT, size INTEGER, mtime REAL, tries INTEGER);
+         CREATE TEMP TABLE seen_chats(id TEXT PRIMARY KEY);"
+    ).map_err(sql)?;
     let tx = Transaction::new_unchecked(&db, TransactionBehavior::Immediate).map_err(sql)?;
     let pictures = !scope.agent_chats
         && preferences(scope.state_lease()?)?
@@ -1044,14 +1081,17 @@ fn run_pass(
         now: date(SystemTime::now()),
         visited: 0,
         files: 0,
-        observed: Vec::new(),
         complete: true,
         walk_stopped_by: None,
         chats_complete: true,
     };
     sync.commit()?;
     if !scope.agent_chats {
+        // The walk writes only the temporary table, so lexical queries can
+        // keep using the committed index during enumeration.
+        sync.transaction = Some(db.unchecked_transaction().map_err(sql)?);
         sync.walk(&scope.root, Path::new(""), &mut Vec::new(), 0)?;
+        sync.commit()?;
         let reading = sync.compare_files()?;
         sync.read_files(reading, progress)?;
     }
@@ -1127,6 +1167,54 @@ mod tests {
         assert!(finished.last_sync_at.is_some());
         assert!(!finished.indexing_now);
         assert!(finished.progress.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn a_file_replaced_after_enumeration_waits_for_the_next_index_pass() -> io::Result<()> {
+        let fixture = tempfile::tempdir()?;
+        let state = fixture.path().join("profile");
+        let root = fixture.path().join("Project");
+        std::fs::create_dir(&root)?;
+        let folder = Registry::connect(&state, &root)?;
+        set_smart_search_enabled(&state, &folder, true)?;
+        let note = root.join("notes.txt");
+        std::fs::write(&note, "before enumeration")?;
+        std::fs::write(root.join("stable.txt"), "amber gannet")?;
+        let changed = Cell::new(false);
+        let replace = || {
+            if !changed.get() {
+                let status = smart_search_status(&state, &folder).expect("read index progress");
+                if let Some(progress) = status.progress
+                    && progress.phase == IndexPhase::ReadingFiles
+                {
+                    assert_eq!(progress.total, Some(2));
+                    assert_eq!(progress.done, 0);
+                    assert_eq!(
+                        smart_search(&state, &folder, "gannet", 8)
+                            .expect("recall during refresh")
+                            .coverage["running"],
+                        true,
+                    );
+                    std::fs::write(&note, "after enumeration").expect("replace queued file");
+                    changed.set(true);
+                }
+            }
+            false
+        };
+        refresh_watching(&state, &folder, &mut |_| {}, &replace)?;
+        assert!(changed.get());
+        assert_eq!(smart_search(&state, &folder, "gannet", 8)?.hits.len(), 1);
+        assert!(
+            smart_search(&state, &folder, "enumeration", 8)?
+                .hits
+                .is_empty()
+        );
+
+        refresh_smart_search(&state, &folder)?;
+        let found = smart_search(&state, &folder, "enumeration", 8)?;
+        assert_eq!(found.hits.len(), 1);
+        assert!(found.hits[0].excerpt.contains("after enumeration"));
         Ok(())
     }
 
