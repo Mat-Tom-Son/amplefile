@@ -79,7 +79,7 @@ Rename and New Connected Folder open in the file window with the Name field focu
 
 On Linux, a file’s **Open With** menu lists its associated applications with the default first and uses the desktop’s icon theme. **Other Application…** opens the system file picker for a desktop entry or executable. AmpleFile opens the selected file with the chosen application.
 
-An open Worker Chat shows its title, conversation and message box. Back returns to the Info or History view it opened from. The folder message box keeps its own draft while the Chat is open. The Chat title switches to another Chat in the same Connected Folder.
+An open Worker Chat shows its title, conversation and message box. Back returns to the Info or History view it opened from. The folder message box keeps its own draft while the Chat is open. The Chat title switches to another Chat in the same Connected Folder. Home, End, Page Up and Page Down move through the focused transcript. **Latest** returns to the newest reply after scrolling back.
 
 The transcript shows the request’s Work progress, including its checklist,
 delegated Workers and selected result files. When delegated results are ready

@@ -99,6 +99,7 @@ def main():
     modes.add_argument("--single-choice", action="store_true", help="submit a native question by clicking a choice")
     modes.add_argument("--panel-history", action="store_true", help="remember History across folder changes and relaunch")
     modes.add_argument("--folder-size", action="store_true", help="check automatic, partial, cached and failed folder sizes")
+    modes.add_argument("--transcript-navigation", action="store_true", help="navigate a long Chat with the wheel and keyboard")
     modes.add_argument("--steps", action="store_true", help="check the saved reply's work steps")
     modes.add_argument("--acp-peer", type=Path, help="check Context with the harness_protocols fixture")
     modes.add_argument("--interrupted-reply", action="store_true", help="continue an interrupted reply")
@@ -260,6 +261,33 @@ def main():
                 (output / "receipt.json").write_text(json.dumps({
                     "finding": "FE-PANEL-076" if options.single_choice else "FE-PANEL-074", "window": [1280, 800], "states": observed,
                     "answer": answer,
+                }, indent=2) + "\n")
+                return
+            if options.transcript_navigation:
+                with transcript.open("a") as log:
+                    for number in range(1, 2001):
+                        log.write(json.dumps({
+                            "id": f"entry-{number}", "role": "assistant",
+                            "content": ("First saved reply" if number == 1 else
+                                        "Last saved reply" if number == 2000 else f"Reply number {number}"),
+                            "createdAt": "2026-01-01T12:01:00Z",
+                        }) + "\n")
+                display.key("Control_L+r", "Control_L+r")
+                select_folder_chat(parent, "Brief Review")
+                visible("navigation-open", ["Last saved reply"])
+                for _ in range(4):
+                    display.click(1110, 480, button=4)
+                visible("away-from-latest", ["Latest"])
+                click("Latest")
+                visible("follow-latest", ["Last saved reply"])
+                display.click(1030, 655)
+                display.key("Home")
+                visible("first-reply", ["First saved reply"])
+                display.key("End")
+                visible("keyboard-latest", ["Last saved reply"])
+                (output / "receipt.json").write_text(json.dumps({
+                    "finding": ["FE-PANEL-068", "FE-PANEL-083"], "window": [1280, 800],
+                    "states": observed, "savedMessages": 2000,
                 }, indent=2) + "\n")
                 return
             if options.folder_size:

@@ -30,19 +30,23 @@ impl FileManager {
             .min_h_0()
             .key_context("ChatTranscript")
             .track_focus(&focus)
-            .on_action(cx.listener(|this, _: &FirstMessage, _, cx| {
+            .on_action(cx.listener(|this, _: &FirstMessage, w, cx| {
+                this.chat.transcript.focus.focus(w);
                 this.chat.transcript.first();
                 cx.notify();
             }))
-            .on_action(cx.listener(|this, _: &LastMessage, _, cx| {
+            .on_action(cx.listener(|this, _: &LastMessage, w, cx| {
+                this.chat.transcript.focus.focus(w);
                 this.chat.transcript.end();
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &PageUpMessages, w, cx| {
+                this.chat.transcript.focus.focus(w);
                 this.chat.transcript.page(-w.viewport_size().height * 0.65);
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &PageDownMessages, w, cx| {
+                this.chat.transcript.focus.focus(w);
                 this.chat.transcript.page(w.viewport_size().height * 0.65);
                 cx.notify();
             }));

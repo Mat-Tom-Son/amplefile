@@ -49,3 +49,5 @@ An unreadable folder shows **Couldn’t measure** and **Try Again**. Restoring a
 After measuring two folders, the driver changes the first folder’s contents while the second is selected. Returning to the first shows its cached size. [Session cache receipt](cached-size.json)
 
 The Info journey also selects a search result and checks its size and the same-folder Versions view. [Search result receipt](search-result-info.json)
+
+Pass `--transcript-navigation` to open a Chat with 2,000 saved replies. Home and End move between the first and last replies without leaving transcript focus. [Keyboard receipt](transcript-keys.json)
