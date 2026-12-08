@@ -527,7 +527,13 @@ mod tests {
         engine.set_image_provider_key("google", None).unwrap();
         assert!(engine.key_for_picture("google").unwrap().is_none());
         assert_eq!(
-            read(&super::super::account(&state, "google")).unwrap(),
+            read(
+                &super::super::record(&state, "google")
+                    .unwrap()
+                    .unwrap()
+                    .account
+            )
+            .unwrap(),
             None
         );
         assert!(
