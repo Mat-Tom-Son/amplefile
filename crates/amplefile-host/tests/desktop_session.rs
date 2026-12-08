@@ -1422,6 +1422,24 @@ done
     })?;
     assert!(renamed["safetyCheckpointId"].is_string());
     assert_eq!(fs::read(folder.join("window-name.txt"))?, b"rename me during this turn");
+    let sub = folder.join("Inbox");
+    fs::create_dir(&sub)?;
+    let moved = act(&cli, folder_id, FolderAct::Move {
+        path: "window-name.txt".into(),
+        to: "Inbox".into(),
+    })?;
+    assert!(moved["safetyCheckpointId"].is_string());
+    let placed = sub.join("window-name.txt");
+    let moved = window.window_action(WindowAction::Paste {
+        sources: vec![placed.clone()], destination: folder.clone(), cut: true,
+    })?;
+    assert_eq!(moved["moved"], serde_json::json!([folder.join("window-name.txt")]));
+    assert!(!placed.exists());
+    assert_busy(window.window_action(WindowAction::Paste {
+        sources: vec![folder.join("window-name.txt")], destination: home.clone(), cut: true,
+    }).unwrap_err());
+    assert!(folder.join("window-name.txt").is_file());
+    assert!(!home.join("window-name.txt").exists());
     assert_eq!(window.get(worker)?.status, TurnStatus::Running);
     stop_worker(worker)?;
 

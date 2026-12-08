@@ -858,7 +858,7 @@ pub fn rename_entry(
     relocate(state, folder, path, &to, true)
 }
 /// Same-folder moves preserve the original filesystem entry and carry a targeted
-/// inverse. The host holds its active-work fence from admission through effect.
+/// inverse, even while a Worker turn is running.
 pub fn move_entry(
     state: &Path,
     folder: &ConnectedFolder,

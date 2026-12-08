@@ -132,11 +132,13 @@ impl Server {
                 data
             }
             FolderAct::History(act) => self.history(f, act, parent)?,
-            FolderAct::Move { path, to } => self.with_settled(f, || {
+            FolderAct::Move { path, to } => {
                 let mut row = json!(amplefile_core::move_entry(&self.root, f, &path, &to)?);
-                row.as_object_mut().unwrap().remove("priorName");
-                Ok(row)
-            })?,
+                if let Some(fields) = row.as_object_mut() {
+                    fields.remove("priorName");
+                }
+                row
+            }
             FolderAct::RenameFolder(name) => {
                 let renamed = amplefile_core::rename_connected_folder(&self.root, f, &name)?;
                 return Ok(json!({"connectedFolder":folder_ref(&renamed),"priorName":f.name}));
