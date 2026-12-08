@@ -1065,7 +1065,16 @@ fn scenario(evidence: &Path) -> Result<()> {
         drag_between(None, center(&file)?, center(&composer)?)?;
         accessibility.find(atspi::Role::Button, "Remove DESIGN.md")?;
         capture(&id, evidence, "attached-file.png")?;
-        xd(&["key", "ctrl+l"])?;
+        let composer = accessibility.find_when(
+            atspi::Role::Entry,
+            "Work on this file",
+            atspi::in_active_window,
+        )?;
+        composer.grab_focus(&accessibility.bus)?;
+        wait_until(
+            || composer.is_focused(&accessibility.bus).unwrap_or(false),
+            "the file-specific Worker composer has focus",
+        )?;
         xd(&["type", "Echo this test message"])?;
         wait_until(
             || {
