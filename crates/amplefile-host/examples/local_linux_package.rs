@@ -25,6 +25,7 @@ fn deb(stage: &Path, work: &Path, artifact: &Path, id: &str) -> Result<()> {
         "amplefile-document-reader",
         "amplefile-index-worker",
         "amplefile-wayland",
+        "node-runtime/bin/node",
     ] {
         scan.arg("-e").arg(stage.join("opt").join(NAME).join(name));
     }
@@ -61,6 +62,15 @@ fn deb(stage: &Path, work: &Path, artifact: &Path, id: &str) -> Result<()> {
     );
 
     put(&stage.join("DEBIAN/control"), control.as_bytes())?;
+    // The package manager owns the preview command and removes it with the DEB.
+    // It never needs a maintainer script that changes the system's CLI or MIME defaults.
+    let command = stage.join("usr/bin/amplefile-native");
+    fs::remove_file(&command)?;
+    fs::write(
+        &command,
+        include_bytes!("../../../packaging/native/amplefile-native.sh"),
+    )?;
+    fs::set_permissions(command, fs::Permissions::from_mode(0o755))?;
     checked(
         Command::new("dpkg-deb")
             .args(["--root-owner-group", "-Zzstd", "-z7", "--build"])
