@@ -1,5 +1,19 @@
 use super::*;
-use crate::folder_panel::SidebarChat;
+use crate::{
+    appearance::rgb,
+    chat::PanelTab,
+    controls::{Button, ControlFeedback},
+    folder_panel::SidebarChat,
+    views::{
+        ACTIVE, BLUE, SIDE, button, caption, column, icon, row, selection_marker, styled_glyph,
+    },
+};
+use gpui::{Div, SharedString, Stateful, div};
+use gpui_component::{
+    Disableable,
+    menu::{ContextMenuExt, DropdownMenu},
+    tooltip::Tooltip,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 

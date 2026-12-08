@@ -30,6 +30,18 @@ impl Delivery {
         self.queue.draft.is_some()
     }
 
+    fn queued(&self) -> Option<&QueuedMessage> {
+        self.queue.draft.as_ref()
+    }
+
+    fn version(&self) -> QueueVersion {
+        self.queue.version
+    }
+
+    fn pending(&self) -> bool {
+        self.editing || self.steering
+    }
+
     fn refresh(&mut self, snapshot: ChatQueue) -> bool {
         if self.queue == snapshot {
             return false;
@@ -229,7 +241,7 @@ impl FileManager {
         let Some(after) = self.chat.running() else {
             return;
         };
-        let previous = self.chat.delivery.queue.draft.as_ref();
+        let previous = self.chat.delivery.queued();
         let content = previous.map_or_else(
             || text.clone(),
             |queued| format!("{}\n{text}", queued.content),
@@ -260,14 +272,12 @@ impl FileManager {
     pub(super) fn stoppable_queue_version(&self) -> Option<QueueVersion> {
         self.chat
             .delivery
-            .queue
-            .draft
-            .as_ref()
-            .map(|_| self.chat.delivery.queue.version)
+            .queued()
+            .map(|_| self.chat.delivery.version())
     }
 
     pub(super) fn edit_queued_message(&mut self, window: &Window, cx: &mut Context<Self>) {
-        if self.chat.delivery.queue.draft.is_some() {
+        if self.chat.delivery.has_queued() {
             self.edit_queue(None, None, window.window_handle(), cx);
         }
     }
@@ -288,7 +298,7 @@ impl FileManager {
         let chat = self.chat.id.clone();
         let state = self.state.clone();
         let generation = self.chat.generation;
-        let version = self.chat.delivery.queue.version;
+        let version = self.chat.delivery.version();
         let key = (scope.clone(), chat.clone());
         self.chat.delivery.editing = true;
         let update = cx.background_executor().spawn(async move {
@@ -376,7 +386,7 @@ impl FileManager {
     }
 
     pub(super) fn delivery_input(&self, input: Div, mentions: bool, cx: &Context<Self>) -> Div {
-        let queued = self.chat.delivery.queue.draft.is_some() && !self.chat.has_message;
+        let queued = self.chat.delivery.has_queued() && !self.chat.has_message;
         input
             .key_context("ChatComposer")
             .capture_action(
@@ -413,7 +423,7 @@ impl FileManager {
         let text = self.chat.input.read(cx).value();
         let can_steer = self.can_steer(&text);
         let can_queue = self.can_queue();
-        let busy = self.chat.delivery.editing || self.chat.delivery.steering;
+        let busy = self.chat.delivery.pending();
         if !can_steer && !can_queue {
             return Some(crate::views::caption(
                 "Send this draft after the current work finishes.",
@@ -466,9 +476,11 @@ impl FileManager {
                 }),
         )
     }
+}
 
+impl Delivery {
     pub(super) fn queued_message(&self, cx: &Context<Self>) -> Option<Div> {
-        let queue = &self.chat.delivery.queue;
+        let queue = &self.queue;
         let message = queue.draft.as_ref()?;
         let label = if queue.held {
             "Held After Stop"
@@ -508,7 +520,7 @@ impl FileManager {
                         .label("Edit")
                         .compact()
                         .tooltip("Return to Message Box")
-                        .disabled(self.chat.delivery.editing)
+                        .disabled(self.editing)
                         .on_click(cx.listener(|v, _, w, cx| v.edit_queued_message(w, cx))),
                 ),
         )

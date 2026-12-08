@@ -1,12 +1,8 @@
-#[path = "chat_views.rs"]
-mod chat_views;
-#[path = "sidebar_chats.rs"]
-pub(crate) mod sidebar_chats;
 #[path = "inspector.rs"]
 mod inspector;
 #[path = "trash_contents.rs"]
 mod trash_contents;
-use crate::controls::{ControlFeedback, icon_button, text_button};
+use crate::controls::{Button, ControlFeedback, icon_button, text_button};
 use super::chat::PanelTab;
 use super::places::{bytes, date, kind_label};
 use super::*;
@@ -15,26 +11,24 @@ use amplefile_core::EntryKind;
 use gpui::{
     ClickEvent, Div, ElementId, FontWeight, SharedString, Stateful, div, svg, uniform_list,
 };
-use gpui_component::{Disableable as _, Placement};
-use crate::controls::Button;
 use gpui_component::menu::{ContextMenuExt, DropdownMenu};
-use gpui_component::popover::Popover;
+use gpui_component::{Disableable as _, Placement};
 use gpui_component::{input::Input, tooltip::Tooltip};
 
-const SIDE: u32 = 0x27272a;
+pub(super) const SIDE: u32 = 0x27272a;
 const MAIN: u32 = 0x202024;
 const INSPECT: u32 = 0x19191d;
 const LINE: u32 = 0x37373c;
 const TEXT: u32 = 0xf1f1f3;
-const MUTED: u32 = 0xaaaab4;
-const CONTROL: u32 = 0x2e2e33;
-const ACTIVE: u32 = 0x46464c;
-const BLUE: u32 = 0x55adff;
+pub(super) const MUTED: u32 = 0xaaaab4;
+pub(super) const CONTROL: u32 = 0x2e2e33;
+pub(super) const ACTIVE: u32 = 0x46464c;
+pub(super) const BLUE: u32 = 0x55adff;
 
-fn row() -> Div {
+pub(super) fn row() -> Div {
     div().flex().items_center()
 }
-fn column() -> Div {
+pub(super) fn column() -> Div {
     div().flex().flex_col()
 }
 
@@ -51,14 +45,14 @@ pub(super) fn with_separator(pane: Div, edge: Placement) -> Div {
     };
     pane.child(line)
 }
-fn icon(name: &'static str, pixels: f32, color: u32) -> impl IntoElement {
+pub(super) fn icon(name: &'static str, pixels: f32, color: u32) -> impl IntoElement {
     svg()
         .path(name)
         .size(px(pixels))
         .flex_shrink_0()
         .text_color(rgb(color))
 }
-fn button(
+pub(super) fn button(
     id: impl Into<ElementId>,
     label: &'static str,
     glyph: &'static str,
@@ -76,7 +70,7 @@ fn tint(color: u32, target: u32, amount: u32) -> u32 {
 pub(super) fn glyph(folder: bool, connected: bool, n: f32) -> Div {
     styled_glyph(folder, connected, None, n)
 }
-fn styled_glyph(
+pub(super) fn styled_glyph(
     folder: bool,
     connected: bool,
     style: Option<&crate::folder_panel::FolderStyle>,
@@ -172,7 +166,7 @@ fn worker_change_dot(index:usize,selected:bool) -> Stateful<Div> {
         .bg(if selected {gpui::rgb(crate::appearance::selection_text())} else {rgb(BLUE)})
         .tooltip(|w,cx|Tooltip::new("Changed by the Worker").build(w,cx))
 }
-fn selection_marker(active: bool) -> u32 {
+pub(super) fn selection_marker(active: bool) -> u32 {
     if active { ACTIVE } else { SIDE }
 }
 

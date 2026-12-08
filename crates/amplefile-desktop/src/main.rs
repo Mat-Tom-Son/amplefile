@@ -11,8 +11,10 @@ mod chat_interruptions;
 mod chat_lifecycle;
 mod chat_mentions;
 mod chat_pictures;
+mod chat_prose;
 mod chat_steps;
 mod chat_updates;
+mod chat_views;
 mod chat_work;
 mod child_chats;
 mod commands;
@@ -51,6 +53,7 @@ mod recents;
 mod search;
 mod settings;
 mod shortcuts;
+mod sidebar_chats;
 mod smart_search;
 #[cfg(target_os = "macos")]
 mod status_item;

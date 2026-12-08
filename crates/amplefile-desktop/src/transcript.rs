@@ -1,5 +1,3 @@
-#[path = "chat_prose.rs"]
-pub(super) mod prose;
 use super::*;
 use amplefile_core::ChatMessage;
 use amplefile_engine::TurnRecord;
@@ -277,7 +275,7 @@ actions!(
     [FirstMessage, LastMessage, PageUpMessages, PageDownMessages]
 );
 pub fn bind(cx: &mut App) {
-    prose::bind(cx);
+    crate::chat_prose::bind(cx);
     cx.bind_keys([
         KeyBinding::new("home", FirstMessage, Some("ChatTranscript")),
         KeyBinding::new("end", LastMessage, Some("ChatTranscript")),

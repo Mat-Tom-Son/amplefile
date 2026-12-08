@@ -1,4 +1,14 @@
 use super::*;
+use crate::{
+    appearance::rgb,
+    chat::PanelTab,
+    controls::{Button, ControlFeedback, icon_button},
+    views::{ACTIVE, CONTROL, MUTED, caption, column, glyph, icon, row},
+};
+use gpui::{Div, FontWeight, SharedString, Stateful, div};
+use gpui_component::{
+    Disableable, input::Input, menu::DropdownMenu, popover::Popover, tooltip::Tooltip,
+};
 
 impl FileManager {
     pub(super) fn transcript(
@@ -124,7 +134,11 @@ impl FileManager {
         let mut steps = None;
         let latest = index + 1 == self.chat.transcript.message_count();
         let text = match line {
-            Line::Queued => return wrap.children(self.queued_message(cx)).into_any_element(),
+            Line::Queued => {
+                return wrap
+                    .children(self.chat.delivery.queued_message(cx))
+                    .into_any_element();
+            }
             Line::Portable(i) => {
                 let m = &self.chat.messages[i];
                 match m.kind.as_deref() {
@@ -254,8 +268,7 @@ impl FileManager {
             _ => false,
         };
         let links = saved_reply.then(|| self.reply_file_links(cx)).flatten();
-        let body =
-            crate::transcript::prose::message(&id, content.clone(), text_width, links, window, cx);
+        let body = crate::chat_prose::message(&id, content.clone(), text_width, links, window, cx);
         let surface = column()
             .flex_shrink_0()
             .when(user, |d| {

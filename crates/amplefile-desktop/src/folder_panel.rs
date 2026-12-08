@@ -53,7 +53,7 @@ pub struct FolderPanel {
     pub setup_offer: bool,
     pub prompt_busy: bool,
     pub chats: Vec<SidebarChat>,
-    pub sidebar_chats: crate::views::sidebar_chats::ChatList,
+    pub sidebar_chats: crate::sidebar_chats::ChatList,
     pub branches: crate::child_chats::Branches,
     pub styles: std::collections::HashMap<String, FolderStyle>,
     roots: Vec<(String, PathBuf)>,
@@ -72,7 +72,7 @@ const AUTOMATIONS_COLLAPSED: &str = "native-window/automations-collapsed.json";
 impl FolderPanel {
     pub fn new(state: &Path) -> Self {
         Self {
-            sidebar_chats: crate::views::sidebar_chats::ChatList::load(state),
+            sidebar_chats: crate::sidebar_chats::ChatList::load(state),
             templates_collapsed: preferences::read(&state.join(AUTOMATIONS_COLLAPSED))
                 .ok().flatten().unwrap_or_default(),
             ..Self::default()
