@@ -69,6 +69,37 @@ use std::{
 use uuid::Uuid;
 use wire::{Command, Request, Response};
 
+pub fn normalize_cli_request_id(value: &str) -> Result<Uuid, &'static str> {
+    let value = value.trim().to_ascii_lowercase();
+    value
+        .parse::<Uuid>()
+        .ok()
+        .filter(|id| {
+            id.hyphenated().to_string() == value
+                && matches!(value.as_bytes()[14], b'1'..=b'8')
+                && matches!(value.as_bytes()[19], b'8' | b'9' | b'a' | b'b')
+        })
+        .ok_or("--request-id must be a UUID.")
+}
+
+pub fn normalize_receipt_target(value: &str) -> Result<String, &'static str> {
+    let value = value.trim();
+    if let Ok(id) = normalize_cli_request_id(value) {
+        return Ok(id.to_string());
+    }
+    if value.len() <= 256
+        && !value.chars().any(char::is_control)
+        && let Some((prefix @ ("settings" | "work-ui"), suffix)) = value.split_once(':')
+        && !suffix.is_empty()
+    {
+        return Ok(match normalize_cli_request_id(suffix) {
+            Ok(id) => format!("{prefix}:{id}"),
+            Err(_) => value.to_owned(),
+        });
+    }
+    Err("Provide a UUID or a Settings or Work UI receipt id of up to 256 bytes.")
+}
+
 fn spawn_engine(mut command: Process, binary: &Path) -> io::Result<()> {
     let mut child = command.spawn().map_err(|error| {
         io::Error::new(
@@ -880,6 +911,8 @@ impl Server {
                 Response::from_result(Ok(()))
             },
             Command::Get{id}=>Response::from_result(self.engine.get(id)),
+                let target = normalize_receipt_target(&target)
+                    .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
             Command::List{chat_id}=>Response::from_result(self.engine.list(chat_id.as_deref())),
             Command::Stop{id,receipt_id,surface}=>self.perform(receipt_id,"chat.abort",surface,||self.engine.stop(id)),
             Command::Start { request, surface, expected, attachments, addressed_connected_folder_ids } => {

@@ -1160,6 +1160,18 @@ fn window_search_settings_write_the_released_marker_and_resume_its_index() -> io
         pictures: Some(false),
     })?;
     assert_eq!(config["pictures"], false);
+    let mixed_case = format!("  {}  ", receipt.to_string().to_ascii_uppercase());
+    assert_eq!(cli.receipt(Uuid::new_v4(), mixed_case)?, saved);
+    for invalid_target in [
+        "00000000-0000-0000-0000-000000000000",
+        "01010101-0101-4101-7101-010101010101",
+        "01010101-0101-9101-8101-010101010101",
+    ] {
+        assert!(
+            cli.receipt(Uuid::new_v4(), invalid_target).is_err(),
+            "{invalid_target}"
+        );
+    }
     assert_eq!(config["mode"], "on");
     let stopped = window.window_action(WindowAction::SetSmartSearchMaster { enabled: false })?;
     assert_eq!(stopped["enabled"], false);
