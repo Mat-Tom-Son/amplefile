@@ -3,7 +3,7 @@
 mod appearance;
 mod chat_edit;
 mod chat_queue;
-pub use chat_queue::{ChatQueue, QueueEdit, QueuedMessage, queue_event};
+pub use chat_queue::{ChatQueue, QueueEdit, QueueVersion, QueuedMessage, queue_event};
 mod desktop_lifetime;
 pub use desktop_lifetime::own_desktop_session;
 mod conversation;
@@ -676,8 +676,8 @@ impl Server {
                 })
             }
             Command::ReadChatQueue { folder, chat } => self.read_queue(folder, chat),
-            Command::EditChatQueue { folder, chat, expected_revision, draft } => {
-                Response::from_result(self.edit_queue(folder, chat, expected_revision, draft))
+            Command::EditChatQueue { folder, chat, expected, draft } => {
+                Response::from_result(self.edit_queue(folder, chat, expected, draft))
             }
             Command::PersonQuestions{folder,chat} => Response::from_result(Ok(self.engine.open_person_questions(folder.as_deref(), &chat))),
             Command::ModelPreferences=>Response::from_result(self.engine.saved_models()),
@@ -960,6 +960,7 @@ fn serve_with_owner(root: &Path, desktop_lease: Option<Arc<fs::File>>) -> io::Re
         desktop_detached: AtomicBool::new(false),
         peers: AtomicUsize::new(0),
     });
+    server.queue_changed();
     let owner = Arc::clone(&server);
     let scheduler = thread::Builder::new()
         .name("amplefile-automations".into())

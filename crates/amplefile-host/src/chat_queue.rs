@@ -24,10 +24,17 @@ pub struct QueuedMessage {
     pub addressed_connected_folder_ids: Vec<String>,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QueueVersion {
+    pub session: Uuid,
+    pub revision: u64,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatQueue {
-    pub revision: u64,
+    pub version: QueueVersion,
     pub draft: Option<QueuedMessage>,
     pub held: bool,
     pub error: Option<String>,
@@ -40,10 +47,32 @@ pub struct QueueEdit {
     pub conflict: bool,
 }
 
-#[derive(Default)]
 pub(super) struct Queues {
+    session: Uuid,
     rows: HashMap<(String, String), ChatQueue>,
     waiters: HashMap<(String, String), Uuid>,
+}
+
+impl Default for Queues {
+    fn default() -> Self {
+        Self {
+            session: Uuid::new_v4(),
+            rows: HashMap::new(),
+            waiters: HashMap::new(),
+        }
+    }
+}
+
+impl Queues {
+    fn empty(&self) -> ChatQueue {
+        ChatQueue {
+            version: QueueVersion {
+                session: self.session,
+                revision: 0,
+            },
+            ..ChatQueue::default()
+        }
+    }
 }
 
 impl HostClient {
@@ -58,13 +87,13 @@ impl HostClient {
         &self,
         folder: &str,
         chat: &str,
-        expected_revision: u64,
+        expected: QueueVersion,
         draft: Option<(Uuid, QueuedMessage)>,
     ) -> io::Result<QueueEdit> {
         self.call(Command::EditChatQueue {
             folder: folder.into(),
             chat: chat.into(),
-            expected_revision,
+            expected,
             draft,
         })
     }
@@ -95,7 +124,7 @@ impl Server {
                         .rows
                         .get(&(folder, chat))
                         .cloned()
-                        .unwrap_or_default()
+                        .unwrap_or_else(|| queues.empty())
                 }),
         )
     }
@@ -104,13 +133,14 @@ impl Server {
         self: &Arc<Self>,
         folder: String,
         chat: String,
-        expected: u64,
+        expected: QueueVersion,
         draft: Option<(Uuid, QueuedMessage)>,
     ) -> io::Result<QueueEdit> {
         let mut queues = self.chat_queues.lock().map_err(|_| unavailable())?;
         let key = (folder, chat);
-        let current = queues.rows.entry(key.clone()).or_default();
-        if current.revision != expected {
+        let empty = queues.empty();
+        let current = queues.rows.entry(key.clone()).or_insert(empty);
+        if current.version != expected {
             return Ok(QueueEdit {
                 current: current.clone(),
                 taken: None,
@@ -152,7 +182,7 @@ impl Server {
                 conflict: false,
             });
         }
-        current.revision += 1;
+        current.version.revision += 1;
         current.held = false;
         current.error = None;
         let mut current = current.clone();
@@ -217,8 +247,8 @@ impl Server {
                 continue;
             }
 
-            current.revision += 1;
-            let revision = current.revision;
+            current.version.revision += 1;
+            let revision = current.version.revision;
             let send = match settled {
                 Ok(Some(record)) if record.status == TurnStatus::Stopped => {
                     current.held = true;
@@ -247,11 +277,11 @@ impl Server {
             let Some(current) = queues.rows.get_mut(&key) else {
                 return;
             };
-            if current.revision != revision {
+            if current.version.revision != revision {
                 return;
             }
             current.draft = Some(draft);
-            current.revision += 1;
+            current.version.revision += 1;
             match result {
                 FollowUp::WaitFor(active) => {
                     task = active;
@@ -319,7 +349,7 @@ impl Server {
         }
     }
 
-    fn queue_changed(&self) {
+    pub(super) fn queue_changed(&self) {
         // The file is only a wake-up. The current revision and draft are read through IPC.
         if let Err(e) = fs::write(queue_event(&self.root), b"") {
             eprintln!("Could not announce a Chat queue change: {e}");

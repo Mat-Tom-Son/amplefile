@@ -713,7 +713,7 @@ impl FileManager {
         };
         let chat = self.chat.id.clone();
         let key = (scope.clone(), chat.clone());
-        let revision = self.stoppable_queue_revision();
+        let queue_version = self.stoppable_queue_version();
         let state = self.state.clone();
         let generation = self.chat.generation;
         let agent = self.agent;
@@ -721,8 +721,11 @@ impl FileManager {
         cx.notify();
         let stop = cx.background_executor().spawn(async move {
             let host = HostClient::connect(&state)?;
-            let taken =
-                revision.and_then(|rev| host.edit_chat_queue(&scope, &chat, rev, None).ok()?.taken);
+            let taken = queue_version.and_then(|version| {
+                host.edit_chat_queue(&scope, &chat, version, None)
+                    .ok()?
+                    .taken
+            });
             let stopped = if agent {
                 host.management(
                     Uuid::new_v4(),

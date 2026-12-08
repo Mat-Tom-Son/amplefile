@@ -44,7 +44,7 @@ pub enum Command {
     EditChatQueue {
         folder: String,
         chat: String,
-        expected_revision: u64,
+        expected: crate::QueueVersion,
         draft: Option<(Uuid, crate::QueuedMessage)>,
     },
     PersonQuestions {

@@ -1,7 +1,9 @@
 use super::*;
 use crate::{appearance::rgb, controls::Button};
 use amplefile_engine::TurnRecord;
-use amplefile_host::{ChatQueue, ConversationAct, HostClient, QueueEdit, QueuedMessage, Surface};
+use amplefile_host::{
+    ChatQueue, ConversationAct, HostClient, QueueEdit, QueueVersion, QueuedMessage, Surface,
+};
 use gpui::{Div, EntityInputHandler, KeyBinding, div};
 use gpui_component::Disableable;
 use std::io;
@@ -24,9 +26,24 @@ pub(super) struct Delivery {
 }
 
 impl Delivery {
-    fn observe(&mut self, snapshot: ChatQueue) {
-        if snapshot.revision >= self.queue.revision {
+    fn refresh(&mut self, snapshot: ChatQueue) -> bool {
+        if self.queue == snapshot {
+            return false;
+        }
+        if snapshot.version.session != self.queue.version.session
+            || snapshot.version.revision >= self.queue.version.revision
+        {
             self.queue = snapshot;
+            return true;
+        }
+        false
+    }
+
+    fn apply_edit(&mut self, snapshot: ChatQueue) {
+        // Only serial reads from the observer switch sessions. An edit reply can
+        // arrive after the observer has already seen the next host.
+        if snapshot.version.session == self.queue.version.session {
+            self.refresh(snapshot);
         }
     }
 }
@@ -38,33 +55,33 @@ impl FileManager {
         }
         let generation = self.chat.generation;
         let state = self.state.clone();
+        let setup_state = state.clone();
         let setup = cx.background_executor().spawn(async move {
-            let host = HostClient::launch(&state)?;
-            let event = amplefile_host::queue_event(&state);
+            HostClient::launch(&setup_state)?;
+            let event = amplefile_host::queue_event(&setup_state);
             let parent = event
                 .parent()
                 .ok_or_else(|| io::Error::other("Chat queue has no owner."))?;
             let watch = crate::folder_watch::Subscription::open(parent.to_path_buf(), false)?;
-            Ok::<_, io::Error>((host, event, watch))
+            Ok::<_, io::Error>((event, watch))
         });
         self.chat.delivery.watch = Some(cx.spawn(async move |view, cx| {
-            let Ok((host, event, watch)) = setup.await else {
+            let Ok((event, watch)) = setup.await else {
                 return;
             };
             loop {
-                let (host, scope, chat) = (host.clone(), scope.clone(), chat.clone());
+                let (state, scope, chat) = (state.clone(), scope.clone(), chat.clone());
                 let read = cx
                     .background_executor()
-                    .spawn(async move { host.chat_queue(&scope, &chat) })
+                    .spawn(async move { HostClient::connect(&state)?.chat_queue(&scope, &chat) })
                     .await;
                 let active = view.update(cx, |v, cx| {
                     if v.chat.generation != generation {
                         return false;
                     }
                     if let Ok(queue) = read
-                        && v.chat.delivery.queue != queue
+                        && v.chat.delivery.refresh(queue)
                     {
-                        v.chat.delivery.observe(queue);
                         cx.notify();
                     }
                     true
@@ -209,13 +226,13 @@ impl FileManager {
         );
     }
 
-    pub(super) fn stoppable_queue_revision(&self) -> Option<u64> {
+    pub(super) fn stoppable_queue_version(&self) -> Option<QueueVersion> {
         self.chat
             .delivery
             .queue
             .draft
             .as_ref()
-            .map(|_| self.chat.delivery.queue.revision)
+            .map(|_| self.chat.delivery.queue.version)
     }
 
     pub(super) fn edit_queued_message(&mut self, window: &Window, cx: &mut Context<Self>) {
@@ -240,11 +257,11 @@ impl FileManager {
         let chat = self.chat.id.clone();
         let state = self.state.clone();
         let generation = self.chat.generation;
-        let revision = self.chat.delivery.queue.revision;
+        let version = self.chat.delivery.queue.version;
         let key = (scope.clone(), chat.clone());
         self.chat.delivery.editing = true;
         let update = cx.background_executor().spawn(async move {
-            HostClient::connect(&state)?.edit_chat_queue(&scope, &chat, revision, draft)
+            HostClient::connect(&state)?.edit_chat_queue(&scope, &chat, version, draft)
         });
         cx.spawn(async move |view, cx| {
             let result = update.await;
@@ -257,7 +274,7 @@ impl FileManager {
                     match result {
                         Ok(QueueEdit { current: queue, conflict, taken }) => {
                             if current {
-                                v.chat.delivery.observe(queue);
+                                v.chat.delivery.apply_edit(queue);
                             }
                             if conflict {
                                 if current {
