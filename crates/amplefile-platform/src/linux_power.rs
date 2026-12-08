@@ -15,19 +15,26 @@ pub fn pause_background_indexing() -> bool {
     if low_battery(std::path::Path::new("/sys/class/power_supply")) {
         return true;
     }
-    std::process::Command::new("/usr/bin/gdbus")
-        .args([
-            "call", "--system", "--timeout", "2",
-            "--dest", "net.hadess.PowerProfiles",
-            "--object-path", "/net/hadess/PowerProfiles",
-            "--method", "org.freedesktop.DBus.Properties.Get",
-            "net.hadess.PowerProfiles", "ActiveProfile",
-        ])
-        .output()
-        .is_ok_and(|result| {
-            result.status.success()
-                && std::str::from_utf8(&result.stdout).is_ok_and(|reply| reply.trim() == "(<'power-saver'>,)")
-        })
+    let Ok(connection) = Builder::system()
+        .and_then(|builder| builder.method_timeout(Duration::from_secs(2)).build())
+    else {
+        return false;
+    };
+    get_power_profile(&connection).as_deref() == Some("power-saver")
+}
+
+fn get_power_profile(connection: &zbus::blocking::Connection) -> Option<String> {
+    for (service, path) in [
+        ("org.freedesktop.UPower.PowerProfiles", "/org/freedesktop/UPower/PowerProfiles"),
+        ("net.hadess.PowerProfiles", "/net/hadess/PowerProfiles"),
+    ] {
+        if let Ok(profile) = Proxy::new(connection, service, path, service)
+            .and_then(|proxy| proxy.get_property("ActiveProfile"))
+        {
+            return Some(profile);
+        }
+    }
+    None
 }
 
 fn low_battery(supplies: &std::path::Path) -> bool {
