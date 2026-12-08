@@ -24,9 +24,11 @@ fn verified_file_delete_restores_original_bytes_with_forward_restore_point() -> 
     assert_eq!(deleted.recovery["kind"], "history");
     assert!(!root.join(path).exists());
     fs::write(root.join(path), "arrived later")?;
+    fs::set_permissions(root.join(path), fs::Permissions::from_mode(0o644))?;
     let restored = restore_deleted_file_checkpoint(&state, &folder, &deleted.safety_checkpoint_id)?;
     assert!(restored.previous_hash_sha256.is_some());
     assert_eq!(fs::read(root.join(path))?, b"recover me");
+    assert_eq!(fs::metadata(root.join(path))?.mode() & 0o777, 0o600);
     assert!(
         list_checkpoints(&state, &root)?
             .iter()

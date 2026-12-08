@@ -593,10 +593,14 @@ pub fn list_file_versions(
         None => Ok(Vec::new()),
     }
 }
-fn verified(history: &OwnedFd, path: &str, hash: &str) -> io::Result<File> {
-    let version = versions(history, path)?
-        .into_iter()
-        .find(|v| v.hash_sha256 == hash)
+fn verified(history: &OwnedFd, path: &str, hash: &str) -> io::Result<(File, bool)> {
+    let checkpoints = checkpoints(history)?;
+    let mut versions = checkpoints.iter().filter_map(|checkpoint| {
+        checkpoint.files.iter()
+            .find(|file| file.path == path && file.hash_sha256 == hash)
+            .map(|file| (file, checkpoint.summary.reason == "pre_delete"))
+    });
+    let (version, from_deletion) = versions.next()
         .ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::NotFound,
@@ -610,7 +614,7 @@ fn verified(history: &OwnedFd, path: &str, hash: &str) -> io::Result<File> {
         ));
     }
     file.rewind()?;
-    Ok(file)
+    Ok((file, from_deletion || versions.any(|(_, deleted)| deleted)))
 }
 pub fn read_file_version(
     state: &Path,
@@ -624,7 +628,7 @@ pub fn read_file_version(
     let history = scope
         .history(false)?
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "No History."))?;
-    verified(&history, path, hash)
+    verified(&history, path, hash).map(|(file, _)| file)
 }
 
 #[derive(Default, Clone)]
@@ -1097,7 +1101,7 @@ pub fn restore_file_version(
     fs::flock(&history, FlockOperation::LockExclusive)?;
     let text = relative(path)?;
     let (parent, name) = scope.parent(path)?;
-    let mut source = verified(&history, text, hash)?;
+    let (mut source, from_deletion) = verified(&history, text, hash)?;
     let current = optional(file_at(&parent, &name))?;
     let mut capture = Capture::default();
     let (before, previous, roots, delete) = if current.is_some() {
@@ -1145,7 +1149,9 @@ pub fn restore_file_version(
         if let Some(original) = before.as_ref() {
             // Preserve ordinary permission bits; a restored version makes no
             // file set-user-ID or set-group-ID.
-            temp.set_permissions(std::fs::Permissions::from_mode(original.mode() & 0o777))?;
+            if !from_deletion {
+                temp.set_permissions(std::fs::Permissions::from_mode(original.mode() & 0o777))?;
+            }
             if !same(original, &file_at(&parent, &name)?.metadata()?) {
                 return Err(invalid("The selected file changed during restore."));
             }

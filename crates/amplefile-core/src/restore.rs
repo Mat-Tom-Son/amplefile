@@ -877,13 +877,13 @@ fn apply_checkpoint(
         if !will_remove && kind.is_some_and(|k| k != DiskType::RegularFile) {
             return Err(invalid("A restore would replace a non-regular file."));
         }
-        let mode = if kind == Some(DiskType::RegularFile) {
-            let (p, name) = scope.parent(Path::new(&f.path))?;
-            file_at(&p, &name)?.metadata()?.mode()
-        } else if cp.summary.reason == "pre_delete" {
+        let mode = if cp.summary.reason == "pre_delete" {
             // A previous preview may have deleted a private file with only
             // its bytes recorded. Its original permissions are unknowable.
             0o600
+        } else if kind == Some(DiskType::RegularFile) {
+            let (p, name) = scope.parent(Path::new(&f.path))?;
+            file_at(&p, &name)?.metadata()?.mode()
         } else {
             0o644
         };
