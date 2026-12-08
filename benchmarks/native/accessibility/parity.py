@@ -5,6 +5,7 @@ import ctypes as c
 import json
 import os
 import runpy
+import select
 import shutil
 import signal
 import subprocess
@@ -1293,14 +1294,21 @@ def chooser_activation(exe, folder, scratch):
                     Gio.DBusCallFlags.NO_AUTO_START, 1000, None,
                 ).unpack()[0]
                 processes.append(pid)
-                focus_window(title)
-                bus.call_sync(
-                    name, PICKER_REQUEST, "org.freedesktop.impl.portal.Request", "Close",
-                    None, None, Gio.DBusCallFlags.NO_AUTO_START, 2000, None,
-                )
-                assert eventually("activated chooser cancelled", reply)[0][0] == 1
-                eventually("idle chooser exited and released its bus name", lambda:
-                           idle() and not Path(f"/proc/{pid}").exists(), timeout=8)
+                pidfd = os.pidfd_open(pid)
+                try:
+                    exited = select.poll()
+                    exited.register(pidfd, select.POLLIN)
+                    focus_window(title)
+                    bus.call_sync(
+                        name, PICKER_REQUEST, "org.freedesktop.impl.portal.Request", "Close",
+                        None, None, Gio.DBusCallFlags.NO_AUTO_START, 2000, None,
+                    )
+                    assert eventually("activated chooser cancelled", reply)[0][0] == 1
+                    # The journey supervisor can still be holding the exited child for reaping.
+                    eventually("idle chooser exited and released its bus name", lambda:
+                               idle() and bool(exited.poll(0)), timeout=8)
+                finally:
+                    os.close(pidfd)
             assert processes[0] != processes[1], processes
         finally:
             bus.close_sync(None)
