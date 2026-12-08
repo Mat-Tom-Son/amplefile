@@ -328,7 +328,7 @@ impl FileManager {
                             }
                         }
                     }
-                    Err(e) => v.operation_notice = Some(e.to_string()),
+                    Err(e) => v.operation_notice = Some(OperationNotice::Error(e.to_string())),
                 }
                 cx.notify();
             });
@@ -375,12 +375,12 @@ impl FileManager {
                             if let Some(id) = removed {
                                 let recovery = &result["recentlyDeleted"];
                                 if recovery["sourceRemoval"].is_string() {
-                                    v.operation_notice = Some(
+                                    v.operation_notice = Some(OperationNotice::Error(
                                         recovery["note"]
                                             .as_str()
                                             .unwrap_or("The original Chat was retained.")
                                             .to_owned(),
-                                    );
+                                    ));
                                 } else {
                                     if v.chat.id == id
                                         && v.folder.as_ref().is_some_and(|f| f.id == folder)
@@ -392,16 +392,16 @@ impl FileManager {
                                     if let Err(error) =
                                         crate::chat_drafts::write(&v.state, &key, None)
                                     {
-                                        v.operation_notice = Some(format!(
+                                        v.operation_notice = Some(OperationNotice::Error(format!(
                                             "Could not remove the Chat draft: {error}"
-                                        ));
+                                        )));
                                     }
                                 }
                             }
                             v.read_sidebar_chats(true, cx);
                             v.refresh_chat_list(cx);
                         }
-                        Err(e) => v.operation_notice = Some(e.to_string()),
+                        Err(e) => v.operation_notice = Some(OperationNotice::Error(e.to_string())),
                     }
                     cx.notify();
                 });

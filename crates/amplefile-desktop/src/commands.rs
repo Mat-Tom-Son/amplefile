@@ -60,7 +60,7 @@ impl FileManager {
                 cx.spawn(async move |this, cx| {
                     if let Err(e) = run.await {
                         let _ = this.update(cx, |this, cx| {
-                            this.operation_notice = Some(e.to_string());
+                            this.operation_notice = Some(OperationNotice::Error(e.to_string()));
                             cx.notify()
                         });
                     }

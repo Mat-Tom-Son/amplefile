@@ -104,10 +104,10 @@ fn remove(folder: ConnectedFolder, state: PathBuf, owner: WeakEntity<FileManager
     cx.spawn(async move |cx| {
         let result = work.await;
         let _ = cx.update(|cx| {
-            let message = match result {
+            let notice = match result {
                 Ok((registry, note)) => {
                     crate::window_book::folder_removed(&folder, registry.folders(), cx);
-                    if linked {
+                    OperationNotice::Notice(if linked {
                         format!(
                             "{} was removed. The folder is still on your computer.",
                             folder.name
@@ -119,12 +119,12 @@ fn remove(folder: ConnectedFolder, state: PathBuf, owner: WeakEntity<FileManager
                             }
                             None => format!("{} moved to Recently Deleted.", folder.name),
                         }
-                    }
+                    })
                 }
-                Err(error) => error.to_string(),
+                Err(error) => OperationNotice::Error(error.to_string()),
             };
             let _ = owner.update(cx, |v, cx| {
-                v.operation_notice = Some(message);
+                v.operation_notice = Some(notice);
                 cx.notify();
             });
         });

@@ -147,7 +147,7 @@ impl FileManager {
                 cx.defer(move |cx| {
                     crate::window_book::sidebar_folder_removed(&removed, &registrations, cx);
                     let _ = owner.update(cx, |view, cx| {
-                        view.operation_notice = Some(notice);
+                        view.operation_notice = Some(OperationNotice::Notice(notice));
                         cx.notify();
                     });
                 });

@@ -189,7 +189,7 @@ impl FileManager {
             }
         }
         if changed && let Err(error) = ExpandedFolders::save(open, &self.state, cx) {
-            self.operation_notice = Some(error.to_string());
+            self.operation_notice = Some(OperationNotice::Error(error.to_string()));
         }
     }
 
@@ -206,7 +206,7 @@ impl FileManager {
             expanded.remove(folder)
         };
         if changed && let Err(error) = ExpandedFolders::save(expanded, &self.state, cx) {
-            self.operation_notice = Some(error.to_string());
+            self.operation_notice = Some(OperationNotice::Error(error.to_string()));
             cx.notify();
         }
     }

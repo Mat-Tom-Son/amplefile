@@ -626,20 +626,12 @@ impl FileManager {
         area = area.child(listing);
         if let Some(error) = self.error.as_ref().filter(|_| !unavailable) {
             area = area.child(
-                Description::new("file-window-error", Role::Alert, error.clone())
-                    .properties(|node| node.set_live(accesskit::Live::Assertive))
-                    .wrap(
-                        caption(error.clone())
-                            .m(px(9.))
-                            .text_color(rgb(Color::DangerText)),
-                    ),
+                caption(error.clone())
+                    .m(px(9.))
+                    .text_color(rgb(Color::DangerText)),
             );
         } else if let Some(notice) = &self.operation_notice {
-            area = area.child(
-                Description::new("file-window-notice", Role::Status, notice.clone())
-                    .properties(|node| node.set_live(accesskit::Live::Polite))
-                    .wrap(caption(notice.clone()).m(px(9.))),
-            );
+            area = area.child(caption(notice.text().to_owned()).m(px(9.)));
         }
         area.child(self.path_bar(window, cx))
     }

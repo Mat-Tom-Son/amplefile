@@ -115,6 +115,30 @@ def activate(node):
 
 
 @contextmanager
+def announcements():
+    received = []
+
+    def capture(event):
+        received.append((str(event.any_data), event.detail1))
+
+    def heard(text, priority):
+        def delivered():
+            while GLib.MainContext.default().iteration(False):
+                pass
+            if (text, priority) not in received:
+                raise RuntimeError(f"Received announcements: {received}")
+            return True
+
+        eventually(f"announcement {text!r} with AT-SPI priority {priority}", delivered)
+
+    at.Registry.registerEventListener(capture, "object:announcement")
+    try:
+        yield heard
+    finally:
+        at.Registry.deregisterEventListener(capture, "object:announcement")
+
+
+@contextmanager
 def keycodes():
     x = c.CDLL("libX11.so.6")
     x.XOpenDisplay.argtypes = [c.c_char_p]
@@ -459,15 +483,18 @@ def image_pixels(node):
     ])
 
 
-def cli(exe, *args, cwd=None):
+def cli(exe, *args, cwd=None, prefix=()):
     result = subprocess.run(
-        [str(Path(exe).with_name("amplefile")), *args, "--json"],
+        [*prefix, str(Path(exe).with_name("amplefile")), *args, "--json"],
         cwd=cwd, check=True, capture_output=True, timeout=15,
     )
     return json.loads(result.stdout)
 
 
 def file_window(exe, folder, scratch):
+    added = scratch / "home" / "Added sidebar folder"
+    added.mkdir()
+    (scratch / "state/native-window/sidebar-folders.json").write_text(json.dumps([str(added)]))
     report = folder / "Planning report.txt"
     report.write_text("The saved planning report.\n")
     transcript = folder / ".amplefile/conversations/conversation-planning.jsonl"
@@ -558,6 +585,16 @@ def file_window(exe, folder, scratch):
             results = named("Search results", "list box")
             hit = named("Parity note.txt", "list item", results, description="Parity note.txt")
             assert hit.description
+            with announcements() as heard:
+                pointer(named(added.name, "button", named("Sidebar", "landmark")), "b3c")
+                menu = named("Context Menu", "menu")
+                activate(named("Remove from Sidebar", "menu item", menu))
+                notice = f"{added.name} was removed from the sidebar. The folder is still on your computer."
+                named(notice, "status bar")
+                heard(notice, 1)
+                named("Search results", "list box")
+                assert added.is_dir()
+            print("Search announced the sidebar removal politely through AT-SPI")
             assert search.queryEditableText().setTextContents(scroll_fixture.name)
             result = named(scroll_fixture.name, "list item", results)
             activate(result)
@@ -910,7 +947,20 @@ def dialogs(exe, folder, scratch):
             delete = named("Delete “Private discard.txt” Immediately?", "dialog")
             named("Delete Immediately", "button", delete)
             activate(named("Cancel", "button", delete))
-            assert (trash / "files" / "Private discard.txt").is_file()
+            first = trash / "files" / "Private discard.txt"
+            assert first.is_file()
+            # An item arriving after review must invalidate an Empty Trash request.
+            activate(named("Empty Trash…", "button"))
+            confirm = named("Empty the Trash?", "dialog")
+            incoming = trash / "files" / "Arrived during review.txt"
+            incoming.write_text("Still in Trash.\n")
+            with announcements() as heard:
+                activate(named("Empty Trash", "button", confirm))
+                message = "This item in Trash changed. Refresh Trash and select it again."
+                named(message, "notification")
+                heard(message, 2)
+            assert first.is_file() and incoming.is_file()
+            print("Trash announced the failed reviewed empty operation assertively through AT-SPI")
 
             activate(named("Settings", "button"))
             tabs = named("Settings Pages", "page tab list")

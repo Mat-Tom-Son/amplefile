@@ -347,13 +347,13 @@ impl FileManager {
                         v.error = result["error"].as_str().map(str::to_owned)
                     }
                     Ok(result) => {
-                        v.operation_notice = Some(format!(
+                        v.operation_notice = Some(OperationNotice::Notice(format!(
                             "{} {}",
                             if redo { "Redid" } else { "Undid" },
                             result["performedLabel"].as_str().unwrap_or("file change")
-                        ))
+                        )))
                     }
-                    Err(e) => v.operation_notice = Some(e.to_string()),
+                    Err(e) => v.operation_notice = Some(OperationNotice::Error(e.to_string())),
                 }
                 cx.notify();
             });
@@ -391,7 +391,9 @@ impl FileManager {
         if let Some(j) = &jobs
             && !j.update(cx, |j, _| j.undo.begin())
         {
-            self.operation_notice = Some("A file change is being undone.".into());
+            self.operation_notice = Some(OperationNotice::Notice(
+                "A file change is being undone.".into(),
+            ));
             cx.notify();
             return;
         }
@@ -457,7 +459,7 @@ impl FileManager {
                             ));
                         }
                         if !notices.is_empty() {
-                            this.operation_notice = Some(notices.join(" "));
+                            this.operation_notice = Some(OperationNotice::Error(notices.join(" ")));
                         }
                         if changes_trash {
                             trash::changed(cx);

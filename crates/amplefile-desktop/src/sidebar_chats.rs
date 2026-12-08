@@ -262,7 +262,7 @@ impl FileManager {
         let list = &mut self.extras.sidebar_chats;
         list.folded = !folded;
         if let Err(error) = preferences::write(&self.state.join(FOLDED), &list.folded) {
-            self.operation_notice = Some(error.to_string());
+            self.operation_notice = Some(OperationNotice::Error(error.to_string()));
         }
         cx.notify();
     }

@@ -1,4 +1,4 @@
-use super::FileManager;
+use super::{FileManager, OperationNotice};
 use crate::menus::{PopupMenu, PopupMenuItem};
 use amplefile_platform::linux_file_manager::open_with::{self, Application};
 use gpui::{
@@ -149,7 +149,7 @@ fn launch(view: &WeakEntity<FileManager>, choice: Choice, file: PathBuf, cx: &mu
 
 fn show_error(view: &WeakEntity<FileManager>, error: String, cx: &mut App) {
     let _ = view.update(cx, |this, cx| {
-        this.operation_notice = Some(error);
+        this.operation_notice = Some(OperationNotice::Error(error));
         cx.notify();
     });
 }

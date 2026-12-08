@@ -32,6 +32,51 @@ pub(super) const CONTROL: Color = Color::Button;
 pub(super) const ACTIVE: Color = Color::ButtonHover;
 pub(super) const BLUE: Color = Color::AccentText;
 
+pub(super) enum OperationNotice {
+    Notice(String),
+    Error(String),
+}
+
+impl OperationNotice {
+    fn text(&self) -> &str {
+        match self {
+            Self::Notice(text) | Self::Error(text) => text,
+        }
+    }
+}
+
+fn announcement(id: &'static str, role: Role, message: &str) -> impl IntoElement + use<> {
+    Description::new(id, role, message)
+        .properties(|node| {
+            node.set_live(if role == Role::Alert {
+                accesskit::Live::Assertive
+            } else {
+                accesskit::Live::Polite
+            })
+        })
+        .wrap(div().size_0())
+}
+
+impl FileManager {
+    fn announcements(&self) -> Div {
+        let error = self.error.as_ref().map(|error| {
+            if self.is_trash() && self.trash.list.is_none() {
+                format!("Couldn’t load the Trash. {error}")
+            } else {
+                error.clone()
+            }
+        });
+        div()
+            .absolute()
+            .size_0()
+            .children(error.map(|text| announcement("window-error", Role::Alert, &text)))
+            .children(self.operation_notice.as_ref().map(|notice| match notice {
+                OperationNotice::Notice(text) => announcement("window-notice", Role::Status, text),
+                OperationNotice::Error(text) => announcement("operation-error", Role::Alert, text),
+            }))
+    }
+}
+
 pub(super) fn row() -> Div {
     div().flex().items_center()
 }
@@ -599,8 +644,11 @@ impl Render for FileManager {
         self.prepare_agent_history();
         self.accessibility.update(self, cx);
         if self.agent {
-            return crate::accessibility::file_window(self.render_agent(window, cx))
-                .into_any_element();
+            let content = self
+                .render_agent(window, cx)
+                .relative()
+                .child(self.announcements());
+            return crate::accessibility::file_window(content).into_any_element();
         }
         let tour = self.tour_overlay(window, cx);
         if !self.panel {
@@ -745,6 +793,7 @@ impl Render for FileManager {
             .children(self.history_toast(cx))
             .children(preview)
             .children(tour)
+            .child(self.announcements())
             .into_any_element()
     }
 }
