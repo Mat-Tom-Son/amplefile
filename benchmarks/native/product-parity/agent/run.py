@@ -121,6 +121,8 @@ def main():
         gi.require_version("Atspi", "2.0")
         from gi.repository import Atspi, GLib
 
+        agent_controls = False
+
         def find_accessible(label, actionable=False, role=None, scope=None):
             try:
                 todo = [Atspi.get_desktop(0) if scope is None else scope]
@@ -138,8 +140,16 @@ def main():
                 return None
             return None
 
+        def find_control(label, actionable=False):
+            scope = None
+            if agent_controls:
+                scope = find_accessible("AmpleFile Agent", role=Atspi.Role.FRAME)
+                if scope is None:
+                    return None
+            return find_accessible(label, actionable, scope=scope)
+
         def accessible(label, actionable=False):
-            return until(lambda: find_accessible(label, actionable), f"AT-SPI control {label!r}")
+            return until(lambda: find_control(label, actionable), f"AT-SPI control {label!r}")
 
         def text_value(label):
             text = accessible(label).get_text_iface()
@@ -294,6 +304,7 @@ def main():
             x11.key("Control_L+j")
             until(lambda: not agent_window(), "Ctrl+J closing the Agent opened from View")
             checks["viewMenuToggleFirst"] = True
+        agent_controls = True
         window = show(main_window)
         x11.focus(window)
         time.sleep(.5)
@@ -351,7 +362,7 @@ def main():
             activate("Rename")
             time.sleep(.15)
             x11.key("Control_L+a", "BackSpace")
-            until(lambda: not find_accessible("Save"), "Save disabled with an empty title")
+            until(lambda: not find_control("Save"), "Save disabled with an empty title")
             x11.key("Return")
             assert text_value("Chat Title") == ""
             assert popover_receipt("agent.chat.rename", "conversation-shopping") is None
@@ -476,7 +487,7 @@ def main():
                 signal.pidfd_send_signal(engine, signal.SIGSTOP)
                 try:
                     x11.key("Return")
-                    until(lambda: not find_accessible("New Chat", actionable=True), "New Chat disabled during the send")
+                    until(lambda: not find_control("New Chat", actionable=True), "New Chat disabled during the send")
                     assert text_value("Message the AmpleFile Agent") == ""
                     x11.key("Control_L+n")
                     assert json.loads((state / "native-window/agent-chat.json").read_text()) == draft_id
@@ -508,7 +519,7 @@ def main():
             assert text_value("Message the AmpleFile Agent") == "steer this reply"
             assert not any(row.get("delivery") == "steer" for row in agent_messages())
             activate("Remove https://example.test/agent-reference")
-            until(lambda: not find_accessible("Remove https://example.test/agent-reference"),
+            until(lambda: not find_control("Remove https://example.test/agent-reference"),
                   "the reference chip removed")
             composer = accessible("Message the AmpleFile Agent")
             assert composer.get_component_iface().grab_focus()
@@ -572,7 +583,7 @@ def main():
                   "the durable question")
             activate("Chats")
             accessible("Project Agenda · Needs Your Answer")
-            assert not find_accessible("Project Agenda · New Reply")
+            assert not find_control("Project Agenda · New Reply")
             checks["needsYourAnswerStatus"] = True
             cli_act("agent", "stop", "--task", pending["taskId"])
             # Run the same desktop with a temporarily absent sibling Engine.
@@ -618,7 +629,7 @@ def main():
             def isolated_messages():
                 return [json.loads(line) for line in isolated_log.read_text().splitlines()] if isolated_log.exists() else []
 
-            activate("Send")
+            activate("Send Message")
             until(lambda: isolated_message in calls.read_text(), "the popover-only turn running")
             assert not any(row["role"] == "assistant" for row in isolated_messages())
             x11.key("Control_L+j")
