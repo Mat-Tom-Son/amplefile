@@ -223,6 +223,76 @@ fn capture(id: &str, dir: &Path, name: &str) -> Result<()> {
     run(cmd)?;
     Ok(())
 }
+
+fn drag_to_composer(id: &str, file: (u32, u32), composer: (u32, u32)) -> Result<()> {
+    xd(&[
+        "mousemove",
+        "--window",
+        id,
+        &file.0.to_string(),
+        &file.1.to_string(),
+        "mousedown",
+        "1",
+        "sleep",
+        "0.12",
+        "mousemove_relative",
+        "--",
+        "20",
+        "2",
+        "sleep",
+        "0.12",
+        "mousemove",
+        "--window",
+        id,
+        &composer.0.to_string(),
+        &composer.1.to_string(),
+        "sleep",
+        "0.15",
+        "mouseup",
+        "1",
+    ])?;
+    Ok(())
+}
+
+fn attach_display(evidence: &Path) -> Result<()> {
+    let own = env::current_exe()?;
+    let desktop = own
+        .parent()
+        .and_then(Path::parent)
+        .ok_or("Could not locate desktop executable")?
+        .join("amplefile-desktop");
+    let profile = evidence.join("profile");
+    let folder = evidence.join("Attach Fixture");
+    fs::create_dir(&folder)?;
+    fs::write(folder.join("Proposal"), "Disposable attachment")?;
+    previously_onboarded(&profile)?;
+    amplefile_core::Registry::connect(&profile, &folder)?;
+    let _app = WindowProcess(
+        Command::new(desktop)
+            .arg(&folder)
+            .env("AMPLEFILE_DESKTOP_STATE_DIR", &profile)
+            .env_remove("WAYLAND_DISPLAY")
+            .spawn()?,
+        profile,
+    );
+    let mut id = String::new();
+    wait_until(
+        || {
+            id = xd(&["search", "--onlyvisible", "--name", "^Attach Fixture"]).unwrap_or_default();
+            !id.is_empty()
+        },
+        "the attachment fixture window",
+    )?;
+    xd(&["windowfocus", &id])?;
+    let composer = label_position(&id, evidence, &["Work", "in"], Some((977, 709, 1260, 754)))?;
+    let file = label_position(&id, evidence, &["Proposal"], Some((235, 112, 500, 160)))?;
+    capture(&id, evidence, "before-drag.png")?;
+    drag_to_composer(&id, file, composer)?;
+    label_position(&id, evidence, &["Proposal"], Some((970, 648, 1260, 714)))?;
+    capture(&id, evidence, "after-drag.png")?;
+    Ok(())
+}
+
 #[cfg(target_os = "linux")]
 fn window_words(id: &str, dir: &Path) -> Result<String> {
     capture(id, dir, "menu-words.png")?;
@@ -907,38 +977,18 @@ fn scenario(evidence: &Path) -> Result<()> {
         "Escape",
     ])?;
     let (composer_x, composer_y) = label_position(&id, evidence, &["Work", "in"], composer_region)?;
-    xd(&[
-        "mousemove",
-        "--window",
-        &id,
-        &file_x.to_string(),
-        &file_y.to_string(),
-        "mousedown",
-        "1",
-        "sleep",
-        "0.12",
-        "mousemove_relative",
-        "--",
-        "20",
-        "2",
-        "sleep",
-        "0.12",
-        "mousemove",
-        "--window",
-        &id,
-        &composer_x.to_string(),
-        &composer_y.to_string(),
-        "sleep",
-        "0.15",
-        "mouseup",
-        "1",
-    ])?;
+    drag_to_composer(&id, (file_x, file_y), (composer_x, composer_y))?;
     thread::sleep(Duration::from_millis(180));
     capture(&id, evidence, "attached-file.png")?;
     label_position(&id, evidence, &["DESIGN.md"], Some((975, 651, 1230, 713)))?;
     xd(&["key", "ctrl+l"])?;
     xd(&["type", "Echo this test message"])?;
-    label_position(&id,evidence,&["Echo","this","test","message"],Some((850,680,1260,795)))?;
+    label_position(
+        &id,
+        evidence,
+        &["Echo", "this", "test", "message"],
+        Some((850, 680, 1260, 795)),
+    )?;
     xd(&["key", "Return"])?;
     wait_until(
         || {
@@ -1355,6 +1405,11 @@ fn main() -> Result<()> {
     if mode.as_deref() == Some(OsStr::new("--isolated-display")) {
         return scenario(&PathBuf::from(
             args.next().ok_or("Missing evidence directory")?,
+        ));
+    }
+    if mode.as_deref() == Some(OsStr::new("--attach-display")) {
+        return attach_display(&PathBuf::from(
+            args.next().ok_or("Missing attachment evidence directory")?,
         ));
     }
     let evidence = env::temp_dir().join(format!("amplefile-window-smoke-{}", Uuid::new_v4()));
