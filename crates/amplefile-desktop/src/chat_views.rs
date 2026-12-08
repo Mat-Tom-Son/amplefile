@@ -330,7 +330,14 @@ impl FileManager {
                 let t = &self.chat.turns[i];
                 if t.delegated_follow_up {
                     return wrap
-                        .child(caption(amplefile_engine::DELEGATED_FOLLOW_UP_NOTE))
+                        .child(
+                            Description::new(
+                                "delegated-follow-up",
+                                Role::Note,
+                                amplefile_engine::DELEGATED_FOLLOW_UP_NOTE,
+                            )
+                            .wrap(caption(amplefile_engine::DELEGATED_FOLLOW_UP_NOTE)),
+                        )
                         .into_any_element();
                 }
                 chips = self.sent_attachment_chips(
@@ -391,11 +398,11 @@ impl FileManager {
             Line::Working(i) => {
                 return wrap
                     .children(self.child_links(Some(self.chat.turns[i].request.id), cx))
-                    .child(semantics::text(
-                        "chat-working",
-                        "Working…",
-                        caption("Working…"),
-                    ))
+                    .child(
+                        Description::new("chat-working", Role::Status, "Working…")
+                            .properties(|node| node.set_live(Live::Polite))
+                            .wrap(caption("Working…")),
+                    )
                     .into_any_element();
             }
             Line::Steps(i) => {

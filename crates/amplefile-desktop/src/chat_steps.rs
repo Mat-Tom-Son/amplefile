@@ -251,6 +251,21 @@ impl FileManager {
             !turn.status.is_terminal() && turn.reply.is_empty(),
             cx,
         )
+        .map(|rows| {
+            div().child(
+                crate::semantics::Description::new(
+                    "turn-steps",
+                    accesskit::Role::Group,
+                    "Turn Steps",
+                )
+                .properties(|node| {
+                    if !turn.status.is_terminal() {
+                        node.set_busy();
+                    }
+                })
+                .wrap(rows),
+            )
+        })
     }
 
     fn step_rows(

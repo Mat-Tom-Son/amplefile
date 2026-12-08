@@ -11,6 +11,8 @@ state = Path(os.environ["HOME"]) / "peer"
 state.mkdir(exist_ok=True)
 model = {"id": "chat-fixture", "provider": "fixture", "name": "Fixture Model",
          "contextWindow": 200000, "input": ["text"]}
+if os.environ.get("AMPLEFILE_FIXTURE_REASONING") == "1":
+    model.update(thinkingLevels=["low", "high"], defaultThinkingLevel="low")
 lock = threading.Lock()
 held = threading.Event()
 
@@ -93,6 +95,15 @@ for line in sys.stdin:
             emit({"type": "message_end", "message": {
                 "role": "assistant", "stopReason": "error", "errorMessage": "HTTP 401 Authentication required",
             }}, {"type": "agent_settled"})
+        elif "Review the live steps fixture" in message:
+            pause("first-step")
+            emit({"type": "tool_execution_start", "toolCallId": "fixture-read",
+                  "toolName": "read", "args": {"path": "Parity note.txt"}},
+                 {"type": "tool_execution_end", "toolCallId": "fixture-read", "toolName": "read"},
+                 {"type": "tool_execution_start", "toolCallId": "fixture-command",
+                  "toolName": "bash", "args": {"command": "printf 'Read the outline' "}},
+                 {"type": "tool_execution_end", "toolCallId": "fixture-command", "toolName": "bash"})
+            threading.Thread(target=wait, args=(state / "settle",), daemon=True).start()
         else:
             if message.endswith(("@Research \ngather", "Review the saved activity")):
                 emit({"type": "message_update", "assistantMessageEvent": {"type": "thinking_start"}},
