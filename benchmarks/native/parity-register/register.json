@@ -806,7 +806,12 @@
       },
       "closeWhen": "Typing @ in a Worker Chat composer opens a Workers list; arrows move, Enter/Tab inserts @Name, Escape closes",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
+      "resolution": "Workers picker and keyboard selection",
+      "verifiedBy": [
+        "benchmarks/native/product-parity/worker-chat/README.md",
+        "benchmarks/native/product-parity/worker-chat/evidence/native.json"
+      ],
       "slice": "FE-PANEL"
     },
     {
@@ -830,7 +835,12 @@
       },
       "closeWhen": "Sending '@Other do X' records the addressed Connected Folder id on the turn and routes to that Worker",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
+      "resolution": "portable addressed IDs and harness handoff context",
+      "verifiedBy": [
+        "benchmarks/native/product-parity/worker-chat/README.md",
+        "benchmarks/native/product-parity/worker-chat/evidence/native.json"
+      ],
       "slice": "FE-PANEL"
     },
     {
@@ -855,7 +865,12 @@
       },
       "closeWhen": "While a turn runs, Return delivers the draft into that turn and the transcript marks it",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
+      "resolution": "live harness steering and saved delivery marker",
+      "verifiedBy": [
+        "benchmarks/native/product-parity/worker-chat/README.md",
+        "benchmarks/native/product-parity/worker-chat/evidence/native.json"
+      ],
       "slice": "FE-PANEL"
     },
     {
@@ -879,7 +894,12 @@
       },
       "closeWhen": "Ctrl+Enter during a turn shows a Queued bubble that sends when the turn ends and can be edited back into the composer",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
+      "resolution": "queued send and held draft after Stop",
+      "verifiedBy": [
+        "benchmarks/native/product-parity/worker-chat/README.md",
+        "benchmarks/native/product-parity/worker-chat/evidence/native.json"
+      ],
       "slice": "FE-PANEL"
     },
     {
@@ -905,7 +925,12 @@
       },
       "closeWhen": "Shift+Enter in a Worker Chat inserts a line break and the box grows to several lines",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
+      "resolution": "multiline Worker message",
+      "verifiedBy": [
+        "benchmarks/native/product-parity/worker-chat/README.md",
+        "benchmarks/native/product-parity/worker-chat/evidence/native.json"
+      ],
       "slice": "FE-PANEL"
     },
     {
@@ -931,7 +956,12 @@
       },
       "closeWhen": "A Chat whose request waits on a child or question shows Stop, and Stop ends the request",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
+      "resolution": "Stop while a durable question is waiting",
+      "verifiedBy": [
+        "benchmarks/native/product-parity/worker-chat/README.md",
+        "benchmarks/native/product-parity/worker-chat/evidence/native.json"
+      ],
       "slice": "FE-PANEL"
     },
     {
@@ -956,7 +986,12 @@
       },
       "closeWhen": "Opening an archived or snoozed Chat shows the banner with Restore/Resume Now, and the message box is hidden until resumed",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
+      "resolution": "archive and snooze banners with Restore and Resume Now",
+      "verifiedBy": [
+        "benchmarks/native/product-parity/worker-chat/README.md",
+        "benchmarks/native/product-parity/worker-chat/evidence/native.json"
+      ],
       "slice": "FE-PANEL"
     },
     {
@@ -980,7 +1015,12 @@
       },
       "closeWhen": "An archived Chat is still listed and can be opened from the window",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
+      "resolution": "archived and snoozed sidebar rows",
+      "verifiedBy": [
+        "benchmarks/native/product-parity/worker-chat/README.md",
+        "benchmarks/native/product-parity/worker-chat/evidence/native.json"
+      ],
       "slice": "FE-PANEL"
     },
     {
@@ -1031,7 +1071,12 @@
       },
       "closeWhen": "A Chat running in another tab or folder shows 'Working ·' in the sidebar",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
+      "resolution": "Working in the sidebar after switching folders",
+      "verifiedBy": [
+        "benchmarks/native/product-parity/worker-chat/README.md",
+        "benchmarks/native/product-parity/worker-chat/evidence/native.json"
+      ],
       "slice": "FE-PANEL"
     },
     {
@@ -1054,7 +1099,12 @@
       },
       "closeWhen": "A failed turn shows a typed heading and the matching action button",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
+      "resolution": "typed failed reply and matching recovery action",
+      "verifiedBy": [
+        "benchmarks/native/product-parity/worker-chat/README.md",
+        "benchmarks/native/product-parity/worker-chat/evidence/native.json"
+      ],
       "slice": "FE-PANEL"
     },
     {
@@ -3748,7 +3798,12 @@
       },
       "closeWhen": "The Chats heading folds, shows an attention count, and stays folded after relaunch.",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
+      "resolution": "persisted Chats disclosure with attention count",
+      "verifiedBy": [
+        "benchmarks/native/product-parity/worker-chat/README.md",
+        "benchmarks/native/product-parity/worker-chat/evidence/native.json"
+      ],
       "slice": "FE-WIN",
       "originalSeverity": "P3"
     },
@@ -4880,7 +4935,12 @@
       },
       "closeWhen": "Each @ option for a folder that has a Role shows its purpose as a second line, and it updates when the Role changes",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
+      "resolution": "Role purpose refresh",
+      "verifiedBy": [
+        "benchmarks/native/product-parity/worker-chat/README.md",
+        "benchmarks/native/product-parity/worker-chat/evidence/native.json"
+      ],
       "slice": "FE-PANEL"
     },
     {
@@ -4901,7 +4961,12 @@
       },
       "closeWhen": "Up Arrow in an empty message box returns the queued text to the composer",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
+      "resolution": "queued edit with Up Arrow",
+      "verifiedBy": [
+        "benchmarks/native/product-parity/worker-chat/README.md",
+        "benchmarks/native/product-parity/worker-chat/evidence/native.json"
+      ],
       "slice": "FE-PANEL"
     },
     {
@@ -4924,7 +4989,12 @@
       },
       "closeWhen": "Stopping a turn with a queued follow-up puts its text back in the message box",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
+      "resolution": "Stop returns the queued draft",
+      "verifiedBy": [
+        "benchmarks/native/product-parity/worker-chat/README.md",
+        "benchmarks/native/product-parity/worker-chat/evidence/native.json"
+      ],
       "slice": "FE-PANEL"
     },
     {
@@ -4947,7 +5017,12 @@
       },
       "closeWhen": "Sending '/compact' (with optional instructions) runs Compact Chat and sends no turn",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
+      "resolution": "slash compaction with optional instructions",
+      "verifiedBy": [
+        "benchmarks/native/product-parity/worker-chat/README.md",
+        "benchmarks/native/product-parity/worker-chat/evidence/native.json"
+      ],
       "slice": "FE-PANEL"
     },
     {
@@ -4972,7 +5047,12 @@
       },
       "closeWhen": "After quit and relaunch, a Chat's unsent draft is still in its composer",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
+      "resolution": "draft recovery after Quit",
+      "verifiedBy": [
+        "benchmarks/native/product-parity/worker-chat/README.md",
+        "benchmarks/native/product-parity/worker-chat/evidence/native.json"
+      ],
       "slice": "FE-PANEL"
     },
     {
@@ -5116,7 +5196,12 @@
       },
       "closeWhen": "After a compaction, a quiet note appears in the transcript",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
+      "resolution": "saved compaction notice",
+      "verifiedBy": [
+        "benchmarks/native/product-parity/worker-chat/README.md",
+        "benchmarks/native/product-parity/worker-chat/evidence/native.json"
+      ],
       "slice": "FE-PANEL"
     },
     {
@@ -5162,7 +5247,12 @@
       },
       "closeWhen": "A finished reply keeps its folded step line, which can be expanded",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
+      "resolution": "portable work trail after settlement",
+      "verifiedBy": [
+        "benchmarks/native/product-parity/worker-chat/README.md",
+        "benchmarks/native/product-parity/worker-chat/evidence/native.json"
+      ],
       "slice": "FE-PANEL"
     },
     {
@@ -5185,8 +5275,8 @@
       },
       "closeWhen": "Steps read 'Read ideas.md' and fold to 'Read a file, ran commands' after the reply starts",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "slice": "FE-PANEL",
+      "status": "open"
     },
     {
       "id": "FE-PANEL-062",
@@ -5278,7 +5368,12 @@
       },
       "closeWhen": "A message sent with files shows file chips above its bubble, and clicking one opens it",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
+      "resolution": "sent attachment chip",
+      "verifiedBy": [
+        "benchmarks/native/product-parity/worker-chat/README.md",
+        "benchmarks/native/product-parity/worker-chat/evidence/native.json"
+      ],
       "slice": "FE-PANEL"
     },
     {
@@ -12478,7 +12573,12 @@
       },
       "closeWhen": "A fresh profile shows no Chats heading until a Chat exists.",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
+      "resolution": "empty sidebar without a Chats heading",
+      "verifiedBy": [
+        "benchmarks/native/product-parity/worker-chat/README.md",
+        "benchmarks/native/product-parity/worker-chat/evidence/native.json"
+      ],
       "slice": "FE-WIN"
     },
     {
@@ -14464,7 +14564,12 @@
       },
       "closeWhen": "The wording matches",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
+      "resolution": "Working… placeholder",
+      "verifiedBy": [
+        "benchmarks/native/product-parity/worker-chat/README.md",
+        "benchmarks/native/product-parity/worker-chat/evidence/native.json"
+      ],
       "slice": "FE-PANEL"
     },
     {
