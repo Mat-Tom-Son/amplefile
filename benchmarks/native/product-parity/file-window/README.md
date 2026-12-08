@@ -108,11 +108,11 @@ The host process tests group files and a folder in an ordinary folder and a Conn
 
 The installed 0.4.1 window was observed on a private Xvfb display and D-Bus session with a disposable Home and profile. Its Edit menu included **Paste and Match Style**, Delete showed no accelerator, and its folder-tab menu displayed **Reopen Closed Tab** disabled. The generated Edit and folder-tab fixtures preserve the released labels and order. The file-menu fixture now also covers folders-only selections and a Connected Folder subfolder without a file clipboard. The grouping command uses the same Rename dialog as the release. [Released Edit menu](filewin3-released-edit.png) · [Released folder-tab menu](filewin3-released-tab-menu.png)
 
-The transfer fixture exercises a quick clipboard copy, a move following Cut, and a slower directory copy stopped before publication. It checks cut dimming in two windows, cancellation on the second Escape, and dimming for shown dotfiles. The Core transfer test checks a multi-chunk copy's bytes, counts, current filename and cancellation without a destination write. The operation strip appears after 600 ms. [Running copy](filewin3-transfer-strip.png)
+The transfer fixture exercises a quick clipboard copy, a move following Cut, and a slower directory copy stopped before publication. It checks cut dimming in two windows, cancellation on the second Escape, dimming for shown dotfiles, and the thumbnail pixels before and after Cut in Icons view. The Core transfer tests cover progress counts, rollback of a staged replacement before publication and removal of the empty source folder when Stop follows the final direct move in a merge. The Engine process test holds the destination History lock during publication and checks that Stop leaves the move intact and its act receipt settles successfully. The operation strip appears after 600 ms. [Running copy](filewin3-transfer-strip.png) · [Icons before and after Cut](filewin3-icons-cut.png)
 
 The file-window journey uses disposable Recents files, a recording default opener and a local Worker protocol fixture. It checks Search against the nested-folder boundary, the result limit and resumption, a Worker request from Search, and the grouped folder's editable name. [Recents Search](filewin3-recents-search.png) · [Search at the limit](filewin3-search-paused.png) · [Rename dialog](filewin3-group-rename.png) The AT-SPI drive journey confirmed the live Worker refusal, including both names, and checked that the drive stayed mounted until the turn settled. The fixture models a removable volume. The two-partition physical USB check remains open.
 
-The large-folder pilot verified End in 12 timed windows across three alternating native A/B and B/A pairs per size. Each timed launch followed a warmup of the same build. The original baseline also passed an earlier A/A check. The timed candidate contains the rendering changes through `38ebc1d5`. The review benchmark covers the Rename dialog and Icons rendering correction. Times below are medians in milliseconds. Selection is measured from the first visible row to the selected filename and Info. The wheel column summarizes 12 inputs per launch.
+The large-folder pilot verified End in 12 timed windows across three alternating native A/B and B/A pairs per size. Each timed launch followed a warmup of the same build. The original baseline also passed an earlier A/A check. The timed candidate contains the rendering changes through `38ebc1d5`. Times below are medians in milliseconds. Selection is measured from the first visible row to the selected filename and Info. The wheel column summarizes 12 inputs per launch.
 
 | Files | First row, baseline → candidate | Selection to Info, baseline → candidate | Wheel, baseline → candidate |
 | --- | ---: | ---: | ---: |
@@ -121,7 +121,14 @@ The large-folder pilot verified End in 12 timed windows across three alternating
 
 Wheel differences were within the pilot's 8 ms poll interval. First-row and selection times improved at 10,000 files and were slower at 100,000 files. The shared system's one-minute load ranged from 4.27 to 7.42. [Raw observations and executable hashes](filewin3-render-samples.json)
 
-Build the desktop, Engine and window driver with the command above. Run either journey in a new evidence directory. A private bus with no service activation keeps portal startup out of these X11 input and OCR checks.
+The review reran the native List pilot on `a66bf45d` and `7fd5873f` after Icons began dimming the icon or thumbnail directly. All 12 timed windows reached the final filename with End. Each size used three alternating A/B and B/A pairs under Xvfb, Openbox and lavapipe, with a discarded warmup per window. The 100,000-file selection median increased by 18.3 ms. The wheel medians shifted by less than the 8 ms poll interval at both sizes. One-minute load ranged from 6.40 to 9.32. [Interleaved trials and executable hashes](filewin3-review-ab.json)
+
+| Files | First row, baseline → review | Selection to Info, baseline → review | Wheel, baseline → review |
+| --- | ---: | ---: | ---: |
+| 10,000 | 435.7 → 436.5 ms | 175.8 → 178.7 ms | 50.7 → 50.3 ms |
+| 100,000 | 1,370.1 → 1,365.9 ms | 166.4 → 184.7 ms | 54.3 → 58.2 ms |
+
+Build the desktop, Engine and window driver with the command above. Give `--file-window-display`, `--transfer-jobs-display`, `--file-navigation-display` and `--background-menu-display` a fresh evidence directory each. A private bus with no service activation keeps portal startup out of these X11 input and OCR checks. The `--trash-display` driver starts its own window manager. The Trash run used `at-spi-bus-launcher --a11y=1 --screen-reader=1` on the private session bus and set `AT_SPI_BUS_ADDRESS` to a separate private D-Bus daemon, on which the driver started the real AT-SPI registry.
 
 ```sh
 export TMPDIR="$PWD/target"
@@ -146,7 +153,7 @@ XML
 dbus-run-session --config-file="$evidence/bus/session.conf" -- xvfb-run -a -s "-screen 0 1280x800x24" \
   bash benchmarks/native/window/run-with-window-manager.sh --inside-private-display \
   target/debug/examples/window-smoke --file-window-display "$evidence"
-# Repeat with --transfer-jobs-display and a new evidence directory.
+# Repeat with the other OCR modes and a new evidence directory each time.
 ```
 
 ## Register disposition
@@ -179,7 +186,7 @@ The numbers below use the `FE-WIN-` prefix. The coordinator owns the register.
 | Closed | 093–094, 098–100, 104, 106–107 | Search assertions cover the count states, result headers, promotion of duplicate text hits, the 10,000-result pause, resumption to 10,003, nested-folder wording and scope, empty results, and exclusion of Chats from ordinary matches. |
 | Partial | 097 | Stop leaves ranked work attached to the current query. A deterministic assertion for a ranked reply arriving after Stop is still open. |
 | Partial | 103 | The window sends Return from a Connected Folder Search to a new Chat against the local Worker fixture. All Connected Folders Search from a plain folder still needs the release's window-origin Worker fallback. |
-| Closed | 112–113 | Transfer progress uses the existing window strip. The isolated driver checks fast copy, a Cut move, and a slow copy with its current item and Stop above the path bar. The Core transfer test checks byte and item totals and cancellation before publication. Commit `60b7778d`. |
+| Closed | 112–113 | Transfer progress uses the existing window strip. The isolated driver checks fast copy, a Cut move, and a slow copy with its current item and Stop above the path bar. Core and Engine process tests cover both sides of publication, merge cleanup and the act receipt. Commits `60b7778d`, `7fd5873f`. |
 | Blocked | 026 | The owner deferred the in-app Browser. |
 | Partial | 017 | New Reply appeared with its badge after a local Worker request. The three-status order still needs a dedicated window assertion. |
 | Open | 010–012, 015–016, 020 | Sidebar activity, free space, drive menu, drive discovery, eject navigation and update rows. |

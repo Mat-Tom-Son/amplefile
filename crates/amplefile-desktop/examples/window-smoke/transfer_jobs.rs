@@ -183,6 +183,41 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
             < 0.9 * ink("ordinary-opacity.png", &visible_crop)?
     );
 
+    let mut swatch = Command::new("magick");
+    swatch.args(["-size", "48x48", "xc:#ff0000"]);
+    swatch.arg(destination.join("Swatch.png"));
+    run(swatch)?;
+    xd(&["mousemove", "--window", &id, "827", "66", "click", "1"])?;
+    let (x, y) = label_position(&id, evidence, &["Swatch.png"], ROWS)?;
+    let thumbnail = format!("12x12+{}+{}", x - 6, y - 40);
+    let brightness = |name: &str| -> Result<f64> {
+        capture(&id, evidence, name)?;
+        let mut command = Command::new("magick");
+        command.arg(evidence.join(name)).args([
+            "-crop", &thumbnail, "+repage", "-resize", "1x1!", "-format", "%[fx:r]", "info:",
+        ]);
+        Ok(String::from_utf8(run(command)?.stdout)?.parse()?)
+    };
+    wait_until(
+        || brightness("icons-normal.png").is_ok_and(|red| red > 0.95),
+        "the full-brightness thumbnail in Icons view",
+    )?;
+    click(&["Swatch.png"], ROWS)?;
+    xd(&[
+        "key",
+        "ctrl+x",
+        "Escape",
+        "mousemove",
+        "--window",
+        &id,
+        "160",
+        "680",
+    ])?;
+    wait_until(
+        || brightness("icons-cut.png").is_ok_and(|red| (0.25..0.85).contains(&red)),
+        "the thumbnail dimmed after Cut in Icons view",
+    )?;
+
     xd(&["key", "ctrl+q"])?;
     println!(
         "Quick copy stayed quiet, Cut survived the first Escape, and the visible Stop cancelled a staged copy."
