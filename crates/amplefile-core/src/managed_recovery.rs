@@ -457,7 +457,7 @@ pub(super) fn managed_parent_path(state: &Path, root: &Path) -> io::Result<PathB
     let parent = root.parent().ok_or_else(outside)?.canonicalize()?;
     // An earlier release may have written the root through a symlinked
     // configuration ancestor. The host itself uses the physical profile path.
-    if !parent.starts_with(&base) {
+    if parent != base {
         return Err(outside());
     }
     Ok(parent)

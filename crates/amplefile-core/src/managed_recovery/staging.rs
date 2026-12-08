@@ -123,8 +123,7 @@ fn collect_one(state: &Path, lease: &OwnedFd, records: &OwnedFd, name: &str) -> 
     let parent = match note.area {
         Area::Incoming => incoming(lease)?,
         Area::Managed(base)
-            if base.starts_with(std::fs::canonicalize(managed_base(state)?)?)
-                && std::fs::canonicalize(&base).is_ok_and(|resolved| resolved == base) =>
+            if base == std::fs::canonicalize(managed_base(state)?)? =>
         {
             root_dir_no_link(&base)?
         }

@@ -145,13 +145,9 @@ fn released_managed_root_through_symlinked_config_can_be_deleted_and_restored() 
     fs::create_dir_all(&profile)?;
     symlink(&physical, &alias)?;
     let created = create_managed_folder(&profile, "Project")?;
-    let base = profile.join("spaces");
-    let nested = base.join("Group");
-    fs::create_dir(&nested)?;
-    let actual = nested.join("project");
-    fs::rename(&created.root, &actual)?;
+    let actual = created.root.clone();
     fs::write(actual.join("notes.txt"), "portable content")?;
-    let original = alias.join("AmpleFile/spaces/Group/project");
+    let original = alias.join("AmpleFile/spaces/project");
     let registry_file = profile.join("connected-folder-registry.json");
     let mut registry: serde_json::Value = serde_json::from_slice(&fs::read(&registry_file)?)?;
     registry["connectedFolders"][0]["connectedFolderRoot"] = json!(original);
@@ -175,15 +171,47 @@ fn released_managed_root_through_symlinked_config_can_be_deleted_and_restored() 
     );
 
     let outside = scratch.path().join("outside");
-    fs::create_dir(&outside)?;
-    fs::rename(&actual, outside.join("project"))?;
-    fs::remove_dir(&nested)?;
-    symlink(&outside, &nested)?;
+    let outside_base = outside.join("AmpleFile/spaces");
+    fs::create_dir_all(&outside_base)?;
+    fs::rename(&actual, outside_base.join("project"))?;
+    fs::remove_file(&alias)?;
+    symlink(&outside, &alias)?;
     assert!(delete_managed_folder(&profile, f, "refuse-escape").is_err());
+    assert_eq!(fs::read(outside_base.join("project/notes.txt"))?, b"portable content");
+    Ok(())
+}
+
+#[test]
+fn a_registration_cannot_delete_a_managed_root_nested_under_the_content_base() -> io::Result<()> {
+    use amplefile_core::{create_managed_folder, delete_managed_folder, list_recently_deleted};
+
+    let scratch = tempfile::tempdir()?;
+    let parent = create_managed_folder(scratch.path(), "Outer")?;
+    let root = parent.root.join("Inner");
+    fs::create_dir(&root)?;
+    fs::write(parent.root.join("parent.txt"), "outer content")?;
+    fs::write(root.join("child.txt"), "inner content")?;
+    let child = Registry::connect(scratch.path(), &root)?;
+    let manifest = root.join(".amplefile/connected-folder.json");
+    let identity = fs::read(&manifest)?;
+    let registry = scratch.path().join("connected-folder-registry.json");
+    let mut data: serde_json::Value = serde_json::from_slice(&fs::read(&registry)?)?;
+    data["connectedFolders"][1]["location"]["storage"] = json!("managed");
+    fs::write(&registry, serde_json::to_vec(&data)?)?;
+
+    let registrations = Registry::load(scratch.path())?;
+    let child = registrations.select(&child.id)?;
+    let error = delete_managed_folder(scratch.path(), child, "refuse-nested-managed-root")
+        .unwrap_err();
     assert_eq!(
-        fs::read(outside.join("project/notes.txt"))?,
-        b"portable content"
+        error.to_string(),
+        "The managed folder is outside its registered content directory."
     );
+    assert_eq!(fs::read(parent.root.join("parent.txt"))?, b"outer content");
+    assert_eq!(fs::read(root.join("child.txt"))?, b"inner content");
+    assert_eq!(fs::read(manifest)?, identity);
+    assert!(list_recently_deleted(scratch.path())?.entries.is_empty());
+    assert_eq!(Registry::load(scratch.path())?.select(&child.id)?.root, root);
     Ok(())
 }
 
