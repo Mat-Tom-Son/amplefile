@@ -149,6 +149,7 @@ impl FolderTree {
             VisibleFolder {
                 row,
                 folder,
+                descendants: &self.rows[index + 1..row.descendants_end],
                 parent: row.descendants_end > index + 1,
                 open,
             }
@@ -159,8 +160,27 @@ impl FolderTree {
 pub(crate) struct VisibleFolder<'a> {
     pub(super) row: &'a FolderRow,
     pub(crate) folder: &'a ConnectedFolder,
+    descendants: &'a [FolderRow],
     pub(crate) parent: bool,
     pub(crate) open: bool,
+}
+
+impl VisibleFolder<'_> {
+    pub(super) fn activity(
+        &self,
+        folders: &[ConnectedFolder],
+        activity: &HashMap<&str, Activity>,
+    ) -> Option<Activity> {
+        let own = activity.get(self.folder.id.as_str()).copied();
+        if self.open || own == Some(Activity::Working) {
+            return own;
+        }
+        self.descendants
+            .iter()
+            .filter_map(|row| activity.get(folders[row.folder].id.as_str()).copied())
+            .chain(own)
+            .max()
+    }
 }
 
 impl FileManager {

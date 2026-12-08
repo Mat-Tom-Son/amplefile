@@ -498,6 +498,61 @@ def nested_folders(exe, folder, scratch):
     print("Nested folder disclosure survived Quit and reopened both ancestors on navigation")
 
 
+def choose_fixture_worker(exe, scope):
+    def choose():
+        try:
+            cli(exe, "connected-folders", "worker", "model", *scope,
+                "--provider", "pi", "--model", "fixture/chat-fixture")
+        except subprocess.CalledProcessError as error:
+            if error.returncode != 6:
+                raise
+            raise RuntimeError(error.stderr.decode(errors="replace")) from error
+        return True
+    eventually("Engine accepts the local Worker model", choose, timeout=20)
+
+
+def folder_activity(exe, folder, scratch):
+    child, _ = seed_nested_folders(folder, scratch)
+    commands = scratch / "commands"
+    commands.mkdir()
+    peer = ROOT / "benchmarks/native/product-parity/worker-chat/pi-fixture.py"
+    (commands / "pi").symlink_to(peer)
+    os.environ["PATH"] = f"{commands}:{os.environ['PATH']}"
+    os.environ["AMPLEFILE_DISABLE_LOGIN_SHELL_ENV"] = "1"
+    os.environ["AMPLEFILE_WORK_JOURNEY"] = "1"
+    gates = scratch / "home/peer"
+    gates.mkdir()
+    release = gates / f"{child.name}-release"
+    with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")):
+        try:
+            focus_window("AmpleFile", (1100, 740))
+            places = named("Connected Folders", "panel", named("Sidebar", "landmark"))
+            parent = named(folder.name, "button", places)
+            assert not parent.description
+            scope = ("--connected-folder", child.name)
+            choose_fixture_worker(exe, scope)
+            task = cli(exe, "chat", "send", *scope, "--new", "--message", "Check the folder.")["data"]["taskId"]
+            eventually("the nested Worker started", (gates / f"{child.name}-entered").is_file)
+            running = named(folder.name, "button", places, description="Working")
+            x, y, width, height = running.queryComponent().getExtents(at.DESKTOP_COORDS)
+            capture = ["import", "-window", "root", "-crop",
+                       f"16x10+{x + width - 26}+{y + (height - 10) // 2}", "-depth", "8", "rgb:-"]
+            first = subprocess.check_output(capture)
+            eventually("the painted Worker dot pulses", lambda: subprocess.check_output(capture) != first)
+            release.touch()
+            cli(exe, "chat", "wait", *scope, "--task", task, "--timeout", "10")
+            named(folder.name, "button", places, description="New Reply")
+            pixels = subprocess.check_output(capture)
+            assert bytes.fromhex("318568") in [pixels[i:i+3] for i in range(0, len(pixels), 3)]
+            activate(named(f"Show Connected Folders inside {folder.name}", "button", places))
+            named(child.name, "button", places, description="New Reply")
+            named(folder.name, "button", places, description="")
+        finally:
+            release.touch()
+            subprocess.run([exe, "--quit"], timeout=8, check=False)
+    print("Collapsed parent relayed the nested Worker's pulse and unread reply")
+
+
 def drives(exe, folder, scratch):
     # Replace utilities only inside the app and Engine's mount namespace.
     # The product still enumerates, resolves, mounts, and ejects through the
@@ -1889,6 +1944,8 @@ def isolated(mode, exe):
                         settings_controls(exe, folder, scratch)
                     elif mode == "nested-folders":
                         nested_folders(exe, folder, scratch)
+                    elif mode == "folder-activity":
+                        folder_activity(exe, folder, scratch)
                     elif mode == "drives":
                         drives(exe, folder, scratch)
                     elif mode == "chooser":

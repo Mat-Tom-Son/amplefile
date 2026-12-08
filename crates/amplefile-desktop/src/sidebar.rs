@@ -1,6 +1,7 @@
 //! The file window’s places, Drives, and Chats.
 use super::*;
 use crate::menus::{PopupMenu, PopupMenuItem};
+mod activity;
 mod folder_tree;
 use crate::appearance::rgb;
 use crate::controls::ControlFeedback;
@@ -10,6 +11,7 @@ use crate::views::{
     BLUE, MUTED, column, icon, row, selection_marker, styled_glyph, with_separator,
 };
 use accesskit::Role;
+use activity::Activity;
 pub(super) use folder_tree::FolderTree;
 use folder_tree::VisibleFolder;
 use gpui::{ClickEvent, Div, FontWeight, MouseButton, Stateful, WeakEntity, div};
@@ -163,7 +165,7 @@ impl FileManager {
         path: PathBuf,
         label: String,
         glyph_name: &'static str,
-        connected: Option<&VisibleFolder<'_>>,
+        connected: Option<(&VisibleFolder<'_>, Option<Activity>)>,
         added: bool,
         cx: &Context<Self>,
     ) -> impl IntoElement {
@@ -175,6 +177,7 @@ impl FileManager {
             } else {
                 self.path == path
             };
+        let activity = connected.and_then(|(_, activity)| activity);
         let target = path.clone();
         let drop_target = path.clone();
         let view = cx.weak_entity();
@@ -187,7 +190,7 @@ impl FileManager {
             .px(px(12.))
             .rounded(px(6.))
             .filled_feedback(rgb(selection_marker(active)))
-            .when_some(connected, |d, item| {
+            .when_some(connected, |d, (item, _)| {
                 d.child(styled_glyph(
                     true,
                     true,
@@ -204,10 +207,11 @@ impl FileManager {
             .when(connected.is_some() && active, |d| {
                 d.children(self.tour.mark(tour::Step::Storage, cx))
             })
-            .child(div().min_w_0().truncate().child(label.clone()));
+            .child(div().min_w_0().truncate().child(label.clone()))
+            .children(activity.map(|activity| activity.dot(id)));
         let parent = connected
-            .filter(|item| item.parent)
-            .map(|item| (item.folder.id.clone(), item.open));
+            .filter(|(item, _)| item.parent)
+            .map(|(item, _)| (item.folder.id.clone(), item.open));
         let place = place.when_some(parent.clone(), |place, (id, open)| {
             place.on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, w, cx| {
                 if event.keystroke.modifiers.modified() {
@@ -226,8 +230,12 @@ impl FileManager {
             }))
         });
         let place = sidebar_navigation(
-            Description::new(("sidebar-place", id), Role::Button, label)
-                .properties(|node| node.set_selected(active)),
+            Description::new(("sidebar-place", id), Role::Button, label).properties(|node| {
+                node.set_selected(active);
+                if let Some(activity) = activity {
+                    node.set_description(activity.label());
+                }
+            }),
             crate::transfers::destination(place, drop_target, cx),
             Location::Folder(path.clone()),
             move |this, w, cx| {
@@ -396,6 +404,7 @@ impl FileManager {
                     },
                 )),
         );
+        let activity = activity::folders(self);
         for item in self.sidebar_folders(cx) {
             let f = item.folder;
             let mut row = row().pl(px(3. + 12. * item.row.depth as f32));
@@ -464,7 +473,7 @@ impl FileManager {
                 f.root.clone(),
                 f.name.clone(),
                 "folder",
-                Some(&item),
+                Some((&item, item.activity(&self.folders, &activity))),
                 false,
                 cx,
             ));
