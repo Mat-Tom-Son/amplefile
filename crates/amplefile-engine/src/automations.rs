@@ -1262,27 +1262,17 @@ impl Automations {
                 .into_iter()
                 .filter(|id| self.folder(id).is_err())
                 .collect::<Vec<_>>();
-            if !missing.is_empty() {
-                let mut st = lock(&self.inner.state);
-                if missing.iter().any(|folder| st.removing.contains(*folder)) {
-                    return Ok(());
-                }
-                let mut next = st.file.clone();
-                let current = record_mut(&mut next, id)?;
-                if current["digest"] == row["digest"] && current["health"] == "enabled" {
-                    current["health"] = "suspended".into();
-                    current["suspension"] = json!({"at":stamp(ms),"missingConnectedFolderIds":missing,"reRegisteredConnectedFolderIds":[]});
-                    self.append(json!({"scope":"automation","outcome":"suspended","automationId":id,"digest":row["digest"]}))?;
-                    self.save(&next)?;
-                    st.file = next;
-                    st.watch_epoch = st.watch_epoch.wrapping_add(1);
-                    st.watch.remove(id);
-                    if trigger["kind"] == "files-changed"
-                        && trigger["connectedFolder"]
-                            .as_str()
-                            .is_some_and(|id| missing.contains(&id))
-                    {
-                        self.retire_folder_snapshot(id, trigger);
+            let still_enabled = record(&lock(&self.inner.state).file, id).is_ok_and(|current| {
+                current["health"] == "enabled" && current["digest"] == row["digest"]
+            });
+            if still_enabled {
+                for folder in missing {
+                    // An external removal uses the same drain and suspension
+                    // sequence. There is no registration left to remove here.
+                    match self.with_folder_removal(folder, || Ok(())) {
+                        Ok(()) => {}
+                        Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+                        Err(error) => return Err(error),
                     }
                 }
             }
