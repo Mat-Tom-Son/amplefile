@@ -578,8 +578,16 @@ other surface.
     needs and with each item's Unix mode, and stores a link as a link. Compress
     and Extract support ZIP central directories up to 256 MiB, with the entry
     count limited by that directory size. Compress refuses to start, and stops,
-    when the disk would keep less than 256 MB free. **Extract** works as
-    Finder's Archive Utility does: a
+    when the disk would keep less than 256 MB free. Compress applies
+    Extract's entry-path rules before writing the archive. For a path with a
+    backslash, Compress shows “The selected item has a path that cannot be
+    extracted.” When a person directly selects a path with a backslash in a
+    Connected Folder, the folder path check shows “Choose a content path
+    inside this Connected Folder.” For an archive path that starts with a
+    drive-letter prefix such as `a:b`, Compress shows “An archive entry would
+    land outside its folder. Nothing was extracted.” For an archive path over
+    4,096 bytes or 128 components, it shows “Archive entry path is too long.”
+    **Extract** works as Finder's Archive Utility does: a
     `.zip`, `.tar`, `.tar.gz`, or `.tgz` whose whole content is one file or
     one folder, of any name, gives that item beside it, so Compress then
     Extract gives the item back; an archive of several items gives a new

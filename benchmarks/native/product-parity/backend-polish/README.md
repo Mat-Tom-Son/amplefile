@@ -194,6 +194,10 @@ verifies that reset and Disconnect remove the database and sidecars. The
 scratch test verifies the attachment pragmas and cleanup on cancellation.
 The refresh lease test pauses a forked child before exec and verifies that
 both the completed pass and a fresh status lookup report idle.
+The contention tests hold real SQLite locks to verify that WAL conversion
+waits for a later pass and that status and ranked search report a busy index.
+The archive refusal fixtures check the messages for backslashes, drive-letter
+prefixes, and paths over 4,096 bytes.
 The large archive test verifies both Compress and Extract at 200,101
 entries. In the isolated 1280 × 800 native window, Compress and Extract
 restored the original bytes through the file menu. Smart Search reported
