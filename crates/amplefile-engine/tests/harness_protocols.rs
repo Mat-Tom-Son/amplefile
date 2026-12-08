@@ -2387,6 +2387,30 @@ fn automation_suite() {
     svc.tick().unwrap();
     svc.disable(Uuid::new_v4(), "cli", "automation-watch123")
         .unwrap();
+    assert!(svc.file_watch_status("automation-watch123").is_none());
+    let watch_id = "automation-watch-state";
+    let mut watched_subfolder = wd["declaration"].clone();
+    watched_subfolder["id"] = json!(watch_id);
+    watched_subfolder["trigger"]["watch"]["path"] = json!("Watched");
+    fs::create_dir(one.join("Watched")).unwrap();
+    let declaration = amplefile_engine::Automations::declaration(watched_subfolder.clone()).unwrap();
+    svc.enable(
+        Uuid::new_v4(),
+        "cli",
+        watched_subfolder,
+        declaration["digest"].as_str().unwrap(),
+    )
+    .unwrap();
+    assert_eq!(svc.file_watch_status(watch_id).unwrap()["state"], "watching");
+    fs::rename(one.join("Watched"), one.join("Moved")).unwrap();
+    assert!(svc.tick().is_err());
+    let failed = svc.file_watch_status(watch_id).unwrap();
+    assert_eq!(failed["state"], "error");
+    assert!(failed["detail"].is_string());
+    fs::rename(one.join("Moved"), one.join("Watched")).unwrap();
+    svc.tick().unwrap();
+    assert_eq!(svc.file_watch_status(watch_id).unwrap()["state"], "watching");
+    svc.disable(Uuid::new_v4(), "cli", watch_id).unwrap();
     assert!(!svc.has_active_triggers());
     // The enabled setting may be restored from the released store. A snapshot taken
     // before turn-off contains an ordinary metadata map from the same selector.

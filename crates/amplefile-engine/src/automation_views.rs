@@ -92,6 +92,39 @@ impl Automations {
             .find(|(_, a)| a.automation == id)
             .map(|(k, _)| k.clone())
     }
+    /// Ephemeral status for the desktop inspector. Reading it performs no scan.
+    pub fn file_watch_status(&self, id: &str) -> Option<Value> {
+        let state = crate::lock(&self.inner.state);
+        let row = super::record(&state.file, id).ok()?;
+        if row["health"] != "enabled"
+            || row["declaration"]["trigger"]["kind"] != "files-changed"
+            || state.quitting
+        {
+            return None;
+        }
+
+        let watch = state.watch.get(id);
+        let mut view = if !state.active.is_empty() {
+            json!({"state":"paused"})
+        } else if let Some(error) = watch.and_then(|watch| watch.error.as_deref()) {
+            json!({"state":"error","detail":error})
+        } else if watch.is_some_and(|watch| watch.baseline.is_some()) {
+            json!({"state":"watching"})
+        } else {
+            json!({"state":"starting"})
+        };
+        if let Some(watch) = watch
+            && !watch.pending.is_empty()
+        {
+            if watch.owed_followup {
+                view["followingUp"] = json!({"count":watch.pending.len()});
+            }
+            if let Some(reason) = &watch.owed_catchup {
+                view["catchingUp"] = json!({"count":watch.pending.len(),"reason":reason});
+            }
+        }
+        Some(view)
+    }
     pub fn status_view(&self, id: &str, run: &str) -> io::Result<Value> {
         let row = self.run_status(run)?;
         if row["automationId"] != id {

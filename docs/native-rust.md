@@ -72,7 +72,7 @@ The [Linux file window and Chat parity inventory](../benchmarks/native/product-p
 
 The first file window offers a tour. **Settings → About → Take the Tour** reopens it over the file manager. The tour walks through making or connecting a folder. Its AI Agent Apps step shows provider readiness, offers the same setup actions as Settings, and lets the person search and save the Worker Model without leaving the tour.
 
-In **Settings → Automations**, select a Connected Folder to filter its Automations. Open a run to see its steps and their results. **Edit with AmpleFile Agent** prepares a draft you can review before sending.
+In **Settings → Automations**, select a Connected Folder to filter its Automations. Folder-change Automations show the watched path, file extensions, current watch state, and any pending follow-up. Open a run to see its steps and their results. **Edit with AmpleFile Agent** prepares a draft you can review before sending.
 
 Choose **Smart Search** in a Connected Folder’s Info panel to start indexing. Once enabled, the same button opens the folder’s Smart Search controls in Customize, including **Read Text in Pictures and Scans**. **Settings → Search** shows the status of each enabled folder and controls indexing across this computer. On Linux, **Settings → File Manager** names the current default folder handler and the previous app AmpleFile can restore.
 

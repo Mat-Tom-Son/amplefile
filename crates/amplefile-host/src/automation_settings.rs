@@ -56,7 +56,13 @@ impl Server {
             .collect::<Vec<_>>();
         let folder = folder.filter(|id| rows.len() > 1 && ids.len() > 1 && ids.contains(*id));
         let id = selected_id(&rows, selected, folder);
-        let details = id.map(|id| self.automations.details(id)).transpose()?;
+        let details = id
+            .map(|id| {
+                let mut detail = self.automations.details(id)?;
+                detail["fileWatch"] = json!(self.automations.file_watch_status(id));
+                Ok::<_, io::Error>(detail)
+            })
+            .transpose()?;
         let history = id
             .map(|id| self.automations.settings_history(id))
             .transpose()?;

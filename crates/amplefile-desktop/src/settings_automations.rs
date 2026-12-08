@@ -120,6 +120,12 @@ impl Settings {
                     },
                     progress::trigger(&details["trigger"])
                 )));
+            if let Some(lines) = watched_folder_lines(details) {
+                panel = panel.child(settings_heading("Watched Folder"));
+                for line in lines {
+                    panel = panel.child(note(line));
+                }
+            }
             if let Some(steps) = details["steps"].as_array() {
                 for (i, step) in steps.iter().enumerate() {
                     let kind = step["kind"].as_str().unwrap_or("step");
@@ -427,5 +433,92 @@ impl Settings {
             }
         })
         .detach()
+    }
+}
+
+pub(super) fn watched_folder_lines(detail: &Value) -> Option<Vec<String>> {
+    let trigger = &detail["trigger"];
+    if trigger["kind"] != "files-changed" {
+        return None;
+    }
+
+    let watch = &trigger["watch"];
+    let path = watch["path"]
+        .as_str()
+        .filter(|path| !path.is_empty())
+        .unwrap_or("Top level of the Connected Folder");
+    let descendants = if watch["recursive"] == true {
+        " and subfolders"
+    } else {
+        ""
+    };
+    let extensions = watch["extensions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect::<Vec<_>>()
+        .join(", ");
+    let status = &detail["fileWatch"];
+    let state = match status["state"].as_str() {
+        Some("watching") => "Watching for changes",
+        Some("starting") => "Starting to watch",
+        Some("paused") => "Paused while an Automation runs",
+        Some("error") => "Can't watch this folder",
+        _ => "Not watching",
+    };
+    let state = status["detail"]
+        .as_str()
+        .map_or_else(|| state.to_owned(), |reason| format!("{state} · {reason}"));
+    let mut lines = vec![format!("{path}{descendants} · {extensions}"), state];
+    if let Some(count) = status["followingUp"]["count"].as_u64() {
+        let files = if count == 1 { "file" } else { "files" };
+        lines.push(format!(
+            "Following up on {count} new {files} that arrived while an Automation was running."
+        ));
+    }
+    lines.push(if trigger["ifMissed"] == "run" {
+        "New files that arrive during a run can start one follow-up run. Edits and renames during the run are skipped."
+    } else {
+        "New files that arrive during a run can start one follow-up run. AmpleFile skips edits and renames during a run and changes during sleep or restart."
+    }.into());
+    Some(lines)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn watched_folder_details_use_release_copy_for_each_watch_state() {
+        let mut detail = json!({
+            "trigger": {"kind":"files-changed","watch":{"path":"Inbox","recursive":true,"extensions":[".pdf",".md"]}},
+            "fileWatch": {"followingUp":{"count":1}}
+        });
+        for (state, expected) in [
+            (Value::Null, "Not watching"),
+            (json!("starting"), "Starting to watch"),
+            (json!("watching"), "Watching for changes"),
+            (json!("paused"), "Paused while an Automation runs"),
+            (json!("error"), "Can't watch this folder"),
+        ] {
+            detail["fileWatch"]["state"] = state;
+            let lines = watched_folder_lines(&detail).unwrap();
+            assert_eq!(lines[0], "Inbox and subfolders · .pdf, .md");
+            assert_eq!(lines[1], expected);
+            assert_eq!(
+                lines[2],
+                "Following up on 1 new file that arrived while an Automation was running."
+            );
+            assert!(lines[3].ends_with("changes during sleep or restart."));
+        }
+        detail["trigger"]["watch"]["path"] = json!("");
+        detail["trigger"]["watch"]["recursive"] = json!(false);
+        detail["fileWatch"]["detail"] = json!("Access denied");
+        let lines = watched_folder_lines(&detail).unwrap();
+        assert_eq!(lines[0], "Top level of the Connected Folder · .pdf, .md");
+        assert_eq!(lines[1], "Can't watch this folder · Access denied");
+        assert!(watched_folder_lines(&json!({"trigger":{"kind":"manual"}})).is_none());
     }
 }

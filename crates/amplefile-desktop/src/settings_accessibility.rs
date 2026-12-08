@@ -64,6 +64,7 @@ enum Control {
     AutomationEdit,
     AutomationHistory(String),
     AutomationHistoryText(String, usize),
+    AutomationWatchText(usize),
     AutomationToggle(String, bool),
     AutomationRun(String, bool),
     AutomationDelete(String, String),
@@ -231,6 +232,7 @@ impl Control {
             Self::AutomationEdit=>s.edit_automation(cx),
             Self::AutomationHistory(id)=>s.expand_automation_run(&id,cx),
             Self::AutomationHistoryText(..)=>(),
+            Self::AutomationWatchText(..)=>(),
             Self::AutomationSelect(id) => s.select_automation(id, cx),
             Self::AutomationToggle(id, enabled) => {
                 s.act(ManagementAct::SetAutomationEnabled { id, enabled }, cx)
@@ -754,6 +756,12 @@ impl SettingsTree {
                                 );
                                 if selected {
                                     add("Edit with AmpleFile Agent".into(),Role::Button,Control::AutomationEdit,None);
+                                    if let Some(lines)=automations_page::watched_folder_lines(&s.data["details"]){
+                                        add("Watched Folder".into(),Role::Label,Control::AutomationWatchText(0),None);
+                                        for (index,line) in lines.into_iter().enumerate(){
+                                            add(line,Role::Label,Control::AutomationWatchText(index+1),None);
+                                        }
+                                    }
                                     if let Some(activity)=s.run_activity(){add(activity,Role::Label,Control::AutomationHistoryText("active".into(),0),None);}
                                     let runs=s.data["history"]["runs"].as_array().into_iter().flatten();
                                     for run in runs{if let Some(key)=run["runId"].as_str(){

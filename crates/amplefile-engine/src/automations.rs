@@ -94,6 +94,7 @@ struct Active {
 #[derive(Default)]
 struct Watch {
     baseline: Option<Snapshot>,
+    error: Option<String>,
     pending: BTreeSet<String>,
     due: u64,
     last_run: u64,
@@ -979,8 +980,8 @@ impl Automations {
                         return Ok(());
                     }
                 }
-                let current =
-                    automation_watch::snapshot(&self.inner.root, &folder, &trigger["watch"])?;
+                let snapshot =
+                    automation_watch::snapshot(&self.inner.root, &folder, &trigger["watch"]);
                 let mut st = lock(&self.inner.state);
                 if !st.active.is_empty() {
                     return Ok(());
@@ -991,6 +992,13 @@ impl Automations {
                     return Ok(());
                 }
                 let w = st.watch.entry(id.into()).or_default();
+                let current = match snapshot {
+                    Ok(snapshot) => snapshot,
+                    Err(error) => {
+                        w.error = Some(error.to_string());
+                        return Err(error);
+                    }
+                };
                 let saved = saved_snapshot::Saved::new(&self.inner.root, id, trigger)?;
                 let keep = trigger["ifMissed"] == "run";
                 let first = w.baseline.is_none();
@@ -1042,6 +1050,7 @@ impl Automations {
                 if keep && (first || changed_baseline || cause.is_some() || saved.dirty()) {
                     saved.save(w, ms)?;
                 }
+                w.error = None;
                 if let Some(c) = cause {
                     let key = occurrence(&format!("{}:{}", w.last_run, c["snapshotDigest"]));
                     return self.admit_locked(key, id, c, st).map(|_| ());
