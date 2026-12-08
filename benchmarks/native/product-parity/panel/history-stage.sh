@@ -1,23 +1,33 @@
+access() { python3 "$PANEL_SCRIPT_DIR/history-atspi.py" "$@"; }
 input click 311 129 3
 capture history-menu
-input click 372 260
+input click 372 377
 capture history-versions
-input click 789 225
+access versions
+access compare
 capture history-current
-input click 507 289
-capture history-compare-with
-input click 502 345
+access current
+access saved
 capture history-saved
-input click 615 213
-capture history-back
-input click 895 225
+input key Escape
+access versions
+access compare
+capture history-current-again
+access technical
+input click 963 740 5
+input click 963 740 5
+capture history-saved-text
+input key Alt_L+Left
+access versions
+access restore
 capture history-confirm
 test "$(tail -1 "$file")" = "Current revision"
-input click 810 250
-sleep .5
-test "$(tail -1 "$file")" = "Second revision"
+access confirm
 capture history-restored
-input click 917 211
-sleep .5
-test "$(tail -1 "$file")" = "Current revision"
+test "$(tail -1 "$file")" = "Second revision"
+access undo
 capture history-undone
+test "$(tail -1 "$file")" = "Current revision"
+access undone
+access open
+access versions

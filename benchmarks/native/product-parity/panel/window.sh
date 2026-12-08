@@ -50,7 +50,11 @@ if [ "${PANEL_TEST_CHOOSER:-}" = 1 ]; then
     test -f "$base/chooser-ready"
 fi
 
-printf 'Keep this line\nFirst revision\n' > "$file"
+prefix='Keep this line'
+if [[ "$1" == */history-stage.sh ]]; then
+    prefix=$(seq -f 'Keep line %g' 1 44)
+fi
+printf '%s\nFirst revision\n' "$prefix" > "$file"
 "$appid" "$folder" >"$base/log" 2>&1 &
 app=$!
 for _ in $(seq 1 40); do
@@ -59,9 +63,9 @@ for _ in $(seq 1 40); do
 done
 id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$manifest")
 "$cli" history save --connected-folder "$id" --label First --json >"$base/first.json"
-printf 'Keep this line\nSecond revision\n' > "$file"
+printf '%s\nSecond revision\n' "$prefix" > "$file"
 "$cli" history save --connected-folder "$id" --label Second --json >"$base/second.json"
-printf 'Keep this line\nCurrent revision\n' > "$file"
+printf '%s\nCurrent revision\n' "$prefix" > "$file"
 
 input() { python3 "$PANEL_SCRIPT_DIR/xinput.py" "$@"; }
 capture() { sleep .4; magick import -window root "$base/$1.png"; }

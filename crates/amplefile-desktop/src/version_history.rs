@@ -1,5 +1,5 @@
 //! The file version dialog pins its Connected Folder and relative path at open.
-use super::history_comparison::{self, Comparison};
+use super::history_comparison::{self, Comparison, TextSource};
 use super::*;
 use crate::views::caption;
 use crate::{controls::Button, dialog::FileDialog};
@@ -11,22 +11,33 @@ use gpui_component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_component::{Disableable as _, button::ButtonVariant, h_flex as row, v_flex as column};
 use std::io;
 
+#[derive(Clone)]
+pub(super) enum HistoryDialog {
+    Versions(WeakEntity<VersionHistory>),
+    Restore,
+}
+
+pub(super) const RESTORE_DETAIL: &str =
+    "AmpleFile saves a restore point first, so you can undo this.";
+
 pub(super) struct VersionHistory {
     owner: WeakEntity<FileManager>,
     folder: ConnectedFolder,
     state: PathBuf,
-    path: PathBuf,
-    versions: Option<io::Result<Vec<FileVersion>>>,
-    busy: bool,
-    error: Option<String>,
-    notice: Option<String>,
-    undo: Option<Uuid>,
-    comparison_version: Option<FileVersion>,
+    pub(super) path: PathBuf,
+    pub(super) versions: Option<io::Result<Vec<FileVersion>>>,
+    pub(super) busy: bool,
+    pub(super) error: Option<String>,
+    pub(super) notice: Option<String>,
+    pub(super) undo: Option<Uuid>,
+    pub(super) comparison_version: Option<FileVersion>,
     pub(super) comparison_target: Option<String>,
     pub(super) comparison_result: Option<io::Result<Comparison>>,
     comparison_ticket: u64,
     comparison_running: bool,
     pub(super) technical: bool,
+    pub(super) diff_scroll: UniformListScrollHandle,
+    pub(super) text_scroll: [Option<UniformListScrollHandle>; 3],
 }
 
 impl FileManager {
@@ -67,21 +78,25 @@ impl FileManager {
                 comparison_ticket: 0,
                 comparison_running: false,
                 technical: false,
+                diff_scroll: Default::default(),
+                text_scroll: Default::default(),
             };
             view.read(cx);
             view
         });
+        cx.observe(&dialog, |_, _, cx| cx.notify()).detach();
         let content = dialog.clone();
         let back = dialog.clone();
         FileDialog::new("Version History", move || content.clone())
             .width(680.)
+            .history(HistoryDialog::Versions(dialog.downgrade()))
             .on_back(move |_, cx| back.update(cx, |view, cx| view.back_to_versions(cx)))
             .on_dismiss(move |_, cx| !dialog.read(cx).busy)
             .show(w, cx);
     }
 }
 
-fn version_date(version: &FileVersion) -> String {
+pub(super) fn version_date(version: &FileVersion) -> String {
     format_date_time(&version.captured_at)
 }
 
@@ -95,7 +110,7 @@ pub(super) fn format_date_time(value: &str) -> String {
         .unwrap_or_else(|_| value.to_owned())
 }
 
-fn source_label(version: &FileVersion) -> &'static str {
+pub(super) fn source_label(version: &FileVersion) -> &'static str {
     if version.source == "edit" {
         "Saved during an edit"
     } else {
@@ -104,7 +119,7 @@ fn source_label(version: &FileVersion) -> &'static str {
 }
 
 impl VersionHistory {
-    fn read(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn read(&mut self, cx: &mut Context<Self>) {
         self.versions = None;
         let (state, folder, path) = (self.state.clone(), self.folder.clone(), self.path.clone());
         let work = cx
@@ -125,7 +140,7 @@ impl VersionHistory {
         places::folder_name(&self.path)
     }
 
-    fn show_comparison(&mut self, version: FileVersion, cx: &mut Context<Self>) {
+    pub(super) fn show_comparison(&mut self, version: FileVersion, cx: &mut Context<Self>) {
         self.comparison_version = Some(version);
         self.comparison_target = None;
         self.technical = false;
@@ -135,6 +150,8 @@ impl VersionHistory {
     pub(super) fn compare(&mut self, cx: &mut Context<Self>) {
         self.comparison_ticket += 1;
         self.comparison_result = None;
+        self.diff_scroll = Default::default();
+        self.text_scroll = Default::default();
         self.start_comparison(cx);
         cx.notify();
     }
@@ -171,7 +188,7 @@ impl VersionHistory {
         .detach();
     }
 
-    fn back_to_versions(&mut self, cx: &mut Context<Self>) -> bool {
+    pub(super) fn back_to_versions(&mut self, cx: &mut Context<Self>) -> bool {
         if self.comparison_version.take().is_none() {
             return false;
         }
@@ -181,16 +198,22 @@ impl VersionHistory {
         true
     }
 
-    fn comparison_view(&self, version: &FileVersion, cx: &Context<Self>) -> Div {
-        let targets: Vec<_> = self
-            .versions
+    pub(super) fn comparison_targets(
+        &self,
+        version: &FileVersion,
+    ) -> Vec<(Option<String>, String)> {
+        self.versions
             .as_ref()
             .and_then(|result| result.as_ref().ok())
             .into_iter()
             .flatten()
             .filter(|other| other.checkpoint_id != version.checkpoint_id)
             .map(|other| (Some(other.checkpoint_id.clone()), version_date(other)))
-            .collect();
+            .collect()
+    }
+
+    fn comparison_view(&self, version: &FileVersion, cx: &Context<Self>) -> Div {
+        let targets = self.comparison_targets(version);
         let mut body = column()
             .gap(px(9.))
             .child(
@@ -226,8 +249,7 @@ impl VersionHistory {
                                     menu.item(PopupMenuItem::new(label).on_click(
                                         move |_, _, cx| {
                                             let _ = view.update(cx, |view, cx| {
-                                                view.comparison_target = id.clone();
-                                                view.compare(cx);
+                                                view.set_comparison_target(id.clone(), cx);
                                             });
                                         },
                                     ))
@@ -239,7 +261,7 @@ impl VersionHistory {
         body.child(history_comparison::render(self, cx))
     }
 
-    fn confirm(&self, version: &FileVersion, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn confirm(&self, version: &FileVersion, w: &mut Window, cx: &mut Context<Self>) {
         let name = self.name();
         let date = version_date(version);
         let title = format!("Restore \"{name}\" to the version from {date}?");
@@ -250,16 +272,15 @@ impl VersionHistory {
         };
         let notice = format!("Restored \"{name}\" to the version from {date}.");
         let view = cx.weak_entity();
-        FileDialog::new(title, || {
-            caption("AmpleFile saves a restore point first, so you can undo this.")
-        })
-        .confirm("Restore", ButtonVariant::Danger, move |w, cx| {
-            view.update(cx, |view, cx| {
-                view.change(action.clone(), notice.clone(), None, w, cx)
+        FileDialog::new(title, || caption(RESTORE_DETAIL))
+            .history(HistoryDialog::Restore)
+            .confirm("Restore", ButtonVariant::Danger, move |w, cx| {
+                view.update(cx, |view, cx| {
+                    view.change(action.clone(), notice.clone(), None, w, cx)
+                })
+                .unwrap_or(true)
             })
-            .unwrap_or(true)
-        })
-        .show(w, cx);
+            .show(w, cx);
     }
 
     fn change(
@@ -335,6 +356,33 @@ impl VersionHistory {
         true
     }
 
+    pub(super) fn undo_restore(&mut self, token: Uuid, w: &Window, cx: &mut Context<Self>) {
+        let notice = format!("Undo complete — \"{}\" is back to how it was.", self.name());
+        self.change(
+            WindowAction::ReverseFileChange { token },
+            notice,
+            Some(token),
+            w,
+            cx,
+        );
+    }
+
+    pub(super) fn set_comparison_target(&mut self, target: Option<String>, cx: &mut Context<Self>) {
+        self.comparison_target = target;
+        self.compare(cx);
+    }
+
+    pub(super) fn toggle_technical(&mut self, cx: &mut Context<Self>) {
+        self.technical = !self.technical;
+        cx.notify();
+    }
+
+    pub(super) fn toggle_text(&mut self, source: TextSource, cx: &mut Context<Self>) {
+        let scroll = &mut self.text_scroll[source as usize];
+        *scroll = scroll.is_none().then(UniformListScrollHandle::new);
+        cx.notify();
+    }
+
     fn version_list(&self, cx: &Context<Self>) -> Div {
         let list = column().gap(px(6.));
         let versions = match &self.versions {
@@ -401,17 +449,7 @@ impl Render for VersionHistory {
                             .label("Undo")
                             .disabled(self.busy)
                             .on_click(cx.listener(move |view, _, w, cx| {
-                                let notice = format!(
-                                    "Undo complete — \"{}\" is back to how it was.",
-                                    view.name()
-                                );
-                                view.change(
-                                    WindowAction::ReverseFileChange { token },
-                                    notice,
-                                    Some(token),
-                                    w,
-                                    cx,
-                                );
+                                view.undo_restore(token, w, cx);
                             }))
                     }))
             }))

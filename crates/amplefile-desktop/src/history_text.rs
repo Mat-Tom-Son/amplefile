@@ -1,7 +1,7 @@
 //! Index History text once so the window only shapes visible rows.
 use gpui::{
-    IntoElement, ListHorizontalSizingBehavior, ParentElement, SharedString, Styled, div, px,
-    uniform_list,
+    IntoElement, ListHorizontalSizingBehavior, ParentElement, SharedString, Styled,
+    UniformListScrollHandle, div, px, uniform_list,
 };
 use serde::{Deserialize, Deserializer};
 use std::sync::Arc;
@@ -11,7 +11,7 @@ const ROW_BYTES: usize = 4096;
 const ROW_HEIGHT: f32 = 22.;
 
 #[derive(Clone)]
-pub(super) struct HistoryText {
+pub(crate) struct HistoryText {
     source: SharedString,
     starts: Arc<[usize]>,
     widest_row: usize,
@@ -57,21 +57,25 @@ impl HistoryText {
         self.source.as_str()
     }
 
-    fn row_count(&self) -> usize {
+    pub(crate) fn row_count(&self) -> usize {
         self.starts.len() - 1
     }
 
-    fn row(&self, index: usize) -> &str {
+    pub(crate) fn row(&self, index: usize) -> &str {
         let row = &self.as_str()[self.starts[index]..self.starts[index + 1]];
         row.strip_suffix("\r\n")
             .or_else(|| row.strip_suffix('\n'))
             .unwrap_or(row)
     }
 
-    pub(super) fn render(&self) -> impl IntoElement + use<> {
+    pub(super) fn render(
+        &self,
+        label: &'static str,
+        scroll: UniformListScrollHandle,
+    ) -> impl IntoElement + use<> {
         let rows = self.row_count();
         let text = self.clone();
-        uniform_list("history-text", rows, move |visible, _, _| {
+        uniform_list(label, rows, move |visible, _, _| {
             visible
                 .map(|i| {
                     div()
@@ -82,8 +86,10 @@ impl HistoryText {
                 })
                 .collect()
         })
+        .track_scroll(scroll)
         .with_width_from_item(Some(self.widest_row))
         .with_horizontal_sizing_behavior(ListHorizontalSizingBehavior::Unconstrained)
+        .flex_shrink_0()
         .w_full()
         .h(px(rows.clamp(1, 15) as f32 * ROW_HEIGHT))
     }

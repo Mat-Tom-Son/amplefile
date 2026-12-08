@@ -5,7 +5,7 @@ mod history_text;
 use crate::{appearance::rgb, controls::Button, views::caption};
 use gpui::{Div, FontWeight, SharedString, div, uniform_list};
 use gpui_component::{Selectable as _, h_flex, v_flex};
-use history_text::HistoryText;
+pub(super) use history_text::HistoryText;
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -86,36 +86,35 @@ impl Observation {
         (!matches!(self.status, Status::Absent | Status::Text)).then(|| self.status.label())
     }
 
-    fn details(&self, title: &'static str) -> Div {
-        let mut detail = self.status.label().to_string();
+    fn detail_lines(&self) -> Vec<String> {
+        let mut lines = Vec::new();
+        let mut status = self.status.label().to_owned();
         if let Some(size) = self.size_bytes {
-            detail.push_str(&format!(" · {}", places::bytes(size)));
+            status.push_str(&format!(" · {}", places::bytes(size)));
         }
-        v_flex()
-            .gap(px(3.))
-            .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
-            .child(caption(detail))
-            .children(self.explanation().map(caption))
-            .children(self.observed_at.as_deref().map(|time| {
-                caption(format!(
-                    "Read {}; the file can change afterward.",
-                    super::version_history::format_date_time(time),
-                ))
-            }))
-            .children(self.captured_at.as_deref().map(|time| {
-                caption(format!(
-                    "Saved {}",
-                    super::version_history::format_date_time(time),
-                ))
-            }))
-            .children(self.hash_sha256.as_ref().map(|hash| {
-                let verification = if self.hash_verified {
-                    "checked against the bytes read"
-                } else {
-                    "as recorded"
-                };
-                caption(format!("SHA-256 {hash} ({verification})"))
-            }))
+        lines.push(status);
+        lines.extend(self.explanation().map(str::to_owned));
+        if let Some(time) = &self.observed_at {
+            lines.push(format!(
+                "Read {}; the file can change afterward.",
+                super::version_history::format_date_time(time),
+            ));
+        }
+        if let Some(time) = &self.captured_at {
+            lines.push(format!(
+                "Saved {}",
+                super::version_history::format_date_time(time)
+            ));
+        }
+        if let Some(hash) = &self.hash_sha256 {
+            let verification = if self.hash_verified {
+                "checked against the bytes read"
+            } else {
+                "as recorded"
+            };
+            lines.push(format!("SHA-256 {hash} ({verification})"));
+        }
+        lines
     }
 }
 
@@ -268,11 +267,6 @@ pub(super) fn render(
                 .child(caption(error.to_string()));
         }
     };
-    let after_title = if view.comparison_target.is_some() {
-        "Other Saved Version"
-    } else {
-        "Current File"
-    };
     let mut body = v_flex().gap(px(8.)).child(
         h_flex()
             .justify_between()
@@ -287,33 +281,11 @@ pub(super) fn render(
             )
             .child(retry("Compare Again")),
     );
-    for (title, observation) in [
-        ("Saved Version", &comparison.before),
-        (after_title, &comparison.after),
-    ] {
-        if let Some(reason) = observation.explanation() {
-            body = body.child(caption(format!("{title} · {reason}")));
-        }
-    }
-    if let Some(reason) = comparison
-        .diff
-        .reason
-        .as_deref()
-        .and_then(|reason| match reason {
-            "content_unavailable" => Some("Text is unavailable on one or both sides."),
-            "line_limit" => Some("Too many lines for text comparison."),
-            "long_line" => Some("A line exceeds the text comparison limit."),
-            "computation_limit" => Some("These versions exceed the comparison work limit."),
-            _ => None,
-        })
-    {
-        body = body.child(caption(reason));
-    }
-    if comparison.diff.truncated {
-        body = body.child(caption(
-            "The text difference is incomplete. Only the first changes are shown.",
-        ));
-    }
+    body = body.children(
+        comparison
+            .warnings(view.comparison_target.is_some())
+            .map(caption),
+    );
     if !comparison.lines.rows.is_empty() {
         let list = uniform_list(
             "line-changes",
@@ -345,18 +317,18 @@ pub(super) fn render(
                     .collect::<Vec<_>>()
             }),
         )
+        .track_scroll(view.diff_scroll.clone())
         .w_full()
         .h(px((comparison.lines.rows.len().min(13) * 22) as f32))
         .with_horizontal_sizing_behavior(gpui::ListHorizontalSizingBehavior::Unconstrained);
         body = body.child(list);
     }
-    body.child(technical(view, comparison, after_title, cx))
+    body.child(technical(view, comparison, cx))
 }
 
 fn technical(
     view: &super::version_history::VersionHistory,
     comparison: &Comparison,
-    after_title: &'static str,
     cx: &Context<super::version_history::VersionHistory>,
 ) -> Div {
     let mut details = v_flex().gap(px(8.)).child(
@@ -364,47 +336,141 @@ fn technical(
             .label("Technical Details")
             .compact()
             .selected(view.technical)
-            .on_click(cx.listener(|view, _, _, cx| {
-                view.technical = !view.technical;
-                cx.notify();
-            })),
+            .on_click(cx.listener(|view, _, _, cx| view.toggle_technical(cx))),
     );
     if view.technical {
-        let limits = &comparison.limits;
+        let saved_target = view.comparison_target.is_some();
         details = details
             .child(caption(comparison.path.display().to_string()))
-            .child(comparison.before.details("Saved Version"))
-            .child(comparison.after.details(after_title))
-            .child(caption(format!(
-                "Text reads: {} per file. Differences: {} lines, {}.",
-                places::bytes(limits.max_file_bytes),
-                grouped_count(limits.max_diff_lines),
-                places::bytes(limits.max_diff_bytes)
-            )));
-        let after_text = if view.comparison_target.is_some() {
-            "Other Saved Text"
-        } else {
-            "Current Text"
-        };
-        for (label, text) in [
-            ("Saved Text", comparison.before.text.as_ref()),
-            (after_text, comparison.after.text.as_ref()),
-            ("Raw Difference", comparison.diff.text.as_ref()),
-        ] {
-            if let Some(text) = text {
-                let text = text.clone();
-                details = details.child(Button::new(label).label(label).compact().on_click(
-                    move |_, w, cx| {
-                        let text = text.clone();
-                        crate::dialog::FileDialog::new(label, move || text.render())
-                            .width(680.)
-                            .show(w, cx);
-                    },
-                ));
+            .child(
+                h_flex().items_start().gap(px(12.)).children(
+                    comparison
+                        .observations(saved_target)
+                        .map(|(title, observation)| {
+                            v_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .gap(px(3.))
+                                .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+                                .children(observation.detail_lines().into_iter().map(caption))
+                        }),
+                ),
+            )
+            .child(caption(comparison.limit_line()));
+        for (source, label, text) in comparison.text_sources(saved_target) {
+            let scroll = &view.text_scroll[source as usize];
+            details = details.child(
+                Button::new(label)
+                    .label(label)
+                    .compact()
+                    .selected(scroll.is_some())
+                    .on_click(cx.listener(move |view, _, _, cx| view.toggle_text(source, cx))),
+            );
+            if let Some(scroll) = scroll {
+                details = details.child(text.render(label, scroll.clone()));
             }
         }
     }
     details
+}
+
+#[derive(Clone, Copy, Hash, PartialEq, Eq)]
+pub(super) enum TextSource {
+    Saved,
+    Target,
+    Diff,
+}
+
+impl Difference {
+    fn warnings(&self) -> impl Iterator<Item = &'static str> {
+        let reason = self.reason.as_deref().and_then(|reason| match reason {
+            "content_unavailable" => Some("Text is unavailable on one or both sides."),
+            "line_limit" => Some("Too many lines for text comparison."),
+            "long_line" => Some("A line exceeds the text comparison limit."),
+            "computation_limit" => Some("These versions exceed the comparison work limit."),
+            _ => None,
+        });
+        reason.into_iter().chain(
+            self.truncated
+                .then_some("The text difference is incomplete. Only the first changes are shown."),
+        )
+    }
+}
+
+impl Comparison {
+    fn limit_line(&self) -> String {
+        format!(
+            "Text reads: {} per file. Differences: {} lines, {}.",
+            places::bytes(self.limits.max_file_bytes),
+            grouped_count(self.limits.max_diff_lines),
+            places::bytes(self.limits.max_diff_bytes),
+        )
+    }
+
+    fn observations(&self, saved_target: bool) -> [(&'static str, &Observation); 2] {
+        let after = if saved_target {
+            "Other Saved Version"
+        } else {
+            "Current File"
+        };
+        [("Saved Version", &self.before), (after, &self.after)]
+    }
+
+    fn warnings(&self, saved_target: bool) -> impl Iterator<Item = String> {
+        self.observations(saved_target)
+            .into_iter()
+            .filter_map(|(title, observation)| {
+                Some(format!("{title} · {}", observation.explanation()?))
+            })
+            .chain(self.diff.warnings().map(str::to_owned))
+    }
+
+    pub(super) fn result_lines(&self, saved_target: bool) -> impl Iterator<Item = String> {
+        std::iter::once(self.change.label().to_owned())
+            .chain(self.lines.summary())
+            .chain(self.warnings(saved_target))
+    }
+
+    pub(super) fn technical_lines(&self, saved_target: bool) -> Vec<String> {
+        let mut lines = vec![self.path.display().to_string()];
+        for (title, observation) in self.observations(saved_target) {
+            lines.push(title.into());
+            lines.extend(observation.detail_lines());
+        }
+        lines.push(self.limit_line());
+        lines
+    }
+
+    pub(super) fn text_sources(
+        &self,
+        saved_target: bool,
+    ) -> impl Iterator<Item = (TextSource, &'static str, &HistoryText)> {
+        let after = if saved_target {
+            "Other Saved Text"
+        } else {
+            "Current Text"
+        };
+        [
+            (TextSource::Saved, "Saved Text", self.before.text.as_ref()),
+            (TextSource::Target, after, self.after.text.as_ref()),
+            (TextSource::Diff, "Raw Difference", self.diff.text.as_ref()),
+        ]
+        .into_iter()
+        .filter_map(|(source, label, text)| Some((source, label, text?)))
+    }
+
+    pub(super) fn row_count(&self) -> usize {
+        self.lines.rows.len()
+    }
+
+    pub(super) fn diff_row(&self, index: usize) -> String {
+        let (kind, line) = &self.lines.rows[index];
+        match kind {
+            Kind::Add => format!("Added: {line}"),
+            Kind::Remove => format!("Removed: {line}"),
+            _ => line.to_string(),
+        }
+    }
 }
 
 fn grouped_count(value: u64) -> String {

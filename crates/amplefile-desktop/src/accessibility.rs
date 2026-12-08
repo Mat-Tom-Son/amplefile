@@ -1,6 +1,8 @@
 //! Per-window semantic tree for the native file manager. Accessibility actions
 //! are dispatched to the same FileManager methods as pointer and key input.
 use super::*;
+#[path = "version_history_accessibility.rs"]
+mod version_history_accessibility;
 use accesskit::{
     Action, ActionData, ActionRequest, Node, NodeId, Role, TreeId, TreeInfo, TreeUpdate,
 };
@@ -57,6 +59,8 @@ enum Target {
     ChatBack,
     Info,
     History,
+    OpenVersionHistory(PathBuf),
+    VersionHistory(version_history_accessibility::Control),
     Restore(crate::history_panel::Restore),
     UndoRestore(crate::history_panel::Restore),
     MoreHistory,
@@ -423,6 +427,16 @@ fn build(
     } else {
         format!("{} — AmpleFile", v.place_name())
     });
+    if let Some((history, title)) = crate::dialog::current_history(w, cx) {
+        version_history_accessibility::dialog(history, title, &mut t, &mut root, cx);
+        t.rows.push((ROOT, root));
+        return TreeUpdate {
+            nodes: t.rows,
+            tree: Some(TreeInfo::new(ROOT)),
+            tree_id: TreeId::ROOT,
+            focus: t.focus,
+        };
+    }
     if let Some(sheet) = v.path_sheet.as_ref().and_then(WeakEntity::upgrade) {
         let sheet = sheet.read(cx);
         let mut dialog = Node::new(Role::Dialog);
@@ -661,6 +675,13 @@ fn build(
             }
             t.rows.push((list_id, list));
         }
+    }
+    if let Some(path) = version_history_accessibility::selected_file(v) {
+        t.button(
+            &mut root,
+            "Version History",
+            Target::OpenVersionHistory(path.to_owned()),
+        );
     }
     if v.agent || v.panel {
         if let Some(child)=v.selected_child().filter(|_|v.chat.tab==chat::PanelTab::Chat){
@@ -1063,6 +1084,16 @@ fn act(
     w: &mut Window,
     cx: &mut Context<FileManager>,
 ) {
+    if let Target::VersionHistory(control) = target {
+        // Restore and Undo read the file view's shared job state.
+        w.defer(cx, move |w, cx| {
+            version_history_accessibility::act(control, w, cx)
+        });
+        return;
+    }
+    if crate::dialog::current_history(w, cx).is_some() {
+        return;
+    }
     match target {
         Target::Tour(step,action)=>v.tour_command(step,action,w,cx),
         Target::TourModel(h,model)=>v.tour_choose_model(amplefile_engine::ModelChoice{id:h,model,thinking:None},cx),
@@ -1180,6 +1211,13 @@ fn act(
         }
         Target::Info => v.focus_inspector_tab(false, w, cx),
         Target::History => v.focus_inspector_tab(true, w, cx),
+        Target::OpenVersionHistory(path) => {
+            if version_history_accessibility::selected_file(v) == Some(path.as_path()) {
+                v.open_version_history(&path, w, cx);
+            }
+        }
+        Target::VersionHistory(_) => {}
+
         Target::ConnectFromInfo => v.connect(w, cx),
         Target::SetUpPanelAi => v.open_panel_ai_setup(cx),
         Target::Restore(action) | Target::UndoRestore(action) => v.restore_history(action, w, cx),
