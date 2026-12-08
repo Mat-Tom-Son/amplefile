@@ -90,6 +90,41 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         state.clone(),
     );
     let press = |label: &str| tour::press_control(&bus, label);
+    let open_child = |title: &str| -> Result<()> {
+        let prefix = format!("{title}, ");
+        let mut row = None;
+        wait_until(
+            || {
+                row = atspi::flat(&bus).ok().and_then(|items| {
+                    items.into_iter().find(|item| {
+                        item.name.starts_with(&prefix)
+                            && item.has_role(&bus, atspi::Role::Button).unwrap_or(false)
+                    })
+                });
+                row.is_some()
+            },
+            &format!("the sidebar Child Chat {title}"),
+        )?;
+        row.ok_or("Missing Child Chat")?.activate(&bus)
+    };
+    let expand = |title: &str| -> Result<()> {
+        let show = format!("Show child Chats of {title}");
+        let hide = format!("Hide child Chats of {title}");
+        wait_until(
+            || {
+                [show.as_str(), hide.as_str()].into_iter().any(|name| {
+                    accessibility
+                        .visible(atspi::Role::Button, name)
+                        .unwrap_or(false)
+                })
+            },
+            &format!("the sidebar disclosure for {title}"),
+        )?;
+        if accessibility.visible(atspi::Role::Button, &show)? {
+            accessibility.activate(atspi::Role::Button, &show)?;
+        }
+        Ok(())
+    };
     let window = app.file_window("^Estimates")?;
     xd(&["windowactivate", "--sync", &window])?;
     press("Estimate Review — Estimates")?;
@@ -136,9 +171,10 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         Surface::Cli,
     )?;
     press("Show child Chats of Estimate Review")?;
-    press("Open Compare Prices")?;
+    open_child("Compare Prices")?;
     atspi::wait_for(&bus, "Back to Estimate Review")?;
-    press("Open Tax Detail")?;
+    expand("Compare Prices")?;
+    open_child("Tax Detail")?;
     atspi::wait_for(&bus, "Back to Compare Prices")?;
     assert!(
         !atspi::flat(&bus)?
@@ -202,8 +238,10 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         },
         "provider question pinned to nested child",
     )?;
-    press("Open Native researcher")?;
-    press("Open Native reviewer")?;
+    expand("Estimate Review")?;
+    open_child("Native researcher")?;
+    expand("Native researcher")?;
+    open_child("Native reviewer")?;
     atspi::wait_for(&bus, "Back to Native researcher")?;
     accessibility.activate(atspi::Role::CheckBox, "Estimate with tax")?;
     capture(&win, evidence, "provider-question.png")?;
