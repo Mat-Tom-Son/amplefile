@@ -4111,8 +4111,12 @@
       },
       "closeWhen": "A parent row has a caret that hides its nested rows, survives relaunch, and reopens when a nested folder is visited.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "54f0baa9",
+        "note": "File window, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-010",
@@ -4135,8 +4139,12 @@
       },
       "closeWhen": "A running Worker makes its folder's sidebar row pulse; an unread reply shows a green dot.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "54f0baa9",
+        "note": "File window, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-013",
@@ -4832,8 +4840,12 @@
       },
       "closeWhen": "A failed paste shows a dismissible card with an icon and Close.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "54f0baa9",
+        "note": "File window, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-066",
@@ -5084,11 +5096,15 @@
       },
       "closeWhen": "A Connected Folder search ends with a row that sends the query to the Worker.",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
       "slice": "FE-WIN",
       "relatedSlices": [
         "FE-PANEL"
-      ]
+      ],
+      "resolution": {
+        "merge": "54f0baa9",
+        "note": "File window, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-105",
@@ -7763,8 +7779,12 @@
       },
       "closeWhen": "During a long search Orca announces the search status, the Stop button is reachable through AT-SPI, and after stopping a Keep Searching button appears in the tree.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "595bb558",
+        "note": "Settings and accessibility, fourth pass"
+      }
     },
     {
       "id": "FE-SET-127",
@@ -7851,8 +7871,12 @@
       },
       "closeWhen": "From the file list, Tab/Shift+Tab reaches each sidebar item with a visible focus ring, and Return or Space opens it.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "595bb558",
+        "note": "Settings and accessibility, fourth pass"
+      }
     },
     {
       "id": "FE-SET-134",
@@ -7911,8 +7935,12 @@
       },
       "closeWhen": "During a long copy, the tree shows a progress node with its value text and a 'Stop' button naming the job, and Stop works through AT-SPI.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "595bb558",
+        "note": "Settings and accessibility, fourth pass"
+      }
     },
     {
       "id": "FE-SET-143",
@@ -7936,8 +7964,12 @@
       },
       "closeWhen": "Emptying the Trash publishes a polite live status that Orca reads, and it clears when done.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "595bb558",
+        "note": "Settings and accessibility, fourth pass"
+      }
     },
     {
       "id": "FE-SET-144",
@@ -13016,8 +13048,12 @@
       },
       "closeWhen": "A rebuild release folder carries checksums and a source-bound build record equivalent to the reference's.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "af370a63",
+        "note": "Packaging and platform, fifth pass"
+      }
     },
     {
       "id": "BE-PLAT-098",
@@ -13042,8 +13078,12 @@
       },
       "closeWhen": "Each shipped binary has its third-party license notices in the package.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "af370a63",
+        "note": "Packaging and platform, fifth pass"
+      }
     },
     {
       "id": "BE-PLAT-099",
@@ -13065,8 +13105,12 @@
       },
       "closeWhen": "The DEB installs `amplefile` safely and declares the dependencies and recommendations that the RPM does.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "af370a63",
+        "note": "Packaging and platform, fifth pass"
+      }
     },
     {
       "id": "BE-PLAT-100",
@@ -14054,8 +14098,12 @@
       },
       "closeWhen": "A verifier checks each built rebuild package's files, dependencies and scripts.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "af370a63",
+        "note": "Packaging and platform, fifth pass"
+      }
     },
     {
       "id": "BE-PLAT-136",
@@ -14078,8 +14126,12 @@
       },
       "closeWhen": "Tests cover a missing libsecret, a locked keyring and a save and read round trip on a private Secret Service.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "af370a63",
+        "note": "Packaging and platform, fifth pass"
+      }
     },
     {
       "id": "FE-WIN-002",
@@ -14181,8 +14233,12 @@
       },
       "closeWhen": "Right-clicking a mounted drive offers Open in New Tab.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "54f0baa9",
+        "note": "File window, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-016",
@@ -15499,8 +15555,12 @@
       },
       "closeWhen": "Pressing Stop during a search still shows Best Matches when they arrive.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "54f0baa9",
+        "note": "File window, fourth pass"
+      }
     },
     {
       "id": "FE-WIN-098",
@@ -17951,8 +18011,12 @@
       },
       "closeWhen": "An offered app update can be hidden, and the waiting state names the app.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "595bb558",
+        "note": "Settings and accessibility, fourth pass"
+      }
     },
     {
       "id": "FE-SET-015",
@@ -18217,8 +18281,12 @@
       },
       "closeWhen": "Each Automation action shows its in-progress label.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "595bb558",
+        "note": "Settings and accessibility, fourth pass"
+      }
     },
     {
       "id": "FE-SET-034",
@@ -18317,8 +18385,12 @@
       },
       "closeWhen": "The description matches.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "595bb558",
+        "note": "Settings and accessibility, fourth pass"
+      }
     },
     {
       "id": "FE-SET-039",
@@ -19235,8 +19307,12 @@
       },
       "closeWhen": "With default Appearance a selected row is solid #0a64d6 with white text while the list is focused and grey after clicking elsewhere.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "595bb558",
+        "note": "Settings and accessibility, fourth pass"
+      }
     },
     {
       "id": "FE-SET-098",
@@ -19260,8 +19336,12 @@
       },
       "closeWhen": "Original palette surfaces sample to the released token values in both modes.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "595bb558",
+        "note": "Settings and accessibility, fourth pass"
+      }
     },
     {
       "id": "FE-SET-099",
@@ -23764,8 +23844,12 @@
       },
       "closeWhen": "Usage errors read as one AmpleFile sentence plus the help hint.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "af370a63",
+        "note": "Packaging and platform, fifth pass"
+      }
     },
     {
       "id": "BE-PLAT-147",
@@ -24534,8 +24618,12 @@
       },
       "closeWhen": "Settings → File Manager can name the file manager AmpleFile replaces or waits on.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "595bb558",
+        "note": "Settings and accessibility, fourth pass"
+      }
     },
     {
       "id": "BE-PLAT-174",
@@ -24560,8 +24648,12 @@
       },
       "closeWhen": "Folder-handler changes and queries go through the desktop's tools with the same fallbacks.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "af370a63",
+        "note": "Packaging and platform, fifth pass"
+      }
     },
     {
       "id": "BE-PLAT-175",
@@ -24723,8 +24815,12 @@
       },
       "closeWhen": "A profile reached through a symlinked or moved path still finds its provider keys.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "af370a63",
+        "note": "Packaging and platform, fifth pass"
+      }
     },
     {
       "id": "BE-PLAT-181",
@@ -24747,8 +24843,12 @@
       },
       "closeWhen": "A profile with an undecryptable image key shows the provider as needing its key again.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "af370a63",
+        "note": "Packaging and platform, fifth pass"
+      }
     },
     {
       "id": "BE-PLAT-182",
@@ -24966,8 +25066,12 @@
       },
       "closeWhen": "Both packages recommend a Secret Service keyring.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "af370a63",
+        "note": "Packaging and platform, fifth pass"
+      }
     },
     {
       "id": "BE-PLAT-190",
@@ -25051,8 +25155,12 @@
       },
       "closeWhen": "The Rust names derive from one identity definition, checked against src/shared/product-identity.json.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "af370a63",
+        "note": "Packaging and platform, fifth pass"
+      }
     },
     {
       "id": "BE-PLAT-193",
@@ -25783,8 +25891,12 @@
       },
       "closeWhen": "Tests cover the portal and settings sources for appearance.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "af370a63",
+        "note": "Packaging and platform, fifth pass"
+      }
     },
     {
       "id": "BE-PLAT-219",
@@ -25836,8 +25948,12 @@
       },
       "closeWhen": "Rust tests cover the target set, awkward names and large selections.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "af370a63",
+        "note": "Packaging and platform, fifth pass"
+      }
     }
   ]
 }

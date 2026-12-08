@@ -122,7 +122,7 @@ pub fn select_cli_folder<'a>(
             ),
             io::ErrorKind::NotFound => io::Error::new(
                 io::ErrorKind::NotFound,
-                format!("Connected Folder not found: {label}. Use 'amplefile-native connected-folders list' to find its name or id."),
+                format!("Connected Folder not found: {label}. Use '{} connected-folders list' to find its name or id.", amplefile_core::identity::CLI_COMMAND),
             ),
             _ => error,
         }

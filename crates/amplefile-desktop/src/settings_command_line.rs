@@ -17,7 +17,9 @@ impl Settings {
             });
         }
         let installed = self.data["installed"] == true;
-        let command = self.data["command"].as_str().unwrap_or("amplefile-native");
+        let command = self.data["command"]
+            .as_str()
+            .unwrap_or(amplefile_core::identity::CLI_COMMAND);
         let path = self.data["commandPath"].as_str().unwrap_or(command);
         let packaged = self.data["packagedCommand"].as_str();
         let skill_text = self.data["skillText"].as_str().unwrap_or_default();
@@ -31,6 +33,7 @@ impl Settings {
                 }))
                 .child(
                     settings_action("remove-command", "Remove")
+                        .accessible_as(Role::Button, "Remove Terminal Command")
                         .disabled(self.busy)
                         .on_click(cx.listener(|s, _, _, cx| {
                             s.act(ManagementAct::RemoveCommandLine { target: None }, cx)
@@ -79,6 +82,7 @@ impl Settings {
             if matches!(status, "current" | "outdated") {
                 line = line.child(
                     settings_action(("remove-skill", i), "Remove")
+                        .accessible_as(Role::Button, format!("Remove {label} Skill"))
                         .disabled(self.busy)
                         .on_click(cx.listener(move |s, _, _, cx| {
                             s.act(
@@ -95,8 +99,17 @@ impl Settings {
             } else if status == "occupied" {
                 line = line.child(note("The Skill location is occupied."));
             } else if skill["available"] == false {
-                line = line.child(note("Not Installed"));
+                line = line.child(semantics::text(
+                    ("agent-skill-status", i),
+                    "Not Installed",
+                    note("Not Installed"),
+                ));
             } else if !skill_text.is_empty() {
+                let action = if status == "outdated" {
+                    "Update"
+                } else {
+                    "Add"
+                };
                 line = line.child(
                     settings_action(
                         ("install-skill", i),
@@ -106,6 +119,7 @@ impl Settings {
                             "Add Skill"
                         },
                     )
+                    .accessible_as(Role::Button, format!("{action} {label} Skill"))
                     .disabled(self.busy)
                     .on_click(cx.listener(move |s, _, _, cx| {
                         s.act(

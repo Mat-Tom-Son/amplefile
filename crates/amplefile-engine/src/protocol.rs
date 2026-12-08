@@ -245,7 +245,11 @@ pub fn codex(
                             | "imageGeneration"
                     )
                 {
-                    let label = if kind == "imageGeneration" {
+                    let label = if kind == "imageGeneration"
+                        || kind == "mcpToolCall"
+                            && item["server"] == "image_gen"
+                            && item["tool"] == "imagegen"
+                    {
                         "generate_image"
                     } else {
                         item["tool"].as_str().unwrap_or(kind)
@@ -918,6 +922,7 @@ pub fn acp(
                 let title = update["title"].as_str().unwrap_or("");
                 let tool = update["_meta"]["toolName"].as_str().unwrap_or(title);
                 sink.bind_picture_call(call, tool, &update["rawInput"])?;
+                sink.bind_picture_result(call, &update["rawOutput"])?;
                 sink.tool(call, title, status)?;
             }
             if update["sessionUpdate"] == "agent_message_chunk"

@@ -149,6 +149,7 @@ impl FolderTree {
             VisibleFolder {
                 row,
                 folder,
+                descendants: &self.rows[index + 1..row.descendants_end],
                 parent: row.descendants_end > index + 1,
                 open,
             }
@@ -159,8 +160,27 @@ impl FolderTree {
 pub(crate) struct VisibleFolder<'a> {
     pub(super) row: &'a FolderRow,
     pub(crate) folder: &'a ConnectedFolder,
+    descendants: &'a [FolderRow],
     pub(crate) parent: bool,
     pub(crate) open: bool,
+}
+
+impl VisibleFolder<'_> {
+    pub(super) fn activity(
+        &self,
+        folders: &[ConnectedFolder],
+        activity: &impl Fn(&str) -> Option<Activity>,
+    ) -> Option<Activity> {
+        let own = activity(&self.folder.id);
+        if self.open || own == Some(Activity::Working) {
+            return own;
+        }
+        self.descendants
+            .iter()
+            .filter_map(|row| activity(&folders[row.folder].id))
+            .chain(own)
+            .max()
+    }
 }
 
 impl FileManager {
@@ -198,17 +218,22 @@ impl FileManager {
         folder: &str,
         open: bool,
         cx: &mut Context<Self>,
-    ) {
+    ) -> bool {
         let mut expanded = (*cx.global::<ExpandedFolders>().0).clone();
         let changed = if open {
             expanded.insert(folder.to_owned())
         } else {
             expanded.remove(folder)
         };
-        if changed && let Err(error) = ExpandedFolders::save(expanded, &self.state, cx) {
+        if !changed {
+            return false;
+        }
+        if let Err(error) = ExpandedFolders::save(expanded, &self.state, cx) {
             self.operation_notice = Some(OperationNotice::Error(error.to_string()));
             cx.notify();
+            return false;
         }
+        true
     }
 }
 

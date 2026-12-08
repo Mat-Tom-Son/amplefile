@@ -191,13 +191,18 @@ impl FileManager {
                 input
             });
             input.update(cx, |input, cx| input.set_value(text, w, cx));
-            cx.subscribe_in(&input, w, |s: &mut NameForm, _, event, w, cx| {
-                if matches!(event, InputEvent::Change) {
+            cx.subscribe_in(&input, w, |s: &mut NameForm, _, event, w, cx| match event {
+                InputEvent::Change => {
                     if s.error.take().is_some() {
                         cx.notify();
                     }
                     crate::dialog::refresh(w, cx);
                 }
+                InputEvent::PressEnter { secondary: false } => {
+                    let owner = cx.entity_id();
+                    w.defer(cx, move |w, cx| crate::dialog::submit_owned(owner, w, cx));
+                }
+                _ => {}
             })
             .detach();
             NameForm {

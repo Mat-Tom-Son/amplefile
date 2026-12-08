@@ -6,16 +6,18 @@ mod desktop_entry;
 mod legacy;
 pub mod open_with;
 pub mod picker;
+mod show_files;
+use crate::identity::CLI_COMMAND as PICKER_ID;
+pub use crate::identity::DESKTOP_ENTRY as DESKTOP_ID;
+pub use crate::identity::PICKER_BUS;
 use serde::{Deserialize, Serialize};
+pub use show_files::{ShowFiles, ShowFilesState};
 use std::{
     io,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
-pub const DESKTOP_ID: &str = "com.amplefile.desktop.rust-development.desktop";
-pub const PICKER_BUS: &str = "org.freedesktop.impl.portal.desktop.amplefile_native";
 const RELEASE_PICKER_ID: &str = "amplefile";
-const PICKER_ID: &str = "amplefile-native";
 const RELEASE_DESKTOP_ID: &str = "amplefile-desktop.desktop";
 const CHOOSER: &str = "org.freedesktop.impl.portal.FileChooser";
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -31,6 +33,7 @@ pub struct Status {
     pub folder_handler: Option<String>,
     pub folder_handler_name: Option<String>,
     pub previous_folder_handler_name: Option<String>,
+    pub show_files: ShowFiles,
     pub file_picker: bool,
     pub file_picker_available: bool,
     pub file_picker_behind_release: bool,
@@ -93,6 +96,7 @@ impl LinuxFileManager {
             folder_handler_name,
             previous_folder_handler_name,
             folder_handler: handler,
+            show_files: show_files::read(&self.0.paths),
             file_picker: picker.enabled,
             file_picker_available: picker.available,
             file_picker_behind_release: picker.behind_release,

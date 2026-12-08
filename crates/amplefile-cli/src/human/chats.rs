@@ -254,7 +254,8 @@ fn status(data: &Value) -> String {
         };
         let _ = writeln!(
             text,
-            "\nQuestion {question}: {line}\nAnswer it with: amplefile-native {answer} --question {question} --answer \"<text>\" --json",
+            "\nQuestion {question}: {line}\nAnswer it with: {} {answer} --question {question} --answer \"<text>\" --json",
+            amplefile_core::identity::CLI_COMMAND,
         );
     } else if data["waitingForRuntimeAnswer"] == true {
         text.push_str("Answer the question in the Chat.\n");

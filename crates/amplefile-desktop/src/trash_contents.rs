@@ -17,7 +17,7 @@ fn cell(width: f32, column: usize) -> Div {
 }
 
 impl FileManager {
-    pub(super) fn trash_files(&self, mut area: Div, w: &Window, cx: &Context<Self>) -> Div {
+    pub(crate) fn trash_files(&self, mut area: Div, w: &Window, cx: &Context<Self>) -> Div {
         if self.search.open {
             area = area.child(
                 row()
@@ -142,23 +142,6 @@ impl FileManager {
                 crate::semantics::Description::new("trash-busy", accesskit::Role::Status, progress)
                     .properties(|node| node.set_live(accesskit::Live::Polite))
                     .wrap(caption(progress).px(px(4.)).pb(px(6.))),
-            );
-        }
-        if let Some(notice) = &self.operation_notice {
-            list = list.child(
-                row()
-                    .gap(px(6.))
-                    .px(px(4.))
-                    .pb(px(6.))
-                    .child(caption(notice.text().to_owned()))
-                    .when(self.trash.restored.is_some(), |r| {
-                        r.child(
-                            Description::new("show-put-back", Role::Button, "Show").press(
-                                text_button("show-put-back", "Show"),
-                                cx.listener(|v, _, w, cx| v.show_put_back(w, cx)),
-                            ),
-                        )
-                    }),
             );
         }
         let mut head = with_separator(row().h(px(28.)).w_full().flex_shrink_0(), Placement::Bottom);

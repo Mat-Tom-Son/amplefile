@@ -15,7 +15,7 @@ To replay the sidebar observations, set `XDG_DOCUMENTS_DIR="$HOME/Docs"` and `XD
 
 The release menu capabilities keep Attach to Chat and Add Files Here disabled. The preview omits both, and the coordinator withdrew FE-WIN-037 and FE-WIN-040. The folder and link screenshots record the earlier window run.
 
-The Rust menu model is checked against 23 released cases. The selection cases cover ordinary and Connected Folders, including selections containing links and nested registrations. Regenerate the fixture with Node 24 from the read-only reference checkout. The extractor executes the tagged menu functions and checks the entry points for Recents and Trash.
+The Rust menu model is checked against 27 released cases. The selection cases cover ordinary and Connected Folders, including selections containing links and nested registrations. Regenerate the fixture with Node 24 from the read-only reference checkout. The extractor executes the tagged menu functions and checks the entry points for Recents and Trash.
 
 ```sh
 node benchmarks/native/product-parity/file-window/extract-menu-contract.mjs /home/mat/Documents/Dev/amplefile
@@ -156,6 +156,110 @@ dbus-run-session --config-file="$evidence/bus/session.conf" -- xvfb-run -a -s "-
 # Repeat with the other OCR modes and a new evidence directory each time.
 ```
 
+### Fourth-pass selection
+
+A private Xvfb and Openbox session used lavapipe and the same Connected Folder fixture on both builds. Each size got six timed launches per build, with AB and BA order alternating and a discarded warmup before each timed launch. The standard pilot checked the first three rows before the click, the selected name and size in Info, 12 wheel inputs, and the final filename after End. All 48 timed launches passed. The pre-change comparison used `ed876059` and the fixed build used `b04ea613`. Both ran against `d29ca9a1`.
+
+| Comparison | Files | First row, baseline → candidate | Selection to Info, baseline → candidate | Wheel, baseline → candidate |
+| --- | ---: | ---: | ---: | ---: |
+| Pre-change | 10,000 | 792.8 → 729.7 ms | 275.5 → 234.5 ms | 88.8 → 79.0 ms |
+| Pre-change | 100,000 | 2,037.5 → 1,890.2 ms | 225.2 → 192.0 ms | 84.5 → 70.6 ms |
+| Fixed | 10,000 | 709.1 → 710.3 ms | 252.1 → 265.1 ms | 88.7 → 82.1 ms |
+| Fixed | 100,000 | 1,727.3 → 1,842.5 ms | 209.7 → 208.8 ms | 63.5 → 67.2 ms |
+
+The first-row selection comparison at 100,000 files finished within the 8 ms polling interval on the fixed build. The pre-change run also came in ahead of the baseline on this metric. These runs show mixed first-row and wheel timings under variable shared load.
+
+The full-list work showed up near the end of the listing. At 500 Hz, the gperftools profile of 36 alternating Up and Down selections contained 1,280 samples inside path equality under Info on the baseline and zero on the fixed build. Info now checks that its cursor points at the selected path before it reads the entry. A tab with an empty saved selection skips the listing walk during restore.
+
+The tail-selection pilot verified both final filenames with OCR, then waited for the calibrated filename and size on every input. It collected 12 transitions per launch across six AB / BA pairs at 100,000 files. The fixed build was faster in every pair. The median of each launch's median fell from 297.8 to 246.6 ms, a 17.2% reduction. The one-minute shared load ranged from 17.02 to 27.87. [Raw paired trials, hashes, and CPU sample counts](filewin4-selection.json)
+
+Build the desktop and Engine together at each revision and keep the binaries fixed. Run the earlier six-pair command with `--compare-native-tail-selection` in place of `--compare-native-large-folders` to repeat the tail comparison. The tail mode uses the same approved first-row oracle before moving to the final items.
+
+The full file-window build was timed again after the rendering changes.
+The first attempt recorded a 100,000-file startup timeout while the window
+showed Loading and ended before the last trial. A fresh run completed all
+12 timed launches with six for each build, split evenly between the two sizes.
+Every timed window reached the final filename. [Both final-build runs](filewin4-selection.json)
+
+| Files | First row, baseline → final | Selection to Info, baseline → final | Wheel, baseline → final |
+| --- | ---: | ---: | ---: |
+| 10,000 | 583.5 → 708.2 ms | 212.9 → 184.2 ms | 67.7 → 67.6 ms |
+| 100,000 | 2,161.1 → 1,871.8 ms | 279.0 → 200.9 ms | 79.2 → 77.1 ms |
+
+#### Independent review reruns
+
+The same List pilot timed six alternating pairs per size in each rerun.
+Selection starts immediately after the first three rows become visible and
+ends when the selected filename and size appear in Info. The paired column
+takes the median of candidate minus baseline within each alternating pair.
+
+| Comparison with `d29ca9a1` | Files | Baseline → candidate | Median paired change |
+| --- | ---: | ---: | ---: |
+| Original `b04ea613` run | 10,000 | 252.1 → 265.1 ms | +15.6 ms |
+| Exact same executables, rerun | 10,000 | 181.6 → 192.1 ms | +5.4 ms |
+| Merged preview before review fixes | 10,000 | 264.5 → 262.2 ms | −35.0 ms |
+| Review build | 10,000 | 265.4 → 195.2 ms | −38.7 ms |
+| Original `b04ea613` run | 100,000 | 209.7 → 208.8 ms | +0.7 ms |
+| Exact same executables, rerun | 100,000 | 187.5 → 223.8 ms | +9.9 ms |
+| Merged preview before review fixes | 100,000 | 245.0 → 264.0 ms | −13.0 ms |
+| Review build | 100,000 | 322.1 → 321.3 ms | +23.7 ms |
+
+At 10,000 files, five UI-thread profiles sampled 36 alternating selections
+between the first two files at 500 Hz. Window drawing accounted for 3,309–6,506
+samples per launch. Selection accounted for 14–30 and Info for 30–54.
+The baseline had four samples comparing paths inside Info in one launch and
+zero in the other. The other builds had zero. The exact historical repeat's
+paired increase fits inside an 8 ms polling interval, and the review build
+improved in five of six 10,000-file pairs. The draws and refresh loop dominated
+the profiles. The traces did not isolate a reproducible selection or Info
+regression. [Timings, load, binary hashes and profile summaries](filewin4-selection.json)
+
+The final file-window build passed the five targeted walks on a private AT-SPI
+session. The broader window walk also exercised application menus, toolbar
+order, tab focus, Search, scroll without losing the selection, and a copy
+conflict. [Targeted window assertions and binary hashes](filewin4-window-checks.json)
+
+### Multi-selection Info after merging rust-rebuild
+
+Info looks up selected paths in the current listing and displays the first
+eight in visible order. Worker attachments use the same index for the full
+selection. Folder loads build the index in the background. Folder watch updates
+keep it in sync when a row moves, appears or disappears.
+
+The baseline is the merge at `e9a1be4b`. In a 100,000-file Connected Folder,
+three alternating pairs per selection count each sent six Shift+Down inputs.
+The endpoint was the rendered Info count, calibrated with OCR before measuring.
+The window column gives the median of the three launch medians and their range.
+The lookup column isolates the former scan and the indexed lookup, with 16
+interleaved samples of each. All times are in milliseconds.
+
+| Selected | Shift+Down to Info, before → after | Summary lookup, before → after |
+| ---: | ---: | ---: |
+| 2 | 175.2 [151.2–231.4] → 108.3 [96.2–112.0] | 10.420 → 0.013 |
+| 1,000 | 179.9 [179.3–196.2] → 109.4 [94.4–126.3] | 22.420 → 0.879 |
+
+Run [the window timing driver](multi-selection-window.py) inside private Xvfb
+and D-Bus with a 1440×900 display, the baseline desktop, the candidate desktop,
+a fresh output path and a pair count. Each desktop needs its sibling Engine and
+document reader. The CPU comparison runs with
+`cargo test -p amplefile-desktop --locked --offline -j 2 large_listing_selection_timing -- --ignored --nocapture`.
+[Raw timings and executable hashes](filewin4-multi-selection.json)
+
+### Worker activity during a turn
+
+The release aggregates activity when it receives Chat updates. Running turns
+take priority over unread replies, and a folded parent includes its descendants.
+The preview now updates its folder activity when Chat snapshots or read markers
+change. A 400 ms timer steps the Working dot, and Reduce Motion leaves it steady.
+
+The same parked nested Worker ran in each of three alternating A/B pairs.
+Over six seconds without input or screenshots, median desktop CPU fell from
+153.2% to 19.5% of one core on Xvfb and lavapipe. Before releasing each Worker,
+the walk checked the visible pulse. After completion it checked the green
+unread dot and its movement to the child when the parent was opened.
+`AMPLEFILE_ACTIVITY_CPU_SAMPLE` gives the `folder-activity` AT-SPI walk an
+output path for the CPU sample. [Raw samples and executable hashes](filewin4-worker-cpu.json)
+
 ## Register disposition
 
 The numbers below use the `FE-WIN-` prefix. The coordinator owns the register.
@@ -175,24 +279,42 @@ The numbers below use the `FE-WIN-` prefix. The coordinator owns the register.
 | Closed | 085 | The driver checks the Help menu's **Shortcut Keys** and **About AmpleFile** items. |
 | Closed | 101–102, 108 | The file-navigation driver checks Down to select, then Return to open, single-click selection, and Ctrl+F keeping Search open. |
 | Closed | 115–116 | The binary Preview and SVG test checks the fallback path and the separate thumbnail policy. The isolated controls run also checked the DOCX metadata and SVG tile. |
-| Partial | 009 | The nested caret's saved collapse and automatic reveal still need a regression assertion. |
+| Closed | 009 | The AT-SPI journey folds both levels, reopens the focused parent with Right, closes it with Left, verifies the disclosure after Quit, and opens both ancestors by visiting the nested folder. A table covers the already-open and already-closed keys, modifiers and caret activation. |
 | Closed | 014 | The AT-SPI drive fixture checks a live Worker refusal naming both the Connected Folder and drive. The mounted fixture remains available until the turn completes. Commit `9ccac2e5`. |
 | Blocked | 013 | The host and platform fixtures cover whole-disk eject behavior. Final qualification needs a physical two-partition USB device. |
 | Closed | 023–025 | The AT-SPI journey asserts the order of the toolbar controls, the absence of Action and Refresh from an ordinary folder toolbar, and all three linked Connected Folder Action entries in order. |
 | Closed | 035 | The window driver groups three files, types into the Rename dialog and confirms that the renamed folder contains all three originals. Host tests cover grouping, partial rollback, and the one-step inverse. Recovery after an Engine crash still needs a durable grouping intent. |
 | Closed | 055 | The AT-SPI window driver asserts both checkbox states and toggles the command through View. |
 | Closed | 059–060, 105 | The window driver checks the empty wording, the fixed result columns, name filtering, and Return to a recording default opener both with and without Search. |
-| Partial | 083 | The View command entered and exited full screen in X11. The F11 exit check did not pass, and whole-window Zoom remains open. |
+| Partial | 083 | Unmodified F11 entered and exited full screen in both 0.4.1 and the merged preview under X11. Whole-window zoom remains open. [X11 checks and measured release zoom](filewin4-view.json) |
 | Closed | 093–094, 098–100, 104, 106–107 | Search assertions cover the count states, result headers, promotion of duplicate text hits, the 10,000-result pause, resumption to 10,003, nested-folder wording and scope, empty results, and exclusion of Chats from ordinary matches. |
-| Partial | 097 | Stop leaves ranked work attached to the current query. A deterministic assertion for a ranked reply arriving after Stop is still open. |
-| Partial | 103 | The window sends Return from a Connected Folder Search to a new Chat against the local Worker fixture. All Connected Folders Search from a plain folder still needs the release's window-origin Worker fallback. |
+| Closed | 097 | Stop keeps published Best Matches and cancels outstanding ranked work, as in 0.4.1. The deterministic test delivers an old reply after Stop and again after Keep Searching has retried that folder. Only the new reply changes Best Matches. |
+| Closed | 103 | The AT-SPI journey uses the first Connected Folder from a new plain-folder window, then the last one shown, and checks Return in Connected Folder Search. It restores an unavailable destination and checks that the failed Ask stays canceled. |
 | Closed | 112–113 | Transfer progress uses the existing window strip. The isolated driver checks fast copy, a Cut move, and a slow copy with its current item and Stop above the path bar. Core and Engine process tests cover both sides of publication, merge cleanup and the act receipt. Commits `60b7778d`, `7fd5873f`. |
 | Blocked | 026 | The owner deferred the in-app Browser. |
 | Partial | 017 | New Reply appeared with its badge after a local Worker request. The three-status order still needs a dedicated window assertion. |
-| Open | 010–012, 015–016, 020 | Sidebar activity, free space, drive menu, drive discovery, eject navigation and update rows. |
+| Closed | 010 | A disposable nested Worker makes its closed parent's dot pulse, then marks the unread reply in green. Opening the parent moves the mark to the child. The table-driven test covers archive and Working priority. |
+| Closed | 012 | The mounted drive menu's enabled commands match the [released contract](drive-menu-contract.json). The window opens File System in a new tab. Commit `a1beb719`. |
+| Open | 011, 015–016, 020 | Drive free space, drive discovery, eject navigation and update rows. |
 | Closed | 050, 054 | The window drivers check foreground and background folder-row gestures and compare hidden-file text pixels against their ordinary appearance. |
-| Open | 027, 030, 052, 056, 061–064 | File-list presentation, selection rectangle, link metadata, notice cards, measured sizes and view memory. |
+| Closed | 061 | Privately observed 0.4.1 centering Path copied over the list and stacking repeats. AT-SPI walks verify centered error, ordinary and success cards, independent dismissal, hover-paused timeout, a dismissed folder warning after reload, and Trash Put Back → Show selecting the restored file. |
+| Open | 027, 030, 052, 056, 062–064 | File-list presentation, selection rectangle, link metadata, measured sizes and view memory. |
 | Open | 067, 069–070, 072 | Tab reordering, titles, keyboard navigation and tab limit. |
 | Open | 074–075 | New Window offset and window title. |
 | Closed | 089–092, 111 | The window drivers exercise the retired Linux key aliases, the two Escape steps, clipboard movement after the first Escape, and cut dimming in two windows. |
 | Open | 109, 114, 117 | Trash coverage, PDF Preview and thumbnail caching. |
+
+### View zoom
+
+In 0.4.1, **Zoom In** enlarged the sidebar and the other file-window content
+while the client stayed 1280×800. The content boundary beside the sidebar
+moved from x=228 to x=250. GPUI 0.2.2 exposes the display scale as a getter.
+`Window::set_rem_size` changes rem units. The file window also uses fixed
+logical pixels for control sizes, list rows and panel widths. Resizing the
+window changes its bounds. Matching **Actual Size**, **Zoom In** and **Zoom
+Out** requires a per-window logical scale applied to layout, painting, pointer
+coordinates and accessibility bounds together.
+
+The [F11 driver](fullscreen-x11.py) sends the raw X11 keycode and checks the
+window manager's fullscreen state in both directions. Name-based key
+synthesis added Alt to F11 on the isolated Xvfb keymap.

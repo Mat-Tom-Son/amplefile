@@ -161,7 +161,7 @@ impl RenderOnce for MenuButton {
             .use_keyed_state(
                 SharedString::from(format!("menu-trigger:{:?}", self.id)),
                 cx,
-                |_, cx| cx.focus_handle(),
+                |_, cx| cx.focus_handle().tab_stop(true),
             )
             .read(cx)
             .clone();
@@ -198,7 +198,6 @@ impl RenderOnce for MenuButton {
                 ))
             })
             .track_focus(&trigger)
-            .tab_stop(true)
             .when(self.preserve_command_focus, |button| {
                 button.capture_any_mouse_down(|event, w, _| {
                     if event.button == MouseButton::Left {

@@ -54,9 +54,11 @@ collection. The root announces window errors and operation failures
 assertively and other operation notices politely, including during Search,
 in Trash and Recents, and in the AmpleFile Agent. Customize uses the file
 window's dialog collection.
-Settings keeps its page publisher for controls that still use its
-projection. Its painted model selectors, Limits, File Manager rows,
-Automation actions and notices join the same Settings page tree.
+Settings uses the same modal tree. Its page tabs, keyboard focus, inputs,
+model selectors, Limits, Automation actions and status messages come from
+the painted controls. Masked provider credentials expose an editable field
+without publishing its contents. A failed Search folder read keeps the last
+folder rows visible beside the alert and retry.
 
 The front modal exposes its own controls and focus. File-window menus and
 the chooser publish command rows, disabled states, checkboxes for toggles,
@@ -89,6 +91,12 @@ Caret-only frames reuse the chooser’s sidebar,
 header, and file grid layout and paint. Focus, scrolling and listing changes
 refresh the relevant layout and accessibility state.
 
+**Settings → File Manager** shows the released AmpleFile's **Show Files from
+Other Apps** status. It reads the current session bus owner and service entries
+to name the active, system, or replaced file manager. Change this setting in the
+released AmpleFile. **Open Folders with This Preview** can restore the previous
+folder handler and is unavailable while the release owns that default.
+
 [Linux AT-SPI checks](../benchmarks/native/accessibility/README.md)
 
 ### Command Line and outside agents
@@ -99,15 +107,39 @@ The native Skill lives in `skills/amplefile-native/SKILL.md` under the selected 
 
 ### AI Providers and AI Models
 
+The sidebar offers updates for supported AI agent apps. **Hide** dismisses that
+version across file windows and restarts. New versions can appear in the sidebar,
+and **Settings → AI Providers** still offers the current update.
+
 Settings opens over its file window. The AmpleFile Agent brings its file window to the front or restores the saved file window. **Set Up AI…** opens **Connect Your AI** there and can save the shared Worker Model using the first model reported by a ready AI agent app. Open **Settings → AI Providers** to check the installed agent apps, finish sign-in, or configure optional image-provider keys. The preview keeps its managed installations and provider setup in its own profile. Codex can use its regular CLI sign-in or the account signed in through native Settings. Antigravity uses the Google login configured in the preview. **Settings → AI Models** lists the models reported by each available account and lets you choose a default Worker Model or override it for a Connected Folder.
 
 An explicitly selected copy of a 0.4.1 profile can import image-provider keys
 using Secret Service or KWallet. Normal side-by-side use stores new keys in
-the preview’s own keyring service. Returning to the release uses the keys you
-saved in the release. Keys entered or removed in the preview apply to its
+the preview’s own keyring service, with each account bound to its profile
+directory. Renaming a profile in the same filesystem or using a symlink keeps
+its keys accessible. Copies and older opaque accounts without a directory
+binding require re-entry. Older path-derived accounts keep working at their
+original path and bind to the directory on the next explicit save.
+
+If the released Safe Storage password is missing or its keyring is locked,
+the preview leaves the copied records in place so it can retry. When
+decryption with an available password fails for both the primary and backup,
+AI Providers asks for the key again and keeps the old ciphertext in
+`.unreadable-…` files. Keys entered or removed in the preview apply to its
 own service. If another Settings window replaces or removes an image-provider
 key, the older editor offers Reload. The Engine checks the saved credential's
-revision before applying either a save or a removal. [Private keyring checks](../benchmarks/native/product-parity/compat/image-keys.md)
+revision before applying either a save or a removal. The complete Linux Engine tests run this
+qualification on a private D-Bus session with Xvfb, GNOME Keyring,
+`secret-tool`, and OpenSSL. [Private keyring checks](../benchmarks/native/product-parity/compat/image-keys.md)
+
+On Linux, the desktop reads its appearance preferences from the Settings
+portal and applies changes while the window is open. The portal supplies
+color scheme, accent, contrast, motion, GNOME title-bar button placement,
+and the system font preference where available. KDE button placement uses
+the desktop's local KWin configuration.
+
+After the Settings portal restarts, the open window reads the replacement
+service's preferences and resumes listening for changes.
 
 The Linux Settings comparison records the preview and release at the same
 window size, including the modal file dialogs and live watched-folder state.
@@ -119,15 +151,17 @@ Drag the sidebar or panel edge to resize it. Double-click restores its default w
 
 Info measures a selected folder automatically. **Calculate Size** starts measurement for the folder currently open in the window. Changing the inspected item, hiding Info or leaving the tab cancels its walk. Info keeps the most recently inspected measurements for the window session. A partial measurement explains what it could count, and a failed measurement offers **Try Again**. [Info window checks](../benchmarks/native/product-parity/request-work/README.md)
 
-The **Standard Folders** heading opens the folder picker from its **+**. Added folders are saved in the preview profile. **Remove from Sidebar** returns tabs showing that folder to Home, keeps their Back and Forward locations outside the removed place, and leaves the folder and its files in place. The **Connected Folders** heading offers **New Connected Folder…** and **Connect Folder…**. A parent Connected Folder has a caret for its nested rows. Opening a nested Connected Folder reveals its parents.
+The **Standard Folders** heading opens the folder picker from its **+**. Added folders are saved in the preview profile. **Remove from Sidebar** returns tabs showing that folder to Home, keeps their Back and Forward locations outside the removed place, and leaves the folder and its files in place. The **Connected Folders** heading offers **New Connected Folder…** and **Connect Folder…**. A parent Connected Folder has a caret for its nested rows. When the parent row has focus, Left folds an open parent and Right opens a closed parent. The window remembers disclosure across launches and reveals the parents of a nested Connected Folder when you open it. A blue dot pulses while a Worker runs. A green dot marks an unread reply in an active Chat. A collapsed parent shows activity from its nested folders. Mounted drive rows offer **Open in New Tab** and **Open in New Window**.
 
-Search starts in the folder shown and remembers the scope in each tab. **All Connected Folders** searches names and file text one page per folder in each pass and identifies the Connected Folder for each result. Search keeps results from folders it can read if another folder is unavailable. Ordinary name matches appear before text matches. Each run pauses after the page that reaches 10,000 ordinary matches. **Stop** keeps the results already shown, including **Best Matches**. **Keep Searching** continues from the pending page and asks again for outstanding ranked results. Select a file result to see it in Info. History shows versions for a file in the current Connected Folder. Double-click or press Return to open a result. Search in **Recents** filters the recent files by name.
+Search starts in the folder shown and remembers the scope in each tab. **All Connected Folders** searches names and file text one page per folder in each pass and identifies the Connected Folder for each result. Search keeps results from folders it can read if another folder is unavailable. Ordinary name matches appear before text matches. Each run pauses after the page that reaches 10,000 ordinary matches. **Stop** cancels work still in flight and keeps the results already shown, including **Best Matches**. **Keep Searching** continues from the pending page and asks again for outstanding ranked results. Select a file result to see it in Info. History shows versions for a file in the current Connected Folder. Double-click or press Return to open a result. Search in **Recents** filters the recent files by name. **Ask the Worker to find** sends a query to a new Chat. In an ordinary folder, **All Connected Folders** offers the Worker from the last Connected Folder shown in the window, or the first Connected Folder if the window has shown none. Return with no result selected runs the same action. Navigating elsewhere or failing to open the destination cancels a pending Ask.
 
 The Standard Folder search reply identifies encountered Connected Folders and leaves their contents to their own search scopes. It visits each folder’s files before its subfolders, returns the first matching line from each eligible file, and counts files skipped for size or a known binary extension. The default page budgets are five seconds, 200,000 entries, 20,000 files, 128 MiB read, and 200 matches. Coverage reports the budget that paused a continued search, including the 512 KiB result limit. A search continuation cursor is valid for the Engine session that issued it.
 
 In the bottom path bar, click a segment to copy its absolute path. Double-click a folder to open it, or use its context menu to open it in a new tab or window. **Go to Folder** (Ctrl+Shift+G on Linux) accepts folder and file paths. Tab completes a suggested path. Enter opens a folder or reveals a file.
 
 Rename and New Connected Folder open in the file window with the Name field focused. In a Connected Folder, New Folder creates an untitled folder and opens Rename. Deleting a selection that includes a folder inside a Connected Folder asks for confirmation and explains History and Recently Deleted. Transfers ask about one name conflict at a time before writing, with a choice that applies to the remaining conflicts. Right-click the folder background to open a terminal, copy the folder path, show Info, create a folder, paste files, refresh, or connect the folder. **Paste Here** appears when the file clipboard holds a selection. An empty folder also offers **New Folder…** beside its empty-state message.
+
+File-window notices stack in dismissible cards centered over the file list. A green check marks a success. An error gets a red edge and stays visible longer. The timer pauses while the pointer is over a card. A dismissed or expired folder warning stays dismissed until the problem changes or clears. The card's accessible alert announces an error, and the status card announces ordinary notices and successes. The transfer strip above the path bar shows progress and Stop while a copy or move is still running.
 
 On Linux, a file’s **Open With** menu lists its associated applications with the default first and uses the desktop’s icon theme. **Other Application…** opens the system file picker for a desktop entry or executable. AmpleFile opens the selected file with the chosen application.
 
@@ -292,6 +326,8 @@ History records filenames it cannot safely restore in the checkpoint's skipped l
 | `amplefile-computer` | Native accessibility, screen sharing and per-turn input on supported OS backends |
 | `amplefile-platform` | OS Trash, Linux file-manager associations and the native file chooser portal |
 
+The file window composes the [file list](../crates/amplefile-desktop/src/file_list.rs), [sidebar](../crates/amplefile-desktop/src/sidebar.rs), and [toolbar](../crates/amplefile-desktop/src/toolbar.rs). The file list owns row selection and keyboard movement, and the sidebar owns folder disclosure and drive controls.
+
 ### Shared window controls
 
 GPUI builds the window from Rust elements. The [appearance module](../crates/amplefile-desktop/src/appearance.rs) resolves the palette, typography, and accessibility preferences for both the toolkit and app-drawn controls. [Shared controls](../crates/amplefile-desktop/src/controls.rs) provide command buttons, switch feedback, and hover and press styles for rows. A filled row blends those states with its existing surface so its selection or stripe stays visible. The button adapter keeps the toolkit's focus, selection, disabling, and popover behavior. The asset source supplies the app artwork and the toolkit icons.
@@ -327,6 +363,11 @@ AMPLEFILE_RELEASE_LOCAL_JS=/path/to/release/dist/desktop/src/local \
   cargo test --locked -p amplefile-core --test history released_app_reads -- --ignored
 ```
 
+The Engine's complete suite includes the custom `harness_protocols` executable.
+Its fixture gates wait for Engine records or fixture signals, with a default
+60-second diagnostic deadline. Set `AMPLEFILE_TEST_TIMEOUT_SCALE` to an
+integer from 1 to 100 to extend that budget on busy runners.
+
 On Linux the native acceptance driver starts the real GPUI window and its Engine on X11, gives an independently installed Pi a local scripted model, lets the Worker create a file through the installed native CLI, quits, and reopens the same private profile. Pass the native bundle directory, the external Pi executable, and a new JSON receipt path:
 
 ```sh
@@ -339,7 +380,12 @@ env -u WAYLAND_DISPLAY AMPLEFILE_TEST_X11_FOCUS="$(command -v xdotool)" \
 
 The separate `vendor_loopback` Engine example exercises real installed provider executables against scripted local model peers. Pass `--product-bin /absolute/path/to/target/release` to include Claude Code's call through the native MCP server and CLI. Its output identifies which vendors actually ran.
 
-Managed Pi and GitHub Copilot setup use the preview profile's pinned Node and npm on Linux x86-64 and macOS arm64. The archive qualification test installs into a disposable profile, checks exactly which paths were extracted, and runs both binaries for their version. It downloads the pinned archive by default. Set `AMPLEFILE_TEST_NODE_ARCHIVE` to the absolute path of a local copy of the official archive to run without a download. Either path verifies the pinned SHA-256.
+Managed Pi and GitHub Copilot use the Node and npm bundled beside the Linux
+Engine. Assembly reads the redistributable Node and npm files and licenses
+from an explicit Linux 0.4.1 Engine directory. This takes no network access.
+The vendor's package and sign-in still use its normal setup path. Standalone
+development builds can prepare the profile's pinned Node and npm on Linux
+x86-64 and macOS arm64. The archive qualification test installs into a disposable profile, checks exactly which paths were extracted, and runs both binaries for their version. It downloads the pinned archive by default. Set `AMPLEFILE_TEST_NODE_ARCHIVE` to the absolute path of a local copy of the official archive to run without a download. Either path verifies the pinned SHA-256.
 
 Claude Code updates run in the Engine using the installer that owns the selected executable. Settings displays the Engine's setup phase while the installer runs. Install and Sign In still use the terminal flow where offered.
 
@@ -377,7 +423,7 @@ cargo build --release --locked --manifest-path native/linux-wayland/Cargo.toml -
 cargo build --release --locked -p amplefile-core --features document-reader --bin amplefile-document-reader
 cargo build --release --locked -p amplefile-core --features llama-cpp-2 --bin amplefile-index-worker
 cargo build --release --locked -p amplefile-host --example local_candidate --example local_rpm --example local_linux_package
-target/release/examples/local_candidate target/release /opt/AmpleFile/resources/index-model out/native
+target/release/examples/local_candidate target/release /opt/AmpleFile/resources/index-model out/native /opt/AmpleFile/resources/engine
 ```
 
 The last command prints the immutable bundle directory. Launch its `amplefile-desktop` with an ordinary directory argument. To build a local Fedora RPM, pass that bundle directory and an output directory to `target/release/examples/local_rpm`. The development package installs to `/opt/amplefile-native-local`, supplies `/usr/bin/amplefile-native`, and has its own desktop identity and profile. Two native preview revisions have been installed and upgraded with Fedora RPM in an isolated package root. A historical upgrade fixture ran a file-writing Worker turn against a disposable copy of a released profile. Supply a higher positive revision after the output directory to build an RPM upgrade. [RPM verification](../benchmarks/native/linux-rpm.json)
@@ -387,7 +433,16 @@ A historical disposable profile fixture completed a release → Rust → release
 Smart Search counts files during its folder walk and records pending reads in a
 temporary SQLite table. It retains the progress total while reading files one
 at a time. A file that changes between the walk and the read stays pending
-until the next pass. Smart Search commits each finished file. Long files write up to 250 chunks at a time and become searchable when their final group commits. An interrupted scan reuses completed files on the next pass. Lexical results are available during embedding. On Linux, the index service shares up to one eighth of the user’s inotify watch allowance across indexed folders, at most 8,192 watches including its profile watcher. When the watch budget is exhausted, the index service also polls for changes. Linux pauses background indexing in Power Saver or when a discharging battery is below 20 percent. Saved results remain searchable. Ranked results record Markdown headings, and coverage reports truncated Chat transcripts and partially indexed JSON exports.
+until the next pass. Each finished file commits to a rebuildable WAL index
+with normal synchronization and a 128-page autocheckpoint. Each file scan
+uses a private scratch database with its own bounded cache. Ranked reads can
+keep using their committed snapshot during a refresh. Turning off Smart Search
+waits for index handles to close before erasing the cache and its sidecars.
+A reader can hold an older rollback-journal index open during startup. Its
+conversion to WAL waits for a later refresh. A status or ranked-search read
+that cannot get a snapshot during the busy timeout reports that the index
+is busy.
+Long files write up to 250 chunks at a time and become searchable when their final group commits. An interrupted scan reuses completed files on the next pass. Lexical results are available during embedding. On Linux, the index service shares up to one eighth of the user’s inotify watch allowance across indexed folders, at most 8,192 watches including its profile watcher. When the watch budget is exhausted, the index service also polls for changes. Linux pauses background indexing in Power Saver or when a discharging battery is below 20 percent. Saved results remain searchable. Ranked results record Markdown headings, and coverage reports truncated Chat transcripts and partially indexed JSON exports.
 
 The Linux CLI comparison checks released read, refusal and mutation responses, including file bytes, Automation copy counts and Chat archive and resume. The window also observes replies submitted by the installed CLI. A person can answer a durable question from either window showing its Worker Chat, with one continuation. [CLI contracts](../benchmarks/native/contracts/README.md) · [Window journeys](../benchmarks/native/window/journeys/receipt.json) · [Two-window questions](../benchmarks/native/window/person-questions/receipt.json)
 

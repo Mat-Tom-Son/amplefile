@@ -98,7 +98,7 @@ pub(super) fn started(data: &Value, wait: &Value, pattern: Option<&regex::Regex>
             {
                 let _ = write!(text, "\nMatched line {}: {line}", from + offset as u64);
             } else if running {
-                let seconds = wait.as_u64().unwrap_or(3);
+                let seconds = wait.as_f64().unwrap_or(3.0);
                 let _ = write!(text, "\nStill running after waiting {seconds} s.");
             }
         }

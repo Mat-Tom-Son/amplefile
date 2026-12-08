@@ -1,14 +1,9 @@
-#[path = "file_list.rs"]
-mod file_list;
-pub(super) use file_list::TypeSelect;
 #[path = "inspector.rs"]
 mod inspector;
-#[path = "toolbar.rs"]
-mod toolbar;
 #[path = "trash_contents.rs"]
 mod trash_contents;
 use super::chat::PanelTab;
-use super::places::{bytes, date, kind_label};
+use super::places::{bytes, kind_label};
 use super::*;
 use crate::appearance::rgb;
 use crate::appearance::theme::Color;
@@ -31,19 +26,6 @@ pub(super) const MUTED: Color = Color::TextMuted;
 pub(super) const CONTROL: Color = Color::Button;
 pub(super) const ACTIVE: Color = Color::ButtonHover;
 pub(super) const BLUE: Color = Color::AccentText;
-
-pub(super) enum OperationNotice {
-    Notice(String),
-    Error(String),
-}
-
-impl OperationNotice {
-    fn text(&self) -> &str {
-        match self {
-            Self::Notice(text) | Self::Error(text) => text,
-        }
-    }
-}
 
 fn announcement(id: &'static str, role: Role, message: &str) -> impl IntoElement + use<> {
     Description::new(id, role, message)
@@ -71,7 +53,9 @@ impl FileManager {
             .size_0()
             .children(error.map(|text| announcement("window-error", Role::Alert, &text)))
             .children(self.operation_notice.as_ref().map(|notice| match notice {
-                OperationNotice::Notice(text) => announcement("window-notice", Role::Status, text),
+                OperationNotice::Notice(text) | OperationNotice::Success(text) => {
+                    announcement("window-notice", Role::Status, text)
+                }
                 OperationNotice::Error(text) => announcement("operation-error", Role::Alert, text),
             }))
     }
@@ -253,13 +237,7 @@ impl FileManager {
         if self.selected.len() > 1 {
             return self.selection_info();
         }
-        if let Some(path) = self.selected.first()
-            && let Some(entry) = self
-                .entries
-                .iter()
-                .find(|entry| entry.path == *path)
-                .cloned()
-        {
+        if let Some(entry) = self.single_selected_entry().cloned() {
             return self.entry_info(&entry, width, cx);
         }
         let connected = self
@@ -662,6 +640,18 @@ impl Render for FileManager {
         }
         let panel = self.panel.then(|| self.inspector(window, cx));
         let preview = self.preview_overlay(cx);
+        let notices = self.notice_cards(window, cx);
+        let inline_error = self
+            .error
+            .as_ref()
+            .filter(|_| self.has_inline_folder_error())
+            .map(|text| {
+                if self.is_trash() {
+                    format!("Couldn’t load the Trash. {text}")
+                } else {
+                    text.clone()
+                }
+            });
         self.bind_file_actions(self.bind_places(row(), cx), cx)
             .capture_key_down(cx.listener(|s, e: &gpui::KeyDownEvent, w, cx| s.tour_key(e, w, cx)))
             .relative()
@@ -798,7 +788,8 @@ impl Render for FileManager {
             .children(self.history_toast(cx))
             .children(preview)
             .children(tour)
-            .child(self.announcements())
+            .children(notices)
+            .children(inline_error.map(|text| announcement("window-error", Role::Alert, &text)))
             .into_any_element()
     }
 }

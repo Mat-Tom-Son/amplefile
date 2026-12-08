@@ -3,13 +3,13 @@ use super::{CHOOSER, RELEASE_PICKER_ID, config, problem};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use std::{fs, io, path::Path};
 
-const FILE_MANAGER_BUS: &str = "org.freedesktop.FileManager1";
+use super::show_files::{FILE_MANAGER_BUS, REPLACED_MARK};
 const PICKER_BUS: &str = "org.freedesktop.impl.portal.desktop.amplefile";
 const FILE_MANAGER_MARK: &str = "# Written by AmpleFile for Settings → File Manager → Show Files from Other Apps.\n# Turning that off restores the previous service.\n";
 const PICKER_MARK: &str = "# Installed by AmpleFile\n";
 pub(super) const PICKER_COPIED: &str = "# Copied by AmpleFile\n";
 pub(super) const PICKER_ADDED: &str = "# AmpleFile added the following FileChooser preference.\n";
-const PACKAGED_PREVIEW: &str = "/opt/amplefile-native-local/amplefile-desktop";
+use crate::identity::INSTALLED_DESKTOP as PACKAGED_PREVIEW;
 
 fn points_to_preview(body: &str, name: &str, flag: &str, launcher: &Path) -> bool {
     let group = "D-BUS Service";
@@ -65,7 +65,7 @@ pub(super) fn file_manager(data: &Path, launcher: &Path) -> io::Result<bool> {
     }
     if let Some(saved) = body
         .lines()
-        .find_map(|line| line.strip_prefix("# amplefile-replaced: "))
+        .find_map(|line| line.strip_prefix(REPLACED_MARK))
     {
         config::write(&path, &STANDARD.decode(saved.trim()).map_err(problem)?)?;
     } else {
@@ -75,8 +75,7 @@ pub(super) fn file_manager(data: &Path, launcher: &Path) -> io::Result<bool> {
 }
 
 pub(super) fn private_file_reveal(data: &Path) -> io::Result<bool> {
-    const NAME: &str = "com.amplefile.desktop.rust-development.FileManager1";
-    const MARK: &str = "# com.amplefile.desktop.rust-development FileManager1\n";
+    use crate::identity::{LEGACY_FILE_REVEAL_BUS as NAME, LEGACY_FILE_REVEAL_MARK as MARK};
     let path = data.join(format!("dbus-1/services/{NAME}.service"));
     let Some(body) = config::regular_text(&path)? else {
         return Ok(false);

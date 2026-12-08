@@ -1311,6 +1311,18 @@
   "merge": "dc6d694b",
   "note": "CLI and platform parity, second pass"
  },
+ "BE-PLAT-097": {
+  "merge": "af370a63",
+  "note": "Packaging and platform, fifth pass"
+ },
+ "BE-PLAT-098": {
+  "merge": "af370a63",
+  "note": "Packaging and platform, fifth pass"
+ },
+ "BE-PLAT-099": {
+  "merge": "af370a63",
+  "note": "Packaging and platform, fifth pass"
+ },
  "BE-PLAT-104": {
   "merge": "f1b39041",
   "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
@@ -1435,6 +1447,14 @@
   "merge": "9f930b2d",
   "note": "CLI and platform parity, third pass"
  },
+ "BE-PLAT-135": {
+  "merge": "af370a63",
+  "note": "Packaging and platform, fifth pass"
+ },
+ "BE-PLAT-136": {
+  "merge": "af370a63",
+  "note": "Packaging and platform, fifth pass"
+ },
  "BE-PLAT-137": {
   "merge": "dfaec2d7",
   "note": "CLI, launch and Linux integration parity"
@@ -1470,6 +1490,10 @@
  "BE-PLAT-145": {
   "merge": "dfaec2d7",
   "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-146": {
+  "merge": "af370a63",
+  "note": "Packaging and platform, fifth pass"
  },
  "BE-PLAT-147": {
   "merge": "dfaec2d7",
@@ -1575,6 +1599,14 @@
   "merge": "dfaec2d7",
   "note": "CLI, launch and Linux integration parity"
  },
+ "BE-PLAT-173": {
+  "merge": "595bb558",
+  "note": "Settings and accessibility, fourth pass"
+ },
+ "BE-PLAT-174": {
+  "merge": "af370a63",
+  "note": "Packaging and platform, fifth pass"
+ },
  "BE-PLAT-175": {
   "merge": "00aeb483",
   "note": "Open With: lazy, off-thread discovery with MIME cache; 0.4.1 order, errors and single-file launch"
@@ -1594,6 +1626,14 @@
  "BE-PLAT-179": {
   "merge": "dfaec2d7",
   "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-180": {
+  "merge": "af370a63",
+  "note": "Packaging and platform, fifth pass"
+ },
+ "BE-PLAT-181": {
+  "merge": "af370a63",
+  "note": "Packaging and platform, fifth pass"
  },
  "BE-PLAT-182": {
   "merge": "dfaec2d7",
@@ -1618,6 +1658,10 @@
   "merge": "dfaec2d7",
   "note": "CLI, launch and Linux integration parity"
  },
+ "BE-PLAT-189": {
+  "merge": "af370a63",
+  "note": "Packaging and platform, fifth pass"
+ },
  "BE-PLAT-190": {
   "merge": "dc6d694b",
   "note": "CLI and platform parity, second pass"
@@ -1625,6 +1669,10 @@
  "BE-PLAT-191": {
   "merge": "dc6d694b",
   "note": "CLI and platform parity, second pass"
+ },
+ "BE-PLAT-192": {
+  "merge": "af370a63",
+  "note": "Packaging and platform, fifth pass"
  },
  "BE-PLAT-193": {
   "merge": "dfaec2d7",
@@ -1727,9 +1775,17 @@
   "merge": "dfaec2d7",
   "note": "CLI, launch and Linux integration parity"
  },
+ "BE-PLAT-218": {
+  "merge": "af370a63",
+  "note": "Packaging and platform, fifth pass"
+ },
  "BE-PLAT-219": {
   "merge": "dfaec2d7",
   "note": "CLI, launch and Linux integration parity"
+ },
+ "BE-PLAT-220": {
+  "merge": "af370a63",
+  "note": "Packaging and platform, fifth pass"
  },
  "FE-PANEL-002": {
   "merge": "cca6f877",
@@ -2287,6 +2343,10 @@
   "merge": "b76328ce",
   "note": "Settings and dialog parity"
  },
+ "FE-SET-014": {
+  "merge": "595bb558",
+  "note": "Settings and accessibility, fourth pass"
+ },
  "FE-SET-015": {
   "merge": "b76328ce",
   "note": "Settings and dialog parity"
@@ -2348,9 +2408,17 @@
   "merge": "b76328ce",
   "note": "Settings and dialog parity"
  },
+ "FE-SET-033": {
+  "merge": "595bb558",
+  "note": "Settings and accessibility, fourth pass"
+ },
  "FE-SET-034": {
   "merge": "b76328ce",
   "note": "Settings and dialog parity"
+ },
+ "FE-SET-038": {
+  "merge": "595bb558",
+  "note": "Settings and accessibility, fourth pass"
  },
  "FE-SET-039": {
   "merge": "b76328ce",
@@ -2568,6 +2636,14 @@
   "merge": "b76328ce",
   "note": "Settings and dialog parity"
  },
+ "FE-SET-097": {
+  "merge": "595bb558",
+  "note": "Settings and accessibility, fourth pass"
+ },
+ "FE-SET-098": {
+  "merge": "595bb558",
+  "note": "Settings and accessibility, fourth pass"
+ },
  "FE-SET-099": {
   "merge": "bab6f4bb",
   "note": "Settings and visuals parity, second pass"
@@ -2669,6 +2745,10 @@
   "merge": "a1b95bb4",
   "note": "Accessibility and file chooser parity"
  },
+ "FE-SET-126": {
+  "merge": "595bb558",
+  "note": "Settings and accessibility, fourth pass"
+ },
  "FE-SET-127": {
   "merge": "a1b95bb4",
   "note": "Accessibility and file chooser parity"
@@ -2692,6 +2772,10 @@
  "FE-SET-132": {
   "merge": "a1b95bb4",
   "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-133": {
+  "merge": "595bb558",
+  "note": "Settings and accessibility, fourth pass"
  },
  "FE-SET-134": {
   "merge": "f331f470",
@@ -2724,6 +2808,14 @@
  "FE-SET-141": {
   "merge": "a1b95bb4",
   "note": "Accessibility and file chooser parity"
+ },
+ "FE-SET-142": {
+  "merge": "595bb558",
+  "note": "Settings and accessibility, fourth pass"
+ },
+ "FE-SET-143": {
+  "merge": "595bb558",
+  "note": "Settings and accessibility, fourth pass"
  },
  "FE-SET-144": {
   "merge": "a1b95bb4",
@@ -2805,6 +2897,18 @@
  "FE-WIN-008": {
   "merge": "a604dd1c",
   "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+ },
+ "FE-WIN-009": {
+  "merge": "54f0baa9",
+  "note": "File window, fourth pass"
+ },
+ "FE-WIN-010": {
+  "merge": "54f0baa9",
+  "note": "File window, fourth pass"
+ },
+ "FE-WIN-012": {
+  "merge": "54f0baa9",
+  "note": "File window, fourth pass"
  },
  "FE-WIN-014": {
   "merge": "ee6045b1",
@@ -2957,6 +3061,10 @@
   "merge": "ee6045b1",
   "note": "File window parity, fourth pass"
  },
+ "FE-WIN-061": {
+  "merge": "54f0baa9",
+  "note": "File window, fourth pass"
+ },
  "FE-WIN-065": {
   "merge": "a604dd1c",
   "note": "File window parity: menus contract, sidebar, search, tabs, eject"
@@ -3041,6 +3149,10 @@
   "merge": "a604dd1c",
   "note": "File window parity: menus contract, sidebar, search, tabs, eject"
  },
+ "FE-WIN-097": {
+  "merge": "54f0baa9",
+  "note": "File window, fourth pass"
+ },
  "FE-WIN-098": {
   "merge": "ee6045b1",
   "note": "File window parity, fourth pass"
@@ -3060,6 +3172,10 @@
  "FE-WIN-102": {
   "merge": "8a8fdb00",
   "note": "File window parity, third pass"
+ },
+ "FE-WIN-103": {
+  "merge": "54f0baa9",
+  "note": "File window, fourth pass"
  },
  "FE-WIN-104": {
   "merge": "ee6045b1",

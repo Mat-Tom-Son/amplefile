@@ -34,7 +34,7 @@ pub fn state_root() -> io::Result<PathBuf> {
             None => home()?.join(".config"),
         }
     };
-    Ok(base.join("AmpleFile Rust Development"))
+    Ok(base.join(crate::identity::PROFILE))
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]

@@ -544,6 +544,9 @@ fn run(state: PathBuf, signals: Arc<Signals>, power: PowerMonitor) {
                     signals.pending().working.insert(id.clone());
                     parked.insert(id);
                 }
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock && !scan_cancelled() => {
+                    signals.dirty(id);
+                }
                 Err(_) if !scan_cancelled() => {
                     watches.degraded = true;
                 }
@@ -780,8 +783,11 @@ mod tests {
         paused.store(false, Ordering::Release);
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
-            if smart_search(&state, &folder, "telescope", 2)?.hits.len() == 1 {
-                break;
+            match smart_search(&state, &folder, "telescope", 2) {
+                Ok(result) if result.hits.len() == 1 => break,
+                Ok(_) => {}
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+                Err(error) => return Err(error),
             }
             assert!(
                 Instant::now() < deadline,

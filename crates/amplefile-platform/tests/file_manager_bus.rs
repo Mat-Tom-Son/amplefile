@@ -1,11 +1,13 @@
 #![cfg(target_os = "linux")]
 use amplefile_platform::linux_file_manager::{
-    DESKTOP_ID, LinuxFileManager, PICKER_BUS, Setting,
+    DESKTOP_ID, LinuxFileManager, PICKER_BUS, Setting, ShowFilesState,
     picker::{self, Event, Selection},
 };
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use std::{
     collections::HashMap,
     env, fs,
+    os::unix::fs::{PermissionsExt, symlink},
     path::{Path, PathBuf},
     process::Command,
 };
@@ -15,6 +17,16 @@ use zbus::{
 };
 #[test]
 fn private_session() {
+    run_private_session("xdg");
+}
+
+#[test]
+fn private_gio_and_failed_xdg_roll_back_open_with() {
+    run_private_session("gio");
+    run_private_session("failed-xdg");
+}
+
+fn run_private_session(mode: &str) {
     let scratch = tempfile::tempdir().unwrap();
     for dir in [
         "home",
@@ -25,17 +37,45 @@ fn private_session() {
         "sysconfig",
         "runtime",
         "state",
+        "bin",
     ] {
         fs::create_dir_all(scratch.path().join(dir)).unwrap();
     }
-    let mut command = Command::new("dbus-run-session");
+    let tools = scratch.path().join("bin");
+    let path = match mode {
+        "gio" => {
+            symlink("/usr/bin/gio", tools.join("gio")).unwrap();
+            tools.as_os_str()
+        }
+        "failed-xdg" => {
+            let script = tools.join("xdg-mime");
+            put(
+                &script,
+                r#"#!/bin/sh
+if test "$1" = query; then
+  printf 'original.desktop\n'
+  exit 0
+fi
+printf '[Default Applications]\ninode/directory=%s;\ntext/plain=old.desktop;\n[Added Associations]\ninode/directory=%s;other.desktop;\n' "$2" "$2" > "$XDG_CONFIG_HOME/mimeapps.list"
+printf '[Added Associations]\ninode/directory=%s;legacy.desktop;\n' "$2" > "$XDG_DATA_HOME/applications/mimeapps.list"
+if test -f "$HOME/refuse"; then exit 8; fi
+"#,
+            );
+            fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+            tools.as_os_str()
+        }
+        _ => std::ffi::OsStr::new("/usr/bin:/bin"),
+    };
+    let mut command = Command::new("/usr/bin/dbus-run-session");
     command
+        .arg("--dbus-daemon=/usr/bin/dbus-daemon")
         .arg("--")
         .arg(env::current_exe().unwrap())
         .args(["--exact", "private_session_child", "--nocapture"])
         .env_clear()
-        .env("PATH", "/usr/bin:/bin")
+        .env("PATH", path)
         .env("AMPLEFILE_TEST_BUS_ROOT", scratch.path())
+        .env("AMPLEFILE_TEST_MIME_MODE", mode)
         .env("HOME", scratch.path().join("home"))
         .env("XDG_DATA_HOME", scratch.path().join("data"))
         .env("XDG_CONFIG_HOME", scratch.path().join("config"))
@@ -80,6 +120,7 @@ fn private_session_child() {
     let state = root.join("state");
     let service = LinuxFileManager::open(&launcher, &state).unwrap();
     let conn = Connection::session().unwrap();
+    show_files_status(&root, &launcher, &service, &conn);
     let applications = root.join("data/applications");
     let app = |name: &str| {
         format!(
@@ -102,11 +143,77 @@ fn private_session_child() {
         &applications.join("amplefile-desktop.desktop"),
         &app("Released AmpleFile"),
     );
+    let mode = env::var("AMPLEFILE_TEST_MIME_MODE").unwrap();
+    if mode == "failed-xdg" {
+        for exit_failure in [false, true] {
+            if exit_failure {
+                put(&root.join("home/refuse"), "");
+            }
+            put(&mime, prior);
+            let error = service
+                .set(Setting::OpenFolders, true)
+                .unwrap_err()
+                .to_string();
+            if exit_failure {
+                assert!(
+                    error.starts_with("xdg-mime couldn't change how folders open ("),
+                    "{error}"
+                );
+            } else {
+                assert!(error.contains("higher priority desktop setting"), "{error}");
+            }
+            let restored = fs::read_to_string(&mime).unwrap();
+            assert!(!restored.contains(DESKTOP_ID), "{restored}");
+            assert!(restored.contains("inode/directory=original.desktop;"));
+            assert!(restored.contains("inode/directory=other.desktop;"));
+            let legacy = fs::read_to_string(applications.join("mimeapps.list")).unwrap();
+            assert!(!legacy.contains(DESKTOP_ID), "{legacy}");
+            assert!(legacy.contains("inode/directory=legacy.desktop;"));
+        }
+        return;
+    }
     let release_default = "[Default Applications]\ninode/directory=amplefile-desktop.desktop;\ntext/plain=old.desktop;\n";
     put(&mime, release_default);
     assert!(!service.status().unwrap().open_folders_available);
     assert!(service.set(Setting::OpenFolders, true).is_err());
     assert_eq!(fs::read_to_string(&mime).unwrap(), release_default);
+    if mode == "gio" {
+        put(
+            &mime,
+            &format!(
+                "{prior}\n[Added Associations]\ninode/directory=original.desktop;\n[Removed Associations]\ninode/directory={DESKTOP_ID};\n"
+            ),
+        );
+        assert!(
+            service
+                .set(Setting::OpenFolders, true)
+                .unwrap()
+                .open_folders
+        );
+        let enabled = fs::read_to_string(&mime).unwrap();
+        let (prefix, added) = enabled.split_once("[Added Associations]").unwrap();
+        let changed = added.replacen("inode/directory=", "inode/directory=another.desktop;", 1);
+        assert!(
+            added
+                .lines()
+                .any(|line| line.starts_with("inode/directory=") && line.contains(DESKTOP_ID))
+        );
+        put(&mime, &format!("{prefix}[Added Associations]{changed}"));
+        assert!(
+            !service
+                .set(Setting::OpenFolders, false)
+                .unwrap()
+                .open_folders
+        );
+        let restored = fs::read_to_string(&mime).unwrap();
+        let (_, added) = restored.split_once("[Added Associations]").unwrap();
+        let (added, removed) = added.split_once("[Removed Associations]").unwrap();
+        assert!(added.contains("another.desktop;"));
+        assert!(added.contains("original.desktop;"));
+        assert!(!added.contains(DESKTOP_ID), "{restored}");
+        assert!(removed.contains(DESKTOP_ID), "{restored}");
+        return;
+    }
     put(&mime, prior);
     let before = service.status().unwrap();
     assert_eq!(before.folder_handler.as_deref(), Some("original.desktop"));
@@ -130,7 +237,9 @@ fn private_session_child() {
         Some("System file manager")
     );
     assert!(restored.previous_folder_handler_name.is_none());
-    assert_eq!(fs::read_to_string(&mime).unwrap(), prior);
+    let restored = fs::read_to_string(&mime).unwrap();
+    assert!(restored.contains("inode/directory=original.desktop;"));
+    assert!(restored.contains("text/plain=old.desktop;"));
     legacy_cleanup(&root, &launcher, &state, &service);
     picker_coexistence(&root, &service);
     let (_backend, requests) = picker::start().unwrap();
@@ -285,6 +394,60 @@ fn private_session_child() {
         assert_eq!(status, 2);
         assert!(result.is_empty());
     });
+}
+
+fn show_files_status(root: &Path, launcher: &Path, manager: &LinuxFileManager, bus: &Connection) {
+    const NAME: &str = "org.freedesktop.FileManager1";
+    let entry = |exec: &str| format!("[D-BUS Service]\nName={NAME}\nExec={exec}\n");
+    put(
+        &root.join("sysdata/dbus-1/services/org.gnome.Nautilus.service"),
+        &entry("/usr/bin/nautilus --gapplication-service"),
+    );
+    let service = root.join(format!("data/dbus-1/services/{NAME}.service"));
+    let off = manager.status().unwrap().show_files;
+    assert_eq!(off.state, ShowFilesState::Off);
+    assert_eq!(off.system.as_deref(), Some("Files"));
+
+    let original = entry("'/usr/bin/dolphin' --daemon");
+    put(&service, &original);
+    let custom = manager.status().unwrap().show_files;
+    assert_eq!(custom.state, ShowFilesState::Off);
+    assert_eq!(custom.custom.as_deref(), Some("Dolphin"));
+
+    let configured = |program: &Path| {
+        format!(
+            "# Written by AmpleFile\n# amplefile-replaced: {}\n{}",
+            STANDARD.encode(&original),
+            entry(&format!("'{}'", program.display()))
+        )
+    };
+    let active = configured(launcher);
+    put(&service, &active);
+    assert_eq!(
+        manager.status().unwrap().show_files.state,
+        ShowFilesState::Starting
+    );
+    bus.request_name(NAME).unwrap();
+    let on = manager.status().unwrap().show_files;
+    assert_eq!(on.state, ShowFilesState::Answering);
+    assert_eq!(on.replaced.as_deref(), Some("Dolphin"));
+    assert_eq!(on.system.as_deref(), Some("Files"));
+    assert_eq!(fs::read_to_string(&service).unwrap(), active);
+
+    put(&service, &configured(Path::new("/usr/bin/true")));
+    assert_eq!(
+        manager.status().unwrap().show_files.state,
+        ShowFilesState::Waiting(Some(launcher.file_name().unwrap().to_string_lossy().into()))
+    );
+    bus.release_name(NAME).unwrap();
+
+    let missing = root.join("Moved AmpleFile.AppImage");
+    put(&service, &configured(&missing));
+    assert_eq!(
+        manager.status().unwrap().show_files.state,
+        ShowFilesState::Elsewhere(missing)
+    );
+    fs::remove_file(service).unwrap();
 }
 
 #[test]

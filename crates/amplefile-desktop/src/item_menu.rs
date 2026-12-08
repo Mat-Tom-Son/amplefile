@@ -150,6 +150,7 @@ impl FileManager {
                         .join("\n")
                 };
                 cx.write_to_clipboard(ClipboardItem::new_string(payload));
+                self.announce_paths_copied(paths.len() > 1, cx);
             }
             Copy | Cut => self.transfer(paths, command == Cut, cx),
             Duplicate => self.duplicate(paths, w, cx),

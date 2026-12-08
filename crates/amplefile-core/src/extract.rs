@@ -3,7 +3,7 @@ use flate2::read::MultiGzDecoder;
 use std::collections::VecDeque;
 use std::io::{Seek, SeekFrom};
 
-const EXTRACT_ITEMS: usize = 200_000;
+const MAX_CENTRAL_DIRECTORY: u64 = 256 * 1024 * 1024;
 #[derive(Clone, Copy, PartialEq)]
 enum Format {
     Zip,
@@ -35,7 +35,7 @@ fn format(path: &Path) -> io::Result<(Format, String)> {
     }
     Err(invalid("Choose a ZIP, TAR, TAR.GZ, or TGZ archive."))
 }
-fn parts(raw: &str) -> io::Result<Option<PathBuf>> {
+pub(super) fn parts(raw: &str) -> io::Result<Option<PathBuf>> {
     let name = raw.replace('\\', "/");
     let bytes = name.as_bytes();
     if raw.contains('\0')
@@ -78,6 +78,10 @@ fn note_top(map: &mut BTreeMap<String, &'static str>, p: &Path, kind: &'static s
     let Some(top) = comps.next().and_then(|part| part.as_os_str().to_str()) else {
         return;
     };
+    // Once two different top-level items are known, the name is settled.
+    if map.len() >= 2 {
+        return;
+    }
     if comps.next().is_some() {
         map.insert(top.into(), "folder");
     } else {
@@ -105,7 +109,7 @@ mod zip_directory;
 use zip_directory::ReadSeek;
 type OpenZip = (ZipArchive<Box<dyn ReadSeek>>, Vec<String>);
 /// Bound the allocation before the ZIP library constructs its central directory.
-fn open_zip(mut f: File, op: &FileOperation) -> io::Result<OpenZip> {
+pub(super) fn zip_directory_bounds(f: &mut File) -> io::Result<(u64, u64)> {
     let size = f.metadata()?.len();
     let end = size.min(65_557) as usize;
     let mut tail = vec![0; end];
@@ -143,19 +147,19 @@ fn open_zip(mut f: File, op: &FileOperation) -> io::Result<OpenZip> {
         count = le64(&e[32..]);
         len = le64(&e[40..]);
     }
-    if len > 256 * 1024 * 1024
-        || len > size
-        || count > EXTRACT_ITEMS as u64
-        || count.saturating_mul(46) > len
-    {
+    if len > MAX_CENTRAL_DIRECTORY || len > size || count.saturating_mul(46) > len {
         return Err(corrupted());
     }
+    Ok((len, count))
+}
+
+fn open_zip(mut f: File, op: &FileOperation) -> io::Result<OpenZip> {
+    let (len, count) = zip_directory_bounds(&mut f)?;
+    let size = f.metadata()?.len();
     f.rewind()?;
     let reader: Box<dyn ReadSeek> = Box::new(f.try_clone()?);
     let z = ZipArchive::new(reader)?;
-    if z.len() > EXTRACT_ITEMS
-        || size.saturating_sub(z.central_directory_start()) > 256 * 1024 * 1024 + 65_700
-    {
+    if size.saturating_sub(z.central_directory_start()) > MAX_CENTRAL_DIRECTORY + 65_700 {
         return Err(corrupted());
     }
     if z.has_duplicate_names() {
@@ -302,7 +306,6 @@ fn tar_members(
     } else {
         Box::new(BufReader::new(f))
     };
-    let mut count = 0;
     let mut read = 0u64;
     let mut fields = BTreeMap::new();
     let mut global = BTreeMap::new();
@@ -329,10 +332,6 @@ fn tar_members(
                 }
             }
             break;
-        }
-        count += 1;
-        if count > EXTRACT_ITEMS {
-            return Err(corrupted());
         }
         let checksum = h
             .iter()
@@ -774,9 +773,20 @@ pub fn prepare_extract(
         }
     }
     let mut top = BTreeMap::new();
-    for n in names(&content)? {
-        let kind = Pin::get(&content, &name(&n)?)?.kind();
-        top.insert(n, kind);
+    for entry in fs::Dir::read_from(&content)? {
+        let entry = entry?;
+        let key = entry.file_name();
+        if !matches!(key.to_bytes(), b"." | b"..") {
+            let kind = Pin::get(&content, key)?.kind();
+            note_top(
+                &mut top,
+                Path::new(key.to_str().map_err(io::Error::other)?),
+                kind,
+            );
+            if top.len() == 2 {
+                break;
+            }
+        }
     }
     let (suggested, kind, single) = target(&top, &fallback);
     let safety = if single && kind == "folder" {

@@ -305,8 +305,16 @@ fn detail(status: &Value) -> String {
     lines.join(" ")
 }
 
+// A failed list read still returns the current master preference. Keep the
+// last rows beside the error until the person retries that section.
+pub(super) fn retain_folder_rows(previous: &Value, next: &mut Value) {
+    if next["foldersError"].is_string() && previous["folders"].is_array() {
+        next["folders"] = previous["folders"].clone();
+    }
+}
+
 pub(super) fn observe_work(settings: &Settings, cx: &mut Context<Settings>) {
-    if folders(&settings.data).next().is_none() {
+    if settings.data["foldersError"].is_string() || folders(&settings.data).next().is_none() {
         return;
     }
     let version = settings.version;
@@ -338,8 +346,10 @@ pub(super) fn observe_work(settings: &Settings, cx: &mut Context<Settings>) {
                         return false;
                     }
                     match result {
-                        Ok(data) => {
-                            let keep = folders(&data).next().is_some();
+                        Ok(mut data) => {
+                            let keep = !data["foldersError"].is_string()
+                                && folders(&data).next().is_some();
+                            retain_folder_rows(&s.data, &mut data);
                             if s.data != data {
                                 s.data = data;
                                 cx.notify();
@@ -537,6 +547,7 @@ fn buttons(
             Button::new(SharedString::from(format!("{id}-{label}")))
                 .compact()
                 .label(label)
+                .accessible()
                 .disabled(settings.busy)
                 .on_click(cx.listener(move |s, _, w, cx| action.apply(s, w, cx))),
         );
@@ -548,20 +559,32 @@ pub fn render(settings: &Settings, cx: &Context<Settings>) -> Div {
     let Some(enabled) = settings.data["enabled"].as_bool() else {
         return col().child("Reading Search Settings…");
     };
-    let switch = crate::controls::toggle_switch(
-        "smart-search-master",
-        enabled,
-        settings.busy,
-        cx.listener(move |s, _, _, cx| {
-            s.change(
-                move |host| {
-                    host.window_action(WindowAction::SetSmartSearchMaster { enabled: !enabled })
-                        .map(|_| ())
-                },
-                cx,
-            )
-        }),
-    );
+    let change = std::rc::Rc::new(cx.listener(move |s, _: &bool, _, cx| {
+        s.change(
+            move |host| {
+                host.window_action(WindowAction::SetSmartSearchMaster { enabled: !enabled })
+                    .map(|_| ())
+            },
+            cx,
+        )
+    }));
+    let switch = Description::new("search-master", Role::Switch, "Smart Search")
+        .properties(|node| {
+            node.set_toggled(enabled.into());
+            if settings.busy {
+                node.set_disabled();
+            }
+        })
+        .click({
+            let change = change.clone();
+            std::rc::Rc::new(move |_, w, cx| change(&!enabled, w, cx))
+        })
+        .wrap(crate::controls::toggle_switch(
+            "smart-search-master",
+            enabled,
+            settings.busy,
+            move |checked, w, cx| change(checked, w, cx),
+        ));
     let card = settings_card()
         .p(px(14.))
         .gap(px(6.))
@@ -579,13 +602,14 @@ pub fn render(settings: &Settings, cx: &Context<Settings>) -> Div {
     let mut body = col().gap(px(18.)).child(card);
     if enabled {
         if let Some(error) = settings.data["foldersError"].as_str() {
-            return body
+            body = body
                 .child(
                     crate::semantics::Description::new(
                         "search-folders-error",
                         accesskit::Role::Alert,
-                        error,
+                        error.to_owned(),
                     )
+                    .properties(|node| node.set_live(accesskit::Live::Assertive))
                     .wrap(
                         note(error.to_owned())
                             .text_color(rgb(crate::appearance::theme::Color::DangerText)),
@@ -603,19 +627,26 @@ pub fn render(settings: &Settings, cx: &Context<Settings>) -> Div {
         }
         let actions = page_actions(settings);
         if folders(&settings.data).next().is_none() {
-            return body.child(note(
-                "Turn on Smart Search in a Connected Folder’s Info tab.",
-            ));
+            return body.when(settings.data["foldersError"].is_null(), |body| {
+                body.child(note(
+                    "Turn on Smart Search in a Connected Folder’s Info tab.",
+                ))
+            });
         }
         if !actions.is_empty() {
             body = body.child(buttons("index-toolbar", actions, settings, cx));
         }
         for (index, folder) in folder_rows(settings).enumerate() {
+            let name = folder.name.clone();
             let mut card = settings_card()
                 .p(px(14.))
                 .gap(px(6.))
                 .child(settings_heading(folder.name))
-                .child(note(folder.status.clone()));
+                .child(
+                    Description::new("search-folder-status", Role::Status, folder.status.clone())
+                        .properties(|node| node.set_live(accesskit::Live::Polite))
+                        .wrap(note(folder.status.clone())),
+                );
             if let Some(progress) = folder.progress {
                 let text = progress_text(&progress);
                 card = card.child(progress_bar(folder.id.clone(), folder.status, progress));
@@ -624,10 +655,18 @@ pub fn render(settings: &Settings, cx: &Context<Settings>) -> Div {
                 }
             }
             if let Some(details) = folder.details {
-                card = card.child(note(details));
+                card = card.child(semantics::text(
+                    "search-folder-details",
+                    details.clone(),
+                    note(details),
+                ));
             }
-            for text in folder.notes {
-                card = card.child(note(text));
+            for (line, text) in folder.notes.into_iter().enumerate() {
+                card = card.child(semantics::text(
+                    ("search-folder-note", line),
+                    text.clone(),
+                    note(text),
+                ));
             }
             for (i, (path, reason, action)) in folder.files.into_iter().enumerate() {
                 card = card.child(
@@ -637,18 +676,23 @@ pub fn render(settings: &Settings, cx: &Context<Settings>) -> Div {
                             Button::new(("index-file", index * INDEX_ATTENTION_PAGE_SIZE + i))
                                 .compact()
                                 .ghost()
+                                .accessible_as(Role::Button, format!("{path} · {reason}"))
                                 .label(path)
                                 .on_click(cx.listener(move |s, _, w, cx| action.apply(s, w, cx))),
                         )
                         .child(note(reason)),
                 );
             }
-            body = body.child(card.child(buttons(
-                &format!("index-folder-{index}"),
-                folder.actions,
-                settings,
-                cx,
-            )));
+            body = body.child(
+                Description::new((SharedString::from(folder.id), index), Role::Group, name).wrap(
+                    card.child(buttons(
+                        &format!("index-folder-{index}"),
+                        folder.actions,
+                        settings,
+                        cx,
+                    )),
+                ),
+            );
         }
     }
     body

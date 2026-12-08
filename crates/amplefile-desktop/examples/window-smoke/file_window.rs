@@ -324,7 +324,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     )?;
     assert!(xd(&["getwindowname", &id])?.starts_with("Collected"));
     xd(&["mousemove", "--window", &id, "110", "56", "click", "3"])?;
-    find(&["Reopen", "Closed", "Tab"], Some((5, 60, 470, 277)))?;
+    find(&["Close", "Tab"], Some((5, 60, 470, 277)))?;
     xd(&["key", "Escape"])?;
     let fullscreen = || {
         Command::new("xprop")

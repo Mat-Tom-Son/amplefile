@@ -1,12 +1,12 @@
 [Desktop Entry]
 Type=Application
-Name=AmpleFile Rust Development
+Name=@PROFILE@
 GenericName=File Manager
 Keywords=AI;Assistant;Folders;Files;
 Comment=Browse ordinary folders and work in them with an AI Worker for each Connected Folder
-Exec=/opt/amplefile-native-local/amplefile-desktop %U
-Icon=com.amplefile.desktop.rust-development
-StartupWMClass=com.amplefile.desktop.rust-development
+Exec=@INSTALLED_DESKTOP@ %U
+Icon=@APP_ID@
+StartupWMClass=@APP_ID@
 Terminal=false
 Categories=Utility;FileTools;FileManager;
 MimeType=inode/directory;

@@ -133,27 +133,37 @@ impl FileManager {
             && !self.search.is_searching()
             && !self.search.can_resume()
             && !self.search.pages.partial;
-        let message = self.search.pages.error.clone().or_else(|| {
-            empty.then(|| {
-                if self.special == Some(SpecialPlace::Recents) {
-                    format!("No recent files match “{}”", query.trim())
-                } else {
-                    format!("No names or text match “{}”", query.trim())
-                }
-            })
-        });
-        if let Some(text) = message {
-            let error = self.search.pages.error.is_some();
+        if let Some(error) = &self.search.pages.error {
+            let retry = Description::new("retry-search", Role::Button, "Try Again").press(
+                text_button("retry-search", "Try Again"),
+                cx.listener(|this, _, w, cx| {
+                    this.search.input.update(cx, |input, cx| input.focus(w, cx));
+                    this.search_files(false, cx);
+                }),
+            );
             body = body.child(
-                Description::new(
-                    "search-status",
-                    if error { Role::Alert } else { Role::Status },
-                    text.clone(),
-                )
-                .properties(|node| {
-                    node.set_live(if error { Live::Assertive } else { Live::Polite })
-                })
-                .wrap(caption(text).mx(px(12.)).my(px(5.))),
+                Description::new("search-error", Role::Alert, error.clone())
+                    .properties(|node| node.set_live(Live::Assertive))
+                    .wrap(
+                        row()
+                            .flex_wrap()
+                            .gap_2()
+                            .mx(px(12.))
+                            .my(px(5.))
+                            .child(caption(error.clone()))
+                            .child(retry),
+                    ),
+            );
+        } else if empty {
+            let text = if self.special == Some(SpecialPlace::Recents) {
+                format!("No recent files match “{}”", query.trim())
+            } else {
+                format!("No names or text match “{}”", query.trim())
+            };
+            body = body.child(
+                Description::new("search-status", Role::Status, text.clone())
+                    .properties(|node| node.set_live(Live::Polite))
+                    .wrap(caption(text).mx(px(12.)).my(px(5.))),
             );
         }
         body = body.child(
@@ -166,7 +176,7 @@ impl FileManager {
                         uniform_list(
                             "match-list",
                             self.search.ranked_header_rows()
-                                + self.search.ranked.len()
+                                + self.search.work.ranked.len()
                                 + 1
                                 + self.search.ordinary_count(),
                             cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
@@ -205,7 +215,7 @@ impl FileManager {
                                             HitTarget::Chat { .. } => None,
                                         };
                                         let view = cx.weak_entity();
-                                        let generation = this.search.generation;
+                                        let generation = this.search.work.generation;
                                         let active = this
                                             .search
                                             .chosen
@@ -219,7 +229,7 @@ impl FileManager {
                                             .on_action(cx.listener(
                                                 move |this, _: &OpenMatch, w, cx| {
                                                     if this.search.open
-                                                        && this.search.generation == generation
+                                                        && this.search.work.generation == generation
                                                     {
                                                         this.open_search_result(
                                                             open_target.clone(),
@@ -299,7 +309,7 @@ impl FileManager {
                                             row,
                                             cx.listener(
                                                 move |this, event: &gpui::ClickEvent, w, cx| {
-                                                    if this.search.generation != generation
+                                                    if this.search.work.generation != generation
                                                         || !this.search.open
                                                     {
                                                         return;
@@ -350,18 +360,6 @@ impl FileManager {
         .when(self.search.pages.partial && self.search.pages.error.is_none(), |body| {
             body.child(caption("Some items were skipped because they couldn’t be read or changed during the search.").m(px(8.)))
         })
-        .when(self.can_ask_to_find(query.trim()), |body| {
-            let text = format!("Ask the Worker to find “{}”", query.trim());
-            let ask = Description::new("ask-to-find", Role::Button, text.clone()).press(
-                text_button("ask-search-worker", text),
-                cx.listener(|this, _, w, cx| this.ask_to_find(w, cx)),
-            );
-            body.child(
-                row().px(px(8.)).pb(px(5.)).gap_2()
-                    .child(ask)
-                    .child(caption("Return")),
-            )
-        })
         .when(self.search.scope == Scope::Here && !self.search.pages.nested.is_empty(), |body| {
             let text = if self.search.pages.nested.len() == 1 {
                 "A Connected Folder inside is searched with its own rules."
@@ -378,6 +376,26 @@ impl FileManager {
             );
             body.child(row().px(px(8.)).gap_2().flex_wrap().child(caption(text)).child(search))
         })
+        .when_some(
+            self.worker_for_search()
+                .filter(|_| !self.search.running && !query.trim().is_empty()),
+            |body, worker| {
+                let who = if worker.name == self.place_name() {
+                    "the Worker".to_owned()
+                } else {
+                    format!("the {} Worker", worker.name)
+                };
+                let label = format!("Ask {who} to find “{}”", query.trim());
+                body.child(Description::new("ask-to-find", Role::Button, label.clone()).press(
+                    row().id("ask-search-worker").mx(px(8.)).mb(px(5.)).px(px(8.))
+                        .h(px(34.)).gap(px(8.)).rounded_md().control_feedback()
+                        .child(icon("sparkle", 16., BLUE))
+                        .child(div().flex_1().min_w_0().truncate().child(label))
+                        .child(caption("Return").flex_shrink_0()),
+                    cx.listener(|this, _, w, cx| this.ask_to_find(w, cx)),
+                ))
+            },
+        )
     }
 
     fn search_progress(&self, cx: &Context<Self>) -> Option<Div> {
@@ -421,7 +439,11 @@ impl FileManager {
                 .px(px(8.))
                 .gap_2()
                 .flex_wrap()
-                .child(caption(message))
+                .child(
+                    Description::new("search-work-status", Role::Status, message.clone())
+                        .properties(|node| node.set_live(Live::Polite))
+                        .wrap(caption(message)),
+                )
                 .child(action),
         )
     }

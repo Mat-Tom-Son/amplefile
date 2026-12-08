@@ -141,7 +141,12 @@ fn cli_transport_error(
     receipt: Option<Uuid>,
 ) -> io::Error {
     let timeout_ms = timeout.as_millis();
-    let hint = |id| format!("'amplefile-native receipts show --id {id}' tells whether it ran.");
+    let hint = |id| {
+        format!(
+            "'{} receipts show --id {id}' tells whether it ran.",
+            amplefile_core::identity::CLI_COMMAND
+        )
+    };
     match (error.kind(), receipt) {
         (io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut, Some(id)) => io::Error::new(
             io::ErrorKind::TimedOut,

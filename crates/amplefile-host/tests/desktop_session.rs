@@ -2574,9 +2574,9 @@ fn worker_handoff_recovers_a_lost_reply_over_a_fresh_mcp_connection() -> io::Res
 #[cfg(target_os = "linux")]
 #[test]
 #[ignore = "requires AMPLEFILE_TEST_SHARE_HELPER pointing to the built Engine harness_protocols binary"]
-fn archiving_and_disconnecting_revoke_a_settled_share() -> io::Result<()> {
+fn chat_and_folder_removal_release_the_work_fence_before_sharing_stops() -> io::Result<()> {
     use amplefile_engine::{Harness, TurnRequest, TurnStatus};
-    use amplefile_host::{ChatEdit, ComputerControlAction};
+    use amplefile_host::{ChatEdit, ComputerControlAction, ManagementAct};
     use sha2::{Digest, Sha256};
     use std::{os::unix::fs::PermissionsExt, path::PathBuf, sync::mpsc};
 
@@ -2648,20 +2648,22 @@ done
     let folder_id = register["id"].as_str().expect("Connected Folder id");
     fs::write(install.join("release-end"), [])?;
     let status = || window.computer_control(ComputerControlAction::Status);
-    for action in ["archive", "disconnect"] {
+    for action in ["archive", "worker-delete", "agent-delete", "disconnect"] {
         let id = Uuid::new_v4();
         let chat = format!("share-{action}");
-        window.start_worker(
-            TurnRequest {
-                id,
-                chat_id: chat.clone(),
-                cwd: folder.clone(),
-                harness: Harness::ClaudeCode,
-                prompt: "Wait for the fixture signal".into(),
-                model: Some("sonnet".into()),
-            },
-            folder_id,
-        )?;
+        let request = TurnRequest {
+            id,
+            chat_id: chat.clone(),
+            cwd: folder.clone(),
+            harness: Harness::ClaudeCode,
+            prompt: "Wait for the fixture signal".into(),
+            model: Some("sonnet".into()),
+        };
+        if action == "agent-delete" {
+            window.start_agent(request)?;
+        } else {
+            window.start_worker(request, folder_id)?;
+        }
         let ready = home.join("worker-ready");
         wait_for_worker_state(|| Ok(ready.is_file()))?;
         window.computer_control(ComputerControlAction::StartSharing)?;
@@ -2683,46 +2685,70 @@ done
 
         let release = install.join("release-helper");
         let stopping = install.join("helper-stopping");
-        if action == "archive" {
-            fs::write(&release, [])?;
-            act(
-                &window,
-                folder_id,
-                FolderAct::ChatEdit(ChatEdit::Archive(chat.clone())),
-            )?;
-            assert!(
-                amplefile_core::chat_summary(&folder, &chat)?
-                    .archived_at
-                    .is_some()
-            );
-        } else {
-            thread::scope(|scope| -> io::Result<()> {
-                let removal = scope.spawn(|| act(&window, folder_id, FolderAct::UnregisterFolder));
+        thread::scope(|scope| -> io::Result<()> {
+            let change = scope.spawn(|| match action {
+                "archive" => act(
+                    &window,
+                    folder_id,
+                    FolderAct::ChatEdit(ChatEdit::Archive(chat.clone())),
+                ),
+                "worker-delete" => act(
+                    &window,
+                    folder_id,
+                    FolderAct::ChatEdit(ChatEdit::Delete(chat.clone())),
+                ),
+                "agent-delete" => window.management(
+                    Uuid::new_v4(),
+                    ManagementAct::DeleteAgentChat { chat: chat.clone() },
+                    Surface::MainWindow,
+                ),
+                _ => act(&window, folder_id, FolderAct::UnregisterFolder),
+            });
+            let admitted = (|| -> io::Result<_> {
                 wait_for_worker_state(|| Ok(stopping.is_file()))?;
                 assert_eq!(status()?["computerSession"]["state"], "idle");
-                assert!(
-                    amplefile_core::Registry::load(&state)?
-                        .select(folder_id)
-                        .is_err()
-                );
+                let placed = format!("Independent {action}.txt");
+                let parent = sibling.clone();
                 let (send, receive) = mpsc::channel();
                 let client = &window;
-                let parent = sibling.clone();
+                let name = placed.clone();
                 scope.spawn(move || {
                     let reply = client.window_action(WindowAction::Create {
                         parent,
-                        name: "Independent File.txt".into(),
+                        name,
                         directory: false,
                     });
                     let _ = send.send(reply);
                 });
-                let admitted = receive.recv_timeout(Duration::from_secs(2));
-                fs::write(&release, [])?;
-                removal.join().unwrap()?;
-                admitted.expect("folder removal held the work fence during helper shutdown")?;
-                assert!(sibling.join("Independent File.txt").is_file());
-                Ok(())
-            })?;
+                let reply = receive.recv_timeout(Duration::from_secs(2));
+                Ok((reply, placed, !change.is_finished()))
+            })();
+            fs::write(&release, [])?;
+            change.join().unwrap()?;
+            let (reply, placed, still_stopping) = admitted?;
+            reply.unwrap_or_else(|error| panic!("{action} held the work fence: {error}"))?;
+            assert!(
+                still_stopping,
+                "{action} finished before the helper was released"
+            );
+            assert!(sibling.join(placed).is_file());
+            Ok(())
+        })?;
+        match action {
+            "archive" => assert!(
+                amplefile_core::chat_summary(&folder, &chat)?
+                    .archived_at
+                    .is_some()
+            ),
+            "worker-delete" => assert!(amplefile_core::chat_summary(&folder, &chat).is_err()),
+            "agent-delete" => {
+                assert!(amplefile_core::chat_summary(&state.join("management"), &chat).is_err())
+            }
+            _ => assert!(
+                amplefile_core::Registry::load(&state)?
+                    .select(folder_id)
+                    .is_err()
+            ),
         }
         assert_eq!(status()?["computerSession"]["state"], "idle");
         fs::remove_file(release)?;

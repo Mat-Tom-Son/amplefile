@@ -1,0 +1,48 @@
+{
+  "method": "Unmodified F11 via XTest, verified through _NET_WM_STATE_FULLSCREEN and retained input focus in private Xvfb and Openbox",
+  "fullscreen": [
+    {
+      "app": "linux-0.4.1",
+      "enteredFullscreen": true,
+      "leftFullscreen": true,
+      "sha256": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+      "retainedInputFocus": true
+    },
+    {
+      "app": "preview",
+      "enteredFullscreen": true,
+      "leftFullscreen": true,
+      "sha256": "c5d197c1cb02d0b316f9fd8b99d5816562b062976f3a99e71eff3dccfab916fd",
+      "retainedInputFocus": true
+    }
+  ],
+  "releaseZoom": {
+    "reference": "linux-0.4.1",
+    "clientPixels": [
+      1280,
+      800
+    ],
+    "menu": [
+      {
+        "label": "Actual Size",
+        "shortcut": "Ctrl+0"
+      },
+      {
+        "label": "Zoom In",
+        "shortcut": "Ctrl++"
+      },
+      {
+        "label": "Zoom Out",
+        "shortcut": "Ctrl+-"
+      },
+      {
+        "label": "Toggle Full Screen",
+        "shortcut": "F11"
+      }
+    ],
+    "sidebarContentBoundaryXAtY525": {
+      "actualSize": 228,
+      "afterZoomIn": 250
+    }
+  }
+}

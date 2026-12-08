@@ -76,7 +76,7 @@ impl ChatList {
         }
     }
 
-    fn is_unread(&self, row: &SidebarChat) -> bool {
+    pub(super) fn is_unread(&self, row: &SidebarChat) -> bool {
         let Some(at) = row.replied_at.as_deref() else {
             return false;
         };
@@ -220,6 +220,7 @@ impl FileManager {
             list.seen.replies.insert(key, at);
             let _ = preferences::write(&path, &list.seen);
         }
+        self.refresh_folder_activity();
     }
 
     pub(super) fn update_chat_order(&mut self, cx: &mut Context<Self>) {

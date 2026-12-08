@@ -98,7 +98,6 @@ pub struct TrashState {
     pub saved: SavedTrash,
     pub visible: Vec<usize>,
     pub busy: Option<&'static str>,
-    pub restored: Option<PathBuf>,
     pub last_click: Option<String>,
     completed: Option<(PurgeResult, bool)>,
 }
@@ -107,7 +106,6 @@ impl TrashState {
         self.list = None;
         self.visible.clear();
         self.saved = Default::default();
-        self.restored = None;
         self.last_click = None;
         self.completed = None;
     }
@@ -294,7 +292,7 @@ impl FileManager {
                         if let Some((result, empty)) = v.trash.completed.take() {
                             let notice = purge_notice(&result, empty, listing.total_items);
                             v.operation_notice = Some(if result.failed.is_empty() {
-                                OperationNotice::Notice(notice)
+                                OperationNotice::Success(notice)
                             } else {
                                 OperationNotice::Error(notice)
                             });
@@ -357,7 +355,6 @@ impl FileManager {
         let ids: Vec<_> = self.trash.chosen().map(|i| i.id.clone()).collect();
         let state = self.state.clone();
         self.trash.busy = Some("Putting back…");
-        self.trash.restored = None;
         self.operation_notice = None;
         let work = cx.background_executor().spawn(async move {
             let mut paths = Vec::new();
@@ -386,18 +383,18 @@ impl FileManager {
             let _ = view.update_in(w, |v, _, cx| {
                 v.trash.busy = None;
                 if v.is_trash() {
-                    v.operation_notice = Some(match result {
+                    let notice = match result {
                         Err(e) => OperationNotice::Error(e.to_string()),
-                        Ok(()) if paths.len() == 1 => OperationNotice::Notice(format!(
+                        Ok(()) if paths.len() == 1 => OperationNotice::Success(format!(
                             "Put back “{}”.",
                             places::folder_name(&paths[0])
                         )),
-                        Ok(()) => OperationNotice::Notice(format!(
+                        Ok(()) => OperationNotice::Success(format!(
                             "Put back {}.",
                             places::item_count(paths.len())
                         )),
-                    });
-                    v.trash.restored = paths.pop();
+                    };
+                    v.show_operation_notice(notice, paths.pop(), cx);
                 }
                 changed(cx);
                 cx.notify()
@@ -406,12 +403,16 @@ impl FileManager {
         .detach();
         cx.notify()
     }
-    pub fn show_put_back(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if let Some(path) = self.trash.restored.clone()
-            && let Some(parent) = path.parent()
-        {
-            self.reveal_on_load = Some(path.clone());
-            self.go(parent.to_path_buf(), w, cx);
+    pub fn show_put_back(&mut self, path: &Path, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(parent) = path.parent() {
+            self.arrive_at_path(
+                crate::path_entry::Destination {
+                    folder: parent.to_owned(),
+                    selected: Some(path.to_owned()),
+                },
+                w,
+                cx,
+            );
         }
     }
     pub fn confirm_trash_delete(&self, w: &mut Window, cx: &mut Context<Self>) {
@@ -532,7 +533,6 @@ impl FileManager {
         } else {
             "Deleting…"
         });
-        self.trash.restored = None;
         self.operation_notice = None;
         let work: Task<io::Result<serde_json::Value>> =
             jobs.update(cx, |jobs, cx| jobs.run(title, action, cx));

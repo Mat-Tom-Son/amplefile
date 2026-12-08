@@ -1,6 +1,6 @@
 use super::*;
 use crate::menus::{PopupMenu, PopupMenuItem};
-use gpui::{ClipboardItem, WeakEntity};
+use gpui::WeakEntity;
 use std::path::Path;
 
 actions!(
@@ -50,9 +50,7 @@ impl FileManager {
                 }
             }
             PlaceAction::Reveal => cx.reveal_path(&path),
-            PlaceAction::CopyPath => cx.write_to_clipboard(ClipboardItem::new_string(
-                path.to_string_lossy().into_owned(),
-            )),
+            PlaceAction::CopyPath => self.copy_path_segment(&path, cx),
             PlaceAction::Terminal => {
                 let run = cx
                     .background_executor()
