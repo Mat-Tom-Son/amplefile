@@ -23,7 +23,7 @@ Numeric IDs have the `FE-SET-` prefix.
 | 116 | Partial | The Drives group has named Mount and Eject actions that use the device command. Exercise both actions with a removable device. |
 | 118 | Partial | The Action button opens its accessible menu. AccessKit stores `HasPopup::Menu`. The pinned Unix adapter omits that AT-SPI state, so the button also describes the menu. |
 | 119 | Partial | Application menus, Action, and converted context menus publish menu items. Finish the toolkit dropdown and submenu paths and verify focus on each. |
-| 121 | Closed | The window walk finds File, Edit, View, and Go, invokes File and Edit commands, and finds Minimize, Maximize, and Close in the isolated desktop layout. |
+| 121 | Closed | The window walk finds File, Edit, View, and Help, invokes File and Edit commands, and finds Minimize, Maximize, and Close. The 0.4.1 Linux menu template uses Help. |
 | 122 | Closed | The window walk checks the named conflict dialog, default focus, and Apply to all checkbox, then invokes Keep Both and compares all four files. |
 | 125 | Closed | The window walk enters a search, locates matching results by role, name and location, and activates a result to open its folder. |
 | 139–141 | Closed | The window and dialog walks create a folder through its focused name field, exercise both Trash confirmations, and rename a Chat through its focused, prefilled title field. |
@@ -67,7 +67,7 @@ Numeric IDs have the `FE-SET-` prefix.
 | 130 | Partial | Icon tiles set row and column indices in the projection. Verify the positions in the external AT-SPI tree. |
 | 132 | Closed | The dialog walk finds Standard Folders, Connected Folders, Drives and Chats grouped under Sidebar. |
 | 136–138 | Closed | The window walk checks disabled Back and Forward, the reference's search name, and opens a selected folder through the Path navigation group. |
-| 150–153 | Partial | Transcript and composer semantics cover message text, model choices, Context details, and Send Message. Verify those paths with a populated live Chat and check the Unix adapter's expansion state. |
+| 150–153 | Partial | The window walk reads a rendered Worker message and edits the shared composer. Model choices, Context details, and Send Message have descriptions. Verify a live turn and the Unix adapter's expansion state. |
 | 157 | Closed | The dialog walk enters Settings through the selected tab and finds the page's tab panel. |
 | 158 | Partial | The dialog walk verifies that Limits reveals the existing labels and values. Verify expansion as an AT-SPI state. |
 | 160 | Partial | Errors and notices use distinct roles. The Save walk sees the released invalid-name message as a notification. Verify event priority across file-window errors and notices. |
@@ -75,46 +75,70 @@ Numeric IDs have the `FE-SET-` prefix.
 
 ## Final verification
 
-The workspace all-target check passed. The complete desktop and platform
-suites passed with 54 and 16 tests respectively, including the private
-D-Bus integration cases. Cargo built and ran the complete window benchmark
-test targets, which contain no Rust tests.
+After merging the file-window lane at `717d7df1`, the workspace all-target
+check passed. The complete desktop and platform suites passed with 60 and 18
+tests respectively, including the desktop file-menu contract and the private
+D-Bus integration cases.
 
 The desktop used for the final AT-SPI walks has SHA-256
-`5a363fa2a57c7ddc4e29a100bf74feb761b44aed3d27f85ef54eeadfdd4b2cbb`.
-All four journeys passed through the runner. The dialog walk checks that
-Go to Folder, Version History, and the guided tour each hide the controls
-behind them. An initial AT-SPI window export occasionally stalled in both
-builds. The chooser keyboard walk passed on its third private session after
-two initial exports stalled. The supplemental Rust
-`accessibility_smoke` example could not start its private `org.a11y.Bus`
-service on this machine. The Python walks start the registry directly.
+`d10858bdb70cf57efa26925ead3aaf950dc8018d07ab9526cb76eadb7b03da1a`.
+All four journeys passed in one run of the private-session script. An earlier
+run hit the intermittent initial AT-SPI window export stall. The final walks
+cover the model-driven menus, Search scopes, the Worker transcript and
+composer, the Info and History tabs, pane resizing, and ordinary and Recents
+row selection. They also check that Go to Folder, Version History, and the
+guided tour hide the controls behind their dialogs. The chooser keyboard
+walk scrolls a file grid with 80 rows, checks the accessible focus at both
+ends, and accepts the expected file. It also waits for a visible path caret
+blink and clicks a painted row at its accessible bounds. That check failed
+before the cached layout fix. The item menu walk verifies that Attach to
+Chat and Add Files Here… are absent.
 
 ### Caret idle
 
-Two eight-second trials per variant and scenario used the window benchmark's
-process-family CPU sampler, with AT-SPI enabled and the input caret changing
-pixels. The baseline is the desktop immediately after merging
-`codex/rust-rebuild`. The candidate includes caching and the other review
-changes through `af7714e1`. The later X11 transient lookup change applies
-to chooser requests with an X11 parent. The idle request has no parent.
+The chooser Save-name journey uses the window benchmark's process-family CPU
+sampler for eight seconds after checking AT-SPI focus and observing the caret
+change pixels. Each build has two samples in each comparison. The baseline
+varies with workstation load, so the runs start and end with the original
+baseline executable.
 
-| Application process-family CPU time | Baseline median | Candidate median |
-| --- | ---: | ---: |
-| File window Search | 975 ms | 945 ms |
-| Chooser Save name | 650 ms | 830 ms |
+| Run | Original baseline | Merged before caching | Candidate |
+| --- | ---: | ---: | ---: |
+| Previous review | 650 ms (640, 660) | — | 830 ms (840, 820) |
+| Final reintegration | 775 ms (870, 680) | 855 ms (860, 850) | 590 ms (690, 490) |
 
-Unchanged chooser paints skip semantic collection and publication. These
-measurements cover the complete application process family and the combined
-review changes.
-[Measurements and executable hashes](caret-idle-review.json)
+The previous change suppressed unchanged AccessKit updates while GPUI still
+recreated the sidebar, header and file grid for a caret repaint. The chooser
+now reuses their GPUI layout, hitboxes and paint on caret-only frames.
+Listing, focus and viewport changes can request a fresh semantic collection.
+The final build also leaves the themed full-window fill to GPUI's root.
+[Previous measurements](caret-idle-review.json) and
+[reintegration measurements with executable hashes](caret-idle-reintegration.json).
 
 ## Remaining architecture
 
-Descriptions attach to rendered GPUI elements in the file, chooser and
-Agent windows. The toolbar, sidebar, tabs, Search, path bar, Go to Folder,
-Trash and Worker receipts own their descriptions. Settings and Customize
-still have their own publishers. The legacy file-window projection still
-supplies ordinary and Recents file rows, splitters, the guided tour, Version
-History, parts of Info and History, parts of the Chat transcript and composer,
-and the AmpleFile Agent history and Chat controls.
+Component-owned descriptions cover the toolbar, sidebar, menus, folder tabs,
+Search, path bar, Go to Folder, ordinary and Recents file rows, Trash rows,
+pane splitters, Worker receipts, Info and History tabs, rendered Worker and
+Agent messages, their live turn announcements, and their shared composer entry.
+
+The [legacy file-window builder](../../../crates/amplefile-desktop/src/accessibility.rs)
+still supplies these nodes and actions.
+
+- The guided tour and its provider, sign-in and model controls.
+- The Version History modal and its compare and restore controls, plus the
+  shortcut for the selected file.
+- Info content and controls for item details, sizing, setup, related files,
+  Smart Search, suggested requests, and Automations. History content and
+  controls for loading, restore, undo, and showing more.
+- Chat headings, Back and child navigation, delegated child steps, questions
+  and answers, opening saved and generated pictures, attached-reference
+  removal, and the model, reasoning, and Context popovers.
+- The AmpleFile Agent's Chats history, search, draft, rename and delete
+  controls, load errors and retry, delegated work and file results.
+- File-window errors and operation notices.
+
+Settings and Customize have separate publishers. Open With still uses its
+toolkit submenu. The incoming file-menu model defines New Folder with
+Selection. The renderer skips that command until there is a host operation
+to handle it.
