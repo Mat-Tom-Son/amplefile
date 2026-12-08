@@ -2932,6 +2932,12 @@ fn a_three_row_delete_has_one_restore_point_for_all_three_originals() -> io::Res
         );
     }
 
+    // History restores deletions with owner-only modes. Recreate the
+    // original permissions so this selection also uses History for every row.
+    use std::os::unix::fs::PermissionsExt;
+    for path in &paths {
+        fs::set_permissions(path, fs::Permissions::from_mode(0o644))?;
+    }
     let again = window.window_action(WindowAction::Trash {
         paths: paths.to_vec(),
     })?;
