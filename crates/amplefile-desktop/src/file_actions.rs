@@ -76,26 +76,41 @@ struct NameForm {
     label: &'static str,
     working: Rc<Cell<bool>>,
     error: Option<String>,
+    inline: bool,
+    focus_pending: bool,
 }
 
 impl Render for NameForm {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if std::mem::take(&mut self.focus_pending) {
+            let input = self.input.downgrade();
+            window.on_next_frame(move |w, cx| {
+                if let Some(input) = input.upgrade() {
+                    input.update(cx, |field, cx| field.focus(w, cx));
+                    w.dispatch_action(Box::new(gpui_component::input::SelectAll), cx);
+                }
+            });
+        }
+        let field = Input::new(&self.input)
+            .bg(crate::appearance::rgb(Color::Field))
+            .disabled(self.working.get())
+            .when(self.inline, |field| field.w_full().h(px(24.)));
         let mut body = gpui_component::v_flex()
             .gap(px(6.))
             .when_some(self.description.clone(), |body, description| {
                 body.child(description)
             })
-            .child(self.label)
+            .when(!self.inline, |body| body.child(self.label))
             .child(crate::semantics::input(
                 "item-name",
                 self.label,
                 &self.input,
                 cx,
-                Input::new(&self.input)
-                    .bg(crate::appearance::rgb(Color::Field))
-                    .disabled(self.working.get()),
+                field,
             ));
-        if let Some(error) = &self.error {
+        if !self.inline
+            && let Some(error) = &self.error
+        {
             body = body.child(
                 div()
                     .text_color(crate::appearance::rgb(Color::DangerText))
@@ -137,6 +152,16 @@ fn take_submitted_form<T>(
 
 impl FileManager {
     pub fn name(&mut self, action: NameAction, w: &mut Window, cx: &mut Context<Self>) {
+        self.edit_name(action, false, w, cx);
+    }
+
+    fn edit_name(
+        &mut self,
+        action: NameAction,
+        inline: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.edits.busy
             || (self.special.is_some() && matches!(action, NameAction::Create { .. }))
             || crate::dialog::active(w, cx)
@@ -174,7 +199,9 @@ impl FileManager {
             }
             _ => None,
         };
-        let field_label = if connected_create {
+        let field_label = if inline {
+            "Rename"
+        } else if connected_create {
             "Folder Name"
         } else {
             "Name"
@@ -207,10 +234,16 @@ impl FileManager {
                 label: field_label,
                 working: working.clone(),
                 error: None,
+                inline,
+                focus_pending: inline,
             }
         });
         self.edits.form = Some(form.clone());
         self.error = None;
+        if inline {
+            cx.notify();
+            return;
+        }
         let owner = cx.weak_entity();
         let cancel_owner = owner.clone();
         let input = form.read(cx).input.clone();
@@ -238,6 +271,41 @@ impl FileManager {
             })
             .show(w, cx);
         cx.notify()
+    }
+
+    pub(super) fn inline_name(&self, path: &Path, cx: &Context<Self>) -> Option<gpui::AnyElement> {
+        let form = self.edits.form.as_ref()?;
+        let row = form.read(cx);
+        if !row.inline || !matches!(&row.action, NameAction::Rename(target) if target == path) {
+            return None;
+        }
+        let id = form.entity_id();
+        Some(
+            div()
+                .id("inline-rename")
+                .min_w_0()
+                .flex_1()
+                .child(form.clone())
+                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_mouse_down(gpui::MouseButton::Right, |_, _, cx| cx.stop_propagation())
+                .capture_action(
+                    cx.listener(|this, _: &gpui_component::input::Enter, w, cx| {
+                        this.submit_name(w, cx);
+                        cx.stop_propagation();
+                    }),
+                )
+                .capture_action(cx.listener(
+                    move |this, _: &gpui_component::input::Escape, w, cx| {
+                        if !this.edits.busy {
+                            this.finish_name(id, w, cx);
+                            this.focus.focus(w);
+                            cx.notify();
+                        }
+                        cx.stop_propagation();
+                    },
+                ))
+                .into_any_element(),
+        )
     }
 
     fn submit_name(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -302,6 +370,10 @@ impl FileManager {
             .as_ref()
             .filter(|form| form.entity_id() == id)
         {
+            if form.read(cx).inline {
+                self.error = Some(error.clone());
+                cx.notify();
+            }
             form.update(cx, |form, cx| {
                 form.working.set(false);
                 form.error = Some(error);
@@ -468,7 +540,7 @@ impl FileManager {
                                 this.selected.clear();
                                 this.selected.insert(target.clone());
                                 if group && this.front_tab && outcome["partial"] != true {
-                                    this.name(NameAction::Rename(target), window, cx);
+                                    this.edit_name(NameAction::Rename(target), true, window, cx);
                                 }
                             }
                             if !crate::dialog::active(window, cx) {

@@ -8,6 +8,17 @@ fn row_id(path: &Path) -> NodeId {
     crate::accessibility::id(("file-row", path))
 }
 
+fn recent_heading(label: &'static str) -> Div {
+    div().min_w_0().child(
+        Description::new(
+            SharedString::from(format!("recents-column:{label}")),
+            Role::ColumnHeader,
+            label,
+        )
+        .wrap(div().truncate().child(label)),
+    )
+}
+
 fn worker_change_dot(index: usize, selected: bool) -> Stateful<Div> {
     div()
         .id(("worker-change", index))
@@ -76,6 +87,13 @@ impl FileManager {
             .px(px(8.))
             .mx(px(8.))
             .map(|pane| with_separator(pane, Placement::Bottom));
+        if self.special == Some(SpecialPlace::Recents) {
+            return header
+                .gap(px(8.))
+                .child(recent_heading("Name").w(gpui::relative(0.38)))
+                .child(recent_heading("Date Modified").flex_1())
+                .child(recent_heading("Where").w(gpui::relative(0.26)));
+        }
         let compact = self.compact(window);
         let [when, bytes, kind] = self.table_columns(window);
         for (i, (title, sort, width)) in [
@@ -150,6 +168,15 @@ impl FileManager {
         let file = self.entries[i].clone();
         let changed = self.worker_changed(&file.path);
         let selected = self.selected.contains(&file.path);
+        let cut = crate::file_clipboard::is_cut(&file.path, cx);
+        let hidden = file.name.starts_with('.');
+        let name_opacity = if cut {
+            Some(0.45)
+        } else if hidden {
+            Some(0.55)
+        } else {
+            None
+        };
         let focused = self.focus.is_focused(window)
             && !crate::dialog::active(window, cx)
             && window.is_window_active();
@@ -187,7 +214,13 @@ impl FileManager {
                     let previous = this.last_entry_click.replace(path.clone());
                     if event.click_count() == 2 && previous.as_ref() == Some(&path) {
                         this.last_entry_click = None;
-                        this.open_entry(i, w, cx)
+                        if this.entries[i].kind == EntryKind::Folder
+                            && (mods.control || mods.platform)
+                        {
+                            cx.emit(tabs::TabEvent::Open(path));
+                        } else {
+                            this.open_entry(i, w, cx);
+                        }
                     }
                 }
             }));
@@ -198,27 +231,75 @@ impl FileManager {
                 .flex_col()
                 .justify_center()
                 .gap(px(7.))
-                .child(self.thumbnail(&file, cx).map_or_else(
-                    || self.list_entry_glyph(&file, 46.).into_any_element(),
-                    |pic| {
-                        gpui::img(pic)
-                            .w(px(74.))
-                            .h(px(48.))
-                            .object_fit(gpui::ObjectFit::Contain)
-                            .into_any_element()
-                    },
-                ))
-                .child(if changed {
+                .child(
+                    div()
+                        .when_some(name_opacity, |icon, opacity| icon.opacity(opacity))
+                        .child(self.thumbnail(&file, cx).map_or_else(
+                            || self.list_entry_glyph(&file, 46.).into_any_element(),
+                            |pic| {
+                                gpui::img(pic)
+                                    .w(px(74.))
+                                    .h(px(48.))
+                                    .object_fit(gpui::ObjectFit::Contain)
+                                    .into_any_element()
+                            },
+                        )),
+                )
+                .child(if let Some(input) = self.inline_name(&file.path, cx) {
+                    div().w(px(96.)).max_h(px(24.)).child(input)
+                } else if changed {
                     row()
                         .w(px(96.))
                         .min_w_0()
                         .justify_center()
                         .gap(px(3.))
                         .child(worker_change_dot(i, selected && focused))
-                        .child(div().min_w_0().truncate().child(file.name.clone()))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .when_some(name_opacity, |name, opacity| name.opacity(opacity))
+                                .child(file.name.clone()),
+                        )
                 } else {
-                    div().max_w(px(96.)).truncate().child(file.name.clone())
+                    div()
+                        .max_w(px(96.))
+                        .truncate()
+                        .when_some(name_opacity, |name, opacity| name.opacity(opacity))
+                        .child(file.name.clone())
                 });
+        } else if self.special == Some(SpecialPlace::Recents) {
+            out = out
+                .h(px(crate::appearance::row_height()))
+                .w_full()
+                .px(px(8.))
+                .gap(px(8.))
+                .child(
+                    row()
+                        .w(gpui::relative(0.38))
+                        .gap(px(7.))
+                        .min_w_0()
+                        .child(
+                            self.list_entry_glyph(&file, 19.)
+                                .when_some(name_opacity, |icon, opacity| icon.opacity(opacity)),
+                        )
+                        .child(
+                            div()
+                                .truncate()
+                                .when_some(name_opacity, |name, opacity| name.opacity(opacity))
+                                .child(file.name.clone()),
+                        ),
+                )
+                .child(
+                    caption(file.modified.map(date).unwrap_or_default())
+                        .flex_1()
+                        .truncate(),
+                )
+                .child(
+                    caption(self.recent_location(&file.path))
+                        .w(gpui::relative(0.26))
+                        .truncate(),
+                );
         } else {
             out = out
                 .h(px(crate::appearance::row_height()))
@@ -230,27 +311,21 @@ impl FileManager {
                         .min_w_0()
                         .gap(px(7.))
                         .pr(px(8.))
-                        .child(self.list_entry_glyph(&file, 19.))
                         .child(
+                            self.list_entry_glyph(&file, 19.)
+                                .when_some(name_opacity, |icon, opacity| icon.opacity(opacity)),
+                        )
+                        .child(self.inline_name(&file.path, cx).unwrap_or_else(|| {
                             div()
                                 .min_w_0()
                                 .when(!changed, |d| d.flex_1())
+                                .when_some(name_opacity, |name, opacity| name.opacity(opacity))
                                 .truncate()
-                                .child(file.name.clone()),
-                        )
+                                .child(file.name.clone())
+                                .into_any_element()
+                        }))
                         .when(changed, |r| {
                             r.child(worker_change_dot(i, selected && focused))
-                        })
-                        .when(self.special.is_some(), |d| {
-                            d.child(
-                                caption(
-                                    file.path
-                                        .parent()
-                                        .map_or(String::new(), |p| p.display().to_string()),
-                                )
-                                .min_w_0()
-                                .truncate(),
-                            )
                         }),
                 );
             if !self.compact(window) {
@@ -260,6 +335,7 @@ impl FileManager {
                             d.text_color(gpui::rgb(crate::appearance::selection_text()))
                         })
                         .w(px(date_width))
+                        .when(hidden, |cell| cell.opacity(0.55))
                         .flex_shrink_0()
                         .truncate(),
                 );
@@ -270,6 +346,7 @@ impl FileManager {
                         d.text_color(gpui::rgb(crate::appearance::selection_text()))
                     })
                     .w(px(size_width))
+                    .when(hidden, |cell| cell.opacity(0.55))
                     .flex_shrink_0()
                     .pr(px(14.))
                     .text_right()
@@ -282,6 +359,7 @@ impl FileManager {
                             d.text_color(gpui::rgb(crate::appearance::selection_text()))
                         })
                         .w(px(kind_width))
+                        .when(hidden, |cell| cell.opacity(0.55))
                         .flex_shrink_0()
                         .truncate(),
                 );
@@ -292,7 +370,22 @@ impl FileManager {
             out = out.on_drag(drag, |drag, _, _, cx| drag.begin(cx));
         }
         if folder {
-            out = crate::transfers::destination(out, file.path.clone(), cx);
+            out = crate::transfers::destination(out, file.path.clone(), cx).on_mouse_down(
+                gpui::MouseButton::Middle,
+                cx.listener(move |this, _, _, cx| {
+                    if let Some(entry) = this
+                        .entries
+                        .get(i)
+                        .filter(|entry| entry.kind == EntryKind::Folder)
+                    {
+                        cx.emit(tabs::TabEvent::OpenLocation(
+                            Location::Folder(entry.path.clone()),
+                            true,
+                        ));
+                    }
+                    cx.stop_propagation();
+                }),
+            );
         }
         let out = out.on_mouse_down(
             gpui::MouseButton::Right,
@@ -324,6 +417,9 @@ impl FileManager {
             detail.extend(file.size_bytes.map(bytes));
             if changed {
                 detail.push("Changed by the Worker".into());
+            }
+            if cut {
+                detail.push("Cut".into());
             }
             if self.special == Some(SpecialPlace::Recents)
                 && let Some(parent) = position.parent()
