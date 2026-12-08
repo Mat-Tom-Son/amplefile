@@ -13,11 +13,27 @@ use std::{
     fs, io,
     path::{Path, PathBuf},
     sync::Mutex,
+    time::Instant,
 };
 use uuid::Uuid;
 
 fn receipt_version() -> u8 {
     3
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Admission {
+    pub(super) surface: Surface,
+    pub(super) expires: Option<Instant>,
+}
+
+impl From<Surface> for Admission {
+    fn from(surface: Surface) -> Self {
+        Self {
+            surface,
+            expires: None,
+        }
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -142,6 +158,7 @@ impl Ledger {
             surface,
             parent.map(|id| id.to_string()).as_deref(),
             |_| true,
+            None,
         )?;
         Ok(())
     }
@@ -153,9 +170,24 @@ impl Ledger {
         surface: &str,
         parent: Option<&str>,
         accepting: impl FnOnce(Uuid) -> bool,
+        expires: Option<Instant>,
     ) -> io::Result<Option<Uuid>> {
         self.verify_admission(id, name, surface)?;
         let task = self.resolve_parent(id, name, surface, parent, accepting)?;
+        if expires.is_some_and(|deadline| Instant::now() >= deadline) {
+            let _ = self.append(
+                id,
+                name,
+                surface,
+                "rejected",
+                Some("timeout"),
+                Some(&json!({"detail": "waited too long behind other commands"})),
+            );
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "AmpleFile was busy with other commands for more than 5 minutes, so this command was not run. Run it again.",
+            ));
+        }
         let context = task.map(|task| json!({"parentTaskId":task}));
         self.append(id, name, surface, "accepted", None, context.as_ref())
             .map_err(|_| {
@@ -475,11 +507,12 @@ pub(super) fn perform<T: Serialize>(
     ledger: &Mutex<Ledger>,
     id: Uuid,
     name: &str,
-    surface: Surface,
+    admission: Admission,
     parent: Option<&str>,
     accepting: impl FnOnce(Uuid) -> bool,
     effect: impl FnOnce(Option<Uuid>) -> io::Result<T>,
 ) -> Response {
+    let surface = admission.surface.label();
     let journal = || {
         ledger
             .lock()
@@ -487,7 +520,7 @@ pub(super) fn perform<T: Serialize>(
     };
     let mut outcome_recorded = true;
     let result = (|| {
-        let task = journal()?.admit(id, name, surface.label(), parent, accepting)?;
+        let task = journal()?.admit(id, name, surface, parent, accepting, admission.expires)?;
         let result =
             effect(task).and_then(|data| serde_json::to_value(data).map_err(io::Error::other));
         let error = result.as_ref().err().map(|e| match e.kind() {
@@ -505,7 +538,7 @@ pub(super) fn perform<T: Serialize>(
                 ledger.end(
                     id,
                     name,
-                    surface.label(),
+                    surface,
                     error,
                     result.as_ref().ok().or(failed.as_ref()),
                 )
@@ -632,6 +665,47 @@ fn receipt_fields(name: &str, data: &Value) -> serde_json::Map<String, Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_queued_cli_act_that_expires_before_admission_can_be_retried_once() -> io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let id = Uuid::new_v4();
+        let target = tmp.path().join("sent");
+        let ledger = Mutex::new(Ledger::open(tmp.path())?);
+        let expired = Admission {
+            surface: Surface::Cli,
+            expires: Some(Instant::now()),
+        };
+        let run = |ledger: &Mutex<Ledger>, admission, bytes: &[u8]| {
+            perform(
+                ledger,
+                id,
+                "files.create",
+                admission,
+                None,
+                |_| true,
+                |_| fs::write(&target, bytes),
+            )
+            .into_result::<()>()
+        };
+        let error = run(&ledger, expired, b"expired").unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+        assert!(!target.exists());
+        drop(ledger);
+
+        let ledger = Mutex::new(Ledger::open(tmp.path())?);
+        let receipt = ledger.lock().unwrap().lookup(&id.to_string());
+        assert_eq!(receipt["state"], "rejected");
+        assert_eq!(receipt["receipt"]["errorCode"], "timeout");
+        assert!(receipt["acceptedAt"].is_null());
+
+        run(&ledger, Surface::Cli.into(), b"accepted")?;
+        let error = run(&ledger, Surface::Cli.into(), b"replayed").unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(target)?, b"accepted");
+        Ok(())
+    }
+
     #[test]
     fn damaged_complete_lines_delay_admission_based_on_the_next_date_or_mtime() -> io::Result<()> {
         let tmp = tempfile::tempdir()?;
@@ -667,7 +741,7 @@ mod tests {
             &ledger,
             ok,
             "files.create",
-            Surface::Cli,
+            Surface::Cli.into(),
             None,
             |_| true,
             |_| {
@@ -683,7 +757,7 @@ mod tests {
             &ledger,
             failed,
             "files.create",
-            Surface::Cli,
+            Surface::Cli.into(),
             None,
             |_| true,
             |_| {
@@ -703,7 +777,7 @@ mod tests {
             &ledger,
             next,
             "files.create",
-            Surface::Cli,
+            Surface::Cli.into(),
             None,
             |_| true,
             |_| Ok(()),

@@ -299,6 +299,7 @@ dependencies = [
  "cbc",
  "chrono",
  "flate2",
+ "hmac",
  "icu_collator",
  "icu_locale_core",
  "image",

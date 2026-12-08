@@ -61,12 +61,12 @@ pub enum Jobs {
     Output {
         #[command(flatten)]
         job: JobId,
-        #[arg(long)]
+        #[arg(long, allow_negative_numbers = true, value_parser = super::arguments::job_offset)]
         offset: Option<u64>,
-        #[arg(long)]
+        #[arg(long, allow_negative_numbers = true, value_parser = super::arguments::job_limit)]
         limit: Option<u64>,
-        #[arg(long)]
-        wait: Option<u64>,
+        #[arg(long, allow_negative_numbers = true, value_parser = super::arguments::job_wait)]
+        wait: Option<f64>,
         #[arg(long)]
         until: Option<String>,
         #[arg(long)]

@@ -28,13 +28,18 @@ def main():
     tools = scratch / "bin"
     tools.mkdir()
     terminal = tools / "wezterm"
-    terminal.write_text('#!/bin/sh\nprintf "%s\\n" "$PWD" "$@" > .launched\nmv .launched launched\n')
+    terminal.write_text(
+        '#!/bin/sh\n'
+        'printf "%s\\n" "$PWD" "$XDG_CURRENT_DESKTOP" "${CHROME_DESKTOP-unset}" "$@" > .launched\n'
+        'mv .launched launched\n'
+    )
     fallback = tools / "xdg-terminal-exec"
     fallback.write_text("#!/bin/sh\nexit 1\n")
     for path in (terminal, fallback):
         path.chmod(0o700)
     os.environ.update(PATH=f'{tools}:{os.environ["PATH"]}', TERMINAL="wezterm start --class 'Fixture Class'",
-                      AMPLEFILE_DISABLE_LOGIN_SHELL_ENV="1")
+                      XDG_CURRENT_DESKTOP="PreviewLaunch", ORIGINAL_XDG_CURRENT_DESKTOP="FixtureDesktop",
+                      CHROME_DESKTOP="fixture.desktop", AMPLEFILE_DISABLE_LOGIN_SHELL_ENV="1")
 
     with process("dbus-daemon", "--session", "--nofork", "--print-address=1",
                  stdout=subprocess.PIPE, text=True) as a11y:
@@ -58,7 +63,9 @@ def main():
                     open_terminal()
                     launched = folder / "launched"
                     eventually("the terminal received its arguments", launched.is_file)
-                    assert launched.read_text().splitlines() == [str(folder), "start", "--class", "Fixture Class"]
+                    assert launched.read_text().splitlines() == [
+                        str(folder), "FixtureDesktop", "unset", "start", "--class", "Fixture Class",
+                    ]
                     terminal.write_text("#!/nonexistent-terminal-interpreter\n")
                     open_terminal()
                     eventually("the plain spawn error is visible", lambda: any(

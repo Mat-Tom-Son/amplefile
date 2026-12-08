@@ -601,7 +601,7 @@ fn launch_entry(path: &Path, file: &Path) -> io::Result<()> {
     spawn_picked(&mut command, &app.name)
 }
 
-fn launch_command(program: &Path) -> Command {
+pub(crate) fn launch_command(program: &Path) -> Command {
     let mut command = Command::new(program);
     command
         .stdin(Stdio::null())

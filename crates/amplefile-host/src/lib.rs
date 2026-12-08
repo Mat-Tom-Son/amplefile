@@ -48,26 +48,26 @@ mod management;
 mod receipt_journal;
 mod suggestions;
 mod templates;
-use ledger::Ledger;
+use ledger::{Admission, Ledger};
 pub use management::ManagementAct;
 pub use suggestions::FolderSuggestions;
 pub use wire::{ReceiptError, Surface};
 
-use amplefile_engine::{Engine, TurnRecord, TurnRequest};
+use amplefile_engine::{Engine, TurnRecord, TurnRequest, session_token_matches};
 use endpoint::{Endpoint, private_directory, state_directory};
 use std::{
     fs, io,
     os::unix::{
         fs::{DirBuilderExt, OpenOptionsExt},
-        net::UnixStream,
+        net::{UnixListener, UnixStream},
     },
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicBool, Ordering},
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use uuid::Uuid;
 use wire::{Command, Request, Response};
@@ -163,23 +163,54 @@ struct Server {
     quitting: AtomicBool,
     desktop_detached: AtomicBool,
     desktop_background: Arc<desktop_lifetime::Background>,
-    peers: AtomicUsize,
-    request_budget: wire::RequestBudget,
+    general: RequestLane,
+    window: RequestLane,
 }
+
+struct RequestLane {
+    endpoint: Endpoint,
+    peers: Arc<wire::PeerSlots>,
+    budget: wire::RequestBudget,
+}
+
+impl RequestLane {
+    fn new(endpoint: Endpoint, budget: wire::RequestBudget) -> Self {
+        Self {
+            endpoint,
+            peers: Arc::default(),
+            budget,
+        }
+    }
+}
+
 impl Server {
-    fn dispatch(self: &Arc<Self>, request: Request) -> Response {
-        let cli_session = request.token == self.cli_token && request.command.available_to_cli();
-        let harness_session = matches!(&request.command,
-            Command::HarnessTool { task, .. } if self.engine.authorize_harness_token(*task, &request.token)
-        );
+    fn dispatch(self: &Arc<Self>, request: Request, window_only: bool) -> Response {
+        let cli_session = !window_only
+            && session_token_matches(&self.cli_token, &request.token)
+            && request.command.available_to_cli();
+        let harness_session = !window_only
+            && matches!(&request.command,
+                Command::HarnessTool { task, .. } if self.engine.authorize_harness_token(*task, &request.token)
+            );
         if request.version != wire::VERSION
-            || !(request.token == self.token || cli_session || harness_session)
+            || !(session_token_matches(&self.token, &request.token)
+                || cli_session
+                || harness_session)
         {
             return Response::from_result::<()>(Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 "Invalid Engine session",
             )));
         }
+        let expires = if cli_session {
+            match wire::cli_admission_deadline(request.created_at_ms) {
+                Ok(deadline) => Some(deadline),
+                Err(error) => return Response::from_result::<()>(Err(error)),
+            }
+        } else {
+            None
+        };
+        let admission = |surface| Admission { surface, expires };
         if self.quitting.load(Ordering::Acquire) {
             return Response::from_result::<()>(Err(io::Error::other(
                 "AmpleFile Engine is quitting",
@@ -213,7 +244,7 @@ impl Server {
                 {
                     return response;
                 }
-                self.perform_attributed(id,name,surface,parent.as_deref().or(reader.as_deref()),|task|{
+                self.perform_attributed(id,name,admission(surface),parent.as_deref().or(reader.as_deref()),|task|{
 
                 match &mut act {
                     ConversationAct::Send { parent, .. } if task.is_some() => *parent = task,
@@ -256,8 +287,8 @@ impl Server {
                     execute(&name, &arguments)
                 }
             }
-            Command::Management{id,surface,act,parent}=>self.perform_attributed(id,act.name(),surface,parent.as_deref(),|_|self.management(id,surface,act)),
-            Command::Requests{id,cwd,target}=>self.perform(id,if target.is_some(){"requests.show"}else{"requests.list"},Surface::Cli,||self.request_read(&cwd,target.as_deref())),
+            Command::Management{id,surface,act,parent}=>self.perform_attributed(id,act.name(),admission(surface),parent.as_deref(),|_|self.management(id,surface,act)),
+            Command::Requests{id,cwd,target}=>self.perform(id,if target.is_some(){"requests.show"}else{"requests.list"},admission(Surface::Cli),||self.request_read(&cwd,target.as_deref())),
             Command::HarnessUpdates{refresh} => Response::from_result(Ok(self.engine.harness_updates(refresh))),
             Command::TerminalSetupCommand { harness, action } => Response::from_result(self.engine.terminal_setup_command(harness, action)),
             Command::HarnessSetupStates => Response::from_result(Ok(amplefile_engine::Harness::ALL.into_iter().filter_map(|h| self.engine.setup_state(h).map(|s|(h,s))).collect::<Vec<_>>())),
@@ -315,11 +346,11 @@ impl Server {
             Command::SetModelReasoning{id,scope,chat,expected,level}=>self.perform(id,"connected-folders.worker.reasoning",Surface::MainWindow,||self.engine.set_reasoning(&scope,chat.as_deref(),Some(&expected),&level).map(|_| ())),
             Command::ActiveTasks { folder_id } => Response::from_result(self.active_tasks(&folder_id)),
             Command::Probe{harness}=>Response::from_result(Ok(self.engine.probe(harness))),
-            Command::FolderAct {id,selector,act,surface,parent} => self.perform_attributed(id,act.name(),surface,parent.as_deref(),|task| {
+            Command::FolderAct {id,selector,act,surface,parent} => self.perform_attributed(id,act.name(),admission(surface),parent.as_deref(),|task| {
                 self.folder_act(id,selector,act,task,surface)
             }),
             Command::EngineOperation { id, selector, op, parent } => self.perform_attributed(
-                id, op.name(), Surface::Cli, parent.as_deref(),
+                id, op.name(), admission(Surface::Cli), parent.as_deref(),
                 |_| self.engine_operation(id, selector.as_deref(), op)
             ),
             Command::FolderSuggestions{folder,path}=>Response::from_result(self.begin_suggestions(folder,path)),
@@ -344,21 +375,20 @@ impl Server {
                     })
                 })
             },
-            Command::Register{id,folder,surface,parent}=>self.perform_attributed(id,"connected-folders.register",surface,parent.as_deref(),|_|{
+            Command::Register{id,folder,surface,parent}=>self.perform_attributed(id,"connected-folders.register",admission(surface),parent.as_deref(),|_|{
                 let _fence=self.work_fence.write().map_err(|_|io::Error::other("Active work reservation unavailable"))?;
                 let (folder,new_identity)=amplefile_core::Registry::connect_with_identity(&self.root,&folder)?;
                 let _ = self.automations.note_folder_registered(&folder.id);
                 if new_identity && matches!(surface, Surface::MainWindow) {folder_setup::offer(&self.root,&folder.id)?;}
                 Ok(serde_json::json!({"id":folder.id,"name":folder.name,"connectedFolderRoot":folder.root}))
             }),
-            Command::Receipt{id,target}=>self.perform(id,"receipts.show",Surface::Cli,||{
+            Command::Receipt{id,target}=>self.perform(id,"receipts.show",admission(Surface::Cli),||{
                 let target = normalize_receipt_target(&target)
                     .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
                 Ok(self.ledger.lock().map_err(|_|io::Error::other("Receipt journal unavailable"))?.lookup(&target))
             }),
             Command::Shutdown=>{
-                self.quitting.store(true,Ordering::Release);
-                self.desktop_background.set(false);
+                self.request_quit();
                 Response::from_result(Ok(()))
             }
         }
@@ -403,16 +433,16 @@ impl Server {
         &self,
         id: Uuid,
         name: &str,
-        surface: Surface,
+        admission: impl Into<Admission>,
         effect: impl FnOnce() -> io::Result<T>,
     ) -> Response {
-        self.perform_for(id, name, surface, None, effect)
+        self.perform_for(id, name, admission, None, effect)
     }
     fn perform_for<T: serde::Serialize>(
         &self,
         id: Uuid,
         name: &str,
-        surface: Surface,
+        admission: impl Into<Admission>,
         parent: Option<Uuid>,
         effect: impl FnOnce() -> io::Result<T>,
     ) -> Response {
@@ -420,7 +450,7 @@ impl Server {
             &self.ledger,
             id,
             name,
-            surface,
+            admission.into(),
             parent.map(|id| id.to_string()).as_deref(),
             |_| true,
             |_| effect(),
@@ -480,14 +510,60 @@ impl Server {
             addressed_connected_folder_ids,
         )
     }
-    fn handle(self: &Arc<Self>, stream: UnixStream) -> io::Result<()> {
-        stream.set_read_timeout(Some(IO_TIMEOUT))?;
+    fn handle(
+        self: &Arc<Self>,
+        stream: UnixStream,
+        deadline: Instant,
+        window_only: bool,
+    ) -> io::Result<()> {
         stream.set_write_timeout(Some(IO_TIMEOUT))?;
-        let reply = match wire::read_request(&stream, &self.request_budget) {
-            Ok((request, _reservation)) => self.dispatch(request),
+        let lane = if window_only {
+            &self.window
+        } else {
+            &self.general
+        };
+        let reply = match wire::read_request(&stream, &lane.budget, deadline) {
+            Ok((request, _reservation)) => self.dispatch(request, window_only),
             Err(e) => Response::from_result::<()>(Err(e)),
         };
         wire::write_response(stream, &reply)
+    }
+
+    fn request_quit(&self) {
+        if !self.quitting.swap(true, Ordering::AcqRel) {
+            self.desktop_background.set(false);
+            for lane in [&self.general, &self.window] {
+                lane.peers.wake();
+                let _ = lane.endpoint.connect();
+            }
+        }
+    }
+
+    fn accept_peers(self: &Arc<Self>, listener: UnixListener, window_only: bool) -> io::Result<()> {
+        let (lane, capacity) = if window_only {
+            (&self.window, 4)
+        } else {
+            (&self.general, 32)
+        };
+        while lane.peers.wait_for_capacity(capacity, &self.quitting) {
+            match listener.accept() {
+                Ok((stream, _)) => {
+                    if self.quitting.load(Ordering::Acquire) {
+                        break;
+                    }
+                    let deadline = Instant::now() + IO_TIMEOUT;
+                    let slot = lane.peers.take();
+                    let server = Arc::clone(self);
+                    thread::Builder::new().spawn(move || {
+                        let _slot = slot;
+                        let _ = server.handle(stream, deadline, window_only);
+                    })?;
+                }
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
     }
 }
 
@@ -544,6 +620,8 @@ fn serve_with_owner(
         Err(fs::TryLockError::Error(e)) => return Err(e),
     }
     let (endpoint, listener) = Endpoint::listen(&state)?;
+    let window_endpoint = endpoint.window();
+    let window_listener = window_endpoint.bind()?;
     endpoint.publish(&state)?;
     amplefile_core::recover_folder_edits(root)?;
     amplefile_core::recover_archive_work(root)?;
@@ -598,19 +676,16 @@ fn serve_with_owner(
         quitting: AtomicBool::new(false),
         desktop_detached: AtomicBool::new(false),
         desktop_background: Default::default(),
-        peers: AtomicUsize::new(0),
-        request_budget: wire::RequestBudget::default(),
+        general: RequestLane::new(endpoint, wire::RequestBudget::default()),
+        window: RequestLane::new(window_endpoint, wire::RequestBudget::window()),
     });
     server.queue_changed();
     #[cfg(target_os = "linux")]
     if watch_signals {
         let owner = Arc::downgrade(&server);
-        let socket = endpoint.clone();
         watch_termination(move || {
             if let Some(server) = owner.upgrade() {
-                server.quitting.store(true, Ordering::Release);
-                server.desktop_background.set(false);
-                let _ = socket.connect();
+                server.request_quit();
             }
         })?;
     }
@@ -636,46 +711,33 @@ fn serve_with_owner(
         .spawn(move || owner.scheduler.run_retention(&owner))?;
     if let Some(lease) = desktop_lease.clone() {
         let owner = Arc::downgrade(&server);
-        let socket = endpoint.clone();
         thread::Builder::new()
             .name("amplefile-desktop-lifetime".into())
             .spawn(move || {
-                if let Err(error) = desktop_lifetime::watch(owner, &lease, &socket) {
+                if let Err(error) = desktop_lifetime::watch(owner, &lease) {
                     eprintln!("Could not observe the desktop session: {error}");
                 }
             })?;
     }
-    // Blocking accept lets an idle Engine sleep without a polling timer.
-    let accepted = loop {
-        match listener.accept() {
-            Ok((stream, _)) => {
-                if server.quitting.load(Ordering::Acquire) {
-                    break Ok(());
-                }
-                if server.peers.fetch_add(1, Ordering::AcqRel) >= 32 {
-                    server.peers.fetch_sub(1, Ordering::AcqRel);
-                    continue;
-                }
-                let owner = Arc::clone(&server);
-                let wake = endpoint.clone();
-                thread::spawn(move || {
-                    let _ = owner.handle(stream);
-                    owner.peers.fetch_sub(1, Ordering::AcqRel);
-                    if owner.quitting.load(Ordering::Acquire) {
-                        let _ = wake.connect();
-                    }
-                });
-            }
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-            Err(e) => break Err(e),
-        }
-    };
-    server.quitting.store(true, Ordering::Release);
-    server.desktop_background.set(false);
-    drop(listener);
-    while server.peers.load(Ordering::Acquire) > 0 {
-        thread::sleep(Duration::from_millis(10));
-    }
+    // Each listener has its own handler and frame budget, so general clients
+    // can wait in their backlog without also queueing desktop actions.
+    let owner = Arc::clone(&server);
+    let window = thread::Builder::new()
+        .name("amplefile-window-requests".into())
+        .spawn(move || {
+            let result = owner.accept_peers(window_listener, true);
+            owner.request_quit();
+            result
+        })?;
+    let accepted = server.accept_peers(listener, false);
+    server.request_quit();
+    let window = window.join().unwrap_or_else(|_| {
+        Err(io::Error::other(
+            "The Engine window listener stopped unexpectedly.",
+        ))
+    });
+    server.general.peers.wait_until_idle();
+    server.window.peers.wait_until_idle();
     server.scheduler.wake();
     let _ = scheduler.join();
     let _ = retention.join();
@@ -684,11 +746,12 @@ fn serve_with_owner(
     server.index.shutdown();
     server.automations.shutdown();
     server.engine.shutdown();
-    let _ = fs::remove_file(state.join("session"));
     let _ = fs::remove_file(state.join("cli-session"));
-    endpoint.remove(&state);
+    let _ = fs::remove_file(state.join("session"));
+    server.window.endpoint.remove_socket();
+    server.general.endpoint.remove(&state);
     drop(server);
     drop(lock);
     drop(desktop_lease);
-    accepted
+    accepted.and(window)
 }

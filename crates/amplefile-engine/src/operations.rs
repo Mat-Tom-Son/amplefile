@@ -34,7 +34,7 @@ pub enum EngineOperation {
         job: String,
         offset: Option<u64>,
         limit: Option<u64>,
-        wait: Option<u64>,
+        wait: Option<f64>,
         until: Option<String>,
         task: Option<Uuid>,
     },

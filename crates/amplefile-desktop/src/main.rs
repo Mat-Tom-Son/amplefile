@@ -826,24 +826,31 @@ fn main() {
         return;
     };
     if matches!(intent, instance::Intent::Quit) {
-        if let Ok(host) = amplefile_host::HostClient::connect(&state) {
-            let _ = host.shutdown();
-        }
+        let _ = amplefile_host::HostClient::shutdown_desktop(&state);
         return;
     }
+    let (quit, quitting) = async_channel::unbounded::<Option<Box<dyn FnOnce() + Send>>>();
     #[cfg(target_os = "linux")]
-    let stop = {
-        let (send, receive) = async_channel::bounded(1);
-        let termination = send.clone();
+    let logout_watch = {
+        let termination = quit.clone();
         if let Err(error) = amplefile_host::watch_termination(move || {
-            let _ = termination.try_send(());
+            let _ = termination.try_send(None);
         }) {
             eprintln!("Could not observe AmpleFile termination: {error}");
         }
+        let shutdown = quit.clone();
         let _ = amplefile_platform::linux_power::watch_shutdown(move || {
-            let _ = send.try_send(());
+            let _ = shutdown.try_send(None);
         });
-        receive
+        let logout = quit.clone();
+        amplefile_platform::linux_power::watch_logout(move |finished| {
+            if let Err(async_channel::TrySendError::Closed(Some(acknowledge))) =
+                logout.try_send(Some(finished))
+            {
+                acknowledge();
+            }
+        })
+        .ok()
     };
     amplefile_host::own_desktop_session(&state).unwrap_or_else(|error| {
         eprintln!("Could not own the AmpleFile desktop session: {error}");
@@ -1067,21 +1074,38 @@ fn main() {
             let path = window_book::front_folder_path(cx).unwrap_or_else(|| new_path.clone());
             window_book::new(path, cx);
         });
+        cx.on_action(move |_: &Quit, _| {
+            let _ = quit.try_send(None);
+        });
         let quit_state = state.clone();
-        cx.on_action(move |_: &Quit, cx| {
-            window_book::before_quit(cx);
-            let root = quit_state.clone();
-            cx.spawn(async move |cx| {
+        cx.spawn(async move |cx| {
+            if let Ok(finished) = quitting.recv().await {
+                if cx.update(window_book::before_quit).is_err() {
+                    return;
+                }
                 let task = cx.background_executor().spawn(async move {
-                    if let Ok(client) = amplefile_host::HostClient::connect(&root) {
-                        let _ = client.shutdown();
+                    if let Err(error) = amplefile_host::HostClient::shutdown_desktop(&quit_state) {
+                        eprintln!("Could not finish quitting AmpleFile: {error}");
+                    }
+                    quitting.close();
+                    if let Some(acknowledge) = finished {
+                        acknowledge();
+                    }
+                    while let Ok(finished) = quitting.recv().await {
+                        if let Some(acknowledge) = finished {
+                            acknowledge();
+                        }
+                    }
+                    #[cfg(target_os = "linux")]
+                    if let Some(watch) = logout_watch {
+                        watch.unregister();
                     }
                 });
                 task.await;
                 let _ = cx.update(|cx| cx.quit());
-            })
-            .detach()
-        });
+            }
+        })
+        .detach();
         #[cfg(target_os = "linux")]
         linux_integration::start(state.clone(), cx);
         #[cfg(target_os = "macos")]
@@ -1098,13 +1122,6 @@ fn main() {
                 if cx.update(|cx| intent.deliver(cx)).is_err() {
                     break;
                 }
-            }
-        })
-        .detach();
-        #[cfg(target_os = "linux")]
-        cx.spawn(async move |cx| {
-            if stop.recv().await.is_ok() {
-                let _ = cx.update(|cx| cx.dispatch_action(&Quit));
             }
         })
         .detach();

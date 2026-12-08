@@ -35,6 +35,15 @@ as stopped and the Engine removes its CLI session. Set
 inhibitor through `systemd-inhibit --list`. The Fedora run observed the
 inhibitor during the held turn and its release on Quit.
 
+Pass `--logout` after `native` to send the GNOME Session Manager sequence
+through the private bus. The driver checks that a normal Quit explicitly
+unregisters the preview with GNOME. It then starts a fresh window and a
+held Worker, cancels the first logout query, and commits the next logout.
+The final response follows retirement of the Engine's CLI session in this
+responsive fixture and preserves the selected file and stopped turn. Cargo
+separately checks the three-second Engine shutdown budget with an
+unresponsive listener, and checks lease reattachment and idle retirement.
+
 The terminal window driver uses the same private X11 and D-Bus setup, with a
 fresh fixture directory. It opens **File → Open Terminal Here**, captures
 the working directory and literal arguments sent to a fixture terminal,

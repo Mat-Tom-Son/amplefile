@@ -33,6 +33,16 @@ described below are part of the Electron release. The preview uses the same
 request UUID and receipt model, including recovery with
 `amplefile-native receipts show --id <uuid> --json`.
 
+CLI socket requests are fresh for five minutes, with up to one minute of
+clock skew into the future. The Engine checks freshness before dispatch
+and again before journal admission. A command that expires waiting for
+admission leaves a rejected receipt. An admitted command keeps its receipt
+and finishes even if the caller stops waiting. The Engine gives each accepted
+socket 15 seconds to receive its complete request frame. Up to 32 general
+requests run at once. Additional clients can wait in the Unix listener's
+backlog and receive a busy error when it fills. The desktop uses a separate
+listener with four reserved handlers.
+
 The preview's `connected-folders worker model --provider` names an AI agent
 app such as `pi` or `codex`. For Pi, pass its provider and model together
 in `--model`, for example `--provider pi --model anthropic/<model-id>`.
@@ -55,6 +65,13 @@ Run `amplefile-native help <family>` for command-family examples from
 the released CLI. In Terminal, receipted commands print a readable response
 and `Receipt: <uuid>`. Scripts can keep using the versioned envelope with
 `--json`.
+
+In long Automation journals, the preview's `automations receipts` prints
+the newest 50 rows in append order. The shipped 0.4.1 Terminal command
+selects the oldest 50 rows in its window.
+
+`jobs output --wait <seconds>` accepts fractional seconds and caps the wait
+at ten minutes.
 
 These commands are preview-only. The shipped 0.4.1 CLI uses its original command set.
 

@@ -73,8 +73,8 @@ enum Action {
         path: Option<PathBuf>,
         #[arg(long)]
         cursor: Option<String>,
-        #[arg(long)]
-        limit: Option<usize>,
+        #[arg(long, allow_negative_numbers = true)]
+        limit: Option<String>,
         #[arg(long = "scope", default_value = "all", value_parser = ["all", "files", "chats"])]
         scope_kind: String,
     },
@@ -226,7 +226,7 @@ enum Worker {
 }
 #[derive(Args)]
 struct Paging {
-    #[arg(long)]
+    #[arg(long, allow_negative_numbers = true, value_parser = arguments::page_limit)]
     limit: Option<usize>,
     #[arg(long)]
     cursor: Option<String>,
@@ -279,9 +279,9 @@ enum History {
         selected: FilePath,
         #[arg(long)]
         checkpoint: String,
-        #[arg(long)]
+        #[arg(long, allow_negative_numbers = true, value_parser = arguments::history_offset)]
         offset_bytes: Option<u64>,
-        #[arg(long)]
+        #[arg(long, allow_negative_numbers = true, value_parser = arguments::history_length)]
         length_bytes: Option<usize>,
         #[arg(long)]
         expected_sha256: Option<String>,
@@ -555,6 +555,10 @@ fn execute(cli: Action) -> io::Result<Output> {
             limit,
             scope_kind,
         } => {
+            let limit = limit
+                .as_deref()
+                .map(|value| arguments::search_limit(value, everywhere))
+                .transpose()?;
             if everywhere {
                 let id = receipt.get();
                 let data = client(&root)?.management(
