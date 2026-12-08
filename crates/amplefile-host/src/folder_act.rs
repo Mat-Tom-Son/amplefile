@@ -221,7 +221,7 @@ impl Server {
                 let options = amplefile_core::SearchOptions {
                     path,
                     cursor,
-                    max_matches: limit.unwrap_or(100),
+                    max_matches: limit.unwrap_or(200),
                     ..Default::default()
                 };
                 let (files, chats) = match scope.as_str() {

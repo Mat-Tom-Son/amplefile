@@ -22,9 +22,9 @@ impl Default for SearchOptions {
             path: None,
             show_hidden: false,
             cursor: None,
-            max_matches: 100,
-            max_scanned_files: 2000,
-            max_scanned_bytes: 4 * 1024 * 1024,
+            max_matches: 200,
+            max_scanned_files: 5_000,
+            max_scanned_bytes: 8 * 1024 * 1024,
         }
     }
 }
@@ -230,10 +230,15 @@ fn name_page(
             walk.stack.pop();
             continue;
         }
-        if frame.batch.is_empty() && !frame.eof && next_batch(&dir, frame).is_err() {
-            walk.incomplete = true;
-            walk.stack.pop();
-            continue;
+        if frame.batch.is_empty() && !frame.eof {
+            match next_batch(&dir, frame) {
+                Ok(unreadable) => walk.incomplete |= unreadable > 0,
+                Err(_) => {
+                    walk.incomplete = true;
+                    walk.stack.pop();
+                    continue;
+                }
+            }
         }
         let Some(name) = frame.batch.pop_front() else {
             walk.stack.pop();
@@ -324,13 +329,15 @@ fn dir_at(scope: &Scope, path: &Path) -> io::Result<OwnedFd> {
     scope.assert_own_dir(&fd)?;
     Ok(fd)
 }
-fn next_batch(dir: &OwnedFd, frame: &mut Frame) -> io::Result<()> {
+fn next_batch(dir: &OwnedFd, frame: &mut Frame) -> io::Result<u64> {
     // Fixed working set even for directories with millions of names.
     let mut heap = BinaryHeap::new();
     let mut candidates = 0;
+    let mut unreadable = 0;
     for entry in fs::Dir::read_from(dir)? {
         let entry = entry?;
         let Ok(name) = entry.file_name().to_str() else {
+            unreadable += u64::from(frame.after.is_none());
             continue;
         };
         if matches!(name, "." | "..") || frame.after.as_deref().is_some_and(|s| name <= s) {
@@ -346,7 +353,7 @@ fn next_batch(dir: &OwnedFd, frame: &mut Frame) -> io::Result<()> {
     }
     frame.eof = candidates <= 128;
     frame.batch = heap.into_sorted_vec().into();
-    Ok(())
+    Ok(unreadable)
 }
 fn file_start(path: &str, m: &Metadata) -> Position {
     Position {
@@ -569,18 +576,7 @@ fn scan(
                 && let lower = pos.tail.to_lowercase()
                 && let Some(index) = lower.find(needle)
             {
-                let start = lower[..index].chars().count().saturating_sub(80);
-                let mut preview = pos
-                    .tail
-                    .chars()
-                    .skip(start)
-                    .take((needle.chars().count() + 160).min(240))
-                    .collect::<String>()
-                    .trim()
-                    .to_owned();
-                if start > 0 {
-                    preview.insert(0, '…')
-                }
+                let preview = match_preview(&pos.tail, lower[..index].chars().count(), needle.chars().count());
                 page.files.push(TextMatch {
                     path: pos.path.clone(),
                     line: pos.line,
@@ -824,13 +820,20 @@ fn run_search(
             })
     };
     let query = query.trim();
-    if query.is_empty()
-        || query.len() > 64 * 1024
-        || !(1..=500).contains(&options.max_matches)
-        || !(1..=20_000).contains(&options.max_scanned_files)
-        || !(1..=64 * 1024 * 1024).contains(&options.max_scanned_bytes)
-    {
-        return Err(invalid("Invalid search text or page limits."));
+    if query.is_empty() {
+        return Err(invalid("Enter something to search for."));
+    }
+    if query.encode_utf16().count() > 64 * 1024 {
+        return Err(invalid("Search text is too long."));
+    }
+    for (value, maximum) in [
+        (options.max_matches, 1_000),
+        (options.max_scanned_files, 50_000),
+        (options.max_scanned_bytes, 64 * 1024 * 1024),
+    ] {
+        if !(1..=maximum).contains(&value) {
+            return Err(invalid(&format!("Search page budget must be between 1 and {maximum}.")));
+        }
     }
     let needle = query.to_lowercase();
     let selected = options
@@ -899,7 +902,7 @@ fn run_search(
         {
             return Err(io::Error::new(
                 io::ErrorKind::AlreadyExists,
-                "This cursor belongs to a different search. Start the search again.",
+                "Search selection or ignore rules changed. Start the search again.",
             ));
         }
         cursor
@@ -976,7 +979,7 @@ fn run_search(
     while page.files.len() + page.names.len() < options.max_matches
         && page.scanned_files < options.max_scanned_files
         && page.coverage.scanned_bytes < options.max_scanned_bytes
-        && page.coverage.visited_entries < 20_000
+        && page.coverage.visited_entries < if plain { 20_000 } else { options.max_scanned_files }
     {
         if let Some(pos) = cursor.current.as_mut() {
             page.scanned_files += 1;
@@ -1030,7 +1033,7 @@ fn run_search(
             continue;
         }
         if frame.batch.is_empty() && !frame.eof {
-            next_batch(&dir, frame)?
+            page.coverage.unreadable += next_batch(&dir, frame)?;
         }
         let Some(name) = frame.batch.pop_front() else {
             cursor.stack.pop();
@@ -1233,6 +1236,18 @@ fn next_chat(logs: &OwnedFd, after: Option<&str>) -> io::Result<Option<String>> 
     }
     Ok(next)
 }
+
+fn match_preview(text: &str, at: usize, length: usize) -> String {
+    let start = at.saturating_sub(80);
+    let nearby = text.chars().skip(start).take(at - start + length + 80).collect::<String>();
+    let mut preview = if start == 0 { String::new() } else { String::from("…") };
+    preview.push_str(nearby.trim());
+    if let Some((end, _)) = preview.char_indices().nth(240) {
+        preview.truncate(end);
+        preview.push('…');
+    }
+    preview
+}
 fn search_chats(
     scope: &Scope,
     needle: &str,
@@ -1309,7 +1324,7 @@ fn search_chats(
                     break;
                 }
                 let length = (pos.offset - pos.record_start) as usize;
-                let msg = if length > 8 * 1024 * 1024 {
+                let msg = if length > 16 * 1024 * 1024 {
                     None
                 } else if pos.record_start >= base {
                     crate::chats::parse_line(
@@ -1330,8 +1345,7 @@ fn search_chats(
                         let text = msg.content.split_whitespace().collect::<Vec<_>>().join(" ");
                         let lower = text.to_lowercase();
                         if let Some(index) = lower.find(needle) {
-                            let start = lower[..index].chars().count().saturating_sub(80);
-                            let preview = text.chars().skip(start).take(240).collect();
+                            let preview = match_preview(&text, lower[..index].chars().count(), needle.chars().count());
                             page.chats.push(ChatMatch {
                                 conversation_id: id.clone(),
                                 title: pos.title.clone().unwrap_or_else(|| "New Chat".into()),
