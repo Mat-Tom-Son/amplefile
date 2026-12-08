@@ -13,7 +13,20 @@ use std::{
     time::Instant,
 };
 
-const MAX_WATCHES: usize = 8192;
+fn watch_budget(limit: Option<&str>) -> usize {
+    limit
+        .and_then(|value| value.trim().parse::<usize>().ok())
+        .filter(|&value| value > 0)
+        .map_or(8_192, |value| (value / 8).clamp(256, 16_384))
+}
+
+fn system_watch_budget() -> usize {
+    #[cfg(target_os = "linux")]
+    let limit = std::fs::read_to_string("/proc/sys/fs/inotify/max_user_watches").ok();
+    #[cfg(not(target_os = "linux"))]
+    let limit: Option<String> = None;
+    watch_budget(limit.as_deref())
+}
 #[derive(Clone, PartialEq, Eq)]
 enum Watch {
     Content(String),
@@ -208,23 +221,20 @@ struct DirectoryWatches {
     backend: Option<RecommendedWatcher>,
     signals: Arc<Signals>,
     degraded: bool,
+    per_folder: usize,
 }
 impl DirectoryWatches {
     fn install(&mut self, path: &Path, kind: Watch, seen: &mut BTreeSet<PathBuf>) {
         if self.backend.is_none() {
             return;
         }
-        if seen.len() >= MAX_WATCHES {
+        if seen.len() >= self.per_folder {
             self.degraded = true;
             return;
         }
         seen.insert(path.into());
         let mut pending = self.signals.changes.lock().unwrap();
         if pending.watches.get(path) == Some(&kind) {
-            return;
-        }
-        if pending.watches.len() >= MAX_WATCHES {
-            self.degraded = true;
             return;
         }
         pending.watches.insert(path.into(), kind);
@@ -295,6 +305,7 @@ fn run(state: PathBuf, signals: Arc<Signals>, power: PowerMonitor) {
         degraded: backend.is_none(),
         backend,
         signals: Arc::clone(&signals),
+        per_folder: system_watch_budget(),
     };
     let mut opted = BTreeMap::new();
     let mut parked = BTreeSet::new();
@@ -492,6 +503,36 @@ impl Drop for SmartSearchService {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn index_watch_allowance_is_a_bounded_share_of_the_linux_limit_per_folder() -> io::Result<()> {
+        for (limit, expected) in [
+            (None, 8192), (Some("broken"), 8192), (Some("0"), 8192),
+            (Some("127"), 256), (Some("65536\n"), 8192), (Some("1048576"), 16384),
+        ] {
+            assert_eq!(watch_budget(limit), expected);
+        }
+        let files = tempfile::tempdir()?;
+        let service = SmartSearchService::start(files.path())?;
+        let mut watches = DirectoryWatches {
+            backend: Some(notify::recommended_watcher(|_| {}).map_err(io::Error::other)?),
+            signals: Arc::clone(&service.signals),
+            degraded: false,
+            per_folder: 2,
+        };
+        for folder in ["First", "Second"] {
+            let mut seen = BTreeSet::new();
+            for name in ["One", "Two", "Three"] {
+                let dir = files.path().join(folder).join(name);
+                std::fs::create_dir_all(&dir)?;
+                watches.install(&dir, Watch::Content(folder.into()), &mut seen);
+            }
+            assert_eq!(seen.len(), 2);
+        }
+        assert_eq!(service.signals.changes.lock().unwrap().watches.len(), 4);
+        service.shutdown();
+        Ok(())
+    }
 
     #[test]
     fn low_power_parks_pending_index_work_and_automatically_resumes_it() -> io::Result<()> {
