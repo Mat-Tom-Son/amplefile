@@ -61,8 +61,7 @@ data-file failure on that report has a rejected receipt.
 The `--instructions-file` and `--command-file` flags take paths to files. A
 file named `-` can be passed as `./-`. These flags do not read standard input.
 
-Run `amplefile-native help <family>` for command-family examples from
-the released CLI. In Terminal, receipted commands print a readable response
+Run `amplefile-native help <family>` for command-family examples. In Terminal, receipted commands print a readable response
 and `Receipt: <uuid>`. Scripts can keep using the versioned envelope with
 `--json`.
 
@@ -77,11 +76,7 @@ These commands are preview-only. The shipped 0.4.1 CLI uses its original command
 
 - `requests checklist --task <id> --items <json>` updates the live task's
   checklist. Each item has `text` and a `status` of `todo`, `doing`, or
-  `done`. Use the task's Connected Folder scope for a Worker.
-- `harness probe --harness <id>` asks the local coding harness about its
-  connection through the running Engine.
-- `chat list` is an alias for `chats list`. Both take the same Connected
-  Folder selection and return `chats.list` in JSON.
+  `done`. Pass `--connected-folder <id>` for a Worker task.
 - `automations restore --receipt <uuid>` restores the declaration removed
   by an earlier delete receipt.
 
@@ -149,9 +144,9 @@ Terms used across these documents:
 - **Setup-only authority:** act-token machinery, provider credentials, and
   settings administration. These have no model or CLI verb and never become a
   mid-task wait.
-- **The overview:** a deterministic digest of running work, open questions
-  and due snoozes, and what changed since the person last looked, composed
-  by app code from recorded state with no model call
+- **The overview:** a deterministic digest of running work, open questions,
+  and changes since the person last looked, composed by app code from
+  recorded state with no model call
   ([the overview](amplefile-agent-overview.md)).
 
 The taught behavior lives in `src/local/amplefile-agent-instructions.ts`;

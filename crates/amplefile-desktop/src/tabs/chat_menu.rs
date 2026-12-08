@@ -65,25 +65,15 @@ impl FileTabs {
         let has_right = index + 1 < self.tabs.len();
         let owner = cx.weak_entity();
         let focus = window.focused(cx);
-        let popup = PopupMenu::build(window, cx, |menu, window, cx| {
+        let popup = PopupMenu::build(window, cx, |menu, _, _| {
             let mut menu = menu.when_some(focus, PopupMenu::action_context);
             if let Some((chat, summary)) = chat {
-                menu = crate::chat_lifecycle::tab_menu(
-                    menu,
-                    chat.owner,
-                    chat.folder,
-                    summary,
-                    window,
-                    cx,
-                )
-                .separator();
+                menu = crate::chat_lifecycle::tab_menu(menu, chat.owner, chat.folder, summary)
+                    .separator();
             }
-            tab_menu_items(has_others, has_right)
-                .into_iter()
-                .fold(menu, |menu, item| {
-                    let Some((command, label, enabled)) = item else {
-                        return menu.separator();
-                    };
+            tab_menu_items(has_others, has_right).into_iter().fold(
+                menu,
+                |menu, (command, label, enabled)| {
                     let item = PopupMenuItem::new(label).disabled(!enabled);
                     if !enabled {
                         return menu.entry(item);
@@ -102,11 +92,11 @@ impl FileTabs {
                                 TabMenuCommand::CloseRight => {
                                     tabs.close_group(|i| i <= index, tabs.active.min(index), w, cx);
                                 }
-                                TabMenuCommand::Reopen => (),
                             }
                         });
                     }))
-                })
+                },
+            )
         });
         self.tab_menu
             .show(position, popup, window, cx, |tabs| &mut tabs.tab_menu);
@@ -170,17 +160,14 @@ enum TabMenuCommand {
     Close,
     CloseOthers,
     CloseRight,
-    Reopen,
 }
 
-fn tab_menu_items(others: bool, right: bool) -> [Option<(TabMenuCommand, &'static str, bool)>; 5] {
+fn tab_menu_items(others: bool, right: bool) -> [(TabMenuCommand, &'static str, bool); 3] {
     use TabMenuCommand::*;
     [
-        Some((Close, "Close Tab", true)),
-        Some((CloseOthers, "Close Other Tabs", others)),
-        Some((CloseRight, "Close Tabs to the Right", right)),
-        None,
-        Some((Reopen, "Reopen Closed Tab", false)),
+        (Close, "Close Tab", true),
+        (CloseOthers, "Close Other Tabs", others),
+        (CloseRight, "Close Tabs to the Right", right),
     ]
 }
 
@@ -198,7 +185,7 @@ mod tests {
     }
 
     #[test]
-    fn folder_tab_menu_matches_the_release_order_and_enablement() -> Result<(), serde_json::Error> {
+    fn folder_tab_menu_matches_the_release_close_commands() -> Result<(), serde_json::Error> {
         let cases: Vec<Case> = serde_json::from_str(include_str!(
             "../../../../benchmarks/native/product-parity/file-window/tab-menu-contract.json"
         ))?;
@@ -206,16 +193,21 @@ mod tests {
             let items: Vec<_> = tab_menu_items(case.has_others, case.has_right)
                 .into_iter()
                 .map(|item| match item {
-                    Some((command, label, true)) => {
+                    (command, label, true) => {
                         json!({"type":"item", "label":label, "command":command})
                     }
-                    Some((command, label, false)) => {
+                    (command, label, false) => {
                         json!({"type":"item", "label":label, "command":command, "enabled":false})
                     }
-                    None => json!({"type":"separator"}),
                 })
                 .collect();
-            assert_eq!(items, case.expected);
+            // The owner removed the disabled Reopen placeholder and its separator.
+            assert_eq!(case.expected[3], json!({"type":"separator"}));
+            assert_eq!(
+                case.expected[4],
+                json!({"type":"item", "label":"Reopen Closed Tab", "command":"reopen", "enabled":false}),
+            );
+            assert_eq!(items, case.expected[..3]);
         }
         Ok(())
     }

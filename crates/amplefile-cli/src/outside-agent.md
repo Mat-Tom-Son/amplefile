@@ -37,6 +37,7 @@ If the Worker asked a question, `{{command}} chat answer --connected-folder <id>
 
 - Ask the AmpleFile Agent: `{{command}} agent send --new --message "<what you need>" --json`, then `{{command}} agent wait --task <task id> --json` and `{{command}} agent result --task <task id> --json`. It hands each part to the right Worker.
 - `{{command}} requests show --request <id> --json` follows one piece of work: the Workers it went to, their questions, and each result.
+- Preview addition: `{{command}} requests checklist --task <id> --items '[{"text":"Review files","status":"doing"}]' --json` updates your live task's checklist. Use `todo`, `doing`, or `done` for each item's status. Include `--connected-folder <id>` for a Worker task.
 - A Connected Folder inside another belongs to its own Worker. Send each part of a task to the Connected Folder that owns it.
 
 ## Files, History, and undo
@@ -52,7 +53,9 @@ If the Worker asked a question, `{{command}} chat answer --connected-folder <id>
 - `automations run` returns the run's id as soon as it starts, without waiting; while another run of it is still going, it says it started nothing. `{{command}} automations status --automation <id> --run <run-id> --json` reads that run, and `{{command}} automations wait --automation <id> --run <run-id> --json` holds until it finishes.
 - Turning one on, and writing a new one, are in `{{command}} help automations`. Only do either when the person asks.
 
-The native CLI also accepts `--harness` and `--model` on `chat send` and `agent send` for an explicit model choice. `{{command}} automations restore --receipt <delete receipt id> --json` restores a deleted Automation from its deletion receipt.
+The native CLI also accepts `--harness` and `--model` on `chat send` and `agent send` for an explicit model choice.
+
+Preview addition: `{{command}} automations restore --receipt <delete receipt id> --json` restores a deleted Automation from its deletion receipt.
 
 ## Report
 

@@ -114,13 +114,7 @@ impl ConversationAct {
     pub fn name(&self, agent: bool) -> &'static str {
         match self {
             Self::Copy { .. } => "chat.copy",
-            Self::List => {
-                if agent {
-                    "agent.list"
-                } else {
-                    "chats.list"
-                }
-            }
+            Self::List => "agent.list",
             Self::Steer { .. } => "chat.steer",
             Self::Send { .. } => {
                 if agent {
@@ -177,10 +171,9 @@ fn absent(what: &str) -> io::Error {
     )
 }
 fn current_agent(root: &Path) -> io::Result<Option<String>> {
-    let now = chrono::Utc::now();
     Ok(amplefile_core::list_chats(root)?
         .into_iter()
-        .find(|chat| chat.lifecycle(now) == amplefile_core::ChatLifecycle::Active)
+        .find(|chat| chat.archived_at.is_none())
         .map(|chat| chat.id))
 }
 
@@ -554,6 +547,12 @@ impl Server {
                 result
             }
             ConversationAct::List => {
+                if !agent {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "Use chats list for a Connected Folder.",
+                    ));
+                }
                 json!({"conversations":if root.exists(){amplefile_core::list_chats(root)?}else{vec![]}})
             }
             ConversationAct::Steer {
@@ -988,7 +987,6 @@ impl Server {
             "usage",
             "stopRequestedAt",
             "reconciledAt",
-            "actions",
         ] {
             v[field] = record[field].clone();
         }

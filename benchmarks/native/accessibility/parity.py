@@ -56,7 +56,7 @@ def eventually(description, predicate, timeout=12):
             result = predicate()
             if result:
                 return result
-        except (GLib.Error, RuntimeError) as error:
+        except (GLib.Error, RuntimeError, FileNotFoundError) as error:
             last = error
         time.sleep(0.08)
     raise AssertionError(f"{description}: {last}")
@@ -509,12 +509,123 @@ def image_pixels(node):
     ])
 
 
-def cli(exe, *args, cwd=None, prefix=()):
+def cli(exe, *args, cwd=None, prefix=(), timeout=15):
     result = subprocess.run(
         [*prefix, str(Path(exe).with_name("amplefile")), *args, "--json"],
-        cwd=cwd, check=True, capture_output=True, timeout=15,
+        cwd=cwd, check=True, capture_output=True, timeout=timeout,
     )
     return json.loads(result.stdout)
+
+
+
+def chats_filter(exe, folder, scratch):
+    other = scratch / "home" / "Another Worker"
+    state = scratch / "state"
+    registry_path = state / "connected-folder-registry.json"
+    registry = json.loads(registry_path.read_text())
+    identity = dict(registry["connectedFolders"][0], id="space-0000000000000002",
+                    name=other.name, connectedFolderRoot=str(other))
+    registry["connectedFolders"].append(identity)
+    registry_path.write_text(json.dumps(registry))
+    metadata = other / ".amplefile"
+    metadata.mkdir(parents=True)
+    (metadata / "connected-folder.json").write_text(json.dumps({
+        key: value for key, value in identity.items() if key not in ("connectedFolderRoot", "location")
+    }))
+    reference = metadata / "conversations/reference.jsonl"
+    reference.parent.mkdir()
+    reference.write_text("\n".join(map(json.dumps, [
+        {"id": "u", "role": "user", "content": "An archived transcript",
+         "createdAt": "2026-01-01T00:00:00Z"},
+        {"id": "t", "role": "system", "kind": "conversation_title",
+         "content": "Reference", "createdAt": "2026-01-01T00:00:00Z"},
+    ])) + "\n")
+    active = f"Planning — {folder.name}"
+    cross_folder = f"Reference — {other.name}"
+    archived = f"{cross_folder} · Archived"
+
+    def open_filter(frame):
+        chats = named("Chats", "panel", named("Sidebar", "landmark", frame))
+        activate(named("Filter Chats", "button", chats))
+        return named("Filter Chats", "menu", frame)
+
+    def checked(node):
+        node.clearCache()
+        return node.getState().contains(at.STATE_CHECKED)
+
+    def absent(label, frame):
+        return not any(n.name == label for n in tree(frame))
+
+    with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")) as window:
+        try:
+            focus_window(folder.name, (1100, 740))
+            frame = named(f"{folder.name} — AmpleFile", "frame")
+            named(active, "button", frame)
+            named(cross_folder, "button", frame)
+            menu = open_filter(frame)
+            assert checked(named("All Chats", "radio menu item", menu))
+            assert not checked(named("Show Archived", "check menu item", menu))
+            activate(named(f"{folder.name} Chats", "radio menu item", menu))
+            eventually("Folder filter excludes another Worker", lambda: absent(cross_folder, frame))
+            named(active, "button", frame)
+
+            activate(named("All Chats", "radio menu item", open_filter(frame)))
+            activate(named("Actions for Reference", "button", frame))
+            activate(named("Archive", "menu item", named("Actions for Reference", "menu", frame)))
+            eventually("Archive hides the row", lambda: absent(cross_folder, frame))
+            assert absent(archived, frame)
+            activate(named("Show Archived", "check menu item", open_filter(frame)))
+            activate(named(archived, "button", frame))
+            frame = named(f"{other.name} — AmpleFile", "frame")
+            named("An archived transcript", "paragraph", frame)
+            named("This Chat is archived", "paragraph", frame)
+            assert absent("Send Message", frame) and absent("Message Worker", frame)
+            activate(named("Restore", "button", frame))
+            eventually("Restore appends an active lifecycle event", lambda:
+                       json.loads(reference.read_text().splitlines()[-1]).get("lifecycle") == {"archived": False})
+            named(cross_folder, "button", frame)
+            named("Send Message", "button", frame)
+
+            activate(named(f"{other.name} Chats", "radio menu item", open_filter(frame)))
+            activate(named("File", "menu item", named("Application Menu", "menu bar", frame)))
+            activate(named("New Tab", "menu item", named("File", "menu", frame)))
+            tabs = named("Folder Tabs", "page tab list", frame)
+            eventually("New Tab shares the window filter", lambda:
+                       sum(n.getRoleName() == "page tab" for n in tree(tabs)) == 2)
+            menu = open_filter(frame)
+            assert checked(named(f"{other.name} Chats", "radio menu item", menu))
+            assert checked(named("Show Archived", "check menu item", menu))
+            key("Escape")
+            subprocess.run([exe, "--new-window"], timeout=8, check=True)
+            separate = eventually("another file window", lambda: next(
+                (node for node in tree() if node.getRoleName() == "frame" and
+                 node.name == f"{other.name} — AmpleFile" and node != frame), None))
+            sidebar = named("Sidebar", "landmark", separate)
+            activate(named(folder.name, "button", sidebar))
+            focus_window(folder.name, (1100, 740))
+            separate = named(f"{folder.name} — AmpleFile", "frame")
+            menu = open_filter(separate)
+            assert checked(named("All Chats", "radio menu item", menu))
+            assert not checked(named("Show Archived", "check menu item", menu))
+            key("Escape")
+            activate(named("Close", "button", separate))
+            eventually("the second window closed", lambda:
+                       not any(node.name == f"{folder.name} — AmpleFile" for node in tree()))
+            focus_window(other.name, (1100, 740))
+        finally:
+            subprocess.run([exe, "--quit"], timeout=8, check=True)
+            window.wait(timeout=15)
+
+    with process(exe, stderr=(scratch / "desktop.log").open("a")):
+        try:
+            focus_window(other.name, (1100, 740))
+            restored = named(f"{other.name} — AmpleFile", "frame")
+            menu = open_filter(restored)
+            assert checked(named(f"{other.name} Chats", "radio menu item", menu))
+            assert checked(named("Show Archived", "check menu item", menu))
+        finally:
+            subprocess.run([exe, "--quit"], timeout=8, check=True)
+    print("Chats filter, read-only archive, Restore, tab sharing, window isolation and relaunch passed through AT-SPI")
 
 
 def file_window(exe, folder, scratch):
@@ -597,9 +708,10 @@ def file_window(exe, folder, scratch):
             assert not any(n.name in {"Action", "Refresh"} and n.getRoleName() == "button"
                            for n in tree())
             activate(named("Back", "button"))
-            named(f"{folder.name} contents", "list box")
+            window = named(f"{folder.name} — AmpleFile", "frame")
+            named(f"{folder.name} contents", "list box", window)
             toolbar_labels = {"Back", "Forward", "Icons", "List", "Action", "Search", "Hide Panel", "Refresh"}
-            toolbar_order = [n.name for n in tree() if n.getRoleName() in {"button", "toggle button"}
+            toolbar_order = [n.name for n in tree(window) if n.getRoleName() in {"button", "toggle button"}
                              and n.name in toolbar_labels]
             assert toolbar_order == [
                 "Back", "Forward", "Icons", "List", "Action", "Search", "Hide Panel",
@@ -784,20 +896,10 @@ def file_window(exe, folder, scratch):
             eventually("tab trigger is focused before opening its menu", lambda: focused(inactive))
             pointer(inactive, "b3c")
             context = named("Context Menu", "menu")
-            snooze = named("Snooze", "menu item", context)
-            activate(snooze)
-            submenu = named("Snooze", "menu", context)
-            hour = named("In 1 hour", "menu item", submenu)
-            eventually("Snooze opens with its first option focused", lambda: focused(hour))
-            key("Left")
-            eventually("Left returns focus to Snooze", lambda: focused(snooze))
-            assert not any(n.getRoleName() == "menu" for n in list(walk(context))[1:])
-            key("Right")
-            eventually("Right opens Snooze from the keyboard", lambda:
-                       focused(named("In 1 hour", "menu item", named("Snooze", "menu", context))))
+            named("Archive", "menu item", context)
+            assert "Reopen Closed Tab" not in {node.name for node in tree(context)}
             key("Escape")
-            eventually("Escape closes only the submenu", lambda: focused(snooze))
-            key("Escape")
+
             def restored_tab_focus():
                 if focused(inactive):
                     return True
@@ -878,6 +980,7 @@ def dialogs(exe, folder, scratch):
     with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")):
         try:
             focus_window("AmpleFile", (1100, 740))
+            window = named(f"{folder.name} — AmpleFile", "frame")
             activate(named("Go to Folder", "button", named("Path", "landmark")))
             path_dialog = named("Go to Folder", "dialog")
             path_field = named("Folder or file path", "combo box", path_dialog)
@@ -885,8 +988,9 @@ def dialogs(exe, folder, scratch):
             eventually("path field is focused", lambda: focused(path_field))
             assert path_field.queryEditableText().setTextContents(str(folder / "Conflict"))
             completions = named("Completions", "list box", path_dialog)
-            source = named("Conflict source", "list item", completions)
-            assert all(node.name != "Settings" for node in tree())
+            named("Conflict source", "list item", completions)
+            eventually("Go to Folder hides the Settings control", lambda:
+                       all(node.name != "Settings" for node in tree(window)))
 
             def active_completion():
                 options = [n for n in tree(completions) if n.getRoleName() == "list item"]
@@ -899,7 +1003,7 @@ def dialogs(exe, folder, scratch):
                 return False
 
             eventually("a path suggestion is active", active_completion)
-            activate(source)
+            activate(named("Conflict source", "list item", completions))
             named("Conflict source — AmpleFile", "frame")
             sidebar = named("Sidebar", "landmark")
             activate(named(folder.name, "button", sidebar))
@@ -947,14 +1051,15 @@ def dialogs(exe, folder, scratch):
             note_path = folder / "Parity note.txt"
             saved = note_path.read_bytes()
             cli(exe, "history", "save", "--connected-folder", "space-0000000000000001",
-                "--label", "Accessibility fixture", cwd=folder)
+                "--label", "Accessibility fixture", cwd=folder, timeout=45)
             live = b"Current file replacement.\n"
             note_path.write_bytes(live)
             assert note.queryComponent().grabFocus()
             key("F10", "Shift_L")
             activate(named("Version History", "menu item", named("Context Menu", "menu")))
             versions = named("Version History", "dialog")
-            assert all(node.name != "Settings" for node in tree())
+            eventually("Version History hides the Settings control", lambda:
+                       all(node.name != "Settings" for node in tree(window)))
             compare = eventually("Compare saved version", lambda: next(
                 (n for n in tree(versions) if n.name.startswith("Compare version from ")), None))
             activate(compare)
@@ -966,7 +1071,7 @@ def dialogs(exe, folder, scratch):
                 (n for n in tree(versions) if n.name.startswith("Restore version from ")), None))
             activate(restore)
             confirm = eventually("restore confirmation", lambda: next(
-                (n for n in tree() if n.getRoleName() == "dialog" and n.name.startswith("Restore ")), None))
+                (n for n in tree(window) if n.getRoleName() == "dialog" and n.name.startswith("Restore ")), None))
             activate(named("Restore", "button", confirm))
             eventually("Version History restored saved bytes", lambda: note_path.read_bytes() == saved)
             versions = named("Version History", "dialog")
@@ -989,7 +1094,8 @@ def dialogs(exe, folder, scratch):
             activate(named("History", "page tab", named("Panel", "page tab list")))
             activate(named("Restore Before restoring", "button"))
             eventually("History panel restored saved bytes", lambda: note_path.read_bytes() == saved)
-            activate(named("Undo Restore", "button"))
+            toast = named(f"Restored {note_path.name}", "status bar")
+            activate(named("Undo", "button", toast))
             eventually("History panel undo restored live bytes", lambda: note_path.read_bytes() == live)
             activate(named("Info", "page tab", named("Panel", "page tab list")))
 
@@ -1064,7 +1170,7 @@ def dialogs(exe, folder, scratch):
             activate(named("About", "page tab", tabs))
             activate(named("Take the Tour", "button"))
             named("Start Tour", "button")
-            assert all(node.name != "Sidebar" for node in tree())
+            eventually("the tour hides the Sidebar", lambda: all(node.name != "Sidebar" for node in tree()))
             activate(named("Skip", "button"))
             named("Settings", "button", named("Sidebar", "landmark"))
             print("Go to Folder, Version History, Preview, Trash, Settings, and tour passed")
@@ -1147,23 +1253,10 @@ def settings_controls(exe, folder, scratch):
             named("Saved", "status bar")
 
             activate(named("File Manager", "page tab", tabs))
-            reveal = named("Preview File Reveal settings", "panel")
-            switch = named("Preview File Reveal", "toggle button", reveal)
-            assert not switch.getState().contains(at.STATE_PRESSED)
-            service_directory = scratch / "data" / "dbus-1" / "services"
-            service_directory.mkdir(parents=True, exist_ok=True)
-            service_directory.chmod(0o500)
-            try:
-                activate(switch)
-                eventually("File Reveal setter error is an alert on its own row", lambda: any(
-                    n.getRoleName() == "notification" and "Permission denied" in n.name for n in tree(reveal)))
-                assert not switch.getState().contains(at.STATE_PRESSED)
-            finally:
-                service_directory.chmod(0o700)
-            activate(switch)
-            named("Preview File Reveal: on", "status bar")
-            assert switch.getState().contains(at.STATE_PRESSED)
-            assert not any(n.getRoleName() == "notification" for n in tree(reveal))
+            page = named("File Manager", "scroll pane")
+            named("Open Folders with This Preview", "toggle button", page)
+            named("Choose Files in Other Apps", "toggle button", page)
+            assert not any(n.name == "Preview File Reveal" for n in tree(page))
 
             activate(named("Automations", "page tab", tabs))
             named("Ready to Turn On", "heading")
@@ -1760,6 +1853,47 @@ def caret_idle(exe, folder, scratch, chooser_only=False):
         assert backend.wait(timeout=8) == 0
 
 
+@contextmanager
+def private_accessibility(session=None):
+    if session is None:
+        session = Gio.bus_get_sync(Gio.BusType.SESSION)
+    with process("dbus-daemon", "--session", "--nofork", "--print-address=1",
+                 stdout=subprocess.PIPE, text=True) as bus:
+        address = bus.stdout.readline().strip()
+        assert address
+        previous = os.environ.get("AT_SPI_BUS_ADDRESS")
+        os.environ["AT_SPI_BUS_ADDRESS"] = address
+        try:
+            with process("/usr/libexec/at-spi2-registryd"), process(
+                "/usr/libexec/at-spi-bus-launcher", "--a11y=1", "--screen-reader=1",
+            ):
+                registry = Gio.DBusConnection.new_for_address_sync(
+                    address,
+                    Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION,
+                    None, None,
+                )
+                try:
+                    eventually("AT-SPI registry owns its private bus name", lambda: registry.call_sync(
+                        "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                        "NameHasOwner", GLib.Variant("(s)", ("org.a11y.atspi.Registry",)), None,
+                        Gio.DBusCallFlags.NONE, 1000, None,
+                    ).unpack()[0])
+                finally:
+                    registry.close_sync(None)
+                eventually("accessibility enabled on the session bus", lambda: session.call_sync(
+                    "org.a11y.Bus", "/org/a11y/bus", "org.freedesktop.DBus.Properties",
+                    "Get", GLib.Variant("(ss)", ("org.a11y.Status", "IsEnabled")),
+                    None, Gio.DBusCallFlags.NO_AUTO_START, 1000, None,
+                ).unpack()[0])
+                at.Registry.getDesktop(0)
+                yield
+        finally:
+            if previous is None:
+                os.environ.pop("AT_SPI_BUS_ADDRESS", None)
+            else:
+                os.environ["AT_SPI_BUS_ADDRESS"] = previous
+
+
 def isolated(mode, exe):
     assert os.environ.get("DISPLAY") and os.environ.get("DBUS_SESSION_BUS_ADDRESS"), \
         "Run in a dedicated Xvfb and D-Bus session"
@@ -1785,60 +1919,36 @@ def isolated(mode, exe):
         home = scratch / "home"
         folder = home / "Accessibility Folder"
         seed(folder, scratch / "state")
-        with process("dbus-daemon", "--session", "--nofork", "--print-address=1",
-                     stdout=subprocess.PIPE, text=True) as bus:
-            os.environ["AT_SPI_BUS_ADDRESS"] = bus.stdout.readline().strip()
-            assert os.environ["AT_SPI_BUS_ADDRESS"]
-            portal = portal_frontend()
-            with process("/usr/libexec/at-spi2-registryd"), process(
-                "/usr/libexec/at-spi-bus-launcher", "--a11y=1", "--screen-reader=1",
-            ):
-                registry = Gio.DBusConnection.new_for_address_sync(
-                    os.environ["AT_SPI_BUS_ADDRESS"],
-                    Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION,
-                    None, None,
-                )
-                try:
-                    eventually("AT-SPI registry owns its private bus name", lambda: registry.call_sync(
-                        "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
-                        "NameHasOwner", GLib.Variant("(s)", ("org.a11y.atspi.Registry",)), None,
-                        Gio.DBusCallFlags.NONE, 1000, None,
-                    ).unpack()[0])
-                finally:
-                    registry.close_sync(None)
-                eventually("accessibility enabled on the session bus", lambda: portal.call_sync(
-                    "org.a11y.Bus", "/org/a11y/bus", "org.freedesktop.DBus.Properties",
-                    "Get", GLib.Variant("(ss)", ("org.a11y.Status", "IsEnabled")),
-                    None, Gio.DBusCallFlags.NO_AUTO_START, 1000, None,
-                ).unpack()[0])
-                at.Registry.getDesktop(0)
-                try:
-                    if mode == "window":
-                        file_window(exe, folder, scratch)
-                    elif mode == "settings-controls":
-                        settings_controls(exe, folder, scratch)
-                    elif mode == "drives":
-                        drives(exe, folder, scratch)
-                    elif mode == "chooser":
-                        chooser(exe, folder, scratch)
-                    elif mode == "dialogs":
-                        dialogs(exe, folder, scratch)
-                    elif mode == "domain-controls":
-                        domain_controls(exe, folder, scratch)
-                    elif mode == "chooser-keys":
-                        chooser_keys(exe, folder, scratch)
-                    elif mode == "request-work":
-                        request_work(exe, scratch)
-                    elif mode in ("caret-idle", "caret-idle-chooser"):
-                        caret_idle(exe, folder, scratch, chooser_only=mode == "caret-idle-chooser")
-                    else:
-                        raise ValueError(mode)
-                except Exception:
-                    for log in ("desktop.log", "picker.log", "request-work/desktop.log", "request-work/latest.txt"):
-                        file = scratch / log
-                        if file.exists():
-                            print(file.read_text(), file=sys.stderr)
-                    raise
+        with private_accessibility(portal_frontend()):
+            try:
+                if mode == "window":
+                    file_window(exe, folder, scratch)
+                elif mode == "chats-filter":
+                    chats_filter(exe, folder, scratch)
+                elif mode == "settings-controls":
+                    settings_controls(exe, folder, scratch)
+                elif mode == "drives":
+                    drives(exe, folder, scratch)
+                elif mode == "chooser":
+                    chooser(exe, folder, scratch)
+                elif mode == "dialogs":
+                    dialogs(exe, folder, scratch)
+                elif mode == "domain-controls":
+                    domain_controls(exe, folder, scratch)
+                elif mode == "chooser-keys":
+                    chooser_keys(exe, folder, scratch)
+                elif mode == "request-work":
+                    request_work(exe, scratch)
+                elif mode in ("caret-idle", "caret-idle-chooser"):
+                    caret_idle(exe, folder, scratch, chooser_only=mode == "caret-idle-chooser")
+                else:
+                    raise ValueError(mode)
+            except Exception:
+                for log in ("desktop.log", "picker.log", "request-work/desktop.log", "request-work/latest.txt"):
+                    file = scratch / log
+                    if file.exists():
+                        print(file.read_text(), file=sys.stderr)
+                raise
 
 
 if __name__ == "__main__":

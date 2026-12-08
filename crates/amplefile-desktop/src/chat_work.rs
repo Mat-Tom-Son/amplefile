@@ -192,12 +192,7 @@ impl FileManager {
                             .compact()
                             .label("Continue with Saved Results")
                             .accessible()
-                            .disabled(
-                                !idle
-                                    || self.chat.busy
-                                    || self.chat_lifecycle()
-                                        != amplefile_core::ChatLifecycle::Active,
-                            )
+                            .disabled(!idle || self.chat.busy || self.chat_archived())
                             .on_click(cx.listener(|v, _, _, cx| v.continue_work(cx))),
                     ),
                 )
@@ -404,10 +399,7 @@ impl FileManager {
     }
 
     fn continue_work(&mut self, cx: &mut Context<Self>) {
-        if self.chat.busy
-            || self.chat.running().is_some()
-            || self.chat_lifecycle() != amplefile_core::ChatLifecycle::Active
-        {
+        if self.chat.busy || self.chat.running().is_some() || self.chat_archived() {
             return;
         }
         let Some(work) = self

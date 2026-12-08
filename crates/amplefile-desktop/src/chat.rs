@@ -490,7 +490,7 @@ impl FileManager {
         self.enter_chat(window, cx);
         self.read_saved_model(false, cx);
         if focus_chat {
-            if self.chat.child.is_some() {
+            if self.chat.child.is_some() || self.chat_archived() {
                 self.chat.transcript.focus.focus(window);
             } else {
                 self.chat
@@ -506,7 +506,7 @@ impl FileManager {
         if self.chat.unavailable
             || self.agent && (self.agent_send_pending() || self.chat.opening)
             || self.chat.child.is_some()
-            || self.chat_lifecycle() != amplefile_core::ChatLifecycle::Active
+            || self.chat_archived()
         {
             return;
         }
@@ -542,10 +542,7 @@ impl FileManager {
     }
 
     pub(super) fn send_recovery(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.chat.busy
-            || self.request_stop_task().is_some()
-            || self.chat_lifecycle() != amplefile_core::ChatLifecycle::Active
-        {
+        if self.chat.busy || self.request_stop_task().is_some() || self.chat_archived() {
             return;
         }
         self.start_message("Continue where you left off.".into(), false, window, cx);

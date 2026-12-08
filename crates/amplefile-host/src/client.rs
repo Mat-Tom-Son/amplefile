@@ -630,12 +630,6 @@ impl HostClient {
             folder_id: id.into(),
         })
     }
-    pub fn probe(
-        &self,
-        harness: amplefile_engine::Harness,
-    ) -> io::Result<amplefile_engine::HarnessStatus> {
-        self.call(Command::Probe { harness })
-    }
     pub fn act(
         &self,
         id: Uuid,

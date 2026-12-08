@@ -1,6 +1,6 @@
 use super::{
     CHOOSER, DESKTOP_ID, PICKER_BUS, PICKER_ID, RELEASE_DESKTOP_ID, RELEASE_PICKER_ID, bus, legacy,
-    problem, quote,
+    problem,
 };
 use serde_json::{Value, json};
 use std::{
@@ -605,6 +605,22 @@ fn remove_picker_choice(path: &Path, body: &str, base: &str, remove: &str) -> io
     } else {
         write(path, next.as_bytes())
     }
+}
+
+fn quote(path: &Path) -> io::Result<String> {
+    let s = path
+        .to_str()
+        .filter(|s| !s.chars().any(char::is_control) && !s.contains('\''))
+        .ok_or_else(|| problem("This executable path cannot be used in a D-Bus service."))?;
+    Ok(
+        if s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"/._-+".contains(&b))
+        {
+            s.into()
+        } else {
+            format!("'{s}'")
+        },
+    )
 }
 
 #[cfg(test)]
