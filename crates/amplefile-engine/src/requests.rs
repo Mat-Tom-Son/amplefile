@@ -325,9 +325,9 @@ impl Graph {
     ) -> io::Result<crate::turn_context::Lineage> {
         let record = self.records.get(request).ok_or_else(missing)?;
         let task = task.to_string();
-        let first_turn = rows(record, "turns")
+        let first = rows(record, "turns")
             .next()
-            .is_some_and(|turn| turn["taskId"] == task);
+            .and_then(|turn| turn["taskId"].as_str());
         let answered_question = rows(record, "questionIds")
             .filter_map(|id| id.as_str())
             .find(|id| {
@@ -337,7 +337,8 @@ impl Graph {
             });
         Ok(crate::turn_context::Lineage {
             parent_task: record["parentTaskId"].as_str().map(str::to_owned),
-            assignment: (!first_turn)
+            first_task: first.and_then(|id| id.parse().ok()),
+            assignment: (first != Some(task.as_str()))
                 .then(|| record["assignment"].as_str().map(str::to_owned))
                 .flatten(),
             answered_question: answered_question.map(str::to_owned),
@@ -346,6 +347,12 @@ impl Graph {
                 .filter(|items| items.is_array())
                 .cloned(),
         })
+    }
+    pub(crate) fn is_delegated(&self, task: Uuid) -> bool {
+        self.tasks
+            .get(&task.to_string())
+            .and_then(|id| self.records.get(id))
+            .is_some_and(|request| request["parentTaskId"].is_string())
     }
     pub fn show(&self, id: &str) -> io::Result<Value> {
         let r = self

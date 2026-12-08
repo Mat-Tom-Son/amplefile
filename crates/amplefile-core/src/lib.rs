@@ -12,7 +12,9 @@ pub use chats::{
     ChatLifecycle, ChatMessage, ChatSummary, append_agent_chat_message, append_automatic_title,
     append_chat_message_pinned, chat_summary, list_chats, read_chat, valid_chat_id,
 };
-pub use folder::{EntryKind, FileEntry, entry_visible, list_folder, read_folder_entry};
+pub use folder::{
+    EntryKind, FileEntry, entry_visible, list_folder, read_folder_entry, validate_picture_git_path,
+};
 pub use history::{CheckpointSummary, list_checkpoints, list_recent_checkpoints};
 pub use registry::{
     ConnectedFolder, FolderIdentity, FolderLocation, Registry, read_identity, read_role_purpose,
@@ -44,8 +46,8 @@ pub use folder::path_reserved as is_reserved_path;
 pub use registry::assert_plain_path;
 
 pub use checkpoint::{
-    TurnFileChanges, checkpoint_changed_files, checkpoint_created_files, finish_turn_checkpoint,
-    start_turn_checkpoint,
+    TurnCheckpointCoverage, TurnFileChanges, checkpoint_changed_files, checkpoint_created_files,
+    finish_turn_checkpoint, start_turn_checkpoint, start_turn_checkpoint_with_coverage,
 };
 
 pub use checkpoint::{

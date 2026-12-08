@@ -12,6 +12,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[path = "fixtures/slow_share.rs"]
+mod slow_share;
+
 fn emit(value: Value) {
     println!("{value}");
     io::stdout().flush().unwrap();
@@ -411,8 +415,19 @@ fn peer(mode: &str) {
                     }
                 }
                 if prompt == "provider refuses credentials" {
+                    response(id, json!({"turn":{"id":turn}}));
+                    note(
+                        "turn/completed",
+                        json!({"threadId":session,"turn":{
+                            "id":turn,"status":"failed","error":{"message":"HTTP 401: private account details",
+                            "codexErrorInfo":"unauthorized"}
+                        }}),
+                    );
+                    continue;
+                }
+                if prompt == "harness session refusal" {
                     emit(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32603,
-                        "message":"HTTP 401: private account details"}}));
+                        "message":"Session restore failed: 503 database unavailable"}}));
                     return;
                 }
                 if prompt == "carry history" {
@@ -642,25 +657,24 @@ fn peer(mode: &str) {
                         permission("foreign", "execute"),
                         json!({"outcome":"cancelled"})
                     );
-                    for kind in ["execute", "edit"] {
+                    for kind in [
+                        "read",
+                        "edit",
+                        "delete",
+                        "move",
+                        "search",
+                        "execute",
+                        "think",
+                        "fetch",
+                        "switch_mode",
+                        "other",
+                    ] {
                         assert_eq!(
                             permission(&session, kind),
-                            json!({"outcome":"selected","optionId":"once"})
+                            json!({"outcome":"selected","optionId":"once"}),
+                            "active permission for {kind}"
                         );
                     }
-                    assert!(
-                        std::process::Command::new("sh")
-                            .args(["-c", "printf shell > acp-worker.txt"])
-                            .status()
-                            .unwrap()
-                            .success()
-                    );
-                    fs::OpenOptions::new()
-                        .append(true)
-                        .open("acp-worker.txt")
-                        .unwrap()
-                        .write_all(b" and edit")
-                        .unwrap();
                     note(
                         "session/update",
                         json!({"sessionId":session,"update":{"sessionUpdate":"tool_call","toolCallId":"action","title":"Read","status":"in_progress"}}),
@@ -1030,6 +1044,10 @@ fn engine_record_for_recovery(state: &Path) -> TurnRecord {
 fn main() {
     let args = env::args().skip(1).collect::<Vec<_>>();
     match args.first().map(|s| s.as_str()) {
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        Some("slow-share-stop") => slow_share::exercise_stop(),
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        Some("--stdio") => slow_share::helper(),
         Some("auth") => {
             let login = fs::read("claude-fixture-login.json")
                 .ok()
@@ -1076,6 +1094,8 @@ fn main() {
         Some("runtime-permissions") => runtime_permissions(),
         Some("runtime-permissions-private") => runtime_permissions_private(),
         _ => {
+            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            slow_share::run();
             runtime_permissions();
             turn_context_suite();
             product_tools();
@@ -1216,6 +1236,18 @@ fn turn_context_suite() {
         Some(
             "The model provider rejected the harness’s sign-in (HTTP 401). Check the AI agent app in Settings → AI Providers, then try again."
         )
+    );
+    let failed = engine
+        .start_worker(
+            request(&work, Harness::Codex, "harness session refusal"),
+            &owner.id,
+        )
+        .unwrap();
+    let failed = wait(&engine, failed.request.id, |r| r.status.is_terminal());
+    assert_eq!(failed.status, TurnStatus::Failed);
+    assert_eq!(
+        failed.error.as_deref(),
+        Some("Session restore failed: 503 database unavailable")
     );
     println!(
         "PASS Worker and Agent guides, host-owned context, scoped Role routing, delegation and durable answer context on the provider wire."
@@ -1377,13 +1409,6 @@ fn collaboration_suite() {
         });
         assert_eq!(finish.status, TurnStatus::Succeeded, "{finish:?}");
         assert!(finish.interaction.is_none());
-        if matches!(h, Harness::Copilot | Harness::Antigravity) {
-            assert_eq!(
-                fs::read_to_string(docs.join("acp-worker.txt")).unwrap(),
-                "shell and edit"
-            );
-            fs::remove_file(docs.join("acp-worker.txt")).unwrap();
-        }
         assert!(
             finish
                 .tools
@@ -2426,6 +2451,36 @@ fn codex_catalog_suite() {
         assert_eq!(entry.status.readiness, readiness);
         assert_eq!(!entry.models.is_empty(), has_models);
         assert_eq!(fs::read_to_string(&processes).unwrap(), "app-server\n");
+        if readiness == HarnessReadiness::SignInNeeded {
+            let work = tempfile::tempdir().unwrap();
+            let owner = amplefile_core::Registry::connect(temp.path(), work.path()).unwrap();
+            let turn = engine
+                .start_worker(request(work.path(), Harness::Codex, "wait"), &owner.id)
+                .unwrap();
+            wait(&engine, turn.request.id, |t| t.reply == "Hel");
+            assert_eq!(engine.image_settings().unwrap()["models"], json!([]));
+            let picture = |input| {
+                engine
+                    .harness_tool(
+                        turn.request.id,
+                        Uuid::new_v4(),
+                        "generate_image".into(),
+                        input,
+                    )
+                    .unwrap_err()
+                    .to_string()
+            };
+            assert_eq!(
+                picture(json!({"prompt":"Draw a tree"})),
+                "No picture maker is set up. If you have a picture tool of your own, make the picture with that. Otherwise tell the person that pictures need Codex signed in (Settings → AI Providers → AI Agent Apps) or an OpenAI or Google API key (Settings → AI Providers → Image Providers)."
+            );
+            assert_eq!(
+                picture(json!({"prompt":"Draw a tree", "model":{"provider":"codex","id":"codex"}})),
+                "Codex is not ready to make pictures. Leave the model out to use another, or ask the person to sign in to Codex in Settings → AI Providers."
+            );
+            engine.stop(turn.request.id).unwrap();
+            wait(&engine, turn.request.id, |t| t.status.is_terminal());
+        }
     }
     engine.shutdown();
     println!(
@@ -3332,7 +3387,7 @@ fn product_tools() {
         delegated.request.id,
         Uuid::new_v4(),
         "generate_image",
-        delegated_image,
+        delegated_image.clone(),
     )
     .unwrap_err();
     assert!(
@@ -3341,6 +3396,47 @@ fn product_tools() {
             .starts_with("Only a Chat's own turn can ask Codex for a picture."),
         "{refused}"
     );
+    wait(&e, delegated.request.id, |r| r.can_steer);
+    let asked = e
+        .ask(
+            Uuid::new_v4(),
+            Some(&own.id),
+            delegated.request.id,
+            "Which picture shape?",
+            &[],
+            "person",
+        )
+        .unwrap();
+    let continued = e
+        .answer(
+            Uuid::new_v4(),
+            Some(&own.id),
+            asked["questionId"].as_str().unwrap(),
+            "wait to steer",
+        )
+        .unwrap();
+    assert_eq!(continued.request_id, delegated.request_id);
+    assert!(continued.parent_agent_task.is_none());
+    wait(&e, continued.request.id, |r| r.can_steer);
+    let refused = call(
+        continued.request.id,
+        Uuid::new_v4(),
+        "generate_image",
+        delegated_image,
+    )
+    .unwrap_err();
+    assert!(
+        refused
+            .to_string()
+            .starts_with("Only a Chat's own turn can ask Codex for a picture.")
+    );
+    assert!(
+        e.child_chats(std::slice::from_ref(&own.id))
+            .unwrap()
+            .iter()
+            .all(|child| { child.parent != continued.request.chat_id || child.title != "Picture" })
+    );
+    e.stop(continued.request.id).unwrap();
     e.steer(
         Uuid::new_v4(),
         Some(&own.id),

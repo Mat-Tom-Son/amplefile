@@ -80,13 +80,12 @@ impl Engine {
             return Err(invalid("This task belongs to a Worker."));
         }
         let tasks = graph.stop_key(task)?;
+        drop(graph);
         self.inner.jobs.cancel_tasks(&tasks, "request");
-        for task in tasks {
-            self.inner.computer.cancel(&task.to_string());
-            if let Some(a) = state.active.get_mut(&task) {
-                a.asking = false;
-                a.cancelled.store(true, Ordering::Release);
-            }
+        let shutdown = self.revoke_turns(&mut state, &tasks);
+        drop(state);
+        for stop_helper in shutdown {
+            stop_helper();
         }
         Ok(serde_json::json!({"taskId":task,"requestId":r["record"]["requestId"],"stopped":true}))
     }

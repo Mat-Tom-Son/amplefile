@@ -16,7 +16,7 @@ fn main() -> io::Result<()> {
     assert_eq!(status["state"], "ready", "{status}");
     assert!(c.status().get("computerSession").is_none());
     let roots_tool = amplefile_computer::catalog()
-        .into_iter()
+        .iter()
         .find(|tool| tool["name"] == "find_roots")
         .unwrap();
     let root_kind = &roots_tool["inputSchema"]["properties"]["kind"];

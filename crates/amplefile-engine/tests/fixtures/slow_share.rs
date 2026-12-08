@@ -1,0 +1,170 @@
+use super::*;
+use sha2::{Digest, Sha256};
+use std::{
+    io::BufRead,
+    process::Command,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+    thread,
+};
+
+pub(super) fn run() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let executable = env::current_exe().unwrap();
+    // The real transport only loads a verified sibling binary, so put both
+    // copies in a disposable installation directory.
+    for name in ["engine-test", "amplefile-wayland"] {
+        fs::hard_link(&executable, dir.join(name))
+            .or_else(|_| fs::copy(&executable, dir.join(name)).map(drop))
+            .unwrap();
+    }
+    let digest = Sha256::digest(fs::read(&executable).unwrap());
+    let manifest = json!({
+        "schema": "amplefile.wayland-helper-source.v1",
+        "protocolVersion": 1,
+        "target": "x86_64-unknown-linux-gnu",
+        "binarySha256": format!("{digest:x}"),
+    });
+    fs::write(dir.join("wayland-helper.json"), manifest.to_string()).unwrap();
+    assert!(
+        Command::new(dir.join("engine-test"))
+            .arg("slow-share-stop")
+            .current_dir(dir)
+            .env("XDG_SESSION_TYPE", "wayland")
+            .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/dev/null")
+            .status()
+            .unwrap()
+            .success()
+    );
+}
+
+pub(super) fn exercise_stop() {
+    let dir = env::current_dir().unwrap();
+    let state = dir.join("state");
+    let work = dir.join("work");
+    fs::create_dir(&work).unwrap();
+    let folder = amplefile_core::Registry::connect(&state, &work).unwrap();
+    let engine = Engine::open_with_programs(
+        &state,
+        HashMap::from([(Harness::Codex, env::current_exe().unwrap())]),
+    )
+    .unwrap();
+    // Exercise both Stop paths through the same transport and admissions.
+    for agent in [false, true] {
+        let mut turn = request(&work, Harness::Codex, "wait");
+        turn.chat_id = format!("share-owner-{agent}");
+        let owner = turn.id;
+        if agent {
+            engine.start_agent(turn, "popover", None).unwrap();
+        } else {
+            engine.start_worker(turn, &folder.id).unwrap();
+        }
+        wait(&engine, owner, |r| r.reply == "Hel");
+        engine.computer_controls().start_sharing().unwrap();
+        let shared_roots = |engine: &Engine, task| {
+            let reply = engine
+                .harness_tool(
+                    task,
+                    Uuid::new_v4(),
+                    "find_roots".into(),
+                    json!({"kind":"shared_screen"}),
+                )
+                .unwrap();
+            serde_json::from_str::<Value>(reply["content"][0]["text"].as_str().unwrap()).unwrap()
+        };
+        assert_eq!(shared_roots(&engine, owner)["totalMatches"], 1);
+        thread::scope(|scope| {
+            let stop = scope.spawn(|| {
+                if agent {
+                    engine.stop_agent(&owner.to_string()).map(drop)
+                } else {
+                    engine.stop(owner).map(drop)
+                }
+                .unwrap();
+            });
+            let stopping = dir.join("helper-stopping");
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while !stopping.is_file() {
+                assert!(Instant::now() < deadline, "helper did not receive SIGTERM");
+                thread::sleep(Duration::from_millis(10));
+            }
+            let (tx, rx) = mpsc::channel();
+            let (engine, work, folder) = (&engine, &work, &folder);
+            let admission = scope.spawn(move || {
+                let mut next = request(work, Harness::Codex, "wait");
+                next.chat_id = format!("share-observer-{agent}");
+                assert_eq!(
+                    engine.computer_controls().status()["computerSession"]["state"],
+                    "idle"
+                );
+                let owner = engine.get(owner).unwrap();
+                assert_eq!(
+                    engine
+                        .request(owner.request_id.as_deref().unwrap())
+                        .unwrap()["record"]["requestId"],
+                    owner.request_id.unwrap()
+                );
+                let next = engine.start_worker(next, &folder.id).unwrap();
+                assert_eq!(shared_roots(engine, next.request.id)["totalMatches"], 0);
+                tx.send(next.request.id).unwrap();
+            });
+            let admitted = rx.recv_timeout(Duration::from_secs(1));
+            let stopping_before_release = !stop.is_finished();
+            fs::write(dir.join("release-helper"), []).unwrap();
+            stop.join().unwrap();
+            admission.join().unwrap();
+            assert!(stopping_before_release, "the helper must still be stopping");
+            let next =
+                admitted.expect("status and admission must finish while the helper is stopping");
+            engine.stop(next).unwrap();
+            wait(&engine, next, |r| r.status.is_terminal());
+        });
+        wait(&engine, owner, |r| r.status.is_terminal());
+        fs::remove_file(dir.join("helper-stopping")).unwrap();
+        fs::remove_file(dir.join("release-helper")).unwrap();
+    }
+    engine.shutdown();
+    println!(
+        "PASS Worker and AmpleFile Agent Stop revoke sharing before slow helper shutdown, with concurrent status and admission."
+    );
+}
+
+pub(super) fn helper() {
+    static STOP: AtomicBool = AtomicBool::new(false);
+    extern "C" fn interrupt(_: libc::c_int) {
+        STOP.store(true, Ordering::Release);
+    }
+    let handler = interrupt as extern "C" fn(libc::c_int);
+    unsafe { libc::signal(libc::SIGTERM, handler as libc::sighandler_t) };
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        for line in io::stdin().lock().lines().map_while(Result::ok) {
+            if tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    let target = Uuid::new_v4();
+    while !STOP.load(Ordering::Acquire) {
+        match rx.recv_timeout(Duration::from_millis(10)) {
+            Ok(line) => {
+                let request: Value = serde_json::from_str(&line).unwrap();
+                let result = match request["command"]["method"].as_str() {
+                    Some("start") => json!({"state":"active","targetId":target,"devicesGranted":3}),
+                    Some("begin") => json!({"targetId":target,"lease":Uuid::new_v4()}),
+                    other => panic!("unexpected sharing request {other:?}"),
+                };
+                emit(json!({"id":request["id"],"version":1,"result":result}));
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => return,
+        }
+    }
+    fs::write("helper-stopping", []).unwrap();
+    while !Path::new("release-helper").is_file() {
+        thread::sleep(Duration::from_millis(10));
+    }
+}
