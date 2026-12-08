@@ -156,11 +156,12 @@ def window_deletions(cli, work, profile, folder, scope, start_worker):
     notes = folder / "notes.txt"
     large, link = folder / "z-large.txt", folder / "z-link"
     large_size = 101 * 1024 * 1024
-    notes.chmod(0o600)
+    notes.chmod(0o644)
     (inbox / "outline.md").write_text("Recover this outline.\n")
     with large.open("wb") as file:
         file.write(b"Keep these bytes.\n")
         file.truncate(large_size)
+    large.chmod(0o600)
     link.symlink_to("notes.txt")
     time.sleep(0.6)
     click(308, 134)
@@ -200,6 +201,7 @@ def window_deletions(cli, work, profile, folder, scope, start_worker):
     result = cli("recently-deleted", "restore", "--entry", restore["id"])
     assert result["restored"]["path"] == large.name
     assert large.stat().st_size == large_size
+    assert large.stat().st_mode & 0o777 == 0o600
     with large.open("rb") as file:
         assert file.readline() == b"Keep these bytes.\n"
     assert cli("chat", "status", "--connected-folder", scope, "--task", task)["task"]["state"] == "running"

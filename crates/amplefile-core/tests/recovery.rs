@@ -37,7 +37,7 @@ fn verified_file_delete_restores_original_bytes_with_forward_restore_point() -> 
 }
 
 #[test]
-fn deletion_uses_history_for_covered_files_with_modes_links_and_attributes() -> io::Result<()> {
+fn deletion_preserves_modes_links_and_attributes_through_recovery() -> io::Result<()> {
     let temp = tempdir()?;
     let state = temp.path().join("state");
     let root = temp.path().join("root");
@@ -46,6 +46,7 @@ fn deletion_uses_history_for_covered_files_with_modes_links_and_attributes() -> 
     for (name, mode) in [
         ("private.txt", 0o600),
         ("shared.txt", 0o664),
+        ("executable", 0o755),
         ("linked.txt", 0o644),
     ] {
         let path = root.join(name);
@@ -55,11 +56,20 @@ fn deletion_uses_history_for_covered_files_with_modes_links_and_attributes() -> 
             fs::hard_link(&path, temp.path().join("outside.txt"))?;
             xattr::set(&path, "user.amplefile-test", b"fixture")?;
         }
+        let before = fs::metadata(&path)?;
         let deleted = delete_entry(&state, &folder, Path::new(name), "test-delete")?;
         assert!(deleted.deleted);
-        assert_eq!(deleted.recovery["kind"], "history");
+        assert_eq!(deleted.recovery["kind"], "recently-deleted");
+        assert!(amplefile_core::list_file_versions(&state, &folder, Path::new(name))?.is_empty());
         assert!(!path.exists());
-        restore_deleted_file_checkpoint(&state, &folder, &deleted.safety_checkpoint_id)?;
+        restore_recently_deleted(&state, deleted.recovery["entryId"].as_str().unwrap())?;
+        let after = fs::metadata(&path)?;
+        assert_eq!(after.mode() & 0o7777, mode);
+        assert_eq!((after.uid(), after.gid()), (before.uid(), before.gid()));
+        assert_eq!((after.ino(), after.nlink()), (before.ino(), before.nlink()));
+        if name == "linked.txt" {
+            assert_eq!(xattr::get(&path, "user.amplefile-test")?.as_deref(), Some(b"fixture".as_slice()));
+        }
         assert_eq!(fs::read_to_string(&path)?, name);
     }
     assert_eq!(
@@ -67,6 +77,21 @@ fn deletion_uses_history_for_covered_files_with_modes_links_and_attributes() -> 
         "linked.txt"
     );
     assert!(list_recently_deleted(&state)?.entries.is_empty());
+
+    let tree = root.join("ordinary");
+    let restricted = tree.join("private");
+    fs::create_dir_all(&restricted)?;
+    fs::set_permissions(&restricted, fs::Permissions::from_mode(0o700))?;
+    fs::write(restricted.join("notes.txt"), "private by ancestry")?;
+    let deleted = delete_entry(&state, &folder, Path::new("ordinary"), "test-delete")?;
+    assert_eq!(deleted.recovery["uncovered"], serde_json::json!([
+        {"path":"ordinary/private","reason":"excluded"}
+    ]));
+    assert!(amplefile_core::list_file_versions(
+        &state, &folder, Path::new("ordinary/private/notes.txt")
+    )?.is_empty());
+    restore_recently_deleted(&state, deleted.recovery["entryId"].as_str().unwrap())?;
+    assert_eq!(fs::metadata(restricted)?.mode() & 0o7777, 0o700);
     Ok(())
 }
 
@@ -89,6 +114,7 @@ fn deleting_an_ordinary_tree_restores_its_files_and_empty_folders_from_history()
     amplefile_core::restore_checkpoint(&state, &folder, &deleted.safety_checkpoint_id)?;
     assert_eq!(fs::read(tree.join("notes/index.txt"))?, b"Index");
     assert_eq!(fs::read(tree.join("readme.txt"))?, b"Read this first");
+    assert_eq!(fs::metadata(tree.join("readme.txt"))?.mode() & 0o077, 0);
     assert!(tree.join("notes/empty").is_dir());
     Ok(())
 }

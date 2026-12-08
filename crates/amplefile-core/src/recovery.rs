@@ -580,7 +580,7 @@ pub(super) fn delete_pinned(
     let leaf = CString::new(name.as_str()).map_err(io::Error::other)?;
     let tree_before = (disk_type == DiskType::Directory).then(|| fingerprint(&parent, &leaf));
     let mut capture = Capture::default();
-    restore::targeted(&scope, &history, text, &mut capture)?;
+    restore::capture_deletion(&scope, &history, text, &mut capture)?;
     capture.skipped.sort_by(|a, b| a.path.cmp(&b.path));
     let uncovered: Vec<_> = capture
         .skipped
@@ -645,7 +645,10 @@ pub(super) fn delete_pinned(
         stage.preserve = true;
         let verify = || -> io::Result<()> {
             if let Some(expected) = &tree_pin {
-                if fingerprint(&stage.dir, &leaf)? != *expected {
+                let staged = File::from(child_dir(&stage.dir, &name)?);
+                if fingerprint(&stage.dir, &leaf)? != *expected
+                    || !restore::deletion_metadata_is_plain(&scope, &staged, 0o755)?
+                {
                     return Err(invalid("Content changed before deletion."));
                 }
                 return Ok(());
@@ -658,6 +661,7 @@ pub(super) fn delete_pinned(
             let mut archived = object(&history, hash)?;
             if meta.dev() != crate::portable::device(&stat)
                 || meta.ino() != stat.st_ino
+                || !restore::deletion_metadata_is_plain(&scope, &original, 0o644)?
                 || sha(&mut original)? != hash
                 || sha(&mut archived)? != hash
             {
