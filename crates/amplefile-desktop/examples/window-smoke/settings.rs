@@ -35,9 +35,31 @@ pub(super) fn scenario(
     capture(window, evidence, "settings-models.png")?;
     // A page tab is one keyboard stop. Arrow keys navigate the Settings sections.
     page("Appearance")?;
-    xd(&[
-        "key", "--delay", "60", "Home", "Down", "Down", "Down", "Down", "Down", "Down",
-    ])?;
+    for (key, name) in [
+        ("Home", "Appearance"),
+        ("Down", "AI Providers"),
+        ("Down", "AI Models"),
+        ("Down", "Computer Control"),
+        ("Down", "Search"),
+        ("Down", "Automations"),
+        ("Down", "Command Line"),
+    ] {
+        xd(&["key", key])?;
+        wait_until(
+            || {
+                atspi::flat(&accessibility.bus).is_ok_and(|items| {
+                    items.into_iter().any(|item| {
+                        item.name == name
+                            && item
+                                .has_role(&accessibility.bus, atspi::Role::PageTab)
+                                .unwrap_or(false)
+                            && item.is_selected(&accessibility.bus).unwrap_or(false)
+                    })
+                })
+            },
+            &format!("selected {name} after {key}"),
+        )?;
+    }
     accessibility.find(atspi::Role::Button, "Add to Terminal")?;
     capture(window, evidence, "settings-command-line.png")?;
     accessibility.activate(atspi::Role::Button, "Add to Terminal")?;
