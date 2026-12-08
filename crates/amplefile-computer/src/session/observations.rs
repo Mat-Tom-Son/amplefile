@@ -294,6 +294,7 @@ mod tests {
             nodes,
             image_size: None,
             text_search_allowed: false,
+            last_element_id: 3,
         }
     }
 

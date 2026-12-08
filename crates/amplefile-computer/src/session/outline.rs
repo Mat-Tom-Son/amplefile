@@ -38,6 +38,7 @@ pub(super) struct Capture {
     pub nodes: Vec<Node>,
     pub image_size: Option<(u64, u64)>,
     pub text_search_allowed: bool,
+    pub(super) last_element_id: usize,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -254,6 +255,11 @@ impl Data {
         if self.captures.len() >= 8 {
             self.captures.remove(0);
         }
+        let last_element_id = nodes
+            .iter()
+            .filter_map(|node| node.id.strip_prefix("@e")?.parse::<usize>().ok())
+            .max()
+            .unwrap_or(0);
         self.captures.push(Capture {
             id,
             look,
@@ -264,8 +270,67 @@ impl Data {
             image_size,
             text_search_allowed: mode != ObservationMode::Semantic
                 && result["readText"]["executed"] != true,
+            last_element_id,
         });
         Ok(answer)
+    }
+
+    pub(super) async fn expand(
+        &mut self,
+        backend: &Arc<Mutex<HelperState>>,
+        capture: &Capture,
+        args: &Value,
+        epoch: u64,
+    ) -> Result<Value> {
+        const MAX_EXPANDED_NODES: usize = 4096;
+        let reference = field(args, "ref", 128)?;
+        let depth = args["depth"].as_u64().unwrap_or(3).clamp(1, 8) as usize;
+        let index = capture
+            .nodes
+            .iter()
+            .position(|node| node.id == reference)
+            .ok_or_else(|| bad("This element belongs to another observation."))?;
+        let target = &capture.nodes[index];
+        let Some(current) = self
+            .captures
+            .last_mut()
+            .filter(|current| target.truncated && current.id == capture.id && current.epoch == epoch)
+        else {
+            return Ok(capture.render_subtree(index, depth));
+        };
+
+        let retained = capture.nodes.len() - (target.end - index);
+        let budget = (MAX_EXPANDED_NODES - retained).min(512);
+        if budget <= target.end - index && budget < 512 {
+            return Ok(capture.render_subtree(index, depth));
+        }
+        let scoped = platform::look(
+            backend,
+            &json!({
+                "rootRef":capture.root.wire, "baseLookId":capture.look, "scopeRef":target.wire,
+                "includeImage":false, "readText":"auto", "maxDepth":20, "maxNodes":budget,
+            }),
+        )
+        .await
+        .map_err(native_error)?;
+        let look = field(&scoped, "lookId", 256)?;
+        let mut nodes = Vec::new();
+        flatten(&scoped["outline"], None, 0, &mut nodes);
+        if nodes.is_empty()
+            || nodes.iter().any(|node| {
+                capture.nodes[..index]
+                    .iter()
+                    .chain(&capture.nodes[target.end..])
+                    .any(|other| other.wire == node.wire)
+            })
+        {
+            return Err(bad(
+                "The subtree could not be observed. Observe the window again.",
+            ));
+        }
+        current.graft(index, nodes);
+        current.look = look.to_owned();
+        Ok(current.render_subtree(index, depth))
     }
 }
 fn image_reason(mode: &str, nodes: &[Node]) -> Option<&'static str> {
@@ -420,6 +485,77 @@ impl Node {
     }
 }
 impl Capture {
+    fn graft(&mut self, index: usize, mut subtree: Vec<Node>) {
+        let target = &self.nodes[index];
+        let depth = target.depth;
+        let end = target.end;
+        let old_refs: HashMap<_, _> = self.nodes[index..end]
+            .iter()
+            .map(|node| (node.wire.as_str(), node.id.as_str()))
+            .collect();
+        for (offset, node) in subtree.iter_mut().enumerate() {
+            node.id = if offset == 0 {
+                target.id.clone()
+            } else if let Some(id) = old_refs.get(node.wire.as_str()) {
+                (*id).to_owned()
+            } else {
+                self.last_element_id += 1;
+                format!("@e{}", self.last_element_id)
+            };
+            node.depth += depth;
+        }
+        self.nodes.splice(index..end, subtree);
+
+        let mut ancestors: Vec<usize> = Vec::new();
+        for index in 0..self.nodes.len() {
+            while ancestors.len() > self.nodes[index].depth {
+                if let Some(closed) = ancestors.pop() {
+                    self.nodes[closed].end = index;
+                }
+            }
+            self.nodes[index].parent = ancestors.last().copied();
+            ancestors.push(index);
+        }
+        let end = self.nodes.len();
+        for index in ancestors {
+            self.nodes[index].end = end;
+        }
+    }
+
+    fn render_subtree(&self, index: usize, depth: usize) -> Value {
+        let target = &self.nodes[index];
+        let nodes = self.nodes[index..target.end]
+            .iter()
+            .filter(|node| node.depth <= target.depth + depth)
+            .take(150)
+            .collect::<Vec<_>>();
+        let path = self.path(target);
+        let mut text = format!(
+            "{} {} {}\npath: {path}\n",
+            target.id,
+            target.role,
+            json!(label(target))
+        );
+        for node in &nodes {
+            use std::fmt::Write as _;
+            let _ = write!(
+                text,
+                "\n{}{} {} {}{}",
+                "  ".repeat(node.depth - target.depth),
+                node.id,
+                node.role,
+                json!(label(node)),
+                if node.truncated { " [truncated]" } else { "" },
+            );
+        }
+        let subtree = nodes.iter().map(|n| n.summary(false)).collect::<Vec<_>>();
+        json!({
+            "content":[{"type":"text","text":text}],
+            "structuredContent":{"stateId":self.id,"result":{"subtree":subtree}},
+            "isError":false,
+        })
+    }
+
     pub(super) fn node(&self, id: &str) -> Result<&Node> {
         self.nodes
             .iter()
@@ -438,20 +574,6 @@ impl Capture {
     pub(super) fn inspect(&self, name: &str, p: &Value) -> Result<Value> {
         let info = match name {
             "inspect_ui" => self.node(field(p, "ref", 128)?)?.summary(true),
-            "expand_ui" => {
-                let node = self.node(field(p, "ref", 128)?)?;
-                let next = self.nodes.iter().position(|n| n.id == node.id).unwrap();
-                let depth = p["depth"].as_u64().unwrap_or(3).clamp(1, 8) as usize;
-                let subtree = self.nodes[next..]
-                    .iter()
-                    .enumerate()
-                    .take_while(|(i, n)| *i == 0 || n.depth > node.depth)
-                    .filter(|(_, n)| n.depth <= node.depth + depth)
-                    .take(48)
-                    .map(|(_, n)| n.summary(false))
-                    .collect::<Vec<_>>();
-                json!({"subtree":subtree})
-            }
             "search_ui" => {
                 let query = normalized(p["text"].as_str().unwrap_or(""));
                 let role = normalized(p["role"].as_str().unwrap_or(""));

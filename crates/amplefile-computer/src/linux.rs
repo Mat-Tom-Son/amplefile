@@ -195,6 +195,9 @@ pub(crate) async fn look(
                 ErrorCode::StaleRef,
             ));
         }
+        client
+            .validate_ancestry(&base.root, &base.nodes, &scope)
+            .await?;
         (
             client
                 .snapshot_from(&scope.accessible, max_nodes, max_depth)

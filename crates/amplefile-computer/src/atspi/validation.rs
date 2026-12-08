@@ -67,14 +67,14 @@ impl AtspiClient {
             .ok_or_else(|| stale("The observed window is no longer registered"))
     }
 
-    /// Addresses are lookup hints. Recheck ownership, ancestry and stable
-    /// evidence before delivering any effect to an observed control.
-    pub async fn validate_node(
+    /// A scoped read may start at an unlabeled container. Its live ancestry must
+    /// still lead back to the observed window.
+    pub async fn validate_ancestry(
         &self,
         root: &RootSnapshot,
         nodes: &HashMap<String, NodeSnapshot>,
         node: &NodeSnapshot,
-    ) -> Result<NodeSnapshot, ProtocolError> {
+    ) -> Result<(), ProtocolError> {
         self.validate_root(root).await?;
         let mut current = node;
         let mut seen = HashSet::new();
@@ -101,6 +101,17 @@ impl AtspiClient {
                 .find(|saved| &saved.accessible == parent)
                 .ok_or_else(|| stale("The control's ancestry is incomplete"))?;
         }
+        Ok(())
+    }
+
+    /// Recheck stable identity evidence before delivering any effect.
+    pub async fn validate_node(
+        &self,
+        root: &RootSnapshot,
+        nodes: &HashMap<String, NodeSnapshot>,
+        node: &NodeSnapshot,
+    ) -> Result<NodeSnapshot, ProtocolError> {
+        self.validate_ancestry(root, nodes, node).await?;
         let (role, name, description, interfaces, readable) =
             self.identity_fields(&node.accessible).await;
         let native_id = self.string_property(&node.accessible, "AccessibleId").await;

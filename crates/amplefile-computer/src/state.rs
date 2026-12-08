@@ -115,6 +115,28 @@ impl HelperState {
                     .collect::<HashMap<_, _>>()
             })
             .unwrap_or_default();
+        if base.is_some() {
+            if let Some(scope) = raw_nodes.first() {
+                let mut children = HashMap::<_, Vec<_>>::new();
+                for node in nodes.values() {
+                    if let Some(parent) = &node.parent {
+                        children
+                            .entry(parent.clone())
+                            .or_default()
+                            .push(node.accessible.clone());
+                    }
+                }
+                let mut pending = vec![scope.accessible.clone()];
+                while let Some(address) = pending.pop() {
+                    if let Some(descendants) = children.remove(&address) {
+                        pending.extend(descendants);
+                    }
+                    if let Some(reference) = existing_refs.get(&address) {
+                        nodes.remove(reference);
+                    }
+                }
+            }
+        }
         let mut output = Vec::with_capacity(raw_nodes.len());
         for (index, mut node) in raw_nodes.into_iter().enumerate() {
             node.reference = existing_refs

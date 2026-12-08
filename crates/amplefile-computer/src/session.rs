@@ -307,8 +307,13 @@ impl Service {
             .find(|c| c.id == id)
             .ok_or_else(|| bad("This observation has expired or belongs to another Chat."))?
             .clone();
-        if matches!(name, "inspect_ui" | "expand_ui") {
+        if name == "inspect_ui" {
             return cap.inspect(name, args);
+        }
+        if name == "expand_ui" {
+            return data
+                .expand(&s.native, &cap, args, self.epoch(cap.root.pid))
+                .await;
         }
         if self.epoch(cap.root.pid) != cap.epoch {
             return Err(bad(

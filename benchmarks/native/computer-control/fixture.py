@@ -59,4 +59,22 @@ if os.environ.get("AMPLEFILE_TEST_SPARSE_X11") == "1":
     close_button.connect("clicked", lambda *_: close_window.destroy())
     close_window.add(close_button)
     close_window.show_all()
+if os.environ.get("AMPLEFILE_TEST_EXPANSION_X11") == "1":
+    large = Gtk.Window(title="Truncated accessibility fixture")
+    large.set_default_size(320, 240)
+    scroll = Gtk.ScrolledWindow()
+    large.add(scroll)
+    rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+    scroll.add(rows)
+    scope = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+    scope.get_accessible().set_name("Expansion scope")
+    rows.add(scope)
+    for index in range(132):
+        row = Gtk.Entry()
+        row.get_accessible().set_name(f"Scoped row {index}")
+        row.set_text(f"scope value {index}")
+        scope.add(row)
+    for _ in range(520):
+        rows.add(Gtk.Label(label="Other branch"))
+    large.show_all()
 Gtk.main()

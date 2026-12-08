@@ -114,6 +114,34 @@ fn main() -> io::Result<()> {
             .map(str::to_owned)
             .ok_or_else(|| io::Error::other(format!("Missing {name} in {v}")))
     };
+    if std::env::var_os("AMPLEFILE_TEST_EXPANSION_X11").is_some() {
+        let roots = call(
+            "first",
+            "find_roots",
+            json!({"pid":pid,"text":"Truncated accessibility fixture"}),
+        )?;
+        let root = roots["roots"][0]["ref"].as_str().unwrap();
+        let observed = inspect(root)?;
+        let state = observed["stateId"].as_str().unwrap();
+        assert_eq!(observed["complete"], false);
+        let scope = search(state, "Expansion scope")?;
+        assert!(search(state, "Scoped row 126").is_err());
+        let expanded = call("first", "expand_ui", json!({"stateId":state,"ref":scope}))?;
+        let subtree = expanded["result"]["subtree"].as_array().unwrap();
+        assert_eq!(subtree.len(), 133);
+        assert_eq!(subtree[0]["ref"], scope);
+        let row = search(state, "Scoped row 126")?;
+        assert_eq!(
+            call("first", "read_text", json!({"stateId":state,"ref":row}))?["text"],
+            "scope value 126"
+        );
+        c.close("first");
+        c.close("second");
+        println!(
+            "PASS a scoped expansion reads the omitted GTK branch and its refs work for read_text."
+        );
+        return Ok(());
+    }
     let private = search(state, "Private field")?;
     assert!(call("first", "read_text", json!({"stateId":state,"ref":private})).is_err());
     let title = search(state, "Document title")?;
