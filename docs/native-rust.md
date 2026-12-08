@@ -54,7 +54,9 @@ Settings opens over its file window. The AmpleFile Agent brings its file window 
 
 An explicitly selected copy of a 0.4.1 profile can import image-provider keys
 using Secret Service or KWallet. Normal side-by-side use stores new keys in
-the preview’s own keyring service. [Private keyring checks](../benchmarks/native/product-parity/compat/image-keys.md)
+the preview’s own keyring service. Returning to the release uses the keys you
+saved in the release. Keys entered or removed in the preview apply to its
+own service. [Private keyring checks](../benchmarks/native/product-parity/compat/image-keys.md)
 
 The Linux Settings comparison records the preview and release at the same
 window size, including the modal file dialogs and live watched-folder state.

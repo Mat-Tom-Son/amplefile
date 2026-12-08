@@ -11,7 +11,9 @@ cargo build --locked --workspace -j 3
 cargo check --workspace --all-targets --locked --offline -j 3
 ```
 
-For testing, set `AMPLEFILE_DESKTOP_STATE_DIR` to your disposable profile. Use an isolated home, XDG directories and session bus for integration changes. [Contributing](../CONTRIBUTING.md#first-run)
+For testing, set `AMPLEFILE_DESKTOP_STATE_DIR` to your disposable profile. The preview also accepts `AMPLEFILE_STATE_DIR` as a fallback for the desktop and Engine when the desktop-specific variable is unset. `AMPLEFILE_CLI_STATE_DIR` selects a profile for the CLI alone. Use an isolated home, XDG directories and session bus for integration changes. [Contributing](../CONTRIBUTING.md#first-run)
+
+GPUI prefers native Wayland when `WAYLAND_DISPLAY` is set. The released Linux app uses X11, including XWayland on a Wayland desktop. Native Wayland leaves window placement and activation to the compositor. Saved dimensions and tabs can restore, while the compositor decides the position and whether an activation raises the window. Computer Control on Wayland uses a shared screen grant. X11 has its own window observation and input path. For a private comparison using X11, unset `WAYLAND_DISPLAY` and use the isolated `DISPLAY` supplied by Xvfb. [Linux Computer Control](native-rust.md#computer-control-on-linux)
 
 ## Package and install
 
