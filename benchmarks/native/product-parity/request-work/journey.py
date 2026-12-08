@@ -92,7 +92,9 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("output", type=Path)
     parser.add_argument("--build", type=Path, default=Path("target/debug"))
-    parser.add_argument("--no-ai", action="store_true", help="check a refused send and its draft")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--no-ai", action="store_true", help="check a refused send and its draft")
+    modes.add_argument("--question-card", action="store_true", help="check a native structured question")
     options = parser.parse_args()
     output, build = options.output.resolve(), options.build.resolve()
     assert os.environ.get("DBUS_SESSION_BUS_ADDRESS"), "Use dbus-run-session"
@@ -107,7 +109,10 @@ def main():
     (state / "native-window").mkdir()
     (state / "native-window/tour-done.json").write_text("true\n")
     fixture = Path(__file__).resolve().parents[1] / "worker-chat/pi-fixture.py"
-    if not options.no_ai:
+    if options.question_card:
+        shutil.copy(Path(__file__).with_name("claude-fixture.py"), bin_dir / "claude")
+        (bin_dir / "claude").chmod(0o700)
+    elif not options.no_ai:
         shutil.copy(fixture, bin_dir / "pi")
         (bin_dir / "pi").chmod(0o700)
     env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(output / "config"),
@@ -141,11 +146,11 @@ def main():
         def painted():
             frame, image = screenshot()
             lines = ocr.lines(image, *rectangle)
-            if "Continue with Saved Results" in labels or rectangle[3] < 40:
+            if options.question_card or "Continue with Saved Results" in labels or rectangle[3] < 40:
                 lines.extend(ocr.lines(image, *rectangle, high_contrast=True))
             positions = {}
             for label in labels:
-                pattern = re.compile(r"\b" + re.escape(label) + r"\b", re.IGNORECASE)
+                pattern = re.compile(r"\b" + re.escape(label).replace(r"\.", r"\.\s*") + r"\b", re.IGNORECASE)
                 for content, words in lines:
                     match = pattern.search(content)
                     if match:
@@ -212,6 +217,29 @@ def main():
                 (output / "receipt.json").write_text(json.dumps({
                     "finding": "FE-PANEL-040", "window": [1280, 800], "states": observed,
                     "transcriptUnchanged": True,
+                }, indent=2) + "\n")
+                return
+            if options.question_card:
+                act("chat", "send", *scope(parent), "--conversation", root_chat,
+                    "--harness", "claude", "--model", "smoke-model", "--message", "Prepare a brief")
+                display.key("Control_L+r", "Control_L+r")
+                select_folder_chat(parent, "Brief Review")
+                visible("question-card", ["Workshop asks", "Source material", "Which sources should I use",
+                                           "Choose at least 2", "Annual report", "Audited numbers",
+                                           "annual.pdf", "Workshop notes", "Planning notes", "notes.txt"])
+                click("Annual report")
+                display.click(1120, 534)
+                answer_file = parent / "answer.json"
+                assert not answer_file.exists(), "A single choice satisfied the two-choice minimum"
+                click("Workshop notes")
+                click("Send Answer")
+                until(answer_file.exists, "answer delivered to the native peer")
+                answer = json.loads(answer_file.read_text())
+                assert answer == {"Which sources should I use?": "Annual report, Workshop notes"}, answer
+                visible("question-answered", ["I will use both sources"])
+                (output / "receipt.json").write_text(json.dumps({
+                    "finding": "FE-PANEL-074", "window": [1280, 800], "states": observed,
+                    "answer": answer,
                 }, indent=2) + "\n")
                 return
             act("connected-folders", "register", "--path", str(child))

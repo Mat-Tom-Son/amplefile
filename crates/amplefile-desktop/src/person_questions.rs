@@ -165,6 +165,7 @@ impl FileManager {
                 .p(px(9.))
                 .rounded(px(7.))
                 .bg(rgb(Color::Stripe))
+                .child(crate::views::caption(format!("{} asks", self.question_origin())))
                 .child(question.text);
             let sending = self.chat.questions.sending.contains(&id);
             if !question.options.is_empty() {

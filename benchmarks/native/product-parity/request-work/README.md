@@ -19,3 +19,5 @@ env -u WAYLAND_DISPLAY xvfb-run -a -s '-screen 0 1280x800x24' dbus-run-session -
 The output directory must be new. The driver uses the XTest libraries, ImageMagick, Pillow and the Tesseract library with English recognition data.
 
 For the no-provider send path, pass `--no-ai` and a new output directory. The driver types a draft, presses Return, sees **Connect Your AI**, dismisses it with Escape and verifies the same draft is still in the composer. The saved transcript remains byte-for-byte identical. [No-provider receipt](no-ai.json)
+
+Pass `--question-card` to drive a structured question through the Claude fixture. The native window shows the Worker, field header, option descriptions and previews. One choice leaves Send Answer disabled. Two choices reach the harness as a single answer. [Question receipt](question-card.json) · [Question in the Worker Chat](question-card.png)

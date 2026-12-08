@@ -4,8 +4,8 @@ use crate::appearance::rgb;
 use amplefile_engine::Interaction;
 use amplefile_host::HostClient;
 use gpui::{Div, FontWeight, div};
-use crate::controls::Button;
-use gpui_component::input::{Input, InputState};
+use crate::{controls::Button, views::{caption, column}};
+use gpui_component::{Disableable, input::{Input, InputState}};
 use serde_json::{Map, Value};
 
 pub struct AnswerForm {
@@ -32,7 +32,9 @@ impl AnswerForm {
             .map(|q| Field {
                 selected: BTreeSet::new(),
                 input: q.allow_text.then(|| {
-                    cx.new(|cx| InputState::new(window, cx).placeholder("Enter an answer"))
+                    let input = cx.new(|cx| InputState::new(window, cx).placeholder("Enter an answer"));
+                    cx.observe(&input, |_, _, cx| cx.notify()).detach();
+                    input
                 }),
             })
             .collect();
@@ -62,6 +64,9 @@ impl AnswerForm {
             if answers.is_empty() {
                 return Err("Answer each question before sending.".into());
             }
+            if let Some(minimum) = question.min_selections.filter(|n| answers.len() < *n) {
+                return Err(format!("Choose at least {minimum}."));
+            }
             let val = if question.multiple {
                 serde_json::json!(answers)
             } else {
@@ -73,6 +78,16 @@ impl AnswerForm {
     }
 }
 impl FileManager {
+    pub(super) fn question_origin(&self) -> &str {
+        if let Some(child) = self.selected_child() {
+            child.title.as_str()
+        } else if self.agent {
+            "AmpleFile Agent"
+        } else {
+            self.folder.as_ref().map_or("Worker", |folder| folder.name.as_str())
+        }
+    }
+
     pub fn interaction_form(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
         let Some((turn, ask)) = self
             .chat
@@ -100,13 +115,17 @@ impl FileManager {
             .p(px(9.))
             .border_1()
             .rounded(px(7.))
-            .border_color(rgb(Color::ScrollbarThumb));
+            .border_color(rgb(Color::ScrollbarThumb))
+            .child(caption(format!("{} asks", self.question_origin())));
         for (qi, (q, field)) in form.ask.questions.iter().zip(&form.fields).enumerate() {
-            block = block.child(
+            block = block.children(q.header.as_ref().map(|header| caption(header.clone()))).child(
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(q.prompt.clone()),
             );
+            if let Some(minimum) = q.min_selections.filter(|n| *n > 1) {
+                block = block.child(caption(format!("Choose at least {minimum}.")));
+            }
             for (oi, o) in q.options.iter().enumerate() {
                 let option = o.id.clone();
                 let selected = field.selected.contains(&option);
@@ -114,7 +133,16 @@ impl FileManager {
                 let multiple = q.multiple;
                 block = block.child(
                     Button::new((gpui::SharedString::from(format!("question-{qi}")), oi))
-                        .label(o.label.clone())
+                        .h(gpui::auto())
+                        .py(px(7.))
+                        .child(column().w_full().min_w_0()
+                            .child(o.label.clone())
+                            .children(o.description.as_ref().map(|text| caption(text.clone())))
+                            .children(o.preview.as_ref().map(|text| {
+                                caption(text.clone())
+                                    .font_family(crate::appearance::code_family())
+                            })))
+                        .disabled(form.sending)
                         .when(selected, |b| b.bg(rgb(Color::SelectedSurface)))
                         .on_click(cx.listener(move |this, _, w, cx| {
                             let Some(f) = this.chat.form.as_mut().filter(|f| {
@@ -151,6 +179,7 @@ impl FileManager {
         Some(
             block.child(
                 Button::new("answer-interaction")
+                    .disabled(form.sending || form.values(cx).is_err())
                     .label(if form.sending {
                         "Sending…"
                     } else {

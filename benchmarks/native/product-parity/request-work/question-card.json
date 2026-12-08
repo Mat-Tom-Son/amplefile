@@ -1,0 +1,33 @@
+{
+  "finding": "FE-PANEL-074",
+  "window": [
+    1280,
+    800
+  ],
+  "states": {
+    "question-card": {
+      "visible": [
+        "Workshop asks",
+        "Source material",
+        "Which sources should I use",
+        "Choose at least 2",
+        "Annual report",
+        "Audited numbers",
+        "annual.pdf",
+        "Workshop notes",
+        "Planning notes",
+        "notes.txt"
+      ],
+      "sha256": "185b54b6506a58122e8a776ac851957d8edcdd9c86f8b8f26b78d3b9099b4d6a"
+    },
+    "question-answered": {
+      "visible": [
+        "I will use both sources"
+      ],
+      "sha256": "0340ec84cfbf260c2ec9290cdcbcd82dfa0d76f70b8ae63de0df955182fb0099"
+    }
+  },
+  "answer": {
+    "Which sources should I use?": "Annual report, Workshop notes"
+  }
+}
