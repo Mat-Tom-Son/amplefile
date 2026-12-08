@@ -336,7 +336,7 @@ impl Paths {
                 let _ = fs::remove_file(state);
                 return Err(error);
             }
-            if self.handler().as_deref().ok() != Some(Some(DESKTOP_ID)) {
+            if self.handler().as_ref().ok().and_then(|id| id.as_deref()) != Some(DESKTOP_ID) {
                 // Only restore the folder line. The tools can also add the
                 // preview to Open With, and other settings may change meanwhile.
                 let updated = text(&path)?.unwrap_or_default();
