@@ -1829,9 +1829,22 @@ done
         wait_for_worker_state(|| Ok(window.get(id)?.status == TurnStatus::Stopped))
     };
 
+    let deleted_link = folder.join("saved-link");
+    std::os::unix::fs::symlink(path, &deleted_link)?;
+    let removed = act(&cli, folder_id, FolderAct::Delete { path: "saved-link".into() })?;
+    let recovery_id = removed["recovery"]["entryId"].as_str().unwrap().to_owned();
+
     let worker = start_worker()?;
     assert_busy(restore().unwrap_err());
     assert_busy(act(&cli, folder_id, FolderAct::UnregisterFolder).unwrap_err());
+    assert_eq!(window.get(worker)?.status, TurnStatus::Running);
+    let recovered = cli.management(
+        Uuid::new_v4(),
+        amplefile_host::ManagementAct::RestoreRecentlyDeleted { id: recovery_id },
+        Surface::Cli,
+    )?;
+    assert_eq!(recovered["restored"]["path"], "saved-link");
+    assert_eq!(fs::read_link(&deleted_link)?, path);
     assert_eq!(window.get(worker)?.status, TurnStatus::Running);
     assert!(amplefile_core::Registry::load(&state)?.select(folder_id).is_ok());
     assert_eq!(fs::read_to_string(&file)?, "Current text\n");
