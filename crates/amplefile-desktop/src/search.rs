@@ -282,7 +282,11 @@ impl SearchRequest {
         let mut options = SearchOptions {
             show_hidden: hidden,
             cursor: self.cursor.clone(),
-            ..Default::default()
+            ..if matches!(self.target, SearchTarget::Plain(_)) {
+                SearchOptions::standard()
+            } else {
+                SearchOptions::default()
+            }
         };
         options.max_matches = options.max_matches.min(remaining);
         match &self.target {

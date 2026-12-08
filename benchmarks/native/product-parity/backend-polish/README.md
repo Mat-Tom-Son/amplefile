@@ -134,7 +134,7 @@ deletes. The Host suite passed its row-receipt, delete and restore checks.
 | BE-DOM-055 | Partial | `db781993`, `d94d59f0`. The Host suite checks operation-specific refusals during a Worker turn. Job and Automation refusals still need the kernel's individual blocker text. |
 | BE-DOM-061 | Copy and release | The transfer suite checks that Copy preserves bytes, mode and mtime without the source xattr, and that a move between the worktree and tmpfs retains an original whose destination lacks that xattr. |
 | BE-DOM-084 | Partial | History restore has an effectful safety plan. The read-only preview projection remains. |
-| BE-DOM-089 | Partial | Standard Folder search still differs in page budgets, order and stop reasons. |
+| BE-DOM-089 | Files-first pages | The search suite checks the files-first continuation, file and byte stop reasons, the UTF-16 query limit, and a long-path fixture that crosses the result-byte budget without skipping rows. |
 | BE-DOM-093 | Partial | `c58a6401`. Single-folder recall identifies unread material, stale and empty hits, and supplies age. Tree recall still needs aggregate coverage text. |
 | BE-DOM-094 | Partial | `feb0ebd3`. Ranked coverage is true during an actual active refresh. Queued and due work remain outside that projection. |
 | BE-DOM-027 | Blocked in this lane | The window's Connect This Folder action needs to pass its parent registration to a nested Connect route. |

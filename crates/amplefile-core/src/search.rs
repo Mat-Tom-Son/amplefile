@@ -6,7 +6,10 @@ mod file_text;
 mod transcripts;
 pub(super) use file_text::decode_text;
 use file_text::{Position, scan, scan_candidate};
-use std::collections::{BinaryHeap, HashMap, VecDeque};
+use std::{
+    collections::{BinaryHeap, HashMap, VecDeque},
+    time::{Duration, Instant},
+};
 pub use transcripts::ChatMatch;
 use transcripts::{ChatCursor, search_chats};
 
@@ -34,6 +37,21 @@ impl Default for SearchOptions {
         }
     }
 }
+
+impl SearchOptions {
+    /// Live Standard Folder pages have their own budgets.
+    pub fn standard() -> Self {
+        Self {
+            max_scanned_files: 20_000,
+            max_scanned_bytes: 128 * 1024 * 1024,
+            ..Self::default()
+        }
+    }
+}
+
+const STANDARD_ENTRIES: usize = 200_000;
+const STANDARD_TIME: Duration = Duration::from_secs(5);
+const STANDARD_RESULT_BYTES: usize = 512 * 1024;
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -226,7 +244,7 @@ fn name_page(
             continue;
         }
         if frame.batch.is_empty() && !frame.eof {
-            match next_batch(&dir, frame) {
+            match next_batch(&dir, frame, false) {
                 Ok(unreadable) => walk.incomplete |= unreadable > 0,
                 Err(_) => {
                     walk.incomplete = true;
@@ -324,9 +342,10 @@ fn dir_at(scope: &Scope, path: &Path) -> io::Result<OwnedFd> {
     scope.assert_own_dir(&fd)?;
     Ok(fd)
 }
-fn next_batch(dir: &OwnedFd, frame: &mut Frame) -> io::Result<u64> {
+fn next_batch(dir: &OwnedFd, frame: &mut Frame, standard: bool) -> io::Result<u64> {
     // Fixed working set even for directories with millions of names.
     let mut heap = BinaryHeap::new();
+    let batch_size = if standard { 20_000 } else { 128 };
     let mut candidates = 0;
     let mut unreadable = 0;
     for entry in fs::Dir::read_from(dir)? {
@@ -335,19 +354,32 @@ fn next_batch(dir: &OwnedFd, frame: &mut Frame) -> io::Result<u64> {
             unreadable += u64::from(frame.after.is_none());
             continue;
         };
-        if matches!(name, "." | "..") || frame.after.as_deref().is_some_and(|s| name <= s) {
+        if matches!(name, "." | "..") {
+            continue;
+        }
+        let key = if standard {
+            let folder = entry.file_type() == DiskType::Directory
+                || entry.file_type() == DiskType::Unknown
+                    && fs::statat(dir, name, AtFlags::SYMLINK_NOFOLLOW).is_ok_and(|stat| {
+                        DiskType::from_raw_mode(stat.st_mode) == DiskType::Directory
+                    });
+            format!("{}{name}", u8::from(folder))
+        } else {
+            name.to_owned()
+        };
+        if frame.after.as_ref().is_some_and(|after| key <= *after) {
             continue;
         }
         candidates += 1;
-        if heap.len() < 128 {
-            heap.push(name.to_owned())
+        if heap.len() < batch_size {
+            heap.push(key)
         } else if let Some(mut last) = heap.peek_mut()
-            && name < last.as_str()
+            && key < *last
         {
-            *last = name.to_owned();
+            *last = key;
         }
     }
-    frame.eof = candidates <= 128;
+    frame.eof = candidates <= batch_size;
     frame.batch = heap.into_sorted_vec().into();
     Ok(unreadable)
 }
@@ -470,25 +502,36 @@ fn run_search(
     include_chats: bool,
 ) -> io::Result<SearchPage> {
     let plain = standard_owners.is_some();
+    let deadline = Instant::now() + STANDARD_TIME;
     let volume = fs::fstat(&scope.root)?.st_dev;
     let skip_plain = |path: &Path| {
         plain
             && path.components().any(|c| {
                 let part = c.as_os_str().to_str().unwrap_or("");
-                excluded(part) || (!options.show_hidden && part.starts_with('.'))
+                !options.show_hidden && part.starts_with('.')
             })
     };
     let query = query.trim();
     if query.is_empty() {
         return Err(invalid("Enter something to search for."));
     }
-    if query.encode_utf16().count() > 64 * 1024 {
+    if query.encode_utf16().count() > if plain { 1024 } else { 64 * 1024 } {
         return Err(invalid("Search text is too long."));
     }
     for (value, maximum) in [
         (options.max_matches, 1_000),
-        (options.max_scanned_files, 50_000),
-        (options.max_scanned_bytes, 64 * 1024 * 1024),
+        (
+            options.max_scanned_files,
+            if plain { 100_000 } else { 50_000 },
+        ),
+        (
+            options.max_scanned_bytes,
+            if plain {
+                1024 * 1024 * 1024
+            } else {
+                64 * 1024 * 1024
+            },
+        ),
     ] {
         if !(1..=maximum).contains(&value) {
             return Err(invalid(&format!(
@@ -526,6 +569,7 @@ fn run_search(
         include_files,
         include_chats,
         plain,
+        plain.then_some("files-first"),
         &scope.path,
         selected,
         query,
@@ -635,16 +679,21 @@ fn run_search(
             first_visited,
         )?);
     }
+    let mut result_bytes = 0;
     while page.files.len() + page.names.len() < options.max_matches
         && page.scanned_files < options.max_scanned_files
         && page.coverage.scanned_bytes < options.max_scanned_bytes
         && page.coverage.visited_entries
             < if plain {
-                20_000
+                STANDARD_ENTRIES
             } else {
                 options.max_scanned_files
             }
     {
+        if plain && page.coverage.visited_entries > 0 && Instant::now() >= deadline {
+            page.coverage.stopped_by = Some("time");
+            break;
+        }
         if let Some(pos) = cursor.current.as_mut() {
             page.scanned_files += 1;
             let opened = scope
@@ -697,16 +746,17 @@ fn run_search(
             continue;
         }
         if frame.batch.is_empty() && !frame.eof {
-            page.coverage.unreadable += next_batch(&dir, frame)?;
+            page.coverage.unreadable += next_batch(&dir, frame, plain)?;
         }
-        let Some(name) = frame.batch.pop_front() else {
+        let Some(key) = frame.batch.pop_front() else {
             cursor.stack.pop();
             continue;
         };
-        frame.after = Some(name.clone());
+        let name = if plain { &key[1..] } else { key.as_str() };
+        let previous = frame.after.replace(key.clone());
         page.coverage.visited_entries += 1;
-        let path = Path::new(&frame.path).join(&name);
-        if always_hidden(&name) {
+        let path = Path::new(&frame.path).join(name);
+        if always_hidden(name) {
             page.coverage.internal += 1;
             continue;
         }
@@ -730,7 +780,7 @@ fn run_search(
             continue;
         }
         let text = path_text(&path)?;
-        let Ok(info) = fs::statat(&dir, name.as_str(), AtFlags::SYMLINK_NOFOLLOW) else {
+        let Ok(info) = fs::statat(&dir, name, AtFlags::SYMLINK_NOFOLLOW) else {
             page.coverage.unreadable += 1;
             continue;
         };
@@ -751,32 +801,63 @@ fn run_search(
         }
         match kind {
             DiskType::Directory => {
-                if let Some((owners, seen)) = standard_owners.zip(page.connected_folders.as_mut())
-                    && let Some(id) = owners.get(&(crate::portable::device(&info), info.st_ino))
+                if let Some(id) = standard_owners
+                    .and_then(|owners| owners.get(&(crate::portable::device(&info), info.st_ino)))
                 {
                     if name.to_lowercase().contains(&needle) {
-                        let child = child_dir(&dir, &name)?;
-                        page.names
-                            .push(row(text, &name, &File::from(child).metadata()?)?);
+                        let child = child_dir(&dir, name)?;
+                        let row = row(text, name, &File::from(child).metadata()?)?;
+                        if !admit_standard_matches(
+                            &mut page,
+                            frame,
+                            previous,
+                            &mut result_bytes,
+                            options.max_matches,
+                            Some(row),
+                            None,
+                        )? {
+                            break;
+                        }
                     }
-                    seen.push(EncounteredFolder {
-                        connected_folder_id: id.clone(),
-                        path: text.into(),
-                    });
+                    if let Some(seen) = page.connected_folders.as_mut() {
+                        seen.push(EncounteredFolder {
+                            connected_folder_id: id.clone(),
+                            path: text.into(),
+                        });
+                    }
                     continue;
                 }
                 if scope.contains(&path).is_err() {
                     page.coverage.internal += 1;
                     continue;
                 }
-                let Ok(child) = child_dir(&dir, &name) else {
+                let Ok(child) = child_dir(&dir, name) else {
                     page.coverage.unreadable += 1;
                     continue;
                 };
+                if plain && name.to_lowercase().contains(&needle) {
+                    let row = row(
+                        text,
+                        name,
+                        &File::from(rustix::io::dup(&child)?).metadata()?,
+                    )?;
+                    if !admit_standard_matches(
+                        &mut page,
+                        frame,
+                        previous,
+                        &mut result_bytes,
+                        options.max_matches,
+                        Some(row),
+                        None,
+                    )? {
+                        break;
+                    }
+                }
                 if plain
-                    && ["CACHEDIR.TAG", "pyvenv.cfg"]
-                        .iter()
-                        .any(|n| fs::statat(&child, *n, AtFlags::SYMLINK_NOFOLLOW).is_ok())
+                    && (excluded(name)
+                        || ["CACHEDIR.TAG", "pyvenv.cfg"]
+                            .iter()
+                            .any(|n| fs::statat(&child, *n, AtFlags::SYMLINK_NOFOLLOW).is_ok()))
                 {
                     page.coverage.generated += 1;
                     page.coverage.ignored += 1;
@@ -786,25 +867,47 @@ fn run_search(
                     page.coverage.ignored += 1;
                     continue;
                 }
-                if plain && name.to_lowercase().contains(&needle) {
-                    page.names.push(row(
-                        text,
-                        &name,
-                        &File::from(rustix::io::dup(&child)?).metadata()?,
-                    )?)
-                }
                 cursor.stack.push(new_frame(&child, &path)?);
             }
             DiskType::RegularFile => {
-                let Ok(file) = file_at(&dir, &name) else {
+                let Ok(file) = file_at(&dir, name) else {
                     page.coverage.unreadable += 1;
                     continue;
                 };
                 let m = file.metadata()?;
-                if plain && name.to_lowercase().contains(&needle) {
-                    page.names.push(row(text, &name, &m)?)
+                if plain {
+                    let named = name
+                        .to_lowercase()
+                        .contains(&needle)
+                        .then(|| row(text, name, &m))
+                        .transpose()?;
+                    let mut measured = SearchPage::default();
+                    measured.coverage.standard = true;
+                    let matched = if scan_candidate(&mut measured, text, &m).is_some() {
+                        read_standard_text(file, &m, text, &needle, &mut measured)?
+                    } else {
+                        None
+                    };
+                    if !admit_standard_matches(
+                        &mut page,
+                        frame,
+                        previous,
+                        &mut result_bytes,
+                        options.max_matches,
+                        named,
+                        matched,
+                    )? {
+                        break;
+                    }
+                    page.scanned_files += measured.scanned_files;
+                    page.coverage.scanned_bytes += measured.coverage.scanned_bytes;
+                    page.coverage.binary += measured.coverage.binary;
+                    page.coverage.oversized += measured.coverage.oversized;
+                    page.coverage.changed += measured.coverage.changed;
+                    page.coverage.unreadable += measured.coverage.unreadable;
+                } else {
+                    cursor.current = scan_candidate(&mut page, text, &m);
                 }
-                cursor.current = scan_candidate(&mut page, text, &m);
             }
             DiskType::Symlink => page.coverage.symbolic_link += 1,
             _ => page.coverage.non_regular += 1,
@@ -832,7 +935,7 @@ fn run_search(
         page.names = independent;
     }
     page.coverage.text_complete = !text_more && !cursor.incomplete;
-    if plain && more {
+    if plain && more && page.coverage.stopped_by.is_none() {
         page.coverage.stopped_by = Some(
             if page.names.len() + page.files.len() >= options.max_matches {
                 "matches"
@@ -845,7 +948,7 @@ fn run_search(
             },
         );
     }
-    page.truncated = more;
+    page.truncated = more || plain && cursor.incomplete;
     if more {
         page.next_cursor = Some(search_cursor::encode(&cursor)?);
     }
@@ -853,6 +956,89 @@ fn run_search(
         page.coverage.text_complete && page.coverage.names.as_ref().is_none_or(|n| n.complete);
     Ok(page)
 }
+fn admit_standard_matches(
+    page: &mut SearchPage,
+    frame: &mut Frame,
+    previous: Option<String>,
+    result_bytes: &mut usize,
+    match_limit: usize,
+    named: Option<NameMatch>,
+    matched: Option<TextMatch>,
+) -> io::Result<bool> {
+    let count = page.names.len() + page.files.len();
+    let adding = usize::from(named.is_some()) + usize::from(matched.is_some());
+    let bytes = named
+        .as_ref()
+        .map(serde_json::to_vec)
+        .transpose()?
+        .map_or(0, |row| row.len())
+        + matched
+            .as_ref()
+            .map(serde_json::to_vec)
+            .transpose()?
+            .map_or(0, |row| row.len());
+    let reason = if count > 0 && count + adding > match_limit {
+        Some("matches")
+    } else if count > 0 && *result_bytes + bytes > STANDARD_RESULT_BYTES {
+        Some("results")
+    } else {
+        None
+    };
+    if let Some(reason) = reason {
+        frame.after = previous;
+        frame.batch.clear();
+        frame.eof = false;
+        page.coverage.visited_entries -= 1;
+        page.coverage.stopped_by = Some(reason);
+        return Ok(false);
+    }
+    *result_bytes += bytes;
+    page.names.extend(named);
+    page.files.extend(matched);
+    Ok(true)
+}
+
+fn read_standard_text(
+    file: File,
+    metadata: &Metadata,
+    path: &str,
+    needle: &str,
+    measured: &mut SearchPage,
+) -> io::Result<Option<TextMatch>> {
+    let mut bytes = Vec::with_capacity(metadata.len() as usize);
+    if (&file)
+        .take(metadata.len() + 1)
+        .read_to_end(&mut bytes)
+        .is_err()
+    {
+        measured.coverage.unreadable += 1;
+        return Ok(None);
+    }
+    if bytes.len() as u64 != metadata.len() || !same(metadata, &file.metadata()?) {
+        measured.coverage.changed += 1;
+        return Ok(None);
+    }
+    measured.scanned_files = 1;
+    measured.coverage.scanned_bytes = bytes.len();
+    let Some(text) = decode_text(&bytes, Path::new(path)) else {
+        measured.coverage.binary += 1;
+        return Ok(None);
+    };
+    for (line, body) in text.lines().enumerate() {
+        let lower = body.to_lowercase();
+        if let Some(at) = lower.find(needle) {
+            return Ok(Some(TextMatch {
+                path: path.into(),
+                line: line as u64 + 1,
+                preview: match_preview(body, lower[..at].chars().count(), needle.chars().count()),
+                size_bytes: Some(metadata.len()),
+                updated_at: Some(date(metadata.modified()?)),
+            }));
+        }
+    }
+    Ok(None)
+}
+
 fn match_preview(text: &str, at: usize, length: usize) -> String {
     let start = at.saturating_sub(80);
     let nearby = text
