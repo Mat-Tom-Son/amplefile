@@ -3,6 +3,30 @@ use std::{fs, io, os::unix::fs::symlink, path::PathBuf};
 use tempfile::tempdir;
 
 #[test]
+fn standard_search_skips_large_and_known_binary_contents_but_finds_their_names() -> io::Result<()> {
+    use amplefile_core::search_standard_folder;
+    use std::io::Write;
+
+    let scratch = tempdir()?;
+    let state = scratch.path().join("state");
+    let root = scratch.path().join("folder");
+    fs::create_dir(&root)?;
+    fs::write(root.join("quasar.PDF"), b"quasar in fake PDF bytes")?;
+    let mut large = fs::File::create(root.join("quasar.log"))?;
+    large.write_all(b"quasar in the large log")?;
+    large.set_len(8 * 1024 * 1024 + 1)?;
+    let result = search_standard_folder(&state, &root, "quasar", &SearchOptions::default())?;
+    assert_eq!(result.names.len(), 2);
+    assert!(result.files.is_empty());
+    assert_eq!(result.scanned_files, 0);
+    let coverage = serde_json::to_value(result.coverage)?;
+    assert_eq!(coverage["binary"], 1);
+    assert_eq!(coverage["oversized"], 1);
+    assert_eq!(coverage["scannedBytes"], 0);
+    Ok(())
+}
+
+#[test]
 fn bounded_pages_find_names_and_split_content_without_crossing_private_boundaries() -> io::Result<()>
 {
     let tmp = tempdir()?;

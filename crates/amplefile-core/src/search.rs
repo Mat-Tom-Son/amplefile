@@ -72,6 +72,7 @@ pub struct SearchCoverage {
     hidden: u64,
     generated: u64,
     other_filesystem: u64,
+    oversized: u64,
     stopped_by: Option<&'static str>,
 }
 impl Serialize for SearchCoverage {
@@ -97,7 +98,7 @@ impl Serialize for SearchCoverage {
             keys.serialize_entry("hidden", &self.hidden)?;
             keys.serialize_entry("generated", &self.generated)?;
             keys.serialize_entry("otherFilesystem", &self.other_filesystem)?;
-            keys.serialize_entry("oversized", &0)?;
+            keys.serialize_entry("oversized", &self.oversized)?;
         } else {
             keys.serialize_entry("ignored", &self.ignored)?;
             keys.serialize_entry("names", &self.names)?;
@@ -608,6 +609,32 @@ fn scan(
     Ok(pos.offset >= full_size)
 }
 
+fn scan_candidate(page: &mut SearchPage, path: &str, meta: &Metadata) -> Option<Position> {
+    if page.coverage.standard {
+        let extension = Path::new(path).extension().and_then(|ext| ext.to_str())
+            .unwrap_or_default().to_ascii_lowercase();
+        if matches!(extension.as_str(),
+            "png" | "jpg" | "jpeg" | "gif" | "webp" | "heic" | "heif" | "tif" | "tiff" | "bmp"
+            | "ico" | "icns" | "raw" | "cr2" | "nef" | "dng" | "psd" | "mp3" | "m4a" | "aac"
+            | "wav" | "flac" | "ogg" | "opus" | "aiff" | "mp4" | "m4v" | "mov" | "avi" | "mkv"
+            | "webm" | "wmv" | "zip" | "gz" | "tgz" | "bz2" | "xz" | "zst" | "7z" | "rar"
+            | "tar" | "dmg" | "iso" | "pkg" | "deb" | "rpm" | "appimage" | "pdf" | "docx"
+            | "xlsx" | "pptx" | "doc" | "xls" | "ppt" | "odt" | "ods" | "odp" | "pages"
+            | "numbers" | "key" | "epub" | "exe" | "dll" | "so" | "dylib" | "o" | "a"
+            | "class" | "jar" | "wasm" | "pyc" | "node" | "sqlite" | "db" | "woff" | "woff2"
+            | "ttf" | "otf"
+        ) {
+            page.coverage.binary += 1;
+            return None;
+        }
+        if meta.len() > 8 * 1024 * 1024 {
+            page.coverage.oversized += 1;
+            return None;
+        }
+    }
+    Some(file_start(path, meta))
+}
+
 pub fn search_files(
     state: &Path,
     folder: &ConnectedFolder,
@@ -802,7 +829,7 @@ fn run_search(
                     if name.to_lowercase().contains(&needle) {
                         page.names.push(row(path_text(selected)?, &name, &m)?);
                     }
-                    cursor.current = Some(file_start(path_text(selected)?, &m));
+                    cursor.current = scan_candidate(&mut page, path_text(selected)?, &m);
                 }
                 DiskType::Symlink if !plain => {
                     first_visited = 1;
@@ -1004,7 +1031,7 @@ fn run_search(
                 if plain && name.to_lowercase().contains(&needle) {
                     page.names.push(row(text, &name, &m)?)
                 }
-                cursor.current = Some(file_start(text, &m));
+                cursor.current = scan_candidate(&mut page, text, &m);
             }
             DiskType::Symlink => page.coverage.symbolic_link += 1,
             _ => page.coverage.non_regular += 1,
