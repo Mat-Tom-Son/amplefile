@@ -66,14 +66,15 @@ mod linux {
             .or_else(|| env::var_os("HOME").map(|p| PathBuf::from(p).join(".local/share")))
             .ok_or_else(|| io::Error::other("Cannot locate the system Trash."))
     }
-    fn private(path: &Path) -> io::Result<()> {
+    fn ensure_trash_directory(path: &Path, home_trash: bool) -> io::Result<()> {
         match fs::DirBuilder::new().mode(0o700).create(path) {
             Ok(()) => {}
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
             Err(e) => return Err(e),
         }
         let m = fs::symlink_metadata(path)?;
-        if !m.is_dir() || m.uid() != rustix::process::getuid().as_raw() || m.mode() & 0o077 != 0 {
+        let forbidden = if home_trash { 0o022 } else { 0o077 };
+        if !m.is_dir() || m.uid() != rustix::process::getuid().as_raw() || m.mode() & forbidden != 0 {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 "The system Trash directory is not private.",
@@ -87,7 +88,8 @@ mod linux {
             .recursive(true)
             .mode(0o700)
             .create(&home)?;
-        let (trash, recorded) = if fs::metadata(&home)?.dev() == entry.dev {
+        let home_trash = fs::metadata(&home)?.dev() == entry.dev;
+        let (trash, recorded) = if home_trash {
             (home.join("Trash"), entry.path.clone())
         } else {
             let mut top = entry.path.parent().ok_or_else(conflict)?;
@@ -118,7 +120,7 @@ mod linux {
         let files = trash.join("files");
         let info = trash.join("info");
         for dir in [&trash, &files, &info] {
-            private(dir)?;
+            ensure_trash_directory(dir, home_trash)?;
         }
         if entry.path.starts_with(&trash) || trash.starts_with(&entry.path) {
             return Err(io::Error::new(

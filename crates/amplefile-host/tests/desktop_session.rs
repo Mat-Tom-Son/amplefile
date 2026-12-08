@@ -1079,6 +1079,40 @@ fn put_back_preserves_the_new_occupant_and_uses_the_released_copy_name() -> io::
 
 #[cfg(target_os = "linux")]
 #[test]
+fn move_to_trash_accepts_a_legacy_home_trash_with_readable_directories() -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = tempfile::tempdir()?;
+    let home = scratch.path().join("home");
+    let data = scratch.path().join("xdg-data");
+    let state = scratch.path().join("state");
+    let files = data.join("Trash/files");
+    let info = data.join("Trash/info");
+    fs::create_dir_all(&files)?;
+    fs::create_dir_all(&info)?;
+    for path in [data.join("Trash"), files.clone(), info.clone()] {
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755))?;
+    }
+    fs::create_dir(&home)?;
+    let source = home.join("report.txt");
+    fs::write(&source, b"recoverable bytes")?;
+    let (mut session, window, _) = start(&state, &home, &data)?;
+    window.window_action(WindowAction::Trash { paths: vec![source.clone()] })?;
+    assert!(!source.exists());
+    assert_eq!(fs::read(files.join("report.txt"))?, b"recoverable bytes");
+    assert!(info.join("report.txt.trashinfo").is_file());
+
+    fs::set_permissions(&files, fs::Permissions::from_mode(0o777))?;
+    fs::write(&source, b"keep original")?;
+    let refused = window.window_action(WindowAction::Trash { paths: vec![source.clone()] });
+    assert!(refused.is_err());
+    assert_eq!(fs::read(&source)?, b"keep original");
+    window.shutdown()?;
+    assert!(session.child.wait()?.success());
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn system_trash_connected_put_back_records_the_first_recreated_parent_and_empty_rechecks_contents()
 -> io::Result<()> {
     let scratch = tempfile::tempdir()?;
