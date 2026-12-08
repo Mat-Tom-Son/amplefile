@@ -1,15 +1,18 @@
-input click 1194 324
-sleep .45
-win=$(input window 'Customize Connected Folder' 325 64 630 672)
+access() { python3 "$PANEL_SCRIPT_DIR/atspi.py" "$@"; }
+access open-customize
+for _ in $(seq 1 40); do
+    if win=$(input window 'Customize Connected Folder' 325 64 630 672); then break; fi
+    sleep .1
+done
+test -n "$win"
 input focus "$win"
-input click 918 686 5
-input click 918 686 5
-input click 918 686 5
+access worker-instructions 'Summarize field notes'
 capture worker-fields
-input click 600 576
-input type 'Summarize field notes'
-input click 920 94
-sleep .6
+access close-customize
+for _ in $(seq 1 40); do
+    if ! input window 'Customize Connected Folder' >/dev/null; then break; fi
+    sleep .1
+done
 if input window 'Customize Connected Folder' >/dev/null; then
     echo 'Customize stayed open after a successful save.' >&2
     exit 1

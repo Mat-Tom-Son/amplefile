@@ -1,4 +1,5 @@
 import sys
+import time
 import pyatspi as at
 
 def descendants(parent):
@@ -37,6 +38,25 @@ elif scenario == "bad-role":
     assert retry.queryAction().doAction(0)
 elif scenario == "recovered-role":
     named("Role Purpose", at.ROLE_ENTRY)
+elif scenario == "open-customize":
+    assert named("Customize", at.ROLE_PUSH_BUTTON).queryAction().doAction(0)
+elif scenario == "open-place":
+    assert named(sys.argv[2], at.ROLE_PUSH_BUTTON).queryAction().doAction(0)
+elif scenario == "worker-instructions":
+    field = named("Instructions", at.ROLE_ENTRY)
+    assert field.queryComponent().grabFocus()
+    assert field.queryEditableText().setTextContents(sys.argv[2])
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        field.clearCache()
+        if (field.getState().contains(at.STATE_FOCUSED)
+                and field.queryText().getText(0, -1) == sys.argv[2]):
+            break
+        time.sleep(.05)
+    else:
+        raise AssertionError("Worker Instructions did not receive the focused edit")
+elif scenario == "close-customize":
+    assert named("Close Customize Connected Folder", at.ROLE_PUSH_BUTTON).queryAction().doAction(0)
 elif scenario == "root":
     assert not any(node.name == "Connect This Folder" for node in tree)
     assert named("Set Up AI…", at.ROLE_PUSH_BUTTON)
