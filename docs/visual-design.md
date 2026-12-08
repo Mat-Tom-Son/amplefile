@@ -11,7 +11,7 @@ is independent of the brand colors.
 
 The native [appearance module](../crates/amplefile-desktop/src/appearance.rs) and
 [theme tokens](../crates/amplefile-desktop/src/appearance/theme.rs) resolve the
-window, sidebar, panel, card, text, border, and button colors. Original uses a
+window, sidebar, panel, card, text, border, and button colors. Settings and the modal dialogs take their colors from the same roles. Original uses a
 white window and light gray sidebar in Light and a charcoal window and lighter
 sidebar in Dark. A focused file selection uses `#0a64d6` with white text at
 the default accent setting. Selection has a gray treatment when the listing

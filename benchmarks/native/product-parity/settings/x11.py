@@ -11,11 +11,33 @@ def api(library, name, result, *args):
     f = getattr(library, name)
     f.restype, f.argtypes = result, args
     return f
+
+
+class XError(C.Structure):
+    _fields_ = [
+        ("type", I), ("display", P), ("resource_id", W), ("serial", W),
+        ("code", C.c_ubyte), ("request", C.c_ubyte), ("minor", C.c_ubyte),
+    ]
+
+
+ErrorHandler = C.CFUNCTYPE(I, P, C.POINTER(XError))
+
+
+@ErrorHandler
+def handle_x_error(_, event):
+    # A window can disappear between observation and cleanup.
+    if event.contents.code != 3:
+        print(f"X11 error {event.contents.code} in request {event.contents.request}", file=sys.stderr)
+    return 0
+
+
+api(L, "XSetErrorHandler", P, ErrorHandler)(handle_x_error)
 display = api(L, "XOpenDisplay", P, S)(None)
 assert display and os.environ["DISPLAY"] != ":0"
 root = api(L, "XDefaultRootWindow", W, P)(display)
 query = api(L, "XQueryTree", I, P, W, C.POINTER(W), C.POINTER(W), C.POINTER(C.POINTER(W)), C.POINTER(U))
 focus = api(L, "XSetInputFocus", I, P, W, I, W)
+get_focus = api(L, "XGetInputFocus", I, P, C.POINTER(W), C.POINTER(I))
 move_resize = api(L, "XMoveResizeWindow", I, P, W, I, I, U, U)
 raise_ = api(L, "XRaiseWindow", I, P, W)
 sync = api(L, "XSync", I, P, I)
@@ -39,13 +61,22 @@ def viewable(win):
     a = Attributes()
     return get_attributes(display, win, C.byref(a)) and a.map_state == 2 and a.width > 200
 
+def focused_window():
+    window, revert = W(), I()
+    get_focus(display, C.byref(window), C.byref(revert))
+    return window.value
+
+def title(win):
+    return subprocess.run(["xprop", "-id", str(win), "WM_NAME"],
+                          capture_output=True, text=True, check=False).stdout
+
 def windows():
     rr, parent, children, count = W(), W(), C.POINTER(W)(), U()
     query(display, root, C.byref(rr), C.byref(parent), C.byref(children), C.byref(count))
     ids = [children[i] for i in range(count.value)]
     if children:
         free(children)
-    return [(win, subprocess.getoutput(f"xprop -id {win} WM_NAME")) for win in ids if viewable(win)]
+    return [(win, title(win)) for win in ids if viewable(win)]
 def wait_window(title):
     for _ in range(120):
         for win, prop in reversed(windows()):
