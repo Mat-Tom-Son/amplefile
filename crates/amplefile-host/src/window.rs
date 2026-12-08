@@ -142,8 +142,7 @@ fn denied(msg: &str) -> io::Error {
     io::Error::new(io::ErrorKind::PermissionDenied, msg)
 }
 fn relative<'a>(folder: &ConnectedFolder, path: &'a Path) -> io::Result<&'a Path> {
-    path.strip_prefix(&folder.root)
-        .map_err(|_| denied("The item is outside this Connected Folder."))
+    folder.relative_path(path)
 }
 fn selection(paths: &[PathBuf]) -> io::Result<Vec<Entry>> {
     if paths.is_empty() {
@@ -207,7 +206,7 @@ impl Server {
                 Ok(None)
             }
             Some(folder) => {
-                if children && reg.folders().iter().any(|f| f.root.starts_with(path)) {
+                if children && reg.folders().iter().any(|f| f.occupies(path, true)) {
                     return Err(denied(
                         "A Connected Folder occupies this path. Disconnect it before moving its folder.",
                     ));

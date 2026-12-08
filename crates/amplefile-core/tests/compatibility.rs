@@ -640,3 +640,54 @@ fn reconnecting_a_released_written_registration_keeps_its_history_key() -> io::R
     );
     Ok(())
 }
+
+#[test]
+fn linked_registration_uses_the_chosen_path_and_migrates_preview_history() -> io::Result<()> {
+    use sha2::{Digest, Sha256};
+    let fixture = tempdir()?;
+    let storage = mkdir(fixture.path(), "Storage");
+    let alias = fixture.path().join("via-link");
+    symlink(&storage, &alias)?;
+
+    let fresh_state = fixture.path().join("fresh-profile");
+    let fresh = mkdir(&alias, "Fresh");
+    let folder = Registry::connect(&fresh_state, &fresh)?;
+    let digest = Sha256::new()
+        .chain_update(b"AmpleFile:connected-folder-id:v1\0")
+        .chain_update(fresh.as_os_str().as_encoded_bytes())
+        .finalize();
+    assert_eq!(folder.id, format!("space-{}", &format!("{digest:x}")[..16]));
+    assert_eq!(folder.name, "Fresh");
+    assert_eq!(folder.root, fresh);
+
+    let state = fixture.path().join("preview-profile");
+    let physical = mkdir(&storage, "Project");
+    let written = alias.join("Project");
+    fs::write(physical.join("notes.txt"), "in History")?;
+    let old = Registry::connect(&state, &physical)?;
+    let captured = amplefile_core::save_checkpoint(&state, &old, Some("Before migration"))?;
+    let migrated = Registry::connect(&state, &written)?;
+    assert_eq!(migrated.id, old.id);
+    assert_eq!(migrated.root, written);
+    assert!(list_checkpoints(&state, &physical)?.is_empty());
+    assert_eq!(
+        list_checkpoints(&state, &written)?[0].checkpoint_id,
+        captured.checkpoint.checkpoint_id
+    );
+    let reg = Registry::load(&state)?;
+    assert_eq!(reg.context(&physical).map(|f| &f.id), Some(&old.id));
+    assert_eq!(Registry::connect(&state, &physical)?.root, written);
+    assert!(amplefile_core::assert_plain_path(&state, &storage, true).is_err());
+    let from = physical.join("notes.txt");
+    let pin = fs::metadata(&from)?;
+    use std::os::unix::fs::MetadataExt;
+    amplefile_core::move_path(
+        &state,
+        &from,
+        &written.join("renamed.txt"),
+        pin.dev(),
+        pin.ino(),
+    )?;
+    assert_eq!(fs::read(written.join("renamed.txt"))?, b"in History");
+    Ok(())
+}

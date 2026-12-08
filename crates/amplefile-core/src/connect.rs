@@ -158,12 +158,13 @@ impl Registry {
             Some(info) if info.is_dir() => {}
             _ => return Err(missing()),
         }
-        let root = usual_root(&fs::canonicalize(&folder)?);
+        let root = usual_root(&folder);
+        let physical = usual_root(&fs::canonicalize(&root)?);
         let dir = root_dir_no_link(&root)?;
         let pinned = unix::fstat(&dir)?;
         let moved = || invalid("The Connected Folder registration changed.");
         let verify = |path: &Path| -> io::Result<()> {
-            if fs::canonicalize(path).is_ok_and(|resolved| usual_root(&resolved) == root)
+            if fs::canonicalize(path).is_ok_and(|resolved| usual_root(&resolved) == physical)
                 && root_dir_no_link(path)
                     .and_then(|current| Ok(unix::fstat(current)?))
                     .is_ok_and(|current| {
@@ -176,14 +177,14 @@ impl Registry {
             }
         };
         let state = usual_root(&projected_path(state)?);
-        if root.to_str().is_none() || path_reserved(&folder) || path_reserved(&root) {
+        if root.to_str().is_none() || path_reserved(&root) || path_reserved(&physical) {
             return Err(invalid(
                 "Choose a content folder outside AmpleFile application data.",
             ));
         }
         // Allow a linked descendant of a managed folder only if that managed
         // ancestor is present in this registry.
-        if state.starts_with(&root) || (!state.exists() && root.starts_with(&state)) {
+        if state.starts_with(&physical) || (!state.exists() && physical.starts_with(&state)) {
             return Err(invalid(STATE_OVERLAP));
         }
         fs::DirBuilder::new()
@@ -197,20 +198,24 @@ impl Registry {
         let existing = data
             .connected_folders
             .iter()
-            .find(|f| f.root == folder)
-            .or_else(|| data.connected_folders.iter().find(|f| f.root == root));
-        if !separated(&root, &state, &data.connected_folders)
+            .find(|f| f.root == root)
+            .or_else(|| {
+                data.connected_folders.iter().find(|f| {
+                    fs::canonicalize(&f.root).is_ok_and(|path| usual_root(&path) == physical)
+                })
+            });
+        if !separated(&physical, &state, &data.connected_folders)
             && !existing.is_some_and(|f| f.location.storage == "managed")
         {
             return Err(invalid(STATE_OVERLAP));
         }
         if data.pending_removals.iter().any(|r| {
-            root != r.connected_folder_root
-                && folder != r.connected_folder_root
+            physical != r.connected_folder_root
+                && root != r.connected_folder_root
                 && r.storage == "managed"
                 && r.folder_disposition.as_deref() != Some("preserve")
-                && (root.starts_with(&r.connected_folder_root)
-                    || folder.starts_with(&r.connected_folder_root))
+                && (physical.starts_with(&r.connected_folder_root)
+                    || root.starts_with(&r.connected_folder_root))
         }) {
             return Err(io::Error::new(
                 io::ErrorKind::AlreadyExists,
@@ -220,7 +225,7 @@ impl Registry {
         if data
             .pending_removals
             .iter()
-            .any(|r| root == r.connected_folder_root || folder == r.connected_folder_root)
+            .any(|r| physical == r.connected_folder_root || root == r.connected_folder_root)
         {
             return Err(invalid(REMOVAL_PENDING));
         }
@@ -228,17 +233,18 @@ impl Registry {
         if let Some(existing) = existing {
             verify(&existing.root)?;
         }
-        let metadata = if existing.is_some_and(|existing| existing.root != root) {
-            child_dir(&dir, ".amplefile").map_err(|_| moved())?
-        } else {
-            ensure_dir_at(&dir, ".amplefile")?
-        };
+        let metadata =
+            if existing.is_some_and(|existing| existing.root != physical || root != physical) {
+                child_dir(&dir, ".amplefile").map_err(|_| moved())?
+            } else {
+                ensure_dir_at(&dir, ".amplefile")?
+            };
         let manifest = manifest_document(&metadata)?;
         if let Some(existing) = existing {
             // An old written alias can resolve to a different directory even
             // before Connect starts. Only the matching portable identity
             // authorizes repairing that kind of registration.
-            if existing.root != root
+            if (existing.root != physical || root != physical)
                 && !manifest
                     .as_ref()
                     .and_then(|value| identity_from(value.clone()).ok())
@@ -256,8 +262,19 @@ impl Registry {
             }
             verify(&folder)?;
             verify(&existing.root)?;
-            write_registered_identity(&metadata, existing, manifest)?;
-            return Ok((existing.clone(), false));
+            let mut existing = existing.clone();
+            // A preview registration may have discarded the spelling chosen by
+            // the person. Reconnect through that spelling to recover it.
+            if existing.location.storage == "linked"
+                && existing.root == physical
+                && root != physical
+            {
+                relocate(&state_dir, &existing.root, &root, &existing.id)?;
+                existing.root = root;
+                save_registration(&state_dir, &mut raw, &existing)?;
+            }
+            write_registered_identity(&metadata, &existing, manifest)?;
+            return Ok((existing, false));
         }
         let portable = manifest.clone().and_then(|value| identity_from(value).ok());
         let now =
@@ -318,30 +335,37 @@ impl Registry {
         } else {
             publish_identity(&metadata, &folder)?;
         }
-        let record = serde_json::to_value(&folder)?;
-        let rows = raw["connectedFolders"]
-            .as_array_mut()
-            .ok_or_else(|| invalid("Invalid registry."))?;
-        if let Some(row) = rows.iter_mut().find(|f| f["id"] == folder.id) {
-            row.as_object_mut()
-                .ok_or_else(|| invalid("Invalid Connected Folder registration."))?
-                .extend(
-                    record
-                        .as_object()
-                        .ok_or_else(|| invalid("Invalid Connected Folder record."))?
-                        .clone(),
-                );
-        } else {
-            rows.push(record);
-        }
-        // If power is lost between these atomic publications, the deterministic
-        // retry adopts the intact portable identity and relocation marker.
-        atomic_json(&state_dir, REGISTRY, &raw, true)?;
+        // Retry adopts the intact portable identity and relocation marker.
+        save_registration(&state_dir, &mut raw, &folder)?;
         if portable.is_none() {
             let _ = crate::appearance::give_starting_accent(&state, &state_dir, &folder.id);
         }
         Ok((folder, portable.is_none()))
     }
+}
+
+fn save_registration(
+    state_dir: &OwnedFd,
+    raw: &mut Value,
+    folder: &ConnectedFolder,
+) -> io::Result<()> {
+    let record = serde_json::to_value(folder)?;
+    let rows = raw["connectedFolders"]
+        .as_array_mut()
+        .ok_or_else(|| invalid("Invalid registry."))?;
+    if let Some(row) = rows.iter_mut().find(|f| f["id"] == folder.id) {
+        row.as_object_mut()
+            .ok_or_else(|| invalid("Invalid Connected Folder registration."))?
+            .extend(
+                record
+                    .as_object()
+                    .ok_or_else(|| invalid("Invalid Connected Folder record."))?
+                    .clone(),
+            );
+    } else {
+        rows.push(record);
+    }
+    atomic_json(state_dir, REGISTRY, raw, true)
 }
 
 fn manifest_document(dir: &OwnedFd) -> io::Result<Option<Value>> {
@@ -422,6 +446,12 @@ pub(crate) fn ensure_identity(root: &OwnedFd, folder: &ConnectedFolder) -> io::R
     match manifest_document(&dir)?.and_then(|value| identity_from(value).ok()) {
         Some(identity) if identity.id == folder.id => Ok(()),
         Some(_) => Err(invalid("The portable Connected Folder identity changed.")),
+        None if folder.location.storage == "linked"
+            && fs::canonicalize(&folder.root)
+                .is_ok_and(|path| usual_root(&path) != folder.root) =>
+        {
+            Err(invalid("The Connected Folder registration changed."))
+        }
         None => publish_identity(&dir, folder),
     }
 }

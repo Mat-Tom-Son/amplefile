@@ -265,12 +265,14 @@ impl Scope {
         {
             return Err(invalid("Connected Folder ownership is changing."));
         }
+        let physical = folder.root.canonicalize()?;
         let nested: Vec<PathBuf> = raw
             .connected_folders
             .iter()
             .filter_map(|f| {
-                f.root
-                    .strip_prefix(&folder.root)
+                let nested_root = f.root.canonicalize().ok()?;
+                nested_root
+                    .strip_prefix(&physical)
                     .ok()
                     .filter(|p| !p.as_os_str().is_empty())
                     .map(Path::to_owned)
@@ -305,6 +307,11 @@ impl Scope {
             agent_chats: false,
         })
     }
+    fn physical_relative<'a>(&self, path: &'a Path) -> io::Result<&'a Path> {
+        path.strip_prefix(self.path.canonicalize()?)
+            .map_err(io::Error::other)
+    }
+
     fn check_nested(&self, path: &Path, whole: bool) -> io::Result<()> {
         let conflict = |message| io::Error::new(io::ErrorKind::WouldBlock, message);
         for nested in &self.nested {

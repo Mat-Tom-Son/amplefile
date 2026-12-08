@@ -125,6 +125,27 @@ pub struct ConnectedFolder {
     pub updated_at: String,
 }
 
+impl ConnectedFolder {
+    fn physical_root(&self) -> io::Result<PathBuf> {
+        fs::canonicalize(&self.root).map(|path| usual_root(&path))
+    }
+
+    /// Interpret a registered spelling or a path already resolved by the
+    /// caller. A leaf link still names an entry in its containing folder.
+    pub fn relative_path<'a>(&self, path: &'a Path) -> io::Result<&'a Path> {
+        if let Ok(relative) = path.strip_prefix(&self.root) {
+            return Ok(relative);
+        }
+        path.strip_prefix(self.physical_root()?)
+            .map_err(|_| invalid("The item is outside this Connected Folder."))
+    }
+
+    pub fn occupies(&self, path: &Path, descendants: bool) -> bool {
+        let contains = |root: &Path| root == path || descendants && root.starts_with(path);
+        contains(&self.root) || self.physical_root().is_ok_and(|root| contains(&root))
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Removal {
@@ -224,7 +245,10 @@ impl Registry {
             .iter()
             .filter(|f| {
                 f.location.storage == "managed"
-                    || separated(&f.root, &state, &data.connected_folders)
+                    || f.physical_root().is_ok_and(|root| {
+                        !crate::folder::path_reserved(&root)
+                            && separated(&root, &state, &data.connected_folders)
+                    })
             })
             .map(|f| f.id.clone())
             .collect();
@@ -249,8 +273,9 @@ impl Registry {
         let path = usual_root(cwd);
         self.folders
             .iter()
-            .filter(|f| path.starts_with(&f.root))
-            .max_by_key(|f| f.root.components().count())
+            .filter_map(|folder| Some((folder, folder.relative_path(&path).ok()?)))
+            .min_by_key(|(_, relative)| relative.components().count())
+            .map(|(folder, _)| folder)
     }
     pub fn select(&self, selector: &str) -> io::Result<&ConnectedFolder> {
         if let Some(folder) = self.folders.iter().find(|f| f.id == selector) {
@@ -271,7 +296,7 @@ impl Registry {
         }
         if Path::new(selector).is_absolute() {
             let root = usual_root(Path::new(selector));
-            if let Some(folder) = self.folders.iter().find(|f| f.root == root) {
+            if let Some(folder) = self.folders.iter().find(|f| f.occupies(&root, false)) {
                 return Ok(folder);
             }
         }
@@ -281,7 +306,12 @@ impl Registry {
         ))
     }
     pub fn parent(&self, folder: &ConnectedFolder) -> Option<&ConnectedFolder> {
-        folder.root.parent().and_then(|parent| self.context(parent))
+        folder
+            .physical_root()
+            .ok()
+            .as_deref()
+            .and_then(Path::parent)
+            .and_then(|parent| self.context(parent))
     }
 }
 

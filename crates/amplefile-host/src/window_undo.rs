@@ -268,9 +268,8 @@ impl Tokens {
                 if from.owner.as_deref() != Some(&folder.id) {
                     continue;
                 }
-                let Some(Some(stamp)) = from
-                    .path
-                    .strip_prefix(&folder.root)
+                let Some(Some(stamp)) = folder
+                    .relative_path(&from.path)
                     .ok()
                     .and_then(|p| g.observed(p))
                 else {
@@ -314,7 +313,7 @@ impl Tokens {
                 (Step::History(f, guard), OriginalEvidence::History(old))
                     if f.id == folder.id && f.root == folder.root =>
                 {
-                    if let Ok(p) = pin.path.strip_prefix(&f.root) {
+                    if let Ok(p) = f.relative_path(&pin.path) {
                         guard.replace_exact(p, old, stamp);
                     }
                 }
@@ -642,14 +641,14 @@ impl Server {
                     .expect("The current step was borrowed from the front of this plan");
                 if let (Step::History(folder, before), Step::History(_, after)) = (&step, &next) {
                     withdrawn_entries.extend(carry.into_iter().filter(|pin| {
-                        pin.path
-                            .strip_prefix(&folder.root)
+                        folder
+                            .relative_path(&pin.path)
                             .ok()
                             .and_then(|p| after.observed(p))
                             == Some(None)
                     }));
                     for pin in &plan.withdrawn_entries {
-                        let Ok(rel) = pin.path.strip_prefix(&folder.root) else {
+                        let Ok(rel) = folder.relative_path(&pin.path) else {
                             continue;
                         };
                         if before.observed(rel) != Some(None) {
@@ -684,7 +683,7 @@ impl Server {
                         };
                         if let Some(p) = removed
                             && p.owner.as_deref() == Some(&folder.id)
-                            && let Ok(rel) = p.path.strip_prefix(&folder.root)
+                            && let Ok(rel) = folder.relative_path(&p.path)
                         {
                             guard.mark_removed(rel);
                         }
@@ -770,7 +769,7 @@ impl Server {
                     let d = core::delete_entry(
                         &self.root,
                         f,
-                        at.path.strip_prefix(&f.root).map_err(io::Error::other)?,
+                        f.relative_path(&at.path)?,
                         &receipt.to_string(),
                     )?;
                     if let Some(id) = d.recovery["entryId"].as_str() {

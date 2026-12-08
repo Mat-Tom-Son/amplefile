@@ -527,11 +527,7 @@ impl<'a> Endpoint<'a> {
                 "The item has different written and resolved Connected Folder ownership.",
             ));
         }
-        if registry
-            .folders()
-            .iter()
-            .any(|f| f.root == path || whole && f.root.starts_with(&path))
-        {
+        if registry.folders().iter().any(|f| f.occupies(&path, whole)) {
             return Err(invalid(
                 "Disconnect the contained Connected Folder before moving it.",
             ));
@@ -562,10 +558,7 @@ impl<'a> Endpoint<'a> {
             return Err(invalid("A transfer's parent folder changed."));
         }
         if let Some(scope) = &self.scope {
-            let rel = self
-                .path
-                .strip_prefix(&scope.path)
-                .map_err(io::Error::other)?;
+            let rel = scope.physical_relative(&self.path)?;
             check_parent(scope, &self.dir, rel, &scope.id)?;
             scope.contains(rel)
         } else {

@@ -448,7 +448,7 @@ impl Planner<'_> {
             .registry
             .folders()
             .iter()
-            .any(|f| f.root.starts_with(key.join(base)));
+            .any(|f| f.occupies(&key.join(base), true));
         if protected && action != ConflictChoice::Skip {
             action = ConflictChoice::KeepBoth;
         }
@@ -745,10 +745,7 @@ impl Staged {
             pin.same_entry(&dest.dir, &dest.name)?;
             let record = if let Some(scope) = &dest.scope {
                 let folder = reg.select(&scope.id)?;
-                let relative = dest
-                    .path
-                    .strip_prefix(&scope.path)
-                    .map_err(io::Error::other)?;
+                let relative = scope.physical_relative(&dest.path)?;
                 let r = super::super::recovery::delete_pinned(
                     state,
                     folder,
@@ -916,10 +913,7 @@ impl Staged {
         if self.unit.source_owner.as_deref() != Some(&owner.id) {
             return Err(invalid("The source Connected Folder changed."));
         }
-        let path = source
-            .path
-            .strip_prefix(&owner.path)
-            .map_err(io::Error::other)?;
+        let path = owner.physical_relative(&source.path)?;
         let pin = self.unit.source_pin;
         super::super::recovery::delete_pinned(
             state,
@@ -1025,10 +1019,7 @@ fn capture_departures<'a>(
         if let Some(scope) = &source.scope
             && target.scope.as_ref().is_none_or(|f| f.id != scope.id)
         {
-            let rel = source
-                .path
-                .strip_prefix(&scope.path)
-                .map_err(io::Error::other)?;
+            let rel = scope.physical_relative(&source.path)?;
             leaving
                 .entry(scope.id.clone())
                 .or_default()
@@ -1107,13 +1098,10 @@ fn finish_arrivals(
             ) else {
                 continue;
             };
-            let to = relative(landed.strip_prefix(&owner.root).map_err(io::Error::other)?)?;
+            let to = relative(owner.relative_path(landed)?)?;
             let (delete, moves) = affected.entry(owner.id.clone()).or_default();
             if item.moved && item.owner.as_deref() == Some(&owner.id) {
-                let path = item
-                    .source
-                    .strip_prefix(&owner.root)
-                    .map_err(io::Error::other)?;
+                let path = owner.relative_path(&item.source)?;
                 moves.push(json!({"fromPath":to,"toPath":relative(path)?}));
             } else {
                 delete.push(to.into());
