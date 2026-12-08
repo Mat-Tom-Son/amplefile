@@ -1,0 +1,35 @@
+{
+  "finding": "FE-PANEL-047",
+  "window": [
+    1280,
+    800
+  ],
+  "desktopSha256": "c77ba7198cdcc74ba1cfc285377657d4f720d8af266ffdc4d6bde0065ef9ed95",
+  "states": {
+    "attention-before": {
+      "visible": [
+        "Brief Review",
+        "New Chat"
+      ],
+      "sha256": "9d1fc5c53b878372842adff1d42a27ac1eda4b41e8b00869e771f84dff201641"
+    },
+    "attention-held": {
+      "visible": [
+        "Brief Review",
+        "New Chat"
+      ],
+      "sha256": "ae7ab50b65607009a70145d3a4f8d6988308090504d40c620edfcbf2c30ebb37"
+    },
+    "attention-reordered": {
+      "visible": [
+        "Brief Review",
+        "New Chat"
+      ],
+      "sha256": "3a71273c8c518eecca65a82775b06aaec94cf744541d7c5926b41288e60bfc4d"
+    }
+  },
+  "attention": {
+    "heldWhileHovered": true,
+    "questionFirstAfterPointerLeft": true
+  }
+}

@@ -206,6 +206,19 @@ impl FileManager {
         if self.special.is_some() {
             return self.recents_info();
         }
+        if let Some((path, kind)) = self.search.inspected_path() {
+            return self.entry_info(
+                &FileEntry {
+                    name: places::folder_name(path),
+                    path: path.to_owned(),
+                    kind,
+                    size_bytes: None,
+                    modified: None,
+                },
+                width,
+                cx,
+            );
+        }
         if self.selected.len() > 1 {
             return self.selection_info();
         }
@@ -388,17 +401,46 @@ impl FileManager {
                         .child(caption(self.child_meta(&child))),
                 )
                 .children(self.child_links(cx));
-            if let Some((task,key))=&child.native {
-                let current=self.chat.turns.iter().find(|t|t.request.id==*task).and_then(|t|t.native_children.iter().find(|n|n.id==*key));
-                let mut steps=column().id("native-child-steps").flex_1().min_h_0().overflow_y_scroll().p(px(12.)).gap(px(9.));
-                if let Some(current)=current{
-                    if !current.prompt.is_empty(){steps=steps.child(caption("Assignment")).child(current.prompt.clone());}
-                    for step in &current.steps{steps=steps.child(caption(step.title.clone())).child(step.text.clone());}
-                    if current.steps.is_empty(){steps=steps.child(caption("No steps recorded yet."));}
-                }else{steps=steps.child(caption(if self.chat.opening{"Loading Chat…"}else{"No steps recorded yet."}));}
-                view=view.child(steps).children(self.interaction_form(window,cx));
-            }else{
-                view=view.child(self.transcript(window,cx)).children(self.question_cards(cx));
+            if let Some((task, key)) = &child.native {
+                let current = self
+                    .chat
+                    .turns
+                    .iter()
+                    .find(|t| t.request.id == *task)
+                    .and_then(|t| t.native_children.iter().find(|n| n.id == *key));
+                let mut steps = column()
+                    .id("native-child-steps")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .p(px(12.))
+                    .gap(px(9.));
+                if let Some(current) = current {
+                    if !current.prompt.is_empty() {
+                        steps = steps
+                            .child(caption("Assignment"))
+                            .child(current.prompt.clone());
+                    }
+                    for step in &current.steps {
+                        steps = steps
+                            .child(caption(step.title.clone()))
+                            .child(step.text.clone());
+                    }
+                    if current.steps.is_empty() {
+                        steps = steps.child(caption("No steps recorded yet."));
+                    }
+                } else {
+                    steps = steps.child(caption(if self.chat.opening {
+                        "Loading Chat…"
+                    } else {
+                        "No steps recorded yet."
+                    }));
+                }
+                view = view
+                    .child(steps)
+                    .children(self.interaction_form(window, cx));
+            } else {
+                view = view.child(self.transcript(window, cx));
             }
             return view.child(div().px(px(12.)).py(px(8.)).child(caption(if depth {
                 "Follow up in the original Chat."
@@ -418,11 +460,9 @@ impl FileManager {
                 view = view.child(frame.page.apply(info.child(content).children(connect)));
             }
             PanelTab::Chat => {
-                view = view.children(self.child_links(cx)).child(frame.page.apply(self.transcript(window, cx)));
-                view = view.children(self.work_progress(cx));
-                if let Some(cards) = self.question_cards(cx) {
-                    view = view.child(cards);
-                }
+                view = view
+                    .children(self.child_links(cx))
+                    .child(frame.page.apply(self.transcript(window, cx)));
             }
             PanelTab::History => {
                 view = view.child(frame.page.apply(self.history_contents(cx)));

@@ -65,11 +65,13 @@ window size, including the modal file dialogs and live watched-folder state.
 
 ### File window and Worker Chats
 
-Drag the sidebar or panel edge to resize it. Double-click restores its default width. A focused divider also takes Left, Right, Shift with either arrow, Home, End and Enter. The app remembers the widths on this computer.
+Drag the sidebar or panel edge to resize it. Double-click restores its default width. A focused divider also takes Left, Right, Shift with either arrow, Home, End and Enter. The app remembers the widths on this computer. The window keeps the selected Info or History view when changing Connected Folders and when restoring its tabs.
+
+Info measures a selected folder automatically. Sizes are remembered for the current session. A partial measurement explains what it could count, and a failed measurement offers **Try Again**. [Info window checks](../benchmarks/native/product-parity/request-work/README.md)
 
 The **Standard Folders** heading opens the folder picker from its **+**. Added folders are saved in the preview profile. **Remove from Sidebar** returns tabs showing that folder to Home and leaves the folder and its files in place. The **Connected Folders** heading offers **New Connected Folder…** and **Connect Folder…**. A parent Connected Folder has a caret for its nested rows. Opening a nested Connected Folder reveals its parents.
 
-Search starts in the folder shown and remembers the scope in each tab. **All Connected Folders** searches names and file text one page per folder in each pass and identifies the Connected Folder for each result. Search keeps results from folders it can read if another folder is unavailable. **Best Matches** appears above ordinary results when Smart Search has ranked hits.
+Search starts in the folder shown and remembers the scope in each tab. **All Connected Folders** searches names and file text one page per folder in each pass and identifies the Connected Folder for each result. Search keeps results from folders it can read if another folder is unavailable. **Best Matches** appears above ordinary results when Smart Search has ranked hits. Select a file result to see it in Info. History shows versions for a file in the current Connected Folder. Double-click or press Return to open a result.
 
 In the bottom path bar, click a segment to copy its absolute path. Double-click a folder to open it, or use its context menu to open it in a new tab or window. **Go to Folder** (Ctrl+Shift+G on Linux) accepts folder and file paths. Tab completes a suggested path. Enter opens a folder or reveals a file.
 
@@ -77,7 +79,12 @@ Rename and New Connected Folder open in the file window with the Name field focu
 
 On Linux, a file’s **Open With** menu lists its associated applications with the default first and uses the desktop’s icon theme. **Other Application…** opens the system file picker for a desktop entry or executable. AmpleFile opens the selected file with the chosen application.
 
-An open Worker Chat shows its title, conversation and message box. Back returns to the Info or History view it opened from. The folder message box keeps its own draft while the Chat is open. The Chat title switches to another Chat in the same Connected Folder.
+An open Worker Chat shows its title, conversation and message box. Back returns to the Info or History view it opened from. The folder message box keeps its own draft while the Chat is open. The Chat title switches to another Chat in the same Connected Folder. Home, End, Page Up and Page Down move through the focused transcript. **Latest** returns to the newest reply after scrolling back.
+
+The transcript shows the request’s Work progress, including its checklist,
+delegated Workers and selected result files. When delegated results are ready
+for a manual follow-up, **Continue with Saved Results** starts the next turn
+of the same request. [Delegated request window journey](../benchmarks/native/product-parity/request-work/README.md)
 
 Type `@` to address other Workers. Nested Connected Folders come first, followed by containing folders and the remaining Workers. A Worker's Role purpose appears beneath its name and updates when the Role changes. Use the arrow keys to move through the choices, Return or Tab to insert one, and Escape to close the list. The originating Worker receives the named destinations and hands off the relevant parts. Shift+Return inserts a line break.
 

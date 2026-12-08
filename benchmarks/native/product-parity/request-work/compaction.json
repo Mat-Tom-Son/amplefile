@@ -1,0 +1,21 @@
+{
+  "finding": "FE-PANEL-053",
+  "window": [
+    1280,
+    800
+  ],
+  "states": {
+    "compact-unavailable": {
+      "visible": [
+        "Compact Chat"
+      ],
+      "sha256": "c49ed8b3c4cfcd4f3f9ba32aa367c6a6010d5d944edeb50c934c6be1954e890e"
+    },
+    "compacted": {
+      "visible": [
+        "Earlier messages were summarized"
+      ],
+      "sha256": "d9b50ceb6e2ccde1a1206f01c05cfa65876ebc5842db490e3b62543775b8da35"
+    }
+  }
+}

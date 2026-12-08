@@ -417,7 +417,7 @@ impl FileManager {
             && self.chat.running().is_none()
             && self.current_model_turn().is_some_and(|r| {
                 r.session_id.is_some()
-                    && r.request.harness.offers_compaction()
+                    && r.offers_compaction()
                     && self
                         .chat
                         .turns
@@ -433,7 +433,7 @@ impl FileManager {
             .current_model_turn()
             .filter(|turn| turn.session_id.is_some())
         {
-            if turn.request.harness.offers_compaction() {
+            if turn.offers_compaction() {
                 "Summarize earlier messages to free up context"
             } else {
                 "This harness does not offer compaction"

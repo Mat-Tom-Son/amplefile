@@ -1,0 +1,16 @@
+{
+  "finding": "FE-PANEL-133",
+  "window": [
+    1280,
+    800
+  ],
+  "states": {
+    "empty-chats": {
+      "visible": [
+        "Your Chats will appear here"
+      ],
+      "sha256": "7a03cd228890e10a7124f55264977b5ddb29bda031d5ab200bb22eae8ee641fc"
+    }
+  },
+  "settingsShortcutAbsent": true
+}

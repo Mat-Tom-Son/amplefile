@@ -79,13 +79,16 @@ impl EngineOperation {
         }
     }
 }
-impl crate::Harness {
-    /// Commands implemented by the installed adapter's compaction protocol.
-    pub fn offers_compaction(self) -> bool {
-        matches!(
-            self,
-            Self::ClaudeCode | Self::Codex | Self::Pi | Self::Copilot | Self::Antigravity
-        )
+impl crate::TurnRecord {
+    /// Native adapters implement a fixed protocol. ACP advertises commands for
+    /// each particular session.
+    pub fn offers_compaction(&self) -> bool {
+        match self.request.harness {
+            crate::Harness::Copilot | crate::Harness::Antigravity => {
+                self.advertised_compaction == Some(true)
+            }
+            crate::Harness::ClaudeCode | crate::Harness::Codex | crate::Harness::Pi => true,
+        }
     }
 }
 impl Engine {

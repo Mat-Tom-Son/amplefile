@@ -21,6 +21,7 @@ impl FileManager {
         self.chat
             .transcript
             .set_queued(self.chat.delivery.has_queued());
+        self.chat.transcript.set_work(self.has_request_progress());
         self.chat.transcript.update_appearance(&self.chat.turns);
         let focus = self.chat.transcript.focus.clone();
         let mut log = column()
@@ -29,19 +30,23 @@ impl FileManager {
             .min_h_0()
             .key_context("ChatTranscript")
             .track_focus(&focus)
-            .on_action(cx.listener(|this, _: &FirstMessage, _, cx| {
+            .on_action(cx.listener(|this, _: &FirstMessage, w, cx| {
+                this.chat.transcript.focus.focus(w);
                 this.chat.transcript.first();
                 cx.notify();
             }))
-            .on_action(cx.listener(|this, _: &LastMessage, _, cx| {
+            .on_action(cx.listener(|this, _: &LastMessage, w, cx| {
+                this.chat.transcript.focus.focus(w);
                 this.chat.transcript.end();
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &PageUpMessages, w, cx| {
+                this.chat.transcript.focus.focus(w);
                 this.chat.transcript.page(-w.viewport_size().height * 0.65);
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &PageDownMessages, w, cx| {
+                this.chat.transcript.focus.focus(w);
                 this.chat.transcript.page(w.viewport_size().height * 0.65);
                 cx.notify();
             }));
@@ -135,6 +140,12 @@ impl FileManager {
         let mut steps = None;
         let latest = index + 1 == self.chat.transcript.message_count();
         let text = match line {
+            Line::Work => {
+                return self
+                    .request_progress(cx)
+                    .map(|work| wrap.child(work).into_any_element())
+                    .unwrap_or_else(|| div().into_any_element());
+            }
             Line::Queued => {
                 return wrap
                     .children(self.chat.delivery.queued_message(cx))
@@ -148,9 +159,7 @@ impl FileManager {
                     }
                     Some("assistant_continuation") => {
                         return wrap
-                            .child(caption(
-                                "Continuing with results or questions from delegated work.",
-                            ))
+                            .child(caption(amplefile_engine::DELEGATED_FOLLOW_UP_NOTE))
                             .into_any_element();
                     }
                     _ => {}
@@ -176,6 +185,11 @@ impl FileManager {
             }
             Line::Prompt(i) => {
                 let t = &self.chat.turns[i];
+                if t.delegated_follow_up {
+                    return wrap
+                        .child(caption(amplefile_engine::DELEGATED_FOLLOW_UP_NOTE))
+                        .into_any_element();
+                }
                 chips = self.sent_attachment_chips(
                     t.attachments
                         .iter()

@@ -1,0 +1,22 @@
+{
+  "finding": "FE-PANEL-100",
+  "window": [
+    1280,
+    800
+  ],
+  "states": {
+    "partial-size": {
+      "visible": [
+        "At least 4.0 KB",
+        "More than 2 items"
+      ],
+      "sha256": "f5389f11ef7477213503066d31fe73a84da2555296b65d92f9d7d4ba5068ba07"
+    },
+    "partial-size-detail": {
+      "visible": [
+        "Some items couldn't be read"
+      ],
+      "sha256": "bcd1a51a9de466f09ec43b77b289aeacfaceebab31266fa08c9f576c33d24721"
+    }
+  }
+}

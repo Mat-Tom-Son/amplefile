@@ -327,6 +327,18 @@ impl Wire {
             }
         }
     }
+    pub fn record_acp_compaction(&self) -> io::Result<()> {
+        if let Some((session, offered)) = &self.acp_compaction
+            && self.session.as_deref() == Some(session.as_str())
+            && let Some((engine, turn)) = &self.turn
+        {
+            engine.update(*turn, false, |record| {
+                record.advertised_compaction = Some(*offered);
+            })?;
+        }
+        Ok(())
+    }
+
     pub fn handle_server_request(&mut self, value: &Value) -> io::Result<()> {
         let params = &value["params"];
         if value["method"] == "session/update"
@@ -339,6 +351,7 @@ impl Wire {
                 .iter()
                 .any(|command| matches!(command["name"].as_str(), Some("compact" | "/compact")));
             self.acp_compaction = Some((id.to_owned(), offered));
+            self.record_acp_compaction()?;
         }
         if self.interaction(value)? {
             return Ok(());

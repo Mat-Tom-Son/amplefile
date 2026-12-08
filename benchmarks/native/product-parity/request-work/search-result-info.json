@@ -1,0 +1,22 @@
+{
+  "finding": "FE-PANEL-104",
+  "window": [
+    1280,
+    800
+  ],
+  "states": {
+    "search-result-info": {
+      "visible": [
+        "sample.txt",
+        "5.0 KB"
+      ],
+      "sha256": "ce7529b5e542b51db6496a01efee86d2c917f12737d2d2a0ca9b777898ce705b"
+    },
+    "search-result-history": {
+      "visible": [
+        "Versions"
+      ],
+      "sha256": "b10cc954da03e749a87639723e281c384950d6773602768a9d64ec35db91d2a9"
+    }
+  }
+}

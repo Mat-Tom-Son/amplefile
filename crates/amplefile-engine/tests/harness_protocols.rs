@@ -619,6 +619,7 @@ fn peer(mode: &str) {
                     "options":[{"name":"Small","value":"small"}]}]}),
                 );
             }
+            Some("session/set_config_option") => response(id, json!({})),
             Some("session/prompt") => {
                 if text == "/compact" {
                     assert!(!Path::new("no-acp-compaction").exists());
@@ -2416,6 +2417,7 @@ fn attachments_suite() {
         let done = wait(&e, task.request.id, |r| r.status.is_terminal());
         assert_eq!(done.status, TurnStatus::Succeeded, "{done:?}");
         assert!(done.compaction);
+        assert!(done.offers_compaction());
         let after = amplefile_core::read_chat(&cwd, &chat).unwrap();
         let (notice, kept) = after.split_last().unwrap();
         assert_eq!(notice.kind.as_deref(), Some("context_compaction"));
@@ -2430,6 +2432,7 @@ fn attachments_suite() {
         .compact(Uuid::new_v4(), Some(&f.id), "chat-copilot", None)
         .unwrap();
     let refused = wait(&e, refused.request.id, |r| r.status.is_terminal());
+    assert!(!refused.offers_compaction());
     assert_eq!(
         refused.error.as_deref(),
         Some("This harness does not offer /compact for this Chat.")

@@ -1,0 +1,28 @@
+{
+  "finding": "FE-PANEL-083",
+  "window": [
+    1280,
+    800
+  ],
+  "states": {
+    "navigation-open": {
+      "visible": [
+        "Last saved reply"
+      ],
+      "sha256": "f9d1e1dd9b769b5d1874e91e5b08b975ba275d7daeaaedb49f8a2cd6deabfc3e"
+    },
+    "first-reply": {
+      "visible": [
+        "First saved reply"
+      ],
+      "sha256": "f4a88dcb9e74b7b1bb1cab659fb7e40b6fde448a39904018d0b3bdb1f7b38c5c"
+    },
+    "keyboard-latest": {
+      "visible": [
+        "Last saved reply"
+      ],
+      "sha256": "a549fe36bba659cb43a593f928ab3c9dc346fa2c9b77f3dda5191f25bfc155cb"
+    }
+  },
+  "savedMessages": 2000
+}
