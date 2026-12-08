@@ -67,6 +67,7 @@ impl FileTabs {
         let owner = cx.weak_entity();
         let focus = window.focused(cx);
         let popup = PopupMenu::build(window, cx, |menu, w, cx| {
+            let menu = menu.when_some(focus.clone(), |menu, focus| menu.action_context(focus));
             crate::menus::describe(
                 menu,
                 "Context Menu",
