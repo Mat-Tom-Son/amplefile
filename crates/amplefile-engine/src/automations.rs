@@ -500,7 +500,7 @@ impl Automations {
         if let Some(prior) = prior
             && let Some(active) = state.active.get_mut(&prior)
         {
-            self.stop_active(active)?;
+            active.cancel.store(true, Ordering::Release);
             state = self
                 .inner
                 .drained
@@ -527,7 +527,7 @@ impl Automations {
         state.watch_epoch = state.watch_epoch.wrapping_add(1);
         state.watch.remove(id);
         for active in state.active.values_mut().filter(|a| a.automation == id) {
-            self.stop_active(active)?;
+            active.cancel.store(true, Ordering::Release);
         }
         Ok(result)
     }
@@ -955,12 +955,18 @@ impl Automations {
                 hop["taskId"] = json!(task);
                 hop["conversationId"] = json!(chat);
                 let run = field(ctx, "runId")?;
+                let mut stopped = false;
                 let checkpoints = loop {
+                    // Stop is a signal from other threads. Only this executor
+                    // calls Engine Stop for the hop, outside the Automation lock.
                     if cancel.load(Ordering::Acquire)
-                        && let Some(active) = lock(&self.inner.state).active.get_mut(run)
-                        && active.stopped_tasks.is_empty()
+                        && !stopped
+                        && let Ok(tasks) = self.inner.engine.stop_tasks(task)
                     {
-                        let _ = self.stop_active(active);
+                        if let Some(active) = lock(&self.inner.state).active.get_mut(run) {
+                            active.stopped_tasks.extend(tasks);
+                        }
+                        stopped = true;
                     }
                     let turn = self.inner.engine.get(task)?;
                     if turn.status.is_terminal() {
@@ -1140,25 +1146,16 @@ impl Automations {
     pub fn stop(&self, _receipt: Uuid, _surface: &str, run: &str) -> io::Result<Value> {
         let mut state = lock(&self.inner.state);
         if let Some(active) = state.active.get_mut(run) {
-            self.stop_active(active)?;
+            active.cancel.store(true, Ordering::Release);
         }
         drop(state);
         self.run_status(run)
-    }
-    fn stop_active(&self, active: &mut Active) -> io::Result<()> {
-        active.cancel.store(true, Ordering::Release);
-        if let Some(task) = active.turn {
-            active
-                .stopped_tasks
-                .extend(self.inner.engine.stop_tasks(task)?);
-        }
-        Ok(())
     }
     pub fn shutdown(&self) {
         let mut state = lock(&self.inner.state);
         state.quitting = true;
         for active in state.active.values_mut() {
-            let _ = self.stop_active(active);
+            active.cancel.store(true, Ordering::Release);
         }
         drop(
             self.inner
@@ -1197,7 +1194,7 @@ impl Automations {
         } = st;
         for run in active.values_mut() {
             run.interrupted = true;
-            let _ = self.stop_active(run);
+            run.cancel.store(true, Ordering::Release);
         }
         for row in file["automations"].as_array().into_iter().flatten() {
             let declaration = &row["declaration"];
