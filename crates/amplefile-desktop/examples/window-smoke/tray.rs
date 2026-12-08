@@ -1,7 +1,26 @@
 //! A private, standards-speaking panel accepts the native Linux status item.
 use super::*;
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use zbus::blocking::{Proxy, connection};
+use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value as BusValue};
+
+type MenuNode = (i32, HashMap<String, OwnedValue>, Vec<OwnedValue>);
+
+fn activate_agent(menu: &Proxy<'_>) -> Result<()> {
+    let (_, (_, _, rows)): (u32, MenuNode) =
+        menu.call("GetLayout", &(0_i32, 1_i32, vec!["label"]))?;
+    let id = rows
+        .into_iter()
+        .find_map(|item| {
+            let (id, props, _): MenuNode = item.try_into().ok()?;
+            let name = props.get("label")?;
+            (<&str>::try_from(name).ok() == Some("AmpleFile Agent")).then_some(id)
+        })
+        .ok_or("The private tray has no AmpleFile Agent action")?;
+    menu.call::<_, _, ()>("Event", &(id, "clicked", BusValue::from(0_i32), 0_u32))?;
+    Ok(())
+}
 struct Panel(Arc<Mutex<Option<String>>>);
 #[zbus::interface(name = "org.kde.StatusNotifierWatcher")]
 impl Panel {
@@ -38,6 +57,16 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         .ok_or("Missing desktop executable")?
         .join("amplefile-desktop");
     let state = evidence.join("state");
+    for directory in [
+        home.join(".config"),
+        home.join(".local/share"),
+        home.join(".cache"),
+        home.join("runtime"),
+    ] {
+        fs::create_dir_all(directory)?;
+    }
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(home.join("runtime"), fs::Permissions::from_mode(0o700))?;
     previously_onboarded(&state)?;
     let mut app = WindowProcess(
         Command::new(bin)
@@ -45,6 +74,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
             .env("XDG_CONFIG_HOME", home.join(".config"))
             .env("XDG_DATA_HOME", home.join(".local/share"))
             .env("XDG_CACHE_HOME", home.join(".cache"))
+            .env("XDG_RUNTIME_DIR", home.join("runtime"))
             .env("AMPLEFILE_DESKTOP_STATE_DIR", &state)
             .env("PATH", "/usr/bin:/bin")
             .arg(folder)
@@ -62,7 +92,15 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         "/StatusNotifierItem",
         "org.kde.StatusNotifierItem",
     )?;
-    assert_eq!(item.get_property::<String>("Title")?, "AmpleFile Agent");
+    assert_eq!(item.get_property::<String>("Title")?, "AmpleFile");
+    let icons = item.get_property::<Vec<(i32, i32, Vec<u8>)>>("IconPixmap")?;
+    assert_eq!(
+        icons.iter().map(|row| (row.0, row.1)).collect::<Vec<_>>(),
+        [(16, 16), (32, 32)]
+    );
+    let menu_path = item.get_property::<OwnedObjectPath>("Menu")?;
+    let service = item.destination().clone();
+    let menu = Proxy::new(&bus, service, menu_path, "com.canonical.dbusmenu")?;
     let mut id = String::new();
     wait_until(
         || {
@@ -71,7 +109,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         },
         "file manager",
     )?;
-    item.call::<_, _, ()>("Activate", &(810_i32, 31_i32))?;
+    activate_agent(&menu)?;
     let mut first_agent = String::new();
     wait_until(
         || {
@@ -88,7 +126,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         "--window",
         &first_agent,
         "135",
-        "650",
+        "490",
     ])?;
     thread::sleep(Duration::from_millis(400));
     capture(&first_agent, evidence, "first-agent.png")?;
@@ -106,30 +144,26 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         || app.0.try_wait().ok().flatten().is_some(),
         "released GPU window process",
     )?;
-    assert_eq!(item.get_property::<String>("Title")?, "AmpleFile Agent");
+    assert_eq!(item.get_property::<String>("Title")?, "AmpleFile");
     item.call::<_, _, ()>("Activate", &(810_i32, 31_i32))?;
+    wait_until(
+        || {
+            id = xd(&["search", "--onlyvisible", "--name", "^Tray Folder"]).unwrap_or_default();
+            !id.is_empty()
+        },
+        "tray click restored the file manager",
+    )?;
+    assert!(xd(&["search", "--onlyvisible", "--name", "^AmpleFile Agent"]).is_err());
+    activate_agent(&menu)?;
     wait_until(
         || {
             id = xd(&["search", "--onlyvisible", "--name", "^AmpleFile Agent"]).unwrap_or_default();
             !id.is_empty()
         },
-        "Agent opened from the panel",
+        "Agent reopened from the tray menu",
     )?;
-    xd(&[
-        "windowfocus",
-        &id,
-        "mousemove",
-        "--window",
-        &id,
-        "360",
-        "26",
-    ])?;
-    thread::sleep(Duration::from_millis(300));
     capture(&id, evidence, "tray-agent.png")?;
-    xd(&["mousemove", "--window", &id, "352", "21", "click", "1"])?;
-    thread::sleep(Duration::from_millis(220));
-    capture(&id, evidence, "tray-overview.png")?;
-    xd(&["key", "ctrl+q"])?;
+    xd(&["windowfocus", &id, "key", "ctrl+q"])?;
     wait_until(
         || {
             xd(&["search", "--onlyvisible", "--name", "^AmpleFile Agent"]).is_err()
@@ -139,7 +173,8 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     )?;
     println!(
         "{}",
-        json!({"result":"passed","privateStatusNotifierWatcher":true,"lastWindowClosed":true,"activatedAgent":true,"evidence":evidence})
+        json!({"result":"passed","privateStatusNotifierWatcher":true,"lastWindowClosed":true,
+            "trayClickOpenedFileManager":true,"trayMenuOpenedAgent":true,"evidence":evidence})
     );
     Ok(())
 }

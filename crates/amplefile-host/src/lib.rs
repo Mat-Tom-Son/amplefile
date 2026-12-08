@@ -970,8 +970,6 @@ fn serve_with_owner(root: &Path, desktop_lease: Option<Arc<fs::File>>) -> io::Re
         fs::remove_file(&endpoint.socket)?;
     }
     let listener = UnixListener::bind(&endpoint.socket)?;
-    #[cfg(target_os = "linux")]
-    let _status_item = linux_tray::start(root);
     fs::set_permissions(&endpoint.socket, fs::Permissions::from_mode(0o600))?;
     amplefile_core::recover_folder_edits(root)?;
     amplefile_core::recover_archive_work(root)?;
@@ -987,6 +985,8 @@ fn serve_with_owner(root: &Path, desktop_lease: Option<Arc<fs::File>>) -> io::Re
         }
     }
     let engine = Engine::open(root)?;
+    #[cfg(target_os = "linux")]
+    let _status_item = linux_tray::start(root, &engine);
     let index = amplefile_core::SmartSearchService::start(root)?;
     let automations = amplefile_engine::Automations::open(root, engine.clone())?;
     let cli_dir = root.join("cli");

@@ -212,11 +212,24 @@ struct ActiveTurn {
 struct State {
     turns: Vec<std::thread::JoinHandle<()>>,
     active: HashMap<Uuid, ActiveTurn>,
+    turn_count: Option<std::sync::mpsc::Sender<Option<usize>>>,
     setups: HashMap<Harness, Arc<setup::Operation>>,
     shutting_down: bool,
     auxiliary: Vec<std::sync::Weak<AtomicBool>>,
     queued_answers: std::collections::BTreeMap<String, collaboration::QueuedAnswer>,
     pending_handoffs: HashMap<(String, String), Uuid>,
+}
+impl State {
+    fn publish_turn_count(&self) {
+        if let Some(sender) = &self.turn_count {
+            let _ = sender.send(Some(
+                self.active
+                    .values()
+                    .filter(|turn| !turn.record.compaction)
+                    .count(),
+            ));
+        }
+    }
 }
 struct Inner {
     activity: Arc<Mutex<activity::Activity>>,
@@ -584,6 +597,7 @@ impl Engine {
                 cancelled: cancelled.clone(),
             },
         );
+        state.publish_turn_count();
         state.turns.retain(|thread| !thread.is_finished());
         let engine = self.clone();
         let accepted = record.clone();
@@ -650,6 +664,12 @@ impl Engine {
             return Ok(None);
         }
         self.inner.store.get(id).map(Some)
+    }
+
+    pub fn observe_running_turn_count(&self, sender: std::sync::mpsc::Sender<Option<usize>>) {
+        let mut state = lock(&self.inner.state);
+        state.turn_count = Some(sender);
+        state.publish_turn_count();
     }
 
     pub fn running_worker_chat(&self, scope: &str, chat: &str) -> Option<Uuid> {
@@ -797,6 +817,7 @@ impl Engine {
             retry = true;
         }
         state.active.remove(&id);
+        state.publish_turn_count();
         let follow = !state.shutting_down;
         self.inner.drained.notify_all();
         drop(state);

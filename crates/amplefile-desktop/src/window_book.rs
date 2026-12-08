@@ -252,7 +252,7 @@ pub fn closed(cx: &mut App) {
     }
     book.save();
     #[cfg(target_os = "linux")]
-    if had_file_windows
+    if (had_file_windows || live.is_empty())
         && book.active.is_empty()
         && amplefile_host::HostClient::desktop_backgrounded(&book.state, true).is_ok()
     {
