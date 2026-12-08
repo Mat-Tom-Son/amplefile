@@ -2607,7 +2607,7 @@
       }
     ],
     "version": 1,
-    "wheelClicksPerTrial": 12
+    "tailSelectionsPerTrial": 12
   },
   "builds": {
     "baseline": "d29ca9a1",

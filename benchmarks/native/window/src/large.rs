@@ -4,6 +4,8 @@ use super::*;
 use std::io::Write;
 
 const TAIL: &str = "ZZZ END OF FOLDER.txt";
+const WHEEL_INPUTS: usize = 12;
+const TAIL_SELECTION_INPUTS: usize = 12;
 
 pub(super) fn directory(scratch: &Path, count: usize) -> Result<PathBuf> {
     let folder = fixture(scratch)?;
@@ -133,7 +135,7 @@ impl Trial<'_> {
         };
         let gpu_before = gpu();
         let mut wheel_ms = vec![];
-        for _ in 0..12 {
+        for _ in 0..WHEEL_INPUTS {
             sleep(Duration::from_millis(220));
             let before = d.row_pixels(id, self.layout)?;
             let input = Instant::now();
@@ -210,7 +212,7 @@ impl Trial<'_> {
             return Err("The two oracle files must show distinct filenames and sizes".into());
         }
         let mut times = Vec::new();
-        for _ in 0..6 {
+        for _ in 0..TAIL_SELECTION_INPUTS / 2 {
             for (key, want) in [(down, &final_fields), (up, &preceding_fields)] {
                 sleep(Duration::from_millis(150));
                 let input = Instant::now();
@@ -241,8 +243,13 @@ pub(super) fn measure(
         .manager()?
         .ok_or("The large-folder probe needs its own window manager")?;
     let temp = TempDir::new()?;
-    let mut raw = json!({"version":1,"manager":manager,"display":"1440x900 at 24-bit; each client 1280x800", "pollMs":8,"wheelClicksPerTrial":12,
+    let mut raw = json!({"version":1,"manager":manager,"display":"1440x900 at 24-bit; each client 1280x800", "pollMs":8,
         "candidateBinarySha256":sha(rust)?,"candidateEngineSha256":sha(&rust.with_file_name("amplefile-engine"))?,"trials":[]});
+    if tail_selection {
+        raw["tailSelectionsPerTrial"] = json!(TAIL_SELECTION_INPUTS);
+    } else {
+        raw["wheelClicksPerTrial"] = json!(WHEEL_INPUTS);
+    }
     if native_pair {
         raw["baselineBinarySha256"] = json!(sha(baseline)?);
         raw["baselineEngineSha256"] = json!(sha(&baseline.with_file_name("amplefile-engine"))?);
