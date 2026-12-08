@@ -17,6 +17,9 @@ pub use rank::{
 #[path = "search_settings.rs"]
 mod settings;
 pub use settings::{set_smart_search_master, smart_search_master_enabled};
+#[path = "index_attention.rs"]
+mod attention;
+pub use attention::{INDEX_ATTENTION_PAGE_SIZE, IndexAttention, smart_search_attention};
 const SCHEMA: &str = include_str!("index_schema.sql");
 
 #[derive(Clone, Debug, Serialize)]

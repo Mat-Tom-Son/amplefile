@@ -304,6 +304,13 @@ pub fn receive(paths: Vec<PathBuf>, cx: &mut App) {
     }
 }
 
+pub(super) fn reveal_file(path: PathBuf, window: &mut Window, cx: &mut App) {
+    let Some(folder) = path.parent().map(Path::to_owned) else { return };
+    if let Ok(tabs) = Root::read(window, cx).view().clone().downcast::<tabs::FileTabs>() {
+        tabs.update(cx, |tabs, cx| tabs.handed_target(folder, Some(path), window, cx));
+    }
+}
+
 #[cfg(target_os = "linux")]
 pub fn receive_targets(
     targets: Vec<amplefile_platform::linux_file_manager::OpenTarget>,

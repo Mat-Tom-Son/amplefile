@@ -436,7 +436,6 @@ impl FileTabs {
             .as_ref()
             .and_then(|v| v.read(cx).folder.clone())
     }
-    #[cfg(target_os = "linux")]
     pub fn handed_target(
         &mut self,
         folder: PathBuf,

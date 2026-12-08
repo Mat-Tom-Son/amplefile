@@ -267,7 +267,7 @@ impl Control {
                 }
             }
             Self::RetryRead => s.load(s.page, true, cx),
-            Self::SearchFolder(_, action) => action.apply(s, cx),
+            Self::SearchFolder(_, action) => action.apply(s, w, cx),
             Self::SearchMaster(enabled) => s.change(
                 move |h| {
                     h.window_action(amplefile_host::WindowAction::SetSmartSearchMaster { enabled })
@@ -1063,6 +1063,9 @@ impl SettingsTree {
                                     let description = folder.details.as_deref().unwrap_or(&folder.status);
                                     let label = format!("{name}, {description}");
                                     add(label.clone(), Role::Label, Control::CopyNotice(label), None);
+                                    for (path, reason, action) in folder.files {
+                                        add(format!("{path} · {reason}"), Role::Button, Control::SearchFolder(Some(folder.id.clone()), action), None);
+                                    }
                                     for (label, action) in folder.actions {
                                         add(format!("{label}, {name}"), Role::Button, Control::SearchFolder(Some(folder.id.clone()), action), None);
                                     }

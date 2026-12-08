@@ -1152,6 +1152,7 @@ fn checkpoint_file_delta(
 mod smart_search;
 pub use smart_search::{
     AcrossRecallResult, RecallGroup, RecallHit, RecallOptions, RecallResult, SmartSearchService,
+    INDEX_ATTENTION_PAGE_SIZE, IndexAttention, smart_search_attention,
     SmartSearchStatus, folder_suggestion_context, refresh_smart_search, set_smart_search_enabled, smart_search,
     related_files, smart_search_everywhere, smart_search_scoped, smart_search_status,
 };

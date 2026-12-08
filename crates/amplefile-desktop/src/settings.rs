@@ -117,6 +117,8 @@ pub(crate) struct Settings {
     pub(super) error: Option<String>,
     pub(super) read_failed: bool,
     pub(super) search_details: std::collections::BTreeSet<String>,
+    search_attention: std::collections::HashMap<String, search_page::Attention>,
+    search_technical: std::collections::BTreeSet<String>,
 }
 fn col() -> Div {
     div().flex().flex_col().gap(px(9.))
@@ -188,6 +190,8 @@ impl Settings {
         if self.page != page {
             self.navigation.body.set_offset(gpui::Point::default());
             self.search_details.clear();
+            self.search_attention.clear();
+            self.search_technical.clear();
         }
         self.read_failed = false;
         self.retention_loaded = None;
@@ -568,6 +572,8 @@ fn open_in(
             error: None,
             read_failed: false,
             search_details: Default::default(),
+            search_attention: Default::default(),
+            search_technical: Default::default(),
         };
         cx.observe_global::<crate::smart_search::SearchPreferencesChanged>(
             |s: &mut Settings, cx| {
