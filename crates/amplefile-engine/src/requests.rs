@@ -111,6 +111,8 @@ struct Changes {
     records: Vec<Value>,
     questions: Vec<Value>,
     results: Vec<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    native_owner: Option<String>,
 }
 pub(crate) struct Delivery {
     manual: bool,
@@ -210,6 +212,15 @@ impl Graph {
         Ok(())
     }
     fn apply(&mut self, change: Changes) -> io::Result<()> {
+        if let Some(id) = change.native_owner.as_deref() {
+            if !safe_id(id, "req") || !change.records.iter().any(|record| record["requestId"] == id) {
+                return Err(invalid("Invalid native request owner."));
+            }
+            let path = self.owners.join(id);
+            if !path.is_file() {
+                store::atomic(&path, b"")?;
+            }
+        }
         for result in &change.results {
             let request = string(result, "requestId")?;
             let id = string(result, "resultId")?;
@@ -584,6 +595,7 @@ impl Graph {
                         .collect::<Vec<_>>()
                 );
                 c.records.push(request);
+                c.native_owner = Some(rid.clone());
                 self.commit(c)?;
                 return Ok(rid);
             }
@@ -641,7 +653,6 @@ impl Graph {
                 if let Some(f) = &record.connected_folder_id {
                     owner["connectedFolderId"] = json!(f);
                 }
-                store::atomic(&self.owners.join(&rid), b"")?;
                 let projection = crate::limits::request_projection(&record.request.prompt);
                 let kind = match (automation_title, record.is_agent, *surface) {
                     (Some(_), _, _) => "automation",
@@ -706,6 +717,7 @@ impl Graph {
                 rid
             }
         };
+        c.native_owner = Some(rid.clone());
         self.commit(c)?;
         Ok(rid)
     }
@@ -1659,6 +1671,53 @@ fn compact_journal(path: &Path, records: &BTreeMap<String, Value>) -> io::Result
 #[cfg(test)]
 mod journal_tests {
     use super::*;
+
+    #[test]
+    fn a_release_request_continued_natively_keeps_its_pending_work_after_restart() -> io::Result<()> {
+        let fixture = tempfile::tempdir()?;
+        let store = Store::open(fixture.path())?;
+        let journal = fixture.path().join("requests");
+        fs::create_dir(&journal)?;
+        let rid = "req-20260101000000-11111111";
+        let qid = "q-20260101000000-22222222";
+        let old = Uuid::new_v4();
+        let task = Uuid::new_v4();
+        let at = stamp(now());
+        let chat = "chat-imported";
+        fs::write(journal.join("requests.jsonl"), format!("{}\n", json!({
+            "schema":"amplefile.request.v1","requestId":rid,"rootId":rid,
+            "owner":{"conversationId":chat},"state":"waiting","createdAt":at,
+            "turns":[{"taskId":old,"state":"succeeded","role":"origin"}],
+            "questionIds":[qid],"continuationCount":0
+        })))?;
+        fs::write(journal.join("questions.jsonl"), format!("{}\n", json!({
+            "schema":"amplefile.request-question.v1","questionId":qid,"requestId":rid,
+            "taskId":old,"state":"open","respondent":"person","text":"Continue?"
+        })))?;
+        let mut graph = Graph::open(&store, None)?;
+        assert!(!graph.owners.join(rid).exists());
+        let record: TurnRecord = serde_json::from_value(json!({
+            "request":{"id":task,"chatId":chat,"cwd":fixture.path(),"harness":"codex",
+                "prompt":"Yes, continue."},"status":"running","reply":"","startedAtMs":now(),"isAgent":true
+        }))?;
+        assert_eq!(graph.begin(&record, &Admission::Root {
+            picture:false, surface:"main-window", parent:None, automation_title:None,
+        })?, rid);
+        assert!(graph.owners.join(rid).is_file());
+        assert_eq!(graph.questions[qid]["continuationTaskId"], json!(task));
+
+        let mut request = graph.records[rid].clone();
+        request["turns"][1]["state"] = "succeeded".into();
+        request["continuationState"] = "pending".into();
+        request["reconciledAt"] = Value::Null;
+        graph.commit(Changes { records: vec![request], ..Default::default() })?;
+        drop(graph);
+        let reopened = Graph::open(&store, None)?;
+        assert_eq!(reopened.records[rid]["continuationState"], "pending");
+        assert_eq!(reopened.records[rid]["state"], "working");
+        assert_eq!(reopened.records[rid]["turns"].as_array().unwrap().len(), 2);
+        Ok(())
+    }
 
     #[test]
     fn compaction_keeps_latest_requests_questions_and_rotated_release_history() -> io::Result<()> {
