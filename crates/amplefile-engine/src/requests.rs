@@ -75,6 +75,9 @@ fn string(v: &Value, key: &str) -> io::Result<String> {
 fn rows<'a>(v: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
     v[key].as_array().into_iter().flatten()
 }
+fn request_jobs(record: &Value) -> impl Iterator<Item = &Value> {
+    rows(record, "jobs").filter(|job| job["service"] != true)
+}
 fn push(v: &mut Value, key: &str, item: Value) -> io::Result<()> {
     v[key]
         .as_array_mut()
@@ -1241,7 +1244,7 @@ impl Graph {
             }
         }
         let mut jobs = Vec::new();
-        for job in rows(r, "jobs").filter(|job| {
+        for job in request_jobs(r).filter(|job| {
             job["state"] != "running"
                 && !rows(r, "deliveredJobIds").any(|seen| seen == &job["jobId"])
         }) {
@@ -1301,7 +1304,6 @@ impl Graph {
                     r["state"].as_str(),
                     Some("waiting" | "working" | "handed_off")
                 ) || r["continuationState"] == "pending"
-                    || rows(r, "jobs").any(|j| j["state"] == "running")
                     || rows(r, "turns")
                         .any(|t| matches!(t["state"].as_str(), Some("accepted" | "running")))
                     || rows(r, "jobs").any(|j| j["state"] == "running"))
@@ -1461,7 +1463,7 @@ impl Graph {
             }
             let latest = rows(&r, "turns").last();
             let turn_state = latest.and_then(|turn| turn["state"].as_str());
-            let has = |key: &str, value: &str| rows(&r, key).any(|t| t["state"] == value);
+            let has_job = |state: &str| request_jobs(&r).any(|job| job["state"] == state);
             let children = rows(&r, "childRequestIds")
                 .map(|v| {
                     v.as_str()
@@ -1485,7 +1487,7 @@ impl Graph {
                 "waiting"
             } else if matches!(turn_state, Some("running" | "accepted"))
                 || r["continuationState"] == "pending"
-                || has("jobs", "running")
+                || has_job("running")
             {
                 "working"
             } else if self.waiting_questions(&r).next().is_some() || children.contains(&"waiting") {
@@ -1497,7 +1499,7 @@ impl Graph {
                 "handed_off"
             } else if matches!(turn_state, Some("failed" | "interrupted"))
                 || r["continuationState"] == "failed"
-                || has("jobs", "interrupted")
+                || has_job("interrupted")
                 || children.contains(&"failed")
             {
                 "failed"

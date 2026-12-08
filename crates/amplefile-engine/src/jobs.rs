@@ -515,7 +515,10 @@ impl Jobs {
             st.live.remove(id);
             self.signal(&mut st);
         }
-        if settled && let Some(task) = r["taskId"].as_str().and_then(|t| t.parse().ok()) {
+        if settled
+            && r["service"] != true
+            && let Some(task) = r["taskId"].as_str().and_then(|t| t.parse().ok())
+        {
             e.follow(task);
         }
     }

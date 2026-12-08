@@ -2516,6 +2516,26 @@ fn background_jobs_suite() {
         .as_str()
         .unwrap()
         .to_owned();
+    let service = e
+        .operate(
+            Uuid::new_v4(),
+            owner,
+            Op::JobStart {
+                task,
+                command:
+                    "while test ! -e finish-service; do sleep 0.02; done; printf 'service ended\n'"
+                        .into(),
+                name: Some("Fixture service".into()),
+                cwd: None,
+                timeout: Some(30),
+                interactive: false,
+                service: true,
+            },
+        )
+        .unwrap()["job"]["jobId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     fs::write(cwd.join("finish-turn"), "").unwrap();
     wait(&e, task, |r| r.status.is_terminal());
     assert!(e.has_unsettled_work(&folder.id));
@@ -2542,6 +2562,36 @@ fn background_jobs_suite() {
         .expect("The recorded job continuation did not finish.");
     assert_eq!(wake.status, TurnStatus::Succeeded, "{wake:?}");
     assert!(wake.request.prompt.contains("background result"));
+    let request_id = turn.request_id.as_deref().unwrap();
+    let check = || e.request(request_id).unwrap()["record"].clone();
+    assert_eq!(check()["state"], "done");
+    assert!(
+        e.has_unsettled_work(&folder.id),
+        "the live service must block folder removal"
+    );
+    fs::write(cwd.join("finish-service"), []).unwrap();
+    let until = Instant::now() + Duration::from_secs(30);
+    loop {
+        let record = check();
+        if record["jobs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["jobId"] == service && row["state"] == "exited")
+        {
+            assert_eq!(record["state"], "done");
+            assert_eq!(record["turns"].as_array().unwrap().len(), 2);
+            assert!(
+                !e.chat_work(&folder.id, &turn.request.chat_id)
+                    .unwrap()
+                    .unwrap()
+                    .can_continue
+            );
+            break;
+        }
+        assert!(Instant::now() < until, "The service did not settle");
+        std::thread::sleep(Duration::from_millis(15));
+    }
     let holding = e
         .start_worker(request(&cwd, Harness::Codex, "wait"), &folder.id)
         .unwrap();
