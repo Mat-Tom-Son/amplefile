@@ -584,6 +584,7 @@ pub struct CheckpointGuard {
     folder_root: (u64, u64),
     full: Option<([u8; 32], usize)>,
     roots: BTreeMap<String, Option<Vec<u8>>>,
+    recovery_roots: Vec<String>,
 }
 impl CheckpointGuard {
     /// Exact path evidence from a targeted restore. Full-folder checkpoints
@@ -684,15 +685,27 @@ pub fn checkpoint_guard(
     f: &ConnectedFolder,
     id: &str,
 ) -> io::Result<CheckpointGuard> {
+    checkpoint_guard_except_recovery(state, f, id, Vec::new())
+}
+
+/// Window Undo restores these rows separately from Recently Deleted. Limit
+/// the History inverse to rows whose contents History alone can restore.
+pub fn checkpoint_guard_except_recovery(
+    state: &Path,
+    f: &ConnectedFolder,
+    id: &str,
+    recovery_roots: Vec<String>,
+) -> io::Result<CheckpointGuard> {
     let scope = Scope::new(state, f, false)?;
     let history = scope
         .history(false)?
         .ok_or_else(|| invalid("No History."))?;
     fs::flock(&history, FlockOperation::LockShared)?;
-    let cp = checkpoints(&history)?
+    let mut cp = checkpoints(&history)?
         .into_iter()
         .find(|c| c.summary.checkpoint_id == id)
         .ok_or_else(|| invalid("Restore point not found."))?;
+    exclude_recovery_roots(&mut cp, &recovery_roots)?;
     let st = fs::fstat(&scope.root)?;
     let (roots, full) = if cp.summary.scope == "full" {
         (
@@ -707,6 +720,7 @@ pub fn checkpoint_guard(
         folder_root: (crate::portable::device(&st), st.st_ino),
         roots,
         full,
+        recovery_roots,
     })
 }
 pub fn restore_guarded_checkpoint(
@@ -719,11 +733,32 @@ pub fn restore_guarded_checkpoint(
         .history(false)?
         .ok_or_else(|| invalid("No History."))?;
     fs::flock(&history, FlockOperation::LockExclusive)?;
-    let cp = checkpoints(&history)?
+    let mut cp = checkpoints(&history)?
         .into_iter()
         .find(|c| c.summary.checkpoint_id == guard.id)
         .ok_or_else(|| invalid("Restore point not found."))?;
+    exclude_recovery_roots(&mut cp, &guard.recovery_roots)?;
     apply_checkpoint(state, &scope, &history, &cp, None, Some(guard))
+}
+
+fn exclude_recovery_roots(cp: &mut Checkpoint, roots: &[String]) -> io::Result<()> {
+    if roots.is_empty() {
+        return Ok(());
+    }
+    if cp.summary.reason != "pre_delete"
+        || cp.summary.scope != "targeted"
+        || roots.iter().any(|path| !cp.capture_roots.contains(path))
+    {
+        return Err(invalid(
+            "The Recently Deleted rows do not belong to this restore point.",
+        ));
+    }
+    let retained = |path: &str| !roots.iter().any(|root| covers(root, path));
+    cp.capture_roots.retain(|path| retained(path));
+    cp.files.retain(|file| retained(&file.path));
+    cp.directories.retain(|path| retained(path));
+    cp.skipped_files.retain(|file| retained(&file.path));
+    Ok(())
 }
 
 /// Restore under a caller-held active-work reservation. Verify every source

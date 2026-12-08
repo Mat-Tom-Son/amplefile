@@ -5,7 +5,7 @@ use amplefile_core::{self as core, CheckpointGuard, ConnectedFolder, Registry};
 use amplefile_platform::{Entry, system_trash};
 use serde_json::{Value, json};
 use std::{
-    collections::VecDeque,
+    collections::{BTreeMap, BTreeSet, VecDeque},
     fs, io,
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
@@ -422,6 +422,20 @@ impl Server {
                 )
             }
             WindowAction::Trash { .. } => {
+                let mut recovery_roots = BTreeMap::<_, Vec<_>>::new();
+                for row in
+                    items(v, "recoveries").filter(|row| row["recovery"]["entryId"].is_string())
+                {
+                    let key = (
+                        text(row, "connectedFolderId")?,
+                        text(row, "safetyCheckpointId")?,
+                    );
+                    recovery_roots
+                        .entry(key)
+                        .or_default()
+                        .push(text(row, "path")?.to_owned());
+                }
+                let mut checkpoints = BTreeSet::new();
                 for row in items(v, "recoveries").rev() {
                     if let Some(id) = row["trashId"].as_str() {
                         steps.push(Step::PutBack {
@@ -436,11 +450,15 @@ impl Server {
                                 id: id.into(),
                             });
                         } else {
-                            steps.push(self.history_step(
-                                r,
-                                &f.id,
-                                text(row, "safetyCheckpointId")?,
-                            )?);
+                            let id = text(row, "safetyCheckpointId")?;
+                            let key = (f.id.as_str(), id);
+                            if checkpoints.insert(key) {
+                                let excluded = recovery_roots.remove(&key).unwrap_or_default();
+                                let guard = core::checkpoint_guard_except_recovery(
+                                    &self.root, f, id, excluded,
+                                )?;
+                                steps.push(Step::History(f.clone(), guard));
+                            }
                         }
                     }
                 }

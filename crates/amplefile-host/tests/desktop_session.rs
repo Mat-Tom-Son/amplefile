@@ -2913,5 +2913,18 @@ fn a_three_row_delete_has_one_restore_point_for_all_three_originals() -> io::Res
             path.file_name().unwrap().as_encoded_bytes()
         );
     }
+
+    let again = window.window_action(WindowAction::Trash {
+        paths: paths.to_vec(),
+    })?;
+    let token = again["fileUndo"]["token"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let undo = window.window_action(WindowAction::ReverseFileChange { token })?;
+    assert_eq!(undo["completed"], 1);
+    assert_ne!(undo["partial"], true);
+    assert!(paths.iter().all(|path| path.is_file()));
     Ok(())
 }

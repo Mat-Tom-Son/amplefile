@@ -63,8 +63,8 @@ pub use checkpoint::{
 
 pub use checkpoint::{
     CheckpointGuard, RestorePreview, RestoredCheckpoint, checkpoint_guard,
-    preview_checkpoint_restore, restore_checkpoint, restore_guarded_checkpoint,
-    undo_worker_changes, worker_changes,
+    checkpoint_guard_except_recovery, preview_checkpoint_restore, restore_checkpoint,
+    restore_guarded_checkpoint, undo_worker_changes, worker_changes,
 };
 
 pub use checkpoint::{
