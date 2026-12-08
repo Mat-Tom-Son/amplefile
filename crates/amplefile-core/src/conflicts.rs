@@ -378,6 +378,7 @@ struct Unit {
     source: PathBuf,
     physical_source: PathBuf,
     source_owner: Option<String>,
+    target_owner: Option<String>,
     same_mount: bool,
     target: PathBuf,
     source_pin: Pin,
@@ -507,11 +508,13 @@ impl Planner<'_> {
         };
         reserved.insert(actual.clone());
         let dest = parent.join(&actual);
-        Endpoint::new(self.state, self.registry, &dest, replacing)?.check()?;
+        let target = Endpoint::new(self.state, self.registry, &dest, replacing)?;
+        target.check()?;
         self.plan.units.push(Unit {
             source: source.into(),
             physical_source: src.path.clone(),
             source_owner: src.scope.as_ref().map(|s| s.id.clone()),
+            target_owner: target.scope.as_ref().map(|s| s.id.clone()),
             same_mount: crate::portable::same_mount(&src.dir, &to_dir)?,
             target: dest,
             source_pin: pin,
@@ -837,19 +840,20 @@ pub fn transfer_settled_folders(
     let (plan, cut) = plan_transfer(state, &reg, review, policy)?;
     let mut ids = BTreeSet::new();
     for unit in plan.units {
-        if cut && let Some(f) = reg.context(&unit.source.parent().unwrap().canonicalize()?) {
-            ids.insert(f.id.clone());
+        if cut && unit.source_owner != unit.target_owner {
+            ids.extend(unit.source_owner);
         }
-        if unit.existing.is_some()
-            && let Some(f) = reg.context(&unit.target.parent().unwrap().canonicalize()?)
-        {
-            ids.insert(f.id.clone());
+        if unit.existing.is_some() {
+            ids.extend(unit.target_owner);
         }
     }
     if cut {
-        for (src, _, _) in plan.merged {
-            if let Some(f) = reg.context(&src.parent().unwrap().canonicalize()?) {
-                ids.insert(f.id.clone());
+        for (src, dst, _) in plan.merged {
+            let source = Endpoint::new(state, &reg, &src, true)?;
+            let target = Endpoint::new(state, &reg, &dst, true)?;
+            let source_owner = source.scope.as_ref().map(|f| &f.id);
+            if source_owner != target.scope.as_ref().map(|f| &f.id) {
+                ids.extend(source_owner.cloned());
             }
         }
     }

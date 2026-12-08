@@ -112,6 +112,7 @@ impl Server {
     ) -> io::Result<Value> {
         let registry = Registry::load(&self.root)?;
         let f = registry.select(&selector)?;
+        let _ = Registry::repair_identity(&self.root, f);
         let root = &f.root;
         let name = act.name();
         let mut data = match act {
@@ -131,33 +132,25 @@ impl Server {
                 data
             }
             FolderAct::History(act) => self.history(f, act, parent)?,
-            FolderAct::Move { path, to } => self.with_settled(f, || {
+            FolderAct::Move { path, to } => {
                 let mut row = json!(amplefile_core::move_entry(&self.root, f, &path, &to)?);
-                row.as_object_mut().unwrap().remove("priorName");
-                Ok(row)
-            })?,
+                if let Some(fields) = row.as_object_mut() {
+                    fields.remove("priorName");
+                }
+                row
+            }
             FolderAct::RenameFolder(name) => {
                 let renamed = amplefile_core::rename_connected_folder(&self.root, f, &name)?;
                 return Ok(json!({"connectedFolder":folder_ref(&renamed),"priorName":f.name}));
             }
             FolderAct::Appearance(act) => self.appearance(f, act)?,
             FolderAct::DeleteFolder => {
-                let _fence = self
-                    .work_fence
-                    .write()
-                    .map_err(|_| io::Error::other("Connected Folder reservation unavailable."))?;
-                self.automations.with_folder_removal(&f.id, || {
-                    self.assert_settled(f)?;
+                self.remove_connected_folder_when_settled(f, || {
                     amplefile_core::delete_managed_folder(&self.root, f, &id.to_string())
                 })?
             }
             FolderAct::UnregisterFolder => {
-                let _fence = self
-                    .work_fence
-                    .write()
-                    .map_err(|_| io::Error::other("Connected Folder reservation unavailable."))?;
-                self.automations.with_folder_removal(&f.id, || {
-                    self.assert_settled(f)?;
+                self.remove_connected_folder_when_settled(f, || {
                     let pending = amplefile_core::unregister_folder(&self.root, f)?;
                     Ok(json!({"removed":true,"cleanupPending":pending,"storage":f.location.storage}))
                 })?
@@ -243,19 +236,19 @@ impl Server {
                 value["scope"] = scope.into();
                 value
             }
-            FolderAct::Delete { path } => self.with_settled(f, || {
-                Ok(json!(amplefile_core::delete_entry(
-                    &self.root,
-                    f,
-                    &path,
-                    &id.to_string()
-                )?))
-            })?,
-            FolderAct::Rename { path, name } => self.with_settled(f, || {
-                Ok(json!(amplefile_core::rename_entry(
-                    &self.root, f, &path, &name
-                )?))
-            })?,
+            FolderAct::Delete { path } => {
+                let removed = self.automations.capture_removal(f, parent, &path);
+                let entry = self.with_settled(f, || {
+                    amplefile_core::delete_entry(&self.root, f, &path, &id.to_string())
+                })?;
+                if entry.deleted && let Some(removed) = removed {
+                    self.automations.note_removed_files(removed);
+                }
+                json!(entry)
+            }
+            FolderAct::Rename { path, name } => {
+                json!(amplefile_core::rename_entry(&self.root, f, &path, &name)?)
+            }
             FolderAct::Chats => json!({"conversations":amplefile_core::list_chats(root)?}),
         };
         if matches!(
@@ -274,8 +267,11 @@ impl Server {
                 )
                 .map(|p| f.root.join(p))
                 .collect::<Vec<_>>();
-            self.automations
-                .note_placed_files(Some(&f.id), parent, &paths);
+            if matches!(name, "files.rename" | "files.move") && data["fromPath"] != data["path"] {
+                self.automations.note_moved_files(&f.id, parent, &paths);
+            } else {
+                self.automations.note_placed_files(Some(&f.id), parent, &paths);
+            }
         }
         data["connectedFolder"] = folder_ref(f);
         Ok(data)

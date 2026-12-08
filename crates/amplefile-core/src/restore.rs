@@ -402,7 +402,7 @@ impl Changes<'_> {
     }
 }
 
-fn prepare_file(
+pub(super) fn prepare_file(
     history: &OwnedFd,
     stage: &OwnedFd,
     slot: &str,

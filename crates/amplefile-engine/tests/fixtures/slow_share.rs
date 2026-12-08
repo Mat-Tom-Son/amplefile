@@ -47,21 +47,82 @@ pub(super) fn exercise_stop() {
     let work = dir.join("work");
     fs::create_dir(&work).unwrap();
     let folder = amplefile_core::Registry::connect(&state, &work).unwrap();
+    // An unpinned Automation resolves its model through the provider catalog.
+    // Keep that discovery on the scripted peer even on a developer's machine.
+    let providers = Harness::ALL
+        .into_iter()
+        .map(|harness| {
+            (
+                harness.id().to_owned(),
+                json!({"enabled": harness == Harness::Codex}),
+            )
+        })
+        .collect::<serde_json::Map<_, _>>();
+    let settings = state.join("engine/userdata");
+    fs::create_dir_all(&settings).unwrap();
+    fs::write(
+        settings.join("settings.json"),
+        json!({"providerInstances": providers}).to_string(),
+    )
+    .unwrap();
     let engine = Engine::open_with_programs(
         &state,
         HashMap::from([(Harness::Codex, env::current_exe().unwrap())]),
     )
     .unwrap();
-    // Exercise both Stop paths through the same transport and admissions.
-    for agent in [false, true] {
-        let mut turn = request(&work, Harness::Codex, "wait");
-        turn.chat_id = format!("share-owner-{agent}");
-        let owner = turn.id;
-        if agent {
-            engine.start_agent(turn, "popover", None).unwrap();
+    let automations = amplefile_engine::Automations::open(&state, engine.clone()).unwrap();
+    for owner_kind in ["worker", "agent", "automation"] {
+        let (owner, run) = if owner_kind == "automation" {
+            let id = "automation-share-stop";
+            let document = json!({
+                "kind":"amplefile.automation","version":6,"id":id,"createdBy":"human",
+                "createdAt":"2025-01-01T00:00:00.000Z","title":"Share test",
+                "trigger":{"kind":"manual"},
+                "steps":[{"kind":"chat","id":"work","connectedFolder":folder.id,"message":"wait"}]
+            });
+            let pinned = amplefile_engine::Automations::declaration(document.clone()).unwrap();
+            automations
+                .enable(
+                    Uuid::new_v4(),
+                    "cli",
+                    document,
+                    pinned["digest"].as_str().unwrap(),
+                )
+                .unwrap();
+            let run = automations.run(Uuid::new_v4(), "cli", id).unwrap();
+            assert_eq!(run["outcome"], "accepted");
+            let run_id = run["runId"].as_str().unwrap();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            let task = loop {
+                if let Some(turn) = engine
+                    .list(None)
+                    .unwrap()
+                    .into_iter()
+                    .find(|turn| turn.status == TurnStatus::Running && turn.reply == "Hel")
+                {
+                    assert_eq!(turn.request.harness, Harness::Codex);
+                    break turn.request.id;
+                }
+                let status = automations.run_status(run_id).unwrap();
+                assert_eq!(status["outcome"], "accepted", "{status}");
+                assert!(
+                    Instant::now() < deadline,
+                    "Automation did not start its Chat: {status}"
+                );
+                thread::sleep(Duration::from_millis(10));
+            };
+            (task, Some(run_id.to_owned()))
         } else {
-            engine.start_worker(turn, &folder.id).unwrap();
-        }
+            let mut turn = request(&work, Harness::Codex, "wait");
+            turn.chat_id = format!("share-owner-{owner_kind}");
+            let owner = turn.id;
+            if owner_kind == "agent" {
+                engine.start_agent(turn, "popover", None).unwrap();
+            } else {
+                engine.start_worker(turn, &folder.id).unwrap();
+            }
+            (owner, None)
+        };
         wait(&engine, owner, |r| r.reply == "Hel");
         engine.computer_controls().start_sharing().unwrap();
         let shared_roots = |engine: &Engine, task| {
@@ -78,7 +139,9 @@ pub(super) fn exercise_stop() {
         assert_eq!(shared_roots(&engine, owner)["totalMatches"], 1);
         thread::scope(|scope| {
             let stop = scope.spawn(|| {
-                if agent {
+                if let Some(run) = &run {
+                    automations.stop(Uuid::new_v4(), "cli", run).map(drop)
+                } else if owner_kind == "agent" {
                     engine.stop_agent(&owner.to_string()).map(drop)
                 } else {
                     engine.stop(owner).map(drop)
@@ -92,10 +155,15 @@ pub(super) fn exercise_stop() {
                 thread::sleep(Duration::from_millis(10));
             }
             let (tx, rx) = mpsc::channel();
-            let (engine, work, folder) = (&engine, &work, &folder);
+            let (engine, work, folder, automations, run) =
+                (&engine, &work, &folder, &automations, &run);
             let admission = scope.spawn(move || {
+                if let Some(run) = run {
+                    assert!(automations.has_unsettled_work(&folder.id));
+                    assert_eq!(automations.run_status(run).unwrap()["outcome"], "accepted");
+                }
                 let mut next = request(work, Harness::Codex, "wait");
-                next.chat_id = format!("share-observer-{agent}");
+                next.chat_id = format!("share-observer-{owner_kind}");
                 assert_eq!(
                     engine.computer_controls().status()["computerSession"]["state"],
                     "idle"
@@ -116,7 +184,9 @@ pub(super) fn exercise_stop() {
             fs::write(dir.join("release-helper"), []).unwrap();
             stop.join().unwrap();
             admission.join().unwrap();
-            assert!(stopping_before_release, "the helper must still be stopping");
+            if run.is_none() {
+                assert!(stopping_before_release, "the helper must still be stopping");
+            }
             let next =
                 admitted.expect("status and admission must finish while the helper is stopping");
             engine.stop(next).unwrap();
@@ -126,9 +196,10 @@ pub(super) fn exercise_stop() {
         fs::remove_file(dir.join("helper-stopping")).unwrap();
         fs::remove_file(dir.join("release-helper")).unwrap();
     }
+    automations.shutdown();
     engine.shutdown();
     println!(
-        "PASS Worker and AmpleFile Agent Stop revoke sharing before slow helper shutdown, with concurrent status and admission."
+        "PASS Worker, AmpleFile Agent, and Automation Stop revoke sharing before slow helper shutdown, with concurrent status and admission."
     );
 }
 

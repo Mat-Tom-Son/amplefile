@@ -100,6 +100,8 @@ struct Skipped {
     path: String,
     size_bytes: u64,
     reason: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    descendants_omitted: Option<bool>,
 }
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -169,6 +171,13 @@ fn relative(path: &Path) -> io::Result<&str> {
 mod chat_file_links;
 pub use chat_file_links::resolve_chat_file_links;
 
+#[path = "history_retention.rs"]
+mod retention;
+
+#[path = "history_handoff.rs"]
+mod handoff;
+pub use handoff::{CheckpointHandoff, checkpoint_handoff};
+
 #[path = "search.rs"]
 mod search;
 pub use search::{
@@ -201,13 +210,13 @@ pub use image_publication::ImagePublication;
 
 #[path = "entries.rs"]
 mod entries;
-pub(crate) use entries::{Stage, discard_duplicate, fingerprint, prepare_verified_copy};
 pub(crate) use entries::clear_stage;
 pub use entries::safe_name as check_entry_name;
 pub use entries::{
-    AddedFiles, CreatedEntry, MovedPath, RenamedEntry, add_files, copy_from_connected_folder,
-    copy_to_plain, create_entry, move_entry, move_path, rename_entry,
+    AddedFiles, CreatedEntry, MovedPath, RenamedEntry, add_files, copy_from_checkpoint,
+    copy_from_connected_folder, copy_to_plain, create_entry, move_entry, move_path, rename_entry,
 };
+pub(crate) use entries::{Stage, discard_duplicate, fingerprint, prepare_verified_copy};
 pub use entries::{entry_tree_stamp, move_back};
 
 struct Scope {
@@ -257,10 +266,7 @@ impl Scope {
             })
             .collect();
         let root = crate::portable::root_dir_no_link(&folder.root)?;
-        let metadata = child_dir(&root, ".amplefile")?;
-        if identity_from(json_at(&metadata, MANIFEST, 1024 * 1024)?)?.id != folder.id {
-            return Err(invalid("The portable Connected Folder identity changed."));
-        }
+        crate::connect::ensure_identity(&root, registered)?;
         let open = if write { ensure_dir_at } else { child_dir };
         let folder_state = optional((|| {
             open(
@@ -598,6 +604,15 @@ impl Capture {
             path: path.into(),
             size_bytes: size,
             reason: reason.into(),
+            descendants_omitted: (reason == "unreadable").then_some(false),
+        });
+    }
+    fn skip_unreadable_subtree(&mut self, path: &str) {
+        self.skipped.push(Skipped {
+            path: path.into(),
+            size_bytes: 0,
+            reason: "unreadable".into(),
+            descendants_omitted: Some(true),
         });
     }
     fn sort(&mut self) {
@@ -676,16 +691,21 @@ impl Walker<'_> {
         }
         for entry in fs::Dir::read_from(dir)? {
             let entry = entry?;
-            let name = entry.file_name().to_str().map_err(|_| {
-                invalid("History cannot represent this folder's non-UTF-8 filename.")
-            })?;
+            let raw = entry.file_name();
+            let Some(name) = raw.to_str().ok().filter(|name| !name.contains('\\')) else {
+                let display = path.join(raw.to_string_lossy().as_ref());
+                let display = display.to_string_lossy();
+                match fs::statat(dir, raw, AtFlags::SYMLINK_NOFOLLOW) {
+                    Ok(info) if DiskType::from_raw_mode(info.st_mode) != DiskType::Directory => {
+                        self.capture
+                            .skip(&display, info.st_size.max(0) as u64, "unreadable");
+                    }
+                    _ => self.capture.skip_unreadable_subtree(&display),
+                }
+                continue;
+            };
             if matches!(name, "." | "..") {
                 continue;
-            }
-            if name.contains('\\') {
-                return Err(invalid(
-                    "History cannot safely represent a filename containing a backslash.",
-                ));
             }
             let relative = path.join(name);
             let text = path_text(&relative)?;
@@ -697,7 +717,7 @@ impl Walker<'_> {
                 Ok(info) => info,
                 Err(rustix::io::Errno::NOENT) => continue,
                 Err(_) => {
-                    self.capture.skip(text, 0, "unreadable");
+                    self.capture.skip_unreadable_subtree(text);
                     continue;
                 }
             };
@@ -722,7 +742,7 @@ impl Walker<'_> {
                         continue;
                     }
                     let Ok(child) = child_dir(dir, name) else {
-                        self.capture.skip(text, 0, "unreadable");
+                        self.capture.skip_unreadable_subtree(text);
                         continue;
                     };
                     if self.scope.assert_own_dir(&child).is_err() {
@@ -897,17 +917,25 @@ fn persist(
             false,
         )?;
     }
-    atomic_json(
-        &ensure_dir_at(history, "checkpoints")?,
-        &format!("{}.json", summary.checkpoint_id),
-        &cp,
-        false,
-    )?;
+    let dir = ensure_dir_at(history, "checkpoints")?;
+    let name = format!("{}.json", summary.checkpoint_id);
+    atomic_json(&dir, &name, &cp, false)?;
+    if plan.reason != "pre_delete" {
+        prune_history(history, &summary.checkpoint_id);
+    }
     Ok(SavedCheckpoint {
         checkpoint: summary,
         created: true,
         skipped_by_reason: skip_counts(&cp.skipped_files),
     })
+}
+
+fn prune_history(history: &OwnedFd, checkpoint: &str) {
+    let result = child_dir(history, "checkpoints")
+        .and_then(|dir| retention::prune(history, &dir, &format!("{checkpoint}.json")));
+    if let Err(error) = result {
+        eprintln!("AmpleFile could not prune History: {error}");
+    }
 }
 
 pub fn save_checkpoint(

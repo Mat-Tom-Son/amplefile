@@ -791,6 +791,9 @@ impl Server {
                 }
                 let reg=amplefile_core::Registry::load(&self.root)?;
                 let folder=selector.as_deref().map(|s|reg.select(s)).transpose()?;
+                if let Some(folder) = folder {
+                    let _ = amplefile_core::Registry::repair_identity(&self.root, folder);
+                }
                 let child = match &act {
                     ConversationAct::Status(Selection::Task(task)) => Some((task.clone(), false)),
                     ConversationAct::Result { selection: Selection::Task(task), .. } => Some((task.clone(), true)),
@@ -927,15 +930,8 @@ impl Server {
         let Some(removed) = self.engine.removed_folder(owner, &op)? else {
             return self.engine.operate(id, owner, op);
         };
-        let _guard = self
-            .work_fence
-            .write()
-            .map_err(|_| io::Error::other("Connected Folder reservation unavailable."))?;
         let folder = registry.select(&removed)?;
-        self.automations.with_folder_removal(&removed, || {
-            self.assert_settled(folder)?;
-            self.engine.operate(id, owner, op)
-        })
+        self.remove_connected_folder_when_settled(folder, || self.engine.operate(id, owner, op))
     }
 
     fn perform<T: serde::Serialize>(
@@ -997,6 +993,7 @@ impl Server {
                 "The selected Connected Folder has changed.",
             ));
         }
+        amplefile_core::Registry::repair_identity(&self.root, folder)?;
         let identity = amplefile_core::read_identity(&path)?;
         if identity.map(|manifest| manifest.id) != Some(folder.id.clone()) {
             return Err(io::Error::new(
@@ -1124,6 +1121,18 @@ fn serve_with_owner(root: &Path, desktop_lease: Option<Arc<fs::File>>) -> io::Re
         peers: AtomicUsize::new(0),
     });
     server.queue_changed();
+    #[cfg(target_os = "linux")]
+    let power_watch = {
+        let owner = Arc::downgrade(&server);
+        server
+            .automations
+            .power_watch(move || {
+                if let Some(owner) = owner.upgrade() {
+                    owner.scheduler.wake();
+                }
+            })
+            .ok()
+    };
     let owner = Arc::clone(&server);
     let scheduler = thread::Builder::new()
         .name("amplefile-automations".into())
@@ -1177,6 +1186,8 @@ fn serve_with_owner(root: &Path, desktop_lease: Option<Arc<fs::File>>) -> io::Re
     server.scheduler.wake();
     let _ = scheduler.join();
     let _ = retention.join();
+    #[cfg(target_os = "linux")]
+    drop(power_watch);
     index.shutdown();
     server.automations.shutdown();
     server.engine.shutdown();

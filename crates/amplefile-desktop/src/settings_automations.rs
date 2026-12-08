@@ -10,6 +10,30 @@ impl Settings {
         if self.busy && !self.data.is_object() {
             return body.child("Reading Automations…");
         }
+        if let Some(error) = self.data["authorityError"].as_str() {
+            return body
+                .child(
+                    settings_card()
+                        .p_3()
+                        .gap_2()
+                        .child(
+                            note(error.to_owned())
+                                .text_color(rgb(crate::appearance::theme::Color::DangerText)),
+                        )
+                        .child(
+                            row().child(
+                                Button::new("retry-automation-read")
+                                    .small()
+                                    .label("Try Again")
+                                    .disabled(self.busy)
+                                    .on_click(cx.listener(|s, _, _, cx| {
+                                        s.load(Page::Automations, true, cx)
+                                    })),
+                            ),
+                        ),
+                )
+                .child(self.limits(cx));
+        }
         let proposals = self.data["proposals"]["items"]
             .as_array()
             .map(Vec::as_slice)
@@ -76,6 +100,9 @@ impl Settings {
             return body.child(settings_card().p_3().child(note("No automations yet. To set one up, open View → AmpleFile Agent and ask it. Say what should happen, when, and in which Connected Folders."))).child(self.limits(cx));
         }
         let details = &self.data["details"];
+        if let Some(problem) = details["modelProblem"].as_str() {
+            body = body.child(settings_card().p_3().child(note(problem.to_owned())));
+        }
         let selected = details["automationId"].as_str();
         let filters = self.automation_filters();
         if !filters.is_empty() {

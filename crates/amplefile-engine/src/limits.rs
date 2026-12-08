@@ -23,14 +23,22 @@ pub(crate) fn forbidden(c: char) -> bool {
 /// The portable Chat and vendor receive the full message. The request graph
 /// stores a bounded projection compatible with existing request journals.
 pub(crate) fn request_projection(text: &str) -> String {
-    let mut result = String::with_capacity(text.len().min(REQUEST_CONTENT_BYTES));
+    project_text(text, REQUEST_CONTENT_BYTES)
+}
+
+pub(crate) fn answer_projection(text: &str) -> String {
+    project_text(text, ANSWER_BYTES)
+}
+
+fn project_text(text: &str, limit: usize) -> String {
+    let mut result = String::with_capacity(text.len().min(limit));
     for c in text.chars() {
         let c = match c {
             '\u{b}' | '\u{c}' | '\u{85}' => '\n',
             c if forbidden(c) => char::REPLACEMENT_CHARACTER,
             c => c,
         };
-        if result.len() + c.len_utf8() > REQUEST_CONTENT_BYTES {
+        if result.len() + c.len_utf8() > limit {
             break;
         }
         result.push(c);

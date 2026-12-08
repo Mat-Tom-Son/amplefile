@@ -528,7 +528,7 @@ fn peer(mode: &str) {
                         json!({"threadId":session,"turnId":turn,"item":{"type":"commandExecution","id":"action","status":"completed"}}),
                     );
                 }
-                if prompt.starts_with("finish on signal") {
+                if prompt.starts_with("finish on signal") || prompt == "fail on signal" {
                     let deadline = Instant::now() + Duration::from_secs(5);
                     while !Path::new("finish-turn").exists() {
                         assert!(Instant::now() < deadline, "Missing release signal");
@@ -545,7 +545,18 @@ fn peer(mode: &str) {
                     fs::write("outside.md", "unattributed output").unwrap();
                 }
                 if prompt == "make a meeting note" {
+                    assert!(standing.contains(
+                        r#"The Automation "Prepare meeting note" sent the message in this turn. Nobody is watching while it runs"#
+                    ));
                     fs::write("meeting.txt", b"fixture meeting note").unwrap();
+                }
+                if prompt.starts_with("Delivered ") {
+                    assert!(standing.contains(
+                        r#"The Automation "Prepare meeting note" sent the message in this turn. Nobody is watching while it runs"#
+                    ));
+                }
+                if let Some(path) = prompt.strip_prefix("Fixture edit after capture: ") {
+                    fs::write(path, b"edited after the source turn").unwrap();
                 }
                 if prompt == "wait to steer" {
                     held_turn = turn;
@@ -564,7 +575,7 @@ fn peer(mode: &str) {
                 if prompt == "wait" {
                     continue;
                 }
-                if prompt == "fail" {
+                if matches!(prompt, "fail" | "fail on signal") {
                     note(
                         "turn/completed",
                         json!({"threadId":session,"turn":{"id":turn,"status":"failed","error":{"message":"synthetic provider failure"}}}),
@@ -1093,6 +1104,11 @@ fn main() {
         Some("turn-context") => turn_context_suite(),
         Some("runtime-permissions") => runtime_permissions(),
         Some("runtime-permissions-private") => runtime_permissions_private(),
+        Some("automation-contract") => automation_suite(),
+        Some("request-contract") => {
+            request_latest_turn();
+            free_text_answers();
+        }
         _ => {
             #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
             slow_share::run();
@@ -1104,6 +1120,8 @@ fn main() {
             automatic_title_suite();
             budget_suite();
             collaboration_suite();
+            request_latest_turn();
+            free_text_answers();
             automatic_delivery_suite();
             async_answers_and_parent_reads();
             background_jobs_suite();
@@ -1539,7 +1557,8 @@ fn collaboration_suite() {
     let result = engine
         .request(child.request_id.as_deref().unwrap())
         .unwrap();
-    assert_eq!(result["record"]["state"], "partial");
+    assert_eq!(result["record"]["state"], "done");
+    assert_eq!(result["results"][0]["envelope"]["outcome"], "partial");
     assert_eq!(result["record"]["continuationCount"], 1);
     assert_eq!(
         result["questions"][0]["continuationTaskId"],
@@ -1598,16 +1617,155 @@ fn collaboration_suite() {
     engine.shutdown();
     drop(engine);
     let reopened = Engine::open_with_programs(&state, paths).unwrap();
-    assert_eq!(
-        reopened
-            .request(child.request_id.as_deref().unwrap())
-            .unwrap()["record"]["state"],
-        "partial"
-    );
+    let recovered = reopened.request(child.request_id.as_deref().unwrap()).unwrap();
+    assert_eq!(recovered["record"]["state"], "done");
+    assert_eq!(recovered["results"], result["results"]);
     assert_eq!(reopened.requests(Some(&a.id)).unwrap().len(), 6);
     println!(
         "PASS machine-local Agent Chat, request lineage, folder-scoped handoff, report file digest, exactly-once answer, stopped questions, and restart."
     );
+}
+
+fn request_latest_turn() {
+    for first_turn_fails in [true, false] {
+        let temp = tempfile::tempdir().unwrap();
+        let state = temp.path().join("state");
+        let source = temp.path().join("source");
+        fs::create_dir(&source).unwrap();
+        let folder = amplefile_core::Registry::connect(&state, &source).unwrap();
+        let programs = HashMap::from([(Harness::Codex, env::current_exe().unwrap())]);
+        let e = Engine::open_with_programs(&state, programs).unwrap();
+        let first = e
+            .start_worker(
+                request(
+                    &source,
+                    Harness::Codex,
+                    if first_turn_fails {
+                        "fail on signal"
+                    } else {
+                        "finish on signal"
+                    },
+                ),
+                &folder.id,
+            )
+            .unwrap();
+        wait(&e, first.request.id, |r| r.reply == "Hel");
+        let owner = Some(folder.id.as_str());
+        if !first_turn_fails {
+            e.report(
+                Uuid::new_v4(),
+                owner,
+                first.request.id,
+                json!({
+                    "summary":"The first attempt did not work.", "outcome":"failed"
+                }),
+            )
+            .unwrap();
+        }
+        let question = e
+            .ask_with_options(
+                Uuid::new_v4(),
+                owner,
+                first.request.id,
+                amplefile_engine::QuestionInput {
+                    text: "What should I use next?",
+                    options: &[],
+                    respondent: "person",
+                    asynchronous: true,
+                },
+            )
+            .unwrap();
+        fs::write(source.join("finish-turn"), b"ready").unwrap();
+        let terminal = wait(&e, first.request.id, |r| r.status.is_terminal());
+        assert_eq!(
+            terminal.status,
+            if first_turn_fails {
+                TurnStatus::Failed
+            } else {
+                TurnStatus::Succeeded
+            }
+        );
+        let next = e
+            .answer(
+                Uuid::new_v4(),
+                owner,
+                question["questionId"].as_str().unwrap(),
+                "Use the new file.",
+            )
+            .unwrap();
+        assert_eq!(
+            wait(&e, next.request.id, |r| r.status.is_terminal()).status,
+            TurnStatus::Succeeded
+        );
+        let rid = first.request_id.as_deref().unwrap();
+        assert_eq!(next.request_id.as_deref(), Some(rid));
+        let result = e.request(rid).unwrap();
+        assert_eq!(result["record"]["state"], "done", "{result}");
+        assert_eq!(result["record"]["turns"].as_array().unwrap().len(), 2);
+        e.shutdown();
+    }
+}
+
+fn free_text_answers() {
+    let temp = tempfile::tempdir().unwrap();
+    let state = temp.path().join("state");
+    let folders: Vec<_> = ["north", "south"]
+        .into_iter()
+        .map(|name| {
+            let path = temp.path().join(name);
+            fs::create_dir(&path).unwrap();
+            amplefile_core::Registry::connect(&state, &path).unwrap()
+        })
+        .collect();
+    let programs = HashMap::from([(Harness::Codex, env::current_exe().unwrap())]);
+    let e = Engine::open_with_programs(&state, programs).unwrap();
+    let chat = Uuid::new_v4().to_string();
+    let asks: Vec<_> = folders
+        .iter()
+        .map(|folder| {
+            let mut ask = request(&folder.root, Harness::Codex, "wait");
+            ask.chat_id = chat.clone();
+            let turn = e.start_worker(ask, &folder.id).unwrap();
+            wait(&e, turn.request.id, |r| r.reply == "Hel");
+            let question = e
+                .ask(
+                    Uuid::new_v4(),
+                    Some(&folder.id),
+                    turn.request.id,
+                    "Which delivery format?",
+                    &[],
+                    "person",
+                )
+                .unwrap();
+            wait(&e, turn.request.id, |r| r.status.is_terminal());
+            (turn, question["questionId"].as_str().unwrap().to_owned())
+        })
+        .collect();
+    let mut reply = request(&folders[0].root, Harness::Codex, "Send it as a text file.");
+    reply.chat_id = chat.clone();
+    let continued = e.start_worker(reply.clone(), &folders[0].id).unwrap();
+    assert_eq!(continued.request_id, asks[0].0.request_id);
+    wait(&e, continued.request.id, |r| r.status.is_terminal());
+    let r = e.request(continued.request_id.as_deref().unwrap()).unwrap();
+    assert_eq!(r["questions"][0]["questionId"], asks[0].1);
+    assert_eq!(r["questions"][0]["state"], "answered");
+    assert_eq!(r["questions"][0]["answer"], reply.prompt);
+    assert_eq!(
+        r["questions"][0]["continuationTaskId"],
+        json!(continued.request.id)
+    );
+    assert_eq!(r["record"]["turns"].as_array().unwrap().len(), 2);
+    assert_eq!(e.requests(Some(&folders[0].id)).unwrap().len(), 1);
+    let untouched = e.request(asks[1].0.request_id.as_deref().unwrap()).unwrap();
+    assert_eq!(untouched["questions"][0]["state"], "open");
+    assert_eq!(untouched["record"]["state"], "waiting");
+    assert_eq!(
+        e.start_worker(reply, &folders[0].id).unwrap().request_id,
+        continued.request_id
+    );
+    assert_eq!(amplefile_core::read_chat(&folders[0].root, &chat).unwrap().iter()
+        .filter(|message| message.role == "user" && message.content == "Send it as a text file.").count(), 1);
+    e.shutdown();
 }
 
 fn async_answers_and_parent_reads() {
@@ -2775,12 +2933,63 @@ fn automation_suite() {
     )
     .unwrap();
     let svc = amplefile_engine::Automations::open(&state, e.clone()).unwrap();
+    let invalid = json!({"kind":"amplefile.automation","version":6,"id":"automation-nochanges","createdBy":"human",
+        "createdAt":"2025-01-01T00:00:00.000Z","title":"Reminder",
+        "trigger":{"kind":"interval","intervalMinutes":10},
+        "steps":[{"kind":"agent","id":"notify","message":"Show {{trigger.changedFiles}}"}]});
+    let error = svc
+        .enable(Uuid::new_v4(), "cli", invalid, "unused")
+        .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "Automation step \"notify\" uses {{trigger.changedFiles}}, but the trigger is not a folder-change trigger."
+    );
+    assert!(svc.list().unwrap().is_empty());
     let id = "automation-12345678";
     let decl = json!({"kind":"amplefile.automation","version":6,"id":id,"createdBy":"human","createdAt":"2025-01-01T00:00:00.000Z","title":"Prepare meeting note","trigger":{"kind":"manual"},"steps":[
         {"kind":"chat","id":"write","connectedFolder":a.id,"message":"make a meeting note","model":{"provider":"codex","id":"fast"}},
+        {"kind":"agent","id":"fixture-edit","message":format!("Fixture edit after capture: {}",one.join("meeting.txt").display())},
         {"kind":"files","id":"deliver","fromConnectedFolder":a.id,"from":{"kind":"step-created-files","step":"write","extensions":[".txt"],"maxFiles":5,"maxTotalBytes":1024},"toConnectedFolder":b.id,"to":"Inbox"},
         {"kind":"agent","id":"notify","message":"Delivered {{steps.write.createdFiles}}"}]});
     fs::create_dir(two.join("Inbox")).unwrap();
+    fs::write(one.join("preflight.txt"), "must stay in the source").unwrap();
+    let check_id = "automation-model-pin";
+    let mut check_pins = decl.clone();
+    check_pins["id"] = check_id.into();
+    check_pins["steps"] = json!([
+        {"kind":"files","id":"copy","fromConnectedFolder":a.id,"from":{"kind":"paths","paths":["preflight.txt"]},"toConnectedFolder":b.id,"to":"Inbox"},
+        {"kind":"agent","id":"notify","message":"Notify","model":{"provider":"codex","id":"fast"}}
+    ]);
+    let pinned = amplefile_engine::Automations::declaration(check_pins.clone()).unwrap();
+    svc.enable(
+        Uuid::new_v4(),
+        "cli",
+        check_pins,
+        pinned["digest"].as_str().unwrap(),
+    )
+    .unwrap();
+    let account = state.join("native-engine-v1/codex-discovery-account.json");
+    fs::write(&account, r#"{"account":null,"requiresOpenaiAuth":true}"#).unwrap();
+    e.model_catalog(true);
+    let err = svc.run(Uuid::new_v4(), "cli", check_id).unwrap_err();
+    assert!(
+        err.to_string()
+            .starts_with("Choose a Model. Step \"notify\": ")
+    );
+    assert_eq!(
+        svc.details(check_id).unwrap()["modelProblem"],
+        err.to_string()
+    );
+    assert!(
+        svc.receipts(Some(check_id))
+            .unwrap()
+            .iter()
+            .all(|r| r["scope"] == "automation")
+    );
+    assert!(!two.join("Inbox/preflight.txt").exists());
+    fs::remove_file(&account).unwrap();
+    fs::remove_file(one.join("preflight.txt")).unwrap();
+    e.model_catalog(true);
     let pinned = amplefile_engine::Automations::declaration(decl.clone()).unwrap();
     assert!(
         svc.enable(Uuid::new_v4(), "cli", decl.clone(), "other")
@@ -2813,6 +3022,10 @@ fn automation_suite() {
         fs::read(two.join("Inbox/meeting.txt")).unwrap(),
         b"fixture meeting note"
     );
+    assert_eq!(
+        fs::read(one.join("meeting.txt")).unwrap(),
+        b"edited after the source turn"
+    );
     assert_eq!(svc.run(receipt, "cli", id).unwrap()["runId"], rid);
     let hops = svc
         .receipts(Some(id))
@@ -2820,9 +3033,160 @@ fn automation_suite() {
         .into_iter()
         .filter(|r| r["scope"] == "hop" && r["outcome"] == "succeeded")
         .collect::<Vec<_>>();
-    assert_eq!(hops.len(), 3);
+    assert_eq!(hops.len(), 4);
+    for hop in hops
+        .iter()
+        .filter(|hop| matches!(hop["hopKind"].as_str(), Some("chat" | "agent")))
+    {
+        let request = e.request(hop["taskId"].as_str().unwrap()).unwrap();
+        assert_eq!(request["record"]["kind"], "automation");
+        assert_eq!(request["record"]["surface"], "system");
+        assert_eq!(
+            request["record"]["owner"]["conversationId"],
+            hop["conversationId"]
+        );
+    }
+    let chat = hops[0]["conversationId"].as_str().unwrap();
+    let checkpoints = amplefile_core::list_checkpoints(&state, &one).unwrap();
+    let pair = hops[0]["checkpointIds"].as_array().unwrap();
+    assert_eq!(pair.len(), 2);
+    assert_eq!(checkpoints.len(), 2);
+    for (id, reason) in pair.iter().zip(["pre_turn", "post_turn"]) {
+        assert!(
+            checkpoints
+                .iter()
+                .any(|cp| id == &cp.checkpoint_id && cp.reason == reason)
+        );
+    }
+    let messages = amplefile_core::read_chat(&one, chat).unwrap();
+    assert_eq!(
+        messages.iter().find(|m| m.role == "user").unwrap().content,
+        "make a meeting note"
+    );
+    let gap_id = "automation-capturegap";
+    let mut gap = decl.clone();
+    gap["id"] = gap_id.into();
+    std::os::unix::fs::symlink("meeting.txt", one.join("unrecorded.txt")).unwrap();
+    let pinned = amplefile_engine::Automations::declaration(gap.clone()).unwrap();
+    svc.enable(
+        Uuid::new_v4(),
+        "cli",
+        gap,
+        pinned["digest"].as_str().unwrap(),
+    )
+    .unwrap();
+    let run = svc.run(Uuid::new_v4(), "cli", gap_id).unwrap();
+    let failure = settled(&svc, run["runId"].as_str().unwrap());
+    assert_eq!(failure["outcome"], "failed");
+    assert!(failure["detail"].as_str().unwrap().contains(
+        "pre-turn checkpoint skipped 1 file(s) matching this handoff (first: unrecorded.txt)"
+    ));
+    assert_eq!(fs::read_dir(two.join("Inbox")).unwrap().count(), 1);
+    fs::remove_file(one.join("unrecorded.txt")).unwrap();
+    let partial_id = "automation-partial01";
+    let mut partial = decl.clone();
+    partial["id"] = partial_id.into();
+    partial["steps"] = json!([{"kind":"chat","id":"write","connectedFolder":a.id,"message":"finish on signal partial"}]);
+    let pinned = amplefile_engine::Automations::declaration(partial.clone()).unwrap();
+    svc.enable(
+        Uuid::new_v4(),
+        "cli",
+        partial,
+        pinned["digest"].as_str().unwrap(),
+    )
+    .unwrap();
+    let active = svc.run(Uuid::new_v4(), "cli", partial_id).unwrap();
+    let until = Instant::now() + Duration::from_secs(5);
+    let turn =
+        loop {
+            if let Some(turn) = e.list(None).unwrap().into_iter().find(|turn| {
+                turn.request.prompt == "finish on signal partial" && turn.reply == "Hel"
+            }) {
+                break turn;
+            }
+            assert!(Instant::now() < until);
+            std::thread::sleep(Duration::from_millis(15));
+        };
+    let summary = "Saved the draft. The reference file was unavailable.";
+    e.report(
+        Uuid::new_v4(),
+        Some(&a.id),
+        turn.request.id,
+        json!({
+            "outcome":"partial","summary":summary
+        }),
+    )
+    .unwrap();
+    let signal = one.join("finish-turn");
+    fs::write(&signal, "settle this turn").unwrap();
+    let run = settled(&svc, active["runId"].as_str().unwrap());
+    assert_eq!(run["outcome"], "succeeded");
+    assert_eq!(run["partial"], true);
+    let history = svc.settings_history(partial_id).unwrap();
+    assert_eq!(history["runs"][0]["hops"][0]["detail"], summary);
+    assert_eq!(history["runs"][0]["partial"], true);
+    fs::remove_file(&signal).unwrap();
+    let waiting_id = "automation-waiting01";
+    let mut waiting = decl.clone();
+    waiting["id"] = waiting_id.into();
+    waiting["steps"][0]["message"] = "wait".into();
+    let pinned = amplefile_engine::Automations::declaration(waiting.clone()).unwrap();
+    svc.enable(
+        Uuid::new_v4(),
+        "cli",
+        waiting,
+        pinned["digest"].as_str().unwrap(),
+    )
+    .unwrap();
+    let run = svc.run(Uuid::new_v4(), "cli", waiting_id).unwrap();
+    let start = Instant::now();
+    let asking = loop {
+        if let Some(turn) = e
+            .list(None)
+            .unwrap()
+            .into_iter()
+            .find(|turn| turn.request.prompt == "wait" && turn.status == TurnStatus::Running)
+        {
+            break turn;
+        }
+        assert!(start.elapsed() < Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(15));
+    };
+    e.ask(
+        Uuid::new_v4(),
+        Some(&a.id),
+        asking.request.id,
+        "Which file format?",
+        &[],
+        "person",
+    )
+    .unwrap();
+    let failed = settled(&svc, run["runId"].as_str().unwrap());
+    assert_eq!(failed["outcome"], "failed");
+    assert_eq!(
+        failed["detail"],
+        "The Worker request needs an answer in its Chat. This Automation ended here. Answering does not replay later steps."
+    );
+    assert_eq!(
+        e.request(asking.request_id.as_deref().unwrap()).unwrap()["record"]["state"],
+        "waiting"
+    );
+    let receipts = svc.receipts(Some(waiting_id)).unwrap();
+    for step in ["deliver", "notify"] {
+        let entries = receipts
+            .iter()
+            .filter(|r| r["scope"] == "hop" && r["hopId"] == step)
+            .collect::<Vec<_>>();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0]["outcome"], "skipped");
+        assert_eq!(entries[0]["failedHopId"], "write");
+        assert_eq!(
+            entries[0]["detail"],
+            "Hop \"write\" failed, so this hop did not run."
+        );
+    }
     let mut wait = decl.clone();
-    wait["steps"] = json!([{"kind":"chat","id":"hold","connectedFolder":a.id,"message":"wait"}]);
+    wait["steps"][0]["message"] = "wait".into();
     let next = amplefile_engine::Automations::declaration(wait.clone()).unwrap();
     svc.enable(
         Uuid::new_v4(),
@@ -2833,6 +3197,16 @@ fn automation_suite() {
     .unwrap();
     let r = svc.run(Uuid::new_v4(), "cli", id).unwrap();
     let held = r["runId"].as_str().unwrap();
+    let repeating = Uuid::new_v4();
+    let skipped = svc.run(repeating, "cli", id).unwrap();
+    assert_eq!(skipped["outcome"], "skipped");
+    assert_eq!(
+        skipped["detail"],
+        "Another run of this automation is already pending or active."
+    );
+    assert_ne!(skipped["runId"], held);
+    assert_eq!(svc.run(repeating, "cli", id).unwrap(), skipped);
+    assert_eq!(svc.run_status(held).unwrap()["outcome"], "accepted");
     let initial = svc.show(id).unwrap();
     svc.enable(
         Uuid::new_v4(),
@@ -2856,10 +3230,37 @@ fn automation_suite() {
     assert!(!svc.has_unsettled_work(&a.id));
     let another = svc.run(Uuid::new_v4(), "cli", id).unwrap();
     let held = another["runId"].as_str().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let active_task = loop {
+        if let Some(turn) = e.list(None).unwrap().into_iter().find(|turn| {
+            turn.status == TurnStatus::Running
+                && turn.request.prompt == "wait"
+                && turn.reply == "Hel"
+        }) {
+            break turn.request.id;
+        }
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(15));
+    };
     svc.stop(Uuid::new_v4(), "cli", held).unwrap();
-    assert_eq!(settled(&svc, held)["outcome"], "stopped");
+    let stopped = settled(&svc, held);
+    assert_eq!(stopped["outcome"], "stopped");
+    assert_eq!(stopped["stoppedHopTaskIds"], json!([active_task]));
+    let receipts = svc.receipts(Some(id)).unwrap();
+    for step in ["deliver", "notify"] {
+        let entries = receipts
+            .iter()
+            .filter(|r| r["runId"] == held && r["scope"] == "hop" && r["hopId"] == step)
+            .collect::<Vec<_>>();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0]["outcome"], "skipped");
+        assert_eq!(entries[0]["detail"], "The run was stopped before this hop.");
+    }
     svc.disable(Uuid::new_v4(), "cli", id).unwrap();
-    assert!(svc.run(Uuid::new_v4(), "cli", id).is_err());
+    assert_eq!(
+        svc.run(Uuid::new_v4(), "cli", id).unwrap_err().to_string(),
+        "This automation is off; enable it again to run it."
+    );
     let deleted = Uuid::new_v4();
     let d = svc.delete(deleted, "cli", id).unwrap();
     assert_eq!(d["deleted"], true);
@@ -2973,6 +3374,7 @@ fn automation_suite() {
         })
         .unwrap();
     assert_eq!(catch_up["cause"]["changedPaths"], json!(["while-away.md"]));
+    assert_eq!(catch_up["cause"]["catchUp"]["reason"], "off");
     assert_eq!(
         settled(&svc, catch_up["runId"].as_str().unwrap())["outcome"],
         "succeeded"
@@ -3001,6 +3403,11 @@ fn automation_suite() {
     assert!(saved["snapshot"]["entries"]["interrupted-output.md"].is_string());
     svc.disable(Uuid::new_v4(), "cli", "automation-watch123")
         .unwrap();
+    assert!(snapshot.is_file());
+    svc.delete(Uuid::new_v4(), "cli", "automation-watch123")
+        .unwrap();
+    assert!(!snapshot.exists());
+    assert!(!snapshot.with_extension("running").exists());
     println!(
         "PASS released folder-snapshot format, catch-up after turn-off, idle ticks without a disk write, and suppression of interrupted run output."
     );
@@ -3049,26 +3456,134 @@ fn automation_suite() {
     println!(
         "PASS a renamed file produced by the harness does not retrigger the watch; unreported files produce one follow-up."
     );
+    let watched_name = one.join("vacated.md");
+    let safe_save = one.join("safe-save.md");
+    fs::write(&watched_name, b"move this out of the watch").unwrap();
+    fs::write(&safe_save, b"ordinary document").unwrap();
+    fs::create_dir(one.join("Archive")).unwrap();
+    let mut vacated_watch = wd["declaration"].clone();
+    vacated_watch["id"] = "automation-vacated01".into();
+    let pinned = amplefile_engine::Automations::declaration(vacated_watch.clone()).unwrap();
+    svc.enable(
+        Uuid::new_v4(),
+        "cli",
+        vacated_watch,
+        pinned["digest"].as_str().unwrap(),
+    )
+    .unwrap();
+    let mut mover = decl.clone();
+    mover["id"] = "automation-mover001".into();
+    mover["steps"] = json!([{"kind":"chat","id":"work","connectedFolder":a.id,"message":"finish on signal vacate"}]);
+    let pinned = amplefile_engine::Automations::declaration(mover.clone()).unwrap();
+    svc.enable(
+        Uuid::new_v4(),
+        "cli",
+        mover,
+        pinned["digest"].as_str().unwrap(),
+    )
+    .unwrap();
+    let active = svc
+        .run(Uuid::new_v4(), "cli", "automation-mover001")
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let task =
+        loop {
+            if let Some(turn) = e.list(None).unwrap().into_iter().find(|turn| {
+                turn.request.prompt == "finish on signal vacate" && turn.reply == "Hel"
+            }) {
+                break turn.request.id;
+            }
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(15));
+        };
+    let moved =
+        amplefile_core::move_entry(&state, &a, Path::new("vacated.md"), Path::new("Archive"))
+            .unwrap();
+    svc.note_moved_files(&a.id, Some(task), &[one.join(moved.path)]);
+    fs::write(&watched_name, b"unattributed arrival").unwrap();
+    fs::write(one.join("safe-save.tmp"), b"new bytes in the same document").unwrap();
+    fs::rename(one.join("safe-save.tmp"), &safe_save).unwrap();
+    fs::write(&signal, b"done").unwrap();
+    assert_eq!(
+        settled(&svc, active["runId"].as_str().unwrap())["outcome"],
+        "succeeded"
+    );
+    fs::remove_file(&signal).unwrap();
+    svc.tick().unwrap();
+    std::thread::sleep(Duration::from_millis(1050));
+    svc.tick().unwrap();
+    let follow = svc
+        .receipts(Some("automation-vacated01"))
+        .unwrap()
+        .into_iter()
+        .find(|receipt| receipt["scope"] == "run" && receipt["outcome"] == "accepted")
+        .unwrap();
+    assert_eq!(follow["cause"]["changedPaths"], json!(["vacated.md"]));
+    assert_eq!(follow["cause"]["followUp"]["count"], 1);
+    assert_eq!(
+        settled(&svc, follow["runId"].as_str().unwrap())["outcome"],
+        "succeeded"
+    );
+    assert_eq!(
+        fs::read(one.join("Archive/vacated.md")).unwrap(),
+        b"move this out of the watch"
+    );
+    assert_eq!(fs::read(&watched_name).unwrap(), b"unattributed arrival");
+    svc.disable(Uuid::new_v4(), "cli", "automation-vacated01")
+        .unwrap();
     let mut once = decl.clone();
     once["id"] = "automation-onetime1".into();
-    once["trigger"] = json!({"kind":"at","at":"2020-01-01T00:00:00.000Z","ifMissed":"run"});
     once["steps"] = json!([{"id":"notify","kind":"agent","message":"One time"}]);
+    for days in [-1, 11 * 366] {
+        let at = chrono::Utc::now() + chrono::Duration::days(days);
+        once["trigger"] = json!({"kind":"at","at":at.to_rfc3339(),"ifMissed":"run"});
+        let sum = amplefile_engine::Automations::declaration(once.clone()).unwrap();
+        assert_eq!(
+            svc.enable(
+                Uuid::new_v4(),
+                "cli",
+                once.clone(),
+                sum["digest"].as_str().unwrap()
+            )
+            .unwrap_err()
+            .to_string(),
+            "Automation one-time trigger must be in the future, and at most ten years ahead, when it is enabled."
+        );
+    }
+    let scheduled = chrono::Utc::now() + chrono::Duration::seconds(2);
+    once["trigger"] = json!({"kind":"at","at":scheduled.to_rfc3339(),"ifMissed":"run"});
     let sum = amplefile_engine::Automations::declaration(once.clone()).unwrap();
     svc.enable(Uuid::new_v4(), "cli", once, sum["digest"].as_str().unwrap())
         .unwrap();
     assert_eq!(
         svc.next_scheduled_run("automation-onetime1").as_deref(),
-        Some("2020-01-01T00:00:00.000Z")
+        Some(
+            scheduled
+                .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+                .as_str()
+        )
     );
+    while chrono::Utc::now() < scheduled {
+        std::thread::sleep(Duration::from_millis(15));
+    }
     svc.tick().unwrap();
     let claim = svc.show("automation-onetime1").unwrap()["atOccurrence"]["runId"]
         .as_str()
         .unwrap()
         .to_owned();
     assert_eq!(settled(&svc, &claim)["outcome"], "succeeded");
+    assert_eq!(
+        svc.run(Uuid::new_v4(), "cli", "automation-onetime1")
+            .unwrap_err()
+            .to_string(),
+        "This one-time automation is completed; its scheduled occurrence has already been consumed."
+    );
     assert!(svc.next_scheduled_run("automation-onetime1").is_none());
     let summaries = svc.settings_summaries().unwrap();
-    let finished = summaries.iter().find(|row| row["automationId"] == "automation-onetime1").unwrap();
+    let finished = summaries
+        .iter()
+        .find(|row| row["automationId"] == "automation-onetime1")
+        .unwrap();
     assert_eq!(finished["health"], "completed");
     assert_eq!(finished["lastRun"]["outcome"], "succeeded");
     assert!(finished["lastRun"]["startedAt"].is_string());
@@ -3090,6 +3605,18 @@ fn automation_suite() {
     drop(svc);
     drop(e);
     let journal = state.join("automations/receipts.jsonl");
+    // Rewind to a crash just after the scheduled run's accepted receipt was
+    // written, before the schedule claim and before the first hop.
+    let journal_before_claim = fs::read_to_string(&journal)
+        .unwrap()
+        .lines()
+        .filter(|line| {
+            let row: Value = serde_json::from_str(line).unwrap();
+            row["runId"] != claim || (row["scope"] == "run" && row["outcome"] == "accepted")
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    fs::write(&journal, format!("{journal_before_claim}\n")).unwrap();
     let mut resume = run;
     resume["runId"] = "run-interrupted".into();
     resume["outcome"] = "accepted".into();
@@ -3110,24 +3637,78 @@ fn automation_suite() {
     item.as_object_mut().unwrap().remove("atOccurrence");
     fs::write(&storage, serde_json::to_vec(&before_claim).unwrap()).unwrap();
     let e = Engine::open_with_programs(&state, paths).unwrap();
-    let s = amplefile_engine::Automations::open(&state, e).unwrap();
+    let s = amplefile_engine::Automations::open(&state, e.clone()).unwrap();
     assert_eq!(
         s.run_status("run-interrupted").unwrap()["outcome"],
         "interrupted"
     );
+    assert_eq!(s.run_status(&claim).unwrap()["outcome"], "interrupted");
+    let recovered = s.show("automation-onetime1").unwrap();
+    assert_eq!(recovered["health"], "completed");
+    assert_eq!(recovered["atOccurrence"]["runId"], claim);
+    assert!(recovered["atOccurrence"]["finishedAt"].is_string());
     s.tick().unwrap();
+    let recovered_receipts = s.receipts(Some("automation-onetime1")).unwrap();
     assert_eq!(
-        s.show("automation-onetime1").unwrap()["atOccurrence"]["runId"],
-        claim
-    );
-    assert_eq!(
-        s.receipts(Some("automation-onetime1"))
-            .unwrap()
+        recovered_receipts
             .iter()
             .filter(|r| r["scope"] == "run" && r["outcome"] == "accepted")
             .count(),
         1
     );
+    assert!(recovered_receipts.iter().all(|r| r["scope"] != "hop"));
+    let removal = "automation-removal01";
+    let mut uses_b = decl;
+    uses_b["id"] = removal.into();
+    uses_b["steps"][0]["message"] = "wait".into();
+    let sum = amplefile_engine::Automations::declaration(uses_b.clone()).unwrap();
+    s.enable(
+        Uuid::new_v4(),
+        "cli",
+        uses_b,
+        sum["digest"].as_str().unwrap(),
+    )
+    .unwrap();
+    let running = s.run(Uuid::new_v4(), "cli", removal).unwrap();
+    let run_id = running["runId"].as_str().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let waiting = e.list(None).unwrap().into_iter().any(|turn| {
+            turn.status == TurnStatus::Running
+                && turn.request.prompt == "wait"
+                && turn.reply == "Hel"
+        });
+        if waiting {
+            break;
+        }
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    assert!(!e.has_unsettled_work(&b.id));
+    s.with_folder_removal(&b.id, || amplefile_core::unregister_folder(&state, &b))
+        .unwrap();
+    assert_eq!(s.run_status(run_id).unwrap()["outcome"], "stopped");
+    let suspended = s.show(removal).unwrap();
+    assert_eq!(suspended["health"], "suspended");
+    assert_eq!(
+        s.run(Uuid::new_v4(), "cli", removal)
+            .unwrap_err()
+            .to_string(),
+        "This automation is suspended because a referenced Connected Folder was removed; enable it again to resume."
+    );
+    assert_eq!(
+        suspended["suspension"]["missingConnectedFolderIds"],
+        json!([b.id])
+    );
+    assert!(
+        amplefile_core::Registry::load(&state)
+            .unwrap()
+            .select(&b.id)
+            .is_err()
+    );
+    assert!(two.join("Inbox/meeting.txt").is_file());
+    s.shutdown();
+    e.shutdown();
     println!(
         "PASS digest-pinned Automation, ordered Worker/file/Agent steps, additive History-pinned handoff, dedup, stop and interrupted restart."
     );

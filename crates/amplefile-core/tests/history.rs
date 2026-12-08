@@ -11,6 +11,284 @@ use std::{
 use tempfile::tempdir;
 
 #[test]
+fn turn_checkpoints_keep_ordinary_versions_when_names_cannot_be_restored() -> io::Result<()> {
+    use amplefile_core::{finish_turn_checkpoint, restore_checkpoint, start_turn_checkpoint};
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+
+    let tmp = tempdir()?;
+    let root = tmp.path().join("Contents");
+    let state = tmp.path().join("state");
+    fs::create_dir(&root)?;
+    let folder = Registry::connect(&state, &root)?;
+    let invalid = [
+        OsStr::from_bytes(b"broken-\xff.txt"),
+        OsStr::new("with\\backslash.txt"),
+    ];
+    for name in invalid {
+        fs::write(root.join(name), b"keep these bytes")?;
+    }
+    fs::write(root.join("notes.txt"), b"before")?;
+    let before = start_turn_checkpoint(&state, &folder)?;
+    fs::write(root.join("notes.txt"), b"after")?;
+    let changes = finish_turn_checkpoint(&state, &folder, &before)?;
+    assert_eq!(changes.files.len(), 1);
+    assert_eq!(changes.files[0].path, "notes.txt");
+    let dir = fs::read_dir(state.join("state/connected-folders"))?
+        .next()
+        .unwrap()?
+        .path();
+    for (id, reason) in [
+        (&before, "pre_turn"),
+        (&changes.after_checkpoint_id, "post_turn"),
+    ] {
+        let manifest: serde_json::Value = serde_json::from_reader(fs::File::open(
+            dir.join("history/checkpoints").join(format!("{id}.json")),
+        )?)?;
+        assert_eq!(manifest["reason"], reason);
+        let skipped = manifest["skippedFiles"].as_array().unwrap();
+        for name in invalid {
+            assert!(
+                skipped
+                    .iter()
+                    .any(|entry| entry["path"] == name.to_string_lossy().as_ref()
+                        && entry["reason"] == "unreadable")
+            );
+        }
+    }
+    restore_checkpoint(&state, &folder, &before)?;
+    assert_eq!(fs::read(root.join("notes.txt"))?, b"before");
+    for name in invalid {
+        assert_eq!(fs::read(root.join(name))?, b"keep these bytes");
+    }
+    Ok(())
+}
+
+#[test]
+fn filtered_handoff_refuses_an_unreadable_subtree_that_might_match() -> io::Result<()> {
+    use amplefile_core::{
+        checkpoint_handoff, copy_from_connected_folder, finish_turn_checkpoint,
+        start_turn_checkpoint,
+    };
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+
+    let tmp = tempdir()?;
+    let state = tmp.path().join("state");
+    let root = tmp.path().join("Contents");
+    fs::create_dir(&root)?;
+    let folder = Registry::connect(&state, &root)?;
+    let matches = |path: &str| path.ends_with(".txt");
+    let before = start_turn_checkpoint(&state, &folder)?;
+    fs::write(
+        root.join(OsStr::from_bytes(b"file-\xff.md")),
+        b"not selected",
+    )?;
+    fs::write(root.join("notes.txt"), b"selected notes")?;
+    let first = finish_turn_checkpoint(&state, &folder, &before)?;
+    let handoff = checkpoint_handoff(
+        &state,
+        &folder,
+        &before,
+        &first.after_checkpoint_id,
+        matches,
+    )?;
+    assert_eq!(
+        handoff.files().map(|(path, _)| path).collect::<Vec<_>>(),
+        ["notes.txt"]
+    );
+    drop(handoff);
+
+    let skipped = root.join(OsStr::from_bytes(b"folder-\xff"));
+    fs::create_dir(&skipped)?;
+    fs::write(skipped.join("inside.txt"), b"also matches the handoff")?;
+    let after = finish_turn_checkpoint(&state, &folder, &before)?;
+    let error = checkpoint_handoff(
+        &state,
+        &folder,
+        &before,
+        &after.after_checkpoint_id,
+        matches,
+    )
+    .err()
+    .expect("the handoff must refuse an incomplete capture");
+    assert!(
+        error
+            .to_string()
+            .contains("post-turn checkpoint skipped 1 file(s) matching this handoff")
+    );
+    assert!(
+        error
+            .to_string()
+            .contains(&skipped.file_name().unwrap().to_string_lossy().into_owned())
+    );
+    assert_eq!(
+        fs::read(skipped.join("inside.txt"))?,
+        b"also matches the handoff"
+    );
+
+    // A path selector outside the omitted subtree does not need History's
+    // folder-wide diff to prove that its own source is complete.
+    let dest = tmp.path().join("Destination");
+    fs::create_dir(&dest)?;
+    let destination = Registry::connect(&state, &dest)?;
+    copy_from_connected_folder(
+        &state,
+        &folder,
+        &[Path::new("notes.txt").to_owned()],
+        &destination,
+        Path::new(""),
+    )?;
+    assert_eq!(fs::read(dest.join("notes.txt"))?, b"selected notes");
+    Ok(())
+}
+
+#[test]
+fn history_retention_loses_only_unreferenced_objects() -> io::Result<()> {
+    if let Ok(bound) = std::env::var("AMPLEFILE_RETENTION_TEST_EXPECTED") {
+        let bound: usize = bound.parse().unwrap();
+        let tmp = tempdir()?;
+        let root = tmp.path().join("Contents");
+        let state = tmp.path().join("state");
+        fs::create_dir(&root)?;
+        let folder = Registry::connect(&state, &root)?;
+        fs::write(root.join("shared.txt"), b"shared by every checkpoint")?;
+        fs::write(root.join("notes.txt"), b"first version")?;
+        let first = save_checkpoint(&state, &folder, None)?
+            .checkpoint
+            .checkpoint_id;
+        let first_hash = list_file_versions(&state, &folder, Path::new("notes.txt"))?
+            .remove(0)
+            .hash_sha256;
+        let shared_hash = list_file_versions(&state, &folder, Path::new("shared.txt"))?
+            .remove(0)
+            .hash_sha256;
+        let dir = fs::read_dir(state.join("state/connected-folders"))?
+            .next()
+            .unwrap()?
+            .path();
+        let history = dir.join("history");
+        let object = |hash: &str| history.join("objects").join(&hash[..2]).join(&hash[2..]);
+        assert!(object(&first_hash).is_file());
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        for n in 1..=bound {
+            fs::write(root.join("notes.txt"), format!("notes {n}"))?;
+            assert!(save_checkpoint(&state, &folder, None)?.created);
+        }
+        assert_eq!(fs::read_dir(history.join("checkpoints"))?.count(), bound);
+        assert!(
+            !history
+                .join("checkpoints")
+                .join(format!("{first}.json"))
+                .exists()
+        );
+        assert!(!object(&first_hash).exists());
+        assert_eq!(
+            fs::read(object(&shared_hash))?,
+            b"shared by every checkpoint"
+        );
+
+        // The readable damaged record sits within the retained window even
+        // after the last ordinary checkpoint referencing this object expires.
+        let checkpoints = history.join("checkpoints");
+        fs::write(root.join("notes.txt"), b"referenced by a damaged manifest")?;
+        let old = save_checkpoint(&state, &folder, None)?
+            .checkpoint
+            .checkpoint_id;
+        let protected = list_file_versions(&state, &folder, Path::new("notes.txt"))?
+            .remove(0)
+            .hash_sha256;
+        let damaged = checkpoints.join("cp-20990101000000-bad00001.json");
+        fs::write(
+            &damaged,
+            format!(r#"{{"files":[{{"hashSha256":"{protected}""#),
+        )?;
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        for n in 0..bound {
+            fs::write(root.join("notes.txt"), format!("later {n}"))?;
+            assert!(save_checkpoint(&state, &folder, None)?.created);
+        }
+        assert!(!checkpoints.join(format!("{old}.json")).exists());
+        assert_eq!(
+            fs::read(object(&protected))?,
+            b"referenced by a damaged manifest"
+        );
+        fs::remove_file(&damaged)?;
+
+        // An unreadable record within the window suspends the object sweep,
+        // while History still retires old manifests, including unreadable ones.
+        use std::os::unix::fs::PermissionsExt;
+        let unreadable = checkpoints.join("cp-20990101000000-bad00002.json");
+        let expired_unreadable = checkpoints.join("cp-20000101000000-bad00003.json");
+        let published = list_checkpoints(&state, &root)?.remove(0).checkpoint_id;
+        let template = checkpoints.join(format!("{published}.json"));
+        for manifest in [&unreadable, &expired_unreadable] {
+            fs::copy(&template, manifest)?;
+            fs::set_permissions(manifest, fs::Permissions::from_mode(0))?;
+            if fs::File::open(manifest).is_ok() {
+                fs::remove_file(manifest)?;
+                symlink(&template, manifest)?;
+            }
+        }
+        let objects_before: Vec<_> = fs::read_dir(history.join("objects"))?
+            .map(|prefix| fs::read_dir(prefix?.path()))
+            .collect::<io::Result<Vec<_>>>()?
+            .into_iter()
+            .flatten()
+            .map(|file| file.map(|entry| entry.path()))
+            .collect::<io::Result<_>>()?;
+        for content in [
+            b"after an unreadable manifest".as_slice(),
+            b"one more sweep",
+        ] {
+            fs::write(root.join("notes.txt"), content)?;
+            assert!(save_checkpoint(&state, &folder, None)?.created);
+            assert_eq!(fs::read_dir(&checkpoints)?.count(), bound);
+            assert!(unreadable.symlink_metadata().is_ok());
+            assert!(expired_unreadable.symlink_metadata().is_err());
+            assert!(objects_before.iter().all(|file| file.is_file()));
+        }
+        assert_eq!(
+            fs::read(object(&protected))?,
+            b"referenced by a damaged manifest"
+        );
+        fs::rename(&unreadable, &expired_unreadable)?;
+        fs::write(
+            root.join("notes.txt"),
+            b"after the unreadable manifest aged out",
+        )?;
+        assert!(save_checkpoint(&state, &folder, None)?.created);
+        assert_eq!(fs::read_dir(&checkpoints)?.count(), bound);
+        assert!(expired_unreadable.symlink_metadata().is_err());
+        assert!(!object(&protected).exists());
+        assert_eq!(
+            fs::read(object(&shared_hash))?,
+            b"shared by every checkpoint"
+        );
+    } else {
+        for (bound, value) in [(100, None), (2, Some("2.9"))] {
+            let mut cmd = std::process::Command::new(std::env::current_exe()?);
+            cmd.args([
+                "--exact",
+                "history_retention_loses_only_unreferenced_objects",
+                "--nocapture",
+            ])
+            .env("AMPLEFILE_RETENTION_TEST_EXPECTED", bound.to_string())
+            .env_remove("AMPLEFILE_HISTORY_MAX_CHECKPOINTS");
+            if let Some(value) = value {
+                cmd.env("AMPLEFILE_HISTORY_MAX_CHECKPOINTS", value);
+            }
+            let result = cmd.output()?;
+            assert!(
+                result.status.success(),
+                "{}\n{}",
+                String::from_utf8_lossy(&result.stdout),
+                String::from_utf8_lossy(&result.stderr)
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn save_and_restore_writes_release_objects_and_keeps_the_displaced_version() -> io::Result<()> {
     let tmp = tempdir()?;
     let root = tmp.path().join("Contents");
@@ -290,5 +568,74 @@ fn worker_undo_pins_both_ends_of_moves_and_keeps_later_edits() -> io::Result<()>
     assert_eq!(fs::read(root.join("generated/artifact"))?, b"output");
     assert_eq!(fs::read(root.join("another"))?, b"new");
     assert!(!root.join("remove").exists());
+    Ok(())
+}
+
+#[test]
+fn failed_delete_does_not_displace_an_older_checkpoint() -> io::Result<()> {
+    use amplefile_core::delete_entry;
+    use std::os::unix::fs::PermissionsExt;
+
+    if std::env::var_os("AMPLEFILE_TEST_DELETE_RETENTION").is_none() {
+        let result = std::process::Command::new(std::env::current_exe()?)
+            .args([
+                "--exact",
+                "failed_delete_does_not_displace_an_older_checkpoint",
+                "--nocapture",
+            ])
+            .env("AMPLEFILE_HISTORY_MAX_CHECKPOINTS", "2")
+            .env("AMPLEFILE_TEST_DELETE_RETENTION", "1")
+            .output()?;
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        return Ok(());
+    }
+
+    let tmp = tempdir()?;
+    let state = tmp.path().join("state");
+    let root = tmp.path().join("Contents");
+    let parent = root.join("Protected");
+    fs::create_dir_all(&parent)?;
+    let folder = Registry::connect(&state, &root)?;
+    let file = parent.join("notes.txt");
+    fs::write(&file, b"first version")?;
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o644))?;
+    let first = save_checkpoint(&state, &folder, None)?
+        .checkpoint
+        .checkpoint_id;
+    std::thread::sleep(std::time::Duration::from_millis(2));
+    fs::write(&file, b"second version")?;
+    let second = save_checkpoint(&state, &folder, None)?
+        .checkpoint
+        .checkpoint_id;
+    let relative = Path::new("Protected/notes.txt");
+    let set_mode = |mode| fs::set_permissions(&parent, fs::Permissions::from_mode(mode));
+    set_mode(0o500)?;
+    let probe = parent.join("write-probe");
+    if fs::write(&probe, []).is_ok() {
+        // A privileged user can write to this directory despite the mode.
+        set_mode(0o700)?;
+        fs::remove_file(&probe)?;
+        return Ok(());
+    }
+    let result = delete_entry(&state, &folder, relative, "blocked");
+    set_mode(0o700)?;
+    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+    assert_eq!(fs::read(&file)?, b"second version");
+    let versions: Vec<_> = list_checkpoints(&state, &root)?
+        .into_iter()
+        .map(|entry| entry.checkpoint_id)
+        .collect();
+    assert_eq!(versions, [second, first.clone()]);
+    assert!(delete_entry(&state, &folder, relative, "successful")?.deleted);
+    assert!(!file.exists());
+    assert!(
+        list_checkpoints(&state, &root)?
+            .iter()
+            .all(|entry| entry.checkpoint_id != first)
+    );
     Ok(())
 }

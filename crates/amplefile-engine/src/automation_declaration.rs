@@ -1,7 +1,9 @@
 use crate::{Harness, invalid};
 use chrono::SecondsFormat;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
+#[path = "automation_digest.rs"]
+mod canonical;
+pub(crate) use canonical::digest;
 use std::{collections::HashSet, io, path::Path};
 
 pub(crate) fn field<'a>(v: &'a Value, k: &str) -> io::Result<&'a str> {
@@ -253,6 +255,7 @@ pub(crate) fn normalize(mut v: Value) -> io::Result<Value> {
         }
         _ => return Err(invalid("Unsupported Automation trigger.")),
     }
+    let folder_trigger = tr["kind"] == "files-changed";
     let mut seen = HashSet::new();
     let mut prior_chat = HashSet::new();
     let steps = v["steps"]
@@ -287,6 +290,11 @@ pub(crate) fn normalize(mut v: Value) -> io::Result<Value> {
                 }
                 if version >= 4 {
                     for (_, name) in placeholders(message)? {
+                        if name == "trigger.changedFiles" && !folder_trigger {
+                            return Err(invalid(format!(
+                                "Automation step \"{id}\" uses {{{{trigger.changedFiles}}}}, but the trigger is not a folder-change trigger."
+                            )));
+                        }
                         if let Some(id) = name
                             .strip_prefix("steps.")
                             .and_then(|s| s.strip_suffix(".createdFiles"))
@@ -382,31 +390,17 @@ pub(crate) fn iso(s: &str) -> io::Result<String> {
         .to_utc()
         .to_rfc3339_opts(SecondsFormat::Millis, true))
 }
-pub(crate) fn digest(v: &Value) -> io::Result<String> {
-    fn canonical(v: &Value) -> io::Result<String> {
-        Ok(match v {
-            Value::Object(o) => {
-                let mut pairs = o.iter().collect::<Vec<_>>();
-                pairs.sort_by_key(|(k, _)| k.to_ascii_lowercase());
-                let mut out = vec![];
-                for (k, value) in pairs {
-                    out.push(format!(
-                        "{}:{}",
-                        serde_json::to_string(k)?,
-                        canonical(value)?
-                    ));
-                }
-                format!("{{{}}}", out.join(","))
-            }
-            Value::Array(a) => format!(
-                "[{}]",
-                a.iter()
-                    .map(canonical)
-                    .collect::<io::Result<Vec<_>>>()?
-                    .join(",")
-            ),
-            _ => serde_json::to_string(v)?,
-        })
+pub(crate) fn check_at_horizon(trigger: &Value, now: u64) -> io::Result<()> {
+    if trigger["kind"] != "at" {
+        return Ok(());
     }
-    Ok(format!("{:x}", Sha256::digest(canonical(v)?.as_bytes())))
+    const MAX_ADVANCE: u64 = 10 * 366 * 24 * 60 * 60 * 1000;
+    let advance =
+        super::automations::millis(&trigger["at"]).and_then(|instant| instant.checked_sub(now));
+    if advance.is_none_or(|ms| !(1_000..=MAX_ADVANCE).contains(&ms)) {
+        return Err(invalid(
+            "Automation one-time trigger must be in the future, and at most ten years ahead, when it is enabled.",
+        ));
+    }
+    Ok(())
 }

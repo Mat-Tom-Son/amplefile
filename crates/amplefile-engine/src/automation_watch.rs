@@ -170,21 +170,104 @@ pub(crate) fn snapshot(
     }
     Ok(out)
 }
-pub(crate) fn changes(old: &Snapshot, new: &Snapshot, only_new: bool) -> Vec<String> {
-    let old_ids = old.values().map(|v| (v.dev, v.ino)).collect::<HashSet<_>>();
+pub(crate) fn changes(
+    old: &Snapshot,
+    new: &Snapshot,
+    vacated: Option<&HashSet<crate::automations::provenance::FileId>>,
+) -> Vec<String> {
+    if let Some(vacated) = vacated {
+        let old_ids = old.values().map(Metadata::file_id).collect::<HashSet<_>>();
+        let new_ids = new.values().map(Metadata::file_id).collect::<HashSet<_>>();
+        return new
+            .iter()
+            .filter(|(path, item)| {
+                !old_ids.contains(&item.file_id())
+                    && old.get(*path).is_none_or(|prior| {
+                        let id = prior.file_id();
+                        new_ids.contains(&id) || vacated.contains(&id)
+                    })
+            })
+            .map(|(path, _)| path.clone())
+            .collect();
+    }
+    let content = |value: &Metadata| (value.size, value.mtime);
+    let renamed_from = old
+        .iter()
+        .filter(|(path, _)| !new.contains_key(*path))
+        .map(|(_, item)| (item.file_id(), content(item)))
+        .collect::<HashSet<_>>();
     new.iter()
         .filter(|(k, v)| match old.get(*k) {
-            Some(prev) => !only_new && (v.size != prev.size || v.mtime != prev.mtime),
-            None => !old_ids.contains(&(v.dev, v.ino)),
+            Some(prev) => content(v) != content(prev),
+            None => !renamed_from.contains(&(v.file_id(), content(v))),
         })
         .map(|(k, _)| k.clone())
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn changed_and_arrived_paths_distinguish_renames_edits_and_replacements() {
+        let entry = |ino, size| Metadata {
+            dev: 1,
+            ino,
+            size,
+            mtime: (7, 3),
+            ctime: (17, 10),
+        };
+        let snapshots = [
+            (
+                "rename",
+                vec![("original.md", entry(1, 8))],
+                vec![("renamed.md", entry(1, 8))],
+                vec![],
+                vec![],
+            ),
+            (
+                "rename and edit",
+                vec![("original.md", entry(1, 8))],
+                vec![("renamed.md", entry(1, 9))],
+                vec!["renamed.md"],
+                vec![],
+            ),
+            (
+                "replacement at a moved file's name",
+                vec![("original.md", entry(1, 8))],
+                vec![("original.md", entry(2, 8)), ("renamed.md", entry(1, 8))],
+                vec!["renamed.md"],
+                vec!["original.md"],
+            ),
+            (
+                "save by replacement",
+                vec![("original.md", entry(1, 8))],
+                vec![("original.md", entry(2, 9))],
+                vec!["original.md"],
+                vec![],
+            ),
+        ];
+        let map = |rows: Vec<(&str, Metadata)>| {
+            rows.into_iter()
+                .map(|(path, info)| (path.to_owned(), info))
+                .collect()
+        };
+        for (case, before, after, live, paused) in snapshots {
+            let before = map(before);
+            let after = map(after);
+            assert_eq!(changes(&before, &after, None), live, "{case}");
+            assert_eq!(
+                changes(&before, &after, Some(&HashSet::new())),
+                paused,
+                "{case}"
+            );
+        }
+    }
 }
 pub(crate) fn source_paths(
     state: &Path,
     folder: &ConnectedFolder,
     source: &Value,
-    created: &BTreeMap<String, Vec<String>>,
 ) -> io::Result<Vec<PathBuf>> {
     match field(source, "kind")? {
         "tree" => Ok(snapshot(state, folder, source)?
@@ -198,27 +281,6 @@ pub(crate) fn source_paths(
             .filter_map(Value::as_str)
             .map(Into::into)
             .collect()),
-        "step-created-files" => {
-            let mut out = vec![];
-            let mut size = 0;
-            for p in created
-                .get(field(source, "step")?)
-                .ok_or_else(|| invalid("The named Chat step has no file handoff."))?
-            {
-                if matches_ext(p, &source["extensions"]) {
-                    let info = std::fs::symlink_metadata(folder.root.join(p))?;
-                    size += info.len();
-                    if !info.is_file()
-                        || size > source["maxTotalBytes"].as_u64().unwrap_or(0)
-                        || out.len() >= source["maxFiles"].as_u64().unwrap_or(0) as usize
-                    {
-                        return Err(invalid("The file handoff exceeds the declared limits."));
-                    }
-                    out.push(p.into());
-                }
-            }
-            Ok(out)
-        }
         _ => Err(invalid("Unsupported file selector.")),
     }
 }

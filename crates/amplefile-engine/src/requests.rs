@@ -83,6 +83,27 @@ fn push(v: &mut Value, key: &str, item: Value) -> io::Result<()> {
     Ok(())
 }
 
+fn append_continuation(request: &mut Value, mut turn: Value, at: &str) -> io::Result<()> {
+    turn["role"] = "continuation".into();
+    push(request, "turns", turn)?;
+    request["state"] = "working".into();
+    request["settledAt"] = Value::Null;
+    request["updatedAt"] = json!(at);
+    request["continuationCount"] = (request["continuationCount"].as_u64().unwrap_or(0) + 1).into();
+    Ok(())
+}
+
+fn record_answer(question: &mut Value, answer: &str, task: Uuid, at: &str, owner: Option<&str>) {
+    question["state"] = "answered".into();
+    question["answer"] = json!(answer);
+    if question["answeredAt"].is_null() {
+        question["answeredAt"] = json!(at);
+    }
+    question["updatedAt"] = json!(at);
+    question["continuationTaskId"] = json!(task);
+    question["answeredByConnectedFolderId"] = json!(owner);
+}
+
 #[derive(Default, Serialize, Deserialize)]
 struct Changes {
     records: Vec<Value>,
@@ -104,6 +125,7 @@ pub(crate) enum Admission<'a> {
         picture: bool,
         surface: &'a str,
         parent: Option<Uuid>,
+        automation_title: Option<&'a str>,
     },
     Answer {
         question: &'a str,
@@ -504,10 +526,52 @@ impl Graph {
         }
         let turn = json!({"taskId":task,"acceptedAt":at,"role":"origin","state":"running","settledAt":null,"messageId":null,"error":null});
         let mut c = Changes::default();
+        if matches!(
+            admission,
+            Admission::Root {
+                parent: None,
+                picture: false,
+                surface: "cli" | "main-window" | "renderer" | "popover",
+                automation_title: None,
+            }
+        ) && let Some(pending) = self.person_reply_request(record)
+        {
+            let mut request = pending.clone();
+            let owner = record.connected_folder_id.as_deref();
+            let answer = crate::limits::answer_projection(&record.request.prompt);
+            for mut question in self
+                .waiting_questions(&request)
+                .filter(|q| q["state"] == "open" && q["respondent"] == "person")
+                .cloned()
+            {
+                record_answer(&mut question, &answer, task, &at, owner);
+                c.questions.push(question);
+            }
+            if !c.questions.is_empty() {
+                self.check_budget(&request)?;
+                let rid = string(&request, "requestId")?;
+                append_continuation(&mut request, turn, &at)?;
+                request["content"] =
+                    crate::limits::request_projection(&record.request.prompt).into();
+                request["attachments"] = json!(
+                    record
+                        .attachments
+                        .iter()
+                        .map(|file| file.reference())
+                        .collect::<Vec<_>>()
+                );
+                c.records.push(request);
+                self.commit(c)?;
+                return Ok(rid);
+            }
+        }
         let rid = match admission {
             Admission::Compact => return Err(invalid("Compaction has a separate kernel task.")),
             Admission::Root {
-                parent, surface, ..
+                parent,
+                surface,
+                automation_title,
+                ..
             } => {
                 if !matches!(
                     *surface,
@@ -556,7 +620,13 @@ impl Graph {
                 }
                 store::atomic(&self.owners.join(&rid), b"")?;
                 let projection = crate::limits::request_projection(&record.request.prompt);
-                c.records.push(json!({"schema":"amplefile.request.v1","requestId":rid,"kind":if record.is_agent{"agent"}else if *surface=="cli"{"cli"}else{"connected-folder"},"rootId":root,"parentRequestId":parent_id,"parentTaskId":parent,"depth":depth,"owner":owner,"surface":surface,"createdAt":at,"updatedAt":at,"settledAt":null,"deadline":null,"state":"working","turns":[turn],"childRequestIds":[],"questionIds":[],"results":[],"usage":{"turns":0,"inputTokens":0,"outputTokens":0,"amountUsdComplete":true},"continuationCount":0,"deliveredChildTaskIds":[],"continuationState":null,"stopRequestedAt":null,"limitHit":null,"reconciledAt":null,"remote":null,"assignment":projection,"content":projection,"attachments":record.attachments.iter().map(|a|a.reference()).collect::<Vec<_>>(),"actions":[],"continuedFromTaskId":null}));
+                let kind = match (automation_title, record.is_agent, *surface) {
+                    (Some(_), _, _) => "automation",
+                    (_, true, _) => "agent",
+                    (_, false, "cli") => "cli",
+                    _ => "connected-folder",
+                };
+                c.records.push(json!({"schema":"amplefile.request.v1","requestId":rid,"kind":kind,"rootId":root,"parentRequestId":parent_id,"parentTaskId":parent,"depth":depth,"owner":owner,"surface":surface,"createdAt":at,"updatedAt":at,"settledAt":null,"deadline":null,"state":"working","turns":[turn],"childRequestIds":[],"questionIds":[],"results":[],"usage":{"turns":0,"inputTokens":0,"outputTokens":0,"amountUsdComplete":true},"continuationCount":0,"deliveredChildTaskIds":[],"continuationState":null,"stopRequestedAt":null,"limitHit":null,"reconciledAt":null,"remote":null,"assignment":projection,"content":projection,"attachments":record.attachments.iter().map(|a|a.reference()).collect::<Vec<_>>(),"actions":[],"continuedFromTaskId":null}));
                 rid
             }
             Admission::Delivery(batch) => {
@@ -582,14 +652,8 @@ impl Graph {
                         push(&mut r, "deliveredJobIds", json!(job))?;
                     }
                 }
-                let mut turn = turn;
-                turn["role"] = "continuation".into();
-                push(&mut r, "turns", turn)?;
-                r["state"] = "working".into();
-                r["settledAt"] = Value::Null;
+                append_continuation(&mut r, turn, &at)?;
                 r["continuationState"] = Value::Null;
-                r["updatedAt"] = json!(at);
-                r["continuationCount"] = (r["continuationCount"].as_u64().unwrap_or(0) + 1).into();
                 c.records.push(r);
                 batch.request.clone()
             }
@@ -611,22 +675,9 @@ impl Graph {
                 {
                     return Err(invalid("This question has already closed."));
                 }
-                q["state"] = "answered".into();
-                q["answer"] = json!(text);
-                if q["answeredAt"].is_null() {
-                    q["answeredAt"] = json!(at);
-                }
-                q["updatedAt"] = json!(at);
-                q["continuationTaskId"] = json!(task);
-                q["answeredByConnectedFolderId"] = json!(owner);
-                let mut turn = turn;
-                turn["role"] = "continuation".into();
-                push(&mut r, "turns", turn)?;
+                record_answer(&mut q, text, task, &at, *owner);
+                append_continuation(&mut r, turn, &at)?;
                 r["content"] = json!(text);
-                r["state"] = "working".into();
-                r["settledAt"] = Value::Null;
-                r["updatedAt"] = json!(at);
-                r["continuationCount"] = (r["continuationCount"].as_u64().unwrap_or(0) + 1).into();
                 c.questions.push(q);
                 c.records.push(r);
                 rid
@@ -634,6 +685,17 @@ impl Graph {
         };
         self.commit(c)?;
         Ok(rid)
+    }
+    fn person_reply_request(&self, record: &TurnRecord) -> Option<&Value> {
+        self.records
+            .values()
+            .filter(|r| {
+                r["owner"]["connectedFolderId"].as_str() == record.connected_folder_id.as_deref()
+                    && r["owner"]["conversationId"] == record.request.chat_id
+                    && r["engineChild"].is_null()
+            })
+            .max_by_key(|r| (r["createdAt"].as_str(), r["requestId"].as_str()))
+            .filter(|r| r["state"] == "waiting" && r["stopRequestedAt"].is_null())
     }
     pub fn queue_answer(&mut self, owner: Option<&str>, id: &str, text: &str) -> io::Result<()> {
         let (mut q, r) = self.answering(owner, id)?;
@@ -1296,6 +1358,11 @@ impl Graph {
             }
             let mut r = self.records.get(&id).cloned().ok_or_else(missing)?;
             current = r["parentRequestId"].as_str().map(str::to_owned);
+            if matches!(r["state"].as_str(), Some("stopped" | "expired")) {
+                continue;
+            }
+            let latest = rows(&r, "turns").last();
+            let turn_state = latest.and_then(|turn| turn["state"].as_str());
             let has = |key: &str, value: &str| rows(&r, key).any(|t| t["state"] == value);
             let children = rows(&r, "childRequestIds")
                 .map(|v| {
@@ -1306,9 +1373,10 @@ impl Graph {
                 })
                 .collect::<Vec<_>>();
             let outcome = rows(&r, "results")
+                .filter(|item| latest.is_some_and(|turn| item["taskId"] == turn["taskId"]))
                 .last()
                 .and_then(|item| item["outcome"].as_str());
-            let state = if !r["stopRequestedAt"].is_null() || has("turns", "aborted") {
+            let state = if !r["stopRequestedAt"].is_null() || turn_state == Some("aborted") {
                 "stopped"
             } else if r["limitHit"]["limit"] == "providerBudget" {
                 "failed"
@@ -1317,7 +1385,9 @@ impl Graph {
                 .any(|q| q["asynchronous"] != true)
             {
                 "waiting"
-            } else if has("turns", "running") || has("turns", "accepted") || has("jobs", "running")
+            } else if matches!(turn_state, Some("running" | "accepted"))
+                || r["continuationState"] == "pending"
+                || has("jobs", "running")
             {
                 "working"
             } else if self.waiting_questions(&r).next().is_some() || children.contains(&"waiting") {
@@ -1327,8 +1397,8 @@ impl Graph {
                 .any(|s| matches!(*s, "working" | "handed_off"))
             {
                 "handed_off"
-            } else if has("turns", "failed")
-                || has("turns", "interrupted")
+            } else if matches!(turn_state, Some("failed" | "interrupted"))
+                || r["continuationState"] == "failed"
                 || has("jobs", "interrupted")
                 || children.contains(&"failed")
             {

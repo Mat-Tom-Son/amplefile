@@ -509,6 +509,7 @@ impl crate::Engine {
                     surface: "system",
                     parent: Some(r.request.id),
                     picture: true,
+                    automation_title: None,
                 },
             )?;
             let picture = loop {
