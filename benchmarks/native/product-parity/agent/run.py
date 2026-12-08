@@ -46,9 +46,13 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--build", type=Path, default=Path("target/debug"))
     parser.add_argument("--ocr", type=Path, help="Tesseract executable for the visual menu and overlay checks")
+    parser.add_argument("--through-drops", action="store_true",
+                        help="Run the native geometry, draft, and drop checks")
     options = parser.parse_args()
     assert os.environ.get("DBUS_SESSION_BUS_ADDRESS") and private_display(), "Use private Xvfb and D-Bus"
     release = options.side == "release"
+    if release and options.through_drops:
+        parser.error("--through-drops needs the native driver")
     desktop = Path("/opt/AmpleFile/amplefile-desktop") if release else options.build.resolve() / "amplefile-desktop"
     output = options.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
@@ -461,6 +465,10 @@ def main():
             assert reference.read_text() == "This file remains in its original folder.\n"
             checks["fileDroppedAsReference"] = True
             checks["folderDroppedAsReference"] = True
+            if options.through_drops:
+                (output / "native-drops.json").write_text(json.dumps(checks, indent=2) + "\n")
+                print(json.dumps(checks))
+                return
             x11.type("@res")
             time.sleep(.35)
             capture(window, "worker-mention")
@@ -500,7 +508,7 @@ def main():
             checks["noNewChatDuringSend"] = True
             window = show(main_window)
             x11.focus(window)
-            accessible("user: send and dismiss fixture waiting")
+            assert accessible("send and dismiss fixture waiting").get_role_name() == "paragraph"
             assert text_value("Message the AmpleFile Agent") == ""
             submitted = [row for row in agent_messages()
                          if row.get("role") == "user" and row.get("content") == "send and dismiss fixture waiting"]
@@ -651,7 +659,7 @@ def main():
                                                  stdout=log, stderr=log, start_new_session=True)
             window = until(agent_window, "the popover-only session reopening")
             x11.focus(window)
-            accessible("assistant: The first reply is finished.")
+            assert accessible("The first reply is finished.").get_role_name() == "paragraph"
             accessible("Remove Attachment fixture.txt")
             checks["pendingReferenceResumes"] = True
             assert text_value("Message the AmpleFile Agent") == ""
