@@ -703,6 +703,8 @@ fn provider_row_layout(
 ) -> Div {
     let name = name.into();
     if compact {
+        let status_id = gpui::SharedString::from(format!("provider-status-{name}"));
+        let status_label = format!("{name}, {status}");
         let short = match name.as_ref() {
             "Claude Code" => "Claude account",
             "Codex" => "ChatGPT account",
@@ -735,7 +737,9 @@ fn provider_row_layout(
                             .text_size(px(12.))
                             .child(short.to_owned()),
                     )
-                    .child(
+                    .child(crate::semantics::text(
+                        status_id,
+                        status_label,
                         div()
                             .flex_shrink_0()
                             .text_size(px(12.))
@@ -745,7 +749,7 @@ fn provider_row_layout(
                                 Color::TextMuted
                             }))
                             .child(status),
-                    )
+                    ))
                     .child(actions.min_w(px(76.)).justify_end()),
             );
     }
