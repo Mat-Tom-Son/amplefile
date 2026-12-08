@@ -245,8 +245,7 @@ fn open_db(scope: &Scope, state: &Path, write: bool) -> io::Result<Option<IndexD
         // During WAL startup or recovery, a reader may miss this snapshot.
         // Treat it as unavailable for this read and let the next query retry.
         Err(error)
-            if !write
-                && error.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy) =>
+            if !write && error.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy) =>
         {
             return Ok(None);
         }

@@ -1207,7 +1207,11 @@ mod tests {
             .pragma_query_value(None, "journal_mode", |row| row.get(0))
             .map_err(sql)?;
         assert_eq!(journal, "wal");
-        for (pragma, want) in [("synchronous", 1), ("wal_autocheckpoint", 128), ("busy_timeout", 25)] {
+        for (pragma, want) in [
+            ("synchronous", 1),
+            ("wal_autocheckpoint", 128),
+            ("busy_timeout", 25),
+        ] {
             let value: i64 = writer
                 .pragma_query_value(None, pragma, |row| row.get(0))
                 .map_err(sql)?;
