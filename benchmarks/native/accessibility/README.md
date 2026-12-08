@@ -83,7 +83,12 @@ local Pi protocol fixture. `notice-cards`, `ordinary-notice` and
 `notice-timeout` check painted error, ordinary and success cards, independent
 dismissal, hover pause and warning suppression on reload. `trash-show` follows
 a Put Back notice to the restored file. `drive-menu` checks the released
-drive menu. The `all` mode runs these file-window walks.
+drive menu. `folder-tabs` checks the full path descriptions, keyboard
+navigation and dragging. `tab-limit` checks the notice on a 65th tab request.
+`chat-status-order` starts three local Worker turns for the sidebar status
+ordering. `listing-details` exercises inherited Icons, measured Size, link
+Kind, painted captions and a thumbnail across launches. `new-window-position`
+checks the native window offsets. The `all` mode runs these file-window walks.
 
 ### Idle CPU with accessibility enabled
 

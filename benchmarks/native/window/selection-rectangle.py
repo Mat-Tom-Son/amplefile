@@ -173,7 +173,10 @@ def run(executable, mode, verify, capped=False):
                         assert draw is not None, (x, y, height, selected_items())
                         at.eventually("rectangle selected the first three items", lambda:
                                       {row_name(i) for i in range(1, 4)} <= set(selected_items()))
-                        verify_modifiers_and_scroll(pixels, mode, x, y, height)
+                        columns = 1
+                        if mode == "icons":
+                            columns = at.named("Window Trial contents", "table").queryTable().nColumns
+                        verify_modifiers_and_scroll(pixels, mode, x, y, height, columns)
                     print(json.dumps({"files": COUNT, "mode": mode, "selectedMs": select,
                                       "wheelMs": wheel, "rectangleDrawMs": draw,
                                       "assertedRectangle": verify,
@@ -187,20 +190,23 @@ def run(executable, mode, verify, capped=False):
                 at.subprocess.run([executable, "--quit"], timeout=8, check=False)
 
 
-def verify_modifiers_and_scroll(pixels, mode, x, y, h):
+def verify_modifiers_and_scroll(pixels, mode, x, y, h, columns):
     # Independently start a marquee with each additive modifier; the previous
     # band must remain selected while a lower row becomes selected.
     end = x + 45
     begin = 1262 if mode == "icons" else x + 300
-    for modifier, row in (("Shift_L", 3), ("Control_L", 4)):
+    for modifier, row in (("Shift_L", 4), ("Control_L", 5)):
+        retained = set(selected_items())
+        added = row_name(row * columns + 1)
+        assert added not in retained, (added, retained)
         with at.keycodes() as code, at.hold(code, [modifier]):
             pixels.move(begin, y + h * row + 5)
             pixels.button(1, True)
             pixels.move(end, y + h * (row + 1) - 5)
             time.sleep(.15)
             pixels.button(1, False)
-        at.eventually(f"{modifier} preserved the first row", lambda:
-                      row_name(1) in selected_items() and len(selected_items()) > row)
+        at.eventually(f"{modifier} added a row and retained the previous selection", lambda:
+                      retained | {added} <= set(selected_items()))
     pixels.move(begin, y + 4)
     pixels.button(1, True)
     try:
