@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the installed-reference or native Worker Chat on private Xvfb."""
 import argparse
+import ast
 import hashlib
 import json
 import os
@@ -148,17 +149,25 @@ def main():
         display.focus(until(lambda: display.client(displayed), "1280×800 client window"))
         time.sleep(.4)
 
-    launcher = None
+    launcher = registry = None
     child = None
     restarted_host = None
     try:
         if not release:
             launcher = subprocess.Popen(
-                ["/usr/libexec/at-spi-bus-launcher", "--launch-immediately", "--a11y=1"],
+                ["/usr/libexec/at-spi-bus-launcher", "--a11y=1", "--screen-reader=1"],
                 env=env,
             )
             subprocess.run(["gdbus", "wait", "--session", "--timeout", "5", "org.a11y.Bus"],
                            check=True, env=env)
+            (address,) = ast.literal_eval(subprocess.check_output([
+                "gdbus", "call", "--session", "--dest", "org.a11y.Bus",
+                "--object-path", "/org/a11y/bus", "--method", "org.a11y.Bus.GetAddress",
+            ], env=env, text=True, timeout=5))
+            env["AT_SPI_BUS_ADDRESS"] = os.environ["AT_SPI_BUS_ADDRESS"] = address
+            registry = subprocess.Popen(["/usr/libexec/at-spi2-registryd"], env=env)
+            subprocess.run(["gdbus", "wait", "--address", address, "--timeout", "5",
+                            "org.a11y.atspi.Registry"], check=True, env=env)
             import gi
             gi.require_version("Atspi", "2.0")
             from gi.repository import Atspi, GLib
@@ -682,9 +691,10 @@ def main():
             except subprocess.TimeoutExpired:
                 restarted_host.terminate()
                 restarted_host.wait(timeout=5)
-        if launcher is not None:
-            launcher.terminate()
-            launcher.wait(timeout=5)
+        for service in (registry, launcher):
+            if service is not None:
+                service.terminate()
+                service.wait(timeout=5)
     receipt = {"side": options.side, "window": [1280, 800], "checks": checks,
                "binarySha256": hashlib.sha256(desktop.read_bytes()).hexdigest(), "screenshots": snapshots}
     (output / f"{options.side}.json").write_text(json.dumps(receipt, indent=2) + "\n")
