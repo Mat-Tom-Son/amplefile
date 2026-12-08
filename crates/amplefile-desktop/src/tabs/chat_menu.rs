@@ -103,8 +103,6 @@ impl FileTabs {
                         });
                     }),
             )
-            .separator()
-            .entry(PopupMenuItem::new("Reopen Closed Tab").disabled(true))
         });
         self.tab_menu
             .show(position, popup, window, cx, |tabs| &mut tabs.tab_menu);

@@ -874,7 +874,9 @@ def file_window(exe, folder, scratch):
             assert inactive.queryComponent().grabFocus()
             eventually("tab trigger is focused before opening its menu", lambda: focused(inactive))
             pointer(inactive, "b3c")
-            named("Archive", "menu item", named("Context Menu", "menu"))
+            context = named("Context Menu", "menu")
+            named("Archive", "menu item", context)
+            assert "Reopen Closed Tab" not in {node.name for node in tree(context)}
             key("Escape")
 
             def restored_tab_focus():
