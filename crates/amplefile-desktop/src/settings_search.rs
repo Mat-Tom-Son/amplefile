@@ -188,11 +188,7 @@ fn summary(folder: &Value, progress: Option<&IndexProgress>) -> &'static str {
         return "Paused";
     }
     match progress.map(|progress| progress.phase) {
-        Some(IndexPhase::Checking) => "Checking for Changes",
-        Some(IndexPhase::ReadingFiles) => "Reading Files",
-        Some(IndexPhase::ReadingChats) => "Reading Chats",
-        Some(IndexPhase::Meaning) => "Getting Ready for Smart Search",
-        Some(IndexPhase::Failed) => "Search Couldn’t Open",
+        Some(phase) => crate::panel_search::phase_label(phase),
         None if status["lastSyncAt"].is_null() => "Waiting to Start",
         None if status["pending"].as_u64().is_some_and(|n| n > 0) => "Some Files Are Waiting",
         None => "Search Is Up to Date",
@@ -211,7 +207,7 @@ fn grouped_count(count: u64) -> String {
     grouped
 }
 
-fn progress_text(progress: &IndexProgress) -> Option<String> {
+pub(crate) fn progress_text(progress: &IndexProgress) -> Option<String> {
     match progress.phase {
         IndexPhase::ReadingFiles => progress.total.map(|total| {
             format!(
@@ -229,7 +225,7 @@ fn progress_text(progress: &IndexProgress) -> Option<String> {
     }
 }
 
-fn progress_bar(id: String, label: String, progress: IndexProgress) -> impl IntoElement {
+pub(crate) fn progress_bar(id: String, label: String, progress: IndexProgress) -> impl IntoElement {
     use gpui::AnimationExt;
 
     let fraction = progress
