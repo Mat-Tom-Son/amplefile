@@ -413,9 +413,13 @@ fn shared_actions(q: &Value, mut point: Option<Point>) -> io::Result<(Vec<Value>
         .filter(|v| (1..=20).contains(&v.len()))
         .ok_or_else(|| fail("Use 1 to 20 actions."))?;
     let coordinates = |v: &Value| {
-        v["x"]
+        let pair = match v.as_array().map(Vec::as_slice) {
+            Some([x, y]) => (x, y),
+            _ => (&v["x"], &v["y"]),
+        };
+        pair.0
             .as_f64()
-            .zip(v["y"].as_f64())
+            .zip(pair.1.as_f64())
             .ok_or_else(|| fail("A shared-screen action needs image coordinates."))
     };
     let mut out = Vec::with_capacity(actions.len());

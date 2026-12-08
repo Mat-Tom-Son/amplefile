@@ -208,12 +208,16 @@ pub(super) async fn without_successor(
 pub(super) fn steps(cap: &Capture, p: &Value) -> Result<Vec<Value>> {
     let actions = p["actions"]
         .as_array()
-        .filter(|a| !a.is_empty() && a.len() <= 20)
-        .ok_or_else(|| bad("Supply 1 to 20 actions."))?;
+        .filter(|a| !a.is_empty())
+        .ok_or_else(|| bad("act_ui.actions must contain at least one action."))?;
+    if actions.len() > 20 {
+        return Err(bad("act_ui supports at most 20 actions per transaction."));
+    }
     let mut previous: Option<Value> = None;
     let mut focused = false;
     let mut steps = Vec::new();
     for a in actions {
+        let mut params = a.clone();
         let kind = field(a, "action", 32)?;
         if !matches!(
             kind,
@@ -229,18 +233,27 @@ pub(super) fn steps(cap: &Capture, p: &Value) -> Result<Vec<Value>> {
             return Err(bad("Unsupported UI action."));
         }
         let click = matches!(kind, "click" | "press");
-        if kind == "press" && a.get("ref").is_none() {
+        let has_ref = a["ref"].as_str().is_some_and(|r| !r.trim().is_empty());
+        let has_x = a["x"].as_f64().is_some();
+        let has_y = a["y"].as_f64().is_some();
+        if has_x != has_y {
+            return Err(bad(format!("{kind} coordinates require both x and y.")));
+        }
+        if matches!(kind, "click" | "moveMouse") && has_ref == has_x {
+            return Err(bad(format!(
+                "{kind} requires exactly one target: ref or x/y coordinates."
+            )));
+        }
+        if kind == "press" && !has_ref {
             return Err(bad("press requires an actionable ref."));
         }
-        let focus_input =
-            focused && a.get("ref").is_none() && matches!(kind, "typeText" | "keypress");
+        let focus_input = focused && !has_ref && matches!(kind, "typeText" | "keypress");
         let target = if focus_input {
             let (width, height) = cap
                 .image_size
                 .ok_or_else(|| bad("Focused keyboard input requires an image-bearing state."))?;
             json!({"x":width/2,"y":height/2})
-        } else if let Some(r) = a.get("ref") {
-            let id = r.as_str().ok_or_else(|| bad("Invalid element."))?;
+        } else if let Some(id) = a["ref"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
             let index = cap.node_index(id)?;
             let n = &cap.nodes[index];
             if click {
@@ -268,10 +281,19 @@ pub(super) fn steps(cap: &Capture, p: &Value) -> Result<Vec<Value>> {
                 .as_array()
                 .filter(|v| (2..=128).contains(&v.len()))
                 .ok_or_else(|| bad("Supply a drag path of 2 to 128 points."))?;
-            for v in path {
-                point(cap, v)?;
-            }
-            point(cap, &path[0])?
+            let path = path
+                .iter()
+                .map(|v| {
+                    if let Some(pair) = v.as_array().filter(|p| p.len() == 2) {
+                        point(cap, &json!({"x":pair[0],"y":pair[1]}))
+                    } else {
+                        point(cap, v)
+                    }
+                })
+                .collect::<Result<Vec<_>>>()?;
+            let target = path[0].clone();
+            params["path"] = json!(path);
+            target
         } else if kind == "scroll" {
             previous.clone().ok_or_else(|| {
                 bad("Choose an observed element or a preceding click in this batch.")
@@ -302,20 +324,21 @@ pub(super) fn steps(cap: &Capture, p: &Value) -> Result<Vec<Value>> {
         if a.get("clickCount")
             .is_some_and(|v| !v.as_u64().is_some_and(|n| (1..=3).contains(&n)))
         {
-            return Err(bad("Invalid click count."));
+            return Err(bad("clickCount must be an integer from 1 to 3."));
         }
         if a.get("button")
             .is_some_and(|v| !matches!(v.as_str(), Some("left" | "right" | "middle")))
         {
             return Err(bad("Unknown mouse button."));
         }
-        for key in ["scrollX", "scrollY"] {
-            if a.get(key).is_some_and(|v| {
-                !v.as_f64()
-                    .is_some_and(|n| n.is_finite() && n.abs() <= 5000.)
-            }) {
-                return Err(bad("Invalid scroll distance."));
+        if kind == "scroll" {
+            let delta = |key| a[key].as_f64().unwrap_or(0.0);
+            let (x, y) = (delta("scrollX"), delta("scrollY"));
+            if x == 0.0 && y == 0.0 {
+                return Err(bad("scroll requires a non-zero scrollX or scrollY delta."));
             }
+            params["scrollX"] = json!(x.round().clamp(-10_000.0, 10_000.0));
+            params["scrollY"] = json!(y.round().clamp(-10_000.0, 10_000.0));
         }
         if kind == "click" {
             focused |= target.get("x").is_some();
@@ -330,7 +353,7 @@ pub(super) fn steps(cap: &Capture, p: &Value) -> Result<Vec<Value>> {
         #[cfg(target_os = "macos")]
         let policy = "default";
         steps.push(
-            json!({"lookId":cap.look,"action":kind,"target":target,"params":a,"policy":policy}),
+            json!({"lookId":cap.look,"action":kind,"target":target,"params":params,"policy":policy}),
         );
     }
     Ok(steps)
@@ -449,6 +472,50 @@ mod tests {
         assert!(steps(&capture, &click(319, 199)).is_ok());
         assert!(steps(&capture, &click(320, 199)).is_err());
         assert!(steps(&capture, &click(319, 200)).is_err());
+        for (action, message) in [
+            (
+                json!({"action":"click","x":10.5}),
+                "click coordinates require both x and y.",
+            ),
+            (
+                json!({"action":"click","ref":"@e1","x":1,"y":1}),
+                "click requires exactly one target: ref or x/y coordinates.",
+            ),
+            (
+                json!({"action":"press","x":1,"y":1}),
+                "press requires an actionable ref.",
+            ),
+            (
+                json!({"action":"scroll","x":1,"y":1}),
+                "scroll requires a non-zero scrollX or scrollY delta.",
+            ),
+            (
+                json!({"action":"click","x":1,"y":1,"clickCount":1.5}),
+                "clickCount must be an integer from 1 to 3.",
+            ),
+        ] {
+            assert_eq!(
+                steps(&capture, &json!({"actions":[action]}))
+                    .unwrap_err()
+                    .to_string(),
+                message
+            );
+        }
+        let path = steps(
+            &capture,
+            &json!({"actions":[{"action":"drag","path":[[0, 5], {"x":20, "y":100}]}]}),
+        )
+        .unwrap();
+        assert_eq!(
+            path[0]["params"]["path"],
+            json!([{"x":0.0,"y":5.0},{"x":20.0,"y":100.0}])
+        );
+        let scroll = steps(
+            &capture,
+            &json!({"actions":[{"action":"scroll","x":1,"y":1,"scrollY":10001}]}),
+        )
+        .unwrap();
+        assert_eq!(scroll[0]["params"]["scrollY"], 10000.0);
         assert!(steps(
             &capture,
             &json!({"actions":[{"action":"drag","path":[{"x":40,"y":30},{"x":400,"y":30}]}]})
