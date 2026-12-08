@@ -53,11 +53,12 @@ impl FileManager {
             agent: self.agent,
         };
         let state = self.state.clone();
+        let initial_state = state.clone();
         let initial = cx.background_executor().spawn(async move {
-            let host = HostClient::launch(&state);
+            let host = HostClient::launch(&initial_state);
             let subscription = host.as_ref().ok().and_then(|_| {
                 crate::folder_watch::Subscription::open(
-                    amplefile_engine::turn_updates_dir(&state),
+                    amplefile_engine::turn_updates_dir(&initial_state),
                     false,
                 )
                 .inspect_err(|e| eprintln!("Could not observe turn updates: {e}"))
@@ -77,10 +78,10 @@ impl FileManager {
                 .as_ref()
                 .map_err(|e| io::Error::other(e.to_string()))
                 .and_then(|h| target.turns(h));
-            (target, subscription, host, messages, turns)
+            (target, subscription, messages, turns)
         });
         self.chat.events = Some(cx.spawn(async move |weak, cx| {
-            let (target, subscription, host, messages, turns) = initial.await;
+            let (target, subscription, messages, turns) = initial.await;
             let current = weak.update(cx, |view, cx| {
                 if view.chat.generation != generation {
                     return false;
@@ -142,7 +143,7 @@ impl FileManager {
             if !matches!(current, Ok(true)) {
                 return;
             }
-            let (Some(subscription), Ok(host)) = (subscription, host) else {
+            let Some(subscription) = subscription else {
                 return;
             };
             while let Ok(paths) = subscription.changed_children().await {
@@ -159,10 +160,11 @@ impl FileManager {
                     continue;
                 }
                 let scope = target.clone();
-                let host = host.clone();
+                let state = state.clone();
                 let read = cx
                     .background_executor()
                     .spawn(async move {
+                        let host = HostClient::connect(&state)?;
                         if let Some(ids) = ids {
                             let mut turns = Vec::new();
                             let mut other_worker_updates = Vec::new();
