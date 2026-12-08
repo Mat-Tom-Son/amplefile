@@ -21,6 +21,7 @@ impl FileManager {
         self.chat
             .transcript
             .set_queued(self.chat.delivery.has_queued());
+        self.chat.transcript.set_work(self.has_request_progress());
         self.chat.transcript.update_appearance(&self.chat.turns);
         let focus = self.chat.transcript.focus.clone();
         let mut log = column()
@@ -135,6 +136,10 @@ impl FileManager {
         let mut steps = None;
         let latest = index + 1 == self.chat.transcript.message_count();
         let text = match line {
+            Line::Work => {
+                return self.request_progress(cx).map(|work| wrap.child(work).into_any_element())
+                    .unwrap_or_else(|| div().into_any_element());
+            }
             Line::Queued => {
                 return wrap
                     .children(self.chat.delivery.queued_message(cx))

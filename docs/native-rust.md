@@ -79,6 +79,11 @@ On Linux, a file’s **Open With** menu lists its associated applications with t
 
 An open Worker Chat shows its title, conversation and message box. Back returns to the Info or History view it opened from. The folder message box keeps its own draft while the Chat is open. The Chat title switches to another Chat in the same Connected Folder.
 
+The transcript shows the request’s Work progress, including its checklist,
+delegated Workers and selected result files. When delegated results are ready
+for a manual follow-up, **Continue with Saved Results** starts the next turn
+of the same request. [Delegated request window journey](../benchmarks/native/product-parity/request-work/README.md)
+
 Type `@` to address other Workers. Nested Connected Folders come first, followed by containing folders and the remaining Workers. A Worker's Role purpose appears beneath its name and updates when the Role changes. Use the arrow keys to move through the choices, Return or Tab to insert one, and Escape to close the list. The originating Worker receives the named destinations and hands off the relevant parts. Shift+Return inserts a line break.
 
 Return steers a running turn when the harness accepts steering and the draft is plain text. Ctrl+Return queues a follow-up, with its attachments and addressed Workers, for the running turn to settle. It appears after the messages in the transcript. **Edit** or Up Arrow in an empty message box retrieves it. If another turn starts first, the follow-up waits for that turn to end. Stop in that Chat returns the draft to the composer. A Stop elsewhere holds it for editing. The host shares the queue across windows for the host session. Unsent composer text survives a relaunch and is removed when its Chat is deleted.

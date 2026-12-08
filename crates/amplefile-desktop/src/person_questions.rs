@@ -70,6 +70,11 @@ impl FileManager {
                     let q = &mut view.chat.questions;
                     match work {
                         Ok(work) if q.work != work => {
+                            if q.work.as_ref().map(|work| &work.request_id)
+                                != work.as_ref().map(|work| &work.request_id)
+                            {
+                                q.show_children = false;
+                            }
                             if !work.as_ref().is_some_and(|work| work.can_stop)
                                 && view.chat.running().is_none()
                             {
@@ -138,19 +143,14 @@ impl FileManager {
         }
     }
 
-    pub fn question_cards(&mut self, cx: &mut Context<Self>) -> Option<gpui::Stateful<Div>> {
+    pub fn question_cards(&self, cx: &Context<Self>) -> Option<Div> {
         if self.chat.questions.rows.is_empty() && self.chat.questions.notice.is_none() {
             return None;
         }
         let mut cards = div()
-            .id("request-questions")
             .flex()
             .flex_col()
-            .flex_shrink_0()
             .w_full()
-            .max_h(px(230.))
-            .overflow_y_scroll()
-            .p(px(8.))
             .gap(px(7.));
         for question in self.chat.questions.rows.clone() {
             let id = question.question_id;

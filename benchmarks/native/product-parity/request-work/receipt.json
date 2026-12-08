@@ -1,0 +1,66 @@
+{
+  "finding": "FE-PANEL-073",
+  "window": [
+    1280,
+    800
+  ],
+  "desktopSha256": "2d126b25623de799099bd073b8afb28181d903b8c7db2a3326b9d05716e67375",
+  "states": {
+    "checklist": {
+      "visible": [
+        "Read the brief",
+        "Review the figures",
+        "Assemble the report"
+      ],
+      "sha256": "f1a62a7cff715732f17c4f4c70889860d0ea202a1a15d9f12f112cded2a356c2"
+    },
+    "collaborating": {
+      "visible": [
+        "Working with Other Workers",
+        "Research"
+      ],
+      "sha256": "c43fa85712971baa54ddf47ee2d4428b4aeb03a71cebbb44559c2de83f3213f7"
+    },
+    "waiting": {
+      "visible": [
+        "Waiting for a Worker",
+        "Needs Your Answer",
+        "Review the figures"
+      ],
+      "sha256": "b92df86ab3b716bb13550792ef7095a9203d0bff2e1bb9fec2f75c97b7e43ee4"
+    },
+    "question": {
+      "visible": [
+        "Needs Your Answer",
+        "Which figures should I use"
+      ],
+      "sha256": "34ae9bb6a6a314e5f07516b0fa509ceaf275becf372ac05b3a167a7f88566dab"
+    },
+    "ready": {
+      "visible": [
+        "The delegated work is ready",
+        "Continue with Saved Results",
+        "figures.txt",
+        "Research",
+        "Review the figures"
+      ],
+      "sha256": "a98f0e6ab941a1d3abc25f4bb56062d3ff1ad2e6acac2f1c507e659076b48358"
+    },
+    "continuing": {
+      "visible": [
+        "Working",
+        "Review the figures"
+      ],
+      "sha256": "e21540a10d3aeb8cce27aced7b52d751042bc5e80678bf34193ad3bf47f5aba4"
+    },
+    "finished": {
+      "visible": [
+        "Finished",
+        "figures.txt",
+        "Work Across Another Worker"
+      ],
+      "sha256": "f98713e0470101d4a99c1b377644193ccd77eeb950012d659d75a3f884dab125"
+    }
+  },
+  "parentContinuationCount": 1
+}

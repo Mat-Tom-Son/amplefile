@@ -69,7 +69,17 @@ for line in sys.stdin:
             log.write(json.dumps(call) + "\n")
     if method == "prompt":
         message = call["message"]
-        if message.endswith("fixture waiting"):
+        if os.environ.get("AMPLEFILE_WORK_JOURNEY") == "1":
+            folder = Path.cwd().name
+            if message.endswith("Use the latest figures"):
+                phase = "answer-"
+            elif "The following delegated tasks or background jobs settled" in message:
+                phase = "continuation-"
+            else:
+                phase = ""
+            (state / f"{folder}-{phase}entered").touch()
+            threading.Thread(target=wait, args=(state / f"{folder}-{phase}release",), daemon=True).start()
+        elif message.endswith("fixture waiting"):
             threading.Thread(target=wait, args=(state / "settle",), daemon=True).start()
         elif message.endswith("fixture failure"):
             emit({"type": "message_end", "message": {

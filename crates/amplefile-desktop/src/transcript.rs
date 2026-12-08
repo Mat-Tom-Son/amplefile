@@ -17,6 +17,7 @@ pub enum Line {
     Steps(usize),
     Question,
     Queued,
+    Work,
 }
 pub struct Transcript {
     pub focus: FocusHandle,
@@ -29,6 +30,7 @@ pub struct Transcript {
     pictures: HashSet<String>,
     tail: Vec<Line>,
     queued: bool,
+    work: bool,
     follow: Rc<Cell<bool>>,
 }
 impl Transcript {
@@ -53,6 +55,7 @@ impl Transcript {
             pictures: HashSet::new(),
             tail: vec![],
             queued: false,
+            work: false,
         }
     }
     pub fn load(&mut self, messages: &[ChatMessage], turns: &[TurnRecord]) {
@@ -78,7 +81,7 @@ impl Transcript {
             .collect();
         self.tail.clear();
         self.list
-            .reset(self.portable.len() + usize::from(self.queued));
+            .reset(self.portable.len() + usize::from(self.queued) + usize::from(self.work));
         self.update(turns, true);
     }
     pub fn update(&mut self, turns: &[TurnRecord], jump: bool) {
@@ -233,8 +236,21 @@ impl Transcript {
         if queued != self.queued {
             let following = !self.away_from_latest();
             let messages = self.message_count();
-            self.list.splice(messages..self.len(), usize::from(queued));
+            self.list
+                .splice(messages..messages + usize::from(self.queued), usize::from(queued));
             self.queued = queued;
+            if following {
+                self.end();
+            }
+        }
+    }
+
+    pub fn set_work(&mut self, work: bool) {
+        if work != self.work {
+            let following = !self.away_from_latest();
+            let index = self.message_count() + usize::from(self.queued);
+            self.list.splice(index..self.len(), usize::from(work));
+            self.work = work;
             if following {
                 self.end();
             }
@@ -245,13 +261,15 @@ impl Transcript {
         self.portable.len() + self.tail.len()
     }
     pub fn len(&self) -> usize {
-        self.message_count() + usize::from(self.queued)
+        self.message_count() + usize::from(self.queued) + usize::from(self.work)
     }
     pub fn line(&self, index: usize) -> Option<Line> {
         if let Some(i) = self.portable.get(index) {
             Some(Line::Portable(*i))
         } else if index == self.message_count() && self.queued {
             Some(Line::Queued)
+        } else if index == self.message_count() + usize::from(self.queued) && self.work {
+            Some(Line::Work)
         } else {
             self.tail.get(index - self.portable.len()).copied()
         }

@@ -398,7 +398,7 @@ impl FileManager {
                 }else{steps=steps.child(caption(if self.chat.opening{"Loading Chat…"}else{"No steps recorded yet."}));}
                 view=view.child(steps).children(self.interaction_form(window,cx));
             }else{
-                view=view.child(self.transcript(window,cx)).children(self.question_cards(cx));
+                view=view.child(self.transcript(window,cx));
             }
             return view.child(div().px(px(12.)).py(px(8.)).child(caption(if depth {
                 "Follow up in the original Chat."
@@ -419,10 +419,6 @@ impl FileManager {
             }
             PanelTab::Chat => {
                 view = view.children(self.child_links(cx)).child(frame.page.apply(self.transcript(window, cx)));
-                view = view.children(self.work_progress(cx));
-                if let Some(cards) = self.question_cards(cx) {
-                    view = view.child(cards);
-                }
             }
             PanelTab::History => {
                 view = view.child(frame.page.apply(self.history_contents(cx)));

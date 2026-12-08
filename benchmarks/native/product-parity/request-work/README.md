@@ -1,0 +1,19 @@
+# Work progress in a Worker Chat
+
+The window journey runs at 1280 × 800 on private Xvfb and D-Bus with a disposable profile. Its Pi protocol fixture holds the parent and child at observable points while the real host admits and settles their turns. The fixture disables automatic continuation to expose **Continue with Saved Results**.
+
+The driver reads the painted checklist, delegated Worker, question, status, continuation detail and selected result file. It uses the pointer to open the Work disclosure, answer in the child’s Chat and continue from the parent’s Chat. The durable request journal confirms one parent continuation and a finished request.
+
+[Window receipt](receipt.json) · [Waiting for a Worker](waiting.png) · [Saved Results ready](ready.png)
+
+Build the desktop, Engine and CLI in the same directory. From the repository root, with the linker path set for the GPUI libraries, run:
+
+```sh
+cargo build --locked --offline -j 3 -p amplefile-desktop -p amplefile-host -p amplefile-cli --bins
+export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json
+export PYTHONDONTWRITEBYTECODE=1
+env -u WAYLAND_DISPLAY xvfb-run -a -s '-screen 0 1280x800x24' dbus-run-session -- \
+  python3 benchmarks/native/product-parity/request-work/journey.py target/request-work-evidence
+```
+
+The output directory must be new. The driver uses the XTest libraries, ImageMagick, Pillow and the Tesseract library with English recognition data.

@@ -1,0 +1,255 @@
+#!/usr/bin/env python3
+"""Drive a delegated request through its real X11 window and Engine."""
+import argparse
+import ctypes
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import uuid
+
+from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "worker-chat"))
+from run import until
+from x11 import Display
+
+
+class PaintedText:
+    """Read painted controls from the window, including ones without AT-SPI nodes."""
+
+    def __init__(self):
+        lib = ctypes.CDLL("libtesseract.so.5.5")
+
+        def bind(name, result, *arguments):
+            fn = getattr(lib, "Tess" + name)
+            fn.restype = result
+            fn.argtypes = arguments
+            return fn
+
+        ptr = ctypes.c_void_p
+        number = ctypes.c_int
+        string = ctypes.c_char_p
+        self.api = bind("BaseAPICreate", ptr)()
+        assert bind("BaseAPIInit3", number, ptr, string, string)(self.api, None, b"eng") == 0
+        bind("BaseAPISetPageSegMode", None, ptr, number)(self.api, 11)
+        self.set_image = bind("BaseAPISetImage", None, ptr, string, number, number, number, number)
+        self.delete = bind("BaseAPIDelete", None, ptr)
+        self.recognize = bind("BaseAPIRecognize", number, ptr, ptr)
+        self.iterator = bind("BaseAPIGetIterator", ptr, ptr)
+        self.delete_iter = bind("ResultIteratorDelete", None, ptr)
+        self.page = bind("ResultIteratorGetPageIterator", ptr, ptr)
+        self.next = bind("ResultIteratorNext", number, ptr, number)
+        self.text = bind("ResultIteratorGetUTF8Text", ptr, ptr, number)
+        self.delete_text = bind("DeleteText", None, ptr)
+        self.first = bind("PageIteratorIsAtBeginningOf", number, ptr, number)
+        self.bounds = bind("PageIteratorBoundingBox", number, ptr, number,
+                           *[ctypes.POINTER(number)] * 4)
+
+    def lines(self, image, left, top, width, height, *, high_contrast=False):
+        crop = image.crop((left, top, left + width, top + height)).convert("L")
+        if high_contrast:
+            crop = crop.point(lambda value: 0 if value > 126 else 255)
+        crop = crop.resize((width * 2, height * 2))
+        data = crop.tobytes()
+        self.set_image(self.api, data, crop.width, crop.height, 1, crop.width)
+        assert self.recognize(self.api, None) == 0
+        iterator = self.iterator(self.api)
+        if not iterator:
+            return []
+        page = self.page(iterator)
+        lines = [[]]
+        word, line = 3, 2
+        try:
+            while True:
+                if self.first(page, line) and lines[-1]:
+                    lines.append([])
+                text = self.text(iterator, word)
+                if text:
+                    try:
+                        box = [ctypes.c_int() for _ in range(4)]
+                        if self.bounds(page, word, *(ctypes.byref(edge) for edge in box)):
+                            x, y, right, bottom = [edge.value for edge in box]
+                            lines[-1].append((ctypes.string_at(text).decode(),
+                                              left + (x + right) // 4, top + (y + bottom) // 4))
+                    finally:
+                        self.delete_text(text)
+                if not self.next(iterator, word):
+                    break
+        finally:
+            self.delete_iter(iterator)
+        return [(" ".join(word for word, _, _ in words), words) for words in lines]
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--build", type=Path, default=Path("target/debug"))
+    options = parser.parse_args()
+    output, build = options.output.resolve(), options.build.resolve()
+    assert os.environ.get("DBUS_SESSION_BUS_ADDRESS"), "Use dbus-run-session"
+    output.mkdir()
+    home, state, bin_dir = (output / name for name in ("home", "state", "bin"))
+    parent, child = output / "Workshop", output / "Research"
+    for folder in (home, state, bin_dir, parent, child, output / "runtime"):
+        folder.mkdir(mode=0o700)
+    choices = state / "requests"
+    choices.mkdir()
+    (choices / "settings.json").write_text('{"version":1,"continuationsEnabled":false}\n')
+    (state / "native-window").mkdir()
+    (state / "native-window/tour-done.json").write_text("true\n")
+    fixture = Path(__file__).resolve().parents[1] / "worker-chat/pi-fixture.py"
+    shutil.copy(fixture, bin_dir / "pi")
+    (bin_dir / "pi").chmod(0o700)
+    env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(output / "config"),
+               XDG_DATA_HOME=str(output / "data"), XDG_CACHE_HOME=str(output / "cache"),
+               XDG_RUNTIME_DIR=str(output / "runtime"), AMPLEFILE_DESKTOP_STATE_DIR=str(state),
+               AMPLEFILE_STATE_DIR=str(state), AMPLEFILE_DISABLE_LOGIN_SHELL_ENV="1",
+               AMPLEFILE_WORK_JOURNEY="1", XDG_SESSION_TYPE="x11", PATH=f"{bin_dir}:/usr/bin:/bin")
+    env.pop("WAYLAND_DISPLAY", None)
+    display = Display()
+    ocr = PaintedText()
+    desktop = build / "amplefile-desktop"
+    cli = build / "amplefile"
+    observed = {}
+
+    def act(*args):
+        result = subprocess.run([cli, *args, "--request-id", str(uuid.uuid4()), "--json"],
+                                env=env, capture_output=True, text=True, timeout=20)
+        assert result.returncode == 0, (args, result.stdout, result.stderr)
+        return json.loads(result.stdout)["data"]
+
+    def screenshot():
+        frame = subprocess.check_output(["import", "-window", "root", "png:-"], env=env)
+        image = Image.open(io.BytesIO(frame))
+        assert image.size == (1280, 800), image.size
+        return frame, image
+
+    def visible(name, labels, rectangle=(946, 72, 334, 665)):
+        def painted():
+            frame, image = screenshot()
+            lines = ocr.lines(image, *rectangle)
+            if any(label == "Continue with Saved Results" for label in labels):
+                lines.extend(ocr.lines(image, *rectangle, high_contrast=True))
+            positions = {}
+            for label in labels:
+                pattern = re.compile(r"\b" + re.escape(label) + r"\b", re.IGNORECASE)
+                for content, words in lines:
+                    match = pattern.search(content)
+                    if match:
+                        offset = 0
+                        for word, x, y in words:
+                            offset += len(word) + 1
+                            if offset > match.start():
+                                positions[label] = (x, y)
+                                break
+                        break
+            if len(positions) == len(labels):
+                if name:
+                    (output / f"{name}.png").write_bytes(frame)
+                    observed[name] = {"visible": list(labels), "sha256": hashlib.sha256(frame).hexdigest()}
+                return positions
+            (output / "latest.png").write_bytes(frame)
+            (output / "latest.txt").write_text(str([line for line, _ in lines]))
+        return until(painted, ", ".join(labels))
+
+    def click(label, rectangle=(946, 72, 334, 665)):
+        display.click(*visible(None, [label], rectangle)[label])
+
+    def scope(folder):
+        return ("--connected-folder", folder.name)
+
+    def select_folder_chat(folder, title):
+        click(folder.name, (0, 65, 215, 410))
+        click(title, (0, 200, 215, 545))
+
+    def work_record(chat):
+        with (choices / "requests.jsonl").open() as records:
+            matches = [row for line in records if (row := json.loads(line))["owner"]["conversationId"] == chat]
+        return matches[-1]
+
+    def gate(folder, phase):
+        return home / "peer" / f"{folder.name}-{phase}"
+
+    with (output / "desktop.log").open("w") as log:
+        app = subprocess.Popen([desktop, parent], env=env, stdout=log, stderr=log,
+                               start_new_session=True)
+        try:
+            until((state / "native-host/cli-session").exists, "interactive Engine")
+            display.focus(until(lambda: display.client("Workshop"), "1280×800 window"))
+            for folder in (parent, child):
+                act("connected-folders", "register", "--path", str(folder))
+                act("connected-folders", "worker", "model", *scope(folder),
+                    "--provider", "pi", "--model", "fixture/chat-fixture")
+            root_chat = "brief-review"
+            transcript = parent / ".amplefile/conversations" / f"{root_chat}.jsonl"
+            transcript.parent.mkdir(exist_ok=True)
+            transcript.write_text('{"id":"title","kind":"conversation_title","role":"system",'
+                                  '"content":"Brief Review","createdAt":"2026-01-01T12:00:00Z"}\n')
+            initial = act("chat", "send", *scope(parent), "--conversation", root_chat,
+                          "--message", "Assemble the brief")
+            root_task = initial["taskId"]
+            act("requests", "checklist", *scope(parent), "--task", root_task, "--items", json.dumps([
+                {"text": "Read the brief", "status": "done"},
+                {"text": "Review the figures", "status": "doing"},
+                {"text": "Assemble the report", "status": "todo"},
+            ]))
+            delegated = act("chat", "handoff", *scope(parent), "--task", root_task,
+                            "--to-connected-folder", child.name, "--message", "Check the figures")
+            child_task = delegated["taskId"]
+            child_chat = delegated["conversationId"]
+            display.key("Control_L+r", "Control_L+r")
+            select_folder_chat(parent, "Brief Review")
+            visible("checklist", ["Read the brief", "Review the figures", "Assemble the report"])
+            click("Work Across Another Worker")
+            gate(parent, "release").touch()
+            visible("collaborating", ["Working with Other Workers", "Research"])
+            act("chat", "ask", *scope(child), "--task", child_task, "--asynchronous",
+                "--question", "Which figures should I use?", "--option", "Use the latest figures")
+            gate(child, "release").touch()
+            visible("waiting", ["Waiting for a Worker", "Needs Your Answer", "Review the figures"])
+            select_folder_chat(child, "New Chat")
+            visible("question", ["Needs Your Answer", "Which figures should I use"])
+            click("Use the latest figures")
+            until(lambda: gate(child, "answer-entered").exists(), "one admitted child answer")
+            answer_task = work_record(child_chat)["turns"][-1]["taskId"]
+            assert answer_task != child_task
+            (child / "figures.txt").write_text("The latest figures.\n")
+            act("chat", "report", *scope(child), "--task", answer_task,
+                "--summary", "Research verified the figures.", "--file", "figures.txt")
+            gate(child, "answer-release").touch()
+            select_folder_chat(parent, "Brief Review")
+            visible("ready", ["The delegated work is ready", "Continue with Saved Results",
+                              "figures.txt", "Research", "Review the figures"])
+            click("Continue with Saved Results")
+            until(lambda: gate(parent, "continuation-entered").exists(), "admitted parent continuation")
+            visible("continuing", ["Working", "Review the figures"])
+            gate(parent, "continuation-release").touch()
+            until(lambda: work_record(root_chat)["state"] == "done", "finished parent")
+            visible("finished", ["Finished", "figures.txt", "Work Across Another Worker"])
+            record = work_record(root_chat)
+            assert record["continuationCount"] == 1, record
+            assert record["state"] == "done", record
+            (output / "receipt.json").write_text(json.dumps({
+                "finding": "FE-PANEL-073", "window": [1280, 800],
+                "desktopSha256": hashlib.sha256(desktop.read_bytes()).hexdigest(),
+                "states": observed, "parentContinuationCount": 1,
+            }, indent=2) + "\n")
+        finally:
+            subprocess.run([desktop, "--quit"], env=env, capture_output=True, timeout=8, check=False)
+            try:
+                app.wait(timeout=7)
+            except subprocess.TimeoutExpired:
+                os.killpg(app.pid, signal.SIGKILL)
+                app.wait()
+            ocr.delete(ocr.api)
+
+
+if __name__ == "__main__":
+    main()

@@ -227,7 +227,7 @@ impl FileManager {
             }
         }));
     }
-    fn merge_turns(&mut self, turns: Vec<TurnRecord>, cx: &mut Context<Self>) {
+    pub(super) fn merge_turns(&mut self, turns: Vec<TurnRecord>, cx: &mut Context<Self>) {
         let mut changed = false;
         let mut settled = false;
         for turn in turns {
