@@ -24,7 +24,7 @@ window and restoration of its saved folder when none is open. It also checks
 Ctrl+Page Up and Ctrl+Page Down, the Standard and Connected Folder New Folder
 forms, and clearing a path while the dialog stays open. It checks arrow navigation by comparing the selected Automation inspector with pointer selection. [Agent Settings](agent-settings.png)
 
-The release-derived [string fixture](release-strings.json) records 396 exact
+The release-derived [string fixture](release-strings.json) checks 417 exact
 production literals alongside [the documented exceptions](string-exceptions.json).
 Regenerate the fixture using the repository's TypeScript dependency and the
 release tag. The Rust contract test checks each group against its native
@@ -60,7 +60,8 @@ implementation or verification gap.
 | 102 | **Partial** | `c1b9c2ff`. The platform parser test covers separate sides, ordering, and hidden buttons. The GNOME desktop layout still needs a painted-window test. [Window buttons](../../../../crates/amplefile-platform/src/window_buttons.rs) |
 | 004, 005 | **Partial** | `76462ddf`. Settings names failed reads and has retry and success feedback. Individual pane failures still need a live pass for retained data, placement, and exact text. [Settings update](../../../../crates/amplefile-desktop/src/settings.rs#L186) |
 | 008 | **Partial** | `76462ddf`. About names the bundled file-type and Fluent icons and their licenses. The release's provider-mark credits are tied to artwork absent from these native surfaces. Verify notices for any toolkit glyphs rendered beyond these sets. [Credits](../../../../crates/amplefile-desktop/src/settings_shell.rs#L363) |
-| 009, 010, 011, 012 | **Closed** | `82b2e5f`, `f57cd76`. Shortcut Keys renders the Linux key names and separate tab rows. The window driver exercises Ctrl+Page Up and Ctrl+Page Down and toggles the Agent with Ctrl+J. Search navigation remains for FE-SET-010. [Shortcut Keys](panes.jpg) |
+| 009, 011, 012 | **Closed** | `82b2e5f`, `f57cd76`. Shortcut Keys renders the Linux key names and separate tab rows. The window driver exercises Ctrl+Page Up and Ctrl+Page Down and toggles the Agent with Ctrl+J. [Shortcut Keys](panes.jpg) |
+| 010 | **Partial** | Shortcut Keys shows the Linux search navigation keys. Verify arrow selection and opening a real result through the file window. |
 | 014 | **Partial** | `3bad929`. The provider waiting message now names the app. The release hides an offered version in the sidebar but still offers it in Settings. A shared per-version dismissal is still needed with the sidebar owner. [Waiting label](../../../../crates/amplefile-desktop/src/harness_setup.rs#L567) |
 | 015 | **Closed** | `50e90257`. The code field names the Antigravity sign-in page. The Engine fixture covers its code-based sign-in sequence. [Provider controls](../../../../crates/amplefile-desktop/src/harness_setup.rs#L521) |
 | 016 | **Partial** | `76462ddf` and `3bad929`. The visible warning and Reload cover an observed change in configured state. Detecting a replacement of an already saved key requires an opaque credential revision and a conditional save at the Engine boundary. [Save guard](../../../../crates/amplefile-desktop/src/settings_images.rs#L87) |
