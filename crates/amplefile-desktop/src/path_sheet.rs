@@ -302,16 +302,15 @@ impl Render for PathSheet {
                     .items_center()
                     .gap_1()
                     .child(Input::new(&self.input).w_full())
-                    .child(
-                        crate::controls::icon_button(
-                            "close-path",
-                            "Close Go to Folder",
-                            "close",
-                            false,
-                            true,
-                        )
-                        .on_click(cx.listener(|s, _, w, cx| s.dismiss(w, cx))),
-                    ),
+                    .when(!self.input.read(cx).value().is_empty(), |field| field.child(
+                        crate::controls::icon_button("clear-path", "Clear", "close", false, true)
+                            .on_click(cx.listener(|s, _, w, cx| {
+                                s.input.update(cx, |input, cx| {
+                                    input.set_value("", w, cx);
+                                    input.focus(w, cx);
+                                });
+                            })),
+                    )),
             )
             .child(list)
             .when_some(

@@ -33,6 +33,8 @@ pub struct FileDialog {
     content: Box<dyn Fn() -> AnyElement>,
     input: Option<Entity<InputState>>,
     confirm: Option<(SharedString, ButtonVariant, AcceptFn)>,
+    confirm_enabled: Option<Rc<dyn Fn(&App) -> bool>>,
+    title_close: bool,
     on_close: Option<Box<dyn FnOnce(&mut App)>>,
     settings: Option<Entity<crate::settings::Settings>>,
     surface: Option<(f32, Option<f32>)>,
@@ -51,6 +53,8 @@ impl FileDialog {
             content: Box::new(move || content().into_any_element()),
             input: None,
             confirm: None,
+            confirm_enabled: None,
+            title_close: false,
             on_close: None,
             settings: None,
             surface: None,
@@ -66,6 +70,12 @@ impl FileDialog {
 
     pub fn select_input(mut self, input: Entity<InputState>) -> Self {
         self.input = Some(input);
+        self.title_close = true;
+        self
+    }
+
+    pub fn confirm_when(mut self, enabled: impl Fn(&App) -> bool + 'static) -> Self {
+        self.confirm_enabled = Some(Rc::new(enabled));
         self
     }
 
@@ -187,6 +197,12 @@ pub fn can_show(w: &Window, cx: &App) -> bool {
 pub fn close(w: &mut Window, cx: &mut App) {
     if let Some(layer) = layer(w, cx) {
         layer.update(cx, |layer, cx| layer.pop(w, cx));
+    }
+}
+
+pub fn refresh(w: &Window, cx: &mut App) {
+    if let Some(layer) = layer(w, cx) {
+        layer.update(cx, |_, cx| cx.notify());
     }
 }
 
@@ -407,14 +423,16 @@ impl Render for DialogLayer {
                         .child((dialog.content)()),
                 )
             };
+            let blocked = dialog.blocked.as_ref().is_some_and(|check| check());
             if let Some((label, variant, accept)) = &dialog.confirm {
+                let enabled = !blocked && dialog.confirm_enabled.as_ref().is_none_or(|check| check(cx));
                 let danger = *variant == ButtonVariant::Danger;
                 let scope = focused.clone();
                 let accept = accept.clone();
                 let owner = cx.weak_entity();
                 let submit = move |w: &mut Window, cx: &mut App| {
                     let Some(owner) = owner.upgrade() else { return };
-                    if owner.read(cx).is_top(&focused)
+                    if enabled && owner.read(cx).is_top(&focused)
                         && accept(w, cx)
                         && owner.read(cx).is_top(&focused)
                     {
@@ -441,16 +459,19 @@ impl Render for DialogLayer {
                                 Button::new("cancel")
                                     .key_context("DialogCancel")
                                     .label("Cancel")
+                                    .disabled(blocked)
                                     .on_click(|_, w, cx| dismiss(w, cx)),
                             )
                             .child(
                                 Button::new("confirm")
                                     .label(label.clone())
+                                    .disabled(!enabled)
                                     .command_variant(*variant)
                                     .on_click(move |_, w, cx| submit(w, cx)),
                             ),
                     );
-            } else if dialog.surface.is_none() {
+            }
+            if dialog.title_close || (dialog.confirm.is_none() && dialog.surface.is_none()) {
                 card = card.child(
                     IconButton::new("close")
                         .absolute()
@@ -459,6 +480,7 @@ impl Render for DialogLayer {
                         .small()
                         .ghost()
                         .icon(IconName::Close)
+                        .tooltip(format!("Close {}", dialog.title))
                         .on_click(|_, w, cx| dismiss(w, cx)),
                 );
             }
