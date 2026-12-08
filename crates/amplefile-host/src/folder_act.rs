@@ -145,22 +145,12 @@ impl Server {
             }
             FolderAct::Appearance(act) => self.appearance(f, act)?,
             FolderAct::DeleteFolder => {
-                self.automations.with_folder_removal(&f.id, || {
-                    let _fence = self
-                        .work_fence
-                        .write()
-                        .map_err(|_| io::Error::other("Connected Folder reservation unavailable."))?;
-                    self.assert_settled(f)?;
+                self.remove_connected_folder_when_settled(f, || {
                     amplefile_core::delete_managed_folder(&self.root, f, &id.to_string())
                 })?
             }
             FolderAct::UnregisterFolder => {
-                self.automations.with_folder_removal(&f.id, || {
-                    let _fence = self
-                        .work_fence
-                        .write()
-                        .map_err(|_| io::Error::other("Connected Folder reservation unavailable."))?;
-                    self.assert_settled(f)?;
+                self.remove_connected_folder_when_settled(f, || {
                     let pending = amplefile_core::unregister_folder(&self.root, f)?;
                     Ok(json!({"removed":true,"cleanupPending":pending,"storage":f.location.storage}))
                 })?

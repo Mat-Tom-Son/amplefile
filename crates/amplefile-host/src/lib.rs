@@ -850,14 +850,7 @@ impl Server {
             return self.engine.operate(id, owner, op);
         };
         let folder = registry.select(&removed)?;
-        self.automations.with_folder_removal(&removed, || {
-            let _guard = self
-                .work_fence
-                .write()
-                .map_err(|_| io::Error::other("Connected Folder reservation unavailable."))?;
-            self.assert_settled(folder)?;
-            self.engine.operate(id, owner, op)
-        })
+        self.remove_connected_folder_when_settled(folder, || self.engine.operate(id, owner, op))
     }
 
     fn perform<T: serde::Serialize>(
