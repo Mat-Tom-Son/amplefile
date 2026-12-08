@@ -388,6 +388,46 @@ def seed(folder, state):
 
 
 
+def drives(exe, folder, scratch):
+    # Replace utilities only inside the app and Engine's mount namespace.
+    # The product still enumerates, resolves, mounts, and ejects through the
+    # normal platform commands and the Engine still processes the eject act.
+    mount = scratch / "mount"
+    volume = mount / "AT-SPI Drive"
+    volume.mkdir(parents=True)
+    (volume / "Disposable drive file.txt").touch()
+    state = scratch / "drive-mounted"
+    fixture = ROOT / "benchmarks/native/accessibility/drive-commands.py"
+    command = [
+        "bwrap", "--unshare-user", "--die-with-parent", "--ro-bind", "/", "/",
+        "--dev-bind", "/dev", "/dev", "--bind", str(scratch), str(scratch),
+        "--ro-bind", str(mount), "/mnt", "--setenv", "AMPLEFILE_TEST_DRIVE", str(state),
+    ]
+    for utility in ("lsblk", "udisksctl", "gio"):
+        command.extend(["--ro-bind", str(fixture), f"/usr/bin/{utility}"])
+    command.append(exe)
+    with process(*command, str(folder), stderr=(scratch / "desktop.log").open("w")):
+        try:
+            focus_window("AmpleFile", (1100, 740))
+            group = named("Drives", "panel", named("Sidebar", "landmark"))
+            named("File System", "button", group)
+            activate(named("Mount AT-SPI Drive", "button", group))
+            eventually("mount command reached the disposable volume", state.is_file)
+            named("AT-SPI Drive — AmpleFile", "frame")
+            named("Disposable drive file.txt", "list item")
+            drive = named("AT-SPI Drive", "button", group)
+            eject = named("Eject AT-SPI Drive", "button", group)
+            assert eject.parent == drive.parent
+            activate(eject)
+            eventually("eject command reached the mounted volume", lambda: not state.exists())
+            named("Mount AT-SPI Drive", "button", group)
+            eventually("eject returned the file window to Home", lambda:
+                       not any(n.name == "Disposable drive file.txt" for n in tree()))
+            print("Drives, Mount and Eject passed through AT-SPI and the private OS command fixture")
+        finally:
+            subprocess.run([*command, "--quit"], timeout=8, check=False)
+
+
 def file_window(exe, folder, scratch):
     scroll_fixture = folder / "Scrolling fixture"
     scroll_fixture.mkdir()
@@ -1181,6 +1221,7 @@ def isolated(mode, exe):
             path.mkdir(mode=0o700, exist_ok=True)
             os.environ[key] = str(path)
         os.environ["GSETTINGS_BACKEND"] = "memory"
+        os.environ.setdefault("VK_DRIVER_FILES", "/usr/share/vulkan/icd.d/lvp_icd.x86_64.json")
         os.environ["XDG_SESSION_TYPE"] = "x11"
         os.environ["XDG_CURRENT_DESKTOP"] = "KDE"
         os.environ["NO_AT_BRIDGE"] = "0"
@@ -1219,6 +1260,8 @@ def isolated(mode, exe):
                 try:
                     if mode == "window":
                         file_window(exe, folder, scratch)
+                    elif mode == "drives":
+                        drives(exe, folder, scratch)
                     elif mode == "chooser":
                         chooser(exe, folder, scratch)
                     elif mode == "dialogs":
