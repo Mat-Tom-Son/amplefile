@@ -85,7 +85,7 @@ contract now has 260 exceptions, down from 288.
 | 005 | Partial | `82408d00` and `f62e45e4`. Image key and Automation feedback follow their released strings. Command Line and Recently Deleted still have feedback exceptions. |
 | 008 | Closed | `9b138feb`. About renders the release's provider-mark credit, the file and Fluent artwork notices and the GPUI Component Assets license. [Icon Credits](settings2-credits.jpg) |
 | 010 | Closed | The earlier Shortcut Keys changes list Down and Return. The native driver searches two real folder names, selects the second with Down twice and opens it with Return. |
-| 014 | Partial | The existing provider update message names the app. The released Sidebar's per-version **Hide** remains open. [Setup controls](../../../../crates/amplefile-desktop/src/harness_setup.rs) |
+| 014 | Closed | The sidebar now remembers each dismissed offer version. See the Settings4 verification below. |
 | 016 | Closed | `82408d00`. The private KWallet fixture replaces a configured key and rejects removal using its stale revision. The editor offers Reload using the released warning. |
 | 031, 033 | Partial | `f62e45e4`. The inspector and proposals use release fallbacks and scope pending labels to their row. The Settings test checks independent proposal and inspector labels. The native window checks proposal-adjacent watch and selection states. Remaining schedule and run copy is documented in the string exceptions. A complete pointer replay of each pending mutation is still open. |
 | 061 | Closed | The native window submits an 81-character input and verifies the stored name has 80 characters. The product implementation first landed in `e284c4d8`. |
@@ -123,7 +123,7 @@ implementation or verification gap.
 | 008 | **Partial** | `76462ddf`. About names the bundled file-type and Fluent icons and their licenses. The release's provider-mark credits are tied to artwork absent from these native surfaces. Verify notices for any toolkit glyphs rendered beyond these sets. [Credits](../../../../crates/amplefile-desktop/src/settings_shell.rs#L363) |
 | 009, 011, 012 | **Closed** | `82b2e5f`, `f57cd76`. Shortcut Keys renders the Linux key names and separate tab rows. The window driver exercises Ctrl+Page Up and Ctrl+Page Down and toggles the Agent with Ctrl+J. [Shortcut Keys](panes.jpg) |
 | 010 | **Partial** | Shortcut Keys shows the Linux search navigation keys. Verify arrow selection and opening a real result through the file window. |
-| 014 | **Partial** | `3bad929`. The provider waiting message now names the app. The release hides an offered version in the sidebar but still offers it in Settings. A shared per-version dismissal is still needed with the sidebar owner. [Waiting label](../../../../crates/amplefile-desktop/src/harness_setup.rs#L567) |
+| 014 | **Closed** | The sidebar remembers a dismissed version across file windows and restarts. The `app-updates` walk checks dismissal, the retained offer in AI Providers, a new version, and **Waiting to Update Pi…** during a live turn. [Sidebar updates](../../../../crates/amplefile-desktop/src/sidebar/updates.rs) |
 | 015 | **Closed** | `50e90257`. The code field names the Antigravity sign-in page. The Engine fixture covers its code-based sign-in sequence. [Provider controls](../../../../crates/amplefile-desktop/src/harness_setup.rs#L521) |
 | 016 | **Partial** | `76462ddf` and `3bad929`. The visible warning and Reload cover an observed change in configured state. Detecting a replacement of an already saved key requires an opaque credential revision and a conditional save at the Engine boundary. [Save guard](../../../../crates/amplefile-desktop/src/settings_images.rs#L87) |
 | 018 | **Closed** | `8710fa60`. Source labels match Share desktop, Share and Allow Control for niri, and Stop sharing. Tested the guidance with niri capabilities and the active owner. [State test](../../../../crates/amplefile-desktop/src/settings_computer.rs#L197) |
@@ -183,7 +183,6 @@ left for the latter value.
 | Finding | Remaining check or behavior |
 | --- | --- |
 | FE-SET-004 | Induce failed reads on the other Settings pages and verify their existing data remains visible. |
-| FE-SET-014 | Share a version-specific update dismissal with the sidebar. The waiting message already includes the app name. |
 | FE-SET-017 | Exercise Wayland permission prompts, cancellation, and the different sharing owners. The private X11 display has no PipeWire. |
 | FE-SET-021 | Exercise the remaining Search phases, including waiting and failure, with corresponding Engine inputs. |
 | FE-SET-033 | Hold individual Automation actions long enough to verify every in-progress label in its row. The fixture verifies the resulting changes. |

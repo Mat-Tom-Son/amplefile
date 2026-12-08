@@ -1475,6 +1475,86 @@ def settings_controls(exe, folder, scratch):
             subprocess.run([exe, "--quit"], timeout=8, check=False)
 
 
+def app_updates(exe, folder, scratch):
+    prefix = scratch / "npm"
+    programs = prefix / "bin"
+    package = "@earendil-works/pi-coding-agent"
+    installed = prefix / "lib/node_modules" / package
+    programs.mkdir(parents=True)
+    installed.mkdir(parents=True)
+    fixture = ROOT / "benchmarks/native/product-parity/worker-chat/pi-fixture.py"
+    shutil.copy(fixture, installed / "pi")
+    (installed / "pi").chmod(0o700)
+    (installed / "package.json").write_text(json.dumps({"name": package}))
+    (programs / "pi").symlink_to(installed / "pi")
+    latest = programs / "offered-version"
+    latest.write_text("0.63.0")
+    npm = programs / "npm"
+    npm.write_text("#!/bin/sh\n[ \"$1\" = outdated ] || exit 3\n"
+                   "version=$(cat \"${0%/*}/offered-version\")\n"
+                   "printf '%s' \"$version\" > \"${0%/*}/queried-version\"\n"
+                   f"printf '{{\"{package}\":{{\"latest\":\"%s\"}}}}\\n' \"$version\"\n"
+                   "exit 1\n")
+    npm.chmod(0o700)
+    os.environ.update(PATH=f"{programs}:/usr/bin:/bin", AMPLEFILE_DISABLE_LOGIN_SHELL_ENV="1",
+                      PI_CODING_AGENT_DIR=str(scratch / "pi"))
+    profile = scratch / "state"
+    engine = profile / "engine"
+    engine.mkdir(exist_ok=True)
+    (engine / "harness-choices.json").write_text(json.dumps({
+        "version": 1, "default": {"id": "pi", "model": "fixture/chat-fixture"},
+        "scopes": {}, "chats": {}, "reasoning": {},
+    }))
+    saved = profile / "native-window/dismissed-app-updates.json"
+
+    def providers():
+        activate(named("Settings", "button"))
+        activate(named("AI Providers", "page tab", named("Settings Pages", "page tab list")))
+        return named("AI Providers", "scroll pane")
+
+    for restart in (False, True):
+        with process(exe, str(folder), stderr=(scratch / "desktop.log").open("a")) as desktop:
+            try:
+                focus_window("AmpleFile", (1280, 800))
+                if not restart:
+                    activate(named("Hide Pi Update", "button"))
+                    eventually("dismissal persists the offered version", lambda:
+                               json.loads(saved.read_text()).get("pi") == "0.63.0")
+                page = providers()
+                activate(named("Check Again", "button", page))
+                named("Update Pi", "button", page)
+                key("Escape")
+                eventually("AI Providers closed", lambda:
+                           not any(n.name == "Settings Pages" for n in tree()))
+                assert not any(n.name in ("Hide Pi Update", "Update Pi") for n in tree())
+                if restart:
+                    latest.write_text("0.64.0")
+                    page = providers()
+                    activate(named("Check Again", "button", page))
+                    eventually("AI Providers requested the new advisory", lambda:
+                               (programs / "queried-version").read_text() == "0.64.0")
+                    key("Escape")
+                    eventually("AI Providers closed", lambda:
+                               not any(n.name == "Settings Pages" for n in tree()))
+                    named("Hide Pi Update", "button")
+
+                    activate(named(f"Planning — {folder.name}", "button"))
+                    assert named("Message Worker", "entry").queryEditableText().setTextContents("fixture waiting")
+                    activate(named("Send Message", "button"))
+                    calls = scratch / "home/peer/calls.jsonl"
+                    eventually("Engine accepted the turn before the update", lambda:
+                               "fixture waiting" in calls.read_text())
+                    activate(named("Update Pi", "button"))
+                    named("Waiting to Update Pi…", "status bar")
+                    activate(named("Cancel Pi Update", "button"))
+                    (scratch / "home/peer/settle").touch()
+                    named("The first reply is finished.", "paragraph")
+            finally:
+                subprocess.run([exe, "--quit"], timeout=8, check=False)
+                desktop.wait(timeout=8)
+    print("Pi update dismissal persists per version, Settings keeps the offer, and a waiting update names Pi")
+
+
 def ask_portal(options, title="Choose a File", method="OpenFile", parent="", bus=None):
     bus = portal_frontend(bus)
     result = []
@@ -2092,6 +2172,8 @@ def isolated(mode, exe):
                     chats_filter(exe, folder, scratch)
                 elif mode == "settings-controls":
                     settings_controls(exe, folder, scratch)
+                elif mode == "app-updates":
+                    app_updates(exe, folder, scratch)
                 elif mode == "drives":
                     drives(exe, folder, scratch)
                 elif mode == "chooser":

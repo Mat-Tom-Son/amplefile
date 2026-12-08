@@ -2,6 +2,7 @@
 use super::*;
 use crate::menus::{PopupMenu, PopupMenuItem};
 mod folder_tree;
+mod updates;
 use crate::appearance::rgb;
 use crate::controls::ControlFeedback;
 use crate::menus::{ContextMenuExt, MenuButton};
@@ -77,6 +78,7 @@ impl FileManager {
     pub(super) fn observe_sidebar(&mut self, cx: &mut Context<Self>) {
         AddedFolders::observe(&self.state, cx);
         folder_tree::ExpandedFolders::observe(&self.state, cx);
+        updates::Updates::observe(&self.state, cx);
     }
 
     pub(super) fn added_places<'a>(cx: &'a App) -> impl Iterator<Item = &'a PathBuf> {
@@ -548,6 +550,7 @@ impl FileManager {
                 Description::new("sidebar-chats-section", Role::Group, "Chats")
                     .wrap(chats.children(self.tour.mark(tour::Step::Chats, cx)))
             })))
+            .child(updates::footer(cx))
             .child(
                 Description::new("sidebar-settings", Role::Button, "Settings").press(
                     row()
