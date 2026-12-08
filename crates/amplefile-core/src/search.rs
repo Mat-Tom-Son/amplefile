@@ -1,6 +1,6 @@
 use super::*;
 use std::{
-    collections::{BinaryHeap, VecDeque},
+    collections::{BinaryHeap, HashMap, VecDeque},
     os::unix::fs::FileExt,
 };
 
@@ -113,10 +113,19 @@ pub struct SearchPage {
     pub names: Vec<NameMatch>,
     pub files: Vec<TextMatch>,
     pub chats: Vec<ChatMatch>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub connected_folders: Option<Vec<EncounteredFolder>>,
     pub scanned_files: usize,
     pub truncated: bool,
     pub next_cursor: Option<String>,
     pub coverage: SearchCoverage,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EncounteredFolder {
+    pub connected_folder_id: String,
+    pub path: String,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -622,7 +631,7 @@ pub fn search_connected_folder(
         Scope::new(state, folder, false)?,
         query,
         options,
-        false,
+        None,
         include_files,
         include_chats,
     )
@@ -668,16 +677,17 @@ pub fn search_standard_folder(
         folder_state: None,
         id: "standard-folder".into(),
     };
-    run_search(scope, query, options, true, true, false)
+    run_search(scope, query, options, Some(&owners), true, false)
 }
 fn run_search(
     scope: Scope,
     query: &str,
     options: &SearchOptions,
-    plain: bool,
+    standard_owners: Option<&HashMap<(u64, u64), String>>,
     include_files: bool,
     include_chats: bool,
 ) -> io::Result<SearchPage> {
+    let plain = standard_owners.is_some();
     let volume = fs::fstat(&scope.root)?.st_dev;
     let skip_plain = |path: &Path| {
         plain
@@ -735,6 +745,7 @@ fn run_search(
     ))?);
     let mut page = SearchPage {
         query: query.into(),
+        connected_folders: plain.then(Vec::new),
         ..Default::default()
     };
     page.coverage.standard = plain;
@@ -903,11 +914,11 @@ fn run_search(
             page.coverage.internal += 1;
             continue;
         }
-        if scope.contains(&path).is_err() {
+        if !plain && scope.contains(&path).is_err() {
             page.coverage.internal += 1;
             continue;
         }
-        if skip_plain(&path) || ignored(&scope, &path, &rules) {
+        if skip_plain(&path) || !plain && ignored(&scope, &path, &rules) {
             if plain {
                 if !options.show_hidden
                     && path
@@ -937,8 +948,27 @@ fn run_search(
             page.coverage.ignored += 1;
             continue;
         }
-        match DiskType::from_raw_mode(info.st_mode) {
+        let kind = DiskType::from_raw_mode(info.st_mode);
+        if plain && kind != DiskType::Directory && scope.contains(&path).is_err() {
+            page.coverage.internal += 1;
+            continue;
+        }
+        match kind {
             DiskType::Directory => {
+                if let Some((owners, seen)) = standard_owners.zip(page.connected_folders.as_mut())
+                    && let Some(id) = owners.get(&(crate::portable::device(&info), info.st_ino))
+                {
+                    if name.to_lowercase().contains(&needle) {
+                        let child = child_dir(&dir, &name)?;
+                        page.names.push(row(text, &name, &File::from(child).metadata()?)?);
+                    }
+                    seen.push(EncounteredFolder { connected_folder_id: id.clone(), path: text.into() });
+                    continue;
+                }
+                if scope.contains(&path).is_err() {
+                    page.coverage.internal += 1;
+                    continue;
+                }
                 let Ok(child) = child_dir(&dir, &name) else {
                     page.coverage.unreadable += 1;
                     continue;

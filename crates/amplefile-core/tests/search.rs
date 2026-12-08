@@ -85,7 +85,7 @@ fn plain_folder_search_skips_registered_children_state_and_generated_folders() -
     let child = root.join("child");
     let state = root.join("profile");
     fs::create_dir(&child)?;
-    Registry::connect(&state, &child)?;
+    let connected = Registry::connect(&state, &child)?;
     fs::write(root.join("needle.txt"), "needle")?;
     fs::write(root.join(".hidden"), "needle")?;
     fs::write(child.join("private"), "needle")?;
@@ -97,6 +97,10 @@ fn plain_folder_search_skips_registered_children_state_and_generated_folders() -
     assert_eq!(page.names.len(), 1);
     assert_eq!(page.files.len(), 1);
     assert_eq!(page.files[0].path, "needle.txt");
+    assert_eq!(
+        serde_json::to_value(&page)?["connectedFolders"],
+        serde_json::json!([{"connectedFolderId":connected.id,"path":"child"}])
+    );
     let page = search_standard_folder(
         &state,
         root,

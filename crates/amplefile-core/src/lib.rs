@@ -38,7 +38,7 @@ pub use checkpoint::{
 };
 
 pub use checkpoint::{
-    ChatMatch, NameMatch, SearchCoverage, SearchOptions, SearchPage, TextMatch,
+    ChatMatch, EncounteredFolder, NameMatch, SearchCoverage, SearchOptions, SearchPage, TextMatch,
     search_connected_folder, search_files, search_standard_folder,
 };
 
