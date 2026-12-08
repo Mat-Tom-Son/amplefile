@@ -32,6 +32,7 @@ mod pictures;
 pub use computer_control::ComputerControlAction;
 mod ledger;
 mod lineage;
+mod login_environment;
 mod management;
 mod automation_proposals;
 mod automation_settings;
@@ -186,20 +187,28 @@ impl HostClient {
             .create(root)?;
         let binary = std::env::current_exe()?.with_file_name("amplefile-engine");
         let profile = root.canonicalize()?;
-        let mut child = Process::new(&binary)
-            .arg(if desktop_lifetime::owns(&profile) { "--desktop-state-root" } else { "--state-root" })
+        let mut command = Process::new(&binary);
+        let interactive = desktop_lifetime::owns(&profile);
+        command
+            .arg(if interactive {
+                "--desktop-state-root"
+            } else {
+                "--state-root"
+            })
             .arg(profile)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .process_group(0)
-            .spawn()
-            .map_err(|e| {
-                io::Error::new(
-                    e.kind(),
-                    format!("Could not start {}: {e}", binary.display()),
-                )
-            })?;
+            .process_group(0);
+        if interactive {
+            login_environment::apply(&mut command);
+        }
+        let mut child = command.spawn().map_err(|e| {
+            io::Error::new(
+                e.kind(),
+                format!("Could not start {}: {e}", binary.display()),
+            )
+        })?;
         // Reap the child if this window is still alive when the app quits.
         thread::spawn(move || {
             let _ = child.wait();
