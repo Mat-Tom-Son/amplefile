@@ -40,9 +40,9 @@ pub(super) fn open_file(path: &Path, write: bool) -> io::Result<File> {
 const REPLAY_HORIZON: chrono::Duration = chrono::Duration::minutes(6);
 
 #[derive(Default)]
-struct Scan {
-    first: Option<(DateTime<Utc>, String)>,
-    damaged_until: Option<DateTime<Utc>>,
+pub(super) struct Scan {
+    pub first: Option<(DateTime<Utc>, String)>,
+    pub damaged_until: Option<DateTime<Utc>>,
 }
 
 fn scan(file: &mut File, repair: bool, visit: &mut impl FnMut(Value)) -> io::Result<Scan> {
@@ -91,15 +91,19 @@ fn scan(file: &mut File, repair: bool, visit: &mut impl FnMut(Value)) -> io::Res
     Ok(scan)
 }
 
+pub(super) fn scan_retired(path: &Path, visit: &mut impl FnMut(Value)) -> io::Result<Scan> {
+    match open_file(path, false) {
+        Ok(mut file) => scan(&mut file, false, visit),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Scan::default()),
+        Err(error) => Err(error),
+    }
+}
+
 impl Journal {
     pub fn open(dir: &Path, name: &str, mut visit: impl FnMut(Value)) -> io::Result<Self> {
         let path = dir.join(format!("{name}.jsonl"));
         let older = dir.join(format!("{name}.1.jsonl"));
-        let prior = match open_file(&older, false) {
-            Ok(mut f) => scan(&mut f, false, &mut visit)?,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Scan::default(),
-            Err(e) => return Err(e),
-        };
+        let prior = scan_retired(&older, &mut visit)?;
         let mut file = open_file(&path, true)?;
         let live = scan(&mut file, true, &mut visit)?;
         Ok(Self {

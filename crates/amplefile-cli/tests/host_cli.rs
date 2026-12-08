@@ -1120,3 +1120,23 @@ fn readable_admission_protects_replay_without_typed_receipt_details() -> io::Res
     assert_eq!(profile.success(&["connected-folders", "list"])?["total"], 0);
     Ok(())
 }
+
+#[test]
+fn damaged_prior_native_journal_keeps_valid_rows_and_latest_rejection() -> io::Result<()> {
+    let mut profile = Profile::new()?;
+    let prior = profile.state.join("native-host");
+    fs::DirBuilder::new().mode(0o700).create(&prior)?;
+    let id = Uuid::new_v4().to_string();
+    let row = |at: &str, detail: &str| serde_json::json!({
+        "at": at, "detail": detail, "requestId": id, "command": "files.add", "outcome": "rejected"
+    });
+    fs::write(prior.join("act.1.jsonl"), format!("{}\n", row("2026-01-01T00:00:00Z", "First refusal")))?;
+    let live = format!("damaged\n{}\nunfinished", row("2026-01-02T00:00:00Z", "Latest refusal"));
+    fs::write(prior.join("act.jsonl"), &live)?;
+    profile.start()?;
+    let receipt = profile.receipt(&id)?;
+    assert_eq!(receipt["journalSince"], "2026-01-01T00:00:00Z");
+    assert_eq!(receipt["receipt"]["detail"], "Latest refusal");
+    assert_eq!(fs::read_to_string(prior.join("act.jsonl"))?, live);
+    Ok(())
+}

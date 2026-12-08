@@ -2,17 +2,15 @@
 //! observable, unresolved receipt, never an excuse to repeat the effect.
 use crate::{
     Surface,
-    receipt_journal::{Journal, background_read},
+    receipt_journal::{Journal, background_read, scan_retired},
     wire::Response,
 };
-use chrono::{SecondsFormat, Utc};
+use chrono::{DateTime, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
-    fs::{self, OpenOptions},
-    io::{self, BufRead, BufReader},
-    os::unix::fs::OpenOptionsExt,
+    fs, io,
     path::{Path, PathBuf},
     sync::Mutex,
 };
@@ -38,6 +36,10 @@ pub(super) struct Entry {
     #[serde(default, flatten)]
     fields: serde_json::Map<String, Value>,
 }
+fn receipt_time(entry: &Entry) -> Option<DateTime<Utc>> {
+    entry.at.parse().ok()
+}
+
 #[derive(Default)]
 struct History {
     admitted: bool,
@@ -48,7 +50,8 @@ struct History {
 pub struct Ledger {
     dir: PathBuf,
     imported: Option<PathBuf>,
-    imported_since: Option<String>,
+    imported_since: Option<(DateTime<Utc>, String)>,
+    imported_damage: Option<DateTime<Utc>>,
     journals: [Journal; 2],
     history: HashMap<String, History>,
     active: HashSet<Uuid>,
@@ -66,6 +69,7 @@ impl Ledger {
             dir: dir.to_owned(),
             imported: None,
             imported_since: None,
+            imported_damage: None,
             journals,
             history,
             active: HashSet::new(),
@@ -90,7 +94,7 @@ impl Ledger {
         match e.outcome.as_str() {
             "accepted" if h.accepted.is_none() => h.accepted = Some(e),
             "ok" | "error" if h.settled.is_none() => h.settled = Some(e),
-            "rejected" => h.rejected = Some(e),
+            "rejected" if h.rejected.as_ref().is_none_or(|latest| receipt_time(latest) <= receipt_time(&e)) => h.rejected = Some(e),
             _ => {}
         }
     }
@@ -98,78 +102,26 @@ impl Ledger {
     /// Its rotated generation can begin with a terminal row whose admission aged out.
     pub fn import_prior(&mut self, directory: &Path) -> io::Result<()> {
         self.imported = Some(directory.to_owned());
-        for name in [
-            "act.1.jsonl",
-            "act.jsonl",
-            "act-reads.1.jsonl",
-            "act-reads.jsonl",
-        ] {
-            let file = match OpenOptions::new()
-                .read(true)
-                .custom_flags(libc::O_NOFOLLOW)
-                .open(directory.join(name))
+        let mut history = HashMap::new();
+        for name in ["act.1.jsonl", "act.jsonl", "act-reads.1.jsonl", "act-reads.jsonl"] {
+            let scanned = scan_retired(&directory.join(name), &mut |record| {
+                Self::observe(&mut history, record);
+            })?;
+            self.imported_damage = self.imported_damage.max(scanned.damaged_until);
+            if name.ends_with(".1.jsonl") {
+                self.imported_since = self.imported_since.take().max(scanned.first);
+            }
+        }
+
+        for (id, prior) in history {
+            let current = self.history.entry(id).or_default();
+            current.admitted |= prior.admitted;
+            current.accepted = current.accepted.take().or(prior.accepted);
+            current.settled = current.settled.take().or(prior.settled);
+            if let Some(rejected) = prior.rejected
+                && current.rejected.as_ref().is_none_or(|latest| receipt_time(latest) < receipt_time(&rejected))
             {
-                Ok(f) => f,
-                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
-                Err(e) => return Err(e),
-            };
-            let mut reader = BufReader::new(file);
-            let mut line = String::new();
-            let mut first = true;
-            loop {
-                line.clear();
-                if reader.read_line(&mut line)? == 0 || !line.ends_with('\n') {
-                    break;
-                }
-                let v: Value = serde_json::from_str(&line)?;
-                let Some(id) = v["requestId"].as_str() else {
-                    continue;
-                };
-                let mut e = Entry {
-                    v: 3,
-                    at: v["at"]
-                        .as_str()
-                        .ok_or_else(|| io::Error::other("Invalid receipt date."))?
-                        .into(),
-                    request_id: id.to_string(),
-                    command: v["command"]
-                        .as_str()
-                        .ok_or_else(|| io::Error::other("Invalid receipt command."))?
-                        .into(),
-                    outcome: v["outcome"].as_str().unwrap_or_default().into(),
-                    surface: v["surface"].as_str().map(str::to_owned),
-                    error_code: v["errorCode"].as_str().map(str::to_owned),
-                    fields: Default::default(),
-                };
-                for key in [
-                    "connectedFolderId",
-                    "conversationId",
-                    "taskId",
-                    "checkpointId",
-                    "parentTaskId",
-                    "undoRef",
-                ] {
-                    if let Some(value) = v.get(key) {
-                        e.fields.insert(key.into(), value.clone());
-                    }
-                }
-                if first && name.ends_with(".1.jsonl") {
-                    if self
-                        .imported_since
-                        .as_ref()
-                        .is_none_or(|previous| &e.at > previous)
-                    {
-                        self.imported_since = Some(e.at.clone());
-                    }
-                    first = false;
-                }
-                let h = self.history.entry(id.to_owned()).or_default();
-                match e.outcome.as_str() {
-                    "accepted" if h.accepted.is_none() => h.accepted = Some(e),
-                    "ok" | "error" if h.settled.is_none() => h.settled = Some(e),
-                    "rejected" if h.rejected.is_none() => h.rejected = Some(e),
-                    _ => {}
-                }
+                current.rejected = Some(rejected);
             }
         }
         Ok(())
@@ -200,11 +152,9 @@ impl Ledger {
         parent: Option<&str>,
         accepting: impl FnOnce(Uuid) -> bool,
     ) -> io::Result<Option<Uuid>> {
-        if self.journals.iter().any(|journal| {
-            journal
-                .damaged_until
-                .is_some_and(|until| Utc::now() < until)
-        }) {
+        if self.journals.iter().filter_map(|journal| journal.damaged_until)
+            .chain(self.imported_damage)
+            .any(|until| Utc::now() < until) {
             return Err(io::Error::other(
                 "AmpleFile could not verify the act receipt journal.",
             ));
@@ -353,9 +303,10 @@ impl Ledger {
         let since = self
             .journals
             .iter()
-            .filter_map(|journal| journal.since.as_ref().map(|(_, raw)| raw))
+            .filter_map(|journal| journal.since.as_ref())
             .chain(self.imported_since.as_ref())
-            .max_by_key(|raw| raw.parse::<chrono::DateTime<Utc>>().ok());
+            .max()
+            .map(|(_, raw)| raw);
         let active = id.parse().is_ok_and(|uuid| self.active.contains(&uuid));
         let running = if state == "accepted"
             && accepted
