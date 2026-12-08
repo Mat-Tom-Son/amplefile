@@ -1882,5 +1882,202 @@
   "BE-DOM-062": {
     "merge": "4a5030b5",
     "note": "Intentional cross-filesystem Cut journal documented"
+  },
+  "FE-SET-062": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-115": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-121": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-122": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-124": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-125": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-139": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-140": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-141": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-064": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-065": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-066": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-067": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-068": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-077": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-078": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-079": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-080": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-082": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-086": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-087": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-117": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-120": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-123": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-127": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-131": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-144": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-069": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-070": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-074": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-075": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-076": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-081": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-083": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-084": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-085": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-088": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-089": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-090": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-093": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-094": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-128": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-129": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-132": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-136": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-137": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-138": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-157": {
+    "merge": "a1b95bb4",
+    "note": "Accessibility and file chooser parity"
+  },
+  "FE-SET-159": {
+    "merge": "a1b95bb4",
+    "status": "blocked",
+    "note": "Whole-window text scaling across fixed-pixel and rem layouts"
   }
 }
