@@ -320,6 +320,7 @@ impl FileManager {
         self.chat.refs.items = draft.items;
         let hint = self.composer_hint();
         self.chat.load_text(draft.text, w, cx);
+        self.refresh_draft_addressing(cx);
         self.chat
             .input
             .update(cx, |s, cx| s.set_placeholder(hint, w, cx));
@@ -440,6 +441,7 @@ impl FileManager {
             .unwrap_or_default();
         self.chat.refs.items = value.items;
         self.chat.load_text(value.text, window, cx);
+        self.refresh_draft_addressing(cx);
         self.enter_chat(window, cx);
         self.read_saved_model(false, cx);
         if focus_chat {
