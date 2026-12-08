@@ -860,10 +860,19 @@ pub(crate) mod tests {
                 Some("move-fixture")
             );
         }
-        let copy = home.join("copied-profile");
-        let source_marker = image_keyring::marker(&moved, "google");
-        let copied_marker = image_keyring::marker(&copy, "google");
-        fs::create_dir_all(copied_marker.parent().unwrap()).unwrap();
+        let copy_profile = |name| {
+            let copy = home.join(name);
+            assert!(
+                std::process::Command::new("/usr/bin/cp")
+                    .args(["-a", "--"])
+                    .arg(&moved)
+                    .arg(&copy)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+            copy
+        };
         let assert_original = || {
             assert_eq!(
                 image_keyring::get(&moved, "google")
@@ -873,22 +882,37 @@ pub(crate) mod tests {
                 "move-fixture"
             );
         };
-        fs::copy(&source_marker, &copied_marker).unwrap();
-        assert_eq!(configured(&copy, "google").unwrap(), (false, true));
-        assert!(image_keyring::get(&copy, "google").unwrap().is_none());
-        image_keyring::set(&copy, "google", None).unwrap();
+        let removed = copy_profile("copied-profile-removed");
+        let copy_engine =
+            Engine::open_with_programs(&removed, std::collections::HashMap::new()).unwrap();
+        let settings = copy_engine.image_settings().unwrap();
+        let google = &settings["providers"][0];
+        assert_eq!(google["id"], "google");
+        assert_eq!(google["configured"], false);
+        assert_eq!(google["requiresReentry"], true);
+        assert!(copy_engine.key_for_picture("google").unwrap().is_none());
+        copy_engine.set_image_provider_key("google", None).unwrap();
+        copy_engine.shutdown();
         assert_original();
-        fs::copy(&source_marker, &copied_marker).unwrap();
-        image_keyring::set(&copy, "google", Some("copy-fixture")).unwrap();
+
+        let copy = copy_profile("copied-profile-saved");
+        let copy_engine =
+            Engine::open_with_programs(&copy, std::collections::HashMap::new()).unwrap();
+        copy_engine
+            .set_image_provider_key("google", Some("copy-fixture"))
+            .unwrap();
         assert_eq!(
-            image_keyring::get(&copy, "google")
+            copy_engine
+                .key_for_picture("google")
                 .unwrap()
                 .unwrap()
                 .as_str(),
             "copy-fixture"
         );
         assert_original();
-        image_keyring::set(&copy, "google", None).unwrap();
+        copy_engine.set_image_provider_key("google", None).unwrap();
+        assert!(copy_engine.key_for_picture("google").unwrap().is_none());
+        copy_engine.shutdown();
         assert_original();
         image_keyring::set(&moved, "google", None).unwrap();
         fs::rename(&moved, &state).unwrap();
