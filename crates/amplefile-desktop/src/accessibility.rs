@@ -1398,7 +1398,7 @@ fn build(
                     }
                 }
             }
-            if v.request_stop_task().is_some() && !v.chat.stopping {
+            if v.blocks_new_message() && !v.chat.stopping {
                 t.button(&mut root, "Stop Worker", Target::Stop)
             } else if !v.chat.input.read(cx).value().trim().is_empty()
                 && v.chat.refs.checking == 0

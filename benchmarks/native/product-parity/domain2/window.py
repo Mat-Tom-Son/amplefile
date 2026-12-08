@@ -58,6 +58,40 @@ def drag(source, target):
         sync(display, 0)
 
 
+def answer_in_composer(cli, profile, scope, task):
+    asked = cli("chat", "ask", "--connected-folder", scope, "--task", task,
+                "--question", "Which delivery format?")
+    question_id = asked["question"]["questionId"]
+    request_id = asked["request"]["id"]
+
+    def status():
+        return cli("chat", "status", "--connected-folder", scope, "--task", task)
+
+    wait_for(lambda: status()["waitState"] == "waiting", "the request to wait for the person")
+    # Open the sole sidebar Chat and type into its ordinary composer, below the question card.
+    click(80, 395)
+    time.sleep(0.7)
+    click(1060, 739)
+    answer = "send it as a text file"
+    type_name(answer)
+    keys("Return")
+
+    def continuation():
+        records = (profile / "requests/questions.jsonl").read_text().splitlines()
+        matches = [row for line in records if (row := json.loads(line))["questionId"] == question_id]
+        return matches[-1] if matches and matches[-1]["continuationTaskId"] else None
+
+    question = wait_for(continuation, "the ordinary Chat reply to create a continuation")
+    assert question["state"] == "answered"
+    assert question["answer"] == answer
+    assert question["requestId"] == request_id
+    continued = cli("chat", "status", "--connected-folder", scope,
+                    "--task", question["continuationTaskId"])
+    assert continued["request"]["id"] == request_id
+    print(json.dumps({"regularComposer": True, "questionState": question["state"],
+                      "sameRequest": True, "continuationTaskIdPresent": True}))
+
+
 def run(work, bins, action):
     home, profile, folder, fixtures = (work / name for name in ("home", "profile", "Projects", "bin"))
     for directory in (home, profile, folder, fixtures):
@@ -103,6 +137,9 @@ def run(work, bins, action):
                           "Crash continuity Wait across closed windows")
             task = started["taskId"]
             wait_for((home / "turn-started").exists, "the Worker protocol peer")
+            if action == "answer":
+                answer_in_composer(cli, profile, scope, task)
+                return
             if action == "rename":
                 renamed = cli("files", "rename", "--connected-folder", scope,
                               "--path", source.name, "--name", "cli-notes.txt")

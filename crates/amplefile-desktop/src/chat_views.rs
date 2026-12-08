@@ -435,7 +435,7 @@ impl FileManager {
         header.into_any_element()
     }
     pub(super) fn composer(&self, footer: Div, window: &Window, cx: &Context<Self>) -> Div {
-        let running = self.request_stop_task().is_some();
+        let running = self.blocks_new_message();
         let can_send = self.chat.has_message
             && self.chat.refs.checking == 0
             && (!self.chat.busy || !self.agent && self.chat.opening)

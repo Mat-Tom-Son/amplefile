@@ -10,6 +10,8 @@ pub struct ChatWork {
     pub detail: Option<String>,
     pub can_stop: bool,
     pub can_continue: bool,
+    #[serde(default)]
+    pub can_reply: bool,
     pub checklist: Vec<WorkCheck>,
     pub children: Vec<WorkChild>,
     pub files: Vec<WorkFile>,
@@ -175,6 +177,10 @@ impl Graph {
             .ok_or_else(missing)?;
         let can_stop = outstanding(record) && record["stopRequestedAt"].is_null();
         let can_continue = !live && !can_stop && self.delivery(&request_id, true)?.is_some();
+        let can_reply = !live
+            && self
+                .person_reply_request((folder != "amplefile-agent").then_some(folder), chat)
+                .is_some();
         let background = !live && rows(record, "jobs").any(|job| job["state"] == "running");
         let mut files = Vec::new();
         let summary = if can_stop {
@@ -238,6 +244,7 @@ impl Graph {
             detail,
             can_stop,
             can_continue,
+            can_reply,
             children,
             files,
             placements: Vec::new(),

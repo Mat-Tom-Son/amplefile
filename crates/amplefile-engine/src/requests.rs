@@ -534,7 +534,10 @@ impl Graph {
                 surface: "cli" | "main-window" | "renderer" | "popover",
                 automation_title: None,
             }
-        ) && let Some(pending) = self.person_reply_request(record)
+        ) && let Some(pending) = self.person_reply_request(
+            record.connected_folder_id.as_deref(),
+            &record.request.chat_id,
+        )
         {
             let mut request = pending.clone();
             let owner = record.connected_folder_id.as_deref();
@@ -686,16 +689,22 @@ impl Graph {
         self.commit(c)?;
         Ok(rid)
     }
-    fn person_reply_request(&self, record: &TurnRecord) -> Option<&Value> {
+    fn person_reply_request(&self, folder: Option<&str>, chat: &str) -> Option<&Value> {
         self.records
             .values()
             .filter(|r| {
-                r["owner"]["connectedFolderId"].as_str() == record.connected_folder_id.as_deref()
-                    && r["owner"]["conversationId"] == record.request.chat_id
+                r["owner"]["connectedFolderId"].as_str() == folder
+                    && r["owner"]["conversationId"] == chat
                     && r["engineChild"].is_null()
             })
             .max_by_key(|r| (r["createdAt"].as_str(), r["requestId"].as_str()))
-            .filter(|r| r["state"] == "waiting" && r["stopRequestedAt"].is_null())
+            .filter(|r| {
+                r["state"] == "waiting"
+                    && r["stopRequestedAt"].is_null()
+                    && self
+                        .waiting_questions(r)
+                        .any(|q| q["state"] == "open" && q["respondent"] == "person")
+            })
     }
     pub fn queue_answer(&mut self, owner: Option<&str>, id: &str, text: &str) -> io::Result<()> {
         let (mut q, r) = self.answering(owner, id)?;

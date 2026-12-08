@@ -18,6 +18,16 @@ impl FileManager {
         })
     }
 
+    pub(super) fn blocks_new_message(&self) -> bool {
+        self.chat.running().is_some()
+            || self
+                .chat
+                .questions
+                .work
+                .as_ref()
+                .is_some_and(|work| work.can_stop && !work.can_reply)
+    }
+
     pub(super) fn work_progress(&self, cx: &Context<Self>) -> Option<Stateful<Div>> {
         let work = self.chat.questions.work.as_ref()?;
         let summary = work.summary.as_ref().filter(|summary| {
