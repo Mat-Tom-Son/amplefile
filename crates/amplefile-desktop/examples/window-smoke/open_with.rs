@@ -186,8 +186,7 @@ fi
     };
     click_file("3")?;
     let menu = Some((x + 7, y + 7, x + 172, y + 284));
-    let (_, open) =
-        label_position_excluding_suffix(&id, evidence, &["Open"], menu, Some("With"))?;
+    let (_, open) = label_position_excluding_suffix(&id, evidence, &["Open"], menu, Some("With"))?;
     let (_, with) = label_position(&id, evidence, &["Open", "With"], menu)?;
     let (_, path) = label_position(&id, evidence, &["Copy", "File", "Path"], menu)?;
     let (_, info) = label_position(&id, evidence, &["Get", "Info"], menu)?;
