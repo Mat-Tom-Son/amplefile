@@ -3342,7 +3342,7 @@ fn product_tools() {
         delegated.request.id,
         Uuid::new_v4(),
         "generate_image",
-        delegated_image,
+        delegated_image.clone(),
     )
     .unwrap_err();
     assert!(
@@ -3351,6 +3351,47 @@ fn product_tools() {
             .starts_with("Only a Chat's own turn can ask Codex for a picture."),
         "{refused}"
     );
+    wait(&e, delegated.request.id, |r| r.can_steer);
+    let asked = e
+        .ask(
+            Uuid::new_v4(),
+            Some(&own.id),
+            delegated.request.id,
+            "Which picture shape?",
+            &[],
+            "person",
+        )
+        .unwrap();
+    let continued = e
+        .answer(
+            Uuid::new_v4(),
+            Some(&own.id),
+            asked["questionId"].as_str().unwrap(),
+            "wait to steer",
+        )
+        .unwrap();
+    assert_eq!(continued.request_id, delegated.request_id);
+    assert!(continued.parent_agent_task.is_none());
+    wait(&e, continued.request.id, |r| r.can_steer);
+    let refused = call(
+        continued.request.id,
+        Uuid::new_v4(),
+        "generate_image",
+        delegated_image,
+    )
+    .unwrap_err();
+    assert!(
+        refused
+            .to_string()
+            .starts_with("Only a Chat's own turn can ask Codex for a picture.")
+    );
+    assert!(
+        e.child_chats(std::slice::from_ref(&own.id))
+            .unwrap()
+            .iter()
+            .all(|child| { child.parent != continued.request.chat_id || child.title != "Picture" })
+    );
+    e.stop(continued.request.id).unwrap();
     e.steer(
         Uuid::new_v4(),
         Some(&own.id),

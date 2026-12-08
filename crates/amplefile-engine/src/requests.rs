@@ -347,6 +347,12 @@ impl Graph {
                 .cloned(),
         })
     }
+    pub(crate) fn is_delegated(&self, task: Uuid) -> bool {
+        self.tasks
+            .get(&task.to_string())
+            .and_then(|id| self.records.get(id))
+            .is_some_and(|request| request["parentTaskId"].is_string())
+    }
     pub fn show(&self, id: &str) -> io::Result<Value> {
         let r = self
             .records
