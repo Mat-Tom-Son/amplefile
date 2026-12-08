@@ -15,3 +15,23 @@ VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json \
 ```
 
 Additional dialogs, long Chats and macOS VoiceOver have separate acceptance criteria.
+
+## Parity walks
+
+The parity driver uses the installed AT-SPI registry on a private D-Bus
+session. Give it a GPUI build and the Engine next to that build. It creates
+its Home, XDG directories, Connected Folder, and portal frontend under
+`target/`. X11 supplies initial window focus. The checks discover controls
+by AT-SPI role and name and invoke their AT-SPI actions. The chooser walk
+sends requests to the actual XDG backend and checks the returned URIs and
+choices. The dialog walk uses a disposable Trash and cancels both
+permanent-deletion confirmations.
+
+```sh
+cargo build -p amplefile-desktop -p amplefile-host --bin amplefile-desktop --bin amplefile-engine --locked --offline -j 3
+export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json
+dbus-run-session -- xvfb-run -a -s '-screen 0 1440x900x24' /usr/bin/python3 benchmarks/native/accessibility/parity.py window target/debug/amplefile-desktop
+dbus-run-session -- xvfb-run -a -s '-screen 0 1440x900x24' /usr/bin/python3 benchmarks/native/accessibility/parity.py dialogs target/debug/amplefile-desktop
+dbus-run-session -- xvfb-run -a -s '-screen 0 1440x900x24' /usr/bin/python3 benchmarks/native/accessibility/parity.py chooser target/debug/amplefile-desktop
+dbus-run-session -- xvfb-run -a -s '-screen 0 1440x900x24' /usr/bin/python3 benchmarks/native/accessibility/parity.py chooser-keys target/debug/amplefile-desktop
+```

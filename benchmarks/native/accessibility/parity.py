@@ -1,0 +1,771 @@
+#!/usr/bin/python3
+"""Walk the real AT-SPI tree on an isolated X11 display and D-Bus session."""
+
+import ctypes as c
+import json
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+import pyatspi as at
+from gi.repository import Gio, GLib
+
+ROOT = Path(__file__).resolve().parents[3]
+PORTAL_PATH = "/org/freedesktop/portal/desktop"
+PICKER_BUS = "org.freedesktop.impl.portal.desktop.amplefile_native"
+PICKER_INTERFACE = "org.freedesktop.impl.portal.FileChooser"
+
+
+@contextmanager
+def process(*args, **options):
+    child = subprocess.Popen(args, start_new_session=True, **options)
+    try:
+        yield child
+    finally:
+        try:
+            os.killpg(child.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        try:
+            child.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            os.killpg(child.pid, signal.SIGKILL)
+            child.wait()
+
+
+def eventually(description, predicate, timeout=12):
+    end = time.monotonic() + timeout
+    last = None
+    while time.monotonic() < end:
+        try:
+            result = predicate()
+            if result:
+                return result
+        except (GLib.Error, RuntimeError) as error:
+            last = error
+        time.sleep(0.08)
+    raise AssertionError(f"{description}: {last}")
+
+
+def walk(node):
+    yield node
+    # An app can embed on the registry before its first window tree arrives.
+    if node.getRole() == at.ROLE_APPLICATION:
+        node.clearCache()
+    for index in range(node.childCount):
+        child = node.getChildAtIndex(index)
+        if child is not None:
+            yield from walk(child)
+
+
+def tree(scope=None):
+    root = scope if scope is not None else at.Registry.getDesktop(0)
+    root.clearCache()
+    return list(walk(root))
+
+
+def named(label, role, scope=None, description=None):
+    def find():
+        matches = [n for n in tree(scope) if n.name == label and n.getRoleName() == role
+                   and (description is None or n.description == description)]
+        return matches[0] if len(matches) == 1 else None
+
+    try:
+        return eventually(f"{role} {label!r}", find)
+    except AssertionError as error:
+        actual = [(n.getRoleName(), n.name) for n in tree(scope)]
+        raise AssertionError(f"{error}\n{actual[:120]}") from error
+
+
+def activate(node):
+    node.clearCache()
+    action = node.queryAction()
+    assert action.nActions > 0, node
+    assert action.doAction(0), node
+
+
+@contextmanager
+def keycodes():
+    x = c.CDLL("libX11.so.6")
+    x.XOpenDisplay.argtypes = [c.c_char_p]
+    x.XOpenDisplay.restype = c.c_void_p
+    x.XStringToKeysym.argtypes = [c.c_char_p]
+    x.XStringToKeysym.restype = c.c_ulong
+    x.XKeysymToKeycode.argtypes = [c.c_void_p, c.c_ulong]
+    x.XKeysymToKeycode.restype = c.c_ubyte
+    x.XCloseDisplay.argtypes = [c.c_void_p]
+    display = x.XOpenDisplay(None)
+    assert display
+    try:
+        def code(name):
+            result = x.XKeysymToKeycode(display, x.XStringToKeysym(name.encode()))
+            assert result, name
+            return result
+        yield code
+    finally:
+        x.XCloseDisplay(display)
+
+
+@contextmanager
+def hold(code, modifiers):
+    held = [code(modifier) for modifier in modifiers]
+    for press in held:
+        at.Registry.generateKeyboardEvent(press, None, at.KEY_PRESS)
+    try:
+        yield
+    finally:
+        for release in reversed(held):
+            at.Registry.generateKeyboardEvent(release, None, at.KEY_RELEASE)
+
+
+def key(symbol, *modifiers):
+    with keycodes() as code, hold(code, modifiers):
+        at.Registry.generateKeyboardEvent(code(symbol), None, at.KEY_PRESSRELEASE)
+
+
+def pointer(node, kind, *modifiers):
+    x, y, width, height = node.queryComponent().getExtents(at.DESKTOP_COORDS)
+    assert width > 0 and height > 0, node
+    with keycodes() as code, hold(code, modifiers):
+        at.Registry.generateMouseEvent(x + width // 2, y + height // 2, kind)
+
+
+
+def focused(node):
+    return node.getState().contains(at.STATE_FOCUSED)
+
+
+def selected(node):
+    return node.getState().contains(at.STATE_SELECTED)
+
+
+def value(node):
+    text = node.queryText()
+    return text.getText(0, text.characterCount)
+
+
+def focus_window(title, size=None, expected_size=None):
+    """Give mapped windows the focus a window manager supplies outside Xvfb."""
+    x = c.CDLL("libX11.so.6")
+    display_type = c.c_void_p
+    xid = c.c_ulong
+    x.XOpenDisplay.argtypes = [c.c_char_p]
+    x.XOpenDisplay.restype = display_type
+    x.XDefaultRootWindow.argtypes = [display_type]
+    x.XDefaultRootWindow.restype = xid
+    x.XQueryTree.argtypes = [display_type, xid, c.POINTER(xid), c.POINTER(xid),
+                             c.POINTER(c.POINTER(xid)), c.POINTER(c.c_uint)]
+    x.XFetchName.argtypes = [display_type, xid, c.POINTER(c.c_char_p)]
+    x.XFree.argtypes = [c.c_void_p]
+    x.XSetInputFocus.argtypes = [display_type, xid, c.c_int, c.c_ulong]
+    x.XResizeWindow.argtypes = [display_type, xid, c.c_uint, c.c_uint]
+    x.XGetGeometry.argtypes = [display_type, xid, c.POINTER(xid), c.POINTER(c.c_int),
+                               c.POINTER(c.c_int), *[c.POINTER(c.c_uint)] * 4]
+    x.XCloseDisplay.argtypes = [display_type]
+    x.XSync.argtypes = [display_type, c.c_int]
+    error_handler = c.CFUNCTYPE(c.c_int, display_type, c.c_void_p)
+    x.XSetErrorHandler.argtypes = [error_handler]
+    errors = []
+
+    @error_handler
+    def ignored_error(_display, _error):
+        errors.append(True)
+        return 0
+
+    x.XSetErrorHandler(ignored_error)
+    display = x.XOpenDisplay(None)
+    assert display, "Xvfb display is unavailable"
+    try:
+        def find():
+            root = x.XDefaultRootWindow(display)
+            actual_root = xid()
+            parent = xid()
+            children = c.POINTER(xid)()
+            count = c.c_uint()
+            x.XQueryTree(display, root, c.byref(actual_root), c.byref(parent),
+                         c.byref(children), c.byref(count))
+            try:
+                for window in children[:count.value] if children else ():
+                    name = c.c_char_p()
+                    if x.XFetchName(display, window, c.byref(name)) and name.value:
+                        try:
+                            if title in name.value.decode("utf-8", "replace"):
+                                return window
+                        finally:
+                            x.XFree(name)
+            finally:
+                if children:
+                    x.XFree(children)
+            return 0
+
+        def focus_mapped():
+            window = find()
+            if not window:
+                return None
+            errors.clear()
+            if size:
+                x.XResizeWindow(display, window, *size)
+            x.XSetInputFocus(display, window, 2, 0)
+            x.XSync(display, 0)
+            return window if not errors else None
+
+        window = eventually(f"mapped X11 window {title!r}", focus_mapped)
+        if expected_size:
+            root = xid()
+            left, top = c.c_int(), c.c_int()
+            width, height = c.c_uint(), c.c_uint()
+            border, depth = c.c_uint(), c.c_uint()
+            assert x.XGetGeometry(display, window, c.byref(root), c.byref(left), c.byref(top),
+                                  c.byref(width), c.byref(height), c.byref(border), c.byref(depth))
+            assert (width.value, height.value) == expected_size, (width.value, height.value)
+        return window
+    finally:
+        x.XCloseDisplay(display)
+
+
+def seed(folder, state):
+    folder.mkdir()
+    desk = folder / ".amplefile"
+    desk.mkdir()
+    identity = {"version": 1, "id": "space-0000000000000001", "name": folder.name,
+                "createdAt": "2026-01-01T00:00:00Z", "updatedAt": "2026-01-01T00:00:00Z"}
+    (desk / "connected-folder.json").write_text(json.dumps(identity))
+    (state / "connected-folder-registry.json").write_text(json.dumps({
+        "version": 1,
+        "connectedFolders": [dict(identity, connectedFolderRoot=str(folder),
+                                  location={"kind": "local", "storage": "linked"})],
+    }))
+    (state / "native-window").mkdir()
+    (state / "native-window/tour-done.json").write_text("true")
+    (folder / "Parity note.txt").write_text("A queryable fact for the accessibility probe.\n")
+    collisions = folder / "Conflict destination"
+    collisions.mkdir()
+    (collisions / "Parity note.txt").write_text("Original destination content.\n")
+    (collisions / "Second note.txt").write_text("Original second destination.\n")
+    sources = folder / "Conflict source"
+    sources.mkdir()
+    (sources / "Parity note.txt").write_text("Incoming text.\n")
+    (sources / "Second note.txt").write_text("Incoming second file.\n")
+    logs = desk / "conversations"
+    logs.mkdir()
+    date = identity["createdAt"]
+    (logs / "conversation-planning.jsonl").write_text("\n".join(map(json.dumps, [
+        {"id": "planning-user", "role": "user", "content": "Plan the project", "createdAt": date},
+        {"id": "planning-title", "role": "system", "kind": "conversation_title",
+         "content": "Planning", "createdAt": date},
+    ])) + "\n")
+
+
+
+def file_window(exe, folder, scratch):
+    with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")):
+        try:
+            focus_window("AmpleFile", (1100, 740))
+            bar = named("Application Menu", "menu bar")
+            for label in ("Back", "Forward"):
+                assert not named(label, "button").getState().contains(at.STATE_SENSITIVE)
+            for label in ("File", "Edit", "View", "Go"):
+                named(label, "menu item", bar)
+            named("Minimize", "button")
+            named("Maximize", "button")
+            named("Close", "button")
+            activate(named("File", "menu item", bar))
+            menu = named("File", "menu")
+            eventually("first menu item focused", lambda: focused(named("New Window", "menu item", menu)))
+            activate(named("New Tab", "menu item", menu))
+            tab_list = named("Folder Tabs", "page tab list")
+            eventually("two tabs", lambda: len([n for n in walk(tab_list)
+                                                if n.getRoleName() == "page tab"]) == 2)
+            tabs = [n for n in walk(tab_list) if n.getRoleName() == "page tab"]
+            assert sum(map(selected, tabs)) == 1
+            background = next(tab for tab in tabs if not selected(tab))
+            named("Close Tab", "button", background)
+            activate(background)
+            eventually("background tab became current", lambda: selected(background))
+            active = next(tab for tab in walk(tab_list) if tab.getRoleName() == "page tab" and selected(tab))
+            activate(named("Close Tab", "button", active))
+            eventually("tab strip hidden again", lambda: not any(n.name == "Folder Tabs" for n in tree()))
+
+            action = named("Action", "button")
+            assert action.description == "Opens a menu"
+            activate(action)
+            menu = named("Action", "menu")
+            activate(named("New Folder…", "menu item", menu))
+            form = named("New Folder", "dialog")
+            name = named("Folder Name", "entry", form)
+            eventually("new folder name focused", lambda: focused(name))
+            assert name.queryEditableText().setTextContents("Via AT-SPI")
+            create = named("Create Folder", "button", form)
+            eventually("new folder name entered", lambda: value(name) == "Via AT-SPI")
+            eventually("Create Folder enabled", lambda: create.getState().contains(at.STATE_SENSITIVE))
+            activate(create)
+            eventually("new folder exists", lambda: (folder / "Via AT-SPI").is_dir())
+
+            activate(named("Search", "button"))
+            search = named(f"Search {folder.name}", "entry")
+            assert search.queryEditableText().setTextContents("Parity note")
+            results = named("Search results", "list box")
+            hit = named("Parity note.txt", "list item", results, description="Parity note.txt")
+            assert hit.description
+            assert search.queryEditableText().setTextContents("Via AT-SPI")
+            activate(named("Via AT-SPI", "list item", results))
+            named("Via AT-SPI — AmpleFile", "frame")
+            print("Window menu, title-bar buttons, tabs, New Folder, and Search passed")
+
+            activate(named(folder.name, "button"))
+            source_folder = named("Conflict source", "list item")
+            activate(source_folder)
+            eventually("source folder selected", lambda: selected(source_folder))
+            key("F10", "Shift_L")
+            item_menu = named("Context Menu", "menu")
+            named("Open", "menu item", item_menu)
+            key("Escape")
+            eventually("context menu dismissed", lambda: not any(n.name == "Context Menu" for n in tree()))
+            eventually("keyboard context menu restored file focus", lambda: focused(source_folder))
+            path_bar = named("Path", "landmark")
+            activate(named("Conflict source", "link", path_bar))
+            named("Conflict source — AmpleFile", "frame")
+            activate(named("Edit", "menu item"))
+            activate(named("Select All", "menu item", named("Edit", "menu")))
+            source = named("Parity note.txt", "list item")
+            eventually("copy source selected", lambda: selected(source))
+            activate(named("Edit", "menu item"))
+            activate(named("Copy Files", "menu item", named("Edit", "menu")))
+            activate(named(folder.name, "button"))
+            activate(named("Conflict destination", "list item"))
+            path_bar = named("Path", "landmark")
+            activate(named("Conflict destination", "link", path_bar))
+            named("Conflict destination — AmpleFile", "frame")
+            activate(named("Edit", "menu item"))
+            activate(named("Paste Files", "menu item", named("Edit", "menu")))
+            conflict = named("“Parity note.txt” already exists in Conflict destination", "dialog")
+            keep = named("Keep Both", "button", conflict)
+            eventually("Keep Both focused", lambda: focused(keep))
+            batch = named("Apply to all 2 items with the same name", "check box", conflict)
+            activate(batch)
+            eventually("apply to all checked", lambda: batch.getState().contains(at.STATE_CHECKED))
+            activate(keep)
+            dest = folder / "Conflict destination"
+            eventually("both conflict pairs in the destination", lambda: len(list(dest.glob("*.txt"))) == 4)
+            assert (dest / "Parity note.txt").read_text() == "Original destination content.\n"
+            assert (dest / "Second note.txt").read_text() == "Original second destination.\n"
+            actual = {path.read_bytes() for path in dest.glob("*.txt")}
+            assert {(folder / "Conflict source" / name).read_bytes()
+                    for name in ["Parity note.txt", "Second note.txt"]} <= actual
+            print("Copy conflict resolved through AT-SPI Keep Both")
+
+            activate(named("Edit", "menu item"))
+            activate(named("Paste Files", "menu item", named("Edit", "menu")))
+            conflict = named("“Parity note.txt” already exists in Conflict destination", "dialog")
+            eventually("Keep Both focused after repeated paste", lambda: focused(named("Keep Both", "button", conflict)))
+            key("Escape")
+            eventually("Escape closed the conflict", lambda: not any(n.getRoleName() == "dialog" for n in tree()))
+            assert len(list(dest.glob("*.txt"))) == 4
+
+            activate(named("Edit", "menu item"))
+            activate(named("Paste Files", "menu item", named("Edit", "menu")))
+            conflict = named("“Parity note.txt” already exists in Conflict destination", "dialog")
+            eventually("Keep Both focused before Return", lambda: focused(named("Keep Both", "button", conflict)))
+            key("Return")
+            second = named("“Second note.txt” already exists in Conflict destination", "dialog")
+            keep = named("Keep Both", "button", second)
+            eventually("Return advanced the conflict to the next item", lambda: focused(keep))
+            activate(keep)
+            eventually("Return and Keep Both copied both remaining files", lambda: len(list(dest.glob("*.txt"))) == 6)
+
+            activate(named("Actions for Planning", "button"))
+            actions = named("Actions for Planning", "menu")
+            activate(named("Rename…", "menu item", actions))
+            rename = named("Rename Chat", "dialog")
+            title = named("Chat Title", "entry", rename)
+            assert value(title) == "Planning"
+            eventually("Chat Title focused", lambda: focused(title))
+            assert title.queryEditableText().setTextContents("Updated Plan")
+            activate(named("Rename", "button", rename))
+            named(f"Updated Plan — {folder.name}", "button")
+            print("Chat rename dialog exposed its focused title and accepted the update")
+        finally:
+            subprocess.run([exe, "--quit"], timeout=8, check=False)
+
+
+def dialogs(exe, folder, scratch):
+    trash = scratch / "data" / "Trash"
+    (trash / "files").mkdir(parents=True)
+    (trash / "info").mkdir()
+    (trash / "files" / "Private discard.txt").write_text("Disposable Trash fixture.\n")
+    original = (folder / "Private discard.txt").as_uri().removeprefix("file://")
+    (trash / "info" / "Private discard.txt.trashinfo").write_text(
+        f"[Trash Info]\nPath={original}\nDeletionDate=2026-10-01T12:00:00\n"
+    )
+    with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")):
+        try:
+            focus_window("AmpleFile", (1100, 740))
+            view = named("View", "panel")
+            icons = named("Icons", "toggle button", view)
+            listing = named("List", "toggle button", view)
+            assert listing.getState().contains(at.STATE_PRESSED)
+            activate(icons)
+            eventually("Icons pressed", lambda: icons.getState().contains(at.STATE_PRESSED))
+            activate(listing)
+            eventually("List pressed", lambda: listing.getState().contains(at.STATE_PRESSED))
+            header = named("Size", "column header")
+            activate(header)
+            eventually("Size sort descending", lambda: header.description == "Descending")
+
+            note = named("Parity note.txt", "list item")
+            activate(note)
+            eventually("Preview target selected", lambda: selected(note))
+            key("space")
+            preview = named("Preview of Parity note.txt", "dialog")
+            activate(named("Close Preview", "button", preview))
+            eventually("Preview closed", lambda: not any(n.name == "Preview of Parity note.txt" for n in tree()))
+
+            sidebar = named("Sidebar", "landmark")
+            assert selected(named(folder.name, "button", sidebar))
+            trash_button = named("Trash", "button", sidebar)
+            activate(trash_button)
+            eventually("only the current sidebar place is selected", lambda:
+                       [n.name for n in walk(sidebar) if selected(n)] == ["Trash"])
+            trash_row = named("Private discard.txt", "list item")
+            activate(named("Empty Trash…", "button"))
+            empty = named("Empty the Trash?", "dialog")
+            assert any("You can’t undo this." in node.name for node in tree(empty))
+            named("Empty Trash", "button", empty)
+            cancel = named("Cancel", "button", empty)
+            eventually("focus stays within Trash confirmation", lambda: any(focused(n) for n in tree(empty)))
+            activate(cancel)
+            trash_row = named("Private discard.txt", "list item")
+            activate(trash_row)
+            activate(named("Delete Immediately…", "button"))
+            delete = named("Delete “Private discard.txt” Immediately?", "dialog")
+            named("Delete Immediately", "button", delete)
+            activate(named("Cancel", "button", delete))
+            assert (trash / "files" / "Private discard.txt").is_file()
+
+            activate(named("Settings", "button"))
+            tabs = named("Settings Pages", "page tab list")
+            activate(named("Automations", "page tab", tabs))
+            page = named("Automations", "scroll pane")
+            activate(named("Limits", "button", page))
+            named("Model spending for one request, No limit", "label", page)
+            print("View toggles, column sorting, Preview, Trash confirmations, and Settings limits passed")
+        finally:
+            subprocess.run([exe, "--quit"], timeout=8, check=False)
+
+
+
+def portal_frontend():
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+    request = bus.call_sync(
+        "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+        "RequestName", GLib.Variant("(su)", ("org.freedesktop.portal.Desktop", 4)),
+        None, Gio.DBusCallFlags.NONE, 2500, None,
+    )
+    assert request.unpack()[0] in (1, 4), "private portal name is occupied"
+    return bus
+
+
+def ask_portal(options, title="Choose a File", method="OpenFile"):
+    bus = portal_frontend()
+    result = []
+
+    def finished(bus, pending, _):
+        try:
+            result.append(bus.call_finish(pending).unpack())
+        except GLib.Error as error:
+            result.append(error)
+
+    bus.call(
+        PICKER_BUS, PORTAL_PATH, PICKER_INTERFACE, method,
+        GLib.Variant("(osssa{sv})", (
+            PORTAL_PATH + "/request/parity/choose", "org.example.ATWalk", "", title, options,
+        )), None, Gio.DBusCallFlags.NONE, 20000, None, finished, None,
+    )
+
+    def received():
+        while GLib.MainContext.default().iteration(False):
+            pass
+        if result and isinstance(result[0], GLib.Error):
+            raise AssertionError(str(result[0]))
+        return result
+
+    return received
+
+
+@contextmanager
+def chooser_backend(exe, scratch):
+    with process(exe, "--file-picker-portal", stderr=(scratch / "picker.log").open("a")) as backend:
+        eventually("chooser owns its portal backend", lambda: PICKER_BUS in portal_frontend().call_sync(
+            "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+            "ListNames", None, None, Gio.DBusCallFlags.NONE, 2000, None,
+        ).unpack()[0])
+        yield backend
+
+
+def chooser(exe, folder, scratch):
+    with chooser_backend(exe, scratch) as backend:
+        (folder / "part2.md").write_text("A markdown document.\n")
+        (folder / "Part10.py").write_text("print(10)\n")
+        (folder / ".hidden.txt").write_text("Hidden fixture.\n")
+        reply = ask_portal({
+            "filters": GLib.Variant("a(sa(us))", [("Text Files", [(0, "*.txt")])]),
+            "current_filter": GLib.Variant("(sa(us))", ("Plain Text", [(1, "text/plain")])),
+            "choices": GLib.Variant("a(ssa(ss)s)", [
+                ("preview", "Preview Changes", [], "false"),
+                ("format", "Output Format", [("compact", "Compact"), ("full", "Full")], "compact"),
+            ]),
+        })
+        focus_window("Choose a File", expected_size=(850, 550))
+        named("Choose a File — AmpleFile", "frame")
+        sidebar = named("Sidebar", "landmark")
+        named("Places", "panel", sidebar)
+        registered = named("Connected Folders", "panel", sidebar)
+        activate(named("Computer", "list item", sidebar))
+        path = named("Folder path", "entry")
+        eventually("at the root", lambda: value(path) == "/")
+        assert not named("Parent folder", "button").getState().contains(at.STATE_SENSITIVE)
+        activate(named(folder.name, "list item", registered))
+        path = named("Folder path", "entry")
+        eventually("chooser moved to the Connected Folder", lambda: value(path) == str(folder))
+        filter_control = named("File type", "combo box")
+        assert not named("Open", "button").getState().contains(at.STATE_SENSITIVE)
+        items = named("Folder contents", "list box")
+        for header in ("Name", "Date Modified", "Size", "Kind"):
+            named(header, "column header", items)
+        named("Part10.py", "list item", items)
+        hidden = named("Hidden files", "check box")
+        assert not hidden.getState().contains(at.STATE_CHECKED)
+        activate(hidden)
+        named(".hidden.txt", "list item", items)
+        assert hidden.getState().contains(at.STATE_CHECKED)
+        activate(hidden)
+        eventually("hidden files removed again", lambda: not any(n.name == ".hidden.txt" for n in walk(items)))
+        names = [n.name for n in tree(items) if n.getRoleName() == "list item"]
+        assert names.index("part2.md") < names.index("Part10.py"), names
+        activate(named("Name", "column header", items))
+        eventually("descending natural order", lambda: (
+            names := [n.name for n in tree(items) if n.getRoleName() == "list item"]
+        ).index("Part10.py") < names.index("part2.md"))
+        activate(filter_control)
+        menu = named("File type", "menu")
+        named("Plain Text", "check menu item", menu)
+        activate(named("Text Files", "menu item", menu))
+        eventually("changed filter hides markdown and Python", lambda: not any(
+            node.name in ("part2.md", "Part10.py") for node in walk(items)
+        ))
+        activate(named("Preview Changes", "check box"))
+        activate(named("Output Format", "combo box"))
+        options = named("Output Format", "menu")
+        activate(named("Full", "menu item", options))
+        note = named("Parity note.txt", "list item", items)
+        activate(note)
+        eventually("chooser file selected", lambda: selected(note))
+        named("Cancel", "button")
+        activate(named("Open", "button"))
+        code, out = eventually("portal response", reply)[0]
+        assert code == 0 and out["uris"] == [(folder / "Parity note.txt").as_uri()], (code, out)
+        assert dict(out["choices"]) == {"preview": "true", "format": "full"}, out
+        assert out["current_filter"][0] == "Text Files", out
+
+        assert backend.wait(timeout=8) == 0
+
+    with chooser_backend(exe, scratch) as backend:
+        save = ask_portal({
+            "directory": GLib.Variant("b", True),
+            "current_folder": GLib.Variant("ay", os.fsencode(folder) + b"\x00"),
+            "current_name": GLib.Variant("s", "Parity note.txt"),
+        }, "Save a File", "SaveFile")
+        focus_window("Save a File")
+        save_window = named("Save a File — AmpleFile", "frame")
+        filename = named("File name", "entry", save_window)
+        eventually("Save name focused", lambda: focused(filename))
+        assert value(filename) == "Parity note.txt"
+        key("x")
+        eventually("typing replaced the preselected Save name", lambda: value(filename) == "x")
+        assert filename.queryEditableText().setTextContents("Parity note.txt")
+        eventually("Save name restored through AT-SPI", lambda: value(filename) == "Parity note.txt")
+        alternative = named("Part10.py", "list item", save_window)
+        pointer(alternative, "b1d")
+        eventually("Save double-click only fills the field", lambda: value(filename) == "Part10.py")
+        assert not any(n.getRoleName() == "dialog" for n in tree(save_window))
+        assert filename.queryEditableText().setTextContents("Parity note.txt")
+        eventually("existing filename returned to the field", lambda: value(filename) == "Parity note.txt")
+        activate(named("Save", "button", save_window))
+        confirmation = named("Replace “Parity note.txt”?", "dialog", save_window)
+        cancel = named("Cancel", "button", confirmation)
+        eventually("Cancel is the default for replacement", lambda: focused(cancel))
+        activate(named("Replace", "button", confirmation))
+        code, out = eventually("Save response", save)[0]
+        assert code == 0 and out["uris"] == [(folder / "Parity note.txt").as_uri()], (code, out)
+        assert (folder / "Parity note.txt").read_text().startswith("A queryable fact")
+
+        assert backend.wait(timeout=8) == 0
+
+    empty = folder / "Empty batch folder"
+    empty.mkdir()
+    with chooser_backend(exe, scratch) as backend:
+        pick_folder = ask_portal({
+            "directory": GLib.Variant("b", True),
+            "current_folder": GLib.Variant("ay", os.fsencode(empty) + b"\x00"),
+        }, "")
+        focus_window("AmpleFile")
+        named("AmpleFile", "frame")
+        named("No matching items", "status bar")
+        activate(named("Select Folder", "button"))
+        code, out = eventually("folder chooser response", pick_folder)[0]
+        assert code == 0 and out["uris"] == [empty.as_uri()], (code, out)
+        assert backend.wait(timeout=8) == 0
+
+    with chooser_backend(exe, scratch) as backend:
+        save_batch = ask_portal({
+            "current_folder": GLib.Variant("ay", os.fsencode(empty) + b"\x00"),
+            "files": GLib.Variant("aay", [b"a.txt\x00", b"b.txt\x00"]),
+        }, "Save multiple files", "SaveFiles")
+        focus_window("Save multiple files")
+        named("a.txt, b.txt", "label")
+        activate(named("Save", "button"))
+        code, out = eventually("SaveFiles response", save_batch)[0]
+        assert code == 0 and out["uris"] == [(empty / name).as_uri() for name in ("a.txt", "b.txt")]
+        assert not any(empty.iterdir())
+        assert backend.wait(timeout=8) == 0
+
+    print("Portal chooser sidebar, sort, MIME filters, choices, Save confirmation, and idle exit passed")
+
+
+def chooser_keys(exe, folder, scratch):
+    report = folder / "Report.pdf"
+    report.write_text("A file selected by its path.\n")
+    (folder / ".hidden").write_text("Hidden fixture for the shortcut.\n")
+    with chooser_backend(exe, scratch) as backend:
+        reply = ask_portal({
+            "multiple": GLib.Variant("b", True),
+            "current_folder": GLib.Variant("ay", os.fsencode(folder) + b"\x00"),
+        })
+        focus_window("Choose a File")
+        items = named("Folder contents", "list box")
+        row = named("Report.pdf", "list item", items)
+        assert items.queryComponent().grabFocus()
+        eventually("chooser listing focused", lambda: focused(items))
+        key("h", "Control_L")
+        named(".hidden", "list item", items)
+        key("h", "Control_L")
+        eventually("Control+H hid the dotfile again", lambda: not any(n.name == ".hidden" for n in walk(items)))
+        row = named("Report.pdf", "list item", items)
+        at.Registry.generateKeyboardEvent(0xFF57, None, at.KEY_SYM)
+        eventually("End selected the final row", lambda: selected(row))
+        key("Home")
+        first = named("Conflict destination", "list item", items)
+        eventually("Home selected the first row", lambda: selected(first))
+        key("r")
+        key("e")
+        eventually("typing re selected Report.pdf", lambda: selected(row))
+        key("space")
+        eventually("Space toggled the highlighted item", lambda: not selected(row))
+        key("a", "Control_L")
+        eventually("Control+A selected the file", lambda: selected(row))
+        first = named("Conflict destination", "list item", items)
+        assert not selected(first)
+        activate(first)
+        eventually("range anchor selected", lambda: selected(first))
+        pointer(row, "b1c", "Shift_L")
+        eventually("Shift-click selected every row in the range", lambda: all(
+            selected(item) for item in tree(items) if item.getRoleName() == "list item"
+        ))
+        path = named("Folder path", "entry")
+        key("l", "Control_L")
+        eventually("Control+L focused the path field", lambda: focused(path))
+        assert path.queryEditableText().setTextContents(f"~/{folder.name}/Report.pdf")
+        eventually("path entered", lambda: value(path).endswith("/Report.pdf"))
+        key("Return")
+        eventually("file path resolved to its containing folder", lambda: value(path) == str(folder))
+        eventually("resolved file selected", lambda: selected(named("Report.pdf", "list item", items)))
+        activate(named("Open", "button"))
+        code, out = eventually("file path choice returned to the portal", reply)[0]
+        assert code == 0 and out["uris"] == [report.as_uri()], (code, out)
+        assert backend.wait(timeout=8) == 0
+
+    with chooser_backend(exe, scratch) as backend:
+        choose_directory = ask_portal({
+            "directory": GLib.Variant("b", True),
+            "current_folder": GLib.Variant("ay", os.fsencode(folder) + b"\x00"),
+        })
+        focus_window("Choose a File")
+        items = named("Folder contents", "list box")
+        dest = named("Conflict destination", "list item", items)
+        activate(dest)
+        eventually("folder is highlighted", lambda: selected(dest))
+        key("Return")
+        location = named("Folder path", "entry")
+        eventually("Return entered the highlighted folder",
+                   lambda: value(location) == str(folder / "Conflict destination"))
+        key("Return", "Control_L")
+        code, out = eventually("Control+Return selected the current folder", choose_directory)[0]
+        assert code == 0 and out["uris"] == [(folder / "Conflict destination").as_uri()]
+        assert backend.wait(timeout=8) == 0
+
+    print("Chooser list, filter, path and folder shortcuts passed through AT-SPI keyboard events")
+
+
+
+def isolated(mode, exe):
+    assert os.environ.get("DISPLAY") and os.environ.get("DBUS_SESSION_BUS_ADDRESS"), \
+        "Run in a dedicated Xvfb and D-Bus session"
+    target = ROOT / "target"
+    target.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="a11y-", dir=target) as tmp:
+        scratch = Path(tmp)
+        for key, leaf in (
+            ("HOME", "home"), ("XDG_CONFIG_HOME", "config"), ("XDG_DATA_HOME", "data"),
+            ("XDG_CACHE_HOME", "cache"), ("XDG_RUNTIME_DIR", "runtime"),
+            ("AMPLEFILE_DESKTOP_STATE_DIR", "state"), ("AMPLEFILE_STATE_DIR", "state"),
+        ):
+            path = scratch / leaf
+            path.mkdir(mode=0o700, exist_ok=True)
+            os.environ[key] = str(path)
+        os.environ["GSETTINGS_BACKEND"] = "memory"
+        os.environ["XDG_SESSION_TYPE"] = "x11"
+        os.environ["XDG_CURRENT_DESKTOP"] = "KDE"
+        os.environ["NO_AT_BRIDGE"] = "0"
+        os.environ.pop("WAYLAND_DISPLAY", None)
+        home = scratch / "home"
+        folder = home / "Accessibility Folder"
+        seed(folder, scratch / "state")
+        with process("dbus-daemon", "--session", "--nofork", "--print-address=1",
+                     stdout=subprocess.PIPE, text=True) as bus:
+            os.environ["AT_SPI_BUS_ADDRESS"] = bus.stdout.readline().strip()
+            assert os.environ["AT_SPI_BUS_ADDRESS"]
+            portal = portal_frontend()
+            with process("/usr/libexec/at-spi2-registryd"), process(
+                "/usr/libexec/at-spi-bus-launcher", "--a11y=1", "--screen-reader=1",
+            ):
+                eventually("accessibility enabled on the session bus", lambda: portal.call_sync(
+                    "org.a11y.Bus", "/org/a11y/bus", "org.freedesktop.DBus.Properties",
+                    "Get", GLib.Variant("(ss)", ("org.a11y.Status", "IsEnabled")),
+                    None, Gio.DBusCallFlags.NO_AUTO_START, 1000, None,
+                ).unpack()[0])
+                try:
+                    if mode == "window":
+                        file_window(exe, folder, scratch)
+                    elif mode == "chooser":
+                        chooser(exe, folder, scratch)
+                    elif mode == "dialogs":
+                        dialogs(exe, folder, scratch)
+                    elif mode == "chooser-keys":
+                        chooser_keys(exe, folder, scratch)
+                    else:
+                        raise ValueError(mode)
+                except Exception:
+                    for log in ("desktop.log", "picker.log"):
+                        file = scratch / log
+                        if file.exists():
+                            print(file.read_text(), file=sys.stderr)
+                    raise
+
+
+if __name__ == "__main__":
+    isolated(sys.argv[1], str(Path(sys.argv[2]).resolve()))
