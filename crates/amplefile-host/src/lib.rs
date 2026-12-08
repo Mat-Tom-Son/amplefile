@@ -53,10 +53,8 @@ pub use management::ManagementAct;
 pub use suggestions::FolderSuggestions;
 pub use wire::{ReceiptError, Surface};
 
-use amplefile_engine::{Engine, TurnRecord, TurnRequest};
+use amplefile_engine::{Engine, TurnRecord, TurnRequest, session_token_matches};
 use endpoint::{Endpoint, private_directory, state_directory};
-use hmac::digest::CtOutput;
-use sha2::Sha512;
 use std::{
     fs, io,
     os::unix::{
@@ -167,16 +165,6 @@ struct Server {
     desktop_background: Arc<desktop_lifetime::Background>,
     peers: Arc<wire::PeerSlots>,
     request_budget: wire::RequestBudget,
-}
-
-fn session_token_matches(expected: &str, presented: &str) -> bool {
-    let (Ok(expected), Ok(presented)) = (
-        <[u8; 64]>::try_from(expected.as_bytes()),
-        <[u8; 64]>::try_from(presented.as_bytes()),
-    ) else {
-        return false;
-    };
-    CtOutput::<Sha512>::new(expected.into()) == CtOutput::<Sha512>::new(presented.into())
 }
 
 impl Server {
