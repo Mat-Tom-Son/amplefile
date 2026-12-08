@@ -325,18 +325,22 @@ impl Jobs {
                     && active.record.connected_folder_id.as_deref() == owner
             })
             .ok_or_else(|| invalid("A job needs its owner's active task."))?;
-        if source.record.request_id.is_none()
-            || actor.shutting_down
-            || st.closing
-            || st.live.len() >= crate::limits::RUNNING_JOBS
-        {
+        use crate::limits::{COMMAND_BYTES, RUNNING_JOBS, refusal};
+        if source.record.request_id.is_none() || actor.shutting_down || st.closing {
             return Err(invalid("A background job cannot be started now."));
         }
-        if command.trim().is_empty()
-            || command.len() > crate::limits::COMMAND_BYTES
-            || command.contains('\0')
-            || timeout == &Some(0)
-        {
+        if st.live.len() >= RUNNING_JOBS {
+            return Err(refusal(format!(
+                "{RUNNING_JOBS} background jobs are already running on this computer, the most AmpleFile runs at once. Stop one or wait for one to finish."
+            )));
+        }
+        if command.len() > COMMAND_BYTES {
+            return Err(refusal(format!(
+                "A background job's command can be at most {} KiB; this one is {} KiB.",
+                COMMAND_BYTES / 1024, command.len().div_ceil(1024)
+            )));
+        }
+        if command.trim().is_empty() || command.contains('\0') || timeout == &Some(0) {
             return Err(invalid("Invalid background job command or timeout."));
         }
         let name = name.clone().unwrap_or_else(|| {

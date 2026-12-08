@@ -782,14 +782,18 @@ impl Graph {
         if !matches!(respondent, "person" | "parent") {
             return Err(invalid("This task has no such respondent."));
         }
-        if text.trim().is_empty()
-            || text.len() > crate::limits::QUESTION_BYTES
-            || options.len() > 64
-            || options.iter().any(|x| x.len() > 4096)
-        {
-            return Err(invalid(
-                "The question exceeds its text or options limits in Settings → Automations → Limits.",
-            ));
+        use crate::limits::{QUESTION_BYTES, QUESTION_CHOICE_BYTES, QUESTION_CHOICES, refusal};
+        if text.len() > QUESTION_BYTES {
+            return Err(refusal(format!("A question may be at most {} KB of text.", QUESTION_BYTES / 1024)));
+        }
+        if options.len() > QUESTION_CHOICES {
+            return Err(refusal(format!("A question may offer at most {QUESTION_CHOICES} choices.")));
+        }
+        if options.iter().any(|choice| choice.len() > QUESTION_CHOICE_BYTES) {
+            return Err(refusal(format!("Each choice may be at most {} KB of text.", QUESTION_CHOICE_BYTES / 1024)));
+        }
+        if text.trim().is_empty() {
+            return Err(invalid("A question cannot be empty."));
         }
         let options: Vec<_> = options.iter().map(|choice| choice.trim()).collect();
         let mut offered = std::collections::HashSet::new();
@@ -852,21 +856,21 @@ impl Graph {
         let obj = envelope
             .as_object()
             .ok_or_else(|| invalid("A result envelope must be an object."))?;
+        use crate::limits::{RESULT_DATA_BYTES, SUMMARY_BYTES, refusal};
         if obj
             .keys()
             .any(|k| !matches!(k.as_str(), "outcome" | "summary" | "data" | "files"))
-            || !matches!(
-                envelope["outcome"].as_str(),
-                Some("succeeded" | "partial" | "failed")
-            )
-            || envelope["summary"]
-                .as_str()
-                .is_none_or(|v| v.trim().is_empty() || v.len() > crate::limits::SUMMARY_BYTES)
-            || serde_json::to_vec(&envelope["data"])?.len() > crate::limits::RESULT_DATA_BYTES
+            || !matches!(envelope["outcome"].as_str(), Some("succeeded" | "partial" | "failed"))
         {
-            return Err(invalid(
-                "Invalid result envelope or its payload exceeds the result limits in Settings → Automations → Limits.",
-            ));
+            return Err(invalid("Invalid result envelope."));
+        }
+        let summary = envelope["summary"].as_str().filter(|text| !text.trim().is_empty())
+            .ok_or_else(|| invalid("A result needs a summary."))?;
+        if summary.len() > SUMMARY_BYTES {
+            return Err(refusal(format!("A result summary may be at most {} KB of text.", SUMMARY_BYTES / 1024)));
+        }
+        if serde_json::to_vec(&envelope["data"])?.len() > RESULT_DATA_BYTES {
+            return Err(refusal(format!("Result details may be at most {} KB of JSON.", RESULT_DATA_BYTES / 1024)));
         }
         let file_count = envelope["files"].as_array().map_or(0, Vec::len);
         let at = stamp(now());
