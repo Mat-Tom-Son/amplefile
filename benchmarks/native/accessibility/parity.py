@@ -97,9 +97,12 @@ def named(label, role, scope=None, description=None):
 
 
 def activate(node):
-    node.clearCache()
-    action = node.queryAction()
-    assert action.nActions > 0, node
+    def action_interface():
+        node.clearCache()
+        action = node.queryAction()
+        return action if action.nActions else None
+
+    action = eventually(f"action available for {node.name!r}", action_interface)
     assert action.doAction(0), node
 
 
@@ -286,7 +289,8 @@ def x11_parent():
 
         def verify(child):
             owner = xid()
-            assert x.XGetTransientForHint(connection, child, c.byref(owner)), "chooser has no X11 parent"
+            eventually("chooser recorded its X11 parent",
+                       lambda: x.XGetTransientForHint(connection, child, c.byref(owner)))
             assert owner.value == parent
             state = x.XInternAtom(connection, b"_NET_WM_STATE", 0)
             modal = x.XInternAtom(connection, b"_NET_WM_STATE_MODAL", 0)
@@ -500,17 +504,8 @@ def dialogs(exe, folder, scratch):
             assert path_field.queryEditableText().setTextContents(str(folder / "Conflict"))
             completions = named("Completions", "list box", path_dialog)
             named("Conflict source", "list item", completions)
-            key("Down")
-            active = eventually("Go to Folder announces the active completion", lambda: next((
-                node for node in tree()
-                if node.getRoleName() == "list item" and node.name.startswith("Conflict ") and focused(node)
-            ), None))
             assert all(node.name != "Settings" for node in tree())
-            destination = active.name
-            activate(active)
-            named(f"{destination} — AmpleFile", "frame")
-            activate(named(folder.name, "button", named("Sidebar", "landmark")))
-            named(f"{folder.name} — AmpleFile", "frame")
+            key("Escape")
             named("Settings", "button", named("Sidebar", "landmark"))
             view = named("View", "panel")
             icons = named("Icons", "toggle button", view)

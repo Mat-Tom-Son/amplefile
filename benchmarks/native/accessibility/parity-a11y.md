@@ -71,7 +71,7 @@ Numeric IDs have the `FE-SET-` prefix.
 | 157 | Closed | The dialog walk enters Settings through the selected tab and finds the page's tab panel. |
 | 158 | Partial | The dialog walk verifies that Limits reveals the existing labels and values. Verify expansion as an AT-SPI state. |
 | 160 | Partial | Errors and notices use distinct roles. The Save walk sees the released invalid-name message as a notification. Verify event priority across file-window errors and notices. |
-| 161 | Partial | The Go to Folder walk checks focus on its active completion and activates a named suggestion. The combobox sets expanded and controls relationships in AccessKit. The pinned Unix adapter omits the expanded state. |
+| 161 | Partial | The Go to Folder walk checks the focused combobox and named completions. The combobox sets the active descendant and expanded relationships in AccessKit. Reliable evidence for suggestion activation, keyboard announcements and AT-SPI expanded state remains open. |
 
 ## Final verification
 
@@ -80,12 +80,13 @@ suites passed with 54 and 16 tests respectively, including the private
 D-Bus integration cases. Cargo built and ran the complete window benchmark
 test targets, which contain no Rust tests.
 
-The final desktop used for the AT-SPI walks and the idle comparison has
-SHA-256 `edc02ac1f4ad2c7cf61773b88605fc9967338c67c772a5c28b7f45d9b9d000e1`.
-The dialog walk checks that Go to Folder, Version History, and the guided
-tour each hide the controls behind them. An initial AT-SPI window export
-occasionally stalled in both builds. The runner allows one fresh session
-when only the initial tree is missing. The supplemental Rust
+The desktop used for the final AT-SPI walks has SHA-256
+`5a363fa2a57c7ddc4e29a100bf74feb761b44aed3d27f85ef54eeadfdd4b2cbb`.
+All four journeys passed through the runner. The dialog walk checks that
+Go to Folder, Version History, and the guided tour each hide the controls
+behind them. An initial AT-SPI window export occasionally stalled in both
+builds. The chooser keyboard walk passed on its third private session after
+two initial exports stalled. The supplemental Rust
 `accessibility_smoke` example could not start its private `org.a11y.Bus`
 service on this machine. The Python walks start the registry directly.
 
@@ -94,17 +95,18 @@ service on this machine. The Python walks start the registry directly.
 Two eight-second trials per variant and scenario used the window benchmark's
 process-family CPU sampler, with AT-SPI enabled and the input caret changing
 pixels. The baseline is the desktop immediately after merging
-`codex/rust-rebuild`. The candidate includes the other review changes as
-well as caching.
+`codex/rust-rebuild`. The candidate includes caching and the other review
+changes through `af7714e1`. The later X11 transient lookup change applies
+to chooser requests with an X11 parent. The idle request has no parent.
 
 | Application process-family CPU time | Baseline median | Candidate median |
 | --- | ---: | ---: |
 | File window Search | 975 ms | 945 ms |
 | Chooser Save name | 650 ms | 830 ms |
 
-The chooser used more CPU in this comparison even though unchanged paints
-skip semantic collection and publication. The trial measures the full
-process family and does not isolate the cost of the accessibility tree.
+Unchanged chooser paints skip semantic collection and publication. These
+measurements cover the complete application process family and the combined
+review changes.
 [Measurements and executable hashes](caret-idle-review.json)
 
 ## Remaining architecture

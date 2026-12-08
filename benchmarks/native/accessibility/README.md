@@ -34,7 +34,7 @@ benchmarks/native/accessibility/run-parity.sh target/debug/amplefile-desktop
 ```
 
 The runner opens a separate D-Bus and Xvfb session for each journey. It
-retries once in a fresh session if the initial AT-SPI window tree fails to
+retries up to twice in fresh sessions if the initial AT-SPI window tree fails to
 arrive. An optional second argument selects one journey from `window`,
 `dialogs`, `chooser`, or `chooser-keys`. The chooser walk checks that Escape in
 either dropdown, an invalid Save name, and Cancel in Replace all leave the

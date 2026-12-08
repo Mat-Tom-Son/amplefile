@@ -13,17 +13,18 @@ private_session() {
 }
 
 walk() {
-    local status
-    if private_session "$1"; then
-        return
-    else
-        status=$?
-    fi
-    if [[ $status -ne 75 ]]; then
-        return "$status"
-    fi
-    echo "Retrying $1 once in a fresh session after the initial AT-SPI tree failed to arrive." >&2
-    private_session "$1"
+    local attempt status
+    for attempt in 1 2 3; do
+        if private_session "$1"; then
+            return
+        else
+            status=$?
+        fi
+        if [[ $status -ne 75 || $attempt -eq 3 ]]; then
+            return "$status"
+        fi
+        echo "Retrying $1 in a fresh session after the initial AT-SPI tree failed to arrive." >&2
+    done
 }
 
 case "$mode" in
