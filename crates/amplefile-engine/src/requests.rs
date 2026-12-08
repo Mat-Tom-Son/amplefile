@@ -19,6 +19,8 @@ use std::{
 mod work_view;
 pub use work_view::{ChatWork, WorkFile, WorkPlacement, WorkerChatActivity};
 
+const JOURNAL_COMPACT_BYTES: u64 = 8 * 1024 * 1024;
+
 pub(crate) fn missing() -> io::Error {
     io::Error::new(io::ErrorKind::NotFound, "The requested work was not found.")
 }
@@ -141,6 +143,7 @@ pub(crate) struct Graph {
     records: BTreeMap<String, Value>,
     questions: BTreeMap<String, Value>,
     tasks: HashMap<String, String>,
+    compact_after: [u64; 2],
 }
 impl Graph {
     pub fn open(store: &Store, provider_budget_usd: Option<f64>) -> io::Result<Self> {
@@ -152,6 +155,7 @@ impl Graph {
             records: BTreeMap::new(),
             questions: BTreeMap::new(),
             tasks: HashMap::new(),
+            compact_after: [JOURNAL_COMPACT_BYTES; 2],
         };
         private_dir(&g.base)?;
         private_dir(&g.owners)?;
@@ -219,10 +223,9 @@ impl Graph {
                 &serde_json::to_vec(result)?,
             )?;
         }
-        for (file, rows) in [
-            ("questions.jsonl", &change.questions),
-            ("requests.jsonl", &change.records),
-        ] {
+        let journals = ["questions.jsonl", "requests.jsonl"];
+        let mut sizes = [0; 2];
+        for (index, rows) in [&change.questions, &change.records].into_iter().enumerate() {
             if rows.is_empty() {
                 continue;
             }
@@ -231,7 +234,7 @@ impl Graph {
                 .append(true)
                 .create(true)
                 .mode(0o600)
-                .open(self.base.join(file))?;
+                .open(self.base.join(journals[index]))?;
             if f.metadata()?.len() > 0 {
                 f.seek(SeekFrom::End(-1))?;
                 let mut last = [0];
@@ -245,6 +248,7 @@ impl Graph {
                 f.write_all(b"\n")?;
             }
             f.sync_all()?;
+            sizes[index] = f.metadata()?.len();
         }
         File::open(&self.base)?.sync_all()?;
         fs::remove_file(&self.pending)?;
@@ -254,6 +258,22 @@ impl Graph {
         }
         for q in change.questions {
             self.questions.insert(string(&q, "questionId")?, q);
+        }
+        for (index, records) in [&self.questions, &self.records].into_iter().enumerate() {
+            if sizes[index] <= self.compact_after[index] {
+                continue;
+            }
+            let path = self.base.join(journals[index]);
+            let size = match compact_journal(&path, records) {
+                Ok(size) => size,
+                Err(error) => {
+                    // The appended update is already durable. Shape a later retry
+                    // without telling the caller that its accepted action failed.
+                    eprintln!("AmpleFile could not compact {}: {error}", journals[index]);
+                    sizes[index]
+                }
+            };
+            self.compact_after[index] = JOURNAL_COMPACT_BYTES.max(size.saturating_add(JOURNAL_COMPACT_BYTES / 2));
         }
         Ok(())
     }
@@ -1494,6 +1514,72 @@ impl Graph {
         for id in ids {
             self.refresh(&id)?
         }
+        Ok(())
+    }
+}
+
+fn compact_journal(path: &Path, records: &BTreeMap<String, Value>) -> io::Result<u64> {
+    let directory = path.parent().ok_or_else(|| invalid("Missing request journal directory."))?;
+    let mut snapshot = tempfile::NamedTempFile::new_in(directory)?;
+    let mut rows: Vec<_> = records.iter().collect();
+    rows.sort_unstable_by_key(|(id, row)| (row["updatedAt"].as_str(), *id));
+    for (_, row) in rows {
+        serde_json::to_writer(&mut snapshot, row)?;
+        snapshot.write_all(b"\n")?;
+    }
+    snapshot.as_file().sync_all()?;
+    let size = snapshot.as_file().metadata()?.len();
+    snapshot.persist(path)?;
+    File::open(directory)?.sync_all()?;
+    Ok(size)
+}
+
+#[cfg(test)]
+mod journal_tests {
+    use super::*;
+
+    #[test]
+    fn compaction_keeps_latest_requests_questions_and_rotated_release_history() -> io::Result<()> {
+        let scratch = tempfile::tempdir()?;
+        let store = Store::open(scratch.path())?;
+        let base = scratch.path().join("requests");
+        fs::create_dir(&base)?;
+        let old = "req-20260101000000-44444444";
+        let updated = "req-20260101000000-55555555";
+        let question = "q-20260101000000-22222222";
+        let stamp = "2026-01-01T00:00:00.000Z";
+        fs::write(
+            base.join("requests.1.jsonl"),
+            format!("{}\n", json!({
+                "schema":"amplefile.request.v1","requestId":old,"state":"done","updatedAt":stamp,
+                "owner":{"conversationId":"retained"}
+            })),
+        )?;
+        let mut graph = Graph::open(&store, None)?;
+        let large_content = "a".repeat(350_000);
+        for revision in 0..25 {
+            graph.commit(Changes {
+                records: vec![json!({
+                    "schema":"amplefile.request.v1","requestId":updated,"state":"done","updatedAt":stamp,
+                    "owner":{"conversationId":"live"},"content":format!("{revision}: {large_content}")
+                })],
+                questions: vec![json!({
+                    "schema":"amplefile.question.v1","questionId":question,"requestId":updated,
+                    "updatedAt":stamp,"state":"answered","answer":format!("{revision}: {large_content}")
+                })],
+                ..Default::default()
+            })?;
+        }
+        for name in ["requests.jsonl", "questions.jsonl"] {
+            assert!(fs::metadata(base.join(name))?.len() < 1_000_000);
+        }
+        drop(graph);
+        let reopened = Graph::open(&store, None)?;
+        assert_eq!(reopened.records.len(), 2);
+        assert_eq!(reopened.records[old]["owner"]["conversationId"], "retained");
+        let content = format!("24: {large_content}");
+        assert_eq!(reopened.records[updated]["content"], content);
+        assert_eq!(reopened.questions[question]["answer"], content);
         Ok(())
     }
 }
