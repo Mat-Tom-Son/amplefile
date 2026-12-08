@@ -131,7 +131,7 @@ impl FileManager {
         }
     }
 
-    fn steer_message(&mut self, text: String, window: &Window, cx: &mut Context<Self>) {
+    fn steer_message(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
         if self.chat.delivery.steering {
             return;
         }
@@ -142,47 +142,74 @@ impl FileManager {
             return;
         };
         let agent = self.agent;
-        let sent = text.clone();
         let generation = self.chat.generation;
         let chat = self.chat.id.clone();
+        let key = (scope.clone(), chat.clone());
+        let id = Uuid::new_v4();
+        let original = self.chat.input.read(cx).value().to_string();
         let state = self.state.clone();
         self.chat.delivery.steering = true;
+        self.chat
+            .input
+            .update(cx, |input, cx| input.set_value("", window, cx));
+        self.stash_draft(cx);
         let work = cx.background_executor().spawn(async move {
-            HostClient::connect(&state)?.conversation(
-                Uuid::new_v4(),
-                (!agent).then_some(scope.as_str()),
-                ConversationAct::Steer {
-                    target: turn,
-                    caller: None,
-                    text: sent,
-                },
-                Surface::MainWindow,
-            )?;
-            Ok::<_, io::Error>(amplefile_core::read_chat(&root, &chat))
+            let result = HostClient::connect(&state).and_then(|host| {
+                host.conversation(
+                    id,
+                    (!agent).then_some(scope.as_str()),
+                    ConversationAct::Steer {
+                        target: turn,
+                        caller: None,
+                        text,
+                    },
+                    Surface::MainWindow,
+                )
+            });
+            let messages = amplefile_core::read_chat(&root, &chat);
+            // A lost IPC reply can follow the harness acknowledgement and saved message.
+            if let Err(error) = result
+                && !messages.as_ref().is_ok_and(|messages| {
+                    let sent = format!("{id}-steer");
+                    messages.iter().any(|message| message.id == sent)
+                })
+            {
+                return Err(error);
+            }
+            Ok(messages)
         });
         cx.spawn_in(window, async move |view, cx| {
             let result = work.await;
             let _ = view.update_in(cx, |v, w, cx| {
-                if v.chat.generation != generation {
-                    return;
+                let original_view = v.chat.generation == generation;
+                if original_view {
+                    v.chat.delivery.steering = false;
                 }
-                v.chat.delivery.steering = false;
                 match result {
-                    Ok(messages) => {
-                        if v.chat.input.read(cx).value().trim() == text {
-                            v.chat
-                                .input
-                                .update(cx, |input, cx| input.set_value("", w, cx));
-                        }
-                        match messages {
-                            Ok(messages) => {
-                                v.chat.messages = messages;
-                                v.chat.transcript.load(&v.chat.messages, &v.chat.turns);
-                            }
-                            Err(error) => v.chat.error = Some(error.to_string()),
-                        }
+                    Ok(Ok(messages)) if original_view => {
+                        v.chat.messages = messages;
+                        v.chat.transcript.load(&v.chat.messages, &v.chat.turns);
                     }
-                    Err(error) => v.chat.error = Some(error.to_string()),
+                    Ok(Err(error)) if original_view => v.chat.error = Some(error.to_string()),
+                    Ok(_) => {}
+                    Err(error) => {
+                        let visible = v.chat.id == key.1
+                            && v.chat_context().is_some_and(|(_, scope)| scope == key.0);
+                        if visible {
+                            v.chat.error = Some(error.to_string());
+                        }
+                        v.restore_from_queue(
+                            key,
+                            QueuedMessage {
+                                content: original,
+                                attachments: Vec::new(),
+                                addressed_connected_folder_ids: Vec::new(),
+                            },
+                            visible,
+                            w,
+                            cx,
+                        );
+                    }
                 }
                 cx.notify();
             });
