@@ -551,6 +551,27 @@ pub fn open_destination(
     cx: &mut App,
 ) {
     let active = cx.active_window();
+    open_from(active, state, folder, page, model_scope, cx);
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum SettingsWindow<H> {
+    File(H),
+    Restore,
+}
+
+fn settings_window<H>(requesting: Option<H>, front: Option<H>) -> SettingsWindow<H> {
+    requesting.or(front).map_or(SettingsWindow::Restore, SettingsWindow::File)
+}
+
+pub(super) fn open_from(
+    active: Option<gpui::AnyWindowHandle>,
+    state: PathBuf,
+    folder: Option<ConnectedFolder>,
+    page: Page,
+    model_scope: Option<String>,
+    cx: &mut App,
+) {
     // Dispatch after the originating control finishes updating its view.
     cx.defer(move |cx| {
         let requesting_file_window = active.filter(|handle| {
@@ -558,7 +579,11 @@ pub fn open_destination(
                 .update(cx, |_, w, cx| crate::dialog::can_show(w, cx))
                 .unwrap_or(false)
         });
-        if let Some(window) = requesting_file_window.or_else(|| crate::window_book::ensure_front_window(cx)) {
+        let target = match settings_window(requesting_file_window, crate::window_book::front_window(cx)) {
+            SettingsWindow::File(window) => Some(window),
+            SettingsWindow::Restore => crate::window_book::ensure_front_window(cx),
+        };
+        if let Some(window) = target {
             let opened = window.update(cx, |_, w, cx| {
                 if crate::dialog::can_show(w, cx) {
                     w.activate_window();
@@ -688,3 +713,15 @@ fn open_in(
 #[cfg(test)]
 #[path = "settings_string_contract.rs"]
 mod string_contract;
+
+#[cfg(test)]
+mod window_tests {
+    use super::{SettingsWindow, settings_window};
+
+    #[test]
+    fn settings_prefers_its_file_window_then_the_front_or_restored_file_window() {
+        assert_eq!(settings_window(Some(1), Some(2)), SettingsWindow::File(1));
+        assert_eq!(settings_window(None, Some(2)), SettingsWindow::File(2));
+        assert_eq!(settings_window::<u8>(None, None), SettingsWindow::Restore);
+    }
+}
