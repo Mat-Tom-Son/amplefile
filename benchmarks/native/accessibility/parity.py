@@ -867,8 +867,18 @@ def dialogs(exe, folder, scratch):
             completions = named("Completions", "list box", path_dialog)
             source = named("Conflict source", "list item", completions)
             assert all(node.name != "Settings" for node in tree())
-            key("Down")
-            eventually("a path suggestion is active", lambda: any(selected(n) for n in walk(completions)))
+
+            def active_completion():
+                options = [n for n in tree(completions) if n.getRoleName() == "list item"]
+                for option in options:
+                    option.clearCache()
+                    if selected(option):
+                        return True
+                if focused(path_field):
+                    key("Down")
+                return False
+
+            eventually("a path suggestion is active", active_completion)
             activate(source)
             named("Conflict source — AmpleFile", "frame")
             sidebar = named("Sidebar", "landmark")
@@ -946,11 +956,22 @@ def dialogs(exe, folder, scratch):
             eventually("Version History undo restored live bytes", lambda: note_path.read_bytes() == live)
             activate(named("Close Version History", "button", versions))
             named("Settings", "button", named("Sidebar", "landmark"))
-            activate(named("Parity note.txt", "list item"))
+            note = named("Parity note.txt", "list item")
+            activate(note)
+            assert note.queryComponent().grabFocus()
+            eventually("file row regained focus after Version History", lambda: focused(note))
             key("space")
             preview = named("Preview of Parity note.txt", "dialog")
             activate(named("Close Preview", "button", preview))
             eventually("Preview closed", lambda: not any(n.name == "Preview of Parity note.txt" for n in tree()))
+
+            activate(named("Parity note.txt", "list item"))
+            activate(named("History", "page tab", named("Panel", "page tab list")))
+            activate(named("Restore Before restoring", "button"))
+            eventually("History panel restored saved bytes", lambda: note_path.read_bytes() == saved)
+            activate(named("Undo Restore", "button"))
+            eventually("History panel undo restored live bytes", lambda: note_path.read_bytes() == live)
+            activate(named("Info", "page tab", named("Panel", "page tab list")))
 
             sidebar = named("Sidebar", "landmark")
             for section in ("Standard Folders", "Connected Folders", "Drives", "Chats"):
