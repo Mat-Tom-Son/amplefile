@@ -1369,6 +1369,9 @@ impl FileManager {
         if let Some(err) = &self.chat.error {
             view = view.child(caption(err.clone()).mx(px(12.)).text_color(rgb(0xffa39f)))
         }
+        if let Some(banner) = self.lifecycle_banner(cx) {
+            return view.child(banner);
+        }
         if connected {
             let mut footer = column().relative().w_full().p(px(10.)).gap(px(6.));
             if !self.agent && self.chat.tab == PanelTab::Info && !self.chat.has_message {

@@ -366,7 +366,11 @@ impl FileManager {
     }
 
     pub fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.chat.child.is_some(){return}
+        if self.chat.child.is_some()
+            || self.chat_lifecycle() != amplefile_core::ChatLifecycle::Active
+        {
+            return;
+        }
         let Some((cwd, scope)) = self.chat_context() else {
             return;
         };

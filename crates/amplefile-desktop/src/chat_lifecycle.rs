@@ -1,25 +1,67 @@
 use super::*;
-use amplefile_core::ChatSummary;
-use amplefile_host::{ChatEdit, FolderAct, HostClient, Surface};
-use gpui::{WeakEntity, div};
+use crate::controls::Button;
+use amplefile_core::{ChatLifecycle as Lifecycle, ChatSummary};
+use amplefile_host::{ChatEdit, ConversationAct, FolderAct, HostClient, Surface};
+use chrono::{DateTime, Local, TimeDelta, TimeZone, Utc};
+use gpui::{Div, WeakEntity, div};
 use gpui_component::{
     button::ButtonVariant,
     input::{Input, InputState},
     menu::{PopupMenu, PopupMenuItem},
 };
 
+#[derive(Clone, Copy)]
+enum Snooze {
+    Hour,
+    Tomorrow,
+}
+
+impl Snooze {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Hour => "In 1 hour",
+            Self::Tomorrow => "Tomorrow",
+        }
+    }
+
+    fn until(self, now: DateTime<Local>) -> Option<DateTime<Local>> {
+        match self {
+            Self::Hour => now.checked_add_signed(TimeDelta::hours(1)),
+            Self::Tomorrow => {
+                let morning = now.date_naive().succ_opt()?.and_hms_opt(9, 0, 0)?;
+                Local.from_local_datetime(&morning).earliest()
+            }
+        }
+    }
+}
+
+fn edit_item(
+    label: impl Into<gpui::SharedString>,
+    owner: WeakEntity<FileManager>,
+    folder: String,
+    edit: impl Fn() -> Option<ChatEdit> + 'static,
+) -> PopupMenuItem {
+    PopupMenuItem::new(label).on_click(move |_, w, cx| {
+        if let Some(edit) = edit() {
+            let _ = owner.update(cx, |v, cx| {
+                v.apply_chat_edit(folder.clone(), edit, w.window_handle(), cx);
+            });
+        }
+    })
+}
+
 pub(super) fn menu(
     menu: PopupMenu,
     owner: WeakEntity<FileManager>,
     folder: ConnectedFolder,
     chat: ChatSummary,
-    _: &mut Window,
-    _: &mut Context<PopupMenu>,
+    window: &mut Window,
+    cx: &mut Context<PopupMenu>,
 ) -> PopupMenu {
     let rename_view = owner.clone();
     let rename_folder = folder.id.clone();
     let rename_chat = chat.clone();
-    menu.item(PopupMenuItem::new("Rename…").on_click(move |_, w, cx| {
+    let mut menu = menu.item(PopupMenuItem::new("Rename…").on_click(move |_, w, cx| {
         let value = rename_chat.title.clone();
         let input = cx.new(|cx| {
             let mut input =
@@ -59,8 +101,70 @@ pub(super) fn menu(
             true
         })
         .show(w, cx);
-    }))
-    .item(PopupMenuItem::new("Delete…").on_click(move |_, w, cx| {
+    }));
+    let id = chat.id.clone();
+    let scope = folder.id.clone();
+    let copy_view = owner.clone();
+    menu = menu
+        .item(PopupMenuItem::new("Make a Copy").on_click(move |_, w, cx| {
+            let _ = copy_view.update(cx, |v, cx| v.copy_chat(scope.clone(), id.clone(), w, cx));
+        }))
+        .separator();
+
+    let id = chat.id.clone();
+    let scope = folder.id.clone();
+    let lifecycle = chat.lifecycle(Utc::now());
+    match lifecycle {
+        Lifecycle::Active => {
+            let view = owner.clone();
+            let folder_id = scope.clone();
+            let chat_id = id.clone();
+            menu = menu.submenu("Snooze", window, cx, move |mut menu, _, _| {
+                for preset in [Snooze::Hour, Snooze::Tomorrow] {
+                    let Some(until) = preset.until(Local::now()) else {
+                        continue;
+                    };
+                    let label = format!("{} ({})", preset.label(), until.format("%-I:%M %p"));
+                    let chat = chat_id.clone();
+                    menu = menu.item(edit_item(
+                        label,
+                        view.clone(),
+                        folder_id.clone(),
+                        move || {
+                            Some(ChatEdit::Snooze {
+                                chat: chat.clone(),
+                                until: preset.until(Local::now())?.to_rfc3339(),
+                            })
+                        },
+                    ));
+                }
+                menu
+            });
+        }
+        Lifecycle::Snoozed => {
+            let chat = id.clone();
+            menu = menu.item(edit_item(
+                "Resume Now",
+                owner.clone(),
+                scope.clone(),
+                move || Some(ChatEdit::Resume(chat.clone())),
+            ));
+        }
+        Lifecycle::Archived => {}
+    }
+    menu = if lifecycle == Lifecycle::Archived {
+        menu.item(edit_item(
+            "Restore to Active",
+            owner.clone(),
+            scope,
+            move || Some(ChatEdit::Resume(id.clone())),
+        ))
+    } else {
+        menu.item(edit_item("Archive", owner.clone(), scope, move || {
+            Some(ChatEdit::Archive(id.clone()))
+        }))
+    };
+    menu.item(PopupMenuItem::new("Delete Chat").on_click(move |_, w, cx| {
         let title = format!("Delete “{}”?", chat.title);
         let body = format!(
             "This Chat from {} goes to Recently Deleted, where you can restore it.",
@@ -85,6 +189,91 @@ pub(super) fn menu(
     }))
 }
 impl FileManager {
+    pub(super) fn chat_lifecycle(&self) -> Lifecycle {
+        if self.agent || self.chat.tab != crate::chat::PanelTab::Chat {
+            return Lifecycle::Active;
+        }
+        self.chat
+            .chats
+            .iter()
+            .find(|chat| chat.id == self.chat.id)
+            .map_or(Lifecycle::Active, |chat| chat.lifecycle(Utc::now()))
+    }
+
+    pub(super) fn lifecycle_banner(&self, cx: &Context<Self>) -> Option<Div> {
+        let (label, action) = match self.chat_lifecycle() {
+            Lifecycle::Active => return None,
+            Lifecycle::Archived => ("This Chat is archived", "Restore"),
+            Lifecycle::Snoozed => ("This Chat is snoozed", "Resume Now"),
+        };
+        let folder = self.folder.as_ref()?.id.clone();
+        let chat = self.chat.id.clone();
+        Some(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .flex_wrap()
+                .gap(px(8.))
+                .mx(px(10.))
+                .mb(px(10.))
+                .p(px(10.))
+                .rounded(px(8.))
+                .bg(crate::appearance::rgb(0x2e2e33))
+                .child(div().child(label))
+                .child(
+                    Button::new("resume-chat")
+                        .label(action)
+                        .compact()
+                        .on_click(cx.listener(move |v, _, w, cx| {
+                            v.apply_chat_edit(
+                                folder.clone(),
+                                ChatEdit::Resume(chat.clone()),
+                                w.window_handle(),
+                                cx,
+                            );
+                        })),
+                ),
+        )
+    }
+
+    fn copy_chat(&mut self, folder: String, chat: String, window: &Window, cx: &mut Context<Self>) {
+        let state = self.state.clone();
+        let scope = folder.clone();
+        let work = cx.background_executor().spawn(async move {
+            HostClient::launch(&state)?.conversation(
+                Uuid::new_v4(),
+                Some(&scope),
+                ConversationAct::Copy {
+                    chat,
+                    title: None,
+                    prompt: None,
+                    caller: None,
+                    agent_parent: None,
+                },
+                Surface::MainWindow,
+            )
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = work.await;
+            let _ = this.update_in(cx, |v, w, cx| {
+                match result {
+                    Ok(result) => {
+                        v.read_sidebar_chats(true, cx);
+                        if let Some(id) = result["conversation"]["id"].as_str()
+                            && v.folder.as_ref().is_some_and(|f| f.id == folder)
+                        {
+                            v.open_chat(id.into(), w, cx);
+                        }
+                    }
+                    Err(e) => v.operation_notice = Some(e.to_string()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     fn apply_chat_edit(
         &mut self,
         folder: String,
@@ -112,6 +301,15 @@ impl FileManager {
                 let _ = this.update(cx, |v, cx| {
                     match result {
                         Ok(result) => {
+                            if v.folder.as_ref().is_some_and(|f| f.id == folder)
+                                && let Ok(summary) = serde_json::from_value::<ChatSummary>(
+                                    result["conversation"].clone(),
+                                )
+                                && let Some(chat) =
+                                    v.chat.chats.iter_mut().find(|c| c.id == summary.id)
+                            {
+                                *chat = summary;
+                            }
                             if let Some(id) = removed {
                                 let recovery = &result["recentlyDeleted"];
                                 if recovery["sourceRemoval"].is_string() {

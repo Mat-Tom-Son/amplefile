@@ -232,7 +232,7 @@ impl FileManager {
             )
             .into_any_element()
     }
-    pub(super) fn worker_chat_header(&self, cx: &Context<Self>) -> Div {
+    pub(super) fn worker_chat_header(&self, cx: &Context<Self>) -> gpui::AnyElement {
         let title = self
             .chat
             .chats
@@ -242,7 +242,16 @@ impl FileManager {
             .to_owned();
         let view = cx.weak_entity();
         let back_label = self.back_label();
-        row()
+        let actions = self.folder.clone().zip(
+            self.chat
+                .chats
+                .iter()
+                .find(|chat| chat.id == self.chat.id)
+                .cloned(),
+        );
+        let menu_owner = view.clone();
+        let header = row()
+            .id("worker-chat-header")
             .w_full()
             .h(px(56.))
             .flex_shrink_0()
@@ -251,9 +260,14 @@ impl FileManager {
             .child(
                 row()
                     .id("back-from-chat")
-                    .w(px(28.)).h(px(26.)).flex_shrink_0().justify_center().rounded_full()
-                    .control_feedback().focusable()
-                    .tooltip(move |w,cx| Tooltip::new(back_label).build(w,cx))
+                    .w(px(28.))
+                    .h(px(26.))
+                    .flex_shrink_0()
+                    .justify_center()
+                    .rounded_full()
+                    .control_feedback()
+                    .focusable()
+                    .tooltip(move |w, cx| Tooltip::new(back_label).build(w, cx))
                     .child(icon("back", 16., MUTED))
                     .on_key_down(cx.listener(|v, e: &gpui::KeyDownEvent, w, cx| {
                         if matches!(e.keystroke.key.as_str(), "enter" | "space") {
@@ -304,7 +318,23 @@ impl FileManager {
                         );
                         crate::child_chats::chat_menu(menu, view.clone(), w, cx)
                     }),
-            )
+            );
+        if let Some((folder, chat)) = actions {
+            header
+                .context_menu(move |menu, w, cx| {
+                    crate::chat_lifecycle::menu(
+                        menu,
+                        menu_owner.clone(),
+                        folder.clone(),
+                        chat.clone(),
+                        w,
+                        cx,
+                    )
+                })
+                .into_any_element()
+        } else {
+            header.into_any_element()
+        }
     }
     pub(super) fn composer(&self, footer: Div, window: &Window, cx: &Context<Self>) -> Div {
         let running = self.chat.running().is_some();

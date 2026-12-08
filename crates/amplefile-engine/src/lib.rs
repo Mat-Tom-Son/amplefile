@@ -445,6 +445,27 @@ impl Engine {
         if expected.is_some() && expected != connected_folder_id.as_deref() {
             return Err(invalid("The Connected Folder registration has changed."));
         }
+        if connected_folder_id.is_some() {
+            match amplefile_core::chat_summary(&request.cwd, &request.chat_id) {
+                Ok(chat) => {
+                    use amplefile_core::ChatLifecycle;
+                    let refusal = match chat.lifecycle(chrono::Utc::now()) {
+                        ChatLifecycle::Archived => {
+                            Some("Restore this Chat before sending another message.")
+                        }
+                        ChatLifecycle::Snoozed => {
+                            Some("Resume this Chat before sending another message.")
+                        }
+                        ChatLifecycle::Active => None,
+                    };
+                    if let Some(message) = refusal {
+                        return Err(io::Error::new(io::ErrorKind::WouldBlock, message));
+                    }
+                }
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e),
+            }
+        }
         let session_id = self
             .inner
             .store

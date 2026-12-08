@@ -118,7 +118,6 @@ impl FileManager {
             let host=(!scopes.is_empty()).then(||HostClient::launch(&state)).transpose();
             let watch=need_watch.then(||crate::folder_watch::Subscription::open(state.join("requests"),false).ok()).flatten();
             let branches=host.and_then(|h|h.map(|h|h.child_chats(scopes)).transpose()).map(Option::unwrap_or_default);
-            let now = chrono::Utc::now();
             let mut chats = Vec::new();
             let customizations = amplefile_core::read_appearances(&state).unwrap_or_default();
             let styles = folders
@@ -143,20 +142,10 @@ impl FileManager {
                 if !agent && current_folder.as_ref()==Some(&folder.id) {
                     current_chats=Some((folder.id.clone(),rows.clone()));
                 }
-                chats.extend(
-                    rows.into_iter()
-                        .filter(|c| {
-                            c.archived_at.is_none()
-                                && c.snoozed_until
-                                    .as_ref()
-                                    .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
-                                    .is_none_or(|t| t <= now)
-                        })
-                        .map(|chat| SidebarChat {
-                            folder: folder.clone(),
-                            chat,
-                        }),
-                );
+                chats.extend(rows.into_iter().map(|chat| SidebarChat {
+                    folder: folder.clone(),
+                    chat,
+                }));
             }
             chats.sort_by(|a, b| b.chat.updated_at.cmp(&a.chat.updated_at));
             (chats, styles, branches, watch, added,current_chats)

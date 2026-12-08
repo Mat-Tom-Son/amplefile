@@ -33,6 +33,30 @@ pub struct ChatSummary {
     pub snoozed_until: Option<String>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ChatLifecycle {
+    Active,
+    Snoozed,
+    Archived,
+}
+
+impl ChatSummary {
+    pub fn lifecycle(&self, now: chrono::DateTime<chrono::Utc>) -> ChatLifecycle {
+        if self.archived_at.is_some() {
+            ChatLifecycle::Archived
+        } else if self
+            .snoozed_until
+            .as_deref()
+            .and_then(|time| chrono::DateTime::parse_from_rfc3339(time).ok())
+            .is_some_and(|time| time > now)
+        {
+            ChatLifecycle::Snoozed
+        } else {
+            ChatLifecycle::Active
+        }
+    }
+}
+
 fn valid_id(id: &str) -> bool {
     let b = id.as_bytes();
     (1..=128).contains(&b.len())
@@ -267,7 +291,13 @@ pub fn append_chat_message_pinned(
     chat_id: &str,
     message: &ChatMessage,
 ) -> io::Result<()> {
-    append_at(&pinned_metadata(root, connected_folder_id)?, chat_id, message, None).map(|_| ())
+    append_at(
+        &pinned_metadata(root, connected_folder_id)?,
+        chat_id,
+        message,
+        None,
+    )
+    .map(|_| ())
 }
 
 pub(crate) fn pinned_metadata(root: &Path, connected_folder_id: &str) -> io::Result<OwnedFd> {
@@ -294,11 +324,21 @@ pub fn append_automatic_title(
     source_message: &str,
     message: &ChatMessage,
 ) -> io::Result<bool> {
-    if message.kind.as_deref() != Some("conversation_title") || message.role != "system"
-        || !matches!(message.details.get("titleSource").and_then(Value::as_str), Some("attempted" | "generated")) {
+    if message.kind.as_deref() != Some("conversation_title")
+        || message.role != "system"
+        || !matches!(
+            message.details.get("titleSource").and_then(Value::as_str),
+            Some("attempted" | "generated")
+        )
+    {
         return Err(invalid("Expected an automatic Chat title event."));
     }
-    append_at(&pinned_metadata(root, folder_id)?, chat_id, message, Some(source_message))
+    append_at(
+        &pinned_metadata(root, folder_id)?,
+        chat_id,
+        message,
+        Some(source_message),
+    )
 }
 
 pub fn append_agent_chat_message(
@@ -312,7 +352,12 @@ pub fn append_agent_chat_message(
     append_at(&metadata, chat_id, message, None).map(|_| ())
 }
 
-fn append_at(metadata: &OwnedFd, chat_id: &str, message: &ChatMessage, title_source: Option<&str>) -> io::Result<bool> {
+fn append_at(
+    metadata: &OwnedFd,
+    chat_id: &str,
+    message: &ChatMessage,
+    title_source: Option<&str>,
+) -> io::Result<bool> {
     use crate::portable::ensure_dir_at;
     use rustix::fs::{self, FlockOperation, Mode, OFlags};
     use std::{
@@ -328,14 +373,22 @@ fn append_at(metadata: &OwnedFd, chat_id: &str, message: &ChatMessage, title_sou
     {
         return Err(invalid("Invalid Chat message."));
     }
-    let logs = if title_source.is_some() { child_dir(metadata, "conversations")? } else { ensure_dir_at(metadata, "conversations")? };
+    let logs = if title_source.is_some() {
+        child_dir(metadata, "conversations")?
+    } else {
+        ensure_dir_at(metadata, "conversations")?
+    };
     let name = format!("{chat_id}.jsonl");
     let fd = fs::openat(
         &logs,
         name.as_str(),
         OFlags::RDWR
             | OFlags::APPEND
-            | if title_source.is_some() { OFlags::empty() } else { OFlags::CREATE }
+            | if title_source.is_some() {
+                OFlags::empty()
+            } else {
+                OFlags::CREATE
+            }
             | OFlags::CLOEXEC
             | OFlags::NOFOLLOW
             | OFlags::NONBLOCK,
@@ -366,7 +419,11 @@ fn append_at(metadata: &OwnedFd, chat_id: &str, message: &ChatMessage, title_sou
     })?;
     if let Some(fold) = summary {
         let generating = message.details["titleSource"] == "generated";
-        if !has_source || fold.manual.is_some() || fold.generated.is_some() || attempted != generating {
+        if !has_source
+            || fold.manual.is_some()
+            || fold.generated.is_some()
+            || attempted != generating
+        {
             return Ok(false);
         }
     }
