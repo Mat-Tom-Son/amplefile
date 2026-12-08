@@ -67,6 +67,10 @@ window size, including the modal file dialogs and live watched-folder state.
 
 Drag the sidebar or panel edge to resize it. Double-click restores its default width. A focused divider also takes Left, Right, Shift with either arrow, Home, End and Enter. The app remembers the widths on this computer.
 
+The **Standard Folders** heading opens the folder picker from its **+**. Added folders are saved in the preview profile. **Remove from Sidebar** returns tabs showing that folder to Home and leaves the folder and its files in place. The **Connected Folders** heading offers **New Connected Folder…** and **Connect Folder…**. A parent Connected Folder has a caret for its nested rows. Opening a nested Connected Folder reveals its parents.
+
+Search starts in the folder shown and remembers the scope in each tab. **All Connected Folders** searches names and file text one page per folder in each pass and identifies the Connected Folder for each result. Search keeps results from folders it can read if another folder is unavailable. **Best Matches** appears above ordinary results when Smart Search has ranked hits.
+
 In the bottom path bar, click a segment to copy its absolute path. Double-click a folder to open it, or use its context menu to open it in a new tab or window. **Go to Folder** (Ctrl+Shift+G on Linux) accepts folder and file paths. Tab completes a suggested path. Enter opens a folder or reveals a file.
 
 Rename and New Connected Folder open in the file window with the Name field focused. In a Connected Folder, New Folder creates an untitled folder and opens Rename. Deleting a selection that includes a folder inside a Connected Folder asks for confirmation and explains History and Recently Deleted. Transfers ask about one name conflict at a time before writing, with a choice that applies to the remaining conflicts. Right-click the folder background to open a terminal, copy the folder path, show Info, create a folder, paste files, refresh, or connect the folder. **Paste Here** appears when the file clipboard holds a selection. An empty folder also offers **New Folder…** beside its empty-state message.
@@ -280,7 +284,7 @@ The Linux CLI comparison checks 66 released read, refusal and mutation responses
 
 On Linux, Ctrl+C and Ctrl+X publish a file selection on the system clipboard. Ctrl+V accepts files from another file manager. A copy keeps the original and a cut moves it. The window publishes the file URI list, the GNOME copied-files format and the KDE cut marker on Wayland and X11. [Wayland qualification](../benchmarks/native/window/qualify-wayland-clipboard.sh) · [X11 qualification](../benchmarks/native/window/clipboard/nautilus-x11.py)
 
-Edit → Undo File Change and Redo File Change use Ctrl+Z and Ctrl+Shift+Z on Linux and the corresponding Command shortcuts on Mac. Each file window remembers up to 50 changes in each direction across its tabs. The interactive host retains one-use inverse tokens. The installed CLI has no access to them. Undo and Redo identify the original folders and files even after the person navigates elsewhere.
+On Linux, Edit → Undo and Redo use Ctrl+Z and Ctrl+Shift+Z. On Mac, Edit → Undo File Change and Redo File Change use the corresponding Command shortcuts. Each file window remembers up to 50 changes in each direction across its tabs. The interactive host retains one-use inverse tokens. The installed CLI has no access to them. Undo and Redo identify the original folders and files even after the person navigates elsewhere.
 
 Trash opens in the current file tab. Select an item to see its original location, deletion date and size. Put Back restores the selected items. Delete Immediately and Empty Trash ask for confirmation. A running deletion can be stopped between items.
 

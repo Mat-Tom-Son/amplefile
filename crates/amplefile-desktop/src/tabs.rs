@@ -48,6 +48,7 @@ pub enum TabEvent {
     Navigated,
     Open(PathBuf),
     OpenSpecial(SpecialPlace),
+    OpenSidebar(Location, bool),
 }
 impl EventEmitter<TabEvent> for FileManager {}
 
@@ -77,6 +78,8 @@ pub struct SavedView {
     offset: [f32; 2],
     chat: Option<(String, String)>,
     query: Option<String>,
+    #[serde(default)]
+    search_scope: search::Scope,
     history: bool,
 }
 #[derive(Clone, Serialize, Deserialize)]
@@ -158,6 +161,7 @@ impl SavedTab {
                 .search
                 .open
                 .then(|| view.search.input.read(cx).value().to_string()),
+            search_scope: view.search.scope,
             history: view.chat.tab == chat::PanelTab::History
                 || (view.chat.tab == chat::PanelTab::Chat && view.chat.return_to_history),
         });
@@ -306,6 +310,7 @@ impl FileTabs {
                         m.chat_window_activation(window);
                         if !m.front_tab {
                             m.background_menu = Default::default();
+                            m.item_menu = Default::default();
                             m.extras.suggestion_read = None;
                         }
                         m.watch_folder(true, window, cx);
@@ -350,6 +355,9 @@ impl FileTabs {
                     }
                     TabEvent::Open(path) => this.open(path.clone(), window, cx),
                     TabEvent::OpenSpecial(place) => this.open_special(*place, window, cx),
+                    TabEvent::OpenSidebar(location, behind) => {
+                        this.open_location(location.clone(), *behind, window, cx)
+                    }
                 }),
             );
             tab.view = Some(view);
@@ -448,6 +456,61 @@ impl FileTabs {
         }
     }
 
+    pub(super) fn sidebar_folder_removed(
+        &mut self,
+        removed: &Path,
+        folders: &[ConnectedFolder],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let belongs = |path: &Path| {
+            path.starts_with(removed)
+                && !folders.iter().any(|folder| {
+                    folder.root.starts_with(removed) && path.starts_with(&folder.root)
+                })
+        };
+        let fallback = env::var_os("HOME")
+            .map(PathBuf::from)
+            .filter(|path| !belongs(path))
+            .unwrap_or_else(|| PathBuf::from("/"));
+        for (i, tab) in self.tabs.iter_mut().enumerate() {
+            let affected = tab.view.as_ref().map_or_else(
+                || tab.saved.special().is_none() && belongs(&tab.saved.path()),
+                |manager| {
+                    let view = manager.read(cx);
+                    view.special.is_none() && belongs(&view.path)
+                },
+            );
+            if !affected {
+                continue;
+            }
+            if i == self.active
+                && let Some(manager) = &tab.view
+            {
+                manager.update(cx, |view, cx| {
+                    view.restoring = None;
+                    view.direction.clear();
+                    view.forward.clear();
+                    view.show_location(Location::Folder(fallback.clone()), window, cx);
+                });
+            } else {
+                let panel = tab
+                    .view
+                    .as_ref()
+                    .map(|view| view.read(cx).panel)
+                    .or(tab.saved.view.panel);
+                if let Some(view) = &tab.view {
+                    view.read(cx).flush_chat_draft(cx);
+                }
+                let mut saved = SavedTab::at(&fallback);
+                saved.view.panel = panel;
+                *tab = Tab::from(saved);
+            }
+        }
+        self.save(cx);
+        cx.notify();
+    }
+
     pub fn refresh_panel(&mut self, cx: &mut Context<Self>) {
         if let Some(manager) = &self.tabs[self.active].view {
             manager.update(cx, |manager, cx| {
@@ -496,23 +559,40 @@ impl FileTabs {
         }
     }
     fn open_special(&mut self, place: SpecialPlace, window: &mut Window, cx: &mut Context<Self>) {
-        if self.tabs.len() >= 64 {
-            return;
-        }
-        let mut saved = SavedTab::at(&self.tabs[self.active].path(cx));
-        match place {
-            SpecialPlace::Recents => saved.recents = true,
-            SpecialPlace::Trash => saved.trash = Some(Default::default()),
-        }
-        self.tabs.push(Tab::from(saved));
-        self.activate(self.tabs.len() - 1, window, cx)
+        self.open_location(Location::Special(place), false, window, cx);
     }
     fn open(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_location(Location::Folder(path), false, window, cx);
+    }
+    fn open_location(
+        &mut self,
+        location: Location,
+        behind: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.tabs.len() >= 64 {
             return;
         }
-        self.tabs.push(Tab::from(SavedTab::at(&path)));
-        self.activate(self.tabs.len() - 1, window, cx)
+        let saved = match location {
+            Location::Folder(path) => SavedTab::at(&path),
+            Location::Special(place) => {
+                let mut saved = SavedTab::at(&self.tabs[self.active].path(cx));
+                match place {
+                    SpecialPlace::Recents => saved.recents = true,
+                    SpecialPlace::Trash => saved.trash = Some(Default::default()),
+                }
+                saved
+            }
+        };
+        let index = self.active + 1;
+        self.tabs.insert(index, Tab::from(saved));
+        if behind {
+            self.save(cx);
+            cx.notify();
+        } else {
+            self.activate(index, w, cx);
+        }
     }
     fn close(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if self.tabs.len() == 1 {
@@ -585,12 +665,9 @@ impl Render for FileTabs {
                         .rounded_full()
                         .bg(rgb(Color::BrandSignal)),
                 );
-            body = body.child(crate::window_titlebar::titlebar(
-                _window,
-                cx,
-                badge,
-                self.menus.clone(),
-            ));
+            body = crate::application_menu::window_actions(body).child(
+                crate::window_titlebar::titlebar(_window, cx, badge, self.menus.clone()),
+            );
         }
         if self.show_bar || self.tabs.len() > 1 {
             let mut strip = div()
@@ -739,6 +816,7 @@ impl FileManager {
         } else if saved.history && self.folder.is_some() {
             self.show_history(cx);
         }
+        self.search.scope = saved.search_scope;
         if let Some(q) = saved.query
             && self.special != Some(SpecialPlace::Recents)
         {

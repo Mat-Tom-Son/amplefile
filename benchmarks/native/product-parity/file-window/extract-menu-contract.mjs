@@ -1,0 +1,95 @@
+// Regenerate the frozen contract from the release tag without building or
+// changing the release checkout. Run with Node 24.
+import { execFileSync } from "node:child_process";
+import { stripTypeScriptTypes } from "node:module";
+import { writeFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+
+const release = process.argv[2];
+if (!release) throw new Error("Pass the path to the read-only AmpleFile reference checkout");
+const read = (path) => execFileSync("git", ["-C", release, "show", `linux-0.4.1:${path}`], { encoding: "utf8" });
+const view = "web-local/src/components/file-manager/";
+const openContext = read(view + "useFileManagerMenus.ts");
+const fileWindow = read(view + "FileManagerView.tsx");
+const trash = read(view + "TrashView.tsx");
+if (!openContext.includes("if (!folderShown) return;") ||
+    !fileWindow.includes('folderShown: activeTab.view === "folder" && !searchMode') ||
+    !fileWindow.includes('showingRecents ? <FileResultList kind="recent"') ||
+    /onContextMenu|openContextMenu/.test(trash)) {
+  throw new Error("Check the Recents and Trash context-menu entry points in the reference");
+}
+
+function functionSource(source, name) {
+  const match = source.match(new RegExp(`^function ${name}\\([^]*?^}`, "m"));
+  if (!match) throw new Error(`Missing function ${name}`);
+  return match[0];
+}
+
+const sources = [
+  read("src/shared/file-selection.ts"),
+  read("src/shared/file-menu.ts"),
+  read(view + "file-manager-menus.ts"),
+  functionSource(read("web-local/src/lib/file-actions.ts"), "canOpenDirectly"),
+  read("web-local/src/lib/tree.ts").match(/^export function fileExtension\([^]*?^}/m)[0],
+];
+const ts = sources.join("\n").replace(/^import .*;\n/gm, "").replace(/^export /gm, "");
+const { fileMenuItems, itemMenuCapabilities, selectionMenuCapabilities } = runInNewContext(
+  stripTypeScriptTypes(ts) + "\n({ fileMenuItems, itemMenuCapabilities, selectionMenuCapabilities })",
+);
+
+const requests = [
+  ["ordinary text file", { kind: "file", name: "Notes.txt" }],
+  ["Word file with History", { kind: "file", name: "Brief.DOCX", connected: true }],
+  ["Excel file", { kind: "file", name: "Sheet.csv" }],
+  ["PowerPoint file", { kind: "file", name: "Slides.pptx" }],
+  ["archive", { kind: "file", name: "Archive.tar.gz", connected: true }],
+  ["file without direct open", { kind: "file", name: "Data.bin" }],
+  ["plain folder with no file clipboard", { kind: "folder", name: "New Project", connect: true }],
+  ["subfolder with files on the clipboard", { kind: "folder", name: "Archive", connected: true, paste: true, connect: true }],
+  ["nested Connected Folder", { kind: "folder", name: "External Project", locked: true, connected: true, paste: true }],
+  ["file link", { kind: "file-link", name: "Link to Notes" }],
+  ["folder link", { kind: "folder-link", name: "Link to Project", connected: true }],
+  ["broken link", { kind: "broken-link", name: "Unavailable", connected: true }],
+  ["three selected files", { kind: "file", name: "Notes.txt", selection: { files: 3, folders: 0 }, connected: true }],
+  ["two selected folders including a folder link", { kind: "folder-link", name: "Link to Project", selection: { files: 0, folders: 2 }, connected: true }],
+  ["mixed selection", { kind: "folder", name: "New Project", selection: { files: 1, folders: 2 }, connected: true }],
+  ["selection containing a nested Connected Folder", { kind: "folder", name: "External Project", selection: { files: 2, folders: 1 }, locked: true, connected: true }],
+  ["ordinary folder background", { context: "background", kind: "folder", name: "", paste: true, connect: true }],
+  ["Connected Folder root background", { context: "background", kind: "folder", name: "", connected: true }],
+  ["background of a folder inside a Connected Folder", { context: "background", kind: "folder", name: "Subfolder", connected: true, connect: true }],
+  ["Recents", { context: "recents", kind: "file", name: "Notes.txt" }],
+  ["Trash", { context: "trash", kind: "file", name: "Notes.txt" }],
+];
+
+const table = requests.map(([name, supplied]) => {
+  const request = { context: "item", ...supplied };
+  if (["recents", "trash"].includes(request.context)) return { name, request, expected: [] };
+
+  const kind = ["folder", "folder-link"].includes(request.kind) ? "folder" : "file";
+  const link = {
+    "file-link": "file",
+    "folder-link": "folder",
+    "broken-link": "missing",
+  }[request.kind];
+  const entry = {
+    kind, name: request.name, path: request.name, nestedFolder: request.locked,
+    ...(link ? { link: { target: link } } : {}),
+  };
+  const capabilities = request.selection
+    ? selectionMenuCapabilities([entry])
+    : {
+        ...itemMenuCapabilities(entry, request.context === "item", {
+          place: { kind: request.connected ? "connected-folder" : "standard" },
+          fixtureMode: false,
+          canPaste: Boolean(request.paste),
+          newWindow: true,
+        }),
+        terminal: true,
+      };
+  const expected = fileMenuItems({
+    path: entry.path, kind, capabilities, selection: request.selection,
+    ...(request.connected ? {} : { standardFolderId: "computer" }),
+  }, "linux").map(({ icon, ...entry }) => entry);
+  return { name, request, expected };
+});
+writeFileSync(new URL("menu-contract.json", import.meta.url), JSON.stringify(table, null, 2) + "\n");

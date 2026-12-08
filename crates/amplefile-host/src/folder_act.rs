@@ -159,6 +159,10 @@ impl Server {
                 &self.root, f, enabled
             )?),
             FolderAct::SmartSearchRefresh => {
+                let _read = self
+                    .work_fence
+                    .read()
+                    .map_err(|_| io::Error::other("Connected Folder reservation unavailable"))?;
                 json!(amplefile_core::refresh_smart_search(&self.root, f)?)
             }
             FolderAct::RankedSearch { query, limit } => {
