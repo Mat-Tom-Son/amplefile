@@ -1,0 +1,10 @@
+{
+  "xdgAssociations": "disposable fixture",
+  "menuOrder": [
+    "Default Viewer (Default)",
+    "Chosen Viewer",
+    "Other Application…"
+  ],
+  "chosenApplicationReceivedSelectedPdf": true,
+  "portalPickedDesktopEntryReceivedSelectedPdf": true
+}

@@ -844,8 +844,8 @@ impl FileManager {
         }
         let target = file.path.clone();
         let view = cx.weak_entity();
-        out.context_menu(move |menu, _, _| {
-            super::commands::entry_menu(menu, view.clone(), target.clone(), folder)
+        out.context_menu(move |menu, w, cx| {
+            super::commands::entry_menu(menu, view.clone(), target.clone(), folder, w, cx)
         })
         .into_any_element()
     }

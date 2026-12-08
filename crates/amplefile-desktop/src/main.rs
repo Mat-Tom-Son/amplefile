@@ -11,6 +11,8 @@ mod dialog;
 mod chat_pictures;
 mod chat_updates;
 mod commands;
+#[cfg(target_os = "linux")]
+mod open_with;
 mod controls;
 mod customize;
 mod drives;

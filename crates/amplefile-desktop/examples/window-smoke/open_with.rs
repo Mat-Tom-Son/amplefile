@@ -1,0 +1,183 @@
+//! Drives Open With against desktop entries and an icon theme in a private XDG tree.
+use super::*;
+use std::{collections::HashMap, os::unix::fs::PermissionsExt};
+use zbus::{
+    blocking::connection,
+    message::Header,
+    zvariant::{OwnedObjectPath, Value as Variant},
+};
+
+struct Picker(String);
+
+#[zbus::interface(name = "org.freedesktop.portal.FileChooser")]
+impl Picker {
+    #[zbus(property, name = "version")]
+    fn version(&self) -> u32 {
+        4
+    }
+
+    fn open_file(
+        &self,
+        _parent: &str,
+        _title: &str,
+        options: HashMap<String, Variant<'_>>,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] conn: &zbus::Connection,
+    ) -> zbus::fdo::Result<OwnedObjectPath> {
+        let token = options
+            .get("handle_token")
+            .and_then(|v| <&str>::try_from(v).ok())
+            .ok_or_else(|| zbus::fdo::Error::InvalidArgs("Missing token".into()))?;
+        let sender = header
+            .sender()
+            .ok_or_else(|| zbus::fdo::Error::Failed("Missing sender".into()))?;
+        let path = format!(
+            "/org/freedesktop/portal/desktop/request/{}/{token}",
+            sender.as_str().trim_start_matches(':').replace('.', "_")
+        );
+        let result = OwnedObjectPath::try_from(path.clone())
+            .map_err(|e| zbus::fdo::Error::Failed(e.to_string()))?;
+        let conn = zbus::blocking::Connection::from(conn.clone());
+        let uri = self.0.clone();
+        thread::spawn(move || {
+            thread::sleep(Duration::from_millis(50));
+            conn.emit_signal(
+                None::<&str>,
+                path,
+                "org.freedesktop.portal.Request",
+                "Response",
+                &(0_u32, HashMap::from([("uris", Variant::new(vec![uri]))])),
+            )
+            .unwrap();
+        });
+        Ok(result)
+    }
+}
+
+pub fn scenario(evidence: &Path) -> Result<()> {
+    let home = evidence.join("home");
+    let profile = evidence.join("profile");
+    let files = home.join("PDF Fixtures");
+    let data = home.join("data");
+    let apps = data.join("applications");
+    let icons = data.join("icons/Fixture/scalable/apps");
+    let config = home.join("config");
+    for dir in [&files, &apps, &icons, &config] {
+        fs::create_dir_all(dir)?;
+    }
+    fs::create_dir_all(data.join("mime"))?;
+    fs::write(data.join("mime/globs2"), "50:application/pdf:*.pdf\n")?;
+    previously_onboarded(&profile)?;
+    let pdf = files.join("Estimate.pdf");
+    fs::write(&pdf, b"%PDF-1.7\n")?;
+    let launcher = home.join("viewer");
+    fs::write(
+        &launcher,
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$HOME/viewer-arguments\"\n",
+    )?;
+    fs::set_permissions(&launcher, fs::Permissions::from_mode(0o700))?;
+    for (id, name) in [("default", "Default Viewer"), ("chosen", "Chosen Viewer")] {
+        fs::write(
+            apps.join(format!("{id}.desktop")),
+            format!(
+                "[Desktop Entry]\nType=Application\nName={name}\nExec=\"{}\" {id} %F\nMimeType=application/pdf;\nIcon=fixture\n",
+                launcher.display()
+            ),
+        )?;
+    }
+    fs::write(
+        config.join("mimeapps.list"),
+        "[Default Applications]\napplication/pdf=default.desktop;\n",
+    )?;
+    fs::write(
+        data.join("icons/Fixture/index.theme"),
+        "[Icon Theme]\nName=Fixture\nDirectories=scalable/apps\n[scalable/apps]\nSize=16\nType=Scalable\n",
+    )?;
+    fs::write(
+        icons.join("fixture.svg"),
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect x="1" y="1" width="14" height="14" rx="2" fill="#eb4083"/></svg>"##,
+    )?;
+    let other = home.join("picked.desktop");
+    fs::write(
+        &other,
+        format!(
+            "[Desktop Entry]\nType=Application\nName=Picked Viewer\nExec=\"{}\" picked %F\n",
+            launcher.display()
+        ),
+    )?;
+    let url = url::Url::from_file_path(other).map_err(|_| "Could not encode picked entry")?;
+    let _picker = connection::Builder::session()?
+        .name("org.freedesktop.portal.Desktop")?
+        .serve_at("/org/freedesktop/portal/desktop", Picker(url.to_string()))?
+        .build()?;
+    let bundle = env::current_exe()?
+        .parent()
+        .and_then(Path::parent)
+        .ok_or("Missing bundle")?
+        .to_owned();
+    let _app = WindowProcess(
+        Command::new(bundle.join("amplefile-desktop"))
+            .env("HOME", &home)
+            .env("XDG_CONFIG_HOME", &config)
+            .env("XDG_CONFIG_DIRS", home.join("system-config"))
+            .env("XDG_DATA_HOME", &data)
+            .env("XDG_DATA_DIRS", home.join("system-data"))
+            .env("XDG_CACHE_HOME", home.join("cache"))
+            .env("XDG_ICON_THEME", "Fixture")
+            .env("AMPLEFILE_DESKTOP_STATE_DIR", &profile)
+            .env("AMPLEFILE_DISABLE_LOGIN_SHELL_ENV", "1")
+            .env_remove("WAYLAND_DISPLAY")
+            .arg(&files)
+            .spawn()?,
+        profile,
+    );
+    let mut id = String::new();
+    wait_until(
+        || {
+            id = xd(&["search", "--onlyvisible", "--name", "^PDF Fixtures"]).unwrap_or_default();
+            !id.is_empty()
+        },
+        "PDF fixture window",
+    )?;
+    xd(&["windowfocus", &id])?;
+    click_label_in(&id, evidence, &["Estimate.pdf"], None, None, "3")?;
+    let (x, y) = label_position(&id, evidence, &["Open", "With"], None)?;
+    xd(&["mousemove", "--window", &id, &x.to_string(), &y.to_string()])?;
+    let (_, default_y) = label_position(&id, evidence, &["Default", "Viewer", "(Default)"], None)?;
+    let (_, chosen_y) = label_position(&id, evidence, &["Chosen", "Viewer"], None)?;
+    let (_, other_y) = label_position(&id, evidence, &["Other", "Application"], None)?;
+    assert!(default_y < chosen_y && chosen_y < other_y);
+    capture(&id, evidence, "open-with.png")?;
+    click_label(&id, evidence, &["Chosen", "Viewer"], None)?;
+    let expected = format!("chosen\n{}\n", pdf.display());
+    wait_until(
+        || fs::read_to_string(home.join("viewer-arguments")).is_ok_and(|s| s == expected),
+        "selected PDF delivered to chosen desktop entry",
+    )?;
+    click_label_in(
+        &id,
+        evidence,
+        &["Estimate.pdf"],
+        None,
+        Some((230, 112, 515, 155)),
+        "3",
+    )?;
+    let (x, y) = label_position(&id, evidence, &["Open", "With"], None)?;
+    xd(&["mousemove", "--window", &id, &x.to_string(), &y.to_string()])?;
+    click_label(&id, evidence, &["Other", "Application"], None)?;
+    let expected = format!("picked\n{}\n", pdf.display());
+    wait_until(
+        || fs::read_to_string(home.join("viewer-arguments")).is_ok_and(|s| s == expected),
+        "portal-picked desktop entry received the PDF",
+    )?;
+    fs::write(
+        evidence.join("open-with.json"),
+        serde_json::to_vec_pretty(&json!({
+            "xdgAssociations": "disposable fixture",
+            "menuOrder": ["Default Viewer (Default)", "Chosen Viewer", "Other Application…"],
+            "chosenApplicationReceivedSelectedPdf": true,
+            "portalPickedDesktopEntryReceivedSelectedPdf": true
+        }))?,
+    )?;
+    Ok(())
+}

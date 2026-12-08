@@ -4,6 +4,9 @@
 #[path = "window-smoke/folder_actions.rs"]
 mod folder_actions;
 #[cfg(target_os = "linux")]
+#[path = "window-smoke/open_with.rs"]
+mod open_with;
+#[cfg(target_os = "linux")]
 #[path = "window-smoke/rich_links.rs"]
 mod rich_links;
 #[cfg(target_os="linux")]
@@ -1205,6 +1208,10 @@ fn main() -> Result<()> {
     }
     let mut args = env::args_os().skip(1);
     let mode = args.next();
+    #[cfg(target_os = "linux")]
+    if mode.as_deref() == Some(OsStr::new("--open-with-display")) {
+        return open_with::scenario(&PathBuf::from(args.next().ok_or("Missing Open With evidence directory")?));
+    }
     #[cfg(target_os = "linux")]
     if mode.as_deref() == Some(OsStr::new("--folder-actions-display")) {
         return folder_actions::scenario(&PathBuf::from(args.next().ok_or("Missing folder action evidence directory")?));

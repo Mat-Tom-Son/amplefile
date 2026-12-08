@@ -142,8 +142,17 @@ pub fn entry_menu(
     view: WeakEntity<FileManager>,
     path: PathBuf,
     folder: bool,
+    _window: &mut Window,
+    _cx: &mut Context<PopupMenu>,
 ) -> PopupMenu {
-    let mut menu = place_menu(menu, view.clone(), path.clone(), folder).separator();
+    let menu = place_menu(menu, view.clone(), path.clone(), folder);
+    #[cfg(target_os = "linux")]
+    let menu = if folder {
+        menu
+    } else {
+        super::open_with::submenu(menu, view.clone(), path.clone(), _window, _cx)
+    };
+    let mut menu = menu.separator();
     for (label, action) in [
         ("Copy", 0),
         ("Cut", 1),

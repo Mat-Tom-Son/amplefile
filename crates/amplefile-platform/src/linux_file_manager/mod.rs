@@ -3,6 +3,7 @@
 mod bus;
 mod config;
 mod desktop_entry;
+pub mod open_with;
 pub mod picker;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 pub use bus::OpenTarget;
