@@ -397,6 +397,8 @@ def file_window(exe, folder, scratch):
             activate(create)
             eventually("new folder exists", lambda: (folder / "Via AT-SPI").is_dir())
             (folder / "Via AT-SPI" / "Measurement fixture.bin").write_bytes(bytes(3072))
+            for index in range(48):
+                (folder / "Via AT-SPI" / f"Scroll {index:02d}.txt").touch()
 
             activate(named("Search", "button"))
             search = named(f"Search {folder.name}", "entry")
@@ -413,6 +415,20 @@ def file_window(exe, folder, scratch):
             assert search.queryComponent().grabFocus()
             key("Return")
             named("Via AT-SPI — AmpleFile", "frame")
+            files = named("Via AT-SPI contents", "list box")
+            chosen = named("Scroll 12.txt", "list item", files)
+            marker = named("Scroll 09.txt", "list item", files)
+            activate(chosen)
+            eventually("Scroll 12 is selected before scrolling", lambda: selected(chosen))
+            component = marker.queryComponent()
+            y_before = component.getExtents(at.DESKTOP_COORDS)[1]
+            assert component.scrollTo(at.SCROLL_TOP_EDGE)
+
+            def scrolled():
+                assert [node.name for node in tree(files) if selected(node)] == ["Scroll 12.txt"]
+                return component.getExtents(at.DESKTOP_COORDS)[1] < y_before
+
+            eventually("AT-SPI moved the file viewport without changing selection", scrolled)
             print("Window menu, title-bar buttons, tabs, New Folder, and Search passed")
 
             activate(named(folder.name, "button"))

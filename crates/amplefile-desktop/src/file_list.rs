@@ -1,6 +1,7 @@
 use super::*;
 use crate::semantics::Description;
-use accesskit::{Action, ActionRequest, NodeId, Role, SortDirection};
+use accesskit::{Action, ActionData, ActionRequest, NodeId, Role, ScrollHint, SortDirection};
+use gpui::ScrollStrategy;
 use std::rc::Rc;
 
 fn row_id(path: &Path) -> NodeId {
@@ -308,12 +309,29 @@ impl FileManager {
             })
             .actions(
                 &[Action::Focus, Action::Click, Action::ScrollIntoView],
-                Rc::new(cx.listener(move |this, _request: &ActionRequest, w, cx| {
-                    if let Some(index) =
-                        this.entries.iter().position(|entry| entry.path == position)
-                    {
+                Rc::new(cx.listener(move |this, request: &ActionRequest, w, cx| {
+                    let Some(index) = this.entries.iter().position(|entry| entry.path == position)
+                    else {
+                        return;
+                    };
+                    if request.action != Action::ScrollIntoView {
                         this.select(index, false, false, w, cx);
+                        return;
                     }
+                    let row = index / this.columns(w);
+                    match request.data {
+                        Some(ActionData::ScrollHint(ScrollHint::TopEdge | ScrollHint::TopLeft)) => {
+                            this.scroll.scroll_to_item_strict(row, ScrollStrategy::Top);
+                        }
+                        Some(ActionData::ScrollHint(
+                            ScrollHint::BottomEdge | ScrollHint::BottomRight,
+                        )) => {
+                            this.scroll
+                                .scroll_to_item_strict(row, ScrollStrategy::Bottom);
+                        }
+                        _ => this.scroll.scroll_to_item(row, ScrollStrategy::Center),
+                    }
+                    cx.notify();
                 })),
             )
             .wrap(out)
@@ -459,21 +477,24 @@ impl FileManager {
             })
             .actions(
                 &[Action::ScrollDown, Action::ScrollUp],
-                Rc::new(cx.listener(|this, request: &ActionRequest, w, cx| {
-                    if this.entries.is_empty() {
+                Rc::new(cx.listener(|this, request: &ActionRequest, _, cx| {
+                    let scroll = this.scroll.0.borrow();
+                    let Some(size) = scroll.last_item_size else {
                         return;
-                    }
-                    let page = ((f32::from(w.bounds().size.height) / 32.).floor() as usize)
-                        .saturating_sub(3)
-                        .max(1)
-                        * this.columns(w);
-                    let current = this.cursor.unwrap_or(0);
-                    let index = if request.action == Action::ScrollDown {
-                        current.saturating_add(page)
-                    } else {
-                        current.saturating_sub(page)
                     };
-                    this.select(index.min(this.entries.len() - 1), false, false, w, cx);
+                    let offset = scroll.base_handle.offset();
+                    let page = size.item.height;
+                    let delta = if request.action == Action::ScrollDown {
+                        -page
+                    } else {
+                        page
+                    };
+                    let max_scroll = (size.contents.height - page).max(px(0.));
+                    let y = (offset.y + delta).clamp(-max_scroll, px(0.));
+                    if y != offset.y {
+                        scroll.base_handle.set_offset(gpui::point(offset.x, y));
+                        cx.notify();
+                    }
                 })),
             )
             .wrap(
