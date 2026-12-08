@@ -1,4 +1,5 @@
 use super::*;
+use amplefile_host::HostClient;
 
 fn marker(pixels: &[u8], rgb: [u8; 3]) -> usize {
     pixels
@@ -26,13 +27,46 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         state.join("native-window/agent-chat.json"),
         serde_json::to_vec(CHAT)?,
     )?;
-    let child = Command::new(&exe)
+    let fixture_process = |binary: &Path, profile: &Path| {
+        let mut process = Command::new(binary);
+        process
+            .env("HOME", &home)
+            .env("XDG_CONFIG_HOME", home.join(".config"))
+            .env("XDG_DATA_HOME", home.join(".local/share"))
+            .env("XDG_CACHE_HOME", home.join(".cache"))
+            .env("AMPLEFILE_DESKTOP_STATE_DIR", profile)
+            .env("AMPLEFILE_DISABLE_LOGIN_SHELL_ENV", "1");
+        process
+    };
+    let start_engine = |profile: &Path, log: &str| -> Result<WindowProcess> {
+        let mut engine = WindowProcess(
+            fixture_process(&exe.with_file_name("amplefile-engine"), profile)
+                .arg("--state-root")
+                .arg(profile)
+                .stderr(fs::File::create(evidence.join(log))?)
+                .spawn()?,
+            profile.to_path_buf(),
+        );
+        // Measure picture paint only after the real private Engine has completed journal recovery.
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            if HostClient::connect(profile).is_ok() {
+                return Ok(engine);
+            }
+            if let Some(exit) = engine.0.try_wait()? {
+                return Err(format!("Picture fixture Engine exited: {exit}. See {log}.").into());
+            }
+            if Instant::now() >= deadline {
+                return Err(
+                    format!("Picture fixture Engine did not become ready. See {log}.").into(),
+                );
+            }
+            thread::sleep(Duration::from_millis(30));
+        }
+    };
+    let engine = start_engine(&state, "agent-engine.log")?;
+    let child = fixture_process(&exe, &state)
         .arg("--agent")
-        .env("HOME", &home)
-        .env("XDG_CONFIG_HOME", home.join(".config"))
-        .env("XDG_DATA_HOME", home.join(".local/share"))
-        .env("XDG_CACHE_HOME", home.join(".cache"))
-        .env("AMPLEFILE_DESKTOP_STATE_DIR", &state)
         .stderr(fs::File::create(evidence.join("window.log"))?)
         .spawn()?;
     let app = WindowProcess(child, state);
@@ -65,19 +99,16 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     })?;
     capture(&w, evidence, "generated-pictures.png")?;
     drop(app);
+    drop(engine);
     let worker_state = evidence.join("worker-profile");
     previously_onboarded(&worker_state)?;
     let folder = evidence.join("Picture Workshop");
     fs::create_dir(&folder)?;
     amplefile_core::Registry::connect(&worker_state, &folder)?;
     let bytes = crate::picture_fixture::seed(&worker_state, &folder)?;
-    let child = Command::new(exe)
+    let _worker_engine = start_engine(&worker_state, "worker-engine.log")?;
+    let child = fixture_process(&exe, &worker_state)
         .arg(&folder)
-        .env("HOME", &home)
-        .env("XDG_CONFIG_HOME", home.join(".config"))
-        .env("XDG_DATA_HOME", home.join(".local/share"))
-        .env("XDG_CACHE_HOME", home.join(".cache"))
-        .env("AMPLEFILE_DESKTOP_STATE_DIR", &worker_state)
         .stderr(fs::File::create(evidence.join("worker.log"))?)
         .spawn()?;
     let _worker = WindowProcess(child, worker_state.clone());
