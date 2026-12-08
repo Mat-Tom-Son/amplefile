@@ -220,9 +220,28 @@ mod tests {
 
     #[test]
     fn smart_search_marks_use_the_released_index_colors() {
-        // file-manager-index.css sets these independently of the status text theme.
-        assert_eq!((LIGHT.index_ready, LIGHT.index_busy), (0x1e9e4a, 0xc26a00));
-        assert_eq!((DARK.index_ready, DARK.index_busy), (0x34c262, 0xffb340));
+        // These rules come from linux-0.4.1's file-manager-index.css.
+        let css = include_str!("../../tests/fixtures/linux-0.4.1-index-colors.css");
+        for (selector, tokens) in [
+            (".fm-index-mark {", LIGHT),
+            (":root[data-theme=\"dark\"] .fm-index-mark {", DARK),
+        ] {
+            let (_, rule) = css.split_once(selector).unwrap();
+            let (declarations, _) = rule.split_once('}').unwrap();
+            for (name, actual) in [
+                ("--fm-index-ready", tokens.index_ready),
+                ("--fm-index-busy", tokens.index_busy),
+            ] {
+                let expected = declarations
+                    .lines()
+                    .filter_map(|line| line.trim().split_once(':'))
+                    .find_map(|(key, value)| {
+                        (key == name).then(|| value.trim().trim_end_matches(';'))
+                    })
+                    .unwrap();
+                assert_eq!(format!("#{actual:06x}"), expected, "{selector} {name}");
+            }
+        }
     }
 
     #[test]
@@ -238,6 +257,19 @@ mod tests {
                 let actual = question_color(mode == "light", foreground, badge);
                 assert_eq!(format!("#{actual:06x}"), expected[mode][name]);
             }
+        }
+    }
+
+    #[test]
+    fn paper_question_colors_mix_the_palette_text_with_attention() {
+        use super::super::Palette;
+
+        // Apply the released CSS's 50% and 88% sRGB mixes to the tagged Paper
+        // foregrounds, rounding each channel to the nearest integer.
+        for (light, question, badge) in [(true, 0x654c14, 0x8d6305), (false, 0xf4d07a, 0xf5bb2e)] {
+            let foreground = Palette::Paper.ground(light).text;
+            assert_eq!(question_color(light, foreground, false), question);
+            assert_eq!(question_color(light, foreground, true), badge);
         }
     }
 }
