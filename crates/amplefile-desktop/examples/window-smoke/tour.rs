@@ -171,10 +171,28 @@ cat "$2" >"$HOME/reviewed-install-command"
         || docs.join("AmpleFile").is_dir(),
         "real folder was created",
     )?;
-    expect("Open Folder")?;
-    xd(&["key", "Return"])?;
-    expect("Connect This Folder")?;
-    xd(&["key", "Return"])?;
+    expect("Double-click AmpleFile to open it.")?;
+    let (x, y) = label_position(&win, evidence, &["AmpleFile"], Some((234, 108, 790, 158)))?;
+    xd(&[
+        "mousemove",
+        "--window",
+        &win,
+        &x.to_string(),
+        &y.to_string(),
+        "click",
+        "--repeat",
+        "2",
+        "1",
+    ])?;
+    expect("Click Connect This Folder in Info to give this folder a Worker.")?;
+    click_label_in(
+        &win,
+        evidence,
+        &["Connect", "This", "Folder"],
+        None,
+        Some((970, 185, 1276, 620)),
+        "1",
+    )?;
     let folder = docs.join("AmpleFile");
     wait_until(
         || {

@@ -331,8 +331,8 @@ for mode in history customize inspector worker search announcements pictures; do
     journey "panel-$mode" self bash "$parity/panel/verify.sh" "$mode"
 done
 journey request-work 1280x800 request_work
-for mode in no-ai question-card single-choice panel-history folder-size tour customize-model \
-    transcript-navigation steps interrupted-reply; do
+for mode in no-ai question-card single-choice panel-history folder-size tour first-tour customize-model \
+    transcript-navigation steps interrupted-reply landing; do
     journey "request-work-$mode" 1280x800 request_work "--$mode"
 done
 journey request-work-compaction self request_compaction
