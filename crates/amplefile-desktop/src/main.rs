@@ -1,6 +1,8 @@
 mod accessibility;
 mod agent;
 mod appearance;
+#[cfg(target_os = "linux")]
+mod application_menu;
 mod assets;
 mod attachments;
 mod background_menu;
@@ -31,8 +33,6 @@ mod file_icons;
 mod file_jobs;
 mod file_menu;
 mod file_menu_popup;
-mod item_menu;
-mod navigation;
 mod file_undo;
 mod folder_actions;
 mod folder_panel;
@@ -44,6 +44,7 @@ mod history_panel;
 mod instance;
 mod interactions;
 mod item_info;
+mod item_menu;
 #[cfg(target_os = "linux")]
 mod linux_integration;
 #[cfg(target_os = "linux")]
@@ -51,6 +52,7 @@ mod linux_picker;
 mod menus;
 mod models;
 mod motion;
+mod navigation;
 #[cfg(target_os = "linux")]
 mod open_with;
 mod panel_search;
@@ -84,8 +86,6 @@ mod views;
 mod window_book;
 #[cfg(target_os = "linux")]
 mod window_titlebar;
-#[cfg(target_os = "linux")]
-mod application_menu;
 
 use amplefile_core::{ConnectedFolder, FileEntry, state_root};
 use gpui::{
@@ -850,6 +850,11 @@ fn main() {
             KeyBinding::new("escape", search::CloseSearch, Some("SearchFiles")),
             KeyBinding::new("down", search::NextMatch, Some("SearchFiles > Input")),
             KeyBinding::new("enter", search::OpenMatch, Some("SearchFiles > Input")),
+            KeyBinding::new(
+                "enter",
+                search::OpenMatch,
+                Some("SearchFiles > SearchResult"),
+            ),
             KeyBinding::new(&format!("{cmd}-q"), Quit, None),
             KeyBinding::new("alt-left", Back, None),
             KeyBinding::new("alt-right", Forward, None),

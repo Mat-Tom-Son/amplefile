@@ -406,8 +406,17 @@ impl FileManager {
                                 let view = cx.weak_entity();
                                 let generation = this.search.generation;
                                 let active = this.search.chosen.as_ref() == Some(&target);
+                                let open_target = target.clone();
                                 let row = row()
                                     .id(("hit", i))
+                                    .key_context("SearchResult")
+                                    .on_action(cx.listener(move |this, _: &OpenMatch, w, cx| {
+                                        if this.search.open && this.search.generation == generation
+                                        {
+                                            this.open_search_result(open_target.clone(), w, cx);
+                                        }
+                                        cx.stop_propagation();
+                                    }))
                                     .h(px(44.))
                                     .gap(px(9.))
                                     .px(px(12.))
