@@ -284,7 +284,9 @@ ownership changes.
 
 The window accepts **New Folder with Selection** as `files.group-selection` on the
 `main-window` surface. It checks that the selected entries are eligible siblings
-before creating the folder, then uses the reviewed transfer path. The IPC result
+before creating the folder, then uses the reviewed transfer path. Inside a
+Connected Folder it checks for unfinished work before the safety checkpoint
+and reserves the folder through creation and placement. The IPC result
 reports any completed moves and where a partial transfer stopped. The window's
 inverse returns the completed moves and removes the grouping folder only when
 the recorded folder is empty and still has the same identity.
