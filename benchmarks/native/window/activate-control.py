@@ -18,6 +18,7 @@ ROLES = {
     "page tab": Atspi.Role.PAGE_TAB,
     "push button": Atspi.Role.PUSH_BUTTON,
     "radio button": Atspi.Role.RADIO_BUTTON,
+    "radio menu item": Atspi.Role.RADIO_MENU_ITEM,
     "status": Atspi.Role.STATUS_BAR,
 }
 

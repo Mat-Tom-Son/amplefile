@@ -159,7 +159,9 @@ pub fn measure(binary: &Path, out: &Path) -> Result<()> {
         out,
         "paper-dark-second",
     )?);
-    setting(settings, "radio button", "Color Mode, Light", &state, |v| {
+    focus(settings)?;
+    activate("push button", "Color Mode")?;
+    setting(settings, "radio menu item", "Light", &state, |v| {
         v["mode"] == "light"
     })?;
     frames.push(observed(

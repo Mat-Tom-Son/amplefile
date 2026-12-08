@@ -219,7 +219,11 @@ try:
     handler_description("Folders open with Studio Files now.")
     assert mime.read_text()==original
     capture(dialog,"file-manager");passed("File Manager named the current and previous folder handler, then restored the exact private MIME associations")
-    tab("Appearance");press("Color Mode, Light");press("Text Size, Large")
+    tab("Appearance")
+    for menu_label, choice in (("Color Mode", "Light"), ("Text Size", "Large")):
+        press(menu_label)
+        option = eventually(lambda: node(choice, Atspi.Role.RADIO_MENU_ITEM), choice)
+        assert option.get_action_iface().do_action(0), choice
     preferences=base/"state/native-window/appearance.json"
     eventually(lambda:json.loads(preferences.read_text()).get("mode")=="light" and json.loads(preferences.read_text()).get("textSize")=="large","saved Light and Large")
     capture(dialog,"appearance");passed("Light mode and Large text persisted to native appearance preferences")

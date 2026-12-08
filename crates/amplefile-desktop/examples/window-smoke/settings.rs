@@ -91,7 +91,7 @@ pub(super) fn scenario(
         )?;
     }
     page("Appearance")?;
-    accessibility.find(atspi::Role::RadioButton, "Color Mode, Light")?;
+    accessibility.find(atspi::Role::Button, "Color Mode")?;
     capture(window, evidence, "appearance-settings.png")?;
     let mode = |expected: &str| {
         fs::read(profile.join("native-window/appearance.json"))
@@ -99,7 +99,7 @@ pub(super) fn scenario(
             .and_then(|data| serde_json::from_slice::<Value>(&data).ok())
             .is_some_and(|value| value["mode"] == expected)
     };
-    accessibility.activate(atspi::Role::RadioButton, "Color Mode, Light")?;
+    accessibility.select_menu_option("Color Mode", "Light")?;
     wait_until(|| mode("light"), "Light appearance saved")?;
     close()?;
     wait_until(
@@ -109,7 +109,7 @@ pub(super) fn scenario(
     capture(window, evidence, "light-settings.png")?;
     open()?;
     page("Appearance")?;
-    accessibility.activate(atspi::Role::RadioButton, "Color Mode, Dark")?;
+    accessibility.select_menu_option("Color Mode", "Dark")?;
     wait_until(|| mode("dark"), "Dark appearance saved")?;
     close()?;
     wait_until(

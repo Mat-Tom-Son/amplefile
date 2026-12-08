@@ -21,7 +21,7 @@ pub(crate) enum Role {
     MenuItem = 35,
     PageTab = 37,
     Button = 43,
-    RadioButton = 44,
+    RadioMenuItem = 45,
     ToggleButton = 62,
     Entry = 79,
     ListBox = 98,
@@ -121,6 +121,11 @@ impl Session {
 
     pub(crate) fn activate(&self, role: Role, label: &str) -> Result<()> {
         self.find(role, label)?.activate(&self.bus)
+    }
+
+    pub(crate) fn select_menu_option(&self, menu: &str, option: &str) -> Result<()> {
+        self.activate(Role::Button, menu)?;
+        self.activate(Role::RadioMenuItem, option)
     }
 
     pub(crate) fn visible(&self, role: Role, label: &str) -> Result<bool> {
