@@ -14,9 +14,43 @@ impl Bundle {
             ),
         )?;
         checked(Command::new("desktop-file-validate").arg(&desktop))?;
+        macro_rules! icon {
+            ($size:literal, $source:literal) => {
+                put(
+                    &payload.join(format!("usr/share/icons/hicolor/{}/apps/{ID}.png", $size)),
+                    include_bytes!(concat!(
+                        "../../../../desktop/assets/brand/AmpleFile.iconset/",
+                        $source
+                    )),
+                )?;
+            };
+        }
+        icon!("16x16", "icon_16x16.png");
+        icon!("32x32", "icon_32x32.png");
+        icon!("64x64", "icon_32x32@2x.png");
+        icon!("128x128", "icon_128x128.png");
+        icon!("256x256", "icon_256x256.png");
+        icon!("512x512", "icon_512x512.png");
+        for (size, bytes) in [
+            (
+                24,
+                include_bytes!("../../../../packaging/native/icons/24.png").as_slice(),
+            ),
+            (
+                48,
+                include_bytes!("../../../../packaging/native/icons/48.png").as_slice(),
+            ),
+        ] {
+            put(
+                &payload.join(format!(
+                    "usr/share/icons/hicolor/{size}x{size}/apps/{ID}.png"
+                )),
+                bytes,
+            )?;
+        }
         put(
-            &payload.join(format!("usr/share/icons/hicolor/256x256/apps/{ID}.png")),
-            include_bytes!("../../../../desktop/assets/brand/AmpleFile.iconset/icon_256x256.png"),
+            &payload.join(format!("usr/share/icons/hicolor/scalable/apps/{ID}.svg")),
+            include_bytes!("../../../../desktop/assets/brand/amplefile-mark.svg"),
         )?;
         put(
             &payload.join("usr/share/licenses/amplefile-native-local/LICENSE"),

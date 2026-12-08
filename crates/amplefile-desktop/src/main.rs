@@ -796,6 +796,20 @@ fn main() {
         }
         return;
     }
+    #[cfg(target_os = "linux")]
+    let stop = {
+        let (send, receive) = async_channel::bounded(1);
+        let termination = send.clone();
+        if let Err(error) = amplefile_host::watch_termination(move || {
+            let _ = termination.try_send(());
+        }) {
+            eprintln!("Could not observe AmpleFile termination: {error}");
+        }
+        let _ = amplefile_platform::linux_power::watch_shutdown(move || {
+            let _ = send.try_send(());
+        });
+        receive
+    };
     amplefile_host::own_desktop_session(&state).unwrap_or_else(|error| {
         eprintln!("Could not own the AmpleFile desktop session: {error}");
         std::process::exit(1)
@@ -1049,6 +1063,13 @@ fn main() {
                 if cx.update(|cx| intent.deliver(cx)).is_err() {
                     break;
                 }
+            }
+        })
+        .detach();
+        #[cfg(target_os = "linux")]
+        cx.spawn(async move |cx| {
+            if stop.recv().await.is_ok() {
+                let _ = cx.update(|cx| cx.dispatch_action(&Quit));
             }
         })
         .detach();

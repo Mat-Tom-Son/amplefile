@@ -1698,3 +1698,394 @@ fn the_cli_session_rejects_wrong_tokens_and_rotates_on_restart() -> io::Result<(
     );
     Ok(())
 }
+
+#[test]
+fn mutation_output_names_the_effect_and_links_to_its_receipt() -> io::Result<()> {
+    let mut profile = Profile::new()?;
+    profile.start()?;
+    let fixture = profile.scratch.join("Receipted Folder");
+    fs::create_dir(&fixture)?;
+    let registered = profile.success(&[
+        "connected-folders",
+        "register",
+        "--path",
+        fixture.to_str().unwrap(),
+    ])?;
+    let folder = field(&registered["connectedFolder"], "id");
+    let name = format!("Receipted Folder [{folder}]");
+    let created = profile.success(&["chat", "create", "--connected-folder", folder])?;
+    let chat = field(&created["conversation"], "id");
+
+    for (command, args, expected) in [
+        (
+            "connected-folders.role.set",
+            vec![
+                "connected-folders",
+                "role",
+                "set",
+                "--connected-folder",
+                folder,
+                "--purpose",
+                "Review drafts.",
+            ],
+            format!(
+                "Saved the Role of {name} in .amplefile/role.json. The receipt keeps the previous Role."
+            ),
+        ),
+        (
+            "connected-folders.worker.instructions",
+            vec![
+                "connected-folders",
+                "worker",
+                "instructions",
+                "--connected-folder",
+                folder,
+                "--instructions",
+                "Check the facts.",
+            ],
+            format!("Saved Worker Instructions for {name}."),
+        ),
+        (
+            "chat.archive",
+            vec![
+                "chat",
+                "archive",
+                "--connected-folder",
+                folder,
+                "--conversation",
+                chat,
+            ],
+            format!(
+                "Archived Chat \"{}\" [{chat}] in {name}. Restore it with 'chat resume'.",
+                field(&created["conversation"], "title"),
+            ),
+        ),
+    ] {
+        let receipt = Uuid::new_v4().to_string();
+        let out = profile
+            .command(env!("CARGO_BIN_EXE_amplefile"))
+            .args(args)
+            .args(["--request-id", &receipt])
+            .output()?;
+        assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+        assert_eq!(
+            String::from_utf8(out.stdout).unwrap(),
+            format!("{expected}\nReceipt: {receipt}\n")
+        );
+        let recorded = profile.receipt(&receipt)?;
+        assert_eq!(recorded["receipt"]["outcome"], "ok");
+        assert_eq!(recorded["receipt"]["command"], command);
+    }
+
+    assert_eq!(
+        profile.success(&[
+            "connected-folders",
+            "role",
+            "show",
+            "--connected-folder",
+            folder
+        ])?["role"]["purpose"],
+        "Review drafts."
+    );
+    assert_eq!(
+        profile.success(&[
+            "connected-folders",
+            "worker",
+            "show",
+            "--connected-folder",
+            folder
+        ])?["instructions"],
+        "Check the facts."
+    );
+    let status = profile.success(&[
+        "chat",
+        "status",
+        "--connected-folder",
+        folder,
+        "--conversation",
+        chat,
+    ])?;
+    assert!(status["conversation"]["archivedAt"].is_string());
+    Ok(())
+}
+
+#[test]
+fn chat_result_returns_more_than_sixteen_mib_through_the_host_socket() -> io::Result<()> {
+    let mut profile = Profile::new()?;
+    profile.start()?;
+    let folder = profile.success(&["connected-folders", "create", "--name", "Long Chat"])?;
+    let id = field(&folder["connectedFolder"], "id");
+    let root = PathBuf::from(field(&folder["connectedFolder"], "connectedFolderRoot"));
+    let created = profile.success(&["chat", "create", "--connected-folder", id])?;
+    let chat = field(&created["conversation"], "id");
+    // Each durable message stays below the per-message limit. Together they
+    // exceed the old wire limit without launching a real model.
+    const MESSAGE_LEN: usize = 7 * 1024 * 1024;
+    for (index, marker) in ["a", "b", "c"].into_iter().enumerate() {
+        amplefile_core::append_chat_message_pinned(
+            &root,
+            id,
+            chat,
+            &amplefile_core::ChatMessage::turn(
+                Uuid::new_v4().to_string(),
+                "assistant",
+                marker.repeat(MESSAGE_LEN),
+                1_800_000_000_000 + index as u64,
+            ),
+        )?;
+    }
+    let result = profile.success(&[
+        "chat",
+        "result",
+        "--connected-folder",
+        id,
+        "--conversation",
+        chat,
+        "--messages",
+        "3",
+    ])?;
+    let messages = result["messages"].as_array().expect("Chat result messages");
+    assert_eq!(messages.len(), 3);
+    for (message, marker) in messages.iter().zip([b'a', b'b', b'c']) {
+        let content = field(message, "content");
+        assert_eq!(content.len(), MESSAGE_LEN);
+        assert!(content.bytes().all(|byte| byte == marker));
+    }
+    Ok(())
+}
+
+#[test]
+fn connected_folder_selection_matches_on_trimmed_names_and_reports_conflicts() -> io::Result<()> {
+    let mut profile = Profile::new()?;
+    profile.start()?;
+    for parent in ["First", "Second"] {
+        let folder = profile.scratch.join(parent).join("Photos");
+        fs::create_dir_all(&folder)?;
+        let connected = profile.success(&[
+            "connected-folders",
+            "register",
+            "--path",
+            folder.to_str().unwrap(),
+        ])?;
+        if parent == "First" {
+            let result = profile.success(&["context", "--connected-folder", " Photos "])?;
+            assert_eq!(
+                result["connectedFolder"]["id"],
+                connected["connectedFolder"]["id"]
+            );
+            let result = profile.success(&["chats", "list", "--connected-folder", " Photos "])?;
+            assert_eq!(
+                result["connectedFolder"]["id"],
+                connected["connectedFolder"]["id"]
+            );
+        }
+    }
+    for args in [
+        vec!["context", "--connected-folder", " Photos "],
+        vec!["chats", "list", "--connected-folder", " Photos "],
+    ] {
+        let error = cli_error(profile.cli(&args)?, 5, "conflict");
+        assert_eq!(
+            error["error"]["message"],
+            "Connected Folder name is ambiguous: Photos. Use an exact Connected Folder id."
+        );
+    }
+    let path = profile.scratch.join("Missing");
+    let error = cli_error(
+        profile.cli(&["context", "--connected-folder", path.to_str().unwrap()])?,
+        3,
+        "notFound",
+    );
+    assert_eq!(
+        error["error"]["message"],
+        format!(
+            "No Connected Folder is connected at {}. Name one by its id, its exact name, or its own folder's path.",
+            path.display()
+        )
+    );
+    Ok(())
+}
+
+#[test]
+fn setup_families_use_the_released_unknown_command_path() -> io::Result<()> {
+    let profile = Profile::new()?;
+    for family in [
+        "provider",
+        "providers",
+        "credentials",
+        "token",
+        "tokens",
+        "settings",
+    ] {
+        let result = profile.cli(&[family, "set"])?;
+        assert!(result.stdout.is_empty());
+        let error = cli_error(result, 2, "usage");
+        let message =
+            format!("Unknown command: {family} set\nRun 'amplefile-native help' for usage.");
+        assert_eq!(error["error"]["message"], message);
+        assert!(error.get("receiptId").is_none());
+
+        let human = profile
+            .command(env!("CARGO_BIN_EXE_amplefile"))
+            .args([family, "set"])
+            .output()?;
+        assert_eq!(human.status.code(), Some(2));
+        assert!(human.stdout.is_empty());
+        assert_eq!(human.stderr, format!("{message}\n").as_bytes());
+    }
+    Ok(())
+}
+
+#[test]
+fn harness_probe_and_worktrees_have_distinct_read_and_act_envelopes() -> io::Result<()> {
+    let mut profile = Profile::new()?;
+    profile.pi()?;
+    profile.start()?;
+    let probe = profile.cli(&["harness", "probe", "--harness", "pi"])?;
+    assert!(probe.status.success() && probe.stderr.is_empty());
+    let probe: Value = serde_json::from_slice(&probe.stdout)?;
+    assert_eq!(probe["command"], "harness.probe");
+    assert_eq!(probe["data"]["harness"], "pi");
+    assert_eq!(probe["data"]["readiness"], "protocolReady");
+    assert!(probe.get("receiptId").is_none());
+
+    let folder = profile.success(&["connected-folders", "create", "--name", "Working Copies"])?;
+    let owner = field(&folder["connectedFolder"], "id");
+    let turn = profile.success(&[
+        "chat",
+        "send",
+        "--connected-folder",
+        owner,
+        "--harness",
+        "pi",
+        "--model",
+        "test/model",
+        "--new",
+        "--message",
+        "Hold child.",
+    ])?;
+    profile.wait_for_gate("child.started")?;
+    let task = field(&turn, "taskId");
+    let receipt = Uuid::new_v4().to_string();
+    let args = [
+        "worktrees",
+        "manage",
+        "--action",
+        "list",
+        "--connected-folder",
+        owner,
+        "--task",
+        task,
+        "--request-id",
+        &receipt,
+    ];
+    let listed = profile.cli(&args)?;
+    assert!(
+        listed.status.success() && listed.stderr.is_empty(),
+        "{listed:?}"
+    );
+    let listed: Value = serde_json::from_slice(&listed.stdout)?;
+    assert_eq!(
+        listed,
+        serde_json::json!({
+            "ok": true, "command": "worktrees.manage", "data": {"worktrees": []},
+            "receiptId": &receipt,
+        })
+    );
+    assert_eq!(profile.receipt(&receipt)?["receipt"]["outcome"], "ok");
+    let wrong_action = profile.cli(&[
+        "worktrees",
+        "manage",
+        "--action",
+        "archive",
+        "--connected-folder",
+        owner,
+        "--task",
+        task,
+    ])?;
+    assert!(
+        cli_error(wrong_action, 2, "usage")
+            .get("receiptId")
+            .is_none()
+    );
+    fs::write(profile.scratch.join("child.release"), "")?;
+    Ok(())
+}
+
+#[test]
+fn host_death_after_act_admission_names_the_receipt_to_recover() -> io::Result<()> {
+    let mut profile = Profile::new()?;
+    profile.pi()?;
+    profile.start()?;
+    let folder = profile.success(&["connected-folders", "create", "--name", "Interrupted"])?;
+    let owner = field(&folder["connectedFolder"], "id");
+    let turn = profile.success(&[
+        "chat",
+        "send",
+        "--connected-folder",
+        owner,
+        "--new",
+        "--harness",
+        "pi",
+        "--model",
+        "test/model",
+        "--message",
+        "Hold child.",
+    ])?;
+    profile.wait_for_gate("child.started")?;
+    let job = profile.success(&[
+        "jobs",
+        "start",
+        "--connected-folder",
+        owner,
+        "--task",
+        field(&turn, "taskId"),
+        "--command",
+        "sleep 5",
+    ])?;
+    let receipt = Uuid::new_v4().to_string();
+    let cli = profile
+        .command(env!("CARGO_BIN_EXE_amplefile"))
+        .args([
+            "jobs",
+            "output",
+            "--connected-folder",
+            owner,
+            "--job",
+            field(&job["job"], "jobId"),
+            "--wait",
+            "10",
+            "--request-id",
+            &receipt,
+            "--json",
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let admitted = loop {
+        if profile.receipt(&receipt)?["state"] == "accepted" {
+            break true;
+        }
+        if Instant::now() >= deadline {
+            break false;
+        }
+        thread::sleep(Duration::from_millis(25));
+    };
+    let mut engine = profile.process.take().expect("Started test host");
+    engine.kill()?;
+    engine.wait()?;
+    let output = cli.wait_with_output()?;
+    assert!(admitted, "The jobs output act was never admitted.");
+    let error = cli_error(output, 6, "unavailable");
+    assert_eq!(
+        error["error"]["message"],
+        format!(
+            "AmpleFile disconnected before answering act {receipt}. 'amplefile-native receipts show --id {receipt}' tells whether it ran."
+        )
+    );
+    profile.start()?;
+    assert_eq!(profile.receipt(&receipt)?["state"], "accepted");
+    fs::write(profile.scratch.join("child.release"), "")?;
+    Ok(())
+}

@@ -15,6 +15,7 @@ mod user_directories;
 pub use user_directories::linux_user_directories;
 mod open_target;
 pub mod system_trash;
+pub mod terminal;
 pub use open_target::OpenTarget;
 
 pub fn checked_name(name: &OsStr) -> io::Result<()> {
@@ -219,6 +220,8 @@ mod appearance_device;
 pub mod linux_file_manager;
 #[cfg(target_os = "linux")]
 pub mod linux_notifications;
+#[cfg(target_os = "linux")]
+pub mod linux_power;
 #[cfg(target_os = "linux")]
 mod window_buttons;
 pub use appearance_device::{DeviceAppearance, device_appearance};

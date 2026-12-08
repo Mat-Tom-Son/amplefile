@@ -17,11 +17,16 @@ GPUI prefers native Wayland when `WAYLAND_DISPLAY` is set. The released Linux ap
 
 ## Package and install
 
-The local package tools take a bundle produced by `local_candidate`. `local_rpm` writes the Fedora RPM. `local_linux_package` creates a DEB or AppImage using the tools documented with the package checks. Keep a local build's complete bundle and companion helpers together. [Build and package verification](../benchmarks/native/packages/README.md)
+The local package tools take a bundle produced by `local_candidate`. `local_rpm` writes the Fedora RPM. `local_linux_package` creates a DEB or AppImage using the tools documented with the package checks. Keep a local build's complete bundle and companion helpers together. The RPM and DEB declare a Mesa Vulkan driver for software rendering, XDG Desktop Portal and libsecret. GNOME Keyring is a recommended Secret Service implementation. The packages recommend Tesseract and English language data for offline OCR. The document reader can still index supported embedded text without OCR. [Build and package verification](../benchmarks/native/packages/README.md)
 
 Install a local RPM on a machine or package-test root you intend to use for the preview. On a Fedora desktop, open **AmpleFile Rust Development** from the launcher. Launch an AppImage from a stable path and use **Settings → Command Line** to add its preview command to Terminal. File Reveal and the chooser register the stable AppImage launcher for later activation. Settings → File Manager offers the preview's desktop integrations. Package installation leaves existing folder defaults and the released launcher in place.
 
 Before uninstalling the preview package or removing its AppImage, turn off its integrations and remove its Terminal link in Settings. Removing a package does not clean up those per-user desktop registrations and links. Application state and ordinary Connected Folder files remain on disk.
+
+On Linux, **Open Terminal Here** prefers the default configured with
+`xdg-terminal-exec`. If there is no default, it tries `TERMINAL` and then
+installed terminals. `TERMINAL` can name an executable and arguments, for
+example `wezterm start`.
 
 ## Compare with Linux 0.4.1
 

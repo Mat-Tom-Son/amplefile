@@ -113,9 +113,13 @@ impl Server {
         selector: String,
         act: FolderAct,
         parent: Option<Uuid>,
+        surface: crate::Surface,
     ) -> io::Result<Value> {
         let registry = Registry::load(&self.root)?;
-        let f = registry.select(&selector)?;
+        let f = match surface {
+            crate::Surface::Cli => crate::select_cli_folder(&registry, &selector)?,
+            _ => registry.select(&selector)?,
+        };
         if !(matches!(act, FolderAct::UnregisterFolder) && f.location.storage == "linked") {
             let _ = Registry::repair_identity(&self.root, f);
         }

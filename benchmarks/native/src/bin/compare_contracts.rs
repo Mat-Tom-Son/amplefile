@@ -43,6 +43,9 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
                     "errorCode",
                     "errorMessage",
                     "helpTextSha256",
+                    "helpTopic",
+                    "helpText",
+                    "humanText",
                     "stream",
                     "command",
                     "envelope",
@@ -56,6 +59,21 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
                             if s.get(f) != t.get(f) {
                                 differences.push(format!("{key}.{f}"))
                             }
+                        }
+                    } else if let (Some(expected), Some(actual)) =
+                        (v[key].as_str(), w[key].as_str())
+                    {
+                        let line = expected
+                            .split_inclusive('\n')
+                            .zip(actual.split_inclusive('\n'))
+                            .position(|(a, b)| a != b)
+                            .unwrap_or_else(|| {
+                                expected.lines().count().min(actual.lines().count())
+                            });
+                        if matches!(key, "helpText" | "humanText" | "errorMessage") {
+                            differences.push(format!("{key}: line {}", line + 1));
+                        } else {
+                            differences.push(key.into());
                         }
                     } else {
                         differences.push(key.into());

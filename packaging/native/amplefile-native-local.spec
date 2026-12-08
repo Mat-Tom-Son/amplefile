@@ -4,15 +4,20 @@
 Name:           amplefile-native-local
 Version:        %{candidate_version}
 Release:        %{candidate_revision}.%{candidate_id}
-Summary:        Local native development build of the AmpleFile file manager
+Summary:        AmpleFile Rust Development file manager
+URL:            https://amplefile.com
+Packager:       Mat-Tom-Son
 License:        MIT AND Apache-2.0
 Source0:        native-payload.tar
 BuildArch:      x86_64
 Requires:       vulkan-loader
+Requires:       mesa-vulkan-drivers
 Requires:       libsecret
-Requires:       tesseract-libs
-Requires:       tesseract-langpack-eng
 Requires:       xdg-utils
+Requires:       xdg-desktop-portal
+Recommends:     gnome-keyring
+Recommends:     tesseract-libs
+Recommends:     tesseract-langpack-eng
 Recommends:     poppler-utils
 Recommends:     udisks2
 
@@ -30,5 +35,5 @@ tar -xf "%{SOURCE0}" -C "%{buildroot}"
 /opt/amplefile-native-local
 %{_bindir}/amplefile-native
 %{_datadir}/applications/com.amplefile.desktop.rust-development.desktop
-%{_datadir}/icons/hicolor/256x256/apps/com.amplefile.desktop.rust-development.png
+%{_datadir}/icons/hicolor/*/apps/com.amplefile.desktop.rust-development.*
 %license %{_licensedir}/amplefile-native-local/LICENSE

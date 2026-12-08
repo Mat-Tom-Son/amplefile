@@ -510,3 +510,53 @@ fn agent_act_lane_refuses_deleting_a_chat_waiting_for_a_person() -> io::Result<(
     );
     Ok(())
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn sigterm_during_an_active_turn_preserves_the_turn_and_refuses_replay_after_restart()
+-> io::Result<()> {
+    let profile = Profile::new()?;
+    let mut session = profile.launch()?;
+    let folder = profile.register(&session.host)?;
+    let turn = profile.start(&session.host, &folder)?;
+    let id = turn.request.id;
+    let prompt = &turn.request.prompt;
+    until("the Worker receiving the accepted prompt", || {
+        (profile.prompts(prompt) == 1).then_some(())
+    })?;
+    assert_eq!(session.host.get(id)?.status, TurnStatus::Running);
+    assert_eq!(profile.user_messages(prompt), 1);
+
+    let pid = session
+        .child
+        .id()
+        .try_into()
+        .expect("Engine PID fits pid_t");
+    if unsafe { libc::kill(pid, libc::SIGTERM) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let status = until("the signalled Engine to retire", || {
+        session.child.try_wait().unwrap()
+    })?;
+    assert!(status.success(), "Engine exited with {status}");
+    assert!(!profile.state.join("native-host/cli-session").exists());
+
+    let restarted = profile.launch()?;
+    let host = &restarted.host;
+    let recovered = host.get(id)?;
+    assert_eq!(recovered.status, TurnStatus::Stopped);
+    assert!(recovered.user_message_persisted);
+    assert_eq!(recovered.request.prompt, *prompt);
+    let receipt = host.receipt(Uuid::new_v4(), id)?;
+    assert_eq!(receipt["state"], "ok");
+    assert_eq!(receipt["command"], "chat.send");
+
+    let replay = host
+        .start_worker(turn.request.clone(), &folder)
+        .expect_err("An already accepted turn must not be dispatched again");
+    assert_eq!(replay.kind(), io::ErrorKind::AlreadyExists);
+    assert_eq!(host.list(Some(CHAT))?.len(), 1);
+    assert_eq!(profile.user_messages(prompt), 1);
+    assert_eq!(profile.prompts(prompt), 1);
+    Ok(())
+}
