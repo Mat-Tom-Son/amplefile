@@ -866,8 +866,8 @@ fn live_parent_attributes_collaboration_lifecycle_automations_and_jobs() -> io::
             "@result.json",
         ],
     )?;
-    assert!(report["result"]["envelope"]["summary"].as_str() == Some(&summary));
-    assert_eq!(report["result"]["envelope"]["data"], result_data);
+    assert!(report["result"]["summary"].as_str() == Some(&summary));
+    assert_eq!(report["result"]["data"], result_data);
     let job = attributed(
         &profile,
         task,
@@ -1097,7 +1097,7 @@ fn receipt_flags_canonicalize_uuid_spelling_before_admission_and_lookup() -> io:
         "--request-id",
         &spaced,
     ])?;
-    for spelling in [&uppercase, &spaced, &uppercase.replace('-', "")] {
+    for spelling in [&uppercase, &spaced] {
         let receipt = profile.receipt(spelling)?;
         assert_eq!(receipt["requestId"], id);
         assert_eq!(receipt["state"], "ok");
@@ -1114,6 +1114,7 @@ fn receipt_flags_canonicalize_uuid_spelling_before_admission_and_lookup() -> io:
     let folders = profile.success(&["connected-folders", "list"])?;
     assert_eq!(folders["total"], 1);
     for invalid in [
+        uppercase.replace('-', ""),
         "anything".to_owned(),
         "settings:".to_owned(),
         format!("work-ui:{}", "x".repeat(256)),
@@ -1273,5 +1274,231 @@ fn agent_defaults_follow_the_current_conversation() -> io::Result<()> {
     let aborted = profile.success(&["agent", "abort"])?;
     assert_eq!(aborted["conversationId"], new_chat);
     assert_eq!(aborted["aborted"], true);
+    Ok(())
+}
+
+#[test]
+fn waits_bound_the_follow_and_resuming_can_return_the_result() -> io::Result<()> {
+    let mut profile = Profile::new()?;
+    profile.pi()?;
+    profile.start()?;
+    let sent = profile.success(&[
+        "agent",
+        "send",
+        "--harness",
+        "pi",
+        "--model",
+        "test/model",
+        "--message",
+        "Hold parent.",
+    ])?;
+    profile.wait_for_gate("parent.started")?;
+    let task = field(&sent, "taskId");
+    let timeout = cli_error(
+        profile.cli(&["agent", "wait", "--task", task, "--timeout", "1"])?,
+        7,
+        "timeout",
+    );
+    assert_eq!(
+        timeout["error"]["message"],
+        "agent wait timed out after 1s. Run the same wait again to keep following the work."
+    );
+    assert!(timeout.get("receiptId").is_none());
+    fs::write(profile.scratch.join("parent.release"), "")?;
+    let result = profile.success(&["agent", "wait", "--task", task])?;
+    assert_eq!(result["task"]["taskId"], task);
+    assert_eq!(result["task"]["state"], "succeeded");
+
+    for mut args in [
+        vec!["chat", "wait", "--connected-folder", "Test", "--task", task],
+        vec!["agent", "wait", "--task", task],
+        vec![
+            "automations",
+            "wait",
+            "--automation",
+            "Test",
+            "--run",
+            "Test",
+        ],
+    ] {
+        args.extend(["--timeout", "2592001"]);
+        let error = cli_error(profile.cli(&args)?, 2, "usage");
+        assert_eq!(
+            error["error"]["message"],
+            "--timeout must be an integer between 1 and 2592000 seconds."
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn read_and_act_output_report_receipts_and_neutralize_controls() -> io::Result<()> {
+    let mut profile = Profile::new()?;
+    let cli = || profile.command(env!("CARGO_BIN_EXE_amplefile"));
+    let output = cli().args(["--json"]).output()?;
+    assert!(output.status.success() && output.stderr.is_empty());
+    let raw = String::from_utf8(output.stdout).unwrap();
+    let help: Value = serde_json::from_str(&raw)?;
+    assert!(raw.lines().count() > 3);
+    assert_eq!(help["command"], "help");
+
+    let output = cli().args(["agent", "status", "--json"]).output()?;
+    let unavailable = cli_error(output, 6, "unavailable");
+    assert_eq!(
+        unavailable["error"]["message"],
+        "Open AmpleFile to run this command. Act commands need the AmpleFile app running."
+    );
+    let outside = cli().arg("context").output()?;
+    assert!(outside.status.success() && outside.stderr.is_empty());
+    assert!(String::from_utf8_lossy(&outside.stdout).ends_with("Connected Folder: none\n"));
+
+    profile.start()?;
+    let folder = profile.success(&["connected-folders", "create", "--name", "Test"])?;
+    let id = field(&folder["connectedFolder"], "id");
+    let receipt = Uuid::new_v4().to_string();
+    let path = "Name\u{202e}Here";
+    let output = profile
+        .command(env!("CARGO_BIN_EXE_amplefile"))
+        .args([
+            "files",
+            "mkdir",
+            "--connected-folder",
+            id,
+            "--path",
+            path,
+            "--request-id",
+            &receipt,
+        ])
+        .output()?;
+    assert!(output.status.success() && output.stderr.is_empty());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!("Created folder Name\u{fffd}Here in Test [{id}].\nReceipt: {receipt}\n")
+    );
+    assert_eq!(profile.receipt(&receipt)?["receipt"]["outcome"], "ok");
+    Ok(())
+}
+
+#[test]
+fn a_transport_deadline_preserves_the_act_receipt_for_recovery() -> io::Result<()> {
+    let mut profile = Profile::new()?;
+    profile.pi()?;
+    profile.start()?;
+    let folder = profile.success(&["connected-folders", "create", "--name", "Deadline"])?;
+    let owner = field(&folder["connectedFolder"], "id");
+    let turn = profile.success(&[
+        "chat",
+        "send",
+        "--connected-folder",
+        owner,
+        "--new",
+        "--harness",
+        "pi",
+        "--model",
+        "test/model",
+        "--message",
+        "Hold child.",
+    ])?;
+    let task = field(&turn, "taskId");
+    profile.wait_for_gate("child.started")?;
+    let job = profile.success(&[
+        "jobs",
+        "start",
+        "--connected-folder",
+        owner,
+        "--task",
+        task,
+        "--command",
+        "sleep 4; printf 'output after timeout\n'",
+    ])?;
+    let job = field(&job["job"], "jobId");
+    let request_id = Uuid::new_v4().to_string();
+    let output = profile
+        .command(env!("CARGO_BIN_EXE_amplefile"))
+        .env("AMPLEFILE_CLI_TIMEOUT_MS", "120")
+        .args([
+            "jobs",
+            "output",
+            "--connected-folder",
+            owner,
+            "--job",
+            job,
+            "--wait",
+            "10",
+            "--request-id",
+            &request_id,
+            "--json",
+        ])
+        .output()?;
+    let timeout = cli_error(output, 124, "timeout");
+    assert_eq!(
+        timeout["error"]["message"],
+        format!(
+            "AmpleFile did not answer act {request_id} within 120 ms. 'amplefile-native receipts show --id {request_id}' tells whether it ran."
+        )
+    );
+    assert!(timeout.get("receiptId").is_none());
+    let deadline = Instant::now() + Duration::from_secs(12);
+    while profile.receipt(&request_id)?["state"] != "ok" {
+        assert!(Instant::now() < deadline, "The timed-out act never settled");
+        thread::sleep(Duration::from_millis(100));
+    }
+    fs::write(profile.scratch.join("child.release"), "")?;
+    Ok(())
+}
+
+#[test]
+fn message_file_opening_and_validation_use_the_shim_exit_codes() -> io::Result<()> {
+    let mut profile = Profile::new()?;
+    profile.start()?;
+    fs::write(profile.scratch.join("invalid-utf8"), [0xff])?;
+    let oversized = fs::File::create(profile.scratch.join("oversized"))?;
+    oversized.set_len(16 * 1024 * 1024 + 1)?;
+    for (path, exit, code, message) in [
+        ("missing", 1, "failure", "No such file or directory"),
+        (
+            "home",
+            2,
+            "usage",
+            "--message-file must name a regular file.",
+        ),
+        ("invalid-utf8", 2, "usage", "--message-file must be UTF-8."),
+        (
+            "oversized",
+            2,
+            "usage",
+            "--message-file exceeds 16777216 bytes.",
+        ),
+    ] {
+        let failure = cli_error(
+            profile.cli(&["agent", "send", "--message-file", path])?,
+            exit,
+            code,
+        );
+        assert!(field(&failure["error"], "message").starts_with(message));
+        assert!(failure.get("receiptId").is_none());
+    }
+    profile.pi()?;
+    fs::write(profile.scratch.join("-"), "Use the file named dash.")?;
+    let sent = profile.success(&[
+        "agent",
+        "send",
+        "--harness",
+        "pi",
+        "--model",
+        "test/model",
+        "--message-file",
+        "-",
+    ])?;
+    profile.success(&[
+        "agent",
+        "wait",
+        "--task",
+        field(&sent, "taskId"),
+        "--timeout",
+        "10",
+    ])?;
+    let result = profile.success(&["agent", "result"])?;
+    assert_eq!(result["messages"][0]["content"], "Use the file named dash.");
     Ok(())
 }

@@ -231,6 +231,19 @@ pub enum Command {
     Shutdown,
 }
 impl Command {
+    pub fn cli_receipt_id(&self) -> Option<Uuid> {
+        match self {
+            Self::EngineOperation { id, .. }
+            | Self::Management { id, .. }
+            | Self::Receipt { id, .. }
+            | Self::Requests { id, .. }
+            | Self::Register { id, .. }
+            | Self::FolderAct { id, .. }
+            | Self::Conversation { id, .. } => Some(*id),
+            _ => None,
+        }
+    }
+
     pub fn available_to_cli(&self) -> bool {
         if let Self::Management { act, .. } = self
             && act.window_only()

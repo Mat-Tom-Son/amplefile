@@ -85,6 +85,37 @@ pub enum ConversationAct {
     },
 }
 impl ConversationAct {
+    pub(crate) fn has_text_file(&self) -> bool {
+        matches!(
+            self,
+            Self::Report {
+                summary: ActText::File { .. },
+                ..
+            } | Self::Ask {
+                question: ActText::File { .. },
+                ..
+            } | Self::Answer {
+                answer: ActText::File { .. },
+                ..
+            }
+        )
+    }
+
+    pub(crate) fn resolve_text_files(&mut self) -> io::Result<()> {
+        use amplefile_engine::limits::{ANSWER_BYTES, QUESTION_BYTES, SUMMARY_BYTES};
+        let (source, flag, noun, limit) = match self {
+            Self::Report { summary, .. } => {
+                (summary, "--summary-file", "A result summary", SUMMARY_BYTES)
+            }
+            Self::Ask { question, .. } => {
+                (question, "--question-file", "A question", QUESTION_BYTES)
+            }
+            Self::Answer { answer, .. } => (answer, "--answer-file", "An answer", ANSWER_BYTES),
+            _ => return Ok(()),
+        };
+        source.resolve_file(flag, noun, limit)
+    }
+
     pub fn name(&self, agent: bool) -> &'static str {
         match self {
             Self::Copy { .. } => "chat.copy",
@@ -659,17 +690,12 @@ impl Server {
                 respondent,
                 asynchronous,
             } => {
-                let question = question.resolve(
-                    "--question-file",
-                    amplefile_engine::limits::QUESTION_BYTES,
-                    "Question text can be at most 4 MiB.",
-                )?;
                 let asked = self.engine.ask_with_options(
                     id,
                     scope,
                     task,
                     amplefile_engine::QuestionInput {
-                        text: &question,
+                        text: question.inline()?,
                         options: &options,
                         respondent: &respondent,
                         asynchronous,
@@ -688,16 +714,13 @@ impl Server {
                 json!({"taskId":task,"redirectedToPerson":respondent=="parent" && asked["respondent"]=="person","question":question_ref(&asked),"request":request})
             }
             ConversationAct::Answer { question, answer } => {
-                let answer = answer.resolve(
-                    "--answer-file",
-                    amplefile_engine::limits::ANSWER_BYTES,
-                    "Answer text can be at most 4 MiB.",
-                )?;
                 let _fence = self
                     .work_fence
                     .read()
                     .map_err(|_| io::Error::other("Active work reservation unavailable"))?;
-                let turn = self.engine.answer_or_queue(id, scope, &question, &answer)?;
+                let turn = self
+                    .engine
+                    .answer_or_queue(id, scope, &question, answer.inline()?)?;
                 let (asked, detail) = self.engine.answered_question(scope, &question)?;
                 let mut request = request_ref(&detail, scope);
                 request["openQuestions"] = self
@@ -722,12 +745,40 @@ impl Server {
                 data,
                 data_file,
             } if !agent => {
-                let summary = summary.resolve(
-                    "--summary-file",
-                    amplefile_engine::limits::SUMMARY_BYTES,
-                    "Result summary can be at most 4 MiB.",
-                )?;
-                let mut envelope = json!({"summary":summary,"outcome":outcome,"files":files});
+                let task_id = task.to_string();
+                let detail = self.engine.request(&task_id).map_err(|error| {
+                    if error.kind() == io::ErrorKind::NotFound {
+                        conflict("That task does not belong to a request on record.")
+                    } else {
+                        error
+                    }
+                })?;
+                let record = &detail["record"];
+                if record["owner"]["connectedFolderId"].as_str() != scope {
+                    return Err(conflict(
+                        "That task belongs to another Connected Folder's turn.",
+                    ));
+                }
+                if record["turns"]
+                    .as_array()
+                    .and_then(|turns| turns.last())
+                    .and_then(|turn| turn["taskId"].as_str())
+                    != Some(task_id.as_str())
+                {
+                    return Err(conflict(
+                        "That task is an older turn of its request; use the turn that is running now.",
+                    ));
+                }
+                if !self.engine.accepting_parent(task) {
+                    return Err(conflict(
+                        "That task's turn is stopping or has already finished.",
+                    ));
+                }
+
+                let mut envelope = json!({"summary":summary.inline()?,"outcome":outcome});
+                if !files.is_empty() {
+                    envelope["files"] = json!(files);
+                }
                 if let Some(data) = data_file
                     .as_deref()
                     .map(cli_input::result_data)
@@ -736,7 +787,17 @@ impl Server {
                 {
                     envelope["data"] = data;
                 }
-                json!({"result":self.engine.report(id,scope,task,envelope)?})
+                let result = self.engine.report(id, scope, task, envelope)?;
+                let detail = self.engine.request(&task_id)?;
+                let mut request = request_ref(&detail["record"], scope);
+                request["openQuestions"] = open_questions(&detail).into();
+                json!({
+                    "connectedFolder": f.map(folder_ref),
+                    "taskId": task,
+                    "resultId": result["resultId"],
+                    "result": result["envelope"],
+                    "request": request,
+                })
             }
             ConversationAct::Handoff {
                 files,

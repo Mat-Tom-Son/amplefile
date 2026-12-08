@@ -30,18 +30,18 @@ mod computer_control;
 pub mod folder_setup;
 mod pictures;
 pub use computer_control::ComputerControlAction;
+mod automation_proposals;
+mod automation_settings;
 mod ledger;
 mod lineage;
 mod login_environment;
 mod management;
-mod automation_proposals;
-mod automation_settings;
 mod receipt_journal;
-mod templates;
 mod suggestions;
-pub use suggestions::FolderSuggestions;
+mod templates;
 use ledger::Ledger;
 pub use management::ManagementAct;
+pub use suggestions::FolderSuggestions;
 pub use wire::{ReceiptError, Surface};
 
 use amplefile_engine::{Engine, TurnRecord, TurnRequest};
@@ -67,6 +67,47 @@ use uuid::Uuid;
 use wire::{Command, Request, Response};
 
 const IO_TIMEOUT: Duration = Duration::from_secs(15);
+
+#[derive(Debug)]
+pub struct CliTransportTimeout(String);
+
+impl std::fmt::Display for CliTransportTimeout {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for CliTransportTimeout {}
+
+fn cli_transport_error(error: io::Error, timeout: Duration, receipt: Option<Uuid>) -> io::Error {
+    let timeout_ms = timeout.as_millis();
+    let hint = |id| format!("'amplefile-native receipts show --id {id}' tells whether it ran.");
+    match (error.kind(), receipt) {
+        (io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut, Some(id)) => io::Error::new(
+            io::ErrorKind::TimedOut,
+            CliTransportTimeout(format!(
+                "AmpleFile did not answer act {id} within {timeout_ms} ms. {}",
+                hint(id)
+            )),
+        ),
+        (io::ErrorKind::UnexpectedEof | io::ErrorKind::ConnectionReset, Some(id)) => {
+            io::Error::new(
+                io::ErrorKind::NotConnected,
+                format!(
+                    "AmpleFile disconnected before answering act {id}. {}",
+                    hint(id)
+                ),
+            )
+        }
+        (io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut, None) => io::Error::new(
+            io::ErrorKind::TimedOut,
+            CliTransportTimeout(format!(
+                "AmpleFile did not answer within {timeout_ms} ms. Open AmpleFile and check for a dialog, then try again."
+            )),
+        ),
+        _ => error,
+    }
+}
 
 fn private_directory(path: &Path) -> io::Result<()> {
     match fs::DirBuilder::new().mode(0o700).create(path) {
@@ -121,6 +162,7 @@ impl Endpoint {
 pub struct HostClient {
     parent: Option<String>,
     receipt_warning: Option<fn()>,
+    cli_timeout: Option<Duration>,
     socket: PathBuf,
     token: String,
 }
@@ -139,7 +181,13 @@ impl HostClient {
         Self::attach(root, "session")
     }
     pub fn connect_cli(root: &Path) -> io::Result<Self> {
-        Self::attach(root, "cli-session")
+        Self::connect_cli_with_timeout(root, Duration::from_secs(1800))
+    }
+    pub fn connect_cli_with_timeout(root: &Path, timeout: Duration) -> io::Result<Self> {
+        let mut client = Self::client_for(root, "cli-session")?;
+        client.cli_timeout = Some(timeout);
+        client.call::<()>(Command::Ping)?;
+        Ok(client)
     }
     /// A vendor's MCP process may call tools for its one live turn.
     pub fn for_harness(root: &Path, token: &str) -> io::Result<Self> {
@@ -154,6 +202,7 @@ impl HostClient {
             token: token.to_owned(),
             parent: None,
             receipt_warning: None,
+            cli_timeout: None,
         })
     }
     fn attach(root: &Path, name: &str) -> io::Result<Self> {
@@ -169,6 +218,7 @@ impl HostClient {
             token,
             parent: None,
             receipt_warning: None,
+            cli_timeout: None,
         })
     }
     /// File windows are disposable on Linux. The Engine keeps an explicitly
@@ -239,11 +289,12 @@ impl HostClient {
             let timeout = if matches!(&command, Command::DesktopBackgrounded { .. }) {
                 Duration::from_millis(600)
             } else {
-                Duration::from_secs(120)
+                self.cli_timeout.unwrap_or(Duration::from_secs(120))
             };
             stream.set_read_timeout(Some(timeout))?;
         }
         stream.set_write_timeout(Some(IO_TIMEOUT))?;
+        let receipt = command.cli_receipt_id();
         wire::write(
             &mut stream,
             &Request {
@@ -252,7 +303,11 @@ impl HostClient {
                 command,
             },
         )?;
-        let response = wire::read::<Response>(&mut stream)?;
+        let response =
+            wire::read::<Response>(&mut stream).map_err(|error| match self.cli_timeout {
+                Some(timeout) => cli_transport_error(error, timeout, receipt),
+                None => error,
+            })?;
         if matches!(response, Response::ValueWithReceiptWarning(_))
             && let Some(handler) = self.receipt_warning
         {
@@ -342,8 +397,20 @@ impl HostClient {
         })
     }
 
-    pub fn set_model_reasoning(&self, scope: String, chat: Option<String>, expected: amplefile_engine::ModelChoice, level: String) -> io::Result<()> {
-        self.call(Command::SetModelReasoning { id: Uuid::new_v4(), scope, chat, expected, level })
+    pub fn set_model_reasoning(
+        &self,
+        scope: String,
+        chat: Option<String>,
+        expected: amplefile_engine::ModelChoice,
+        level: String,
+    ) -> io::Result<()> {
+        self.call(Command::SetModelReasoning {
+            id: Uuid::new_v4(),
+            scope,
+            chat,
+            expected,
+            level,
+        })
     }
     pub fn window_action(&self, action: WindowAction) -> io::Result<serde_json::Value> {
         self.window_action_with_id(Uuid::new_v4(), action)
@@ -387,8 +454,11 @@ impl HostClient {
             surface: Surface::Popover,
         })
     }
-    pub fn child_chats(&self, folders:Vec<String>)->io::Result<Vec<amplefile_engine::ChildChat>> {
-        self.call(Command::ChildChats{folders})
+    pub fn child_chats(
+        &self,
+        folders: Vec<String>,
+    ) -> io::Result<Vec<amplefile_engine::ChildChat>> {
+        self.call(Command::ChildChats { folders })
     }
     pub fn list_agent(&self) -> io::Result<Vec<TurnRecord>> {
         self.call(Command::ListAgent)
@@ -678,7 +748,15 @@ impl Server {
             Command::AnswerInteraction{turn,interaction,answers}=>Response::from_result(self.engine.answer_interaction(turn,&interaction,answers)),
             Command::ChildChats{folders}=>Response::from_result(self.engine.child_chats(&folders)),
             Command::ListAgent=>Response::from_result(self.engine.list(None).map(|all|all.into_iter().filter(|r|r.is_agent).collect::<Vec<_>>())),
-            Command::Conversation{id,selector,mut act,surface,reader,parent}=>self.perform_attributed(id,act.name(selector.is_none()),surface,parent.as_deref().or(reader.as_deref()),|task|{
+            Command::Conversation{id,selector,mut act,surface,reader,parent}=>{
+                let name = act.name(selector.is_none());
+                if act.has_text_file()
+                    && let Err(response) = ledger::preflight(&self.ledger, id, name, surface, || act.resolve_text_files())
+                {
+                    return response;
+                }
+                self.perform_attributed(id,name,surface,parent.as_deref().or(reader.as_deref()),|task|{
+
                 match &mut act {
                     ConversationAct::Send { parent, .. } if task.is_some() => *parent = task,
                     ConversationAct::Copy { agent_parent, .. } if task.is_some() => *agent_parent = task,
@@ -696,7 +774,8 @@ impl Server {
                     self.engine.note_child_read(&task.to_string(), &child, result)?;
                 }
                 Ok(data)
-            }),
+            })
+            },
             Command::HarnessTool {id, task, name, arguments} => {
                 if name.is_empty() || name.len()>96 || !name.bytes().all(|b|b.is_ascii_lowercase() || b.is_ascii_digit() || b==b'_') {
                     return Response::from_result::<()>(Err(io::Error::new(io::ErrorKind::InvalidInput, "Unknown harness tool.")));
@@ -1033,11 +1112,13 @@ fn serve_with_owner(root: &Path, desktop_lease: Option<Arc<fs::File>>) -> io::Re
     if let Some(lease) = desktop_lease.clone() {
         let owner = Arc::downgrade(&server);
         let socket = endpoint.socket.clone();
-        thread::Builder::new().name("amplefile-desktop-lifetime".into()).spawn(move || {
-            if let Err(error) = desktop_lifetime::watch(owner, &lease, &socket) {
-                eprintln!("Could not observe the desktop session: {error}");
-            }
-        })?;
+        thread::Builder::new()
+            .name("amplefile-desktop-lifetime".into())
+            .spawn(move || {
+                if let Err(error) = desktop_lifetime::watch(owner, &lease, &socket) {
+                    eprintln!("Could not observe the desktop session: {error}");
+                }
+            })?;
     }
     // Blocking accept lets an idle Engine sleep without a polling timer.
     let accepted = loop {

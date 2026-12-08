@@ -1,12 +1,10 @@
-use super::{Output, ReceiptId, client, invalid, read_prompt};
+use super::{Output, ReceiptId, client, invalid};
 use amplefile_engine::Harness;
 use amplefile_host::{ActText, ConversationAct, Selection, Surface};
 use clap::{Args, Subcommand};
 use std::{
-    io,
+    io::{self, Read},
     path::{Path, PathBuf},
-    thread,
-    time::{Duration, Instant},
 };
 use uuid::Uuid;
 #[derive(Args)]
@@ -50,10 +48,28 @@ impl Prompt {
     fn read(self) -> io::Result<String> {
         match self.message {
             Some(text) => Ok(text),
-            None => read_prompt(self.message_file.expect("clap requires a message")),
+            None => read_message_file(self.message_file.expect("clap requires a message")),
         }
     }
 }
+fn read_message_file(path: PathBuf) -> io::Result<String> {
+    const MAX: usize = 16 * 1024 * 1024;
+    let from_file = |error: io::Error| io::Error::other(error.to_string());
+    if !std::fs::metadata(&path).map_err(from_file)?.is_file() {
+        return Err(invalid("--message-file must name a regular file."));
+    }
+    let mut content = Vec::new();
+    std::fs::File::open(path)
+        .map_err(from_file)?
+        .take(MAX as u64 + 1)
+        .read_to_end(&mut content)
+        .map_err(from_file)?;
+    if content.len() > MAX {
+        return Err(invalid("--message-file exceeds 16777216 bytes."));
+    }
+    String::from_utf8(content).map_err(|_| invalid("--message-file must be UTF-8."))
+}
+
 #[derive(Subcommand)]
 pub enum Chat {
     Copy {
@@ -131,7 +147,7 @@ pub enum Chat {
         prompt: Prompt,
     },
     Send {
-        #[arg(long = "attach")]
+        #[arg(skip)]
         attachments: Vec<String>,
         #[command(flatten)]
         scope: Scope,
@@ -169,7 +185,7 @@ pub enum Chat {
         connected_folder: Option<String>,
         #[arg(long)]
         task: String,
-        #[arg(long, default_value_t = 300)]
+        #[arg(long, default_value_t = super::wait::DEFAULT_SECONDS, value_parser = super::wait::seconds)]
         timeout: u64,
     },
     Abort {
@@ -306,7 +322,7 @@ pub enum Agent {
         parent_task: Option<String>,
         #[arg(long)]
         task: String,
-        #[arg(long, default_value_t = 300)]
+        #[arg(long, default_value_t = super::wait::DEFAULT_SECONDS, value_parser = super::wait::seconds)]
         timeout: u64,
     },
     Abort {
@@ -334,8 +350,6 @@ pub enum Agent {
         question_file: Option<PathBuf>,
         #[arg(long = "option")]
         options: Vec<String>,
-        #[arg(long, default_value = "person")]
-        to: String,
     },
     Answer {
         #[arg(long)]
@@ -431,7 +445,6 @@ pub fn agent(root: &Path, agent: Agent) -> io::Result<Output> {
             question,
             question_file,
             options,
-            to,
         } => Chat::Ask {
             parent_task,
             asynchronous,
@@ -440,7 +453,7 @@ pub fn agent(root: &Path, agent: Agent) -> io::Result<Output> {
             question,
             question_file,
             options,
-            to,
+            to: "person".into(),
         },
         Agent::Answer {
             parent_task,
@@ -462,7 +475,8 @@ fn act_text(text: Option<String>, file: Option<PathBuf>) -> io::Result<ActText> 
     match (text, file) {
         (Some(text), None) => Ok(ActText::Inline(text)),
         (None, Some(path)) => Ok(ActText::File {
-            path: std::path::absolute(path)?,
+            cwd: std::env::current_dir()?,
+            path,
         }),
         _ => Err(invalid("Provide exactly one text source.")),
     }
@@ -523,7 +537,7 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
             parent_task: _,
         } => {
             let prompt = match message_file {
-                Some(file) => Some(read_prompt(file)?),
+                Some(file) => Some(read_message_file(file)?),
                 None => message,
             };
             (
@@ -553,7 +567,7 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
             };
             let data = client(root)?.with_parent(parent).engine_operation(
                 id,
-                scope.connected_folder.as_deref(),
+                scope.connected_folder.as_deref().map(str::trim),
                 op,
             )?;
             return Ok(Output::act("chat.compact", id, data));
@@ -607,9 +621,9 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
             return wait(
                 root,
                 agent,
-                connected_folder.as_deref(),
+                connected_folder.as_deref().map(str::trim),
                 task,
-                Duration::from_secs(timeout),
+                timeout,
                 parent_task.as_deref(),
             );
         }
@@ -637,9 +651,9 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
             parent_task: _,
             new,
         } => (
-                use_current: agent && !new,
             scope,
             ConversationAct::Send {
+                use_current: agent && !new,
                 attachments,
                 caller_cwd: Some(std::env::current_dir()?),
                 chat: conversation,
@@ -766,7 +780,7 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
     let name = act.name(agent);
     let result = client(root)?.with_parent(parent).conversation_for(
         id,
-        scope.connected_folder.as_deref(),
+        scope.connected_folder.as_deref().map(str::trim),
         act,
         Surface::Cli,
         reader.as_deref(),
@@ -778,12 +792,12 @@ fn wait(
     agent: bool,
     folder: Option<&str>,
     task: String,
-    timeout: Duration,
+    timeout: u64,
     reader: Option<&str>,
 ) -> io::Result<Output> {
     check_scope(agent, folder)?;
     let host = client(root)?;
-    let start = Instant::now();
+    let wait = super::wait::Wait::new(if agent { "agent" } else { "chat" }, timeout);
     let status_name = if agent { "agent.status" } else { "chat.status" };
     let result_name = if agent { "agent.result" } else { "chat.result" };
     loop {
@@ -819,12 +833,6 @@ fn wait(
                 ));
             }
         }
-        if start.elapsed() >= timeout {
-            return Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                "Timed out waiting for the turn.",
-            ));
-        }
-        thread::sleep(Duration::from_millis(250).min(timeout.saturating_sub(start.elapsed())));
+        wait.pause()?;
     }
 }

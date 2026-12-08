@@ -11,7 +11,7 @@ use std::{
 #[serde(untagged)]
 pub enum ActText {
     Inline(String),
-    File { path: PathBuf },
+    File { cwd: PathBuf, path: PathBuf },
 }
 
 impl From<String> for ActText {
@@ -30,7 +30,13 @@ fn invalid(message: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message.into())
 }
 
-fn read(path: &Path, flag: &str, limit: usize, too_long: &str) -> io::Result<String> {
+fn read(
+    absolute: &Path,
+    path: &Path,
+    flag: &str,
+    limit: usize,
+    too_long: &str,
+) -> io::Result<String> {
     let unreadable = |error: io::Error| {
         io::Error::new(
             error.kind(),
@@ -44,7 +50,7 @@ fn read(path: &Path, flag: &str, limit: usize, too_long: &str) -> io::Result<Str
     use rustix::fs::{Mode, OFlags, open};
     let file = File::from(
         open(
-            path,
+            absolute,
             OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NONBLOCK,
             Mode::empty(),
         )
@@ -71,12 +77,15 @@ fn read(path: &Path, flag: &str, limit: usize, too_long: &str) -> io::Result<Str
 }
 
 impl ActText {
-    pub(crate) fn resolve(self, flag: &str, limit: usize, too_long: &str) -> io::Result<String> {
-        let path = match self {
-            Self::Inline(text) => return Ok(text),
-            Self::File { path } => path,
+    pub(crate) fn resolve_file(&mut self, flag: &str, noun: &str, limit: usize) -> io::Result<()> {
+        let Self::File { cwd, path } = self else {
+            return Ok(());
         };
-        let text = read(&path, flag, limit, too_long)?;
+        let too_long = format!(
+            "{noun} may be at most {} KB of text. Settings → Automations → Limits shows this number.",
+            limit / 1024,
+        );
+        let text = read(&cwd.join(&*path), path, flag, limit, &too_long)?;
         if text.contains('\0') {
             return Err(invalid(format!(
                 "{flag} {} contains unsupported control characters.",
@@ -86,12 +95,23 @@ impl ActText {
         if text.trim().is_empty() {
             return Err(invalid(format!("{flag} {} is empty.", path.display())));
         }
-        Ok(text)
+        *self = Self::Inline(text);
+        Ok(())
+    }
+
+    pub(crate) fn inline(&self) -> io::Result<&str> {
+        match self {
+            Self::Inline(text) => Ok(text),
+            Self::File { .. } => Err(invalid(
+                "Act text must be resolved before the command runs.",
+            )),
+        }
     }
 }
 
 pub(crate) fn result_data(path: &Path) -> io::Result<Value> {
     let text = read(
+        path,
         path,
         "--data",
         amplefile_engine::limits::RESULT_DATA_BYTES,
