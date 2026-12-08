@@ -29,9 +29,15 @@ fn ensure_provider(provider: &str) -> io::Result<()> {
 // Import is opt-in for a separately named copy, for one Engine launch.
 // The released and default preview profiles never inspect the old key files.
 fn import_requested(state: &Path, selected: Option<&OsStr>) -> bool {
-    state.file_name().is_some_and(|name| name != "AmpleFile" && name != "AmpleFile Rust Development")
-        && selected.map(Path::new).filter(|path| path.is_absolute())
-            .and_then(|path| path.canonicalize().ok()).as_deref() == Some(state)
+    state
+        .file_name()
+        .is_some_and(|name| name != "AmpleFile" && name != "AmpleFile Rust Development")
+        && selected
+            .map(Path::new)
+            .filter(|path| path.is_absolute())
+            .and_then(|path| path.canonicalize().ok())
+            .as_deref()
+            == Some(state)
 }
 
 fn each(state: &Path, provider: &str) -> io::Result<Vec<Vec<u8>>> {
@@ -138,12 +144,15 @@ fn chromium_v11_decodes_an_independent_aes_cbc_fixture() {
     );
 }
 
-
 #[cfg(test)]
 #[test]
 fn only_an_explicit_separately_named_copy_can_import() -> io::Result<()> {
     let scratch = tempfile::tempdir()?;
-    for (name, allowed) in [("Copied profile", true), ("AmpleFile", false), ("AmpleFile Rust Development", false)] {
+    for (name, allowed) in [
+        ("Copied profile", true),
+        ("AmpleFile", false),
+        ("AmpleFile Rust Development", false),
+    ] {
         let path = scratch.path().join(name);
         std::fs::create_dir(&path)?;
         let path = path.canonicalize()?;

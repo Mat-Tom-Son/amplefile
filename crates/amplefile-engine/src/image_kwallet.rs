@@ -103,19 +103,38 @@ fn visit_wallet<T>(
 
 #[cfg(test)]
 pub(super) fn private_test_bus() -> zbus::Address {
-    use std::{env, fs, os::unix::fs::{FileTypeExt, MetadataExt}, path::PathBuf};
+    use std::{
+        env, fs,
+        os::unix::fs::{FileTypeExt, MetadataExt},
+        path::PathBuf,
+    };
     use zbus::address::transport::{Transport, UnixSocket};
 
-    let scratch = PathBuf::from(env::var_os("AMPLEFILE_KEYRING_TEST_DIR").expect("Set the private test directory."));
-    let scratch = scratch.canonicalize().expect("Open the private test directory.");
+    let scratch = PathBuf::from(
+        env::var_os("AMPLEFILE_KEYRING_TEST_DIR").expect("Set the private test directory."),
+    );
+    let scratch = scratch
+        .canonicalize()
+        .expect("Open the private test directory.");
     let meta = fs::metadata(&scratch).expect("Inspect the private test directory.");
-    assert!(scratch.file_name().is_some_and(|name| name.to_string_lossy().starts_with("amplefile-image-keyring-"))
-        && meta.is_dir() && meta.uid() == rustix::process::geteuid().as_raw()
-        && meta.mode() & 0o077 == 0, "Expected the keyring driver's private temporary directory.");
+    assert!(
+        scratch.file_name().is_some_and(|name| name
+            .to_string_lossy()
+            .starts_with("amplefile-image-keyring-"))
+            && meta.is_dir()
+            && meta.uid() == rustix::process::geteuid().as_raw()
+            && meta.mode() & 0o077 == 0,
+        "Expected the keyring driver's private temporary directory."
+    );
     let home = PathBuf::from(env::var_os("HOME").expect("Set the fixture HOME."));
-    assert_eq!(home.canonicalize().expect("Open fixture HOME."), scratch.join("home"));
-    let address: zbus::Address = env::var("DBUS_SESSION_BUS_ADDRESS").expect("Start the private test bus.")
-        .parse().expect("Parse the private test bus address.");
+    assert_eq!(
+        home.canonicalize().expect("Open fixture HOME."),
+        scratch.join("home")
+    );
+    let address: zbus::Address = env::var("DBUS_SESSION_BUS_ADDRESS")
+        .expect("Start the private test bus.")
+        .parse()
+        .expect("Parse the private test bus address.");
     let Transport::Unix(unix) = address.transport() else {
         panic!("Expected the keyring driver's private Unix socket.");
     };
@@ -123,7 +142,10 @@ pub(super) fn private_test_bus() -> zbus::Address {
         panic!("Expected a filesystem socket in the keyring driver's directory.");
     };
     assert_eq!(socket, &scratch.join("session"));
-    assert!(fs::symlink_metadata(socket).is_ok_and(|meta| meta.file_type().is_socket()), "The keyring driver's socket must exist.");
+    assert!(
+        fs::symlink_metadata(socket).is_ok_and(|meta| meta.file_type().is_socket()),
+        "The keyring driver's socket must exist."
+    );
     address
 }
 
@@ -194,7 +216,11 @@ mod tests {
 
         #[zbus(name = "open")]
         fn open(&self, name: &str, window: i64, application: &str) -> i32 {
-            if (name, window, application) == ("test-wallet", 0, "AmpleFile") { 42 } else { -1 }
+            if (name, window, application) == ("test-wallet", 0, "AmpleFile") {
+                42
+            } else {
+                -1
+            }
         }
 
         #[zbus(name = "hasEntry")]
@@ -233,27 +259,27 @@ mod tests {
             let state = scratch.path().join(format!("copy-{index}"));
             fs::create_dir(&state)?;
             let result = Command::new("dbus-run-session")
-            .arg(format!("--config-file={}", config.display()))
-            .arg("--")
-            .arg(std::env::current_exe()?)
-            .args([
-                "--exact",
-                "image_keyring::kwallet::tests::private_wallet_bus",
-                "--ignored",
-            ])
-            .env("HOME", scratch.path())
-            .env("XDG_CONFIG_HOME", scratch.path().join("config"))
-            .env("XDG_DATA_HOME", scratch.path().join("data"))
-            .env("AMPLEFILE_PRIVATE_KWALLET_TEST", scratch.path())
-            .env("AMPLEFILE_IMPORT_RELEASED_IMAGE_KEYS", &state)
-            .env("AMPLEFILE_TEST_KWALLET_INDEX", index.to_string())
-            .output()?;
-        assert!(
-            result.status.success(),
-            "{}{}",
-            String::from_utf8_lossy(&result.stdout),
-            String::from_utf8_lossy(&result.stderr)
-        );
+                .arg(format!("--config-file={}", config.display()))
+                .arg("--")
+                .arg(std::env::current_exe()?)
+                .args([
+                    "--exact",
+                    "image_keyring::kwallet::tests::private_wallet_bus",
+                    "--ignored",
+                ])
+                .env("HOME", scratch.path())
+                .env("XDG_CONFIG_HOME", scratch.path().join("config"))
+                .env("XDG_DATA_HOME", scratch.path().join("data"))
+                .env("AMPLEFILE_PRIVATE_KWALLET_TEST", scratch.path())
+                .env("AMPLEFILE_IMPORT_RELEASED_IMAGE_KEYS", &state)
+                .env("AMPLEFILE_TEST_KWALLET_INDEX", index.to_string())
+                .output()?;
+            assert!(
+                result.status.success(),
+                "{}{}",
+                String::from_utf8_lossy(&result.stdout),
+                String::from_utf8_lossy(&result.stderr)
+            );
         }
         Ok(())
     }
@@ -262,27 +288,55 @@ mod tests {
     #[ignore = "started by kwallet_dbus_uses_the_documented_contract_for_all_versions"]
     fn private_wallet_bus() {
         let scratch = PathBuf::from(std::env::var_os("AMPLEFILE_PRIVATE_KWALLET_TEST").unwrap());
-        assert_eq!(std::env::var_os("HOME").as_deref(), Some(scratch.as_os_str()));
-        let index: usize = std::env::var("AMPLEFILE_TEST_KWALLET_INDEX").unwrap().parse().unwrap();
+        assert_eq!(
+            std::env::var_os("HOME").as_deref(),
+            Some(scratch.as_os_str())
+        );
+        let index: usize = std::env::var("AMPLEFILE_TEST_KWALLET_INDEX")
+            .unwrap()
+            .parse()
+            .unwrap();
         let (name, path) = WALLETS[index];
         let state = scratch.join(format!("copy-{index}"));
-            let secure = state.join("secure-settings");
-            fs::create_dir_all(&secure).unwrap();
-            let mut record = b"v11".to_vec();
-            record.extend(STANDARD.decode("qrII1QUL1KBY/ZFVIcD14CbCyujzHJW9WEF9J+17MZg=").unwrap());
-            fs::write(secure.join("google.bin"), record).unwrap();
-            let service = Builder::session().unwrap().name(name).unwrap()
-                .serve_at(path, FixtureWallet { chromium_entry: index != 0 }).unwrap()
-                .build().unwrap();
-            let engine = crate::Engine::open_with_programs(&state, std::collections::HashMap::new()).unwrap();
-            let recovered = engine.key_for_picture("google").unwrap().unwrap();
-            assert_eq!(recovered.as_str(), "af-synthetic-release-key", "{name}");
-            // No Secret Service exists in the fixture bus. The key must survive the
-            // failed native save in memory, even after the wallet disappears.
-            assert!(!state.join("native-engine-v1/image-key-google.json").exists());
-            service.release_name(name).unwrap();
-            drop(service);
-            assert_eq!(engine.key_for_picture("google").unwrap().unwrap().as_str(), "af-synthetic-release-key");
-            engine.shutdown();
+        let secure = state.join("secure-settings");
+        fs::create_dir_all(&secure).unwrap();
+        let mut record = b"v11".to_vec();
+        record.extend(
+            STANDARD
+                .decode("qrII1QUL1KBY/ZFVIcD14CbCyujzHJW9WEF9J+17MZg=")
+                .unwrap(),
+        );
+        fs::write(secure.join("google.bin"), record).unwrap();
+        let service = Builder::session()
+            .unwrap()
+            .name(name)
+            .unwrap()
+            .serve_at(
+                path,
+                FixtureWallet {
+                    chromium_entry: index != 0,
+                },
+            )
+            .unwrap()
+            .build()
+            .unwrap();
+        let engine =
+            crate::Engine::open_with_programs(&state, std::collections::HashMap::new()).unwrap();
+        let recovered = engine.key_for_picture("google").unwrap().unwrap();
+        assert_eq!(recovered.as_str(), "af-synthetic-release-key", "{name}");
+        // No Secret Service exists in the fixture bus. The key must survive the
+        // failed native save in memory, even after the wallet disappears.
+        assert!(
+            !state
+                .join("native-engine-v1/image-key-google.json")
+                .exists()
+        );
+        service.release_name(name).unwrap();
+        drop(service);
+        assert_eq!(
+            engine.key_for_picture("google").unwrap().unwrap().as_str(),
+            "af-synthetic-release-key"
+        );
+        engine.shutdown();
     }
 }

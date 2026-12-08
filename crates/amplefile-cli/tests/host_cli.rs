@@ -809,7 +809,14 @@ fn live_parent_attributes_collaboration_lifecycle_automations_and_jobs() -> io::
     attributed(
         &profile,
         child_task,
-        &["files", "mkdir", "--connected-folder", first, "--path", "Worker output"],
+        &[
+            "files",
+            "mkdir",
+            "--connected-folder",
+            first,
+            "--path",
+            "Worker output",
+        ],
     )?;
 
     attributed(
@@ -1102,13 +1109,30 @@ fn preview_help_and_replay_recovery_name_the_preview_command() -> io::Result<()>
         ("automations", "automations enable"),
     ] {
         let help = profile.success(&["help", topic])?;
-        assert!(help["text"].as_str().unwrap().contains(&format!("amplefile-native {verb}")));
+        assert!(
+            help["text"]
+                .as_str()
+                .unwrap()
+                .contains(&format!("amplefile-native {verb}"))
+        );
     }
     let id = Uuid::new_v4().to_string();
-    let args = ["connected-folders", "create", "--name", "Once", "--request-id", &id];
+    let args = [
+        "connected-folders",
+        "create",
+        "--name",
+        "Once",
+        "--request-id",
+        &id,
+    ];
     profile.success(&args)?;
     let replay = cli_error(profile.cli(&args)?, 5, "conflict");
-    assert!(replay["error"]["message"].as_str().unwrap().contains(&format!("amplefile-native receipts show --id {id}")));
+    assert!(
+        replay["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains(&format!("amplefile-native receipts show --id {id}"))
+    );
     Ok(())
 }
 
@@ -1118,11 +1142,21 @@ fn readable_admission_protects_replay_without_typed_receipt_details() -> io::Res
     let id = Uuid::new_v4().to_string();
     fs::write(
         profile.state.join("cli/receipts/act.jsonl"),
-        format!("{{\"requestId\":\"{}\",\"outcome\":\"accepted\",\"command\":false}}\n", id.to_uppercase()),
+        format!(
+            "{{\"requestId\":\"{}\",\"outcome\":\"accepted\",\"command\":false}}\n",
+            id.to_uppercase()
+        ),
     )?;
     profile.start()?;
     assert_eq!(profile.receipt(&id)?["state"], "accepted");
-    let output = profile.cli(&["connected-folders", "create", "--name", "Must stay absent", "--request-id", &id])?;
+    let output = profile.cli(&[
+        "connected-folders",
+        "create",
+        "--name",
+        "Must stay absent",
+        "--request-id",
+        &id,
+    ])?;
     assert_eq!(output.status.code(), Some(5));
     assert_eq!(profile.success(&["connected-folders", "list"])?["total"], 0);
     Ok(())
@@ -1134,11 +1168,19 @@ fn damaged_prior_native_journal_keeps_valid_rows_and_latest_rejection() -> io::R
     let prior = profile.state.join("native-host");
     fs::DirBuilder::new().mode(0o700).create(&prior)?;
     let id = Uuid::new_v4().to_string();
-    let row = |at: &str, detail: &str| serde_json::json!({
-        "at": at, "detail": detail, "requestId": id, "command": "files.add", "outcome": "rejected"
-    });
-    fs::write(prior.join("act.1.jsonl"), format!("{}\n", row("2026-01-01T00:00:00Z", "First refusal")))?;
-    let live = format!("damaged\n{}\nunfinished", row("2026-01-02T00:00:00Z", "Latest refusal"));
+    let row = |at: &str, detail: &str| {
+        serde_json::json!({
+            "at": at, "detail": detail, "requestId": id, "command": "files.add", "outcome": "rejected"
+        })
+    };
+    fs::write(
+        prior.join("act.1.jsonl"),
+        format!("{}\n", row("2026-01-01T00:00:00Z", "First refusal")),
+    )?;
+    let live = format!(
+        "damaged\n{}\nunfinished",
+        row("2026-01-02T00:00:00Z", "Latest refusal")
+    );
     fs::write(prior.join("act.jsonl"), &live)?;
     profile.start()?;
     let receipt = profile.receipt(&id)?;

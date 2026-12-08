@@ -161,7 +161,10 @@ impl Engine {
         Ok(true)
     }
 
-    pub(super) fn key_for_picture(&self, provider: &str) -> io::Result<Option<zeroize::Zeroizing<String>>> {
+    pub(super) fn key_for_picture(
+        &self,
+        provider: &str,
+    ) -> io::Result<Option<zeroize::Zeroizing<String>>> {
         let mut fallback = lock(&self.inner.image_keys);
         let state = &self.inner.store.base;
         if let Some(key) = fallback.get(provider) {
@@ -562,7 +565,8 @@ mod tests {
         if std::env::var("AMPLEFILE_TEST_RELEASED_KWALLET").as_deref() == Ok("kwallet6") {
             image_keyring::seed_test_wallet().unwrap();
         }
-        let home = std::path::PathBuf::from(std::env::var_os("AMPLEFILE_KEYRING_TEST_DIR").unwrap());
+        let home =
+            std::path::PathBuf::from(std::env::var_os("AMPLEFILE_KEYRING_TEST_DIR").unwrap());
         let state = home.join("profile").canonicalize().unwrap();
         let engine = Engine::open_with_programs(&state, std::collections::HashMap::new()).unwrap();
         let secure = state.join("secure-settings");

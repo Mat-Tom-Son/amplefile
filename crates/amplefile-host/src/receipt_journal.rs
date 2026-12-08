@@ -1,7 +1,7 @@
 //! Each journal retains a live and a rotated generation. Status polling uses
 //! its own pair so frequent reads cannot displace action receipts.
-use serde_json::Value;
 use chrono::{DateTime, Utc};
+use serde_json::Value;
 use std::{
     fs::{self, File, OpenOptions},
     io::{self, BufRead, BufReader, Seek, SeekFrom, Write},

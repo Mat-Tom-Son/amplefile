@@ -53,7 +53,8 @@ fn skill(home: &Path, target: &str) -> io::Result<PathBuf> {
 }
 
 fn containing_directory(path: &Path) -> io::Result<&Path> {
-    path.parent().ok_or_else(|| io::Error::other("The installation path must have a directory."))
+    path.parent()
+        .ok_or_else(|| io::Error::other("The installation path must have a directory."))
 }
 
 fn read_skill(path: &Path) -> io::Result<Option<String>> {
@@ -168,7 +169,10 @@ impl CommandLine {
     }
 
     fn skill_text(&self) -> Option<String> {
-        let command = self.packaged.as_ref().or_else(|| self.installed().then_some(&self.local))?;
+        let command = self
+            .packaged
+            .as_ref()
+            .or_else(|| self.installed().then_some(&self.local))?;
         render_skill(command)
     }
 
@@ -462,7 +466,10 @@ mod tests {
                 .contains("can take precedence")
         );
         assert_eq!(status["installed"], false);
-        assert_eq!(status["legacyLink"], json!(home.join(".local/bin/amplefile")));
+        assert_eq!(
+            status["legacyLink"],
+            json!(home.join(".local/bin/amplefile"))
+        );
         assert!(setup.skill_text().is_none());
         setup.remove(None)?;
         assert!(!home.join(".local/bin/amplefile").exists());

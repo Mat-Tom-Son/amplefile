@@ -319,7 +319,10 @@ impl Engine {
         {
             // Worker shells get a preview-specific name even in an unpackaged bundle.
             let private_bin = self.inner.store.base.join("engine/native-bin");
-            fs::DirBuilder::new().recursive(true).mode(0o700).create(&private_bin)?;
+            fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(&private_bin)?;
             let command = private_bin.join("amplefile-native");
             if fs::read_link(&command).ok().as_deref() != Some(&cli) {
                 let staging = tempfile::tempdir_in(&private_bin)?;

@@ -79,7 +79,9 @@ impl Ledger {
         if record["outcome"] == "accepted"
             && let Some(id) = record["requestId"].as_str()
         {
-            let id = id.parse::<Uuid>().map_or_else(|_| id.to_owned(), |uuid| uuid.to_string());
+            let id = id
+                .parse::<Uuid>()
+                .map_or_else(|_| id.to_owned(), |uuid| uuid.to_string());
             history.entry(id).or_default().admitted = true;
         }
         if let Ok(entry) = serde_json::from_value(record) {
@@ -88,13 +90,22 @@ impl Ledger {
     }
 
     fn index(history: &mut HashMap<String, History>, e: Entry) {
-        let id = e.request_id.parse::<Uuid>().map_or_else(|_| e.request_id.clone(), |uuid| uuid.to_string());
+        let id = e
+            .request_id
+            .parse::<Uuid>()
+            .map_or_else(|_| e.request_id.clone(), |uuid| uuid.to_string());
         let h = history.entry(id).or_default();
         h.admitted |= e.outcome == "accepted";
         match e.outcome.as_str() {
             "accepted" if h.accepted.is_none() => h.accepted = Some(e),
             "ok" | "error" if h.settled.is_none() => h.settled = Some(e),
-            "rejected" if h.rejected.as_ref().is_none_or(|latest| receipt_time(latest) <= receipt_time(&e)) => h.rejected = Some(e),
+            "rejected"
+                if h.rejected
+                    .as_ref()
+                    .is_none_or(|latest| receipt_time(latest) <= receipt_time(&e)) =>
+            {
+                h.rejected = Some(e)
+            }
             _ => {}
         }
     }
@@ -103,7 +114,12 @@ impl Ledger {
     pub fn import_prior(&mut self, directory: &Path) -> io::Result<()> {
         self.imported = Some(directory.to_owned());
         let mut history = HashMap::new();
-        for name in ["act.1.jsonl", "act.jsonl", "act-reads.1.jsonl", "act-reads.jsonl"] {
+        for name in [
+            "act.1.jsonl",
+            "act.jsonl",
+            "act-reads.1.jsonl",
+            "act-reads.jsonl",
+        ] {
             let scanned = scan_retired(&directory.join(name), &mut |record| {
                 Self::observe(&mut history, record);
             })?;
@@ -119,7 +135,10 @@ impl Ledger {
             current.accepted = current.accepted.take().or(prior.accepted);
             current.settled = current.settled.take().or(prior.settled);
             if let Some(rejected) = prior.rejected
-                && current.rejected.as_ref().is_none_or(|latest| receipt_time(latest) < receipt_time(&rejected))
+                && current
+                    .rejected
+                    .as_ref()
+                    .is_none_or(|latest| receipt_time(latest) < receipt_time(&rejected))
             {
                 current.rejected = Some(rejected);
             }
@@ -165,9 +184,13 @@ impl Ledger {
         Ok(task)
     }
     fn verify_admission(&mut self, id: Uuid, name: &str, surface: &str) -> io::Result<()> {
-        if self.journals.iter().filter_map(|journal| journal.damaged_until)
+        if self
+            .journals
+            .iter()
+            .filter_map(|journal| journal.damaged_until)
             .chain(self.imported_damage)
-            .any(|until| Utc::now() < until) {
+            .any(|until| Utc::now() < until)
+        {
             return Err(io::Error::other(
                 "AmpleFile could not verify the act receipt journal.",
             ));
@@ -202,7 +225,11 @@ impl Ledger {
     }
 
     fn resolve_parent(
-        &mut self, id: Uuid, name: &str, surface: &str, parent: Option<&str>,
+        &mut self,
+        id: Uuid,
+        name: &str,
+        surface: &str,
+        parent: Option<&str>,
         accepting: impl FnOnce(Uuid) -> bool,
     ) -> io::Result<Option<Uuid>> {
         let Some(raw) = parent else {
@@ -213,7 +240,11 @@ impl Ledger {
         }
 
         let _ = self.append(
-            id, name, surface, "rejected", Some("conflict"),
+            id,
+            name,
+            surface,
+            "rejected",
+            Some("conflict"),
             Some(&json!({"parentTaskId":raw, "detail":"inactive AmpleFile Agent parent"})),
         );
         Err(io::Error::new(
@@ -301,8 +332,13 @@ impl Ledger {
         let settled = h.and_then(|v| v.settled.as_ref());
         let rejected = h.and_then(|v| v.rejected.as_ref());
         let entry = settled.or(accepted).or(rejected);
-        let unknown_admission = accepted.is_none() && settled.is_none() && h.is_some_and(|h| h.admitted);
-        let state = if unknown_admission { "accepted" } else { entry.map_or("not_found", |v| v.outcome.as_str()) };
+        let unknown_admission =
+            accepted.is_none() && settled.is_none() && h.is_some_and(|h| h.admitted);
+        let state = if unknown_admission {
+            "accepted"
+        } else {
+            entry.map_or("not_found", |v| v.outcome.as_str())
+        };
         let entry = entry.filter(|_| !unknown_admission);
         let since = self
             .journals
@@ -334,65 +370,70 @@ impl Ledger {
             "receipt":receipt,"summary":summary})
     }
 }
-fn receipt_summary(entry: Option<&Entry>, running: Option<bool>, since: Option<&str>, unknown_admission: bool) -> String {
-        if unknown_admission {
-            "AmpleFile accepted this request id. Its command or outcome could not be read. Check what it changed before running it again.".into()
-        } else if let Some(e) = entry {
-            let verb = e.command.replace('.', " ");
-            match e.outcome.as_str() {
-                "ok" => format!("{verb} ran and succeeded at {}.", e.at),
-                "error" => {
-                    let error = e
-                        .error_code
-                        .as_ref()
-                        .map_or(String::new(), |code| format!(" ({code})"));
-                    format!(
-                        "{verb} ran and failed at {}{error}. It is not retried on its own.",
-                        e.at
-                    )
-                }
-                "accepted" => match running {
-                    Some(true) => format!(
-                        "{verb} is running: AmpleFile started it at {} and has not recorded how it ended yet.",
-                        e.at
-                    ),
-                    Some(false) => format!(
-                        "{verb} started at {}, but AmpleFile recorded no outcome and is no longer running it: it was interrupted, or its outcome could not be written. Check what it changes before running it again.",
-                        e.at
-                    ),
-                    None => {
-                        let surface = if e.surface.as_deref() == Some("popover") {
-                            "menu-bar popover"
-                        } else {
-                            "window"
-                        };
-                        format!(
-                            "{verb} started at {} from the {surface}; no outcome is recorded yet.",
-                            e.at
-                        )
-                    }
-                },
-                _ => {
-                    let reason = e
-                        .fields
-                        .get("detail")
-                        .and_then(Value::as_str)
-                        .or(e.error_code.as_deref())
-                        .unwrap_or("refused");
-                    format!(
-                        "AmpleFile refused {verb} at {} without running it ({reason}). Nothing changed.",
-                        e.at
-                    )
-                }
+fn receipt_summary(
+    entry: Option<&Entry>,
+    running: Option<bool>,
+    since: Option<&str>,
+    unknown_admission: bool,
+) -> String {
+    if unknown_admission {
+        "AmpleFile accepted this request id. Its command or outcome could not be read. Check what it changed before running it again.".into()
+    } else if let Some(e) = entry {
+        let verb = e.command.replace('.', " ");
+        match e.outcome.as_str() {
+            "ok" => format!("{verb} ran and succeeded at {}.", e.at),
+            "error" => {
+                let error = e
+                    .error_code
+                    .as_ref()
+                    .map_or(String::new(), |code| format!(" ({code})"));
+                format!(
+                    "{verb} ran and failed at {}{error}. It is not retried on its own.",
+                    e.at
+                )
             }
-        } else if let Some(since) = since {
-            format!(
-                "No receipt for this request id since {since}, where the receipt journal begins, and nothing is waiting to run under it: if it was sent after that, it never ran."
-            )
-        } else {
-            "No receipt for this request id, and nothing is waiting to run under it: it never ran."
-                .into()
+            "accepted" => match running {
+                Some(true) => format!(
+                    "{verb} is running: AmpleFile started it at {} and has not recorded how it ended yet.",
+                    e.at
+                ),
+                Some(false) => format!(
+                    "{verb} started at {}, but AmpleFile recorded no outcome and is no longer running it: it was interrupted, or its outcome could not be written. Check what it changes before running it again.",
+                    e.at
+                ),
+                None => {
+                    let surface = if e.surface.as_deref() == Some("popover") {
+                        "menu-bar popover"
+                    } else {
+                        "window"
+                    };
+                    format!(
+                        "{verb} started at {} from the {surface}; no outcome is recorded yet.",
+                        e.at
+                    )
+                }
+            },
+            _ => {
+                let reason = e
+                    .fields
+                    .get("detail")
+                    .and_then(Value::as_str)
+                    .or(e.error_code.as_deref())
+                    .unwrap_or("refused");
+                format!(
+                    "AmpleFile refused {verb} at {} without running it ({reason}). Nothing changed.",
+                    e.at
+                )
+            }
         }
+    } else if let Some(since) = since {
+        format!(
+            "No receipt for this request id since {since}, where the receipt journal begins, and nothing is waiting to run under it: if it was sent after that, it never ran."
+        )
+    } else {
+        "No receipt for this request id, and nothing is waiting to run under it: it never ran."
+            .into()
+    }
 }
 
 pub(super) fn perform<T: Serialize>(
