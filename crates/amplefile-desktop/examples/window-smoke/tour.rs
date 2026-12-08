@@ -15,6 +15,7 @@ pub(super) fn press_control(bus: &zbus::blocking::Connection, label: &str) -> Re
 
 fn click_highlight(window: &str, evidence: &Path, count: &str) -> Result<()> {
     let mut center = None;
+    let mut previous = None;
     wait_until(
         || {
             let capture_name = "tour-highlight.png";
@@ -37,7 +38,18 @@ fn click_highlight(window: &str, evidence: &Path, count: &str) -> Result<()> {
                 && let Some(bottom) = edges.last()
                 && bottom.0 - top.0 >= 12
             {
-                center = Some(((top.1 + top.2) / 2, (top.0 + bottom.0) / 2));
+                let position = ((top.1 + top.2) / 2, (top.0 + bottom.0) / 2);
+                // The Info summary can move Connect as the folder loads.
+                match previous {
+                    Some((prior, since)) if prior == position => {
+                        if Instant::now().duration_since(since) >= Duration::from_millis(250) {
+                            center = Some(position);
+                        }
+                    }
+                    _ => previous = Some((position, Instant::now())),
+                }
+            } else {
+                previous = None;
             }
             center.is_some()
         },
