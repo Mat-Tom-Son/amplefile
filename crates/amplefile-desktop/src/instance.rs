@@ -7,11 +7,13 @@ use std::{
     os::unix::{
         ffi::OsStrExt,
         fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
-        net::{UnixListener, UnixStream},
+        net::UnixListener,
     },
     sync::Arc,
     time::{Duration, Instant},
 };
+
+const FORWARD_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub struct Server {
     #[cfg(target_os = "macos")]
@@ -77,6 +79,14 @@ pub fn enter(
     state: &Path,
     intent: &Intent,
 ) -> io::Result<Option<(Arc<Server>, async_channel::Receiver<Intent>)>> {
+    enter_with_timeout(state, intent, FORWARD_TIMEOUT)
+}
+
+fn enter_with_timeout(
+    state: &Path,
+    intent: &Intent,
+    timeout: Duration,
+) -> io::Result<Option<(Arc<Server>, async_channel::Receiver<Intent>)>> {
     let dir = state.join("native-window");
     std::fs::DirBuilder::new()
         .recursive(true)
@@ -139,7 +149,7 @@ pub fn enter(
         ));
         (rendezvous.join("window.sock"), address, directory)
     };
-    if !lock_or_forward(&lock, &address, intent)? {
+    if !lock_or_forward(&lock, &address, intent, timeout)? {
         return Ok(None);
     }
     if std::fs::symlink_metadata(&path).is_ok() {
@@ -173,7 +183,7 @@ pub fn enter(
                     .flatten();
                 let ok = intent
                     .filter(Intent::valid)
-                    .is_some_and(|intent| tx.send_blocking(intent).is_ok());
+                    .is_some_and(|intent| enqueue(&tx, intent));
                 let _ = stream.write_all(&[u8::from(ok)]);
                 if tx.is_closed() {
                     break;
@@ -191,35 +201,77 @@ pub fn enter(
     )))
 }
 
-fn lock_or_forward(lock: &File, address: &Path, intent: &Intent) -> io::Result<bool> {
-    let startup_deadline = Instant::now() + Duration::from_secs(30);
+fn enqueue(queue: &async_channel::Sender<Intent>, mut intent: Intent) -> bool {
+    let deadline = Instant::now() + FORWARD_TIMEOUT;
+    loop {
+        match queue.try_send(intent) {
+            Ok(()) => return true,
+            Err(async_channel::TrySendError::Full(pending)) if Instant::now() < deadline => {
+                intent = pending;
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(_) => return false,
+        }
+    }
+}
+
+fn lock_or_forward(
+    lock: &File,
+    address: &Path,
+    intent: &Intent,
+    timeout: Duration,
+) -> io::Result<bool> {
+    let deadline = Instant::now() + timeout;
+    let timeout_error = || {
+        io::Error::new(
+            io::ErrorKind::TimedOut,
+            "The running AmpleFile window did not acknowledge this launch. Check the open window and try again.",
+        )
+    };
+    let remaining = || {
+        deadline
+            .checked_duration_since(Instant::now())
+            .filter(|time| !time.is_zero())
+            .ok_or_else(timeout_error)
+    };
     let mut socket = loop {
         match flock(lock, FlockOperation::NonBlockingLockExclusive) {
             Ok(()) => return Ok(true),
             Err(error) if error == rustix::io::Errno::WOULDBLOCK => {}
             Err(error) => return Err(error.into()),
         }
-        match UnixStream::connect(address) {
+        match amplefile_platform::unix_socket::try_connect(address) {
             Ok(socket) => break socket,
             Err(error)
                 if matches!(
                     error.kind(),
-                    io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
-                ) && Instant::now() < startup_deadline =>
+                    io::ErrorKind::NotFound
+                        | io::ErrorKind::ConnectionRefused
+                        | io::ErrorKind::WouldBlock
+                ) =>
             {
                 // A lock holder can disappear before binding the socket.
-                std::thread::sleep(Duration::from_millis(30));
+                std::thread::sleep(Duration::from_millis(30).min(remaining()?));
             }
             Err(error) => return Err(error),
         }
     };
-    socket.set_write_timeout(Some(Duration::from_secs(3)))?;
+    socket.set_write_timeout(Some(Duration::from_secs(3).min(remaining()?)))?;
     serde_json::to_writer(&mut socket, intent)?;
     socket.shutdown(std::net::Shutdown::Write)?;
-    // A valid launch waits for space in the primary's bounded queue.
-    // If the primary exits, EOF reports the failed handoff without replaying it.
+    // A valid launch waits for space under the same deadline as connecting.
+    socket.set_read_timeout(Some(remaining()?))?;
     let mut ack = [0; 1];
-    socket.read_exact(&mut ack)?;
+    socket.read_exact(&mut ack).map_err(|error| {
+        if matches!(
+            error.kind(),
+            io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+        ) {
+            timeout_error()
+        } else {
+            error
+        }
+    })?;
     if ack != [1] {
         return Err(io::Error::other(
             "The running window could not open the folder.",
@@ -269,6 +321,38 @@ mod tests {
         queue.close();
         assert!(fill().is_err());
         drop(primary);
+        Ok(())
+    }
+
+    #[test]
+    fn a_wedged_primary_reports_a_launch_timeout() -> io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let (_primary, queue) = enter(tmp.path(), &Intent::NewWindow)?.expect("first desktop");
+        for _ in 0..32 {
+            assert!(enter(tmp.path(), &Intent::NewWindow)?.is_none());
+        }
+        let (done, result) = std::sync::mpsc::channel();
+        let profile = tmp.path().to_owned();
+        let launch = std::thread::spawn(move || {
+            let _ = done.send(enter_with_timeout(
+                &profile,
+                &Intent::NewWindow,
+                Duration::from_millis(200),
+            ));
+        });
+        let timed = result.recv_timeout(Duration::from_secs(2));
+        queue.close();
+        launch.join().expect("secondary launch panicked");
+        let error = timed
+            .expect("wedged primary must return a launch error")
+            .err()
+            .expect("the full queue must not acknowledge this launch");
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+        assert!(
+            error
+                .to_string()
+                .contains("did not acknowledge this launch")
+        );
         Ok(())
     }
 }

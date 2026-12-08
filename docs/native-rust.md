@@ -30,7 +30,8 @@ The window starts the Engine for that profile. Closing the last file window on L
 Pass a path or a local file URI to the desktop to open it in the front
 window. When a launch names several files in one folder, the folder opens once
 with the first file selected. Each additional folder opens a new window, up to
-eight folders per launch.
+eight folders per launch. A secondary launch has up to 30 seconds to reach the
+running window and receive acknowledgment for its queued request.
 `--new-window` opens a separate file window, `--agent` opens the AmpleFile
 Agent, and `--quit` closes the preview and its Engine. On graphical launches,
 the Engine can find tools configured by the user's login shell. Set
