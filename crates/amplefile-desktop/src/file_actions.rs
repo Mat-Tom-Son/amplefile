@@ -120,6 +120,14 @@ impl NameEditor {
     }
 }
 
+fn take_submitted_form<T>(form: &mut Option<T>, submitted: EntityId, identity: impl FnOnce(&T) -> EntityId) -> Option<T> {
+    if form.as_ref().is_some_and(|active| identity(active) == submitted) {
+        form.take()
+    } else {
+        None
+    }
+}
+
 impl FileManager {
     pub fn name(&mut self, action: NameAction, w: &mut Window, cx: &mut Context<Self>) {
         if self.edits.busy
@@ -270,8 +278,7 @@ impl FileManager {
     }
 
     pub(super) fn finish_name(&mut self, id: EntityId, w: &mut Window, cx: &mut Context<Self>) {
-        if self.edits.form.as_ref().is_some_and(|form| form.entity_id() == id) {
-            self.edits.form = None;
+        if take_submitted_form(&mut self.edits.form, id, Entity::entity_id).is_some() {
             crate::dialog::close_owned(id, w, cx);
         }
     }
@@ -579,5 +586,21 @@ impl FileManager {
             this.request_trash(this.selected.iter().cloned().collect(), w, cx)
         }))
         .on_action(cx.listener(|this, _: &SaveCheckpoint, w, cx| this.save_checkpoint(w, cx)))
+    }
+}
+
+#[cfg(test)]
+mod completion_tests {
+    use super::*;
+
+    #[test]
+    fn a_delayed_rename_cannot_take_the_new_folder_form() {
+        let rename = EntityId::from(7);
+        let new_folder = EntityId::from(8);
+        let mut active = Some((new_folder, "New Folder"));
+        assert_eq!(take_submitted_form(&mut active, rename, |form| form.0), None);
+        assert_eq!(active, Some((new_folder, "New Folder")));
+        assert_eq!(take_submitted_form(&mut active, new_folder, |form| form.0), Some((new_folder, "New Folder")));
+        assert_eq!(active, None);
     }
 }
