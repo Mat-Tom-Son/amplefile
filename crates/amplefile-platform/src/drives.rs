@@ -106,8 +106,8 @@ fn run(program: &str, args: &[&str]) -> io::Result<Vec<u8>> {
         .stderr(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()?;
-    let stdout = child.stdout.take().unwrap();
-    let stderr = child.stderr.take().unwrap();
+    let stdout = child.stdout.take().expect("The drive command is spawned with piped stdout");
+    let stderr = child.stderr.take().expect("The drive command is spawned with piped stderr");
     let read = |input: Box<dyn Read + Send>| {
         thread::spawn(move || {
             let mut bytes = Vec::new();

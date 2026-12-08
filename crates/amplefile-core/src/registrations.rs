@@ -169,7 +169,7 @@ pub fn rename_connected_folder(
         .connected_folders
         .into_iter()
         .find(|f| f.id == folder.id)
-        .unwrap();
+        .ok_or_else(|| invalid("The Connected Folder registration changed."))?;
     pinned(&current)?;
     let time = now();
     atomic_json(
@@ -255,7 +255,7 @@ pub fn create_managed_folder(state: &Path, label: &str) -> io::Result<ConnectedF
         unix::fsync(&parent)?;
         raw["connectedFolders"]
             .as_array_mut()
-            .unwrap()
+            .ok_or_else(|| invalid("Invalid Connected Folder registry."))?
             .push(json!(f));
         atomic_json(&lease, REGISTRY, &raw, true)?;
         let _ = crate::appearance::give_starting_accent(state, &lease, &f.id);
@@ -392,11 +392,11 @@ fn finish_unregistration(state: &Path, lease: &OwnedFd, intent: &Value) -> io::R
     crate::appearance::retire(lease, &f.id)?;
     registry["connectedFolders"]
         .as_array_mut()
-        .unwrap()
+        .ok_or_else(|| invalid("Invalid Connected Folder registry."))?
         .retain(|v| v["id"] != f.id);
     registry["pendingRemovals"]
         .as_array_mut()
-        .unwrap()
+        .ok_or_else(|| invalid("Invalid Connected Folder registry."))?
         .retain(|v| v != intent);
     atomic_json(lease, REGISTRY, &registry, true)
 }

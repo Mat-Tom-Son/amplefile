@@ -281,7 +281,7 @@ fn extract(archive: File, runtime: &Path, check: &impl Fn() -> io::Result<()>) -
             .filter(|v| *v <= MAX_EXPANDED)
             .ok_or_else(|| invalid("Codex package is too large."))?;
         let executable = entry.header().mode()? & 0o111 != 0;
-        fs::create_dir_all(dst.parent().unwrap())?;
+        fs::create_dir_all(dst.parent().ok_or_else(|| invalid("Invalid Codex install destination."))?)?;
         let mut out = OpenOptions::new()
             .write(true)
             .create_new(true)

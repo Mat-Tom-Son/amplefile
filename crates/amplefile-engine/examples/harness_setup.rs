@@ -32,7 +32,7 @@ fn main() -> io::Result<()> {
             .env("TMPDIR", env::temp_dir())
             .env(
                 "PATH",
-                env::join_paths([bin, PathBuf::from("/usr/bin"), PathBuf::from("/bin")]).unwrap(),
+                env::join_paths([bin, PathBuf::from("/usr/bin"), PathBuf::from("/bin")]).map_err(io::Error::other)?,
             );
         for key in [
             "HTTPS_PROXY",
@@ -73,7 +73,7 @@ fn main() -> io::Result<()> {
         }
         return Ok(());
     }
-    let home = PathBuf::from(env::var_os("HOME").unwrap());
+    let home = PathBuf::from(env::var_os("HOME").ok_or_else(|| io::Error::other("Expected an empty temporary HOME."))?);
     if !home.starts_with(env::temp_dir())
         || home.file_name() != Some(std::ffi::OsStr::new("home"))
         || fs::read_dir(&home)?.next().is_some()
@@ -94,8 +94,8 @@ fn main() -> io::Result<()> {
                 "The fresh environment already has {name}."
             )));
         }
-        let accepted = engine.setup(h, SetupRequest::Install)?.unwrap();
-        if engine.setup(h, SetupRequest::Install)?.unwrap().id != accepted.id {
+        let accepted = engine.setup(h, SetupRequest::Install)?.ok_or_else(|| io::Error::other("Installation was not accepted."))?;
+        if engine.setup(h, SetupRequest::Install)?.ok_or_else(|| io::Error::other("Installation was not accepted."))?.id != accepted.id {
             return Err(io::Error::other("Duplicate install dispatched."));
         }
         let until = Instant::now() + Duration::from_secs(320);
@@ -151,17 +151,12 @@ fn main() -> io::Result<()> {
             .iter()
             .find(|c| c.harness == h)
             .ok_or_else(|| io::Error::other("Missing installed harness update result."))?;
-        if check.owner != amplefile_engine::InstallOwner::AmpleFile
-            || check.error.is_some()
-            || check.installed_version.is_none()
-            || check.latest_version.is_none()
-        {
-            return Err(io::Error::other(format!(
-                "Invalid version check: {check:?}"
-            )));
+        let invalid_check = || io::Error::other(format!("Invalid version check: {check:?}"));
+        if check.owner != amplefile_engine::InstallOwner::AmpleFile || check.error.is_some() {
+            return Err(invalid_check());
         }
-        let installed = check.installed_version.as_ref().unwrap();
-        let latest = check.latest_version.as_ref().unwrap();
+        let installed = check.installed_version.as_ref().ok_or_else(invalid_check)?;
+        let latest = check.latest_version.as_ref().ok_or_else(invalid_check)?;
         if engine
             .setup(
                 h,

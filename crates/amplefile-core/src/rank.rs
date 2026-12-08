@@ -562,7 +562,7 @@ fn rank(
         result
             .coverage
             .as_object_mut()
-            .unwrap()
+            .ok_or_else(|| invalid("Invalid Smart Search coverage."))?
             .remove("lexicalOnlyReason");
     }
     let mut best = BTreeMap::new();
@@ -863,7 +863,7 @@ pub fn smart_search_everywhere(
     for (id, h) in merged {
         let i = *by_id.entry(id.clone()).or_insert_with(|| {
             let i = result.groups.len();
-            let (r, c) = references.remove(&id).unwrap();
+            let (r, c) = references.remove(&id).expect("Every merged hit is added with its folder reference");
             result.groups.push(RecallGroup {
                 connected_folder: r,
                 hits: vec![],

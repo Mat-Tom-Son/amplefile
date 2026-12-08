@@ -103,6 +103,7 @@ pub(crate) async fn list_roots(
             x11::enrich_roots(&mut roots, &windows);
         }
     }
+    let state_id = fresh_state_id().map_err(|e| capability(format!("Cannot create a Computer Control state: {e}")))?;
     let stored = lock(state)?.replace_roots(roots, pid);
     let windows = stored
         .iter()
@@ -110,7 +111,7 @@ pub(crate) async fn list_roots(
         .map(|(index, (reference, root))| root_json(reference, root, index))
         .collect::<Vec<_>>();
     Ok(json!({
-        "stateId": fresh_state_id(),
+        "stateId": state_id,
         "windows": windows,
         "roots": windows
     }))

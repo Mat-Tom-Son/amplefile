@@ -24,7 +24,8 @@ impl Drop for Worker {
 }
 impl Worker {
     fn start() -> io::Result<Self> {
-        let parent = std::env::current_exe()?.parent().unwrap().to_owned();
+        let parent = std::env::current_exe()?.parent()
+            .ok_or_else(|| invalid("Missing Smart Search helper directory."))?.to_owned();
         let executable = std::env::var_os("AMPLEFILE_INDEX_WORKER")
             .map(PathBuf::from)
             .unwrap_or_else(|| parent.join("amplefile-index-worker"));
@@ -53,8 +54,8 @@ impl Worker {
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()?;
-        let input = BufWriter::new(child.stdin.take().unwrap());
-        let mut pipe = BufReader::new(child.stdout.take().unwrap());
+        let input = BufWriter::new(child.stdin.take().expect("The embedding worker is spawned with piped stdin"));
+        let mut pipe = BufReader::new(child.stdout.take().expect("The embedding worker is spawned with piped stdout"));
         let (tx, output) = mpsc::sync_channel(1);
         std::thread::spawn(move || {
             loop {
@@ -264,7 +265,7 @@ fn source_vector(db: &Connection, key: &str) -> io::Result<Option<Vec<f32>>> {
             .map_err(sql)?
             .as_blob()
             .map_err(io::Error::other)?;
-        let scale = f32::from_le_bytes(bytes[..4].try_into().unwrap());
+        let scale = f32::from_le_bytes(bytes[..4].try_into().expect("This slice is exactly four bytes"));
         if u16::from_le_bytes([bytes[4], bytes[5]]) != 384 || !scale.is_finite() || scale <= 0. {
             continue;
         }
@@ -312,7 +313,9 @@ pub(super) fn candidates(
     let Some(input) = query_embedding else {
         return Ok(None);
     };
-    let [order, strong] = input.baseline.unwrap();
+    let Some([order, strong]) = input.baseline else {
+        return Ok(None);
+    };
     let mut params = vec![rusqlite::types::Value::Text(ID.into())];
     params.extend_from_slice(arguments);
     let mut q = db
@@ -332,7 +335,7 @@ pub(super) fn candidates(
         if dim != input.vector.len() {
             continue;
         }
-        let scale = f32::from_le_bytes(bytes[..4].try_into().unwrap());
+        let scale = f32::from_le_bytes(bytes[..4].try_into().expect("This slice is exactly four bytes"));
         let score = (input
             .vector
             .iter()

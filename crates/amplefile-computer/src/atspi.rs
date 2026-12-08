@@ -496,7 +496,7 @@ pub fn outline_json(root: &RootSnapshot, nodes: &[NodeSnapshot], _max_nodes: usi
         if !roots.is_empty() {
             root["children"]
                 .as_array_mut()
-                .expect("children array")
+                .expect("Outline nodes are built with a children array above")
                 .extend(roots);
         }
         root

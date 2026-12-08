@@ -245,7 +245,8 @@ impl Journal {
                 kept <= TERMINAL_LIMIT
             }
         });
-        let mut out = tempfile::NamedTempFile::new_in(self.path.parent().unwrap())?;
+        let parent = self.path.parent().ok_or_else(|| crate::invalid("Missing turn journal folder."))?;
+        let mut out = tempfile::NamedTempFile::new_in(parent)?;
         for row in rows.iter().rev() {
             serde_json::to_writer(&mut out, row)?;
             out.write_all(b"\n")?;
@@ -253,7 +254,7 @@ impl Journal {
         out.as_file().sync_all()?;
         let size = out.as_file().metadata()?.len();
         out.persist(&self.path)?;
-        File::open(self.path.parent().unwrap())?.sync_all()?;
+        File::open(parent)?.sync_all()?;
         Ok(size)
     }
 }

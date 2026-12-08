@@ -61,8 +61,8 @@ fn batch(
     let Ok(mut child) = command.spawn() else {
         return Report::outcome(Outcome::Unavailable);
     };
-    let mut input = child.stdin.take().unwrap();
-    let output = child.stdout.take().unwrap();
+    let mut input = child.stdin.take().expect("The document reader is spawned with piped stdin");
+    let output = child.stdout.take().expect("The document reader is spawned with piped stdout");
     let deadline = Instant::now()
         + Duration::from_secs(if matches!(format, "docx" | "pptx" | "xlsx") {
             10

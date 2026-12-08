@@ -190,7 +190,7 @@ impl Engine {
         fs::DirBuilder::new()
             .recursive(true)
             .mode(0o700)
-            .create(path.parent().expect("choices have a parent"))?;
+            .create(path.parent().ok_or_else(|| invalid("Missing model choices folder."))?)?;
         let mut data = serde_json::to_vec_pretty(file)?;
         data.push(b'\n');
         store::atomic(&path, &data)

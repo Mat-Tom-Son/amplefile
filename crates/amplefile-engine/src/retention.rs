@@ -23,7 +23,7 @@ pub(super) fn discard(path: &Path, ids: &BTreeSet<String>, key: &str) -> io::Res
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(e),
     };
-    let parent = path.parent().unwrap();
+    let parent = path.parent().ok_or_else(|| invalid("Missing journal folder."))?;
     let mut output = tempfile::NamedTempFile::new_in(parent)?;
     for line in BufReader::new(input).split(b'\n') {
         let line = line?;

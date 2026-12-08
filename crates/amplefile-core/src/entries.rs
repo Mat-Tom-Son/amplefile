@@ -57,7 +57,8 @@ fn exists(dir: &OwnedFd, name: &str) -> io::Result<bool> {
 }
 fn fresh_name(dir: &OwnedFd, reserved: &HashSet<String>, name: &str) -> io::Result<String> {
     let path = Path::new(name);
-    let stem = path.file_stem().unwrap().to_str().unwrap();
+    let stem = path.file_stem().and_then(OsStr::to_str)
+        .ok_or_else(|| invalid("Invalid destination filename."))?;
     let extension = &name[stem.len()..];
     for n in 0..10000 {
         let candidate = match n {
@@ -121,7 +122,7 @@ pub fn create_entry(
     let text = relative(path)?;
     let (parent, name) = scope.parent(path)?;
     safe_name(&name)?;
-    let history = scope.history(true)?.unwrap();
+    let history = scope.write_history()?;
     fs::flock(&history, FlockOperation::LockExclusive)?;
     if exists(&parent, &name)? {
         return Err(io::Error::new(
@@ -533,7 +534,7 @@ pub(super) fn target_folder(scope: &Scope, to: &Path) -> io::Result<(OwnedFd, Ne
         let Component::Normal(name) = component else {
             return Err(invalid("Invalid destination folder."));
         };
-        let name = name.to_str().unwrap();
+        let name = name.to_str().ok_or_else(|| invalid("Invalid destination folder."))?;
         let next = if let Some(fd) = optional(child_dir(&dir, name))? {
             fd
         } else {
@@ -645,7 +646,7 @@ fn add_scoped(
         relative(to)?;
         to
     };
-    let history = scope.history(true)?.unwrap();
+    let history = scope.write_history()?;
     fs::flock(&history, FlockOperation::LockExclusive)?;
     let (parent, mut parents) = target_folder(&scope, destination)?;
     let result = copy_batch(
@@ -801,7 +802,7 @@ fn copy_batch<T>(
                 let base = source
                     .file_name()
                     .ok_or_else(|| invalid("Invalid source filename."))?;
-                let base_dir = std::fs::canonicalize(source.parent().unwrap())?;
+                let base_dir = std::fs::canonicalize(source.parent().ok_or_else(|| invalid("Invalid source parent."))?)?;
                 (base_dir.join(base), root_dir(&base_dir)?)
             };
             if path_reserved(source) || path_reserved(&physical) || target.starts_with(&physical) {
@@ -818,8 +819,8 @@ fn copy_batch<T>(
                 safe_name(name)?;
             }
             let dest = fresh_name(parent, &reserved, name)?;
-            let source_name = CString::new(name).unwrap();
-            let dest_name = CString::new(dest.as_str()).unwrap();
+            let source_name = CString::new(name)?;
+            let dest_name = CString::new(dest.as_str())?;
 
             let entry = copy_tree(
                 &policy,
@@ -949,7 +950,7 @@ fn relocate(
     {
         return Err(invalid("This item contains a registered Connected Folder."));
     }
-    let history = scope.history(true)?.unwrap();
+    let history = scope.write_history()?;
     fs::flock(&history, FlockOperation::LockExclusive)?;
     let before = fs::statat(&dir, prior_name.as_str(), AtFlags::SYMLINK_NOFOLLOW)?;
     let kind = match DiskType::from_raw_mode(before.st_mode) {

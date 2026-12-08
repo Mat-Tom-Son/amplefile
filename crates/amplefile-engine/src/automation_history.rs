@@ -143,7 +143,7 @@ fn history(rows: VecDeque<Value>, truncated: bool, damaged: usize) -> Value {
             if row["partial"] == true {
                 run["partial"] = true.into();
             }
-            let hops = run["hops"].as_array_mut().expect("initialized as an array");
+            let hops = run["hops"].as_array_mut().expect("Each run is constructed with an empty hops array");
             let i = hops
                 .iter()
                 .position(|hop| hop["hopId"] == hop_id)

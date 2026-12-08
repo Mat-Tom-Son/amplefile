@@ -133,7 +133,7 @@ impl Wayland {
             .filter(|_| seat.focused)
             .ok_or_else(|| io::Error::other("Focus the file window before copying."))?;
         let source = self.manager.create_data_source(&self.handle, formats);
-        for (name, _) in source.data::<Formats>().unwrap() {
+        for (name, _) in source.data::<Formats>().expect("The source was created with Formats data") {
             if *name != "UTF8_STRING" {
                 source.offer((*name).into());
             }
@@ -188,7 +188,7 @@ impl Wayland {
         };
         let deadline = Instant::now() + TIMEOUT;
         let out = read_files(|name| {
-            if !lock(offer.data::<MimeList>().expect("owned offer"))
+            if !lock(offer.data::<MimeList>().expect("Wayland offers are registered with a MimeList"))
                 .iter()
                 .any(|m| m == name)
             {

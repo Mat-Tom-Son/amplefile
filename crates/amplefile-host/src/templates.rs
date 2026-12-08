@@ -9,7 +9,7 @@ pub(crate) fn templates() -> &'static [Value] {
     static T: OnceLock<Vec<Value>> = OnceLock::new();
     T.get_or_init(|| {
         serde_json::from_str(include_str!("automation-templates.json"))
-            .expect("valid bundled automation declarations")
+            .expect("The bundled Automation declarations are valid JSON")
     })
 }
 fn key(template: &str, folder: &str) -> String {
@@ -34,7 +34,7 @@ impl Server {
             suggestions.push(json!({"templateId":template.map(|t|&t["id"]),"title":row["title"],"description":template.map(|t|&t["description"]),"automationId":row["automationId"],"enabled":row["health"]=="enabled","existing":true,"needsDestination":false}));
         }
         for t in templates() {
-            let id = key(t["id"].as_str().unwrap(), &f.id);
+            let id = key(t["id"].as_str().ok_or_else(|| io::Error::other("Missing bundled Automation template id."))?, &f.id);
             if !suggestions.iter().any(|s| s["automationId"] == id) {
                 suggestions.push(json!({"templateId":t["id"],"title":t["title"],"description":t["description"],"automationId":id,"enabled":false,"existing":false,"needsDestination":false}));
             }

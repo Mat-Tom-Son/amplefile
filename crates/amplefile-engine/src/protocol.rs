@@ -109,11 +109,11 @@ pub fn codex(
         "approvalsReviewer": "user",
         "sandboxPolicy": {"type": "dangerFullAccess"}
     });
+    let input = turn["input"]
+        .as_array_mut()
+        .ok_or_else(|| io::Error::other("Codex turn input must be an array."))?;
     for p in pictures {
-        turn["input"]
-            .as_array_mut()
-            .unwrap()
-            .push(json!({"type":"image","url":format!("data:{};base64,{}",p.media,p.data)}));
+        input.push(json!({"type":"image","url":format!("data:{};base64,{}",p.media,p.data)}));
     }
     if let Some(effort) = &record.thinking {
         turn["effort"] = json!(effort);
@@ -386,7 +386,7 @@ pub fn claude(
             Ok(Some(v)) => (v, false),
             Ok(None) => return Ok(()),
             Err(e) if e.kind() == io::ErrorKind::TimedOut && held_result.is_some() => {
-                (held_result.take().unwrap(), true)
+                (held_result.take().ok_or(e)?, true)
             }
             Err(e) => return Err(e),
         };

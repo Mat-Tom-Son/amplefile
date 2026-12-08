@@ -75,7 +75,7 @@ impl Automations {
             let mut next = state.file.clone();
             next["automations"]
                 .as_array_mut()
-                .unwrap()
+                .ok_or_else(|| invalid("Invalid Automation registry."))?
                 .retain(|r| r["declaration"]["id"] != id);
             self.save(&next)?;
             state.file = next;
@@ -136,7 +136,7 @@ impl Automations {
             // 'disabled' is the release journal's existing inert outcome.
             self.append(json!({"scope":"automation","outcome":"disabled","automationId":id,"digest":sum,"requestId":receipt,"surface":surface,"detail":"Restored the deleted declaration. Enable it to run."}))?;
             let mut next = state.file.clone();
-            next["automations"].as_array_mut().unwrap().push(restored);
+            next["automations"].as_array_mut().ok_or_else(|| invalid("Invalid Automation registry."))?.push(restored);
             self.save(&next)?;
             state.file = next;
         }

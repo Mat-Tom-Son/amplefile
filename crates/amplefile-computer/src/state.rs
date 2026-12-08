@@ -1,5 +1,5 @@
 use std::collections::{HashMap, VecDeque};
-use std::io::Read;
+use std::io::{self, Read};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::OnceLock;
 
@@ -27,29 +27,25 @@ pub struct HelperState {
     next_look: u64,
 }
 
-fn fresh_generation() -> String {
+fn fresh_generation() -> io::Result<String> {
     let mut bytes = [0u8; 16];
-    std::fs::File::open("/dev/urandom")
-        .and_then(|mut file| file.read_exact(&mut bytes))
-        .expect("Cannot create an unambiguous Linux helper session");
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    std::fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
-impl Default for HelperState {
-    fn default() -> Self {
-        Self {
-            generation: fresh_generation(),
+impl HelperState {
+    pub fn new() -> io::Result<Self> {
+        Ok(Self {
+            generation: fresh_generation()?,
             roots: HashMap::new(),
             root_refs: HashMap::new(),
             looks: HashMap::new(),
             look_order: VecDeque::new(),
             next_root: 0,
             next_look: 0,
-        }
+        })
     }
-}
 
-impl HelperState {
     pub fn replace_roots(
         &mut self,
         roots: Vec<RootSnapshot>,
@@ -242,14 +238,14 @@ impl HelperState {
     }
 }
 
-pub fn fresh_state_id() -> String {
+pub fn fresh_state_id() -> io::Result<String> {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     static GENERATION: OnceLock<String> = OnceLock::new();
-    format!(
-        "w-{}-{}",
-        GENERATION.get_or_init(fresh_generation),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    )
+    if GENERATION.get().is_none() {
+        let _ = GENERATION.set(fresh_generation()?);
+    }
+    let generation = GENERATION.get().expect("Once set, the process generation cannot be cleared");
+    Ok(format!("w-{generation}-{}", NEXT.fetch_add(1, Ordering::Relaxed)))
 }
 
 #[cfg(test)]
@@ -282,7 +278,7 @@ mod tests {
 
     #[test]
     fn root_refs_are_stable_and_dead_roots_are_removed() {
-        let mut state = HelperState::default();
+        let mut state = HelperState::new().unwrap();
         let first = state.replace_roots(vec![root(1), root(2)], None);
         let second = state.replace_roots(vec![root(2)], None);
         assert_eq!(first[1].0, second[0].0);
@@ -291,11 +287,11 @@ mod tests {
 
     #[test]
     fn restarted_helper_cannot_rebind_old_roots_looks_or_elements() {
-        let mut first = HelperState::default();
+        let mut first = HelperState::new().unwrap();
         let old_root = first.replace_roots(vec![root(1)], None)[0].0.clone();
         let (old_look, old_nodes) =
             first.insert_look(root(1), vec![NodeSnapshot::minimal(accessible(1))], None);
-        let mut restarted = HelperState::default();
+        let mut restarted = HelperState::new().unwrap();
         let new_root = restarted.replace_roots(vec![root(2)], None)[0].0.clone();
         let (new_look, _) =
             restarted.insert_look(root(2), vec![NodeSnapshot::minimal(accessible(2))], None);
@@ -317,7 +313,7 @@ mod tests {
 
     #[test]
     fn look_history_is_bounded_and_refs_are_look_scoped() {
-        let mut state = HelperState::default();
+        let mut state = HelperState::new().unwrap();
         let mut first = String::new();
         for n in 0..=MAX_LOOK_RECORDS {
             let node = NodeSnapshot::minimal(accessible(n));
@@ -332,7 +328,7 @@ mod tests {
 
     #[test]
     fn scoped_look_requires_scope_ref_owned_by_base_look() {
-        let mut state = HelperState::default();
+        let mut state = HelperState::new().unwrap();
         let (first, first_nodes) =
             state.insert_look(root(1), vec![NodeSnapshot::minimal(accessible(10))], None);
         let (second, _) =
@@ -356,7 +352,7 @@ mod tests {
 
     #[test]
     fn scoped_look_preserves_neighbors_and_replaces_only_the_observed_subtree() {
-        let mut state = HelperState::default();
+        let mut state = HelperState::new().unwrap();
         let mut parent = NodeSnapshot::minimal(accessible(10));
         let mut child = NodeSnapshot::minimal(accessible(11));
         child.parent = Some(parent.accessible.clone());
@@ -387,7 +383,7 @@ mod tests {
 
     #[test]
     fn scoped_look_preserves_base_image_size() {
-        let mut state = HelperState::default();
+        let mut state = HelperState::new().unwrap();
         let node = NodeSnapshot::minimal(accessible(10));
         let (base_id, _) = state.insert_look(root(1), vec![node.clone()], None);
         state.set_look_image_size(&base_id, 1000, 500).unwrap();

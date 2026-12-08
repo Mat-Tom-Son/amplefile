@@ -411,8 +411,8 @@ impl ToolServer {
             .stderr(Stdio::piped())
             .spawn()?;
         // Both pipes must be drained even after retaining the maximum visible result.
-        let stdout = child.stdout.take().unwrap();
-        let stderr = child.stderr.take().unwrap();
+        let stdout = child.stdout.take().expect("The tool relay is spawned with piped stdout");
+        let stderr = child.stderr.take().expect("The tool relay is spawned with piped stderr");
         let (stdout, stderr) = std::thread::scope(|scope| {
             let err = scope.spawn(move || bounded_output(stderr));
             let out = bounded_output(stdout);

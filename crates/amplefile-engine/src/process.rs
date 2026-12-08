@@ -67,8 +67,8 @@ impl Wire {
             }
         }
         let mut child = command.spawn()?;
-        let mut input = child.stdin.take().unwrap();
-        let output = child.stdout.take().unwrap();
+        let mut input = child.stdin.take().expect("The harness is spawned with piped stdin");
+        let output = child.stdout.take().expect("The harness is spawned with piped stdout");
         let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(8);
         let (lines, received) = mpsc::sync_channel(16);
         let wire = Self {
@@ -206,7 +206,7 @@ impl Wire {
                 && let Some((engine, id)) = &self.turn
                 && let Some(req) = engine.take_steer(*id)
             {
-                let mut steering = self.steering.take().unwrap();
+                let mut steering = self.steering.take().expect("The idle steering slot was checked above");
                 let res = steering.launch(self, req);
                 self.steering = Some(steering);
                 res?;
@@ -215,7 +215,7 @@ impl Wire {
                 && let Some((engine, turn)) = &self.turn
                 && let Some(answer) = engine.take_answer(*turn)
             {
-                let response = self.pending.take().unwrap().answer(answer);
+                let response = self.pending.take().expect("The pending interaction was checked above").answer(answer);
                 self.send(response)?;
             }
             if deadline.into_iter().chain(self.deadline).any(|d| Instant::now() >= d) {

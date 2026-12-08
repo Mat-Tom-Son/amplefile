@@ -361,7 +361,7 @@ pub(super) fn install_npm_package(
             .join(version.replace('+', "%2B"))
             .join("npm")
     };
-    let parent = dest.parent().unwrap();
+    let parent = dest.parent().ok_or_else(|| invalid("Invalid harness install destination."))?;
     private_dir(parent)?;
     if op.action == SetupAction::Update && pi && !dest.is_dir() {
         return Err(invalid(

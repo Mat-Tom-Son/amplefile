@@ -336,7 +336,7 @@ fn save_settings(engine: &Engine, h: Harness) -> io::Result<()> {
         c.remove("binaryPath");
         c.remove("commandPath");
     }
-    for (k, v) in config.as_object().unwrap() {
+    for (k, v) in config.as_object().expect("Each managed provider configuration above is constructed as an object") {
         row["config"][k] = v.clone();
     }
     if h == Harness::Copilot {

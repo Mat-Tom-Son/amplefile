@@ -68,14 +68,14 @@ fn main() -> std::io::Result<()> {
         }
         return Ok(());
     }
-    let home = PathBuf::from(env::var_os("HOME").unwrap());
-    let root = home.parent().unwrap();
+    let home = PathBuf::from(env::var_os("HOME").ok_or_else(|| io::Error::other("Missing disposable HOME."))?);
+    let root = home.parent().ok_or_else(|| io::Error::other("Missing disposable profile root."))?;
     if !home.starts_with(env::temp_dir())
         || env::var_os("WAYLAND_DISPLAY").as_deref() != Some(std::ffi::OsStr::new("amplefile-test"))
     {
         return Err(io::Error::other("Expected the private Mutter compositor."));
     }
-    let bin = PathBuf::from(args.next().unwrap());
+    let bin = PathBuf::from(args.next().ok_or_else(|| io::Error::other("Missing desktop binary."))?);
     let config = root.join("config/xdg-desktop-portal");
     fs::create_dir_all(&config)?;
     fs::write(config.join("portals.conf"), "[preferred]\ndefault=none\n")?;

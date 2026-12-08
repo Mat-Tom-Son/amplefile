@@ -73,7 +73,9 @@ fn target(top: &BTreeMap<String, &'static str>, fallback: &str) -> (String, &'st
 }
 fn note_top(map: &mut BTreeMap<String, &'static str>, p: &Path, kind: &'static str) {
     let mut comps = p.components();
-    let top = comps.next().unwrap().as_os_str().to_str().unwrap();
+    let Some(top) = comps.next().and_then(|part| part.as_os_str().to_str()) else {
+        return;
+    };
     if comps.next().is_some() {
         map.insert(top.into(), "folder");
     } else {
@@ -84,13 +86,13 @@ fn corrupted() -> io::Error {
     invalid("The archive is damaged or its metadata exceeds the supported limit.")
 }
 fn le16(b: &[u8]) -> u16 {
-    u16::from_le_bytes(b[..2].try_into().unwrap())
+    u16::from_le_bytes(b[..2].try_into().expect("This slice is exactly two bytes"))
 }
 fn le64(b: &[u8]) -> u64 {
-    u64::from_le_bytes(b[..8].try_into().unwrap())
+    u64::from_le_bytes(b[..8].try_into().expect("This slice is exactly eight bytes"))
 }
 fn le32(b: &[u8]) -> u32 {
-    u32::from_le_bytes(b[..4].try_into().unwrap())
+    u32::from_le_bytes(b[..4].try_into().expect("This slice is exactly four bytes"))
 }
 #[path = "zip_directory.rs"]
 mod zip_directory;
@@ -463,6 +465,8 @@ fn inspect(
     let existing = destination.pin;
     let mut conflicts = vec![];
     if let Some(old) = existing {
+        let target_path = ep.path.parent().ok_or_else(|| invalid("Invalid archive parent."))?
+            .join(&suggested);
         let mut source = summary(&ep.dir, &ep.name, w.pin);
         source.kind = kind;
         source.size_bytes = None;
@@ -474,10 +478,7 @@ fn inspect(
             can_merge: kind == "folder"
                 && old.kind() == "folder"
                 && !package(&suggested)
-                && !r.folders().iter().any(|f| {
-                    f.root
-                        .starts_with(ep.path.parent().unwrap().join(&suggested))
-                }),
+                && !r.folders().iter().any(|f| f.root.starts_with(&target_path)),
             inside_clashes: None,
         });
     }
@@ -643,7 +644,7 @@ pub fn prepare_extract(
         ));
     }
     let (fmt, fallback) = format(path)?;
-    let base = w.path.parent().unwrap().to_owned();
+    let base = w.path.parent().ok_or_else(|| invalid("Invalid archive parent."))?.to_owned();
     let dir = crate::portable::root_dir_no_link(&base)?;
     reserve(
         &dir,
@@ -666,7 +667,8 @@ pub fn prepare_extract(
     let mut pending = Vec::new();
     let mut apple = Vec::new();
     let mut seen = BTreeSet::new();
-    let raw = file_at(&dir, w.path.file_name().unwrap().to_str().unwrap())?;
+    let raw = file_at(&dir, w.path.file_name().and_then(OsStr::to_str)
+        .ok_or_else(|| invalid("Invalid archive filename."))?)?;
     if Pin::from(&fs::fstat(&raw)?) != w.pin {
         return Err(invalid("The archive changed."));
     }
@@ -687,16 +689,16 @@ pub fn prepare_extract(
             skipped.push(json!({"path":p,"reason":e.kind}));
             return Ok(());
         }
-        let parent = dir_at(&content, p.parent().unwrap())?;
-        let leaf = p.file_name().unwrap().to_str().unwrap();
+        let parent = dir_at(&content, p.parent().ok_or_else(corrupted)?)?;
+        let leaf = p.file_name().and_then(OsStr::to_str).ok_or_else(corrupted)?;
         if !seen.insert(p.clone()) {
             skipped.push(json!({"path":p,"reason":"repeat"}));
             return Ok(());
         }
         match e.kind {
             "link" => {
-                if e.link.is_some_and(relative_target) {
-                    pending.push((p, e.link.unwrap().to_owned()));
+                if let Some(link) = e.link.filter(|link| relative_target(link)) {
+                    pending.push((p, link.to_owned()));
                 } else {
                     skipped.push(json!({"path":p,"reason":"link"}));
                 }
@@ -729,7 +731,7 @@ pub fn prepare_extract(
     })?;
     for p in apple {
         let f = tmp.join(&p);
-        let n = p.file_name().unwrap().to_str().unwrap();
+        let n = p.file_name().and_then(OsStr::to_str).ok_or_else(corrupted)?;
         let sibling = p.with_file_name(&n[2..]);
         let mut magic = [0; 4];
         let is_fork = File::open(&f)?.read_exact(&mut magic).is_ok() && magic == [0, 5, 22, 7];
@@ -740,8 +742,8 @@ pub fn prepare_extract(
     let mut links = vec![];
     for (p, t) in pending {
         op.update(|_| {})?;
-        let parent = dir_at(&content, p.parent().unwrap())?;
-        match fs::symlinkat(t.as_str(), &parent, p.file_name().unwrap()) {
+        let parent = dir_at(&content, p.parent().ok_or_else(corrupted)?)?;
+        match fs::symlinkat(t.as_str(), &parent, p.file_name().ok_or_else(corrupted)?) {
             Ok(()) => links.push(tmp.join(p)),
             Err(rustix::io::Errno::EXIST) => skipped.push(json!({"path":p,"reason":"repeat"})),
             Err(e) => return Err(e.into()),
@@ -764,7 +766,7 @@ pub fn prepare_extract(
             kept.push(link)
         } else {
             std::fs::remove_file(&link)?;
-            skipped.push(json!({"path":link.strip_prefix(&tmp).unwrap(),"reason":"link"}))
+            skipped.push(json!({"path":link.strip_prefix(&tmp).map_err(io::Error::other)?,"reason":"link"}))
         }
     }
     // A shared, pinned placement plan consumes one immediate child of a fresh directory.

@@ -143,7 +143,7 @@ impl Journal {
     }
 }
 
-static CONTROL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\p{Cc}\p{Cf}]").unwrap());
+static CONTROL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\p{Cc}\p{Cf}]").expect("The receipt pattern uses valid Unicode category literals"));
 pub(super) fn scrub_detail(value: &str) -> String {
     let mut units = 0;
     CONTROL
@@ -226,7 +226,7 @@ fn placeholders(v: &Value) -> Option<Vec<Value>> {
     }).collect()
 }
 pub(super) fn project(row: &Value) -> Value {
-    let mut out = json!({"automationId":row["automationId"],"at":stamp(millis(&row["at"]).expect("validated receipt timestamp")),"scope":row["scope"],"outcome":row["outcome"]});
+    let mut out = json!({"automationId":row["automationId"],"at":stamp(millis(&row["at"]).expect("Receipt validation requires a timestamp before projection")),"scope":row["scope"],"outcome":row["outcome"]});
     for key in [
         "runId",
         "hopId",

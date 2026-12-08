@@ -131,7 +131,7 @@ fn read_entry_payload(dir: &OwnedFd, mut m: Value, repair: bool) -> io::Result<V
 }
 fn view(manifest: &Value, registry: &Registry) -> Value {
     let mut data = manifest.clone();
-    let row = data.as_object_mut().unwrap();
+    let row = data.as_object_mut().expect("The manifest reader validates the object before building its view");
     for key in ["version", "payload", "complete", "stateDir", "displayName"] {
         row.remove(key);
     }
@@ -291,7 +291,10 @@ fn tree_size(dir: &OwnedFd, name: &str) -> (u64, bool) {
         count: 0,
         partial: false,
     };
-    if walk(&mut measure, dir, &std::ffi::CString::new(name).unwrap()).is_err() {
+    if std::ffi::CString::new(name)
+        .map_err(io::Error::from)
+        .and_then(|name| walk(&mut measure, dir, &name))
+        .is_err() {
         measure.partial = true
     }
     (measure.bytes, measure.partial)
@@ -421,7 +424,7 @@ fn keep_in_recently_deleted(
             recovery["retainedOriginal"] = json!(
                 owner
                     .root
-                    .join(src.path.parent().unwrap())
+                    .join(src.path.parent().ok_or_else(|| invalid("Invalid Recently Deleted source parent."))?)
                     .join(r)
                     .join(src.name)
             );
@@ -546,7 +549,7 @@ pub(super) fn delete_pinned(
     if scope.nested.iter().any(|nested| nested.starts_with(path)) {
         return Err(invalid("This item contains a Connected Folder."));
     }
-    let history = scope.history(true)?.unwrap();
+    let history = scope.write_history()?;
     fs::flock(&history, FlockOperation::LockExclusive)?;
     let stat = fs::statat(&parent, name.as_str(), AtFlags::SYMLINK_NOFOLLOW)?;
     if expected.is_some_and(|p| {
@@ -729,7 +732,7 @@ pub fn restore_deleted_file_checkpoint(
                 "This checkpoint needs a different recovery operation.",
             ));
         }
-        let record = cp.files.into_iter().next().unwrap();
+        let record = cp.files.into_iter().next().ok_or_else(|| invalid("The checkpoint has no file to recover."))?;
         (record.path, record.hash_sha256)
     };
     restore_file_version(state, folder, Path::new(&path), &hash)
@@ -762,7 +765,7 @@ impl RestoredParents {
         scope.contains(path)?;
         let mut parent = rustix::io::dup(&scope.root)?;
         let mut rel = PathBuf::new();
-        for segment in path.parent().unwrap().components() {
+        for segment in path.parent().ok_or_else(|| invalid("Invalid recovery parent."))?.components() {
             let Component::Normal(part) = segment else {
                 return Err(invalid("Invalid recovery parent."));
             };
@@ -807,7 +810,8 @@ impl RestoredParents {
         }
         Ok((
             parent,
-            path.file_name().unwrap().to_str().unwrap().to_owned(),
+            path.file_name().and_then(OsStr::to_str)
+                .ok_or_else(|| invalid("Invalid recovery filename."))?.to_owned(),
         ))
     }
 }
@@ -882,7 +886,7 @@ pub fn restore_recently_deleted(state: &Path, id: &str) -> io::Result<RestoredEn
     }
     let folder = registry.select(value_text(&initial, "connectedFolderId")?)?;
     let scope = Scope::new(state, folder, true)?;
-    let history = scope.history(true)?.unwrap();
+    let history = scope.write_history()?;
     fs::flock(&history, FlockOperation::LockExclusive)?;
     fs::flock(&store, FlockOperation::LockExclusive)?;
     if restoring_chat {
@@ -923,7 +927,7 @@ pub fn restore_recently_deleted(state: &Path, id: &str) -> io::Result<RestoredEn
         };
         n += 1;
     }
-    let final_path = path.parent().unwrap().join(&chosen);
+    let final_path = path.parent().ok_or_else(|| invalid("Invalid recovery parent."))?.join(&chosen);
     scope.contains(&final_path)?;
     let cp = persist(
         &scope,
@@ -1075,7 +1079,7 @@ fn purge_record(
     }) {
         return Err(invalid("This entry contains unrecognized records."));
     }
-    let name = CString::new(id).unwrap();
+    let name = CString::new(id)?;
     // The release counts the entries under this recovery record, excluding
     // the record folder itself. Keep the root in the fingerprint.
     let pin = match entries::bounded_fingerprint(entries, &name, RECOVERY_WALK_LIMIT + 1) {
@@ -1191,7 +1195,7 @@ pub fn with_put_back_checkpoint<T>(
     effect: impl FnOnce() -> io::Result<T>,
 ) -> io::Result<(T, String)> {
     let scope = Scope::new(state, folder, true)?;
-    let history = scope.history(true)?.unwrap();
+    let history = scope.write_history()?;
     fs::flock(&history, FlockOperation::LockExclusive)?;
     let first = first_written
         .strip_prefix(&scope.path)
@@ -1216,7 +1220,7 @@ pub fn with_put_back_checkpoint<T>(
     }
     let label = format!(
         "Before putting back {}",
-        destination.file_name().unwrap().to_string_lossy()
+        destination.file_name().ok_or_else(|| invalid("Invalid recovery filename."))?.to_string_lossy()
     );
     let cp = persist(
         &scope,

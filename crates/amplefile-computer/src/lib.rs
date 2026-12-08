@@ -31,7 +31,7 @@ pub fn catalog() -> &'static [Value] {
     #[cfg(target_os = "linux")]
     {
         static WAYLAND: LazyLock<Vec<Value>> = LazyLock::new(|| {
-            serde_json::from_str(include_str!("catalog.json")).expect("compiled Linux tool schemas")
+            serde_json::from_str(include_str!("catalog.json")).expect("The checked-in Linux catalog contains valid tool schema JSON")
         });
         static WITHOUT_SHARING: LazyLock<Vec<Value>> = LazyLock::new(|| {
             let mut tools = WAYLAND.clone();
@@ -54,7 +54,7 @@ pub fn catalog() -> &'static [Value] {
     {
         static MAC: LazyLock<Vec<Value>> = LazyLock::new(|| {
             serde_json::from_str(include_str!("catalog-mac.json"))
-                .expect("compiled Mac tool schemas")
+                .expect("The checked-in Mac catalog contains valid tool schema JSON")
         });
         &MAC
     }

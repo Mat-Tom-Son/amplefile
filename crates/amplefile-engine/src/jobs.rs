@@ -115,6 +115,7 @@ impl Jobs {
         Ok(s)
     }
     fn save(&self, st: &mut State, v: &Value) -> io::Result<()> {
+        let id = v["jobId"].as_str().ok_or_else(|| invalid("Missing job id."))?;
         let mut f = OpenOptions::new()
             .create(true)
             .append(true)
@@ -123,8 +124,7 @@ impl Jobs {
         serde_json::to_writer(&f, v)?;
         f.write_all(b"\n")?;
         f.sync_all()?;
-        st.records
-            .insert(v["jobId"].as_str().unwrap().into(), v.clone());
+        st.records.insert(id.into(), v.clone());
         self.signal(st);
         Ok(())
     }
@@ -412,6 +412,7 @@ impl Jobs {
         drop(actor);
         let engine = e.clone();
         let accepted = r.clone();
+        let running_id = id.clone();
         let result = e.spawn_work("amplefile-job".into(), move || {
             let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 process::run(&engine, &accepted)
@@ -419,10 +420,10 @@ impl Jobs {
             .unwrap_or_else(|_| {
                 Err(io::Error::other("The job supervisor exited unexpectedly."))
             });
-            engine.inner.jobs.finish(&engine, &accepted, outcome);
+            engine.inner.jobs.finish(&engine, &running_id, outcome);
         });
         if let Err(e2) = result {
-            self.finish(e, &r, Err(e2));
+            self.finish(e, &id, Err(e2));
         }
         Ok(json!({"job":self.record(&id,owner)?}))
     }
@@ -463,11 +464,10 @@ impl Jobs {
     fn finish(
         &self,
         e: &Engine,
-        accepted: &Value,
+        id: &str,
         outcome: io::Result<(std::process::ExitStatus, Value)>,
     ) {
         use std::os::unix::process::ExitStatusExt;
-        let id = accepted["jobId"].as_str().unwrap();
         let mut r = {
             let st = lock(&self.state);
             let mut r = st.records[id].clone();

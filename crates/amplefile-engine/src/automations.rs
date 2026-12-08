@@ -445,7 +445,7 @@ impl Automations {
         self.ensure_operational()?;
         Ok(lock(&self.inner.state).file["automations"]
             .as_array()
-            .unwrap()
+            .ok_or_else(|| invalid("Invalid Automation registry."))?
             .clone())
     }
     pub fn show(&self, id: &str) -> io::Result<Value> {
@@ -583,7 +583,7 @@ impl Automations {
         if v["trigger"]["kind"] == "interval" {
             row["lastScheduledAt"] = at.into();
         }
-        let rows = next["automations"].as_array_mut().unwrap();
+        let rows = next["automations"].as_array_mut().ok_or_else(|| invalid("Invalid Automation registry."))?;
         rows.retain(|r| r["declaration"]["id"] != id);
         rows.push(row.clone());
         self.append(json!({"scope":"automation","outcome":"enabled","automationId":id,"digest":sum,"requestId":receipt,"surface":surface,"title":v["title"]}))?;
@@ -927,7 +927,7 @@ impl Automations {
         let mut created = BTreeMap::new();
         let mut failure: Option<(String, io::Error)> = None;
         let mut partial = false;
-        for step in row["declaration"]["steps"].as_array().unwrap() {
+        for step in row["declaration"]["steps"].as_array().ok_or_else(|| invalid("Invalid Automation steps."))? {
             let mut hop = json!({"scope":"hop","outcome":"accepted","automationId":id,"runId":run,"hopId":step["id"],"hopKind":step["kind"],"digest":row["digest"]});
             if cancel.load(Ordering::Acquire) || failure.is_some() {
                 hop["outcome"] = "skipped".into();
@@ -1514,7 +1514,7 @@ impl Automations {
                 .and_then(|v| v["requestId"].as_str())
                 .unwrap_or("");
             let bytes = Sha256::digest(format!("{id}\0{}\0{grant}\0{slot}", row["digest"]));
-            Uuid::from_bytes(bytes[..16].try_into().unwrap())
+            Uuid::from_bytes(bytes[..16].try_into().expect("A SHA-256 digest has 32 bytes, and this slices exactly 16"))
         };
         match field(trigger, "kind")? {
             "manual" => {}
@@ -1734,7 +1734,7 @@ impl Automations {
         let mut missing = vec![];
         for r in next["automations"]
             .as_array_mut()
-            .unwrap()
+            .ok_or_else(|| invalid("Invalid Automation registry."))?
             .iter_mut()
             .filter(|r| r["health"] == "enabled" && referenced(&r["declaration"]).contains(id))
         {

@@ -526,7 +526,7 @@ impl<'a> Endpoint<'a> {
         })
     }
     pub(super) fn check(&self) -> io::Result<()> {
-        let named = self.written.parent().unwrap().canonicalize()?;
+        let named = self.written.parent().ok_or_else(|| invalid("Invalid moved item parent."))?.canonicalize()?;
         let live = fs::fstat(crate::portable::root_dir_no_link(&named)?)?;
         let held = fs::fstat(&self.dir)?;
         if named != self.dir_path || held.st_dev != live.st_dev || held.st_ino != live.st_ino {
@@ -559,6 +559,7 @@ pub fn move_path(
     if target.path.starts_with(&source.path) {
         return Err(invalid("Choose a destination outside the source."));
     }
+    let source_name = source.path.file_name().ok_or_else(|| invalid("Invalid transfer source filename."))?;
     let check = || -> io::Result<()> {
         source.check()?;
         target.check()?;
@@ -594,7 +595,7 @@ pub fn move_path(
             source
                 .dir_path
                 .join(stage)
-                .join(source.path.file_name().unwrap())
+                .join(source_name)
         }),
         note: r.note,
     })

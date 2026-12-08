@@ -114,7 +114,7 @@ pub(crate) fn classify(
                 name: u
                     .as_str()
                     .split_once("://")
-                    .unwrap()
+                    .ok_or_else(|| invalid("Invalid HTTP(S) attachment URL."))?
                     .1
                     .trim_end_matches('/')
                     .chars()

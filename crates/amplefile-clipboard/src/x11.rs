@@ -200,10 +200,10 @@ impl X11 {
             let (conn, screen) = x11rb::connect(None)?;
             let atoms = Atoms::new(&conn)?.reply()?;
             let mut changes = self.changes.lock().unwrap_or_else(|e| e.into_inner());
-            if changes.is_none() {
-                *changes = Some(SelectionChanges::new()?);
-            }
-            let changes = changes.as_mut().unwrap();
+            let changes = match changes.as_mut() {
+                Some(changes) => changes,
+                None => changes.insert(SelectionChanges::new()?),
+            };
             let (stamp, owner) = changes.current()?;
             if owner == NONE {
                 return Ok((Files::default(), stamp));

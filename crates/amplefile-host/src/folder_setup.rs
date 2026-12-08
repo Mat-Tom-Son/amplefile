@@ -20,7 +20,7 @@ fn path(state: &Path, folder: &str) -> PathBuf {
 
 pub(crate) fn offer(state: &Path, folder: &str) -> io::Result<()> {
     let dest = path(state, folder);
-    let dir = dest.parent().unwrap();
+    let dir = dest.parent().ok_or_else(|| io::Error::other("Missing setup offer folder."))?;
     fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
@@ -79,7 +79,7 @@ pub fn choose(state: &Path, folder: &ConnectedFolder, choice: Choice) -> io::Res
     };
     if !matches!(result, Outcome::NeedsModel) {
         fs::remove_file(&path)?;
-        fs::File::open(path.parent().unwrap())?.sync_all()?;
+        fs::File::open(path.parent().ok_or_else(|| io::Error::other("Missing setup offer folder."))?)?.sync_all()?;
     }
     Ok(result)
 }

@@ -165,8 +165,8 @@ impl Server {
                     .map(|row| {
                         let mut v = json!(row);
                         v["skippedFileCount"] = row.skipped_file_count.into();
-                        if row.label.is_none() {
-                            v.as_object_mut().unwrap().remove("label");
+                        if row.label.is_none() && let Some(checkpoint) = v.as_object_mut() {
+                            checkpoint.remove("label");
                         }
                         v
                     })
@@ -177,8 +177,8 @@ impl Server {
                 let saved = amplefile_core::save_checkpoint(&self.root, f, label.as_deref())?;
                 let mut view = json!(saved);
                 view["checkpoint"]["skippedFileCount"] = saved.checkpoint.skipped_file_count.into();
-                if saved.checkpoint.label.is_none() {
-                    view["checkpoint"].as_object_mut().unwrap().remove("label");
+                if saved.checkpoint.label.is_none() && let Some(checkpoint) = view["checkpoint"].as_object_mut() {
+                    checkpoint.remove("label");
                 }
                 Ok(view)
             }
@@ -188,7 +188,7 @@ impl Server {
                     .iter()
                     .map(|r| {
                         let mut v = json!(r);
-                        v.as_object_mut().unwrap().remove("source");
+                        if let Some(version) = v.as_object_mut() { version.remove("source"); }
                         v
                     })
                     .collect();

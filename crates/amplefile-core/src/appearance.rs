@@ -32,8 +32,13 @@ fn hex(v: &Value) -> Option<String> {
 }
 pub fn accent(color: &str) -> io::Result<Value> {
     let h = hex(&json!(color)).ok_or_else(|| invalid("Use a six-digit hex color."))?;
+    Ok(accent_from_hex(h))
+}
+fn accent_from_hex(h: String) -> Value {
     let linear = |i| {
-        let n = u8::from_str_radix(&h[i..i + 2], 16).unwrap() as f64 / 255.;
+        let byte = u8::from_str_radix(&h[i..i + 2], 16)
+            .expect("Hex validation guarantees three pairs of ASCII hex digits");
+        let n = f64::from(byte) / 255.;
         if n <= 0.04045 {
             n / 12.92
         } else {
@@ -60,7 +65,7 @@ pub fn accent(color: &str) -> io::Result<Value> {
             json!(n)
         }
     };
-    Ok(json!({"schema":2,"hue":rounded(hue,10000.),"chroma":rounded(c,1000000.),"referenceHex":h}))
+    json!({"schema":2,"hue":rounded(hue,10000.),"chroma":rounded(c,1000000.),"referenceHex":h})
 }
 pub fn normalize_appearance(v: &Value, upgrade: bool) -> Value {
     let mut result = json!({});
@@ -72,11 +77,11 @@ pub fn normalize_appearance(v: &Value, upgrade: bool) -> Value {
             && let Some(h) = hex(&a["referenceHex"])
         {
             result["schema"] = 2.into();
-            result[key] = accent(&h).unwrap();
+            result[key] = accent_from_hex(h);
         } else if let Some(h) = hex(&v[old]) {
             if upgrade {
                 result["schema"] = 2.into();
-                result[key] = accent(&h).unwrap();
+                result[key] = accent_from_hex(h);
             } else {
                 if old == "color" {
                     result["schema"] = 1.into();
@@ -155,8 +160,8 @@ pub fn normalize_appearance(v: &Value, upgrade: bool) -> Value {
     }
     if !result
         .as_object()
-        .unwrap()
-        .iter()
+        .into_iter()
+        .flatten()
         .any(|(k, v)| k != "schema" && !v.is_null())
     {
         return Value::Null;

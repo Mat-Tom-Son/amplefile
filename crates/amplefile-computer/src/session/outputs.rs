@@ -38,7 +38,8 @@ impl Pages {
         self.entries.push_back((key, text[..retained].to_string()));
         self.bytes += retained;
         while self.bytes > TOTAL_MAX {
-            self.bytes -= self.entries.pop_front().unwrap().1.len();
+            let Some((_, oldest)) = self.entries.pop_front() else { break };
+            self.bytes -= oldest.len();
         }
         parts.retain(|v| v["type"] != "text");
         parts.insert(0, json!({"type":"text","text":message}));

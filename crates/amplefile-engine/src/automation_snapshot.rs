@@ -157,7 +157,7 @@ impl<'a> Saved<'a> {
         }
         store::atomic(&self.record, &serde_json::to_vec(&r)?)?;
         match fs::remove_file(&self.marker) {
-            Ok(()) => File::open(self.marker.parent().unwrap())?.sync_all(),
+            Ok(()) => File::open(self.marker.parent().ok_or_else(|| invalid("Missing Automation snapshot folder."))?)?.sync_all(),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
             Err(e) => Err(e),
         }

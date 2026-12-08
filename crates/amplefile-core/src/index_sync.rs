@@ -843,7 +843,7 @@ pub(super) fn refresh_watching(
         .folder_state
         .as_ref()
         .ok_or_else(|| invalid("Missing Smart Search state."))?;
-    let root = scope._state_lease.as_ref().unwrap();
+    let root = scope.state_lease()?;
     let is_stopped = || cancelled() || !settings::enabled_at(root).unwrap_or(false);
     let cancelled: &dyn Fn() -> bool = &is_stopped;
     let lock = settings::lock(record, "index-refresh.lock")?;
@@ -889,7 +889,7 @@ fn run_pass(
     let db = open_db(scope, state, true)?.ok_or_else(|| invalid("Missing Smart Search index."))?;
     db.execute_batch("CREATE TEMP TABLE seen_files(path TEXT PRIMARY KEY); CREATE TEMP TABLE seen_chats(id TEXT PRIMARY KEY);").map_err(sql)?;
     let tx = Transaction::new_unchecked(&db, TransactionBehavior::Immediate).map_err(sql)?;
-    let pictures = preferences(scope._state_lease.as_ref().unwrap())?
+    let pictures = preferences(scope.state_lease()?)?
         .get(&scope.id)
         .is_none_or(|v| v["pictures"] != false);
     let picture_reading = if pictures { "yes" } else { "no" };

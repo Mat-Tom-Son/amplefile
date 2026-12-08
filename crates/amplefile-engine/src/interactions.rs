@@ -288,8 +288,8 @@ impl Pending {
             Callback::CodexQuestion => {
                 let answers = v
                     .as_object()
-                    .unwrap()
-                    .iter()
+                    .into_iter()
+                    .flatten()
                     .map(|(k, v)| (k.clone(), json!({"answers":values(v)})))
                     .collect::<serde_json::Map<_, _>>();
                 json!({"jsonrpc":"2.0","id":self.req,"result":{"answers":answers}})

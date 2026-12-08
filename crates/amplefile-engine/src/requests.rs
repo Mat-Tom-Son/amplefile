@@ -270,7 +270,7 @@ impl Graph {
         }
         File::open(&self.base)?.sync_all()?;
         fs::remove_file(&self.pending)?;
-        File::open(self.pending.parent().unwrap())?.sync_all()?;
+        File::open(self.pending.parent().ok_or_else(|| invalid("Missing request journal folder."))?)?.sync_all()?;
         for r in change.records {
             self.index(r)?
         }
@@ -1133,7 +1133,7 @@ impl Graph {
             json!({"taskId":task,"items":clean,"updatedAt":at})
         };
         if value.is_null() {
-            r.as_object_mut().unwrap().remove("checklist");
+            r.as_object_mut().ok_or_else(|| invalid("Invalid request record."))?.remove("checklist");
         } else {
             r["checklist"] = value.clone();
         }
@@ -1265,7 +1265,7 @@ impl Graph {
             }
             // Output remains in the owning machine-local job store. Only this task's
             // own end-of-output reaches a continuation in its own Chat.
-            let files = self.base.parent().unwrap().join("jobs").join(&jid);
+            let files = self.base.parent().ok_or_else(|| invalid("Missing request profile folder."))?.join("jobs").join(&jid);
             let counts = serde_json::json!({"bytes":0,"lines":0,"droppedBytes":0,"droppedLines":0});
             let output = crate::job_output::read(&files, &counts, None, Some(100))?;
             releases.push(json!({"job":job,"output":output["content"].as_str().unwrap_or("").chars().take(8192).collect::<String>()}));
@@ -1812,7 +1812,7 @@ impl Graph {
         self.questions
             .retain(|_, q| q["requestId"].as_str().is_none_or(|id| !ids.contains(id)));
         remove(path, false)?;
-        File::open(path.parent().unwrap())?.sync_all()?;
+        File::open(path.parent().ok_or_else(|| invalid("Missing request retention folder."))?)?.sync_all()?;
         Ok(ids.len())
     }
     pub fn purge(&mut self, cutoff: u64) -> io::Result<usize> {

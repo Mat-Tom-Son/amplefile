@@ -354,7 +354,7 @@ pub fn assert_plain_path(state: &Path, path: &Path, includes_children: bool) -> 
                     let target = if target.is_absolute() {
                         target
                     } else {
-                        path.parent().unwrap().join(target)
+                        path.parent().ok_or_else(|| invalid("Invalid symbolic link parent."))?.join(target)
                     };
                     resolve_target(&target, depth + 1)
                 } else {

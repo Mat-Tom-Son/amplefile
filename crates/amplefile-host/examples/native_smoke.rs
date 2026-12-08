@@ -374,7 +374,7 @@ fn main() -> Result<()> {
         "--connected-folder",
         folder_id,
         "--from",
-        source.to_str().unwrap(),
+        source.to_str().ok_or("The fixture path must be UTF-8.")?,
     ])?;
     let history = fixture.cli(&[
         "history",

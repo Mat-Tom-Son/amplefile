@@ -47,7 +47,7 @@ fn main() -> io::Result<()> {
     let target = catalog
         .into_iter()
         .find(|v| v.status.harness == harness)
-        .unwrap();
+        .ok_or_else(|| io::Error::other("Missing harness catalog entry."))?;
     let mut result = json!({"discoveryMs":catalog_ms,"mode":mode,"harness":target.status.harness,"readiness":target.status.readiness,"models":target.models.iter().map(|m|json!({"id":m.id,"name":m.name})).collect::<Vec<_>>()});
     if mode == "timeout" {
         assert_eq!(

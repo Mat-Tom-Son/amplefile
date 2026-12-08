@@ -114,7 +114,7 @@ impl Worktrees {
         Ok(r["connectedFolderId"].as_str().map(str::to_owned))
     }
     fn check_copy(&self, v: &Value, source: &ConnectedFolder) -> io::Result<PathBuf> {
-        let copy = PathBuf::from(v["path"].as_str().unwrap());
+        let copy = PathBuf::from(v["path"].as_str().ok_or_else(|| invalid("Missing working copy path."))?);
         let root = PathBuf::from(git(&copy, &["rev-parse", "--show-toplevel"])?).canonicalize()?;
         let common = |p: &Path| {
             p.join(git(p, &["rev-parse", "--git-common-dir"])?)
@@ -208,7 +208,7 @@ impl Worktrees {
                         "--detach",
                         "--no-checkout",
                         "--",
-                        path.to_str().unwrap(),
+                        path.to_str().ok_or_else(|| invalid("The working copy path must be UTF-8."))?,
                         &commit,
                     ],
                 )?;

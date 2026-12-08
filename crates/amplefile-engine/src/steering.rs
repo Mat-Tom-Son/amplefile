@@ -183,7 +183,7 @@ impl Steering {
         } else if &v["id"] != id || v.get("method").is_some() {
             return false;
         }
-        let (_, steer) = self.waiting.take().unwrap();
+        let Some((_, steer)) = self.waiting.take() else { return false };
         let result = match self.harness {
             Harness::Codex => super::process::result(v).and_then(|r| {
                 if r["turnId"] == self.turn {

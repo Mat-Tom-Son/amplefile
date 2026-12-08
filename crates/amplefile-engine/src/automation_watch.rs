@@ -97,7 +97,7 @@ pub(crate) fn snapshot(
         .folders()
         .iter()
         .filter(|f| f.id != folder.id && f.root.starts_with(&folder.root))
-        .map(|f| f.root.strip_prefix(&folder.root).unwrap().to_owned())
+        .filter_map(|f| f.root.strip_prefix(&folder.root).ok().map(Path::to_owned))
         .collect::<Vec<_>>();
     if nested.iter().any(|p| offset.starts_with(p)) {
         return Err(invalid("A selector cannot enter another Connected Folder."));

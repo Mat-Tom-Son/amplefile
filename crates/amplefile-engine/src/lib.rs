@@ -887,7 +887,7 @@ impl Engine {
             }
             // Keep this Chat busy and the original outcome alive. A caller
             // polling for a terminal result must never observe a false failure.
-            let pending = &mut state.active.get_mut(&id).expect("finishing turn").record;
+            let pending = &mut state.active.get_mut(&id).expect("The reservation stays in active until this settlement loop ends").record;
             pending.clear_interactions();
             pending.error = Some(format!("Retrying the turn result save: {error}"));
             (state, _) = self

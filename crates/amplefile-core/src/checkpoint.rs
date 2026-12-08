@@ -16,6 +16,7 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::HashSet,
     env,
+    ffi::OsStr,
     fs::{File, Metadata},
     io::{self, BufReader, Read, Seek, SeekFrom},
     os::{
@@ -330,7 +331,7 @@ impl Scope {
             let Component::Normal(name) = c else {
                 return Err(invalid("Invalid file path."));
             };
-            let Some(next) = optional(child_dir(&folder, name.to_str().unwrap()))? else {
+            let Some(next) = optional(child_dir(&folder, path_text(Path::new(name))?))? else {
                 return Ok(());
             };
             self.assert_own_dir(&next)?;
@@ -351,18 +352,25 @@ impl Scope {
             .transpose()
             .map(Option::flatten)
     }
+    fn write_history(&self) -> io::Result<OwnedFd> {
+        self.history(true)?.ok_or_else(|| invalid("History is unavailable for this Connected Folder."))
+    }
+    fn state_lease(&self) -> io::Result<&OwnedFd> {
+        self._state_lease.as_ref().ok_or_else(|| invalid("The Connected Folder profile is unavailable."))
+    }
     fn parent(&self, path: &Path) -> io::Result<(OwnedFd, String)> {
         relative(path)?;
         self.contains(path)?;
         let mut dir = rustix::io::dup(&self.root)?;
-        for c in path.parent().unwrap().components() {
+        for c in path.parent().ok_or_else(|| invalid("Invalid file path."))?.components() {
             let Component::Normal(name) = c else {
                 return Err(invalid("Invalid file path."));
             };
-            dir = child_dir(&dir, name.to_str().unwrap())?;
+            dir = child_dir(&dir, path_text(Path::new(name))?)?;
             self.assert_own_dir(&dir)?;
         }
-        Ok((dir, path.file_name().unwrap().to_str().unwrap().to_owned()))
+        Ok((dir, path.file_name().and_then(OsStr::to_str)
+            .ok_or_else(|| invalid("Invalid file path."))?.to_owned()))
     }
 }
 
@@ -1081,12 +1089,13 @@ fn full_checkpoint(
 ) -> io::Result<SavedCheckpoint> {
     let started = SystemTime::now();
     let scope = Scope::new(state, folder, true)?;
-    let history = scope.history(true)?.unwrap();
+    let history = scope.write_history()?;
     fs::flock(&history, FlockOperation::LockExclusive)?;
     let mut walker = Walker {
         scope: &scope,
         history: &history,
-        configured: configured_rules(scope.folder_state.as_ref().unwrap(), &scope.path)?,
+        configured: configured_rules(scope.folder_state.as_ref()
+            .ok_or_else(|| invalid("History is unavailable for this Connected Folder."))?, &scope.path)?,
         git: Vec::new(),
         capture: Capture::default(),
         cache: capture_cache::Cache::open(&scope, &history, started),

@@ -114,10 +114,17 @@ impl Engine {
             return list.clone();
         }
         let list = std::thread::scope(|scope| {
-            let workers = Harness::ALL.map(|h| scope.spawn(move || self.harness_models(h)));
+            let workers = Harness::ALL.map(|h| (h, scope.spawn(move || self.harness_models(h))));
             workers
                 .into_iter()
-                .map(|worker| worker.join().expect("model discovery panicked"))
+                .map(|(harness, worker)| worker.join().unwrap_or_else(|_| HarnessModels {
+                    status: HarnessStatus {
+                        harness,
+                        readiness: HarnessReadiness::Unavailable,
+                        detail: Some("Model discovery exited unexpectedly.".into()),
+                    },
+                    models: Vec::new(),
+                }))
                 .collect::<Vec<_>>()
         });
         *cache = Some((Instant::now(), list.clone()));

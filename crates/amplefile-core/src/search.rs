@@ -189,7 +189,10 @@ fn name_row(
         }
         let location = actual
             .canonicalize()
-            .or_else(|_| std::fs::read_link(&actual).map(|v| actual.parent().unwrap().join(v)))?;
+            .or_else(|_| {
+                let parent = actual.parent().ok_or_else(|| invalid("Invalid symbolic link parent."))?;
+                std::fs::read_link(&actual).map(|target| parent.join(target))
+            })?;
         let kind = if target.as_ref().is_some_and(|m| m.is_dir()) {
             "folder"
         } else if target.is_some() {
@@ -346,9 +349,10 @@ fn next_batch(dir: &OwnedFd, frame: &mut Frame) -> io::Result<u64> {
         candidates += 1;
         if heap.len() < 128 {
             heap.push(name.to_owned())
-        } else if name < heap.peek().unwrap().as_str() {
-            heap.pop();
-            heap.push(name.to_owned());
+        } else if let Some(mut last) = heap.peek_mut()
+            && name < last.as_str()
+        {
+            *last = name.to_owned();
         }
     }
     frame.eof = candidates <= 128;
@@ -521,12 +525,11 @@ fn scan(
         }
         pos.encoding = pos.sample.encoding();
         pos.sample = Sample::default();
-        if pos.encoding.is_none() {
-            page.coverage.binary += 1;
-            return Ok(true);
-        }
     }
-    let encoding = pos.encoding.unwrap();
+    let Some(encoding) = pos.encoding else {
+        page.coverage.binary += 1;
+        return Ok(true);
+    };
     while pos.offset < full_size
         && page.coverage.scanned_bytes < max_bytes
         && page.files.len() + page.names.len() < max_matches
