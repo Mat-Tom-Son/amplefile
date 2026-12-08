@@ -16,17 +16,19 @@ pub struct TrashItem {
     pub deleted_at: Option<i64>,
     pub size_bytes: Option<u64>,
     pub directory: bool,
-    #[serde(default)]
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrashItemDetails {
+    #[serde(flatten)]
+    pub item: TrashItem,
     pub kind: TrashKind,
-    #[serde(default)]
     pub trash: TrashSource,
-    #[serde(default)]
     pub volume_path: Option<PathBuf>,
-    #[serde(default)]
     pub can_put_back: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub put_back_note: Option<String>,
-    #[serde(default)]
     pub deleted_at_iso: Option<String>,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -289,13 +291,15 @@ fn records() -> io::Result<Vec<Record>> {
             if row.file_name() == ".DS_Store" {
                 continue;
             }
-            let item = TrashItem {
+            let item = TrashItemDetails {
+                item: TrashItem {
                 id: identifier(&path, &meta),
                 name: row.file_name().to_string_lossy().into_owned(),
                 original_path: None,
                 deleted_at: None,
                 size_bytes: meta.is_file().then_some(meta.len()),
                 directory: meta.is_dir(),
+                },
                 kind: TrashKind::from(&meta),
                 trash: if volume_path.is_some() { TrashSource::Volume } else { TrashSource::Home },
                 volume_path: volume_path.clone(),
@@ -306,7 +310,7 @@ fn records() -> io::Result<Vec<Record>> {
             result.push(Record {
                 path,
                 info: None,
-                row: item,
+                details: item,
             });
         }
     }
@@ -323,13 +327,13 @@ pub fn put_back(_: &str, _: impl Fn(&Path) -> io::Result<()>) -> io::Result<Path
 struct Record {
     path: PathBuf,
     info: Option<PathBuf>,
-    row: TrashItem,
+    details: TrashItemDetails,
 }
 const MAX_LISTED: usize = 10_000;
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Listing {
-    pub items: Vec<TrashItem>,
+pub struct Listing<T = TrashItem> {
+    pub items: Vec<T>,
     pub truncated: bool,
     pub total_items: usize,
     pub stray_records: usize,
@@ -394,16 +398,16 @@ fn digest<'a>(
     }
     format!("{:x}", hash.finalize())
 }
-pub fn listing() -> io::Result<Listing> {
+pub fn listing() -> io::Result<Listing<TrashItemDetails>> {
     let mut items = records()?;
     let stray = leftovers()?;
     let token = digest(
-        items.iter().map(|r| r.row.id.as_str()),
+        items.iter().map(|r| r.details.item.id.as_str()),
         &stray,
         &size_caches(&items)?,
     );
     items.sort_by(|first, second| {
-        let (a, b) = (&first.row, &second.row);
+        let (a, b) = (&first.details.item, &second.details.item);
         b.deleted_at
             .cmp(&a.deleted_at)
             .then_with(|| a.name.cmp(&b.name))
@@ -414,7 +418,7 @@ pub fn listing() -> io::Result<Listing> {
     #[cfg(target_os = "linux")]
     linux_records::measure_visible(&mut items);
     Ok(Listing {
-        items: items.into_iter().map(|r| r.row).collect(),
+        items: items.into_iter().map(|r| r.details).collect(),
         total_items: total,
         truncated: total > MAX_LISTED,
         stray_records: stray.len(),
@@ -423,7 +427,7 @@ pub fn listing() -> io::Result<Listing> {
     })
 }
 pub fn list() -> io::Result<Vec<TrashItem>> {
-    Ok(listing()?.items)
+    Ok(listing()?.items.into_iter().map(|row| row.item).collect())
 }
 #[derive(Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -463,7 +467,7 @@ fn purge_records(
         PurgeSelection::Items(ids) => {
             let mut slots = rows
                 .into_iter()
-                .map(|s| (s.row.id.clone(), s))
+                .map(|s| (s.details.item.id.clone(), s))
                 .collect::<std::collections::HashMap<_, _>>();
             let mut seen = std::collections::HashSet::new();
             let mut chosen = Vec::new();
@@ -484,12 +488,12 @@ fn purge_records(
     };
     let total = chosen.len() + strays.len();
     for (index, slot) in chosen.iter().enumerate() {
-        if !begin_item(index, total, &slot.row.name) {
+        if !begin_item(index, total, &slot.details.item.name) {
             result.cancelled = true;
-            result.not_done = chosen[index..].iter().map(|s| s.row.id.clone()).collect();
+            result.not_done = chosen[index..].iter().map(|s| s.details.item.id.clone()).collect();
             return Ok(result);
         }
-        let id = &slot.row.id;
+        let id = &slot.details.item.id;
         let effect = (|| -> io::Result<()> {
             let entry = Entry::open(&slot.path)?;
             let current = identifier(&slot.path, &fs::symlink_metadata(&slot.path)?);

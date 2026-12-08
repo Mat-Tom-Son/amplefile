@@ -115,13 +115,15 @@ impl Bin {
         Ok(Record {
             path,
             info,
-            row: TrashItem {
+            details: TrashItemDetails {
+                item: TrashItem {
                 id,
                 name: display,
                 original_path: original,
                 deleted_at,
                 size_bytes: (payload.is_file() || payload.is_symlink()).then_some(payload.len()),
                 directory: payload.is_dir(),
+                },
                 kind: TrashKind::from(&payload),
                 trash: self.source,
                 volume_path: (self.source == TrashSource::Volume).then(|| self.base.clone()),
@@ -270,7 +272,7 @@ pub(super) fn measure_visible(rows: &mut [Record]) {
     use std::collections::HashMap;
     let mut cache = HashMap::new();
     let mut budget = 50_000usize;
-    for record in rows.iter_mut().filter(|s| s.row.directory) {
+    for record in rows.iter_mut().filter(|s| s.details.item.directory) {
         let Some(bin_path) = record.path.parent().and_then(Path::parent) else {
             continue;
         };
@@ -287,13 +289,13 @@ pub(super) fn measure_visible(rows: &mut [Record]) {
                 .and_then(|p| fs::symlink_metadata(p).ok())
                 .is_some_and(|m| m.is_file() && m.mtime() == time)
         {
-            record.row.size_bytes = Some(bytes);
+            record.details.item.size_bytes = Some(bytes);
             continue;
         }
         if budget > 0
             && let Ok(fd) = crate::directory(&record.path)
         {
-            record.row.size_bytes = folder_bytes(&fd, &mut budget, 0).ok();
+            record.details.item.size_bytes = folder_bytes(&fd, &mut budget, 0).ok();
         }
     }
 }
@@ -470,7 +472,7 @@ impl Drop for Parents {
 pub fn prepare_put_back(id: &str, roots: &[PathBuf]) -> io::Result<PutBackPlan> {
     let row = records()?
         .into_iter()
-        .find(|s| s.row.id == id)
+        .find(|s| s.details.item.id == id)
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Item no longer found in Trash."))?;
     let bin_path = row
         .path
@@ -491,7 +493,7 @@ fn prepare_record(
     home: &Path,
     home_bin: &Path,
 ) -> io::Result<PutBackPlan> {
-    let original = row.row.original_path.clone().ok_or_else(|| {
+    let original = row.details.item.original_path.clone().ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::InvalidData,
             "The Trash record does not contain a usable original location.",
@@ -604,8 +606,8 @@ impl PutBackPlan {
             Ok(())
         };
         verify_dir(&parent, &self.base)?;
-        let name = self.row.path.file_name().ok_or_else(conflict)?;
-        if self.bin.record(name)?.row.id != self.row.row.id {
+        let name = self.details.item.path.file_name().ok_or_else(conflict)?;
+        if self.bin.record(name)?.details.item.id != self.details.item.details.item.id {
             return Err(conflict());
         }
         for path in &self.missing {
@@ -643,7 +645,7 @@ impl PutBackPlan {
         };
         let verify = || {
             locations()?;
-            if self.bin.record(name)?.row.id != self.row.row.id {
+            if self.bin.record(name)?.details.item.id != self.details.item.details.item.id {
                 return Err(conflict());
             }
             Ok(())
@@ -659,12 +661,12 @@ impl PutBackPlan {
             verify: &verify,
             locations: &locations,
         })?;
-        if removed && let Some(info) = &self.row.info {
+        if removed && let Some(info) = &self.details.item.info {
             let name = info.file_name().ok_or_else(conflict)?;
             if let Ok(m) = metadata(&self.bin.info, name)
                 && self
-                    .row
-                    .row
+                    .details.item
+                    .details.item
                     .id
                     .starts_with(&format!("{}.", identifier(info, &m)))
             {
@@ -783,12 +785,12 @@ mod tests {
         );
         fs::write(&i, &manifest)?;
         let listed = bin.record(item)?;
-        assert_eq!(listed.row.name, "Original.txt");
-        assert_eq!(listed.row.kind, TrashKind::File);
-        assert_eq!(listed.row.trash, TrashSource::Home);
-        assert!(listed.row.can_put_back);
-        assert!(listed.row.deleted_at_iso.is_some());
-        assert_eq!(listed.row.original_path.as_deref(), Some(target.as_path()));
+        assert_eq!(listed.details.item.name, "Original.txt");
+        assert_eq!(listed.details.kind, TrashKind::File);
+        assert_eq!(listed.details.trash, TrashSource::Home);
+        assert!(listed.details.can_put_back);
+        assert!(listed.details.deleted_at_iso.is_some());
+        assert_eq!(listed.details.item.original_path.as_deref(), Some(target.as_path()));
         let plan = |r| prepare_record(Bin::open(&path, &path)?, r, &[], tmp.path(), &path);
         let initially_free = plan(listed)?;
         fs::write(&target, b"different occupant")?;
@@ -812,17 +814,17 @@ mod tests {
         assert!(!i.exists());
         fs::write(files.join(item), b"another item")?;
         fs::write(&i, "damaged record")?;
-        let damaged = bin.record(item)?.row;
+        let damaged = bin.record(item)?.details;
         assert!(!damaged.can_put_back);
         assert_eq!(damaged.put_back_note.as_deref(), Some("Its Trash record is damaged."));
-        assert_eq!(damaged.original_path, None);
+        assert_eq!(damaged.item.original_path, None);
         fs::remove_file(&i)?;
         symlink(tmp.path().join("old-info"), &i)?;
-        assert!(bin.record(item)?.row.original_path.is_none());
+        assert!(bin.record(item)?.details.item.original_path.is_none());
         fs::remove_file(&i)?;
         let f = fs::File::create(&i)?;
         f.set_len(MAX_INFO + 1)?;
-        assert!(bin.record(item)?.row.original_path.is_none());
+        assert!(bin.record(item)?.details.item.original_path.is_none());
         fs::remove_file(&i)?;
         unix::mknodat(
             unix::CWD,
@@ -831,7 +833,7 @@ mod tests {
             Mode::RUSR | Mode::WUSR,
             0,
         )?;
-        assert!(bin.record(item)?.row.original_path.is_none());
+        assert!(bin.record(item)?.details.item.original_path.is_none());
         fs::rename(&info, tmp.path().join("old-group"))?;
         symlink(tmp.path().join("old-group"), &info)?;
         assert!(Bin::open(&path, &path).is_err());
@@ -857,13 +859,13 @@ mod tests {
             format!("1234 {time} Project\n"),
         )?;
         measure_visible(&mut rows);
-        assert_eq!(rows[0].row.size_bytes, Some(1234));
+        assert_eq!(rows[0].details.item.size_bytes, Some(1234));
         fs::write(
             root.join("directorysizes"),
             format!("1234 {} Project\n", time - 1),
         )?;
         measure_visible(&mut rows);
-        assert_eq!(rows[0].row.size_bytes, Some(5));
+        assert_eq!(rows[0].details.item.size_bytes, Some(5));
         assert!(folder_bytes(&crate::directory(&tree)?, &mut 1, 0).is_err());
         Ok(())
     }
