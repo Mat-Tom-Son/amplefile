@@ -140,16 +140,16 @@ def main():
                 return None
             return None
 
-        def find_control(label, actionable=False):
+        def find_control(label, actionable=False, role=None):
             scope = None
             if agent_controls:
                 scope = find_accessible("AmpleFile Agent", role=Atspi.Role.FRAME)
                 if scope is None:
                     return None
-            return find_accessible(label, actionable, scope=scope)
+            return find_accessible(label, actionable, role=role, scope=scope)
 
-        def accessible(label, actionable=False):
-            return until(lambda: find_control(label, actionable), f"AT-SPI control {label!r}")
+        def accessible(label, actionable=False, role=None):
+            return until(lambda: find_control(label, actionable, role), f"AT-SPI control {label!r}")
 
         def text_value(label):
             text = accessible(label).get_text_iface()
@@ -501,7 +501,7 @@ def main():
             checks["noNewChatDuringSend"] = True
             window = show(main_window)
             x11.focus(window)
-            accessible("user: send and dismiss fixture waiting")
+            accessible("send and dismiss fixture waiting", role=Atspi.Role.PARAGRAPH)
             assert text_value("Message the AmpleFile Agent") == ""
             submitted = [row for row in agent_messages()
                          if row.get("role") == "user" and row.get("content") == "send and dismiss fixture waiting"]
@@ -652,7 +652,7 @@ def main():
                                                  stdout=log, stderr=log, start_new_session=True)
             window = until(agent_window, "the popover-only session reopening")
             x11.focus(window)
-            accessible("assistant: The first reply is finished.")
+            accessible("The first reply is finished.", role=Atspi.Role.PARAGRAPH)
             accessible("Remove Attachment fixture.txt")
             checks["pendingReferenceResumes"] = True
             assert text_value("Message the AmpleFile Agent") == ""
