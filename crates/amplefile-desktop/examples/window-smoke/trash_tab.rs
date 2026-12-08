@@ -211,8 +211,7 @@ pub fn scenario(ev: &Path) -> Result<()> {
     press("Field notes.txt")?;
     press("Delete Immediately…")?;
     accessibility.find(atspi::Role::Button, "Cancel")?;
-    accessibility.find(atspi::Role::Button, "Delete Immediately")?;
-    xd(&["key", "Return"])?;
+    accessibility.activate(atspi::Role::Button, "Delete Immediately")?;
     wait_until(
         || listing(&host).is_ok_and(|l| l.total_items == 1),
         "Confirmed delete",
