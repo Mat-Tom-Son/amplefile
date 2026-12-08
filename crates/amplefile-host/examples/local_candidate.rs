@@ -3,6 +3,9 @@
 #[cfg(target_os = "macos")]
 #[path = "package/mac_identity.rs"]
 mod mac_identity;
+#[cfg(target_os = "linux")]
+#[path = "package/node.rs"]
+mod node;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -31,8 +34,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .skip(1)
         .map(PathBuf::from)
         .collect::<Vec<_>>();
-    let [bin, models, parent] = args.as_slice() else {
-        return Err("Usage: local_candidate BINARY_DIR RELEASE_MODEL_DIR OUTPUT_PARENT".into());
+    let [bin, models, parent, extra @ ..] = args.as_slice() else {
+        return Err("Usage: local_candidate BINARY_DIR RELEASE_MODEL_DIR OUTPUT_PARENT [RELEASE_ENGINE_DIR]".into());
+    };
+    if (!cfg!(target_os = "linux") && !extra.is_empty()) || extra.len() > 1 {
+        return Err("Supply one optional release Engine directory on Linux.".into());
     };
     let spec: Value = serde_json::from_str(include_str!(
         "../../../src/shared/index-embedding-model.json"
@@ -114,6 +120,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     #[cfg(target_os = "linux")]
     {
+        if let Some(runtime) = extra.first() {
+            node::stage(runtime, stage.path(), &mut manifest["files"])?;
+        }
         let helper = "amplefile-wayland";
         let record = copy(&bin.join(helper), &stage.path().join(helper), true)?;
         let identity = json!({"schema":"amplefile.wayland-helper-source.v1","protocolVersion":1,
