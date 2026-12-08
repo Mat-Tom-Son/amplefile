@@ -820,16 +820,39 @@ fn scenario(evidence: &Path) -> Result<()> {
         accessibility.find(atspi::Role::Dialog, title)?;
         Ok(())
     };
+    #[cfg(target_os = "linux")]
+    let focused = |role, label| {
+        const FOCUSED: u32 = 1 << 12;
+        accessibility.find_when(role, label, |proxy| {
+            let state: Vec<u32> = proxy.call("GetState", &())?;
+            Ok(state.first().is_some_and(|part| part & FOCUSED != 0))
+        })
+    };
     let enter_path = |key: &str, title: &str, path: &str| -> Result<()> {
         open_form(key, title)?;
+        #[cfg(target_os = "linux")]
+        let input = if title == "Go to Folder" {
+            focused(atspi::Role::ComboBox, "Folder or file path")?
+        } else {
+            focused(atspi::Role::Entry, "Name")?
+        };
         xd(&["key", "ctrl+a"])?;
         xd(&["type", "--", path])?;
+        #[cfg(target_os = "linux")]
+        wait_until(
+            || {
+                input
+                    .text(&accessibility.bus)
+                    .is_ok_and(|text| text == path)
+            },
+            &format!("the exact value in {title}"),
+        )?;
         xd(&["key", "Return"])?;
         Ok(())
     };
     open_form("ctrl+shift+g", "Go to Folder")?;
     #[cfg(target_os = "linux")]
-    let path_field = accessibility.find(atspi::Role::ComboBox, "Folder or file path")?;
+    let path_field = focused(atspi::Role::ComboBox, "Folder or file path")?;
     xd(&["key", "ctrl+a"])?;
     xd(&["type", "--", "appe"])?;
     #[cfg(target_os = "linux")]
