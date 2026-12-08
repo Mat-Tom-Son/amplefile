@@ -240,3 +240,198 @@ pub(super) fn run(app: &App, seed: &Value, output: &Path) -> Result<()> {
     )?;
     Ok(())
 }
+
+/// Exercise flags whose validation, defaults or result routing have changed.
+/// Both applications start from independent empty profiles and create their own
+/// Connected Folder. The grader sees every discrepancy, including new ones.
+pub(super) fn run_flags(app: &App, output: &Path) -> Result<()> {
+    let folder = app.root.join("Linux test folder");
+    let (registration, reply) = probe(
+        app,
+        &[
+            "connected-folders",
+            "register",
+            "--path",
+            folder.to_str().ok_or("Invalid fixture path")?,
+        ],
+    )?;
+    let id = string(&reply["data"]["connectedFolder"], "id")?;
+    let task = "07fac8c0-5394-4cae-a1ca-9306c6f1f714";
+    let request_id = "934ad4e3-2542-4d8c-82f9-6b25d62c36ff";
+    fs::write(app.root.join("blank.txt"), " \n")?;
+    fs::write(app.root.join("summary.txt"), "Contract fixture summary.\n")?;
+    fs::write(app.root.join("details.json"), "{")?;
+
+    let cases: &[(&str, &[&str])] = &[
+        ("version", &["--version"]),
+        ("help-implicit", &[]),
+        ("help-flag", &["files", "--help"]),
+        ("help-unknown", &["help", "unknown"]),
+        ("context", &["context", "--connected-folder", id]),
+        (
+            "context-whitespace",
+            &["context", "--connected-folder", &format!(" {id} ")],
+        ),
+        ("agent-status-current", &["agent", "status"]),
+        ("agent-result-current", &["agent", "result"]),
+        ("agent-abort-current", &["agent", "abort"]),
+        (
+            "chat-wait-bad-timeout",
+            &[
+                "chat",
+                "wait",
+                "--connected-folder",
+                id,
+                "--task",
+                task,
+                "--timeout",
+                "0",
+            ],
+        ),
+        (
+            "agent-wait-bad-timeout",
+            &["agent", "wait", "--task", task, "--timeout", "2592001"],
+        ),
+        (
+            "automation-wait-bad-timeout",
+            &[
+                "automations",
+                "wait",
+                "--automation",
+                "fixture",
+                "--run",
+                "fixture-run",
+                "--timeout",
+                "1.5",
+            ],
+        ),
+        (
+            "report-empty-file",
+            &[
+                "chat",
+                "report",
+                "--connected-folder",
+                id,
+                "--task",
+                task,
+                "--summary-file",
+                "blank.txt",
+            ],
+        ),
+        (
+            "report-missing-file",
+            &[
+                "chat",
+                "report",
+                "--connected-folder",
+                id,
+                "--task",
+                task,
+                "--summary-file",
+                "missing.txt",
+            ],
+        ),
+        (
+            "report-malformed-data",
+            &[
+                "chat",
+                "report",
+                "--connected-folder",
+                id,
+                "--task",
+                task,
+                "--summary-file",
+                "summary.txt",
+                "--data",
+                "@details.json",
+            ],
+        ),
+        (
+            "ask-missing-file",
+            &[
+                "agent",
+                "ask",
+                "--task",
+                task,
+                "--question-file",
+                "missing.txt",
+            ],
+        ),
+        (
+            "answer-missing-file",
+            &[
+                "agent",
+                "answer",
+                "--question",
+                "fixture-question",
+                "--answer-file",
+                "missing.txt",
+            ],
+        ),
+        (
+            "mkdir",
+            &[
+                "files",
+                "mkdir",
+                "--connected-folder",
+                id,
+                "--path",
+                "Archive",
+                "--request-id",
+                request_id,
+            ],
+        ),
+        (
+            "mkdir-replay",
+            &[
+                "files",
+                "mkdir",
+                "--connected-folder",
+                id,
+                "--path",
+                "Replay must not run",
+                "--request-id",
+                request_id,
+            ],
+        ),
+        ("receipts-show", &["receipts", "show", "--id", request_id]),
+        (
+            "files-move-no-destination",
+            &[
+                "files",
+                "move",
+                "--connected-folder",
+                id,
+                "--path",
+                "Archive",
+            ],
+        ),
+    ];
+    let mut checks = BTreeMap::from([("register", registration)]);
+    for (name, args) in cases {
+        checks.insert(name, probe(app, args)?.0);
+    }
+    ensure(
+        folder.join("Archive").is_dir(),
+        "The mkdir effect is missing.",
+    )?;
+    ensure(
+        !folder.join("Replay must not run").exists(),
+        "The replay ran a second effect.",
+    )?;
+    let report = json!({
+        "scenario": "CLI flag, default and refusal contract",
+        "variant": if app.release { "released" } else { "native" },
+        "cliSha256": sha(&app.cli)?,
+        "desktopSha256": sha(&app.desktop)?,
+        "checks": checks
+    });
+    serde_json::to_writer_pretty(
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(output)?,
+        &report,
+    )?;
+    Ok(())
+}

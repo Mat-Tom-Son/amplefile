@@ -21,3 +21,32 @@ compare_contracts "$output/released.json" "$output/native.json" "$output/result.
 ~~~
 
 Substitute release-mutate and native-mutate for the file and Automation journey. The Chat lifecycle workload uses release-chats and native-chats. Use fresh paths for each JSON output. The grader returns a failing exit status for any difference. The command inventory and these workloads cover different parts of the CLI contract. One available verb can still have untested flags and failure paths.
+
+## Flags, defaults and refusals
+
+The `release-cli-flags` and `native-cli-flags` journeys start from fresh
+profiles. Each registers its own fixture folder, tests an explicit and a
+default selection, probes rejected wait bounds and collaboration-file inputs,
+then checks a successful mkdir, the durable receipt and a rejected replay.
+They use the same JSON field-path, exit-status and stream grader. Exact
+values such as the newly generated Connected Folder ids vary across runs.
+The Cargo CLI fixture separately checks the bytes of the reported summary,
+question and answer, and the text and receipt routing of representative
+CLI responses.
+
+Build the existing `profile_journey` and `compare_contracts` tools. For each
+side create a separate root under the current worktree's `target/` directory
+with `home`, `config`, `data`, `cache`, `runtime` and `state` subdirectories.
+Set `HOME` and the corresponding XDG directories, and
+`AMPLEFILE_DESKTOP_STATE_DIR` to that root's `state`. Start each run inside
+its own `dbus-run-session -- xvfb-run -a`. For software Vulkan, point
+`VK_DRIVER_FILES` at the system's lavapipe driver manifest.
+
+```sh
+profile_journey release-cli-flags /opt/AmpleFile/amplefile-desktop /opt/AmpleFile/bin/amplefile "$release_profile" "$output/released.json"
+profile_journey native-cli-flags "$bundle/amplefile-desktop" "$preview_cli" "$preview_profile" "$output/native.json"
+compare_contracts "$output/released.json" "$output/native.json" "$output/result.json"
+```
+
+`preview_cli` is the full path to `amplefile-native`, or a disposable symlink
+with that name to the development build's `amplefile`.
