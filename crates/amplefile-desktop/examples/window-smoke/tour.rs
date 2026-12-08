@@ -151,10 +151,10 @@ cat "$2" >"$HOME/reviewed-install-command"
     capture(&win, evidence, "tour-completed-restart.png")?;
     let replay = |id: &str| -> Result<()> {
         xd(&["windowactivate", "--sync", id, "key", "ctrl+comma"])?;
-        let settings = visible("^Settings")?;
-        press("About")?;
+        expect("Close Settings")?;
+        accessibility.activate(atspi::Role::PageTab, "About")?;
         expect("Take the Tour")?;
-        capture(&settings, evidence, "about.png")?;
+        capture(id, evidence, "about.png")?;
         press("Take the Tour")?;
         expect("Start Tour")?;
         Ok(())
