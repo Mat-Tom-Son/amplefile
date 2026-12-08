@@ -51,6 +51,11 @@ impl Automations {
     pub fn details(&self, id: &str) -> io::Result<Value> {
         let row = self.show(id)?;
         let mut value = summary(&row);
+        if row["health"] == "enabled"
+            && let Err(error) = self.check_models(&row["declaration"])
+        {
+            value["modelProblem"] = error.to_string().into();
+        }
         let registry = Registry::load(&self.inner.root)?;
         let steps = row["declaration"]["steps"]
             .as_array()

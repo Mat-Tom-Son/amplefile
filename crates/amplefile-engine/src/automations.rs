@@ -317,7 +317,7 @@ impl Automations {
         }
         Ok(f.clone())
     }
-    fn check(&self, v: &Value, models: bool) -> io::Result<()> {
+    fn check_targets(&self, v: &Value) -> io::Result<()> {
         for id in referenced(v) {
             self.folder(id)?;
         }
@@ -329,24 +329,28 @@ impl Automations {
                 &tr["watch"],
             )?;
         }
-        if models {
-            for step in v["steps"].as_array().unwrap() {
-                if let Some(m) = step.get("model") {
-                    let h = field(m, "provider")?.parse::<Harness>()?;
-                    let id = field(m, "id")?;
-                    if !self.inner.engine.model_catalog(false).iter().any(|p| {
-                        p.status.harness == h
-                            && p.ready()
-                            && p.models
-                                .iter()
-                                .any(|m| m.id == id || m.aliases.iter().any(|a| a == id))
-                    }) {
-                        return Err(invalid(
-                            "The declared Automation step model is unavailable.",
-                        ));
-                    }
-                }
-            }
+        Ok(())
+    }
+    fn check_models(&self, declaration: &Value) -> io::Result<()> {
+        let mut pins = declaration["steps"].as_array().into_iter().flatten()
+            .filter_map(|step| step.get("model").map(|model| (step, model))).peekable();
+        if pins.peek().is_none() {
+            return Ok(());
+        }
+        let catalog = self.inner.engine.model_catalog(false);
+        for (step, model) in pins {
+            let provider = field(model, "provider")?;
+            let harness: Harness = provider.parse()?;
+            let id = field(model, "id")?;
+            let problem = catalog.iter().find(|row| row.status.harness == harness)
+                .and_then(|row| row.models.iter().find(|model| model.id == id || model.aliases.iter().any(|alias| alias == id))
+                    .map(|model| (row, model)));
+            let detail = match problem {
+                Some((row, _)) if row.ready() => continue,
+                Some((_, model)) => format!("{} needs {} ready in Settings → AI Providers first.", model.name, harness.label()),
+                None => format!("AmpleFile does not know the model {id} from {provider}. Choose one Settings → AI Models lists."),
+            };
+            return Err(invalid(format!("Choose a Model. Step \"{}\": {detail}", field(step, "id")?)));
         }
         Ok(())
     }
@@ -363,7 +367,8 @@ impl Automations {
         if sum != expected_digest {
             return Err(invalid("Automation declaration digest changed."));
         }
-        self.check(&v, true)?;
+        self.check_targets(&v)?;
+        self.check_models(&v)?;
         let id = field(&v, "id")?;
         let at = stamp(now());
         let mut state = lock(&self.inner.state);
@@ -536,6 +541,7 @@ impl Automations {
         }
         let row = record(&state.file, id)?.clone();
         self.exact(&row)?;
+        self.check_models(&row["declaration"])?;
         let overlaps = state.active.values().any(|a| a.automation == id);
         if overlaps && cause["kind"] == "run-now" && !state.quitting {
             return self.append(json!({

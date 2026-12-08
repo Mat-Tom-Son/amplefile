@@ -58,6 +58,9 @@ impl Settings {
             return body.child(settings_card().p_3().child(note("No automations yet. To set one up, open View → AmpleFile Agent and ask it. Say what should happen, when, and in which Connected Folders."))).child(self.limits(cx));
         }
         let details = &self.data["details"];
+        if let Some(problem) = details["modelProblem"].as_str() {
+            body = body.child(settings_card().p_3().child(note(problem.to_owned())));
+        }
         let selected = details["automationId"].as_str();
         let filters = self.automation_filters();
         if !filters.is_empty() {

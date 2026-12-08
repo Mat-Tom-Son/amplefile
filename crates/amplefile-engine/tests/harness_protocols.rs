@@ -2358,6 +2358,27 @@ fn automation_suite() {
         {"kind":"files","id":"deliver","fromConnectedFolder":a.id,"from":{"kind":"step-created-files","step":"write","extensions":[".txt"],"maxFiles":5,"maxTotalBytes":1024},"toConnectedFolder":b.id,"to":"Inbox"},
         {"kind":"agent","id":"notify","message":"Delivered {{steps.write.createdFiles}}"}]});
     fs::create_dir(two.join("Inbox")).unwrap();
+    fs::write(one.join("preflight.txt"), "must stay in the source").unwrap();
+    let check_id = "automation-model-pin";
+    let mut check_pins = decl.clone();
+    check_pins["id"] = check_id.into();
+    check_pins["steps"] = json!([
+        {"kind":"files","id":"copy","fromConnectedFolder":a.id,"from":{"kind":"paths","paths":["preflight.txt"]},"toConnectedFolder":b.id,"to":"Inbox"},
+        {"kind":"agent","id":"notify","message":"Notify","model":{"provider":"codex","id":"fast"}}
+    ]);
+    let pinned = amplefile_engine::Automations::declaration(check_pins.clone()).unwrap();
+    svc.enable(Uuid::new_v4(), "cli", check_pins, pinned["digest"].as_str().unwrap()).unwrap();
+    let account = state.join("native-engine-v1/codex-discovery-account.json");
+    fs::write(&account, r#"{"account":null,"requiresOpenaiAuth":true}"#).unwrap();
+    e.model_catalog(true);
+    let err = svc.run(Uuid::new_v4(), "cli", check_id).unwrap_err();
+    assert!(err.to_string().starts_with("Choose a Model. Step \"notify\": "));
+    assert_eq!(svc.details(check_id).unwrap()["modelProblem"], err.to_string());
+    assert!(svc.receipts(Some(check_id)).unwrap().iter().all(|r| r["scope"] == "automation"));
+    assert!(!two.join("Inbox/preflight.txt").exists());
+    fs::remove_file(&account).unwrap();
+    fs::remove_file(one.join("preflight.txt")).unwrap();
+    e.model_catalog(true);
     let pinned = amplefile_engine::Automations::declaration(decl.clone()).unwrap();
     assert!(
         svc.enable(Uuid::new_v4(), "cli", decl.clone(), "other")
