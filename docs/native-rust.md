@@ -103,12 +103,17 @@ Settings opens over its file window. The AmpleFile Agent brings its file window 
 
 An explicitly selected copy of a 0.4.1 profile can import image-provider keys
 using Secret Service or KWallet. Normal side-by-side use stores new keys in
-the preview’s own keyring service under an account carried by its profile.
-A moved or symlinked profile can keep using those keys. A readable older
-account is recorded against the profile the next time it is used from its
-original location. If neither copied release record can be decrypted,
-AI Providers asks for the key again and keeps the old ciphertext in an
-`.unreadable-…` file. Returning to the release uses the keys you saved there. Keys entered or removed in the preview apply to its
+the preview’s own keyring service, with each account bound to its profile
+directory. Renaming a profile in the same filesystem or using a symlink keeps
+its keys accessible. Copies and older opaque accounts without a directory
+binding require re-entry. Older path-derived accounts keep working at their
+original path and bind to the directory on the next explicit save.
+
+If the released Safe Storage password is missing or its keyring is locked,
+the preview leaves the copied records in place so it can retry. When
+decryption with an available password fails for both the primary and backup,
+AI Providers asks for the key again and keeps the old ciphertext in
+`.unreadable-…` files. Keys entered or removed in the preview apply to its
 own service. If another Settings window replaces or removes an image-provider
 key, the older editor offers Reload. The Engine checks the saved credential's
 revision before applying either a save or a removal. [Private keyring checks](../benchmarks/native/product-parity/compat/image-keys.md)

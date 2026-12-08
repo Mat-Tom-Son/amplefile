@@ -34,20 +34,21 @@ mod native {
     // GObject registers libsecret's types for the process lifetime.
     static LIB: std::sync::OnceLock<Result<Library, &'static str>> = std::sync::OnceLock::new();
 
-    fn load_library(name: &std::ffi::OsStr) -> Result<Library, &'static str> {
-        // The caller supplies the stable v1 library or a missing fixture path.
-        unsafe { Library::new(name) }
+    fn load_library() -> Result<Library, &'static str> {
+        let path = std::path::PathBuf::from("libsecret-1.so.0");
+        #[cfg(test)]
+        let path = if std::env::var_os("AMPLEFILE_TEST_MISSING_LIBSECRET").is_some() {
+            crate::image_keyring::assert_private_test_bus();
+            match std::env::var_os("AMPLEFILE_KEYRING_TEST_DIR") {
+                Some(dir) => std::path::PathBuf::from(dir).join("missing/libsecret-1.so.0"),
+                None => path,
+            }
+        } else {
+            path
+        };
+        // GObject registrations require the library to stay loaded.
+        unsafe { Library::new(path) }
             .map_err(|_| "Install the desktop Secret Service library to save provider keys.")
-    }
-
-    #[test]
-    fn missing_libsecret_reports_the_required_library() {
-        let scratch = tempfile::tempdir().unwrap();
-        let missing = scratch.path().join("libsecret-1.so.0");
-        assert_eq!(
-            load_library(missing.as_os_str()).unwrap_err(),
-            "Install the desktop Secret Service library to save provider keys."
-        );
     }
     struct Service {
         lib: &'static Library,
@@ -61,7 +62,7 @@ mod native {
             // C signature. All calls below are synchronous, on this stack only.
             unsafe {
                 let lib = LIB
-                    .get_or_init(|| load_library("libsecret-1.so.0".as_ref()))
+                    .get_or_init(load_library)
                     .as_ref()
                     .map_err(|&message| io::Error::other(message))?;
                 let new = *lib
@@ -112,6 +113,53 @@ mod native {
         let name = CString::new(account)?;
         lookup(&service, c"account", &name)
     }
+    /// Check availability without requesting a keyring unlock dialog.
+    fn unlocked(attributes: &[(&str, &str)]) -> io::Result<bool> {
+        use zbus::{
+            blocking::{Proxy, connection::Builder},
+            zvariant::OwnedObjectPath,
+        };
+        let connection = Builder::session()
+            .and_then(|builder| {
+                builder
+                    .method_timeout(std::time::Duration::from_secs(3))
+                    .build()
+            })
+            .map_err(io::Error::other)?;
+        let proxy = Proxy::new(
+            &connection,
+            "org.freedesktop.secrets",
+            "/org/freedesktop/secrets",
+            "org.freedesktop.Secret.Service",
+        )
+        .map_err(io::Error::other)?;
+        let attributes = attributes
+            .iter()
+            .copied()
+            .collect::<std::collections::HashMap<_, _>>();
+        match proxy.call::<_, _, (Vec<OwnedObjectPath>, Vec<OwnedObjectPath>)>(
+            "SearchItems",
+            &(attributes,),
+        ) {
+            Ok((ready, locked)) if ready.is_empty() && !locked.is_empty() => Err(io::Error::other(
+                "Unlock the desktop keyring and try again.",
+            )),
+            Ok((ready, _)) => Ok(!ready.is_empty()),
+            Err(zbus::Error::MethodError(name, _, _))
+                if name.as_str() == "org.freedesktop.DBus.Error.ServiceUnknown" =>
+            {
+                Ok(false)
+            }
+            Err(error) => Err(io::Error::other(error)),
+        }
+    }
+    pub(super) fn available(account: &str) -> bool {
+        unlocked(&[
+            ("xdg:schema", "com.amplefile.ImageProvider"),
+            ("account", account),
+        ])
+        .unwrap_or(false)
+    }
     pub(super) fn released() -> io::Result<Option<String>> {
         // Chromium's v11 lookup matches the application attribute independently
         // of the schema label. Native credentials still require their own schema.
@@ -121,7 +169,11 @@ mod native {
             c"application",
             SECRET_SCHEMA_DONT_MATCH_NAME,
         )?;
-        lookup(&service, c"application", c"AmpleFile")
+        if unlocked(&[("application", "AmpleFile")])? {
+            lookup(&service, c"application", c"AmpleFile")
+        } else {
+            Ok(None)
+        }
     }
     fn lookup(service: &Service, attribute: &CStr, name: &CStr) -> io::Result<Option<String>> {
         let mut error = ptr::null_mut();
@@ -267,6 +319,51 @@ enum SavedSlot {
 struct Account {
     slot: Slot,
     account: String,
+    #[serde(default)]
+    profile: Option<ProfileIdentity>,
+}
+
+#[derive(PartialEq, serde::Deserialize, serde::Serialize)]
+struct ProfileIdentity {
+    filesystem: u64,
+    inode: u64,
+    created: Option<std::time::SystemTime>,
+}
+
+impl ProfileIdentity {
+    fn read(state: &Path) -> io::Result<Self> {
+        use std::os::unix::fs::MetadataExt;
+        let directory = std::fs::File::open(state)?;
+        let metadata = directory.metadata()?;
+        let filesystem = metadata.dev();
+        #[cfg(target_os = "linux")]
+        let filesystem = rustix::fs::fstatvfs(&directory)
+            .ok()
+            .map(|stats| stats.f_fsid)
+            .filter(|id| *id != 0)
+            .unwrap_or(filesystem);
+        Ok(Self {
+            filesystem,
+            inode: metadata.ino(),
+            created: metadata.created().ok(),
+        })
+    }
+}
+
+impl Account {
+    fn owned_by(&self, profile: &ProfileIdentity) -> bool {
+        // Older path-derived entries are still keyed by the current
+        // canonical path. An older opaque account has no proof of ownership.
+        self.account.is_empty() || self.profile.as_ref() == Some(profile)
+    }
+
+    fn name(&self, state: &Path, provider: &str) -> io::Result<String> {
+        if self.account.is_empty() {
+            Ok(legacy_account(&state.canonicalize()?, provider))
+        } else {
+            Ok(self.account.clone())
+        }
+    }
 }
 
 pub(crate) fn marker(state: &Path, provider: &str) -> std::path::PathBuf {
@@ -299,15 +396,18 @@ fn record(state: &Path, provider: &str) -> io::Result<Option<Account>> {
             SavedSlot::Legacy(true) | SavedSlot::Slot(Slot::Native) => Account {
                 slot: Slot::Native,
                 account: String::new(),
+                profile: None,
             },
             #[cfg(target_os = "linux")]
             SavedSlot::Slot(Slot::KWallet) => Account {
                 slot: Slot::KWallet,
                 account: String::new(),
+                profile: None,
             },
             SavedSlot::Legacy(false) | SavedSlot::Slot(Slot::Removed) => Account {
                 slot: Slot::Removed,
                 account: String::new(),
+                profile: None,
             },
         })),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
@@ -323,34 +423,49 @@ fn save(state: &Path, provider: &str, record: &Account) -> io::Result<()> {
     crate::store::atomic(&marker(state, provider), &serde_json::to_vec(record)?)
 }
 
-pub(crate) fn get(state: &Path, provider: &str) -> io::Result<Option<Zeroizing<String>>> {
-    let Some(mut record) = record(state, provider)? else {
+pub(super) fn configured(state: &Path, provider: &str) -> io::Result<Option<(bool, bool)>> {
+    let Some(record) = record(state, provider)? else {
         return Ok(None);
     };
-    let legacy = record.account.is_empty();
-    if legacy {
-        record.account = legacy_account(&state.canonicalize()?, provider);
+    if matches!(record.slot, Slot::Removed) {
+        return Ok(Some((false, false)));
     }
-    let key = match record.slot {
-        Slot::Native => native::read(&record.account)?.map(Zeroizing::new),
-        #[cfg(target_os = "linux")]
-        Slot::KWallet => kwallet::read(&record.account)?,
-        Slot::Removed => None,
+    if !record.owned_by(&ProfileIdentity::read(state)?) {
+        return Ok(Some((false, true)));
+    }
+    #[cfg(target_os = "linux")]
+    if matches!(record.slot, Slot::Native) {
+        return Ok(Some((
+            native::available(&record.name(state, provider)?),
+            false,
+        )));
+    }
+    Ok(Some((true, false)))
+}
+
+pub(crate) fn get(state: &Path, provider: &str) -> io::Result<Option<Zeroizing<String>>> {
+    let Some(record) = record(state, provider)? else {
+        return Ok(None);
     };
-    if legacy && key.is_some() {
-        save(state, provider, &record)?;
+    if !record.owned_by(&ProfileIdentity::read(state)?) || matches!(record.slot, Slot::Removed) {
+        return Ok(None);
     }
-    Ok(key)
+    let account = record.name(state, provider)?;
+    match record.slot {
+        Slot::Native => native::read(&account).map(|key| key.map(Zeroizing::new)),
+        #[cfg(target_os = "linux")]
+        Slot::KWallet => kwallet::read(&account),
+        Slot::Removed => Ok(None),
+    }
 }
 
 pub(crate) fn set(state: &Path, provider: &str, value: Option<&str>) -> io::Result<()> {
-    let current = record(state, provider)?;
+    let profile = ProfileIdentity::read(state)?;
+    let current = record(state, provider)?
+        .filter(|record| record.owned_by(&profile) && !matches!(record.slot, Slot::Removed));
     let account = match &current {
-        Some(record) if !record.account.is_empty() => record.account.clone(),
-        Some(record) if !matches!(record.slot, Slot::Removed) => {
-            legacy_account(&state.canonicalize()?, provider)
-        }
-        _ => format!("{}-{provider}", uuid::Uuid::new_v4()),
+        Some(record) => record.name(state, provider)?,
+        None => format!("{}-{provider}", uuid::Uuid::new_v4()),
     };
     let next = match current.map(|record| record.slot) {
         Some(Slot::Native) => {
@@ -375,7 +490,15 @@ pub(crate) fn set(state: &Path, provider: &str, value: Option<&str>) -> io::Resu
         _ => Slot::Removed,
     };
     let slot = if value.is_none() { Slot::Removed } else { next };
-    save(state, provider, &Account { slot, account })
+    save(
+        state,
+        provider,
+        &Account {
+            slot,
+            account,
+            profile: Some(profile),
+        },
+    )
 }
 
 #[cfg(all(test, target_os = "linux"))]
@@ -395,19 +518,37 @@ pub(super) fn seed_test_wallet() -> zbus::Result<()> {
 
 pub(super) fn with_released_password<T>(
     mut decode: impl FnMut(&str) -> Option<T>,
-) -> io::Result<Option<T>> {
+) -> io::Result<ReleasedPassword<T>> {
+    let mut attempted = false;
+    let mut decode = |pass: &str| {
+        if pass.is_empty() {
+            return None;
+        }
+        attempted = true;
+        decode(pass)
+    };
     let libsecret_or_keychain =
         native::released().map(|secret| secret.and_then(|secret| decode(&Zeroizing::new(secret))));
     #[cfg(target_os = "linux")]
     if !matches!(libsecret_or_keychain, Ok(Some(_))) {
         match kwallet::with_passwords(&mut decode) {
-            Ok(Some(result)) => return Ok(Some(result)),
+            Ok(Some(result)) => return Ok(ReleasedPassword::Decoded(result)),
             Ok(None) => {}
             Err(error) if libsecret_or_keychain.is_ok() => return Err(error),
             Err(_) => {}
         }
     }
-    libsecret_or_keychain
+    libsecret_or_keychain.map(|result| match result {
+        Some(value) => ReleasedPassword::Decoded(value),
+        None if attempted => ReleasedPassword::Invalid,
+        None => ReleasedPassword::Missing,
+    })
+}
+
+pub(super) enum ReleasedPassword<T> {
+    Decoded(T),
+    Invalid,
+    Missing,
 }
 
 #[cfg(all(test, target_os = "linux"))]
@@ -418,10 +559,43 @@ fn locked_secret_service_refuses_to_save() {
     let fixture = std::path::PathBuf::from(std::env::var_os("AMPLEFILE_KEYRING_TEST_DIR").unwrap());
     let state = fixture.join("profile");
     let before = std::fs::read(marker(&state, "openai")).unwrap();
+    assert_eq!(configured(&state, "openai").unwrap(), Some((false, false)));
+    let source = state.join("secure-settings/google.bin.bak");
+    let ciphertext = std::fs::read(&source).unwrap();
+    assert_eq!(
+        crate::image_key_migration::status(&state, "google").unwrap(),
+        (false, false)
+    );
+    assert!(crate::image_key_migration::read(&state, "google").is_err());
+    assert_eq!(std::fs::read(source).unwrap(), ciphertext);
     let error = set(&state, "openai", Some("locked-fixture")).unwrap_err();
     assert_eq!(
         error.to_string(),
         "Unlock the desktop keyring and try again."
     );
     assert_eq!(std::fs::read(marker(&state, "openai")).unwrap(), before);
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+#[ignore = "run on the unlocked private GNOME keyring"]
+fn reading_a_legacy_key_leaves_its_marker_unchanged() {
+    assert_private_test_bus();
+    let fixture = std::path::PathBuf::from(std::env::var_os("AMPLEFILE_KEYRING_TEST_DIR").unwrap());
+    let state = fixture.join("legacy-profile");
+    let marker = marker(&state, "google");
+    std::fs::create_dir_all(marker.parent().unwrap()).unwrap();
+    std::fs::write(&marker, b"true").unwrap();
+    let account = legacy_account(&state.canonicalize().unwrap(), "google");
+    native::write(&account, Some("legacy-fixture")).unwrap();
+    let before = revision(&state, "google").unwrap();
+    assert_eq!(
+        get(&state, "google").unwrap().unwrap().as_str(),
+        "legacy-fixture"
+    );
+    assert_eq!(revision(&state, "google").unwrap(), before);
+    assert_eq!(std::fs::read(marker).unwrap(), b"true");
+    set(&state, "google", None).unwrap();
+    assert!(get(&state, "google").unwrap().is_none());
+    assert!(native::read(&account).unwrap().is_none());
 }

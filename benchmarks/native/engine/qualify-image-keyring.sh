@@ -80,14 +80,17 @@ env -i "HOME=$work/home" "XDG_RUNTIME_DIR=$work/run" "XDG_CONFIG_HOME=$work/conf
         exit 1
       fi
       export KDE_SESSION_VERSION=6 AMPLEFILE_TEST_RELEASED_KWALLET=kwallet6
-    else
-      printf %s "$pass" | secret-tool store --label="AmpleFile Safe Storage" application AmpleFile xdg:schema chrome_libsecret_os_crypt_password_v2
     fi
     key=$(python3 -c 'import hashlib, sys; print(hashlib.pbkdf2_hmac("sha1", sys.argv[1].encode(), b"saltysalt", 1, 16).hex())' "$pass")
     {
       printf v11
       printf %s af-synthetic-release-key | openssl enc -aes-128-cbc -K "$key" -iv 20202020202020202020202020202020
     } > "$AMPLEFILE_TEST_RELEASED_IMAGE_RECORD"
+    if [[ "$1" == --v11-fixture ]]; then
+      timeout 15 "$3" --ignored --exact image_provider::tests::unseeded_release_key_stays_on_disk
+      printf %s "$pass" | secret-tool store --label="AmpleFile Safe Storage" application AmpleFile xdg:schema chrome_libsecret_os_crypt_password_v2
+      timeout 15 "$3" --ignored --exact image_keyring::reading_a_legacy_key_leaves_its_marker_unchanged
+    fi
     printf "%s\n" "Created a Chromium v11 record for the private $1 run."
   else
     "$1" --password-store=gnome-libsecret --disable-gpu "$2/app"

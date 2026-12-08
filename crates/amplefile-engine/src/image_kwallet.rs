@@ -408,6 +408,7 @@ mod tests {
                 .env("XDG_CONFIG_HOME", scratch.path().join("config"))
                 .env("XDG_DATA_HOME", scratch.path().join("data"))
                 .env("AMPLEFILE_KEYRING_TEST_DIR", scratch.path())
+                .env("AMPLEFILE_TEST_MISSING_LIBSECRET", "1")
                 .env("AMPLEFILE_IMPORT_RELEASED_IMAGE_KEYS", &state)
                 .env("AMPLEFILE_TEST_KWALLET_INDEX", index.to_string())
                 .output()?;
@@ -461,6 +462,12 @@ mod tests {
             crate::Engine::open_with_programs(&state, std::collections::HashMap::new()).unwrap();
         let recovered = engine.key_for_picture("google").unwrap().unwrap();
         assert_eq!(recovered.as_str(), "af-synthetic-release-key", "{name}");
+        assert_eq!(
+            super::super::native::read("missing-library-fixture")
+                .unwrap_err()
+                .to_string(),
+            "Install the desktop Secret Service library to save provider keys."
+        );
         assert!(matches!(
             super::super::slot(&state, "google").unwrap(),
             Some(super::super::Slot::KWallet)

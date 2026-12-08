@@ -1,6 +1,9 @@
 //! Import the two released image-provider records. No arbitrary filenames,
 //! keychain identities, export API, or external process enter this path.
-use crate::{image_keyring, invalid};
+use crate::{
+    image_keyring::{self, ReleasedPassword},
+    invalid,
+};
 use aes::cipher::{BlockDecryptMut, KeyIvInit, block_padding::Pkcs7};
 use std::{
     ffi::OsStr,
@@ -67,7 +70,11 @@ fn each(directory: &Path, provider: &str) -> io::Result<Vec<(PathBuf, Vec<u8>)>>
     Ok(records)
 }
 
-fn inspect(directory: &Path, provider: &str) -> io::Result<(Option<Zeroizing<String>>, bool)> {
+fn inspect(
+    directory: &Path,
+    provider: &str,
+    for_status: bool,
+) -> io::Result<(Option<Zeroizing<String>>, bool)> {
     let records = each(directory, provider)?;
     if !records.is_empty() {
         let (header, _) = format();
@@ -77,13 +84,14 @@ fn inspect(directory: &Path, provider: &str) -> io::Result<(Option<Zeroizing<Str
             .filter_map(|(_, record)| record.strip_prefix(header))
             .filter(|cipher| !cipher.is_empty() && cipher.len().is_multiple_of(16))
             .collect::<Vec<_>>();
-        if !valid.is_empty()
-            && let Some(key) = image_keyring::with_released_password(|pass| decode(pass, &valid))?
-        {
-            return Ok((Some(key), false));
+        match image_keyring::with_released_password(|pass| decode(pass, &valid)) {
+            Ok(ReleasedPassword::Decoded(key)) => return Ok((Some(key), false)),
+            Ok(ReleasedPassword::Missing) => return Ok((None, false)),
+            Err(_) if for_status => return Ok((None, false)),
+            Err(error) => return Err(error),
+            Ok(ReleasedPassword::Invalid) => {}
         }
-        // The OS credential lookup completed. Move only copied records when
-        // neither copy could be decoded. Keep the bytes available for recovery.
+        // Only quarantine after obtaining a password and failing decryption.
         let id = uuid::Uuid::new_v4();
         for (path, _) in records {
             let mut held = path.as_os_str().to_owned();
@@ -136,13 +144,8 @@ pub(super) fn status(state: &Path, provider: &str) -> io::Result<(bool, bool)> {
         return Ok((false, false));
     };
     let _guard = crate::lock(&INSPECTING);
-    match inspect(&directory, provider) {
-        Ok((value, reentry)) => Ok((value.is_some(), reentry)),
-        // A locked wallet must not quarantine records. Keep them available for
-        // a retry when the person next unlocks the credential service.
-        Err(_) if !each(&directory, provider)?.is_empty() => Ok((true, false)),
-        Err(error) => Err(error),
-    }
+    let (value, reentry) = inspect(&directory, provider, true)?;
+    Ok((value.is_some(), reentry))
 }
 
 pub(super) fn read(state: &Path, provider: &str) -> io::Result<Option<Zeroizing<String>>> {
@@ -150,7 +153,7 @@ pub(super) fn read(state: &Path, provider: &str) -> io::Result<Option<Zeroizing<
         return Ok(None);
     };
     let _guard = crate::lock(&INSPECTING);
-    let (value, reentry) = inspect(&directory, provider)?;
+    let (value, reentry) = inspect(&directory, provider, false)?;
     if reentry {
         Err(unreadable())
     } else {
