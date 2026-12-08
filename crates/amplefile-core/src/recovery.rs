@@ -6,7 +6,6 @@ use std::{
     ffi::CString,
     time::{Duration, Instant},
 };
-use xattr::FileExt;
 
 const AGENT_SCOPE: &str = "amplefile-agent";
 
@@ -568,23 +567,6 @@ pub(super) fn delete_pinned(
     #[cfg(target_os = "macos")]
     if stat.st_flags & 0x40000000 != 0 {
         reason = Some("not_downloaded");
-    }
-    // Keep a whole inode when a content snapshot cannot reproduce its links,
-    // extended attributes, or executable/owner-only mode.
-    if reason.is_none() {
-        match file_at(&parent, &name) {
-            Ok(file) => {
-                if file.metadata()?.nlink() != 1
-                    || file.metadata()?.mode() & 0o777 != 0o644
-                    || file
-                        .list_xattr()
-                        .map_or(true, |mut attrs| attrs.any(|k| k != "security.selinux"))
-                {
-                    reason = Some("excluded");
-                }
-            }
-            Err(_) => reason = Some("unreadable"),
-        }
     }
     let mut capture = Capture::default();
     let mut hash = None;

@@ -37,6 +37,33 @@ fn verified_file_delete_restores_original_bytes_with_forward_restore_point() -> 
 }
 
 #[test]
+fn deletion_uses_history_for_covered_files_with_modes_links_and_attributes() -> io::Result<()> {
+    let temp = tempdir()?;
+    let state = temp.path().join("state");
+    let root = temp.path().join("root");
+    fs::create_dir(&root)?;
+    let folder = Registry::connect(&state, &root)?;
+    for (name, mode) in [("private.txt", 0o600), ("shared.txt", 0o664), ("linked.txt", 0o644)] {
+        let path = root.join(name);
+        fs::write(&path, name)?;
+        fs::set_permissions(&path, fs::Permissions::from_mode(mode))?;
+        if name == "linked.txt" {
+            fs::hard_link(&path, temp.path().join("outside.txt"))?;
+            xattr::set(&path, "user.amplefile-test", b"fixture")?;
+        }
+        let deleted = delete_entry(&state, &folder, Path::new(name), "test-delete")?;
+        assert!(deleted.deleted);
+        assert_eq!(deleted.recovery["kind"], "history");
+        assert!(!path.exists());
+        restore_deleted_file_checkpoint(&state, &folder, &deleted.safety_checkpoint_id)?;
+        assert_eq!(fs::read_to_string(&path)?, name);
+    }
+    assert_eq!(fs::read_to_string(temp.path().join("outside.txt"))?, "linked.txt");
+    assert!(list_recently_deleted(&state)?.entries.is_empty());
+    Ok(())
+}
+
+#[test]
 fn uncovered_move_keeps_inode_attributes_children_and_symlink_collision_recovers() -> io::Result<()>
 {
     let temp = tempdir()?;
