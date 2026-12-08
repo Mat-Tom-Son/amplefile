@@ -71,9 +71,9 @@ impl FileTabs {
                 menu = crate::chat_lifecycle::tab_menu(menu, chat.owner, chat.folder, summary)
                     .separator();
             }
-            tab_menu_items(has_others, has_right)
-                .into_iter()
-                .fold(menu, |menu, (command, label, enabled)| {
+            tab_menu_items(has_others, has_right).into_iter().fold(
+                menu,
+                |menu, (command, label, enabled)| {
                     let item = PopupMenuItem::new(label).disabled(!enabled);
                     if !enabled {
                         return menu.entry(item);
@@ -95,7 +95,8 @@ impl FileTabs {
                             }
                         });
                     }))
-                })
+                },
+            )
         });
         self.tab_menu
             .show(position, popup, window, cx, |tabs| &mut tabs.tab_menu);
