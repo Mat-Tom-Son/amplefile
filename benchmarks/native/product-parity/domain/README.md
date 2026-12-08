@@ -46,7 +46,7 @@ All numeric IDs below have the prefix `BE-DOM-`.
 | 131 | `0e4739c5`, `c018798` | The Automation contract holds a real Chat turn and checks its id in the terminal Stop receipt. A real slow Computer Control helper leaves status and admission responsive while Stop drains. |
 | 132 | `e4a28f9f` | A real Worker reports partial while held. The run settles partial, and its hop and Settings history retain the summary. |
 | 133 | `24771d7f`, `ed151f0` | The protocol journey verifies saved watch snapshots survive disable and are removed when a watch is retired. Both explicit removal and scheduler reconciliation settle suspension even when a snapshot cannot be deleted. |
-| 134 | `a162ac20`, `4bd70fa`, `3723e44`, `b6a39af` | The restart test writes an actual past interval anchor, reopens the service and checks the exact missed slot with cause `resume`. Two overdue intervals launch in the release’s deterministic stagger order. |
+| 134 | `a162ac20`, `4bd70fa`, `3723e44`, `b6a39af`, `c09e144` | The restart test writes an actual past interval anchor, reopens the service and checks the exact missed slot with cause `resume`. Two overdue intervals launch in the release’s deterministic stagger order. The protocol test reopens an accepted one-time slot with no durable claim and verifies it settles interrupted with no hop receipts. |
 | 135 | `dd665bf2` | The Automation contract checks the exact completed one-time refusal and the off and suspended variants. |
 | 139 | `a8bbefc` | Golden SHA-256 vectors from the release cover case, punctuation and numeric values. A store written by the installed 0.4.1 app loads and copies a real file under its original declaration digest. |
 
@@ -54,9 +54,9 @@ All numeric IDs below have the prefix `BE-DOM-`.
 
 | ID | Commit | Evidence and remaining work |
 | --- | --- | --- |
-| 034 | `50555337` | A live Worker journey renames via the CLI and the host's Window action and verifies both restore points. The actual X11 rename gesture is unverified. [Host journey](../../../../crates/amplefile-host/tests/desktop_session.rs#L1561) |
+| 034 | `50555337` | A live Worker journey renames via the CLI and the host's Window action and verifies both restore points. The actual X11 rename gesture is unverified. [Host journey](../../../../crates/amplefile-host/tests/desktop_session.rs#L1576) |
 | 035 | `01740016`, `17f81ca` | The same journey moves within a Connected Folder via both host paths. The transfer test also verifies a same-folder merge, targeted restore and the outbound reservation. The actual X11 drag is unverified. [Transfer test](../../../../crates/amplefile-core/tests/transfer.rs#L251) |
-| 104 | `346f8f40` | The protocol fixture replies through the ordinary message path and checks the request id, continuation task, separately scoped Chat and replay. The actual window text-entry journey is unverified. [Protocol fixture](../../../../crates/amplefile-engine/tests/harness_protocols.rs#L1342) |
+| 104 | `346f8f40` | The protocol fixture replies through the ordinary message path and checks the request id, continuation task, separately scoped Chat and replay. The actual window text-entry journey is unverified. [Protocol fixture](../../../../crates/amplefile-engine/tests/harness_protocols.rs#L1709) |
 
 ## Open findings
 
@@ -89,7 +89,7 @@ The remaining open findings are grouped by register area.
 | Automations | 136 |
 | Jobs | 138 |
 
-Scheduled catch-ups use the release’s deterministic delay and readiness order. At capacity, an eligible scheduled run waits for the next poll and a manual run can still refuse. The shared FIFO for queued manual and automatic admissions is still open. Managed recovery covers a surviving release claim. A release payload that was already published with no remaining claim needs separate matching. [Scheduler](../../../../crates/amplefile-engine/src/automations.rs#L1328) · [Managed claim recovery](../../../../crates/amplefile-core/src/managed_recovery/released.rs)
+Scheduled catch-ups use the release’s deterministic delay and readiness order. At capacity, an eligible scheduled run waits for the next poll and a manual run can still refuse. The shared FIFO for queued manual and automatic admissions is still open. Managed recovery covers a surviving release claim. A release payload that was already published with no remaining claim needs separate matching. [Manual admission](../../../../crates/amplefile-engine/src/automations.rs#L688) · [Scheduled admission](../../../../crates/amplefile-engine/src/automations.rs#L1376) · [Managed claim recovery](../../../../crates/amplefile-core/src/managed_recovery/released.rs)
 
 ## Scope
 
