@@ -264,11 +264,15 @@ mod tests {
         os::unix::fs::PermissionsExt,
         path::PathBuf,
         process::Command,
+        sync::{Arc, Mutex, mpsc},
     };
+
+    type ReadGate = (mpsc::Sender<()>, mpsc::Receiver<()>);
 
     struct FixtureWallet {
         chromium_entry: bool,
         preview: Option<std::collections::HashMap<String, String>>,
+        read_gate: Arc<Mutex<Option<ReadGate>>>,
     }
 
     #[zbus::interface(name = "org.kde.KWallet")]
@@ -309,6 +313,10 @@ mod tests {
                 return String::new();
             }
             if application == PREVIEW {
+                if let Some((entered, resume)) = self.read_gate.lock().unwrap().take() {
+                    entered.send(()).unwrap();
+                    resume.recv_timeout(Duration::from_secs(10)).unwrap();
+                }
                 return self
                     .preview
                     .as_ref()
@@ -383,6 +391,7 @@ mod tests {
             let state = scratch.path().join(format!("copy-{index}"));
             fs::create_dir(&state)?;
             let result = Command::new("dbus-run-session")
+                .current_dir(scratch.path())
                 .arg(format!("--config-file={}", config.display()))
                 .arg("--")
                 .arg(std::env::current_exe()?)
@@ -391,11 +400,11 @@ mod tests {
                     "image_keyring::kwallet::tests::private_wallet_bus",
                     "--ignored",
                 ])
-                .current_dir(scratch.path())
                 .env("HOME", &home)
                 .env("XDG_CONFIG_HOME", scratch.path().join("config"))
                 .env("XDG_DATA_HOME", scratch.path().join("data"))
                 .env("AMPLEFILE_PRIVATE_KWALLET_TEST", scratch.path())
+                .env("AMPLEFILE_KEYRING_TEST_DIR", scratch.path())
                 .env("AMPLEFILE_IMPORT_RELEASED_IMAGE_KEYS", &state)
                 .env("AMPLEFILE_TEST_KWALLET_INDEX", index.to_string())
                 .output()?;
@@ -404,7 +413,6 @@ mod tests {
                 "{}{}",
                 String::from_utf8_lossy(&result.stdout),
                 String::from_utf8_lossy(&result.stderr)
-                .env("AMPLEFILE_KEYRING_TEST_DIR", scratch.path())
             );
         }
         Ok(())
@@ -429,6 +437,7 @@ mod tests {
                 .unwrap(),
         );
         fs::write(secure.join("google.bin"), record).unwrap();
+        let read_gate = Arc::new(Mutex::new(None));
         let service = Builder::address(private_test_bus())
             .unwrap()
             .name(name)
@@ -438,6 +447,7 @@ mod tests {
                 FixtureWallet {
                     chromium_entry: index != 0,
                     preview: None,
+                    read_gate: read_gate.clone(),
                 },
             )
             .unwrap()
@@ -460,9 +470,31 @@ mod tests {
         // Reopen the same state with no Secret Service or in-memory credentials.
         let engine =
             crate::Engine::open_with_programs(&state, std::collections::HashMap::new()).unwrap();
+        let (entered, reading) = mpsc::channel();
+        let (resume, blocked) = mpsc::channel();
+        *read_gate.lock().unwrap() = Some((entered, blocked));
+        let key_engine = engine.clone();
+        let key_read = std::thread::spawn(move || key_engine.key_for_picture("openai"));
+        reading.recv_timeout(Duration::from_secs(5)).unwrap();
+        let settings_engine = engine.clone();
+        let (status, completed) = mpsc::channel();
+        let settings = std::thread::spawn(move || status.send(settings_engine.image_settings()));
+        let while_reading = completed.recv_timeout(Duration::from_secs(3));
+        resume.send(()).unwrap();
         assert_eq!(
-            engine.key_for_picture("openai").unwrap().unwrap().as_str(),
+            key_read.join().unwrap().unwrap().unwrap().as_str(),
             "preview-only-fixture-key"
+        );
+        settings.join().unwrap().ok();
+        let while_reading = while_reading
+            .expect("a wallet read blocked image settings")
+            .unwrap();
+        assert!(
+            while_reading["providers"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| { row["id"] == "openai" && row["configured"] == true })
         );
         assert_eq!(
             engine.key_for_picture("google").unwrap().unwrap().as_str(),
