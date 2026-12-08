@@ -7,6 +7,53 @@ use serde_json::json;
 use std::{fs, io, os::unix::fs::symlink};
 
 #[test]
+fn newly_created_and_connected_folders_fill_the_starting_palette() -> io::Result<()> {
+    use amplefile_core::{accent, create_managed_folder, folder_accent, read_appearance, update_appearance};
+    let scratch = tempfile::tempdir()?;
+    let state = scratch.path().join("profile");
+    fs::create_dir(&state)?;
+    let mut colors = std::collections::BTreeSet::new();
+    let mut overrides = 0;
+    for n in 0..12 {
+        let folder = if n % 2 == 0 {
+            create_managed_folder(&state, &format!("Managed {n}"))?
+        } else {
+            let root = scratch.path().join(format!("Linked {n}"));
+            fs::create_dir(&root)?;
+            Registry::connect(&state, &root)?
+        };
+        let appearance = read_appearance(&state, &folder.id)?;
+        assert!(colors.insert(folder_accent(&folder.id, &appearance)), "{appearance}");
+        if !appearance.is_null() {
+            overrides += 1;
+            assert_ne!(folder_accent(&folder.id, &appearance), folder_accent(&folder.id, &serde_json::Value::Null));
+        }
+        if n == 11 {
+            let saved = json!({"schema": 2, "primary": accent("#417ca3")?});
+            update_appearance(&state, &folder.id, |_| Ok((saved.clone(), ())))?;
+            let moved = scratch.path().join("Moved");
+            fs::rename(&folder.root, &moved)?;
+            assert_eq!(Registry::connect(&state, &moved)?.id, folder.id);
+            assert_eq!(read_appearance(&state, &folder.id)?, saved);
+        }
+    }
+    assert_eq!(colors.len(), 12);
+    // A saturated palette still distributes new folders, even when their id pick is used.
+    for n in 0..12 {
+        let f = create_managed_folder(&state, &format!("More {n}"))?;
+        if !read_appearance(&state, &f.id)?.is_null() {
+            overrides += 1;
+        }
+    }
+    assert!(overrides > 0);
+    fs::write(state.join("appearance.json"), br#"{"version":99}"#)?;
+    let created = create_managed_folder(&state, "With a newer appearance store")?;
+    assert_eq!(Registry::load(&state)?.select(&created.id)?.root, created.root);
+    assert_eq!(fs::read(state.join("appearance.json"))?, br#"{"version":99}"#);
+    Ok(())
+}
+
+#[test]
 fn portable_role_merges_fields_and_preserves_unreadable_metadata() -> io::Result<()> {
     let t = tempfile::tempdir()?;
     let folder = t.path().join("folder");

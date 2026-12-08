@@ -5,6 +5,26 @@ use rustix::fs::{self, FlockOperation};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{io, os::fd::OwnedFd, path::Path};
+
+const DEFAULT_ACCENTS: [u32; 12] = [
+    0x60646c, 0xce2c31, 0xcc4e00, 0xab6400, 0x5c7c2e, 0x1a7f37, 0x0e7490, 0x0d74ce, 0x6550b9,
+    0x953ea3, 0xc2298a, 0x815e46,
+];
+
+fn default_accent_index(id: &str) -> usize {
+    let hash = id.encode_utf16().fold(0u32, |hash, ch| {
+        hash.wrapping_mul(31).wrapping_add(u32::from(ch))
+    });
+    (hash as usize) % DEFAULT_ACCENTS.len()
+}
+
+pub fn folder_accent(id: &str, appearance: &Value) -> u32 {
+    appearance["primary"]["referenceHex"]
+        .as_str()
+        .or_else(|| appearance["color"].as_str())
+        .and_then(|hex| u32::from_str_radix(hex.strip_prefix('#')?, 16).ok())
+        .unwrap_or_else(|| DEFAULT_ACCENTS[default_accent_index(id)])
+}
 fn hex(v: &Value) -> Option<String> {
     let s = v.as_str()?.trim().to_ascii_lowercase();
     (s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit()))
@@ -180,6 +200,40 @@ pub fn read_appearance(state: &Path, id: &str) -> io::Result<Value> {
         false,
     ))
 }
+
+/// Registration holds the exclusive state lock through this best-effort
+/// assignment so concurrent registrations see each other's starting colors.
+pub(crate) fn give_starting_accent(state: &Path, lease: &OwnedFd, id: &str) -> io::Result<()> {
+    let data = loaded(lease)?;
+    let customizations = &data["customizations"];
+    if !normalize_appearance(&customizations[id], false).is_null() {
+        return Ok(());
+    }
+    let mut uses = [0usize; DEFAULT_ACCENTS.len()];
+    for folder in crate::Registry::load(state)?.folders() {
+        if folder.id == id {
+            continue;
+        }
+        let appearance = normalize_appearance(&customizations[&folder.id], false);
+        let color = folder_accent(&folder.id, &appearance);
+        if let Some(index) = DEFAULT_ACCENTS.iter().position(|&accent| accent == color) {
+            uses[index] += 1;
+        }
+    }
+    let start = default_accent_index(id);
+    let mut choice = start;
+    for offset in 1..DEFAULT_ACCENTS.len() {
+        let index = (start + offset) % DEFAULT_ACCENTS.len();
+        if uses[index] < uses[choice] {
+            choice = index;
+        }
+    }
+    if choice != start {
+        let primary = accent(&format!("#{:06x}", DEFAULT_ACCENTS[choice]))?;
+        save_customization(lease, data, id, json!({"schema": 2, "primary": primary}))?;
+    }
+    Ok(())
+}
 /// The registry removal already holds the exclusive state lock. Clear the
 /// preference from both copies before releasing that registration.
 pub(crate) fn retire(lease: &OwnedFd, id: &str) -> io::Result<()> {
@@ -235,22 +289,28 @@ pub fn update_appearance<T>(
     {
         return Err(invalid("The Connected Folder registration changed."));
     }
-    let mut state = loaded(&dir)?;
+    let state = loaded(&dir)?;
     let current = normalize_appearance(&state["customizations"][id], false);
     let (next, out) = edit(&current)?;
     if next == current {
         return Ok(out);
     }
-    atomic_json(&dir, "appearance.json.bak", &state, true)?;
+    save_customization(&dir, state, id, next)?;
+    Ok(out)
+}
+
+fn save_customization(dir: &OwnedFd, mut state: Value, id: &str, next: Value) -> io::Result<()> {
+    atomic_json(dir, "appearance.json.bak", &state, true)?;
     advance(&mut state)?;
-    let map = state["customizations"].as_object_mut().unwrap();
+    let map = state["customizations"]
+        .as_object_mut()
+        .ok_or_else(|| invalid("Invalid appearance file."))?;
     if next.is_null() {
         map.remove(id);
     } else {
         map.insert(id.to_owned(), next);
     }
-    atomic_json(&dir, "appearance.json", &state, true)?;
-    Ok(out)
+    atomic_json(dir, "appearance.json", &state, true)
 }
 pub fn appearance_ref(v: &Value) -> Option<String> {
     if v.is_null() {

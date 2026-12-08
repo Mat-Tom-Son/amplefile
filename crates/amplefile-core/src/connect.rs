@@ -266,6 +266,9 @@ impl Registry {
         // If power is lost between these atomic publications, the deterministic
         // retry adopts the intact portable identity and relocation marker.
         atomic_json(&state_dir, REGISTRY, &raw, true)?;
+        if portable.is_none() {
+            let _ = crate::appearance::give_starting_accent(&state, &state_dir, &folder.id);
+        }
         Ok((folder, portable.is_none()))
     }
 }

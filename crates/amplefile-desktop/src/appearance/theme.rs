@@ -85,11 +85,6 @@ pub(super) fn question_color(light: bool, foreground: u32, badge: bool) -> u32 {
     })
 }
 
-pub const FOLDER_DEFAULT_COLORS: [u32; 12] = [
-    0x60646c, 0xce2c31, 0xcc4e00, 0xab6400, 0x5c7c2e, 0x1a7f37, 0x0e7490, 0x0d74ce, 0x6550b9,
-    0x953ea3, 0xc2298a, 0x815e46,
-];
-
 pub const CONNECTED_FOLDER_ART: (u32, u32, u32) = (0xef6586, 0xffc5d0, 0xf685a0);
 pub const FOLDER_ART: (u32, u32, u32) = (0x368acf, 0xacddff, 0x67b6ef);
 pub const DOCUMENT_PAPER: u32 = 0xf2f3fa;

@@ -229,6 +229,7 @@ pub fn create_managed_folder(state: &Path, label: &str) -> io::Result<ConnectedF
             .unwrap()
             .push(json!(f));
         atomic_json(&lease, REGISTRY, &raw, true)?;
+        let _ = crate::appearance::give_starting_accent(state, &lease, &f.id);
         return Ok(f);
     }
     Err(invalid("Choose a different Connected Folder name."))

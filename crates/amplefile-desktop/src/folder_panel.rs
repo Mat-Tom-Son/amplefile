@@ -18,18 +18,7 @@ pub struct FolderStyle {
 }
 impl FolderStyle {
     pub(crate) fn from_record(id: &str, value: &Value) -> Self {
-        let hex = value["primary"]["referenceHex"]
-            .as_str()
-            .or_else(|| value["color"].as_str());
-        // Released Connected Folders without an explicit color keep the
-        // same named palette entry when they move between devices.
-        let palette = crate::appearance::theme::FOLDER_DEFAULT_COLORS;
-        let hash = id.encode_utf16().fold(0u32, |hash, ch| {
-            hash.wrapping_mul(31).wrapping_add(u32::from(ch))
-        });
-        let color = hex
-            .and_then(|h| u32::from_str_radix(h.strip_prefix('#')?, 16).ok())
-            .unwrap_or(palette[(hash as usize) % palette.len()]);
+        let color = amplefile_core::folder_accent(id, value);
         let icon = value["iconName"].as_str().and_then(|name| {
             crate::connected_folder_icons::resolve(name).or(match name {
                 "download" | "downloads" | "inbox" => Some("archive"),

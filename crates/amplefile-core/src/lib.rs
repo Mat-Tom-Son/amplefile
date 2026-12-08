@@ -95,7 +95,7 @@ pub use managed_recovery::{
 mod appearance;
 pub mod folder_icons;
 pub use appearance::{
-    accent, appearance_ref, normalize_appearance, read_appearance, read_appearances,
+    accent, appearance_ref, folder_accent, normalize_appearance, read_appearance, read_appearances,
     update_appearance,
 };
 
