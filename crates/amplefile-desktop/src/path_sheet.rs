@@ -323,11 +323,15 @@ impl Render for PathSheet {
                         )
                         .properties(|node| {
                             node.set_role(Role::EditableComboBox);
+                            node.set_auto_complete(accesskit::AutoComplete::List);
                             node.set_expanded(!self.rows.is_empty());
-                            node.set_controls(vec![completions]);
-                            if let Some(active) = self.active.and_then(|index| self.rows.get(index))
-                            {
-                                node.set_active_descendant(completion_id(&active.path));
+                            if !self.rows.is_empty() {
+                                node.set_controls(vec![completions]);
+                                if let Some(active) =
+                                    self.active.and_then(|index| self.rows.get(index))
+                                {
+                                    node.set_active_descendant(completion_id(&active.path));
+                                }
                             }
                         }),
                     )
