@@ -13,6 +13,7 @@ const MAX_INFO: u64 = 65536;
 struct Bin {
     path: PathBuf,
     base: PathBuf,
+    source: TrashSource,
     files: OwnedFd,
     info: OwnedFd,
 }
@@ -52,6 +53,7 @@ impl Bin {
         Ok(Self {
             path: path.into(),
             base: base.into(),
+            source: if path == home { TrashSource::Home } else { TrashSource::Volume },
             files: subdir(&root, "files")?,
             info: subdir(&root, "info")?,
         })
@@ -69,36 +71,41 @@ impl Bin {
             OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK,
             Mode::empty(),
         );
-        let (info, id, original, deleted_at) = match opened {
+        let unreadable = || (None, None, Some("Its Trash record can’t be read."));
+        let (info, id, (original, deleted_at, mut problem)) = match opened {
             Ok(fd) => {
                 let file = fs::File::from(fd);
                 let m = file.metadata()?;
                 if !m.is_file() {
-                    (None, data_key, None, None)
+                    (None, data_key, unreadable())
                 } else {
                     let saved_id = identifier(&info_path, &m);
                     let mut data = Vec::new();
-                    let (original, date) = if m.len() <= MAX_INFO
+                    let parsed = if m.len() <= MAX_INFO
                         && file.take(MAX_INFO + 1).read_to_end(&mut data).is_ok()
                         && data.len() <= MAX_INFO as usize
                     {
                         std::str::from_utf8(&data)
                             .ok()
                             .map(|s| parse(s, &self.base))
-                            .unwrap_or_default()
+                            .unwrap_or_else(unreadable)
                     } else {
-                        (None, None)
+                        unreadable()
                     };
                     (
                         Some(info_path),
                         format!("{saved_id}.{data_key}"),
-                        original,
-                        date,
+                        parsed,
                     )
                 }
             }
-            Err(_) => (None, data_key, None, None),
+            Err(_) => (None, data_key, unreadable()),
         };
+        if self.source == TrashSource::Volume
+            && original.as_ref().is_some_and(|path| !path.starts_with(&self.base))
+        {
+            problem = Some("Its Trash record names a place outside the drive it was trashed on.");
+        }
         let display = original
             .as_ref()
             .and_then(|p| p.file_name())
@@ -115,6 +122,13 @@ impl Bin {
                 deleted_at,
                 size_bytes: (payload.is_file() || payload.is_symlink()).then_some(payload.len()),
                 directory: payload.is_dir(),
+                kind: TrashKind::from(&payload),
+                trash: self.source,
+                volume_path: (self.source == TrashSource::Volume).then(|| self.base.clone()),
+                can_put_back: problem.is_none(),
+                put_back_note: problem.map(str::to_owned),
+                deleted_at_iso: deleted_at.and_then(|seconds| chrono::DateTime::from_timestamp(seconds, 0))
+                    .map(|date| date.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)),
             },
         })
     }
@@ -178,12 +192,13 @@ fn original(raw: &str, base: &Path) -> Option<PathBuf> {
     }
     Some(components.into_iter().fold(candidate, |p, n| p.join(n)))
 }
-fn parse(text: &str, base: &Path) -> (Option<PathBuf>, Option<i64>) {
+fn parse(text: &str, base: &Path) -> (Option<PathBuf>, Option<i64>, Option<&'static str>) {
+    const DAMAGED: &str = "Its Trash record is damaged.";
     let mut lines = text
         .lines()
         .filter(|s| !s.trim().is_empty() && !s.trim_start().starts_with('#'));
-    if lines.next() != Some("[Trash Info]") {
-        return (None, None);
+    if lines.next().map(str::trim) != Some("[Trash Info]") {
+        return (None, None, Some(DAMAGED));
     }
     let mut p = None;
     let mut d = None;
@@ -206,12 +221,16 @@ fn parse(text: &str, base: &Path) -> (Option<PathBuf>, Option<i64>) {
         })
         .and_then(|t| Local.from_local_datetime(&t).earliest())
         .map(|t| t.timestamp());
-    (
-        (!duplicate)
-            .then(|| p.and_then(|v| original(v, base)))
-            .flatten(),
-        date,
-    )
+    if duplicate {
+        return (None, date, Some(DAMAGED));
+    }
+    let Some(path) = p else {
+        return (None, date, Some("Its Trash record doesn’t say where it came from."));
+    };
+    match original(path, base) {
+        Some(path) => (Some(path), date, None),
+        None => (None, date, Some("Its Trash record names a location AmpleFile can’t use.")),
+    }
 }
 fn bins() -> io::Result<Vec<Bin>> {
     let home = super::linux::data_home()?.join("Trash");
@@ -683,10 +702,11 @@ mod tests {
     #[test]
     fn freedesktop_group_is_strict_and_accepts_other_file_managers() {
         let root = Path::new("/volume");
-        let (path, date) = parse(
+        let (path, date, problem) = parse(
             "# old host\r\n[Trash Info]\r\nPath=dir/A%20%25%20B.txt\r\nDeletionDate=20261201T12:30:45\r\n[Other]\r\nPath=else",
             root,
         );
+        assert_eq!(problem, None);
         assert_eq!(path.as_deref(), Some(Path::new("/volume/dir/A % B.txt")));
         assert!(date.is_some());
         assert_eq!(
@@ -729,6 +749,10 @@ mod tests {
         fs::write(&i, &manifest)?;
         let listed = bin.record(item)?;
         assert_eq!(listed.row.name, "Original.txt");
+        assert_eq!(listed.row.kind, TrashKind::File);
+        assert_eq!(listed.row.trash, TrashSource::Home);
+        assert!(listed.row.can_put_back);
+        assert!(listed.row.deleted_at_iso.is_some());
         assert_eq!(listed.row.original_path.as_deref(), Some(target.as_path()));
         let plan = |r| prepare_record(Bin::open(&path, &path)?, r, &[], tmp.path(), &path);
         let initially_free = plan(listed)?;
@@ -752,6 +776,12 @@ mod tests {
         assert_eq!(fs::read(&target)?, b"original bytes");
         assert!(!i.exists());
         fs::write(files.join(item), b"another item")?;
+        fs::write(&i, "damaged record")?;
+        let damaged = bin.record(item)?.row;
+        assert!(!damaged.can_put_back);
+        assert_eq!(damaged.put_back_note.as_deref(), Some("Its Trash record is damaged."));
+        assert_eq!(damaged.original_path, None);
+        fs::remove_file(&i)?;
         symlink(tmp.path().join("old-info"), &i)?;
         assert!(bin.record(item)?.row.original_path.is_none());
         fs::remove_file(&i)?;

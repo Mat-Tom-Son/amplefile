@@ -16,6 +16,44 @@ pub struct TrashItem {
     pub deleted_at: Option<i64>,
     pub size_bytes: Option<u64>,
     pub directory: bool,
+    #[serde(default)]
+    pub kind: TrashKind,
+    #[serde(default)]
+    pub trash: TrashSource,
+    #[serde(default)]
+    pub volume_path: Option<PathBuf>,
+    #[serde(default)]
+    pub can_put_back: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub put_back_note: Option<String>,
+    #[serde(default)]
+    pub deleted_at_iso: Option<String>,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TrashKind {
+    File,
+    Folder,
+    Link,
+    #[default]
+    Other,
+}
+impl From<&fs::Metadata> for TrashKind {
+    fn from(metadata: &fs::Metadata) -> Self {
+        match metadata.file_type() {
+            kind if kind.is_dir() => Self::Folder,
+            kind if kind.is_file() => Self::File,
+            kind if kind.is_symlink() => Self::Link,
+            _ => Self::Other,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TrashSource {
+    #[default]
+    Home,
+    Volume,
 }
 fn conflict() -> io::Error {
     io::Error::new(
@@ -217,7 +255,7 @@ fn records() -> io::Result<Vec<Record>> {
     let root = PathBuf::from(env::var_os("HOME").ok_or_else(conflict)?).join(".Trash");
     let mut roots = vec![];
     if fs::symlink_metadata(&root).is_ok_and(|m| m.is_dir()) {
-        roots.push(root);
+        roots.push((root, None));
     }
     if let Ok(volumes) = fs::read_dir("/Volumes") {
         for volume in volumes {
@@ -233,12 +271,12 @@ fn records() -> io::Result<Vec<Record>> {
             if [&shared, &personal].iter().all(|p| {
                 fs::symlink_metadata(p).is_ok_and(|m| m.is_dir() && m.dev() == top_meta.dev())
             }) {
-                roots.push(personal);
+                roots.push((personal, Some(top)));
             }
         }
     }
     let mut result = Vec::new();
-    for root in roots {
+    for (root, volume_path) in roots {
         let entries = match fs::read_dir(root) {
             Ok(list) => list,
             Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
@@ -258,6 +296,12 @@ fn records() -> io::Result<Vec<Record>> {
                 deleted_at: None,
                 size_bytes: meta.is_file().then_some(meta.len()),
                 directory: meta.is_dir(),
+                kind: TrashKind::from(&meta),
+                trash: if volume_path.is_some() { TrashSource::Volume } else { TrashSource::Home },
+                volume_path: volume_path.clone(),
+                can_put_back: false,
+                put_back_note: Some("Put this back from the Trash in Finder. AmpleFile can’t read where macOS recorded it came from.".into()),
+                deleted_at_iso: None,
             };
             result.push(Record {
                 path,
