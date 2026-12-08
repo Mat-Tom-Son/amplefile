@@ -142,7 +142,13 @@ pub fn scenario(ev: &Path) -> Result<()> {
     sidebar(&["Field", "Notes"], "3")?;
     click(&["Disconnect"])?;
     confirm("Disconnect Field Notes?", "Disconnect")?;
-    wait_until(|| !has(&linked.id), "linked registration removed")?;
+    wait_until(
+        || {
+            !has(&linked.id)
+                && read_appearance(&state, &linked.id).is_ok_and(|value| value.is_null())
+        },
+        "linked registration and appearance retired",
+    )?;
     title("Studio")?;
     assert!(read_appearance(&state, &linked.id)?.is_null());
     assert_eq!(
@@ -219,7 +225,13 @@ pub fn scenario(ev: &Path) -> Result<()> {
     click(&["Delete", "Connected", "Folder"])?;
     label_position(&id, ev, &["Recently", "Deleted,"], None)?;
     confirm("Delete Studio?", "Delete")?;
-    wait_until(|| !has(&managed.id), "managed registration removed")?;
+    wait_until(
+        || {
+            !has(&managed.id)
+                && read_appearance(&state, &managed.id).is_ok_and(|value| value.is_null())
+        },
+        "managed registration and appearance retired",
+    )?;
     title("home")?;
     xd(&["key", "ctrl+Tab"])?;
     title("home")?;
@@ -232,9 +244,17 @@ pub fn scenario(ev: &Path) -> Result<()> {
     xd(&["windowfocus", &id, "key", "ctrl+comma"])?;
     accessibility.find(atspi::Role::Button, "Close Settings")?;
     accessibility.activate(atspi::Role::PageTab, "Recently Deleted")?;
-    accessibility.find(atspi::Role::Button, "Restore Studio")?;
+    let restore = format!(
+        "Restore {}",
+        managed
+            .root
+            .file_name()
+            .ok_or("Missing managed folder name")?
+            .to_string_lossy(),
+    );
+    accessibility.find(atspi::Role::Button, &restore)?;
     capture(&id, ev, "recently-deleted.png")?;
-    accessibility.activate(atspi::Role::Button, "Restore Studio")?;
+    accessibility.activate(atspi::Role::Button, &restore)?;
     wait_until(|| has(&managed.id), "restored managed registration")?;
     assert_eq!(
         fs::read(managed.root.join("score.txt"))?,
