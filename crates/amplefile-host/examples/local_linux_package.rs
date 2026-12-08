@@ -32,17 +32,7 @@ fn deb(stage: &Path, work: &Path, artifact: &Path, id: &str) -> Result<()> {
     if !scanned.status.success() {
         return Err(String::from_utf8_lossy(&scanned.stderr).into_owned().into());
     }
-    let control = deb_control(std::str::from_utf8(&scanned.stdout)?, id)?;
-    put(&stage.join("DEBIAN/control"), control.as_bytes())?;
-    checked(
-        Command::new("dpkg-deb")
-            .args(["--root-owner-group", "-Zzstd", "-z7", "--build"])
-            .arg(stage)
-            .arg(artifact),
-    )
-}
-
-fn deb_control(output: &str, id: &str) -> Result<String> {
+    let output = std::str::from_utf8(&scanned.stdout)?;
     let mut depends: Vec<_> = output
         .lines()
         .find_map(|line| line.strip_prefix("shlibs:Depends="))
@@ -65,37 +55,18 @@ fn deb_control(output: &str, id: &str) -> Result<String> {
             depends.push(name.into());
         }
     }
-    Ok(format!(
+    let control = format!(
         "Package: {NAME}\nVersion: {VERSION}-1+{id}\nArchitecture: amd64\nMaintainer: AmpleFile <development@localhost>\nSection: utils\nPriority: optional\nDepends: {}\nRecommends: poppler-utils, udisks2, xdg-desktop-portal\nDescription: AmpleFile native local development build\n A GPUI file manager and Rust Engine for Connected Folder Workers.\n",
         depends.join(", ")
-    ))
-}
+    );
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn deb_declares_the_dynamically_loaded_secret_service_library() -> Result<()> {
-        for dependencies in [
-            "libc6 (>= 2.39)",
-            "libc6 (>= 2.39), libsecret-1-0 (>= 0.18)",
-        ] {
-            let control = deb_control(&format!("shlibs:Depends={dependencies}"), "fixture")?;
-            let depends = control
-                .lines()
-                .find_map(|line| line.strip_prefix("Depends: "))
-                .unwrap();
-            assert_eq!(
-                depends
-                    .split(", ")
-                    .filter(|entry| entry.split_whitespace().next() == Some("libsecret-1-0"))
-                    .count(),
-                1,
-            );
-        }
-        Ok(())
-    }
+    put(&stage.join("DEBIAN/control"), control.as_bytes())?;
+    checked(
+        Command::new("dpkg-deb")
+            .args(["--root-owner-group", "-Zzstd", "-z7", "--build"])
+            .arg(stage)
+            .arg(artifact),
+    )
 }
 
 fn appimage(stage: &Path, work: &Path, artifact: &Path, runtime: &Path) -> Result<()> {

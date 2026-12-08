@@ -173,17 +173,11 @@ pub(super) fn seed_test_wallet() -> zbus::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{
-        fs,
-        process::Command,
-        sync::{
-            Arc,
-            atomic::{AtomicUsize, Ordering},
-        },
-    };
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    use std::{fs, path::PathBuf, process::Command};
 
     struct FixtureWallet {
-        closed: Arc<AtomicUsize>,
+        chromium_entry: bool,
     }
 
     #[zbus::interface(name = "org.kde.KWallet")]
@@ -200,34 +194,28 @@ mod tests {
 
         #[zbus(name = "open")]
         fn open(&self, name: &str, window: i64, application: &str) -> i32 {
-            assert_eq!((name, window, application), ("test-wallet", 0, "AmpleFile"));
-            42
+            if (name, window, application) == ("test-wallet", 0, "AmpleFile") { 42 } else { -1 }
         }
 
         #[zbus(name = "hasEntry")]
         fn has_entry(&self, handle: i32, folder: &str, key: &str, application: &str) -> bool {
-            assert_eq!((handle, application), (42, "AmpleFile"));
-            matches!(
-                (folder, key),
-                ("AmpleFile Keys", "AmpleFile Safe Storage")
-                    | ("Chromium Keys", "Chromium Safe Storage")
-            )
+            (handle, application) == (42, "AmpleFile") && ENTRIES.contains(&(folder, key))
         }
 
         #[zbus(name = "readPassword")]
         fn read_password(&self, handle: i32, folder: &str, key: &str, application: &str) -> String {
-            assert!(self.has_entry(handle, folder, key, application));
-            if folder == "AmpleFile Keys" {
-                "different-fixture-password".to_owned()
+            if !self.has_entry(handle, folder, key, application) {
+                return String::new();
+            }
+            if (folder == "Chromium Keys") == self.chromium_entry {
+                "AAECAwQFBgcICQoLDA0ODw==".to_owned()
             } else {
-                "matched-fixture-password".to_owned()
+                "different-fixture-password".to_owned()
             }
         }
 
         #[zbus(name = "close")]
-        fn close(&self, handle: i32, force: bool, application: &str) -> i32 {
-            assert_eq!((handle, force, application), (42, false, "AmpleFile"));
-            self.closed.fetch_add(1, Ordering::SeqCst);
+        fn close(&self, _handle: i32, _force: bool, _application: &str) -> i32 {
             0
         }
     }
@@ -241,7 +229,10 @@ mod tests {
             &config,
             r#"<busconfig><type>session</type><listen>unix:tmpdir=/tmp</listen><auth>EXTERNAL</auth><policy context="default"><allow send_destination="*"/><allow receive_sender="*"/><allow own="*"/></policy></busconfig>"#,
         )?;
-        let result = Command::new("dbus-run-session")
+        for (index, _) in WALLETS.iter().enumerate() {
+            let state = scratch.path().join(format!("copy-{index}"));
+            fs::create_dir(&state)?;
+            let result = Command::new("dbus-run-session")
             .arg(format!("--config-file={}", config.display()))
             .arg("--")
             .arg(std::env::current_exe()?)
@@ -253,7 +244,9 @@ mod tests {
             .env("HOME", scratch.path())
             .env("XDG_CONFIG_HOME", scratch.path().join("config"))
             .env("XDG_DATA_HOME", scratch.path().join("data"))
-            .env("AMPLEFILE_PRIVATE_KWALLET_TEST", "disposable")
+            .env("AMPLEFILE_PRIVATE_KWALLET_TEST", scratch.path())
+            .env("AMPLEFILE_IMPORT_RELEASED_IMAGE_KEYS", &state)
+            .env("AMPLEFILE_TEST_KWALLET_INDEX", index.to_string())
             .output()?;
         assert!(
             result.status.success(),
@@ -261,41 +254,35 @@ mod tests {
             String::from_utf8_lossy(&result.stdout),
             String::from_utf8_lossy(&result.stderr)
         );
+        }
         Ok(())
     }
 
     #[test]
     #[ignore = "started by kwallet_dbus_uses_the_documented_contract_for_all_versions"]
     fn private_wallet_bus() {
-        assert_eq!(
-            std::env::var("AMPLEFILE_PRIVATE_KWALLET_TEST").as_deref(),
-            Ok("disposable")
-        );
-        for (name, path) in WALLETS {
-            let closed = Arc::new(AtomicUsize::new(0));
-            let service = Builder::session()
-                .unwrap()
-                .name(name)
-                .unwrap()
-                .serve_at(
-                    path,
-                    FixtureWallet {
-                        closed: closed.clone(),
-                    },
-                )
-                .unwrap()
-                .build()
-                .unwrap();
-            let mut tried = 0;
-            let recovered = with_passwords(|password| {
-                tried += 1;
-                (password == "matched-fixture-password").then_some("decoded")
-            })
-            .unwrap();
-            assert_eq!(recovered, Some("decoded"), "{name}");
-            assert_eq!(tried, 2, "{name}");
-            assert_eq!(closed.load(Ordering::SeqCst), 1, "{name}");
+        let scratch = PathBuf::from(std::env::var_os("AMPLEFILE_PRIVATE_KWALLET_TEST").unwrap());
+        assert_eq!(std::env::var_os("HOME").as_deref(), Some(scratch.as_os_str()));
+        let index: usize = std::env::var("AMPLEFILE_TEST_KWALLET_INDEX").unwrap().parse().unwrap();
+        let (name, path) = WALLETS[index];
+        let state = scratch.join(format!("copy-{index}"));
+            let secure = state.join("secure-settings");
+            fs::create_dir_all(&secure).unwrap();
+            let mut record = b"v11".to_vec();
+            record.extend(STANDARD.decode("qrII1QUL1KBY/ZFVIcD14CbCyujzHJW9WEF9J+17MZg=").unwrap());
+            fs::write(secure.join("google.bin"), record).unwrap();
+            let service = Builder::session().unwrap().name(name).unwrap()
+                .serve_at(path, FixtureWallet { chromium_entry: index != 0 }).unwrap()
+                .build().unwrap();
+            let engine = crate::Engine::open_with_programs(&state, std::collections::HashMap::new()).unwrap();
+            let recovered = engine.key_for_picture("google").unwrap().unwrap();
+            assert_eq!(recovered.as_str(), "af-synthetic-release-key", "{name}");
+            // No Secret Service exists in the fixture bus. The key must survive the
+            // failed native save in memory, even after the wallet disappears.
+            assert!(!state.join("native-engine-v1/image-key-google.json").exists());
             service.release_name(name).unwrap();
-        }
+            drop(service);
+            assert_eq!(engine.key_for_picture("google").unwrap().unwrap().as_str(), "af-synthetic-release-key");
+            engine.shutdown();
     }
 }

@@ -161,7 +161,7 @@ impl Engine {
         Ok(true)
     }
 
-    fn key_for_picture(&self, provider: &str) -> io::Result<Option<zeroize::Zeroizing<String>>> {
+    pub(super) fn key_for_picture(&self, provider: &str) -> io::Result<Option<zeroize::Zeroizing<String>>> {
         let mut fallback = lock(&self.inner.image_keys);
         let state = &self.inner.store.base;
         if let Some(key) = fallback.get(provider) {

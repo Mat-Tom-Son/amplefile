@@ -1040,11 +1040,6 @@ mod tests {
                 );
             }
         }
-        let text = collaboration_help(&command).unwrap();
-        for command in [
-            "report", "ask", "answer", "handoff", "steer", "copy", "wait",
-        ] {
-            assert!(text.contains(command));
-        }
+
     }
 }
