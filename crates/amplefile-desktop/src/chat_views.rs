@@ -350,14 +350,6 @@ impl FileManager {
             .to_owned();
         let view = cx.weak_entity();
         let back_label = self.back_label();
-        let actions = self.folder.clone().zip(
-            self.chat
-                .chats
-                .iter()
-                .find(|chat| chat.id == self.chat.id)
-                .cloned(),
-        );
-        let menu_owner = view.clone();
         let header = row()
             .id("worker-chat-header")
             .w_full()
@@ -427,22 +419,7 @@ impl FileManager {
                         crate::child_chats::chat_menu(menu, view.clone(), w, cx)
                     }),
             );
-        if let Some((folder, chat)) = actions {
-            header
-                .context_menu(move |menu, w, cx| {
-                    crate::chat_lifecycle::menu(
-                        menu,
-                        menu_owner.clone(),
-                        folder.clone(),
-                        chat.clone(),
-                        w,
-                        cx,
-                    )
-                })
-                .into_any_element()
-        } else {
-            header.into_any_element()
-        }
+        header.into_any_element()
     }
     pub(super) fn composer(&self, footer: Div, window: &Window, cx: &Context<Self>) -> Div {
         let running = self.request_stop_task().is_some();

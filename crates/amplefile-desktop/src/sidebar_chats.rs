@@ -280,15 +280,13 @@ impl FileManager {
             let menu_chat = record.chat.clone();
             let menu =
                 move |menu: gpui_component::menu::PopupMenu,
-                      w: &mut Window,
-                      cx: &mut Context<gpui_component::menu::PopupMenu>| {
-                    crate::chat_lifecycle::menu(
+                      _: &mut Window,
+                      _: &mut Context<gpui_component::menu::PopupMenu>| {
+                    crate::chat_lifecycle::sidebar_menu(
                         menu,
                         menu_owner.clone(),
                         menu_folder.clone(),
                         menu_chat.clone(),
-                        w,
-                        cx,
                     )
                 };
             let context_menu = menu.clone();

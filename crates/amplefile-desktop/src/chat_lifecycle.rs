@@ -50,19 +50,16 @@ fn edit_item(
     })
 }
 
-pub(super) fn menu(
-    menu: PopupMenu,
+fn rename_item(
     owner: WeakEntity<FileManager>,
-    folder: ConnectedFolder,
-    chat: ChatSummary,
-    window: &mut Window,
-    cx: &mut Context<PopupMenu>,
-) -> PopupMenu {
+    folder: &ConnectedFolder,
+    chat: &ChatSummary,
+) -> PopupMenuItem {
     let rename_view = owner.clone();
     let rename_folder = folder.id.clone();
-    let rename_chat = chat.clone();
-    let mut menu = menu.item(PopupMenuItem::new("Rename…").on_click(move |_, w, cx| {
-        let value = rename_chat.title.clone();
+    let (id, title) = (chat.id.clone(), chat.title.clone());
+    PopupMenuItem::new("Rename…").on_click(move |_, w, cx| {
+        let value = title.clone();
         let input = cx.new(|cx| {
             let mut input =
                 InputState::new(w, cx).validate(|text, _| text.encode_utf16().count() <= 80);
@@ -71,7 +68,7 @@ pub(super) fn menu(
         });
         let view = rename_view.clone();
         let folder = rename_folder.clone();
-        let chat = rename_chat.id.clone();
+        let chat = id.clone();
         let field = input.clone();
         crate::dialog::FileDialog::new("Rename Chat", move || {
             div()
@@ -101,11 +98,32 @@ pub(super) fn menu(
             true
         })
         .show(w, cx);
-    }));
+    })
+}
+
+pub(super) fn sidebar_menu(
+    menu: PopupMenu,
+    owner: WeakEntity<FileManager>,
+    folder: ConnectedFolder,
+    chat: ChatSummary,
+) -> PopupMenu {
+    menu.item(rename_item(owner.clone(), &folder, &chat))
+        .item(delete_item("Delete…", owner, folder, chat))
+}
+
+pub(super) fn tab_menu(
+    menu: PopupMenu,
+    owner: WeakEntity<FileManager>,
+    folder: ConnectedFolder,
+    chat: ChatSummary,
+    window: &mut Window,
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
     let id = chat.id.clone();
     let scope = folder.id.clone();
     let copy_view = owner.clone();
-    menu = menu
+    let mut menu = menu
+        .item(rename_item(owner.clone(), &folder, &chat))
         .item(PopupMenuItem::new("Make a Copy").on_click(move |_, w, cx| {
             let _ = copy_view.update(cx, |v, cx| v.copy_chat(scope.clone(), id.clone(), w, cx));
         }))
@@ -164,7 +182,16 @@ pub(super) fn menu(
             Some(ChatEdit::Archive(id.clone()))
         }))
     };
-    menu.item(PopupMenuItem::new("Delete Chat").on_click(move |_, w, cx| {
+    menu.item(delete_item("Delete Chat", owner, folder, chat))
+}
+
+fn delete_item(
+    label: &'static str,
+    owner: WeakEntity<FileManager>,
+    folder: ConnectedFolder,
+    chat: ChatSummary,
+) -> PopupMenuItem {
+    PopupMenuItem::new(label).on_click(move |_, w, cx| {
         let title = format!("Delete “{}”?", chat.title);
         let body = format!(
             "This Chat from {} goes to Recently Deleted, where you can restore it.",
@@ -186,7 +213,7 @@ pub(super) fn menu(
                 true
             })
             .show(w, cx);
-    }))
+    })
 }
 impl FileManager {
     pub(super) fn chat_lifecycle(&self) -> Lifecycle {
@@ -201,10 +228,10 @@ impl FileManager {
     }
 
     pub(super) fn lifecycle_banner(&self, cx: &Context<Self>) -> Option<Div> {
-        let (label, action) = match self.chat_lifecycle() {
+        let (label, action, icon) = match self.chat_lifecycle() {
             Lifecycle::Active => return None,
-            Lifecycle::Archived => ("This Chat is archived", "Restore"),
-            Lifecycle::Snoozed => ("This Chat is snoozed", "Resume Now"),
+            Lifecycle::Archived => ("This Chat is archived", "Restore", "chat-archive"),
+            Lifecycle::Snoozed => ("This Chat is snoozed", "Resume Now", "chat-clock"),
         };
         let folder = self.folder.as_ref()?.id.clone();
         let chat = self.chat.id.clone();
@@ -212,7 +239,6 @@ impl FileManager {
             div()
                 .flex()
                 .items_center()
-                .justify_between()
                 .flex_wrap()
                 .gap(px(8.))
                 .mx(px(10.))
@@ -220,7 +246,18 @@ impl FileManager {
                 .p(px(10.))
                 .rounded(px(8.))
                 .bg(crate::appearance::rgb(0x2e2e33))
-                .child(div().child(label))
+                .child(
+                    gpui::svg()
+                        .path(icon)
+                        .size(px(16.))
+                        .text_color(crate::appearance::rgb(0xd0d0d4)),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .child(label),
+                )
                 .child(
                     Button::new("resume-chat")
                         .label(action)
