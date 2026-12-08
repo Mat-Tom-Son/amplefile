@@ -21,6 +21,10 @@ scalable icon. The artifact used level 3 Zstandard compression through a
 private `rpmbuild` wrapper for the lane's memory limit. DEB tooling and the
 new AppImage artifact were unavailable for this pass. [RPM receipt](linux-cli2-rpm.json)
 
+The third CLI lane verified a fresh RPM and type 2 AppImage from the same
+17-file bundle. The RPM retained the preview identity, required Linux
+dependencies and GNOME Keyring recommendation. [RPM receipt](linux-cli3-rpm.json) · [AppImage receipt](linux-cli3-appimage.json)
+
 The [native development guide](../../../docs/native-rust.md) contains the release-mode build commands. `local_rpm BUNDLE OUTPUT_DIRECTORY REVISION` produces each RPM. Use a larger positive revision for the second candidate. The release's `linux-installed-smoke` seed initializes a disposable profile. The Rust `profile_journey` driver accepts `native-read` or `release`, a desktop executable, matching CLI, that profile and a new receipt path. The `native_smoke` driver accepts the installed binary directory, an independently installed Pi executable and a new receipt path. [Profile driver](../profile/README.md)
 
 Use the package verifier with the bundle that produced the artifact. It
@@ -50,7 +54,9 @@ session. The driver passed on Fedora with a disposable launcher that started
 the preview in a fresh AppDir for each invocation. The real XDG frontend
 also activated a rebuilt type 2 AppImage after Quit removed its initial
 FUSE mount. The chooser returned the selected fixture URI and the preview
-File Reveal service started a new window for the fixture. The artifact used
+File Reveal service started a new window for the fixture. A second run
+launched the image from a folder containing a space and checked that each
+cold activation released its new mount. The artifact used
 fresh preview application binaries and cached document, index and Wayland
 helpers. [Type 2 AppImage verification](linux-cli3-appimage.json)
 

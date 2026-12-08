@@ -34,8 +34,9 @@ def registered(scratch, name):
 
 
 def appimage_mounts(image):
+    name = image.name.replace("\\", r"\134").replace(" ", r"\040")
     return {line.split()[4] for line in Path("/proc/self/mountinfo").read_text().splitlines()
-            if image.name in line and " - fuse" in line}
+            if name in line and " - fuse" in line}
 
 
 def configure(image, scratch, folder, bus):
@@ -72,7 +73,7 @@ def configure(image, scratch, folder, bus):
     print("The chooser and File Reveal registered the stable launcher, and the app quit.")
 
 
-def request_picker(bus, folder):
+def request_picker(bus, folder, mount_ready):
     request = []
     subscription = bus.signal_subscribe(
         PORTAL, "org.freedesktop.portal.Request", "Response", None, None,
@@ -87,6 +88,7 @@ def request_picker(bus, folder):
             })), None, Gio.DBusCallFlags.NONE, 20000, None,
         ).unpack()[0]
         AT["focus_window"]("Choose a File", expected_size=(850, 550))
+        mount_ready()
 
         def response():
             while GLib.MainContext.default().iteration(False):
@@ -147,11 +149,23 @@ def verify(image, scratch):
 
 def verify_activation(image, folder, bus):
     assert not command_bus(bus, "NameHasOwner", "(s)", (PICKER,))
+    baseline = appimage_mounts(image)
+    require_fuse = os.environ.get("AMPLEFILE_TEST_REQUIRE_FUSE") == "1"
+
+    def mount_ready():
+        if require_fuse:
+            eventually("the cold-started AppImage mount", lambda: appimage_mounts(image) - baseline)
+
+    def mount_gone():
+        if require_fuse:
+            eventually("the cold-started AppImage unmounted", lambda: appimage_mounts(image) == baseline)
+
     previous = command_bus(bus, "GetNameOwner", "(s)", (PORTAL,))
     with process("/usr/libexec/xdg-desktop-portal", "--replace", "--verbose"):
         eventually("the restarted portal frontend",
                    lambda: command_bus(bus, "GetNameOwner", "(s)", (PORTAL,)) != previous)
-        request_picker(bus, folder)
+        request_picker(bus, folder, mount_ready)
+        mount_gone()
         assert not command_bus(bus, "NameHasOwner", "(s)", (REVEAL,))
         bus.call_sync(
             REVEAL, "/org/freedesktop/FileManager1", "org.freedesktop.FileManager1",
@@ -160,24 +174,16 @@ def verify_activation(image, folder, bus):
         )
         try:
             AT["focus_window"]("Fixture Folder")
+            mount_ready()
         finally:
             subprocess.run([image, "--quit"], check=True, timeout=20)
         eventually("the File Reveal desktop quit",
                    lambda: not command_bus(bus, "NameHasOwner", "(s)", (REVEAL,)))
+        mount_gone()
     print("Preview File Reveal cold-started the desktop and received ShowItems.")
 
 
-def main():
-    if len(sys.argv) == 4 and sys.argv[1] == "--private":
-        scratch = Path(sys.argv[3]).resolve(strict=True)
-        for key in ("HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME",
-                    "XDG_RUNTIME_DIR", "AMPLEFILE_DESKTOP_STATE_DIR"):
-            assert Path(os.environ[key]).resolve().is_relative_to(scratch), key
-        verify(Path(sys.argv[2]), scratch)
-        return
-    if len(sys.argv) != 2:
-        raise SystemExit("Usage: appimage-activation.py APPIMAGE")
-    image = Path(sys.argv[1]).resolve(strict=True)
+def isolated(image):
     target = HERE.parents[2] / "target"
     with tempfile.TemporaryDirectory(prefix="appimage-activation-", dir=target) as tmp:
         scratch = Path(tmp)
@@ -196,15 +202,40 @@ def main():
                    AMPLEFILE_DISABLE_LOGIN_SHELL_ENV="1", GSETTINGS_BACKEND="memory",
                    NO_AT_BRIDGE="0", TZ="UTC")
         try:
-            subprocess.run(
+            return subprocess.run(
                 ["dbus-run-session", "--", "xvfb-run", "-a", "-s", "-screen 0 1280x900x24",
                  sys.executable, __file__, "--private", image, scratch],
-                check=True, env=env,
-            )
+                check=False, env=env,
+            ).returncode
         finally:
             # The real Documents portal may create a private FUSE mount.
             subprocess.run(["fusermount3", "-uz", scratch / "runtime/doc"],
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+
+
+def main():
+    if len(sys.argv) == 4 and sys.argv[1] == "--private":
+        scratch = Path(sys.argv[3]).resolve(strict=True)
+        for key in ("HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME",
+                    "XDG_RUNTIME_DIR", "AMPLEFILE_DESKTOP_STATE_DIR"):
+            assert Path(os.environ[key]).resolve().is_relative_to(scratch), key
+        try:
+            verify(Path(sys.argv[2]), scratch)
+        except AT["InitialTreeUnavailable"] as error:
+            print(error, file=sys.stderr)
+            raise SystemExit(75) from error
+        return
+    if len(sys.argv) != 2:
+        raise SystemExit("Usage: appimage-activation.py APPIMAGE")
+    image = Path(sys.argv[1]).resolve(strict=True)
+    for attempt in range(3):
+        status = isolated(image)
+        if status != 75:
+            raise SystemExit(status)
+        if attempt < 2:
+            print("Retrying with a fresh display after the initial AT-SPI tree was unavailable.",
+                  file=sys.stderr)
+    raise SystemExit(75)
 
 
 if __name__ == "__main__":
