@@ -61,7 +61,7 @@ fn main() -> Result<()> {
         (
             "System tray and Agent",
             Some("--tray"),
-            Some("tray-overview.png"),
+            Some("tray-agent.png"),
         ),
         (
             "Streaming archives and conflicts",
@@ -141,7 +141,9 @@ fn main() -> Result<()> {
         }
         row["assertions"] = proof;
         if let Some(file) = screenshot {
-            fs::copy(scratch.join(file), out.join(file))?;
+            fs::copy(scratch.join(file), out.join(file)).map_err(|error| {
+                io::Error::other(format!("Could not collect {name} capture {file}: {error}"))
+            })?;
             row["screenshot"] = json!({"file":file,"sha256":sha(&out.join(file))?});
         }
         if mode == Some("--questions") {
