@@ -231,7 +231,8 @@ mod tests {
         // .fm-chat-words and .fm-chat-badge Question styles from linux-0.4.1.
         let expected: serde_json::Value = serde_json::from_str(include_str!(
             "../../tests/fixtures/linux-0.4.1-question-colors.json"
-        )).unwrap();
+        ))
+        .unwrap();
         for (mode, foreground) in [("light", LIGHT.text), ("dark", DARK.text)] {
             for (name, badge) in [("question", false), ("questionBadge", true)] {
                 let actual = question_color(mode == "light", foreground, badge);

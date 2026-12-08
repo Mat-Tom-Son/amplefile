@@ -900,8 +900,12 @@ fn scenario(evidence: &Path) -> Result<()> {
         "1",
     ])?;
     label_position(&id, evidence, &["DESIGN.md"], Some((1000, 245, 1235, 416)))?;
-    let (composer_x, composer_y) =
-        label_position(&id, evidence, &["Work", "on", "this", "file"], composer_region)?;
+    let (composer_x, composer_y) = label_position(
+        &id,
+        evidence,
+        &["Work", "on", "this", "file"],
+        composer_region,
+    )?;
     xd(&[
         "mousemove",
         "--window",
