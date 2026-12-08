@@ -22,7 +22,7 @@ fn trial(d: &Display, binary: &Path, reduced: bool) -> Result<Value> {
         "private file window",
     )?;
     let id = id.unwrap();
-    wait(|| d.painted(id), "first file window paint")?;
+    d.first_frame(id, "first file window paint")?;
     d.prepare(id)?;
     // The rail is centered in the default 320 px inspector at 1280 x 800.
     // Scan above the text so letter shapes cannot cross the moving edge.

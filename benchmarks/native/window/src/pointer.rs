@@ -20,7 +20,7 @@ fn trial(d: &Display, binary: &Path, mode: &str) -> Result<Value> {
     )?;
     let window = window.unwrap();
     d.prepare(window)?;
-    wait(|| d.painted(window), "painted window")?;
+    d.first_frame(window, "painted window")?;
     d.point_at(window, 1200, 470)?;
     sleep(Duration::from_millis(140));
     let neutral = d.cursor_image()?;

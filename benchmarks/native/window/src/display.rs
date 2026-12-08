@@ -213,6 +213,15 @@ impl Display {
             .chunks_exact(4)
             .any(|p| p[..3].iter().any(|&channel| channel > 12)))
     }
+    pub fn first_frame(&self, id: Window, description: &str) -> Result<()> {
+        if self.manager()?.is_some() {
+            // A mapped GPUI client on Xvfb can keep its black backing store
+            // until the first foreground activation and pointer event.
+            xd(&["windowactivate", "--sync", &id.to_string()])?;
+            self.point_at(id, 400, 280)?;
+        }
+        wait(|| self.painted(id), description)
+    }
     pub fn prepare(&self, id: Window) -> Result<()> {
         let geometry = self.c.get_geometry(id)?.reply()?;
         if geometry.width != 1280 || geometry.height != 800 {

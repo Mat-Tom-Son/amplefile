@@ -108,7 +108,7 @@ pub fn measure(binary: &Path, out: &Path) -> Result<()> {
     let state = t.path().join("state");
     let run = launch(binary, false, t.path(), &folder, "appearance")?;
     let first = window(run.child.id(), "Window Trial", None)?;
-    wait(|| d.painted(first), "first native file window")?;
+    d.first_frame(first, "first native file window")?;
     d.prepare(first)?;
     let mut frames = vec![observed(&d, first, [0x202024, 0x19191d], out, "original")?];
     let standard_pitch = row_pitch(&d, first, 0x202024)?;
@@ -118,7 +118,7 @@ pub fn measure(binary: &Path, out: &Path) -> Result<()> {
         "^(AmpleFile|Window Trial|home)( .*)?$",
         Some(first),
     )?;
-    wait(|| d.painted(second), "second native file window")?;
+    d.first_frame(second, "second native file window")?;
     d.prepare(second)?;
     xd(&["key", "ctrl+comma"])?;
     let settings = window(run.child.id(), "Settings", None)?;

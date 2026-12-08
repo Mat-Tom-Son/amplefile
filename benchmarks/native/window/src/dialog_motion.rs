@@ -149,7 +149,7 @@ fn trial(d: &Display, app: &Path, mode: &str, reduced: bool) -> Result<Value> {
         "file window",
     )?;
     let id = id.unwrap();
-    wait(|| d.painted(id), "file window paint")?;
+    d.first_frame(id, "file window paint")?;
     d.prepare(id)?;
     sleep(Duration::from_millis(450));
     let open = d.keys(&[0xffe3, 0xffe1, b'g' as u32])?;
