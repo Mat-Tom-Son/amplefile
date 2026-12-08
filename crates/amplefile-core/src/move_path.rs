@@ -216,7 +216,9 @@ impl Pair<'_> {
         }
         Ok(ty)
     }
-    fn remove_checked(&self, removed: &mut usize, depth: usize) -> io::Result<()> {
+    fn remove_checked(
+        &self, removed: &mut usize, depth: usize, after_unlink: &impl Fn(usize) -> io::Result<()>,
+    ) -> io::Result<()> {
         let st = fs::statat(self.src, self.s, AtFlags::SYMLINK_NOFOLLOW)?;
         let ty = DiskType::from_raw_mode(st.st_mode);
         if ty == DiskType::Directory {
@@ -241,7 +243,7 @@ impl Pair<'_> {
                     dst: &right,
                     d: &n,
                 }
-                .remove_checked(removed, depth + 1)?;
+                .remove_checked(removed, depth + 1, after_unlink)?;
             }
         } else {
             self.verify(depth)?;
@@ -264,7 +266,7 @@ impl Pair<'_> {
             },
         )?;
         *removed += 1;
-        Ok(())
+        after_unlink(*removed)
     }
 }
 pub(crate) fn prepare_verified_copy(
@@ -356,7 +358,7 @@ pub(super) fn move_witnessed(
         };
         pair.verify(0)?;
         check_locations()?;
-        pair.remove_checked(&mut removed, 0)?;
+        pair.remove_checked(&mut removed, 0, &|_| Ok(()))?;
         Ok(())
     };
     let result = match cross() {
@@ -527,6 +529,7 @@ pub(crate) fn discard_duplicate(
     original: &OwnedFd,
     original_name: &CStr,
     check: impl Fn() -> io::Result<()>,
+    after_unlink: impl Fn(usize) -> io::Result<()>,
 ) -> io::Result<()> {
     let pair = Pair {
         src: copy,
@@ -536,7 +539,7 @@ pub(crate) fn discard_duplicate(
     };
     pair.verify(0)?;
     check()?;
-    pair.remove_checked(&mut 0, 0)?;
+    pair.remove_checked(&mut 0, 0, &after_unlink)?;
     fs::fsync(copy)?;
     Ok(())
 }

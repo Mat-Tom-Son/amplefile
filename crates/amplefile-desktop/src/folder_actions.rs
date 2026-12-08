@@ -69,14 +69,15 @@ fn remove(folder: ConnectedFolder, state: PathBuf, owner: WeakEntity<FileManager
     };
     let scope = folder.id.clone();
     let work = cx.background_executor().spawn(async move {
-        HostClient::launch(&state)?.act(Uuid::new_v4(), &scope, act, Surface::MainWindow)?;
-        amplefile_core::Registry::load(&state)
+        let receipt = HostClient::launch(&state)?.act(Uuid::new_v4(), &scope, act, Surface::MainWindow)?;
+        let note = receipt["note"].as_str().map(str::to_owned);
+        Ok::<_, std::io::Error>((amplefile_core::Registry::load(&state)?, note))
     });
     cx.spawn(async move |cx| {
         let result = work.await;
         let _ = cx.update(|cx| {
             let message = match result {
-                Ok(registry) => {
+                Ok((registry, note)) => {
                     crate::window_book::folder_removed(&folder, registry.folders(), cx);
                     if linked {
                         format!(
@@ -84,7 +85,10 @@ fn remove(folder: ConnectedFolder, state: PathBuf, owner: WeakEntity<FileManager
                             folder.name
                         )
                     } else {
-                        format!("{} moved to Recently Deleted.", folder.name)
+                        match note {
+                            Some(note) => format!("{} moved to Recently Deleted. {note}", folder.name),
+                            None => format!("{} moved to Recently Deleted.", folder.name),
+                        }
                     }
                 }
                 Err(error) => error.to_string(),

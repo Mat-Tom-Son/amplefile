@@ -3,7 +3,7 @@
 //! copy before publishing it and claiming the original for release.
 use crate::{
     ConnectedFolder, FolderLocation,
-    checkpoint::{Stage, discard_duplicate, fingerprint, prepare_verified_copy},
+    checkpoint::{Stage, clear_stage, discard_duplicate, fingerprint, prepare_verified_copy},
     connect::state_key,
     portable::*,
     registrations::{locked, managed_base, pinned},
@@ -43,6 +43,8 @@ struct Change {
     state: Option<Pin>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     cross: Option<CrossCopy>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    retained: Option<Retained>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -72,6 +74,16 @@ fn checked_at(dir: &OwnedFd, name: &str) -> io::Result<Option<Pin>> {
     optional(child_dir(dir, name))?
         .map(|fd| pin(&fd))
         .transpose()
+}
+fn at_pin(dir: &OwnedFd, name: &str, wanted: &Pin) -> io::Result<bool> {
+    Ok(
+        optional(fs::statat(dir, name, AtFlags::SYMLINK_NOFOLLOW).map_err(io::Error::from))?
+            .is_some_and(|stat| {
+                fs::FileType::from_raw_mode(stat.st_mode) == fs::FileType::Directory
+                    && device(&stat) == wanted.dev
+                    && stat.st_ino == wanted.ino
+            }),
+    )
 }
 fn transfer(
     from: &OwnedFd,
@@ -127,35 +139,63 @@ fn prepare_cross(
     Ok(Some((stage, copy)))
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Retained {
+    path: PathBuf,
+    note: String,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Step {
+    BeforePublish,
+    BeforeClaim,
+    Published,
+    Discarded,
+}
+
+#[cfg(test)]
+thread_local! {
+    static FAULT: std::cell::RefCell<Option<TestFault>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+type TestFault = Box<dyn FnMut(Step) -> io::Result<()>>;
+
+fn step(step: Step) -> io::Result<()> {
+    #[cfg(test)]
+    FAULT.with_borrow_mut(|hook| match hook {
+        Some(hook) => hook(step),
+        None => Ok(()),
+    })?;
+    #[cfg(not(test))]
+    let _ = step;
+    Ok(())
+}
+
+fn remove_if_present(dir: &OwnedFd, name: &str, flags: AtFlags) -> io::Result<()> {
+    match fs::unlinkat(dir, name, flags) {
+        Ok(()) | Err(rustix::io::Errno::NOENT) => Ok(()),
+        Err(error) => Err(error.into()),
+    }
+}
+
 fn transfer_folder(
     from: &OwnedFd,
     source: &str,
     to: &OwnedFd,
     dest: &str,
+    workspace: &OwnedFd,
     change: &Change,
-) -> io::Result<()> {
+    source_parent: &Path,
+) -> io::Result<Option<Retained>> {
     let Some(copy) = &change.cross else {
-        return transfer(from, source, to, dest, &change.root);
+        transfer(from, source, to, dest, &change.root)?;
+        return Ok(None);
     };
-    if !copy
-        .stage_name
-        .strip_prefix(".amplefile-copy-")
-        .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
-    {
-        return Err(invalid(
-            "The saved folder copy has an invalid staging location.",
-        ));
-    }
     let source_c = CString::new(source)?;
     let dest_c = CString::new(dest)?;
     let held = format!(".amplefile-{}", change.entry);
     let held_c = CString::new(held.as_str())?;
-    let stage = optional(child_dir(to, &copy.stage_name))?;
-    if let Some(stage) = &stage
-        && pin(stage)? != copy.stage
-    {
-        return Err(invalid("The saved folder copy’s staging location changed."));
-    }
     let check_original = |name, c_name: &std::ffi::CStr| {
         if checked_at(from, name)?.as_ref() != Some(&change.root)
             || fingerprint(from, c_name)? != copy.original_stamp
@@ -166,16 +206,18 @@ fn transfer_folder(
         }
         Ok(())
     };
-    if checked_at(to, dest)?.is_none() {
+    if !at_pin(to, dest, &copy.root)? {
+        step(Step::BeforePublish)?;
         check_original(source, &source_c)?;
-        let stage = stage
-            .as_ref()
+        let stage = checked_stage(workspace, copy)?
             .ok_or_else(|| invalid("The verified folder copy is missing."))?;
-        if fingerprint(stage, &dest_c)? != copy.copy_stamp {
+        if fingerprint(&stage, &dest_c)? != copy.copy_stamp {
             return Err(invalid("The staged folder copy changed."));
         }
-        transfer(stage, dest, to, dest, &copy.root)?;
+        transfer(&stage, dest, to, dest, &copy.root)?;
+        step(Step::Published)?;
     }
+
     let check_copy = || {
         if checked_at(to, dest)?.as_ref() != Some(&copy.root)
             || fingerprint(to, &dest_c)? != copy.copy_stamp
@@ -184,20 +226,105 @@ fn transfer_folder(
         }
         Ok(())
     };
-    check_copy()?;
-    if checked_at(from, source)?.as_ref() == Some(&change.root) {
-        check_original(source, &source_c)?;
-        transfer(from, source, from, &held, &change.root)?;
+    let release = || {
+        if checked_at(from, source)?.as_ref() == Some(&change.root) {
+            check_copy()?;
+            check_original(source, &source_c)?;
+            step(Step::BeforeClaim)?;
+            transfer(from, source, from, &held, &change.root)?;
+        }
+        if checked_at(from, &held)?.as_ref() == Some(&change.root) {
+            check_original(&held, &held_c)?;
+            check_copy()?;
+            discard_duplicate(from, &held_c, to, &dest_c, check_copy, |_| {
+                step(Step::Discarded)
+            })?;
+        }
+        Ok::<_, io::Error>(())
+    };
+
+    let saved = if let Some(saved) = &change.retained {
+        Some(saved.clone())
+    } else if let Err(error) = release() {
+        let name = reveal_original(from, source, &held, change)?;
+        let path = source_parent.join(name);
+        let note = format!("Original material remains at {}. {error}", path.display());
+        Some(Retained { path, note })
+    } else {
+        // A replay may find the remainder exposed under its reserved name
+        // after an interruption between renaming it and saving the decision.
+        let remainder = retained_name(source, &change.entry);
+        (checked_at(from, &remainder)?.as_ref() == Some(&change.root)).then(|| {
+            let path = source_parent.join(remainder);
+            let note = format!("Original material remains at {}.", path.display());
+            Retained { path, note }
+        })
+    };
+    if let Err(error) = clean_copy_stage(workspace, copy) {
+        eprintln!("AmpleFile could not clear managed folder staging: {error}");
     }
-    if checked_at(from, &held)?.is_some() {
-        // A changed or partially removed original stays held with the durable
-        // intent. The complete verified copy remains available for recovery.
-        check_original(&held, &held_c)?;
-        discard_duplicate(from, &held_c, to, &dest_c, check_copy)?;
+    Ok(saved)
+}
+
+fn retained_name(source: &str, entry: &str) -> String {
+    format!(
+        "Transfer Remainder {entry} ({})",
+        source.chars().take(35).collect::<String>()
+    )
+}
+
+fn reveal_original(
+    from: &OwnedFd,
+    source: &str,
+    held: &str,
+    change: &Change,
+) -> io::Result<String> {
+    if checked_at(from, held)?.as_ref() != Some(&change.root) {
+        return Ok(source.into());
     }
-    if stage.is_some() {
-        fs::unlinkat(to, copy.stage_name.as_str(), AtFlags::REMOVEDIR)?;
-        fs::fsync(to)?;
+    if transfer(from, held, from, source, &change.root).is_ok() {
+        return Ok(source.into());
+    }
+    let remainder = retained_name(source, &change.entry);
+    for name in [
+        remainder.clone(),
+        format!("{remainder} {}", uuid::Uuid::new_v4()),
+    ] {
+        if transfer(from, held, from, &name, &change.root).is_ok() {
+            return Ok(name);
+        }
+    }
+    // If the filesystem no longer permits a rename, keep the pinned
+    // material and return its exact path in the receipt and recovery entry.
+    Ok(held.into())
+}
+
+fn checked_stage(workspace: &OwnedFd, copy: &CrossCopy) -> io::Result<Option<OwnedFd>> {
+    if !copy
+        .stage_name
+        .strip_prefix(".amplefile-copy-")
+        .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
+    {
+        return Err(invalid(
+            "The saved folder copy has an invalid staging location.",
+        ));
+    }
+    let stage = optional(child_dir(workspace, &copy.stage_name))?;
+    if let Some(stage) = &stage
+        && pin(stage)? != copy.stage
+    {
+        return Err(invalid("The saved folder copy’s staging location changed."));
+    }
+    Ok(stage)
+}
+
+fn clean_copy_stage(workspace: &OwnedFd, copy: &CrossCopy) -> io::Result<()> {
+    if let Some(stage) = checked_stage(workspace, copy)? {
+        clear_stage(&stage)?;
+        if checked_stage(workspace, copy)?.is_some() {
+            remove_if_present(workspace, &copy.stage_name, AtFlags::REMOVEDIR)?;
+            fs::fsync(workspace)?;
+        }
     }
     Ok(())
 }
@@ -232,7 +359,7 @@ fn data_limits(manifest: &Value, id: &str) -> io::Result<()> {
     }
     Ok(())
 }
-fn finish(state: &Path, lease: &OwnedFd, entries: &OwnedFd, change: &Change) -> io::Result<()> {
+fn finish(state: &Path, lease: &OwnedFd, entries: &OwnedFd, change: &mut Change) -> io::Result<()> {
     let f = &change.folder;
     let base = std::fs::canonicalize(managed_base(state)?)?;
     if !valid_id(&f.id)
@@ -267,9 +394,13 @@ fn finish(state: &Path, lease: &OwnedFd, entries: &OwnedFd, change: &Change) -> 
         ));
     }
     let Some(entry) = optional(child_dir(entries, &change.entry))? else {
+        let restored = change
+            .cross
+            .as_ref()
+            .map_or(&change.root, |copy| &copy.root);
         if change.restore
             && existing.is_some()
-            && checked_at(&parent, leaf(&f.root)?)?.as_ref() == Some(&change.root)
+            && (checked_at(&parent, leaf(&f.root)?)?.as_ref() == Some(restored))
         {
             fs::unlinkat(lease, INTENT, AtFlags::empty())?;
             fs::fsync(lease)?;
@@ -281,8 +412,70 @@ fn finish(state: &Path, lease: &OwnedFd, entries: &OwnedFd, change: &Change) -> 
     let archive = states(lease)?;
     let key = state_key(&f.root);
     let physical = leaf(&f.root)?;
+    let (from, source, to, dest, source_parent) = if change.restore {
+        (
+            &payload,
+            change.leaf.as_str(),
+            &parent,
+            physical,
+            state
+                .join("recently-deleted/entries")
+                .join(&change.entry)
+                .join("payload"),
+        )
+    } else {
+        (
+            &parent,
+            physical,
+            &payload,
+            change.leaf.as_str(),
+            base.clone(),
+        )
+    };
+    if !change.restore {
+        let manifest = json_at::<Value>(&entry, "manifest.json", 1024 * 1024)?;
+        data_limits(&manifest, &change.entry)?;
+        if manifest["connectedFolderId"] != f.id || manifest["payload"]["name"] != change.leaf {
+            return Err(invalid("The managed folder recovery entry changed."));
+        }
+    }
+    let workspace = to;
+    let released = transfer_folder(from, source, to, dest, workspace, change, &source_parent);
+    match released {
+        Ok(Some(retained)) => {
+            change.retained = Some(retained);
+            atomic_json(lease, INTENT, change, true)?;
+        }
+        Ok(None) => {}
+        Err(error) => {
+            if let Some(copy) = &change.cross
+                && at_pin(to, dest, &copy.root).is_ok_and(|published| !published)
+            {
+                // Publication never happened. Keep the live original, or the
+                // complete recovery entry when preparing a restore.
+                let cleanup = || -> io::Result<()> {
+                    clean_copy_stage(workspace, copy)?;
+                    if !change.restore {
+                        remove_if_present(&entry, "manifest.json", AtFlags::empty())?;
+                        remove_if_present(&entry, "payload", AtFlags::REMOVEDIR)?;
+                        remove_if_present(entries, &change.entry, AtFlags::REMOVEDIR)?;
+                        fs::fsync(entries)?;
+                    }
+                    Ok(())
+                };
+                if let Err(cleanup) = cleanup() {
+                    eprintln!("AmpleFile could not clear a refused managed folder copy: {cleanup}");
+                }
+                if let Err(cleanup) = finish_intent(lease) {
+                    eprintln!(
+                        "AmpleFile could not clear a refused managed folder intent: {cleanup}"
+                    );
+                }
+            }
+            return Err(error);
+        }
+    }
     if change.restore {
-        transfer_folder(&payload, &change.leaf, &parent, physical, change)?;
         pinned(f)?;
         if let Some(identity) = &change.state {
             transfer(&entry, "state", &archive, &key, identity)?;
@@ -294,21 +487,25 @@ fn finish(state: &Path, lease: &OwnedFd, entries: &OwnedFd, change: &Change) -> 
                 .push(json!(f));
             atomic_json(lease, REGISTRY, &raw, true)?;
         }
-        for (name, flags) in [
-            ("manifest.json", AtFlags::empty()),
-            ("payload", AtFlags::REMOVEDIR),
-        ] {
-            match fs::unlinkat(&entry, name, flags) {
-                Ok(()) | Err(rustix::io::Errno::NOENT) => {}
-                Err(e) => return Err(e.into()),
+        if let Some(retained) = &change.retained {
+            let mut manifest: Value = json_at(&entry, "manifest.json", 1024 * 1024)?;
+            manifest["stateDir"] = json!(false);
+            manifest["held"] = json!({"reason":"original-retained"});
+            manifest["note"] = json!(&retained.note);
+            atomic_json(&entry, "manifest.json", &manifest, true)?;
+        } else {
+            for (name, flags) in [
+                ("manifest.json", AtFlags::empty()),
+                ("payload", AtFlags::REMOVEDIR),
+            ] {
+                remove_if_present(&entry, name, flags)?;
             }
+            remove_if_present(entries, &change.entry, AtFlags::REMOVEDIR)?;
+            fs::fsync(entries)?;
         }
-        fs::unlinkat(entries, change.entry.as_str(), AtFlags::REMOVEDIR)?;
-        fs::fsync(entries)?;
     } else {
         let mut m: Value = json_at(&entry, "manifest.json", 1024 * 1024)?;
         data_limits(&m, &change.entry)?;
-        transfer_folder(&parent, physical, &payload, &change.leaf, change)?;
         let meta = child_dir(&child_dir(&payload, &change.leaf)?, ".amplefile")?;
         if identity_from(json_at(&meta, MANIFEST, 1024 * 1024)?)?.id != f.id {
             return Err(invalid("The claimed folder identity changed."));
@@ -319,6 +516,9 @@ fn finish(state: &Path, lease: &OwnedFd, entries: &OwnedFd, change: &Change) -> 
         }
         crate::appearance::retire(lease, &f.id)?;
         m["complete"] = json!(true);
+        if let Some(retained) = &change.retained {
+            m["note"] = json!(&retained.note);
+        }
         atomic_json(&entry, "manifest.json", &m, true)?;
         if existing.is_some() {
             raw["connectedFolders"]
@@ -328,17 +528,45 @@ fn finish(state: &Path, lease: &OwnedFd, entries: &OwnedFd, change: &Change) -> 
             atomic_json(lease, REGISTRY, &raw, true)?;
         }
     }
-    fs::unlinkat(lease, INTENT, AtFlags::empty())?;
+    finish_intent(lease)
+}
+
+fn finish_intent(lease: &OwnedFd) -> io::Result<()> {
+    remove_if_present(lease, INTENT, AtFlags::empty())?;
     fs::fsync(lease)?;
     Ok(())
 }
-pub(crate) fn recover(state: &Path, lease: &OwnedFd) -> io::Result<()> {
-    if let Some(change) = optional(json_at::<Change>(lease, INTENT, 128 * 1024))? {
+
+fn replay(state: &Path, lease: &OwnedFd) -> io::Result<()> {
+    if let Some(mut change) = optional(json_at::<Change>(lease, INTENT, 128 * 1024))? {
         validate_entry_id(&change.entry)?;
         let (_lock, entries) = store(lease)?;
-        finish(state, lease, &entries, &change)?;
+        finish(state, lease, &entries, &mut change)?;
     }
     Ok(())
+}
+
+pub(crate) fn recover(state: &Path, lease: &OwnedFd) {
+    if let Err(error) = replay(state, lease) {
+        let name = format!("native-managed-recovery-{}.json", uuid::Uuid::new_v4());
+        match fs::renameat_with(lease, INTENT, lease, name.as_str(), RenameFlags::NOREPLACE) {
+            Ok(()) => {
+                let _ = fs::fsync(lease);
+                eprintln!(
+                    "AmpleFile retained a managed folder recovery record at {}: {error}",
+                    state.join(name).display()
+                );
+            }
+            Err(rustix::io::Errno::NOENT) => {
+                eprintln!("AmpleFile rolled back a managed folder transfer: {error}");
+            }
+            Err(save) => {
+                eprintln!(
+                    "AmpleFile could not set aside a managed folder recovery record: {error} ({save})"
+                );
+            }
+        }
+    }
 }
 fn validate_entry_id(id: &str) -> io::Result<()> {
     let parts = id.split('-').collect::<Vec<_>>();
@@ -436,12 +664,13 @@ pub fn delete_managed_folder(
         root: pin(&root)?,
         state: checked_at(&archive, &state_key(&f.root))?,
         cross: None,
+        retained: None,
     };
     atomic_json(&entry, "manifest.json", &m, false)?;
-    let change = record(&lease, change, prepared)?;
-    finish(state, &lease, &entries, &change)?;
+    let mut change = record(&lease, change, prepared)?;
+    finish(state, &lease, &entries, &mut change)?;
     Ok(
-        json!({"storage":"managed","removed":true,"cleanupPending":false,"recentlyDeleted":{"entryId":id,"restoreBy":restore_by}}),
+        json!({"storage":"managed","removed":true,"cleanupPending":false,"recentlyDeleted":{"entryId":id,"restoreBy":restore_by},"retainedOriginal":change.retained.as_ref().map(|r| &r.path),"note":change.retained.as_ref().map(|r| &r.note)}),
     )
 }
 pub fn restore_managed_folder(state: &Path, id: &str) -> io::Result<Value> {
@@ -535,11 +764,15 @@ pub fn restore_managed_folder(state: &Path, id: &str) -> io::Result<Value> {
         entry: id.into(),
         leaf: source.into(),
         cross: None,
+        retained: None,
     };
     let prepared = prepare_cross(&payload, source, &parent, leaf(&path)?)?;
-    let change = record(&lease, change, prepared)?;
-    finish(state, &lease, &entries, &change)?;
+    let mut change = record(&lease, change, prepared)?;
+    finish(state, &lease, &entries, &mut change)?;
     Ok(
-        json!({"kind":"connected-folder","entryId":id,"connectedFolder":{"id":f.id,"name":f.name,"connectedFolderRoot":path},"connectedFolderRoot":path,"renamed":path!=original}),
+        json!({"kind":"connected-folder","entryId":id,"connectedFolder":{"id":f.id,"name":f.name,"connectedFolderRoot":path},"connectedFolderRoot":path,"renamed":path!=original,"retainedOriginal":change.retained.as_ref().map(|r| &r.path),"note":change.retained.as_ref().map(|r| &r.note)}),
     )
 }
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests;

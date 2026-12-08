@@ -44,7 +44,7 @@ pub(crate) fn locked(state: &Path) -> io::Result<OwnedFd> {
     let dir = root_dir_no_link(state)?;
     unix::flock(&dir, FlockOperation::LockExclusive)?;
     recover_rename(state, &dir)?;
-    crate::managed_recovery::recover(state, &dir)?;
+    crate::managed_recovery::recover(state, &dir);
     recover_unregistrations(state, &dir)?;
     Ok(dir)
 }

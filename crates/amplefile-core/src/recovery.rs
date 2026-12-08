@@ -157,7 +157,7 @@ fn view(manifest: &Value, registry: &Registry) -> Value {
         "restorable".into(),
         json!(if ready { "in-place" } else { "blocked" }),
     );
-    if !ready {
+    if !ready && row.get("note").is_none_or(Value::is_null) {
         row.insert(
             "note".into(),
             json!("The original scope must be available for this type of recovery."),

@@ -1,0 +1,205 @@
+use super::*;
+use crate::{
+    Registry, create_managed_folder, list_recently_deleted, rename_connected_folder,
+    unregister_folder,
+};
+use std::{env, fs as disk, os::unix::fs::MetadataExt, process::Command};
+
+const FIXTURE: &str = "AMPLEFILE_MANAGED_FAULT_FIXTURE";
+
+fn child(name: &str) -> Option<(PathBuf, PathBuf)> {
+    if let Some(root) = env::var_os(FIXTURE).map(PathBuf::from) {
+        return Some((root.join("state"), root.join("linked")));
+    }
+    let root =
+        tempfile::tempdir_in(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target")).unwrap();
+    let second = env::var_os("AMPLEFILE_TEST_SECOND_VOLUME").unwrap_or_else(|| "/dev/shm".into());
+    let content = tempfile::tempdir_in(second)
+        .expect("set AMPLEFILE_TEST_SECOND_VOLUME to writable scratch on a second filesystem");
+    assert_ne!(
+        disk::metadata(root.path()).unwrap().dev(),
+        disk::metadata(content.path()).unwrap().dev()
+    );
+    let status = Command::new(env::current_exe().unwrap())
+        .args([
+            "--exact",
+            &format!("managed_recovery::tests::{name}"),
+            "--nocapture",
+        ])
+        .env(FIXTURE, root.path())
+        .env("AMPLEFILE_CONTENT_DIR", content.path())
+        .status()
+        .unwrap();
+    assert!(status.success());
+    None
+}
+
+fn registry_usable(state: &Path, linked: &Path) {
+    disk::create_dir_all(linked).unwrap();
+    let folder = Registry::connect(state, linked).unwrap();
+    assert!(!state.join(INTENT).exists());
+    let renamed = rename_connected_folder(state, &folder, "Registry still works").unwrap();
+    assert!(!unregister_folder(state, &renamed).unwrap());
+}
+
+fn scenario(name: &str, fault_at: Step, restore: bool) {
+    let Some((state, linked)) = child(name) else {
+        return;
+    };
+    disk::create_dir(&state).unwrap();
+    let folder = create_managed_folder(&state, "Studio").unwrap();
+    disk::write(folder.root.join("!first"), b"!first").unwrap();
+    disk::write(folder.root.join("second"), b"second").unwrap();
+
+    let prior = restore.then(|| {
+        let result = delete_managed_folder(&state, &folder, "fixture").unwrap();
+        result["recentlyDeleted"]["entryId"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    });
+    let original = prior.as_ref().map_or_else(
+        || folder.root.clone(),
+        |id| {
+            state
+                .join("recently-deleted/entries")
+                .join(id)
+                .join("payload")
+                .join(folder.root.file_name().unwrap())
+        },
+    );
+    let changed = original.join("new file");
+    let mut fired = false;
+    FAULT.with_borrow_mut(|hook| {
+        *hook = Some(Box::new(move |step| {
+            if step != fault_at || fired {
+                return Ok(());
+            }
+            fired = true;
+            match step {
+                Step::BeforePublish | Step::BeforeClaim => disk::write(&changed, b"late bytes"),
+                Step::Published | Step::Discarded => Err(io::Error::other("injected interruption")),
+            }
+        }))
+    });
+    let result = match &prior {
+        Some(id) => restore_managed_folder(&state, id),
+        None => delete_managed_folder(&state, &folder, "fixture"),
+    };
+    FAULT.with_borrow_mut(|hook| *hook = None);
+
+    assert_eq!(
+        result.is_err(),
+        matches!(fault_at, Step::BeforePublish | Step::Published)
+    );
+    // Every mutating entry point uses the same lock. The first call also
+    // exercises restart replay when an intent survived the injection.
+    registry_usable(&state, &linked);
+    let rows = list_recently_deleted(&state).unwrap().entries;
+    if fault_at == Step::BeforePublish {
+        assert_eq!(
+            disk::read(original.join("new file")).unwrap(),
+            b"late bytes"
+        );
+        assert_eq!(rows.len(), usize::from(restore));
+        assert_eq!(
+            Registry::load(&state).unwrap().select(&folder.id).is_ok(),
+            !restore
+        );
+        return;
+    }
+    if matches!(fault_at, Step::BeforeClaim | Step::Discarded) {
+        let receipt = result.unwrap();
+        assert_eq!(receipt["retainedOriginal"], json!(&original));
+        assert!(
+            receipt["note"]
+                .as_str()
+                .unwrap()
+                .contains("Original material remains")
+        );
+        assert!(
+            rows[0]["note"]
+                .as_str()
+                .unwrap()
+                .contains("Original material remains")
+        );
+        assert!(
+            !original
+                .parent()
+                .unwrap()
+                .read_dir()
+                .unwrap()
+                .flatten()
+                .any(|e| e
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(".amplefile-trash-"))
+        );
+        if fault_at == Step::BeforeClaim {
+            assert_eq!(
+                disk::read(original.join("new file")).unwrap(),
+                b"late bytes"
+            );
+        } else {
+            assert!(
+                ["!first", "second"]
+                    .iter()
+                    .any(|name| !original.join(name).exists())
+            );
+            assert!(
+                ["!first", "second"]
+                    .iter()
+                    .any(|name| original.join(name).exists())
+            );
+        }
+    } else {
+        assert!(!original.exists());
+    }
+    let registry = Registry::load(&state).unwrap();
+    if restore {
+        assert_eq!(registry.select(&folder.id).unwrap().root, folder.root);
+        assert_eq!(disk::read(folder.root.join("second")).unwrap(), b"second");
+    } else {
+        assert!(registry.select(&folder.id).is_err());
+        let archived = state
+            .join("recently-deleted/entries")
+            .join(rows[0]["id"].as_str().unwrap())
+            .join("payload")
+            .join(folder.root.file_name().unwrap());
+        assert_eq!(disk::read(archived.join("!first")).unwrap(), b"!first");
+        assert_eq!(disk::read(archived.join("second")).unwrap(), b"second");
+    }
+}
+
+macro_rules! both_directions {
+    ($step:ident, $delete:ident, $restore:ident) => {
+        #[test]
+        fn $delete() {
+            scenario(stringify!($delete), Step::$step, false);
+        }
+        #[test]
+        fn $restore() {
+            scenario(stringify!($restore), Step::$step, true);
+        }
+    };
+}
+both_directions!(
+    BeforePublish,
+    delete_refuses_changed_source,
+    restore_refuses_changed_archive
+);
+both_directions!(
+    BeforeClaim,
+    delete_exposes_changed_original,
+    restore_preserves_changed_archive
+);
+both_directions!(
+    Published,
+    delete_finishes_after_publication,
+    restore_finishes_after_publication
+);
+both_directions!(
+    Discarded,
+    delete_exposes_partial_original,
+    restore_keeps_partial_archive
+);

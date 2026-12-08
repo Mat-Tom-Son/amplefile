@@ -162,7 +162,7 @@ impl Registry {
             .create(&state)?;
         let state_dir = root_dir(&state)?;
         unix::flock(&state_dir, FlockOperation::LockExclusive)?;
-        crate::managed_recovery::recover(&state, &state_dir)?;
+        crate::managed_recovery::recover(&state, &state_dir);
         crate::registrations::recover_unregistrations(&state, &state_dir)?;
         let (mut raw, data) = registry_data(&state)?;
         let existing = data.connected_folders.iter().find(|f| f.root == root);
