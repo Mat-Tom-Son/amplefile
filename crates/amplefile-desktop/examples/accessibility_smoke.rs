@@ -346,6 +346,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     activate(&bus, "Add to Folder, Verified fixture.png")?;
     expect_bytes(&picture_file, &picture_bytes)?;
     activate(&bus, "Show in Files, Verified fixture.png")?;
+    activate(&bus, "Back to History")?;
     activate(&bus, "Info")?;
     accessibility.find_when(atspi::Role::ListItem, picture_name, selected)?;
     wait_for(&bus, &format!("Size, {} B", picture_bytes.len()))?;
