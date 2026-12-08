@@ -681,6 +681,23 @@ fn active_parent_owns_acts_and_child_across_host_restart() -> io::Result<()> {
             .any(|a| a["command"] == "chat.send" && a["taskId"] == child_task)
     );
 
+    let timeout = cli_error(
+        profile.cli(&[
+            "chat",
+            "wait",
+            "--connected-folder",
+            registered_id,
+            "--task",
+            child_task,
+            "--parent-task",
+            task,
+            "--timeout",
+            "1",
+        ])?,
+        7,
+        "timeout",
+    );
+    assert!(field(&timeout["error"], "message").starts_with("chat wait timed out after 1s."));
     let repeated = cli_error(profile.cli(&send)?, 5, "conflict");
     assert!(
         field(&repeated["error"], "message")
@@ -1050,6 +1067,23 @@ fn live_parent_attributes_collaboration_lifecycle_automations_and_jobs() -> io::
         &["automations", "run", "--automation", automation_id],
     )?;
     profile.wait_for_gate("automation.started")?;
+    let timeout = cli_error(
+        profile.cli(&[
+            "automations",
+            "wait",
+            "--automation",
+            automation_id,
+            "--run",
+            field(&run["run"], "runId"),
+            "--timeout",
+            "1",
+        ])?,
+        7,
+        "timeout",
+    );
+    assert!(
+        field(&timeout["error"], "message").starts_with("automations wait timed out after 1s.")
+    );
     attributed(
         &profile,
         task,
@@ -1353,6 +1387,48 @@ fn read_and_act_output_report_receipts_and_neutralize_controls() -> io::Result<(
     assert!(String::from_utf8_lossy(&outside.stdout).ends_with("Connected Folder: none\n"));
 
     profile.start()?;
+    let id = "934ad4e3-2542-4d8c-82f9-6b25d62c36ff";
+    let compact = id.replace('-', "");
+    for args in [
+        vec!["files", "move", "--connected-folder", "Test", "--path", "A"],
+        vec![
+            "agent",
+            "ask",
+            "--task",
+            id,
+            "--question",
+            "Next?",
+            "--to",
+            "parent",
+        ],
+        vec!["automations", "status", "--automation", "automation-test"],
+        vec!["receipts", "show", "--id", id, "--request-id", id],
+        vec![
+            "connected-folders",
+            "create",
+            "--name",
+            "Test",
+            "--request-id",
+            &compact,
+        ],
+        vec![
+            "chat",
+            "send",
+            "--connected-folder",
+            "Test",
+            "--new",
+            "--message",
+            "Hello",
+            "--attach",
+            "fixture.txt",
+        ],
+    ] {
+        let error = cli_error(profile.cli(&args)?, 2, "usage");
+        assert!(
+            error.get("receiptId").is_none(),
+            "Unexpected receipt for {args:?}"
+        );
+    }
     let folder = profile.success(&["connected-folders", "create", "--name", "Test"])?;
     let id = field(&folder["connectedFolder"], "id");
     let receipt = Uuid::new_v4().to_string();
@@ -1479,7 +1555,10 @@ fn message_file_opening_and_validation_use_the_shim_exit_codes() -> io::Result<(
         assert!(failure.get("receiptId").is_none());
     }
     profile.pi()?;
-    fs::write(profile.scratch.join("-"), "Use the file named dash.")?;
+    let message = "Use the file named dash. ".repeat(94_000);
+    assert!(message.len() > 2 * 1024 * 1024);
+    let message = message.trim_end();
+    fs::write(profile.scratch.join("-"), message)?;
     let sent = profile.success(&[
         "agent",
         "send",
@@ -1499,6 +1578,40 @@ fn message_file_opening_and_validation_use_the_shim_exit_codes() -> io::Result<(
         "10",
     ])?;
     let result = profile.success(&["agent", "result"])?;
-    assert_eq!(result["messages"][0]["content"], "Use the file named dash.");
+    assert!(result["messages"][0]["content"].as_str() == Some(message));
+    Ok(())
+}
+
+#[test]
+fn the_cli_session_rejects_wrong_tokens_and_rotates_on_restart() -> io::Result<()> {
+    let mut profile = Profile::new()?;
+    profile.start()?;
+    let path = profile.state.join("native-host/cli-session");
+    let original = fs::read_to_string(&path)?;
+    assert_eq!(fs::metadata(&path)?.permissions().mode() & 0o777, 0o600);
+    assert_eq!(original.len(), 64);
+    assert!(original.bytes().all(|byte| byte.is_ascii_hexdigit()));
+
+    let mut wrong = original.clone().into_bytes();
+    wrong[0] = if wrong[0] == b'0' { b'1' } else { b'0' };
+    fs::write(&path, wrong)?;
+    let rejected = cli_error(profile.cli(&["agent", "list"])?, 4, "permissionDenied");
+    assert_eq!(rejected["error"]["message"], "Invalid Engine session");
+    assert!(rejected.get("receiptId").is_none());
+
+    profile.stop()?;
+    assert!(!path.exists());
+    fs::write(&path, &original)?;
+    let stale = cli_error(profile.cli(&["agent", "list"])?, 6, "unavailable");
+    assert_eq!(
+        stale["error"]["message"],
+        "Open AmpleFile to run this command. Act commands need the AmpleFile app running."
+    );
+    profile.start()?;
+    assert_ne!(fs::read_to_string(&path)?, original);
+    assert_eq!(
+        profile.success(&["agent", "list"])?["conversations"],
+        serde_json::json!([])
+    );
     Ok(())
 }

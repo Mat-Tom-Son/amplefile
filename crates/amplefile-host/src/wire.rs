@@ -400,3 +400,20 @@ impl Surface {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_an_oversized_frame_before_reading_any_body() {
+        // Supplying only the header distinguishes the frame limit from an EOF
+        // encountered while trying to allocate and read the advertised body.
+        let wire = ((MAX_FRAME + 1) as u32).to_be_bytes();
+        let error = read::<Response>(wire.as_slice())
+            .err()
+            .expect("Oversized frame accepted");
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert_eq!(error.to_string(), "Engine message is too large");
+    }
+}
