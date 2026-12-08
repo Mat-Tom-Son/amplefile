@@ -1,7 +1,8 @@
 # Backend parity against Linux 0.4.1
 
-The lane starts at `d29ca9a1`. The coordinator owns the parity register. The
-backend changes leave the desktop crate and existing preview identities intact.
+The earlier backend polish pass started at `d29ca9a1`. Domain5 follows up the
+remaining BE-DOM findings. The coordinator owns the register. The window uses
+the preview’s existing profile and command identity.
 
 ## First index
 
@@ -100,6 +101,28 @@ the window's Restore button. It also preserved a later occupant. The older
 [domain2 recovery driver](../domain2/window.py) timed out on its two History
 deletes. The Host suite passed its row-receipt, delete and restore checks.
 
+## Domain5 window checks
+
+[The paired window driver](domain5-window.sh) runs the installed Linux 0.4.1
+release and the preview on separate 1280 × 800 X11 displays and private
+session buses. Both runs register an ordinary folder through a symlinked
+ancestor and select three text files. Delete creates three row receipts and
+one History restore point. Undo restores all three original byte sequences.
+The driver also checks the written ancestor in the path bar with a file selected.
+
+The preview driver leaves a **Connect This Folder** menu open while the
+Engine registers the child, then invokes the original menu item and reads
+the refusal from AT-SPI. It also opens a Standard Folder, checks that the root
+file’s text match precedes its subfolder’s match, and opens system Trash.
+These reads leave both journals byte-for-byte unchanged.
+[Recorded results](domain5-evidence.json)
+
+```sh
+bash benchmarks/native/product-parity/backend-polish/domain5-window.sh release
+bash benchmarks/native/product-parity/backend-polish/domain5-window.sh native
+bash benchmarks/native/product-parity/backend-polish/noreplace-mount.sh
+```
+
 ## Disposition
 
 | ID | Status | Commit and evidence |
@@ -129,7 +152,7 @@ deletes. The Host suite passed its row-receipt, delete and restore checks.
 | BE-DOM-012 | Closed at the domain boundary | The compatibility suite covers the released written-path reconnect, a fresh path-derived identity, migration of an existing preview checkpoint, a move through the migrated registration, and protection of its physical ancestor. |
 | BE-DOM-041 | Per-item receipts | The Host Cut fixture checks three separate departures including an error for the original the filesystem refused to release. |
 | BE-DOM-050 | Journal exclusions | The Host fixture checks both journals across plain Copy, Trash listing, Move to Trash, and Put Back. |
-| BE-DOM-044 | Closed for window rename and transfer | [The fuse2fs fixture](noreplace-mount.sh) first checks that renameat2 rejects RENAME_NOREPLACE, then exercises a file rename, an occupied name, a folder move, and staged copy publication on that mount. |
+| BE-DOM-044 | Closed for window rename and transfer | [The fuse2fs fixture](noreplace-mount.sh) verifies that `renameat2` returns `EINVAL` for `RENAME_NOREPLACE`. It checks an occupied name, a plain rename and folder move, staged copy publication, and registration followed by rename and move inside a Connected Folder on that mount. |
 | BE-DOM-049 | Shared restore point | The Host IPC fixture deletes three rows, verifies that they point to one restore point, and restores their original bytes in one action. |
 | BE-DOM-055 | Settled-work wording | The Host suite covers direct deletion and moving out during an outstanding Worker turn. The Engine fixture checks the running Automation and files-hop reason. |
 | BE-DOM-061 | Copy and release | The transfer suite checks that Copy preserves bytes, mode and mtime without the source xattr, and that a move between the worktree and tmpfs retains an original whose destination lacks that xattr. |

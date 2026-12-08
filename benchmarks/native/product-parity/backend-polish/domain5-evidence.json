@@ -1,0 +1,43 @@
+{
+  "releasePackage": "amplefile-desktop-0.4.1-1.x86_64",
+  "release": {
+    "rows": 3,
+    "restorePoints": 1,
+    "coveredFiles": [
+      "Document 1.txt",
+      "Document 2.txt",
+      "Document 3.txt"
+    ],
+    "writtenRoot": true,
+    "undoRestored": true,
+    "display": "1280×800",
+    "lane": "release"
+  },
+  "preview": {
+    "rows": 3,
+    "restorePoints": 1,
+    "coveredFiles": [
+      "Document 1.txt",
+      "Document 2.txt",
+      "Document 3.txt"
+    ],
+    "writtenRoot": true,
+    "undoRestored": true,
+    "display": "1280×800",
+    "lane": "native",
+    "nestedConnectRefusal": "Nested already has its own Worker.",
+    "filesBeforeSubfolders": true,
+    "standardSearchAndTrashUnjournaled": true
+  },
+  "exclusiveRename": {
+    "filesystem": "ext4 image mounted by fuse2fs as the current user",
+    "renameat2NoReplace": "EINVAL",
+    "verified": [
+      "plain file rename",
+      "occupied name preserved",
+      "plain folder move",
+      "staged copy publication",
+      "rename and move inside a newly registered Connected Folder"
+    ]
+  }
+}
