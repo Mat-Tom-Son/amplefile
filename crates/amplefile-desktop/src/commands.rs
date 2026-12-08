@@ -1,5 +1,4 @@
 use super::*;
-use amplefile_core::EntryKind;
 use gpui::{ClipboardItem, WeakEntity};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use std::{
@@ -15,7 +14,7 @@ actions!(
 );
 
 #[derive(Copy, Clone)]
-enum PlaceAction {
+pub(super) enum PlaceAction {
     Open,
     NewTab,
     NewWindow,
@@ -30,7 +29,7 @@ impl FileManager {
             .filter(|f| self.selected.contains(&f.path))
             .map_or_else(|| self.path.clone(), |f| f.path.clone())
     }
-    fn place_action(
+    pub(super) fn place_action(
         &mut self,
         action: PlaceAction,
         path: PathBuf,
@@ -141,6 +140,25 @@ pub fn place_menu(
     menu
 }
 
+pub(super) fn folder_navigation_menu(
+    menu: PopupMenu,
+    view: &WeakEntity<FileManager>,
+    path: &Path,
+) -> PopupMenu {
+    menu.item(place_item(
+        "Open in New Tab",
+        view.clone(),
+        path.to_owned(),
+        PlaceAction::NewTab,
+    ))
+    .item(place_item(
+        "Open in New Window",
+        view.clone(),
+        path.to_owned(),
+        PlaceAction::NewWindow,
+    ))
+}
+
 fn place_item(
     label: &'static str,
     view: WeakEntity<FileManager>,
@@ -154,151 +172,6 @@ fn place_item(
     })
 }
 
-#[cfg(target_os = "linux")]
-fn file_open_label(path: &Path) -> &'static str {
-    let ext = path
-        .extension()
-        .and_then(|s| s.to_str())
-        .unwrap_or_default();
-    match ext.to_ascii_lowercase().as_str() {
-        "docx" | "dotx" => "Open in Word",
-        "xlsx" | "csv" => "Open in Excel",
-        "pptx" | "potx" => "Open in PowerPoint",
-        _ => "Open",
-    }
-}
-
-pub fn entry_menu(
-    menu: PopupMenu,
-    view: WeakEntity<FileManager>,
-    path: PathBuf,
-    kind: EntryKind,
-    cx: &mut Context<PopupMenu>,
-) -> PopupMenu {
-    let Some(owner) = view.upgrade() else {
-        return menu;
-    };
-    let folder = kind == EntryKind::Folder;
-    let state = owner.read(cx);
-    let multiple = state.selected.contains(&path) && state.selected.len() > 1;
-    let menu = menu.action_context(state.focus.clone());
-    let menu = if multiple {
-        let targets: Vec<_> = state.selected.iter().cloned().collect();
-        menu.item(PopupMenuItem::new("Copy Paths").on_click(move |_, _, cx| {
-            let paths = targets
-                .iter()
-                .map(|path| path.to_string_lossy())
-                .collect::<Vec<_>>()
-                .join("\n");
-            cx.write_to_clipboard(ClipboardItem::new_string(paths));
-        }))
-    } else {
-        #[cfg(not(target_os = "linux"))]
-        let menu = place_menu(menu, view.clone(), path.clone(), folder);
-        #[cfg(target_os = "linux")]
-        let menu = if folder {
-            place_menu(menu, view.clone(), path.clone(), true)
-        } else {
-            let menu = menu.item(place_item(
-                file_open_label(&path),
-                view.clone(),
-                path.clone(),
-                PlaceAction::Open,
-            ));
-            let menu = if kind == EntryKind::File {
-                menu.item(super::open_with::item(view.clone(), path.clone()))
-            } else {
-                menu
-            };
-            menu.item(place_item(
-                if kind == EntryKind::Symlink {
-                    "Copy Link Path"
-                } else {
-                    "Copy File Path"
-                },
-                view.clone(),
-                path.clone(),
-                PlaceAction::CopyPath,
-            ))
-        };
-        let info = view.clone();
-        let info_path = path.clone();
-        menu.item(
-            PopupMenuItem::new("Get Info")
-                .action(Box::new(GetInfo))
-                .on_click(move |_, w, cx| {
-                    let _ = info.update(cx, |this, cx| this.menu_info(Some(&info_path), w, cx));
-                }),
-        )
-    };
-    use EntryAction::*;
-    let add = |menu: PopupMenu, label: &'static str, action| {
-        let view = view.clone();
-        let target = path.clone();
-        menu.item(PopupMenuItem::new(label).on_click(move |_, w, cx| {
-            let _ = view.update(cx, |this, cx| {
-                let selected = if this.selected.contains(&target) {
-                    this.selected.iter().cloned().collect()
-                } else {
-                    vec![target.clone()]
-                };
-                match action {
-                    Copy | Cut => this.transfer(selected, matches!(action, Cut), cx),
-                    Compress => this.window_action(
-                        amplefile_host::WindowAction::Compress { paths: selected },
-                        w,
-                        cx,
-                    ),
-                    Extract => this.extract(target.clone(), w, cx),
-                    VersionHistory => this.open_version_history(&target, w, cx),
-                    Rename => this.name(
-                        super::file_actions::NameAction::Rename(target.clone()),
-                        w,
-                        cx,
-                    ),
-                    Trash => this.request_trash(selected, w, cx),
-                }
-            });
-        }))
-    };
-    let mut menu = menu.separator();
-    for (label, action) in [("Copy", Copy), ("Cut", Cut), ("Compress", Compress)] {
-        menu = add(menu, label, action);
-    }
-    if !multiple && !folder && is_archive(&path) {
-        menu = add(menu, "Extract", Extract);
-    }
-    if kind == EntryKind::File && !multiple && state.version_history_folder(&path).is_some() {
-        menu = add(menu, "Version History", VersionHistory);
-    }
-    let mut menu = menu.separator();
-    if !multiple {
-        menu = add(menu, "Rename…", Rename);
-    }
-    add(menu, "Move to Trash", Trash)
-}
-
-#[derive(Clone, Copy)]
-enum EntryAction {
-    Copy,
-    Cut,
-    Compress,
-    Extract,
-    VersionHistory,
-    Rename,
-    Trash,
-}
-
-fn is_archive(path: &Path) -> bool {
-    path.file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| {
-            let lower = name.to_ascii_lowercase();
-            [".zip", ".tar", ".tar.gz", ".tgz"]
-                .iter()
-                .any(|extension| lower.ends_with(extension))
-        })
-}
 fn open_terminal(folder: &Path) -> io::Result<()> {
     if !folder.is_absolute() || !folder.symlink_metadata()?.is_dir() {
         return Err(io::Error::other("Choose a folder to open in a terminal."));

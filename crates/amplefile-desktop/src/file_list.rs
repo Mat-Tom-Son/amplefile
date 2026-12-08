@@ -1,0 +1,379 @@
+use super::*;
+
+fn worker_change_dot(index: usize, selected: bool) -> Stateful<Div> {
+    div()
+        .id(("worker-change", index))
+        .size(px(7.))
+        .flex_shrink_0()
+        .rounded_full()
+        .bg(if selected {
+            gpui::rgb(crate::appearance::selection_text())
+        } else {
+            rgb(BLUE)
+        })
+        .tooltip(|w, cx| Tooltip::new("Changed by the Worker").build(w, cx))
+}
+impl FileManager {
+    pub fn columns(&self, window: &Window) -> usize {
+        if self.mode == ViewMode::List {
+            return 1;
+        }
+        let available = f32::from(window.viewport_size().width)
+            - self.side_width(window)
+            - if self.panel {
+                self.panel_width(window)
+            } else {
+                0.
+            };
+        ((available - 16.) / 108.).floor().max(1.) as usize
+    }
+    fn table_columns(&self, w: &Window) -> [f32; 3] {
+        let center = f32::from(w.viewport_size().width)
+            - self.side_width(w)
+            - if self.panel { self.panel_width(w) } else { 0. };
+        let available = (center - 32.).max(1.);
+        [
+            available * 0.29,
+            (available * 0.085).clamp(42., 94.),
+            available * 0.235,
+        ]
+    }
+    fn header(&self, window: &Window, cx: &Context<Self>) -> Div {
+        let mut header = row()
+            .h(px(27.))
+            .px(px(8.))
+            .mx(px(8.))
+            .map(|pane| with_separator(pane, Placement::Bottom));
+        let compact = self.compact(window);
+        let [when, bytes, kind] = self.table_columns(window);
+        for (i, (title, sort, width)) in [
+            ("Name", Sort::Name, 0.),
+            ("Date Modified", Sort::Modified, when),
+            ("Size", Sort::Size, bytes),
+            ("Kind", Sort::Kind, kind),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if compact && (sort == Sort::Modified || sort == Sort::Kind) {
+                continue;
+            }
+            let label = if sort == self.sort {
+                format!("{} {}", title, if self.descending { "⌄" } else { "⌃" })
+            } else {
+                title.to_owned()
+            };
+            header = header.child(
+                div()
+                    .id(("heading", i))
+                    .control_feedback()
+                    .when(width == 0., |d| d.flex_1().min_w_0())
+                    .when(width > 0., |d| d.w(px(width)).flex_shrink_0())
+                    .when(sort == Sort::Size, |d| d.pr(px(14.)).text_right())
+                    .text_color(rgb(if sort == self.sort { TEXT } else { MUTED }))
+                    .truncate()
+                    .child(label)
+                    .on_click(cx.listener(move |this, _, w, cx| this.sort_by(sort, w, cx))),
+            );
+        }
+        header
+    }
+    fn compact(&self, w: &Window) -> bool {
+        f32::from(w.viewport_size().width)
+            - self.side_width(w)
+            - if self.panel { self.panel_width(w) } else { 0. }
+            < 535.
+    }
+    fn list_entry_glyph(&mut self, entry: &FileEntry, size: f32) -> Div {
+        match self.entry_icons.get(entry) {
+            crate::file_icons::EntryIcon::Folder(id) => styled_glyph(
+                true,
+                id.is_some(),
+                id.as_ref().and_then(|id| self.extras.styles.get(id)),
+                size,
+            ),
+            crate::file_icons::EntryIcon::File(icon) => {
+                div().size(px(size)).flex_shrink_0().child(icon.draw(size))
+            }
+        }
+    }
+    fn entry(&mut self, i: usize, window: &Window, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let file = self.entries[i].clone();
+        let changed = self.worker_changed(&file.path);
+        let selected = self.selected.contains(&file.path);
+        let focused = self.focus.is_focused(window)
+            && !crate::dialog::active(window, cx)
+            && window.is_window_active();
+        let grid = self.mode == ViewMode::Icons;
+        let [date_width, size_width, kind_width] = self.table_columns(window);
+        let folder = file.kind == EntryKind::Folder;
+        let mut out = div()
+            .id(("entry", i))
+            .when(selected && self.tour.is_expected_folder(&file.path), |d| {
+                d.relative().children(self.tour.mark(tour::Step::Open, cx))
+            })
+            .when(selected && focused, |d| {
+                d.text_color(gpui::rgb(crate::appearance::selection_text()))
+            })
+            .flex()
+            .min_w_0()
+            .items_center()
+            .rounded(px(5.))
+            .overflow_hidden()
+            .map(|d| {
+                if selected {
+                    d.filled_feedback(gpui::rgb(crate::appearance::selection_color(focused)))
+                } else if !grid && i % 2 == 1 {
+                    d.filled_feedback(rgb(Color::Stripe))
+                } else {
+                    d.control_feedback()
+                }
+            })
+            .on_click(cx.listener(move |this, event: &ClickEvent, w, cx| {
+                let mods = event.modifiers();
+                this.select(i, mods.shift, mods.control || mods.platform, w, cx);
+                if let Some(path) = this.entries.get(i).map(|entry| entry.path.clone()) {
+                    // Some X11 devices count clicks across top-level windows.
+                    // A double-click opens only the row pressed in this view.
+                    let previous = this.last_entry_click.replace(path.clone());
+                    if event.click_count() == 2 && previous.as_ref() == Some(&path) {
+                        this.last_entry_click = None;
+                        this.open_entry(i, w, cx)
+                    }
+                }
+            }));
+        if let Some(marker) = self.accessibility.row_bounds(&file.path, cx) {
+            out = out.relative().child(marker);
+        }
+        if grid {
+            out = out
+                .w(px(104.))
+                .h(px(96.))
+                .flex_col()
+                .justify_center()
+                .gap(px(7.))
+                .child(self.thumbnail(&file, cx).map_or_else(
+                    || self.list_entry_glyph(&file, 46.).into_any_element(),
+                    |pic| {
+                        gpui::img(pic)
+                            .w(px(74.))
+                            .h(px(48.))
+                            .object_fit(gpui::ObjectFit::Contain)
+                            .into_any_element()
+                    },
+                ))
+                .child(if changed {
+                    row()
+                        .w(px(96.))
+                        .min_w_0()
+                        .justify_center()
+                        .gap(px(3.))
+                        .child(worker_change_dot(i, selected && focused))
+                        .child(div().min_w_0().truncate().child(file.name.clone()))
+                } else {
+                    div().max_w(px(96.)).truncate().child(file.name.clone())
+                });
+        } else {
+            out = out
+                .h(px(crate::appearance::row_height()))
+                .w_full()
+                .px(px(8.))
+                .child(
+                    row()
+                        .flex_1()
+                        .min_w_0()
+                        .gap(px(7.))
+                        .pr(px(8.))
+                        .child(self.list_entry_glyph(&file, 19.))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .when(!changed, |d| d.flex_1())
+                                .truncate()
+                                .child(file.name.clone()),
+                        )
+                        .when(changed, |r| {
+                            r.child(worker_change_dot(i, selected && focused))
+                        })
+                        .when(self.special.is_some(), |d| {
+                            d.child(
+                                caption(
+                                    file.path
+                                        .parent()
+                                        .map_or(String::new(), |p| p.display().to_string()),
+                                )
+                                .min_w_0()
+                                .truncate(),
+                            )
+                        }),
+                );
+            if !self.compact(window) {
+                out = out.child(
+                    caption(file.modified.map(date).unwrap_or_default())
+                        .when(selected && focused, |d| {
+                            d.text_color(gpui::rgb(crate::appearance::selection_text()))
+                        })
+                        .w(px(date_width))
+                        .flex_shrink_0()
+                        .truncate(),
+                );
+            }
+            out = out.child(
+                caption(file.size_bytes.map(bytes).unwrap_or_else(|| "–".into()))
+                    .when(selected && focused, |d| {
+                        d.text_color(gpui::rgb(crate::appearance::selection_text()))
+                    })
+                    .w(px(size_width))
+                    .flex_shrink_0()
+                    .pr(px(14.))
+                    .text_right()
+                    .truncate(),
+            );
+            if !self.compact(window) {
+                out = out.child(
+                    caption(kind_label(&file))
+                        .when(selected && focused, |d| {
+                            d.text_color(gpui::rgb(crate::appearance::selection_text()))
+                        })
+                        .w(px(kind_width))
+                        .flex_shrink_0()
+                        .truncate(),
+                );
+            }
+        }
+        if !self.folders.iter().any(|f| f.root == file.path) {
+            let drag = crate::transfers::Dragged::from_row(file.path.clone(), cx.weak_entity());
+            out = out.on_drag(drag, |drag, _, _, cx| drag.begin(cx));
+        }
+        if folder {
+            out = crate::transfers::destination(out, file.path.clone(), cx);
+        }
+        out.on_mouse_down(
+            gpui::MouseButton::Right,
+            cx.listener(move |this, event: &gpui::MouseDownEvent, w, cx| {
+                cx.stop_propagation();
+                this.open_item_menu(i, event.position, w, cx);
+            }),
+        )
+        .into_any_element()
+    }
+    pub(super) fn files(&self, window: &Window, cx: &Context<Self>) -> Div {
+        let columns = self.columns(window);
+        let mut area = column().flex_1().min_w_0().h_full().child(self.toolbar(cx));
+        if self.is_trash() {
+            return self.trash_files(area, window, cx);
+        }
+        if self.search.open {
+            return area
+                .child(self.search_results(cx))
+                .child(self.path_bar(window, cx));
+        }
+        if self.mode == ViewMode::List {
+            area = area.child(self.header(window, cx))
+        }
+        let mut list = column()
+            .key_context("Files")
+            .track_focus(&self.focus)
+            .flex_1()
+            .min_h_0()
+            .px(px(8.));
+        if self.special.is_none() {
+            list = crate::transfers::destination(list, self.path.clone(), cx).on_mouse_down(
+                gpui::MouseButton::Right,
+                cx.listener(|this, event: &gpui::MouseDownEvent, w, cx| {
+                    this.open_background_menu(event.position, w, cx);
+                }),
+            );
+        }
+        if self.entries.is_empty() {
+            let message = if self.loading {
+                "Loading…"
+            } else if self.folder_unavailable {
+                "Folder unavailable"
+            } else {
+                "This folder is empty."
+            };
+            list = list.child(
+                column()
+                    .m_auto()
+                    .items_center()
+                    .gap_2()
+                    .child(caption(message))
+                    .when(
+                        !self.loading && !self.folder_unavailable && self.special.is_none(),
+                        |empty| {
+                            empty.child(text_button("empty-new-folder", "New Folder…").on_click(
+                                cx.listener(|this, _, w, cx| this.new_folder_here(w, cx)),
+                            ))
+                        },
+                    ),
+            );
+        } else {
+            list = list.child(
+                uniform_list(
+                    "files",
+                    self.entries.len().div_ceil(columns),
+                    cx.processor(move |this, range: std::ops::Range<usize>, w, cx| {
+                        if range.contains(&0) {
+                            this.first_row_frame(w);
+                        }
+                        range
+                            .map(|line| {
+                                let start = line * columns;
+                                let end = (start + columns).min(this.entries.len());
+                                let row = row()
+                                    .w_full()
+                                    .children((start..end).map(|i| this.entry(i, w, cx)));
+                                // X11 sends a conventional wheel detent as three lines.
+                                // Pointing devices with continuous deltas keep GPUI's handling.
+                                row.when(cx.compositor_name() == "X11", |row| {
+                                    row.on_scroll_wheel(cx.listener(
+                                        |this, event: &gpui::ScrollWheelEvent, _, cx| {
+                                            let gpui::ScrollDelta::Lines(lines) = event.delta
+                                            else {
+                                                return;
+                                            };
+                                            if lines.x != 0. || lines.y.abs() != 3. {
+                                                return;
+                                            }
+                                            let scroll = this.scroll.0.borrow();
+                                            let Some(sizes) = scroll.last_item_size else {
+                                                return;
+                                            };
+                                            let max_y = (sizes.contents.height - sizes.item.height)
+                                                .max(px(0.));
+                                            let old = scroll.base_handle.offset();
+                                            let next =
+                                                (old.y + px(40.) * lines.y).clamp(-max_y, px(0.));
+                                            scroll.base_handle.set_offset(gpui::point(old.x, next));
+                                            cx.stop_propagation();
+                                            if old.y != next {
+                                                cx.notify();
+                                            }
+                                        },
+                                    ))
+                                })
+                            })
+                            .collect()
+                    }),
+                )
+                .track_scroll(self.scroll.clone())
+                .flex_1(),
+            );
+        }
+        area = area.child(
+            list.relative()
+                .child(crate::controls::scrollbar(&self.scroll)),
+        );
+        if let Some(error) = &self.error {
+            area = area.child(
+                caption(error.clone())
+                    .m(px(9.))
+                    .text_color(rgb(Color::DangerText)),
+            )
+        } else if let Some(notice) = &self.operation_notice {
+            area = area.child(caption(notice.clone()).m(px(9.)));
+        }
+        area.child(self.path_bar(window, cx))
+    }
+}
