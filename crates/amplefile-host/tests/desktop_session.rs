@@ -1113,7 +1113,7 @@ fn move_to_trash_accepts_a_legacy_home_trash_with_readable_directories() -> io::
 
 #[cfg(target_os = "linux")]
 #[test]
-fn system_trash_connected_put_back_records_the_first_recreated_parent_and_empty_rechecks_contents()
+fn system_trash_connected_put_back_records_the_first_recreated_parent()
 -> io::Result<()> {
     let scratch = tempfile::tempdir()?;
     let home = scratch.path().join("home");
@@ -1156,51 +1156,6 @@ fn system_trash_connected_put_back_records_the_first_recreated_parent_and_empty_
     );
     amplefile_core::restore_checkpoint(&state, &connected, checkpoint)?;
     assert!(!folder.join("archive").exists());
-    let start_list = window.window_action(WindowAction::ListTrash)?;
-    let token = start_list["emptyToken"].as_str().unwrap().to_string();
-    let left = data.join("Trash/info/stray.trashinfo");
-    fs::write(&left, "[Trash Info]\nPath=/orphan\n")?;
-    assert!(
-        window
-            .window_action(WindowAction::EmptyTrash { token })
-            .is_err()
-    );
-    assert!(left.is_file());
-    let reviewed = window.window_action(WindowAction::ListTrash)?;
-    // A mounted volume can own user data outside the private XDG home. This
-    // test may empty only its own sole stray, with no reviewed payloads.
-    assert_eq!(reviewed["totalItems"], 0);
-    assert_eq!(reviewed["strayRecords"], 1);
-    let result = window.window_action(WindowAction::EmptyTrash {
-        token: reviewed["emptyToken"].as_str().unwrap().into(),
-    })?;
-    assert_eq!(result["strayRecordsRemoved"], 1);
-    assert!(!left.exists());
-
-    let name = Uuid::new_v4().to_string();
-    let payload = data.join("Trash/files").join(&name);
-    let cache = data.join("Trash/directorysizes");
-    fs::write(&payload, "fixture")?;
-    fs::write(&cache, "old sizes")?;
-    let first = window.window_action(WindowAction::ListTrash)?;
-    fs::write(&cache, "recalculated sizes")?;
-    assert!(
-        window
-            .window_action(WindowAction::EmptyTrash {
-                token: first["emptyToken"].as_str().unwrap().into(),
-            })
-            .is_err()
-    );
-    assert!(payload.is_file() && cache.is_file());
-    let reviewed = window.window_action(WindowAction::ListTrash)?;
-    assert_eq!(reviewed["totalItems"], 1);
-    assert_eq!(reviewed["items"][0]["name"], name);
-    assert_eq!(reviewed["strayRecords"], 0);
-    let deleted = window.window_action(WindowAction::EmptyTrash {
-        token: reviewed["emptyToken"].as_str().unwrap().into(),
-    })?;
-    assert_eq!(deleted["removed"].as_array().unwrap().len(), 1);
-    assert!(!cache.exists() && !payload.exists());
     window.shutdown()?;
     assert!(session.child.wait()?.success());
     Ok(())

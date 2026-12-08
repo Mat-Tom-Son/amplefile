@@ -440,16 +440,24 @@ pub struct PurgeResult {
 
 pub enum PurgeSelection<'a> {
     Items(&'a [String]),
-    Empty { reviewed_token: &'a str },
+    Empty,
 }
 
 /// The callback runs at each item boundary, before touching its payload or
-/// recovery record. Stopping retains the rest of the person's reviewed set.
+/// recovery record. Empty Trash takes a fresh snapshot at the start.
 pub fn purge(
     selection: PurgeSelection<'_>,
+    begin_item: impl FnMut(usize, usize, &str) -> bool,
+) -> io::Result<PurgeResult> {
+    purge_records(selection, records()?, leftovers, begin_item)
+}
+
+fn purge_records(
+    selection: PurgeSelection<'_>,
+    rows: Vec<Record>,
+    stray_records: impl FnOnce() -> io::Result<Vec<(PathBuf, String)>>,
     mut begin_item: impl FnMut(usize, usize, &str) -> bool,
 ) -> io::Result<PurgeResult> {
-    let rows = records()?;
     let mut result = PurgeResult::default();
     let (chosen, strays, caches) = match selection {
         PurgeSelection::Items(ids) => {
@@ -468,12 +476,9 @@ pub fn purge(
             }
             (chosen, Vec::new(), Vec::new())
         }
-        PurgeSelection::Empty { reviewed_token } => {
-            let strays = leftovers()?;
+        PurgeSelection::Empty => {
+            let strays = stray_records()?;
             let caches = size_caches(&rows)?;
-            if digest(rows.iter().map(|r| r.row.id.as_str()), &strays, &caches) != reviewed_token {
-                return Err(conflict());
-            }
             (rows, strays, caches)
         }
     };
@@ -527,7 +532,7 @@ pub fn purge(
         }
     }
     // Newly arrived files or a rebuilt size cache belong to the next listing.
-    // Only remove a reviewed cache when its payload directory is truly empty.
+    // Only remove the same cache when its payload directory is truly empty.
     #[cfg(target_os = "linux")]
     if !result.cancelled {
         for (path, id) in caches {

@@ -539,12 +539,9 @@ impl Server {
                     Ok(json!({"trashed":trashed,"recoveries":recovery,"partial":false}))
                 })
             }
-            WindowAction::EmptyTrash { token } => self.purge_trash(
-                receipt,
-                system_trash::PurgeSelection::Empty {
-                    reviewed_token: &token,
-                },
-            ),
+            WindowAction::EmptyTrash { .. } => {
+                self.purge_trash(receipt, system_trash::PurgeSelection::Empty)
+            }
             WindowAction::DeleteTrashItems { ids } => {
                 self.purge_trash(receipt, system_trash::PurgeSelection::Items(&ids))
             }

@@ -729,6 +729,41 @@ mod tests {
         }
     }
     #[test]
+    fn empty_trash_includes_payloads_and_stray_records_added_after_listing() -> io::Result<()> {
+        let fixture = tempfile::tempdir()?;
+        let path = fixture.path().join("Trash");
+        let files = path.join("files");
+        let info = path.join("info");
+        fs::create_dir_all(&files)?;
+        fs::create_dir(&info)?;
+        let bin = Bin::open(&path, &path)?;
+        let mut listed = Vec::new();
+        bin.entries(&mut listed)?;
+        assert!(listed.is_empty());
+
+        let new_file = files.join("trashed by another app");
+        let cache = path.join("directorysizes");
+        let stray = info.join("stray.trashinfo");
+        fs::write(&new_file, b"disposable fixture")?;
+        fs::write(&cache, b"new cache")?;
+        fs::write(&stray, b"[Trash Info]\nPath=/orphan\n")?;
+        let mut current = Vec::new();
+        bin.entries(&mut current)?;
+        let id = identifier(&stray, &fs::symlink_metadata(&stray)?);
+        let result = purge_records(
+            PurgeSelection::Empty,
+            current,
+            || Ok(vec![(stray.clone(), id)]),
+            |_, _, _| true,
+        )?;
+        assert!(result.failed.is_empty());
+        assert_eq!(result.removed.len(), 1);
+        assert_eq!(result.stray_records_removed, 1);
+        assert!(!new_file.exists() && !stray.exists() && !cache.exists());
+        Ok(())
+    }
+
+    #[test]
     fn reads_only_regular_info_and_puts_back_the_pinned_pair_without_overwriting() -> io::Result<()>
     {
         let tmp = tempfile::tempdir()?;
