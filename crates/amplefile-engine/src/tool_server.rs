@@ -76,50 +76,74 @@ impl ToolServer {
         let mut list = vec![
             tool(
                 "checklist",
-                "Save this request's ordered checklist. Send every item, or an empty list to clear it.",
-                json!({"items":{"type":"array","maxItems":200,"items":{"type":"object","properties":{"text":text,"status":{"enum":["todo","doing","done"]}},"required":["text","status"],"additionalProperties":false}}}),
+                "Keep a short checklist for this request that the person can see while you work. Send the whole list every time, in order; mark the item you are on as doing and finished ones as done. AmpleFile keeps it with the request and gives it back at the start of every later turn of this work, so a long task keeps its shape. An empty list clears it.",
+                json!({"items":{"type":"array","description":"The whole checklist, in order.","items":{"type":"object","properties":{"text":{"type":"string","minLength":1,"description":"One step, in a few plain words."},"status":{"type":"string","enum":["todo","doing","done"]}},"required":["text","status"],"additionalProperties":false}}}),
                 &["items"],
             ),
             tool(
                 "job_start",
-                "Start a background shell command owned by this task. The job continues when the turn ends.",
-                json!({"command":text,"name":text,"cwd":text,"timeout":{"type":"integer","minimum":1},"wait":{"type":"integer","minimum":0,"maximum":600},"until":text,"interactive":{"type":"boolean"},"service":{"type":"boolean"}}),
+                "Start a shell command as a background job that keeps running after this call returns. Use it instead of bash for anything that may take more than a couple of minutes — exports, conversions, installs, builds, test suites, servers — or whose partial output decides your next step. Returns the job id and its output so far after waiting up to 3 seconds (wait), or as soon as it exits or a line matches until. A command that finishes inside the wait returns like bash. If your turn ends first, AmpleFile brings the job's result back to this Chat once when it ends.",
+                json!({
+                    "command":{"type":"string","minLength":1,"description":"The shell command, run like bash in this Chat's folder."},
+                    "interactive":{"type":"boolean","description":"Allocate a real terminal (PTY). Send input with job_input, including newline or Ctrl-C as needed."},
+                    "service":{"type":"boolean","description":"Keep a server or watcher alive independently of request completion. It still stops on quit and blocks deletion while running. Stop it explicitly when no longer needed; its exit does not wake a turn."},
+                    "name":{"type":"string","maxLength":200,"description":"A short label the person sees, for example \"Export the video\". Defaults to the command."},
+                    "cwd":{"type":"string","description":"Folder to run in: relative to this Chat's folder, or absolute. Defaults to this Chat's folder."},
+                    "timeout":{"type":"integer","minimum":1,"description":"Maximum lifetime of the entire command in seconds, not the call's return delay (use wait for that). No limit by default; interactive jobs need time for model/tool round trips."},
+                    "wait":{"type":"integer","minimum":0,"maximum":600,"description":"Seconds to wait before returning, for early output or an exit. Defaults to 3; 0 returns at once."},
+                    "until":{"type":"string","description":"A regular expression; return as soon as a line of output matches it, for example \"ready|listening on\"."}
+                }),
                 &["command"],
             ),
             tool(
                 "job_output",
-                "Read the end of a background job's output or a page of lines. Omit job to list this Chat's jobs.",
+                "Read a background job's state and output. Without job, lists this Chat's jobs and any running elsewhere in this folder. By default returns the end of the output (at most 2000 lines or 50 KB); offset and limit page through it from a line, and nextOffset reads only what is new. wait returns early when the job ends; until returns as soon as a line matches.",
                 json!({"job":text,"offset":{"type":"integer","minimum":1},"limit":{"type":"integer","minimum":1,"maximum":2000},"wait":{"type":"integer","minimum":0,"maximum":600},"until":text}),
                 &[],
             ),
             tool(
                 "job_input",
-                "Send input or EOF to a terminal job in this Chat.",
-                json!({"job":text,"text":{"type":"string"},"eof":{"type":"boolean"}}),
+                "Send text or control characters to a running interactive terminal job. Include a newline to submit a line; \u{0003} sends Ctrl-C. Input may have effects: inspect output before retrying an uncertain call.",
+                json!({"job":{"type":"string"},"text":{"type":"string","description":"Exact characters to send, at most 64 KiB."},"eof":{"type":"boolean","description":"Close the input stream after this text."}}),
                 &["job", "text"],
             ),
             tool(
                 "job_stop",
-                "Stop the background job and drain its process group.",
-                json!({"job":text}),
+                "Stop a background job: SIGTERM to its whole process group, then SIGKILL after 5 seconds. Returns its final state and the end of its output.",
+                json!({"job":{"type":"string","minLength":1,"description":"The job id from job_start."}}),
                 &["job"],
             ),
             tool(
                 "chat_children",
-                "Read the requests handed off by this task.",
+                "Recover the stable task, Chat and Connected Folder ids of work this request delegated. Use after compaction when a child result or handle is no longer visible, then retrieve it again with chat_wait. Returns only your own direct children; it never lists unrelated Chats.",
                 json!({}),
                 &[],
             ),
             tool(
                 "chat_report",
-                "Release a result for this task. Include only the data and file paths you choose to share.",
-                json!({"summary":text,"outcome":{"enum":["succeeded","partial","failed"]},"data":{},"files":strings}),
+                "Submit your delegated result with summary, optional structured data and deliverable paths. The host supplies this turn's exact identity.",
+                json!({"summary":text,"outcome":{"type":"string","enum":["succeeded","partial","failed"]},"data":{},"files":strings}),
                 &["summary", "outcome"],
             ),
         ];
         if worker {
             list.extend([
-                tool("worktree","Manage a detached Git working copy of this Connected Folder. Archiving keeps the copy's files.",json!({"action":{"enum":["list","create","archive","restore"]},"ref":text,"id":text}),&["action"]),
+                tool(
+                    "worktree",
+                    "Create an isolated Git working copy from a committed revision (default HEAD), registered as a new Connected Folder. Delegate edits to its returned connectedFolderId with chat_handoff. Source files stay unchanged. List copies; archive an idle copy without deleting any files or Git history; restore it later. Only the creating Connected Folder manages these copies: keep archive/restore here, and delegate only file work to children. Changes are never automatically merged. Requires this Connected Folder to be a Git repository root.",
+                    json!({
+                        "action": { "type": "string", "enum": ["create", "list", "archive", "restore"] },
+                        "ref": {
+                            "type": "string",
+                            "description": "Committed Git revision; local uncommitted changes are not copied."
+                        },
+                        "id": {
+                            "type": "string",
+                            "description": "Managed working copy id for archive or restore."
+                        }
+                    }),
+                    &["action"],
+                ),
                 tool("folder_context","Read the identity and context of this Connected Folder.",json!({}),&[]),
                 tool("folder_search","Search names and file contents in this Connected Folder.",json!({"query":text,"path":text,"cursor":text,"limit":{"type":"integer","minimum":1,"maximum":250}}),&["query"]),
             ]);
@@ -132,7 +156,14 @@ impl ToolServer {
             ));
         }
         list.extend(crate::tool_catalog::scoped(worker));
-        list.extend(amplefile_computer::catalog());
+        if !worker {
+            list.retain(|tool| {
+                !tool["name"]
+                    .as_str()
+                    .is_some_and(|name| name.starts_with("chat_"))
+            });
+        }
+        list.extend(amplefile_computer::catalog().iter().cloned());
         list
     }
     fn validate(&self, name: &str, input: &Value) -> io::Result<()> {
@@ -174,12 +205,6 @@ impl ToolServer {
         let mut args: Vec<String> = match name {
             "checklist" => vec!["requests".into(), "checklist".into()],
             "worktree" => vec!["worktrees".into(), "manage".into()],
-            "job_output" if data.get("job").is_none() => vec![
-                "jobs".into(),
-                "list".into(),
-                "--conversation".into(),
-                self.chat.clone(),
-            ],
             tool if tool.starts_with("job_") => {
                 vec!["jobs".into(), tool.trim_start_matches("job_").into()]
             }
@@ -341,7 +366,8 @@ impl ToolServer {
                 | "orchestrator_capabilities"
                 | "task_cancel"
                 | "task_status"
-        ) || amplefile_computer::catalog()
+        ) || name == "job_output" && args.get("job").is_none()
+            || amplefile_computer::catalog()
             .iter()
             .any(|t| t["name"] == name)
             || name.starts_with("chat_")
@@ -386,12 +412,12 @@ impl ToolServer {
         let success = child.wait()?.success();
         let stdout = stdout?;
         let text = if stdout.is_empty() { stderr? } else { stdout };
-        if name == "job_start" && success {
+        if matches!(name, "job_start" | "job_stop") && success {
             let data: Value = serde_json::from_str(&text)?;
             let job = data["data"]["job"]["jobId"]
                 .as_str()
                 .ok_or_else(|| invalid("The CLI did not return a job id."))?;
-            let mut follow = json!({"job":job,"wait":args["wait"].as_u64().unwrap_or(3)});
+            let mut follow = json!({"job":job,"wait":if name == "job_start" { args["wait"].as_u64().unwrap_or(3) } else { 0 }});
             if let Some(pattern) = args.get("until") {
                 follow["until"] = pattern.clone();
             }

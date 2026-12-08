@@ -26,6 +26,8 @@ mod dialog;
 mod drives;
 mod file_actions;
 mod file_clipboard;
+mod file_delete_dialog;
+mod file_icons;
 mod file_jobs;
 mod file_undo;
 mod folder_actions;
@@ -73,6 +75,8 @@ mod transfers;
 mod trash;
 mod views;
 mod window_book;
+#[cfg(target_os = "linux")]
+mod window_titlebar;
 
 use amplefile_core::{ConnectedFolder, FileEntry, state_root};
 use gpui::{
@@ -137,6 +141,7 @@ struct FileManager {
     folders: Vec<ConnectedFolder>,
     worker_registry: chat_mentions::WorkerRegistry,
     entries: Vec<FileEntry>,
+    entry_icons: file_icons::EntryIcons,
     drive_space: Option<String>,
     selected: BTreeSet<PathBuf>,
     background_menu: background_menu::BackgroundMenu,
@@ -173,7 +178,8 @@ struct FileManager {
     panel: bool,
     panel_motion: motion::PanelMotion,
     chat: ChatPanel,
-    overview: agent::Overview,
+    agent_state: agent::State,
+    agent_history: Option<agent::History>,
     search: search::FileSearch,
     smart: smart_search::SmartSearch,
     edits: file_actions::NameEditor,
@@ -201,6 +207,9 @@ impl FileManager {
     ) -> Self {
         let focus = cx.focus_handle();
         focus.focus(window);
+        cx.on_focus(&focus, window, |_, _, cx| cx.notify()).detach();
+        cx.on_blur(&focus, window, |_, _, cx| cx.notify()).detach();
+        let agent_history = agent.then(|| agent::History::new(window, cx));
         let mut view = Self {
             tour: tour::Guide::new(cx),
             accessibility: accessibility::Accessibility::new(window, cx),
@@ -215,6 +224,7 @@ impl FileManager {
             folders: Vec::new(),
             worker_registry: Default::default(),
             entries: Vec::new(),
+            entry_icons: Default::default(),
             drive_space: None,
             selected: BTreeSet::new(),
             background_menu: Default::default(),
@@ -250,7 +260,8 @@ impl FileManager {
             panel: true,
             panel_motion: Default::default(),
             chat: ChatPanel::new(window, cx),
-            overview: Default::default(),
+            agent_state: Default::default(),
+            agent_history,
             search: search::FileSearch::new(window, cx),
             smart: Default::default(),
             edits: file_actions::NameEditor::new(window, cx),
@@ -263,15 +274,15 @@ impl FileManager {
         view.read_worker_setup(cx);
         trash::observe(window, cx);
         smart_search::observe(cx);
-        let host_state = view.state.clone();
-        cx.background_executor()
-            .spawn(async move {
-                if let Err(e) = amplefile_host::HostClient::launch(&host_state) {
-                    eprintln!("Could not start the AmpleFile Engine: {e}");
-                }
-            })
-            .detach();
         if !agent {
+            let host_state = view.state.clone();
+            cx.background_executor()
+                .spawn(async move {
+                    if let Err(e) = amplefile_host::HostClient::launch(&host_state) {
+                        eprintln!("Could not start the AmpleFile Engine: {e}");
+                    }
+                })
+                .detach();
             view.observe_chat_sidebar(window, cx);
             cx.observe_window_activation(window, |view, w, cx|{
                 view.chat_window_activation(w);
@@ -288,6 +299,11 @@ impl FileManager {
             view.load(window, cx);
         }
         view
+    }
+
+    fn replace_folders(&mut self, folders: Vec<ConnectedFolder>) {
+        self.entry_icons.set_membership(&folders);
+        self.folders = folders;
     }
 
     fn load(&mut self, window: &Window, cx: &mut Context<Self>) {
@@ -354,7 +370,7 @@ impl FileManager {
                             window.set_window_title(&format!("{} — AmpleFile", this.place_name()));
                         }
                         this.read_smart_search(cx);
-                        this.folders = snapshot.folders;
+                        this.replace_folders(snapshot.folders);
                         this.refresh_worker_registry(window, cx);
                         this.read_sidebar_chats(false, cx);
                         this.read_templates(false, cx);
@@ -363,6 +379,7 @@ impl FileManager {
                         this.chat
                             .input
                             .update(cx, |s, cx| s.set_placeholder(hint, window, cx));
+                        this.entry_icons.clear();
                         this.entries = snapshot.entries;
                         this.mode = snapshot.view.mode;
                         this.sort = snapshot.view.sort;
@@ -444,10 +461,11 @@ impl FileManager {
         ));
         self.operation_notice = None;
         self.path = path;
-        self.edits.action = None;
+        self.clear_name(window, cx);
         cx.emit(tabs::TabEvent::Navigated);
         self.folder = None;
         self.entries.clear();
+        self.entry_icons.clear();
         self.drive_space = None;
         self.selected.clear();
         self.cursor = None;
@@ -758,12 +776,14 @@ fn main() {
     application.run(move |cx| {
         gpui_component::init(cx);
         dialog::bind_keys(cx);
+        transfers::bind(cx);
         path_sheet::bind_keys(cx);
         tabs::bind(cx);
         transcript::bind(cx);
         chat_delivery::bind(cx);
         preview::bind(cx);
         file_actions::bind(cx);
+        agent::bind(cx);
         appearance::load(&state, cx);
         let cmd = if cfg!(target_os = "macos") {
             "cmd"
@@ -773,10 +793,13 @@ fn main() {
         cx.bind_keys([
             KeyBinding::new(&format!("{cmd}-n"), NewWindow, None),
             KeyBinding::new(&format!("{cmd}-shift-a"), agent::OpenAgent, None),
+            KeyBinding::new(&format!("{cmd}-j"), agent::ToggleAgent, None),
             KeyBinding::new(&format!("{cmd}-o"), ConnectExistingFolder, None),
             KeyBinding::new(&format!("{cmd}-r"), Refresh, None),
             KeyBinding::new(&format!("{cmd}-f"), search::FindFiles, None),
             KeyBinding::new("escape", search::CloseSearch, Some("SearchFiles")),
+            KeyBinding::new("down", search::NextMatch, Some("SearchFiles > Input")),
+            KeyBinding::new("enter", search::OpenMatch, Some("SearchFiles > Input")),
             KeyBinding::new(&format!("{cmd}-q"), Quit, None),
             KeyBinding::new("alt-left", Back, None),
             KeyBinding::new("alt-right", Forward, None),
@@ -812,15 +835,11 @@ fn main() {
             KeyBinding::new(&format!("{cmd}-l"), FocusChat, None),
             KeyBinding::new(&format!("{cmd}-,"), settings::OpenSettings, None),
         ]);
-        if cfg!(target_os = "macos") {
-            cx.bind_keys([KeyBinding::new("cmd-j", agent::OpenAgent, None)]);
-        }
         cx.set_menus(vec![
             Menu {
                 name: "AmpleFile".into(),
                 items: vec![
                     MenuItem::action("Settings…", settings::OpenSettings),
-                    MenuItem::action("AmpleFile Agent", agent::OpenAgent),
                     #[cfg(not(target_os = "linux"))]
                     MenuItem::action("Quit AmpleFile", Quit),
                 ],
@@ -837,7 +856,6 @@ fn main() {
                     MenuItem::action("Go to Folder…", GoToFolder),
                     MenuItem::action("New Chat", NewWorkerChat),
                     MenuItem::action("New Folder…", file_actions::NewFolder),
-                    MenuItem::action("New File…", file_actions::NewFile),
                     MenuItem::action("Open in New Tab", commands::OpenInNewTab),
                     MenuItem::action("Open in New Window", commands::OpenInNewWindow),
                     MenuItem::action("Open Terminal Here", commands::Terminal),
@@ -874,6 +892,8 @@ fn main() {
             Menu {
                 name: "View".into(),
                 items: vec![
+                    MenuItem::action("Toggle AmpleFile Agent", agent::ToggleAgent),
+                    MenuItem::separator(),
                     MenuItem::action("Refresh", Refresh),
                     MenuItem::action("Show Hidden Files", ShowHidden),
                     MenuItem::action("Show Tab Bar", tabs::ToggleTabBar),
@@ -884,7 +904,7 @@ fn main() {
             Menu {
                 name: "Help".into(),
                 items: vec![
-                    MenuItem::action("Keyboard Shortcuts", settings::ShowShortcuts),
+                    MenuItem::action("Shortcut Keys", settings::ShowShortcuts),
                     MenuItem::action("About AmpleFile", settings::AboutAmpleFile),
                 ],
             },
@@ -917,7 +937,11 @@ fn main() {
             )
         });
         let agent_state = state.clone();
-        cx.on_action(move |_: &agent::OpenAgent, cx| agent::open(agent_state.clone(), cx));
+        cx.on_action(move |_: &agent::OpenAgent, cx| agent::open_at(agent_state.clone(), None, cx));
+        let agent_state = state.clone();
+        cx.on_action(move |_: &agent::ToggleAgent, cx| {
+            agent::toggle(agent_state.clone(), None, cx)
+        });
         let new_path = home.clone();
         cx.on_action(move |_: &NewWindow, cx| window_book::new(new_path.clone(), cx));
         let quit_state = state.clone();

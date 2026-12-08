@@ -84,7 +84,9 @@ impl Engine {
                     self.child_status(
                         r,
                         key,
-                        Duration::from_secs(a["seconds"].as_u64().unwrap_or(0).min(120)),
+                        Duration::from_secs_f64(
+                            a["seconds"].as_f64().unwrap_or(0.0).clamp(0.0, 120.0),
+                        ),
                         false,
                     )
                 } else if name == "chat_steer" {

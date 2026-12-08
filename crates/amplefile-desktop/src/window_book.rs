@@ -55,6 +55,8 @@ pub struct Book {
     pub quitting: bool,
     #[cfg(target_os = "linux")]
     backgrounded: bool,
+    #[cfg(target_os = "linux")]
+    file_close_notice_pending: bool,
 }
 impl Global for Book {}
 impl Book {
@@ -84,9 +86,6 @@ pub fn start(state: PathBuf, paths: Vec<PathBuf>, home: PathBuf, show_files: boo
             ..Default::default()
         })
     }
-    let front = saved.front.clone();
-    saved.windows.sort_by_key(|w| w.id == front);
-    let windows = saved.windows.clone();
     cx.set_global(Book {
         state: state.clone(),
         saved,
@@ -95,11 +94,28 @@ pub fn start(state: PathBuf, paths: Vec<PathBuf>, home: PathBuf, show_files: boo
         quitting: false,
         #[cfg(target_os = "linux")]
         backgrounded: false,
+        #[cfg(target_os = "linux")]
+        file_close_notice_pending: false,
     });
     if !show_files {
         cx.global_mut::<Book>().restoring = false;
         return;
     }
+    restore_saved(paths, home, cx);
+}
+
+fn restoration_order(saved: &Saved) -> Vec<SavedWindow> {
+    let mut windows = saved.windows.clone();
+    windows.sort_by_key(|w| w.id == saved.front);
+    if windows.is_empty() {
+        windows.push(SavedWindow { id: "primary".into(), ..Default::default() });
+    }
+    windows
+}
+
+fn restore_saved(paths: Vec<PathBuf>, home: PathBuf, cx: &mut App) {
+    let windows = restoration_order(&cx.global::<Book>().saved);
+    cx.global_mut::<Book>().restoring = true;
     let n = windows.len();
     for (index, s) in windows.into_iter().enumerate() {
         let path = (index + 1 == n).then(|| paths.first()).flatten().cloned();
@@ -196,6 +212,7 @@ fn open(path: PathBuf, s: SavedWindow, explicit: bool, mark_ready: bool, cx: &mu
             if book.backgrounded {
                 let _ = amplefile_host::HostClient::desktop_backgrounded(&book.state, false);
                 book.backgrounded = false;
+                book.file_close_notice_pending = false;
             }
             book.save();
         }
@@ -252,14 +269,16 @@ pub fn closed(cx: &mut App) {
     }
     book.save();
     #[cfg(target_os = "linux")]
-    if had_file_windows
+    if (had_file_windows || live.is_empty())
         && book.active.is_empty()
         && amplefile_host::HostClient::desktop_backgrounded(&book.state, true).is_ok()
     {
         book.backgrounded = true;
+        book.file_close_notice_pending |= had_file_windows;
     }
     #[cfg(target_os = "linux")]
-    if book.backgrounded && live.is_empty() {
+    if book.file_close_notice_pending && live.is_empty() {
+        book.file_close_notice_pending = false;
         crate::still_running_notice::show_once(&book.state);
     }
     // GPUI's Linux backends stop their event loop when the final native
@@ -301,6 +320,21 @@ pub fn receive(paths: Vec<PathBuf>, cx: &mut App) {
     }
     for path in paths {
         new(path, cx)
+    }
+}
+
+pub(super) fn reveal_file(path: PathBuf, window: &mut Window, cx: &mut App) {
+    let Some(folder) = path.parent().map(Path::to_owned) else {
+        return;
+    };
+    if let Ok(tabs) = Root::read(window, cx)
+        .view()
+        .clone()
+        .downcast::<tabs::FileTabs>()
+    {
+        tabs.update(cx, |tabs, cx| {
+            tabs.handed_target(folder, Some(path), window, cx)
+        });
     }
 }
 
@@ -353,6 +387,42 @@ pub fn front_folder(cx: &App) -> Option<ConnectedFolder> {
         .front_folder(cx)
 }
 
+pub(super) fn front_window(cx: &App) -> Option<AnyWindowHandle> {
+    let book = cx.try_global::<Book>()?;
+    book.active.get(&book.saved.front).map(|entry| entry.handle)
+}
+
+pub(super) fn ensure_front_window(cx: &mut App) -> Option<AnyWindowHandle> {
+    if let Some(window) = front_window(cx) {
+        return Some(window);
+    }
+    if cx.try_global::<Book>()?.active.is_empty() {
+        let home = env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from);
+        restore_saved(Vec::new(), home, cx);
+    }
+    front_window(cx)
+}
+
+#[cfg(test)]
+mod restoration_tests {
+    use super::*;
+
+    #[test]
+    fn restores_saved_file_window_identities_and_raises_the_last_front() {
+        let saved: Saved = serde_json::from_value(serde_json::json!({
+            "front": "primary",
+            "windows": [
+                {"id": "primary", "bounds": [30., 40., 900., 700.], "maximized": false},
+                {"id": "second", "bounds": null, "maximized": true}
+            ]
+        })).unwrap();
+        let restored = restoration_order(&saved);
+        assert_eq!(restored[0].id, "second");
+        assert!(restored[0].maximized);
+        assert_eq!(restored[1].id, "primary");
+        assert_eq!(restored[1].bounds, Some([30., 40., 900., 700.]));
+    }
+}
 
 pub(super) fn replay_tour(cx:&mut App) {
     if cx.try_global::<Book>().is_none(){return;}

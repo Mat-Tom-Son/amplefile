@@ -240,9 +240,20 @@ pub fn bytes(size: u64) -> String {
     format!("{:.1} MB", size as f64 / 1_048_576.)
 }
 pub fn date(time: SystemTime) -> String {
-    DateTime::<Local>::from(time)
-        .format("%b %-d, %Y  %-I:%M %p")
-        .to_string()
+    friendly_date(DateTime::<Local>::from(time), Local::now())
+}
+
+pub fn friendly_date(time: DateTime<Local>, now: DateTime<Local>) -> String {
+    let time_of_day = time.format("%-I:%M %p");
+    let day = time.date_naive();
+    let today = now.date_naive();
+    if day == today {
+        format!("Today at {time_of_day}")
+    } else if today.pred_opt() == Some(day) {
+        format!("Yesterday at {time_of_day}")
+    } else {
+        format!("{} at {time_of_day}", time.format("%b %-d, %Y"))
+    }
 }
 
 #[cfg(test)]

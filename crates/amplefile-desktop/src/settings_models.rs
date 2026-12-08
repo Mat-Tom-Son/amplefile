@@ -1,4 +1,5 @@
 use super::*;
+use crate::appearance::theme::Color;
 use crate::{folder_panel::FolderStyle, models};
 use amplefile_core::Registry;
 use gpui_component::popover::Popover;
@@ -95,9 +96,9 @@ impl ModelColumns {
             .w(self.picker)
             .h(px(28.))
             .justify_start()
-            .bg(rgb(0x2e2e33))
+            .bg(crate::appearance::rgb(Color::Button))
             .border_1()
-            .border_color(rgb(0x37373c))
+            .border_color(crate::appearance::rgb(Color::Border))
             .rounded(px(7.))
             .child(
                 row()
@@ -109,7 +110,11 @@ impl ModelColumns {
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .text_color(rgb(if enabled { 0xf1f1f3 } else { 0xaaaab2 }))
+                            .text_color(rgb(if enabled {
+                                Color::Text
+                            } else {
+                                Color::TextMuted
+                            }))
                             .text_size(px(crate::appearance::text_size()))
                             .child(name.clone()),
                     )
@@ -118,7 +123,7 @@ impl ModelColumns {
                             .path("model-arrows")
                             .size(px(13.))
                             .flex_shrink_0()
-                            .text_color(rgb(0xaaaab2)),
+                            .text_color(crate::appearance::rgb(Color::TextMuted)),
                     ),
             )
             .tooltip(name)
@@ -224,18 +229,75 @@ impl Settings {
                 row()
                     .items_start()
                     .when_some(model.style.as_ref(), |r, style| {
-                        r.child(
-                            gpui::svg()
-                                .path(style.icon.unwrap_or("folder"))
-                                .size(px(17.))
-                                .flex_shrink_0()
-                                .text_color(gpui::rgb(style.color)),
-                        )
+                        r.child(crate::connected_folder_icons::glyph(
+                            style.icon.unwrap_or("folder"),
+                            true,
+                            17.,
+                            gpui::rgb(style.color),
+                        ))
                     })
                     .child(name),
             );
+            let target =
+                ready && self.model_destination.is_some() && self.model_destination == model.scope;
             let controls = columns
                 .controls()
+                .id(("model-destination", i))
+                .when(target, |row| {
+                    let focus = &self.model_destination_focus;
+                    row.relative()
+                        .track_focus(focus)
+                        .rounded(px(7.))
+                        .focus(|style| {
+                            style
+                                .border_1()
+                                .border_color(crate::appearance::rgb(Color::AccentText))
+                        })
+                        .on_key_down(cx.listener(move |s, event: &gpui::KeyDownEvent, w, cx| {
+                            if s.model_destination_focus.is_focused(w)
+                                && matches!(event.keystroke.key.as_ref(), "enter" | "space")
+                            {
+                                s.open_model_row(i, true, w, cx);
+                                cx.stop_propagation();
+                            }
+                        }))
+                        .when(!self.model_destination_focused, |row| {
+                            let view = cx.weak_entity();
+                            let destination = self.model_destination.clone();
+                            row.child(
+                                gpui::canvas(
+                                    move |bounds, w, _| {
+                                        w.on_next_frame(move |w, cx| {
+                                            let _ = view.update(cx, |s, cx| {
+                                                if s.page != Page::Models
+                                                    || s.model_destination != destination
+                                                    || s.model_destination_focused
+                                                {
+                                                    return;
+                                                }
+                                                let scroll = &s.navigation.body;
+                                                let mut offset = scroll.offset();
+                                                let viewport = scroll.bounds();
+                                                if bounds.top() < viewport.top()
+                                                    || bounds.bottom() > viewport.bottom()
+                                                {
+                                                    offset.y +=
+                                                        viewport.center().y - bounds.center().y;
+                                                    scroll.set_offset(offset);
+                                                }
+                                                s.model_destination_focus.focus(w);
+                                                s.model_destination_focused = true;
+                                                cx.notify();
+                                            });
+                                        });
+                                    },
+                                    |_, _, _, _| {},
+                                )
+                                .absolute()
+                                .inset_0(),
+                            )
+                        })
+                })
                 .child(picker)
                 .when(model.overridden, |r| {
                     r.child(
@@ -244,7 +306,7 @@ impl Settings {
                             .compact()
                             .ghost()
                             .label("Use Default")
-                            .text_color(rgb(0x55adff))
+                            .text_color(crate::appearance::rgb(Color::AccentText))
                             .on_click(
                                 cx.listener(move |s, _, _, cx| s.save_model_row(i, None, cx)),
                             ),
@@ -257,7 +319,8 @@ impl Settings {
                     .min_h(px(46.))
                     .gap(px(12.))
                     .when(i != 0 && i != 2, |r| {
-                        r.border_t_1().border_color(rgb(0x37373c))
+                        r.border_t_1()
+                            .border_color(crate::appearance::rgb(Color::Border))
                     })
                     .child(label)
                     .child(controls),
@@ -293,7 +356,7 @@ impl Settings {
                             .small()
                             .compact()
                             .ghost()
-                            .text_color(rgb(0x55adff))
+                            .text_color(crate::appearance::rgb(Color::AccentText))
                             .label("Open AI Providers")
                             .on_click(
                                 cx.listener(|s, _, w, cx| s.select_page(Page::Providers, w, cx)),

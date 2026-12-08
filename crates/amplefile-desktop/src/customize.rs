@@ -1,5 +1,6 @@
 use super::*;
 use crate::appearance::rgb;
+use crate::appearance::theme::Color;
 use crate::controls::Button;
 use amplefile_core::{
     RoleFields, SmartSearchMode, SmartSearchStatus, read_appearance, smart_search_status,
@@ -19,7 +20,6 @@ mod icons;
 mod search;
 #[path = "customize_worker.rs"]
 mod worker;
-use appearance_controls::COLORS;
 use gpui_component::color_picker::ColorPickerState;
 const INPUT_LABELS: [&str; 5] = [
     "Role Purpose",
@@ -32,6 +32,7 @@ const INPUT_LABELS: [&str; 5] = [
 struct Customize {
     access: accessibility::Tree,
     focus: FocusHandle,
+    window: gpui::WindowId,
     folder: ConnectedFolder,
     state: PathBuf,
     inputs: [Entity<InputState>; 5],
@@ -137,9 +138,13 @@ impl Customize {
     }
 
     fn close(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.request_close(w, cx) {
+        if self.owns(w) && self.request_close(w, cx) {
             w.remove_window();
         }
+    }
+
+    fn owns(&self, w: &Window) -> bool {
+        w.window_handle().window_id() == self.window
     }
 
     fn request_close(&mut self, w: &Window, cx: &mut Context<Self>) -> bool {
@@ -156,7 +161,8 @@ impl Customize {
     }
 
     fn close_if_saved(&mut self, w: &mut Window) {
-        if self.close_after_save
+        if self.owns(w)
+            && self.close_after_save
             && self.name_save != FieldSave::Saving
             && self.instructions_save != FieldSave::Saving
         {
@@ -442,8 +448,8 @@ impl Render for Customize {
             .flex_col()
             .gap(px(7.))
             .p(px(18.))
-            .bg(rgb(0x202024))
-            .text_color(rgb(0xf1f1f3))
+            .bg(rgb(Color::Window))
+            .text_color(rgb(Color::Text))
             .text_size(px(13.))
             .child(
                 div()
@@ -557,6 +563,7 @@ fn open_window(folder: ConnectedFolder, state: PathBuf, search_first: bool, cx: 
             let mut view = Customize {
                 access: accessibility::Tree::new(w, cx),
                 focus,
+                window: w.window_handle().window_id(),
                 folder,
                 state,
                 inputs: std::array::from_fn(|index| {
@@ -623,7 +630,7 @@ fn open_window(folder: ConnectedFolder, state: PathBuf, search_first: bool, cx: 
         let closing = view.downgrade();
         w.on_window_should_close(cx, move |w, cx| {
             closing
-                .update(cx, |view, cx| view.request_close(w, cx))
+                .update(cx, |view, cx| view.owns(w) && view.request_close(w, cx))
                 .unwrap_or(true)
         });
         cx.new(|cx| Root::new(view, w, cx))

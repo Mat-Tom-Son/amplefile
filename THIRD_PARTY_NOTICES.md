@@ -243,3 +243,15 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  -  NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
  -  SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  *====================================================================*/
+
+
+## Native desktop artwork and fonts
+
+The native icon assets use the same vscode-icons artwork described above and
+Microsoft Fluent UI System Icons from `@fluentui/react-icons` 2.0.333 (MIT).
+The artwork is distributed under the MIT License. Copyright (c) Microsoft
+Corporation. The MIT permission and warranty terms above apply to these icons.
+
+The native desktop includes the Latin Inter variable face from
+`@fontsource-variable/inter` 5.3.0 under the SIL Open Font License 1.1.
+The accompanying license is in [Inter-OFL.txt](crates/amplefile-desktop/assets/Inter-OFL.txt).

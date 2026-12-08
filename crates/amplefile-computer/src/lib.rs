@@ -26,14 +26,40 @@ mod x11;
 #[cfg(target_os = "linux")]
 use error::{ErrorCode, ProtocolError};
 
-pub fn catalog() -> Vec<Value> {
-    if cfg!(target_os = "linux") {
-        serde_json::from_str(include_str!("catalog.json")).expect("compiled tool schemas")
-    } else if cfg!(target_os = "macos") {
-        serde_json::from_str(include_str!("catalog-mac.json")).expect("compiled Mac tool schemas")
-    } else {
-        Vec::new()
+pub fn catalog() -> &'static [Value] {
+    use std::sync::LazyLock;
+    #[cfg(target_os = "linux")]
+    {
+        static WAYLAND: LazyLock<Vec<Value>> = LazyLock::new(|| {
+            serde_json::from_str(include_str!("catalog.json")).expect("compiled Linux tool schemas")
+        });
+        static WITHOUT_SHARING: LazyLock<Vec<Value>> = LazyLock::new(|| {
+            let mut tools = WAYLAND.clone();
+            if let Some(roots) = tools.iter_mut().find(|tool| tool["name"] == "find_roots") {
+                let kind = &mut roots["inputSchema"]["properties"]["kind"];
+                if let Some(values) = kind["enum"].as_array_mut() {
+                    values.retain(|value| value != "shared_screen");
+                }
+                kind["description"] = json!("Filter by root kind.");
+            }
+            tools
+        });
+        if x11::SessionKind::detect() == x11::SessionKind::Wayland {
+            &WAYLAND
+        } else {
+            &WITHOUT_SHARING
+        }
     }
+    #[cfg(target_os = "macos")]
+    {
+        static MAC: LazyLock<Vec<Value>> = LazyLock::new(|| {
+            serde_json::from_str(include_str!("catalog-mac.json"))
+                .expect("compiled Mac tool schemas")
+        });
+        &MAC
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    &[]
 }
 
 pub struct ComputerControl {
@@ -73,6 +99,11 @@ impl ComputerControl {
             Self::new()
         }
     }
+    #[cfg(target_os = "linux")]
+    pub fn sharing_owner(&self) -> Option<uuid::Uuid> {
+        self.service.sharing.owner()
+    }
+
     /// Reading Settings never requests permissions, enumerates windows or starts native I/O.
     pub fn status(&self) -> Value {
         let stored = self
@@ -83,7 +114,20 @@ impl ComputerControl {
         #[cfg(target_os = "linux")]
         {
             let mut v = stored;
-            v["computerSession"] = self.service.sharing.summary();
+            if x11::SessionKind::detect() == x11::SessionKind::Wayland {
+                v["computerSession"] = self.service.sharing.summary();
+            }
+            if v["state"] == "ready"
+                && v["checkedAt"]
+                    .as_str()
+                    .and_then(|time| chrono::DateTime::parse_from_rfc3339(time).ok())
+                    .is_some_and(|time| {
+                        chrono::Utc::now().signed_duration_since(time)
+                            >= chrono::TimeDelta::minutes(5)
+                    })
+            {
+                v["state"] = json!("last_check_passed");
+            }
             v["activeSessions"] = json!(self.service.active_sessions());
             v
         }
@@ -202,6 +246,21 @@ impl ComputerControl {
         #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         let _ = session;
     }
+    /// An explicit Stop revokes the owning turn's desktop grant as well as its refs.
+    pub fn cancel(&self, session: &str) {
+        self.revoke(session)();
+    }
+    /// Revoke immediately. Invoke the returned shutdown after releasing host locks.
+    #[must_use]
+    pub fn revoke(&self, session: &str) -> impl FnOnce() + 'static {
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        return self.service.revoke(session);
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        {
+            let _ = session;
+            || {}
+        }
+    }
     pub fn take_over(&self, session: &str) {
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         self.service.take_over(session);
@@ -212,6 +271,17 @@ impl ComputerControl {
 #[cfg(all(test, target_os = "linux"))]
 mod session_tests {
     use super::*;
+    #[test]
+    fn successful_desktop_check_becomes_a_historical_observation() {
+        let c = ComputerControl::new();
+        let now = chrono::Utc::now();
+        for (age, state) in [(10, "ready"), (301, "last_check_passed")] {
+            *c.last_check.lock().unwrap() = json!({"state":"ready","checkedAt":(now - chrono::TimeDelta::seconds(age)).to_rfc3339()});
+            assert_eq!(c.status()["state"], state);
+        }
+        *c.last_check.lock().unwrap() = json!({"state":"setup_required","checkedAt":(now - chrono::TimeDelta::minutes(6)).to_rfc3339()});
+        assert_eq!(c.status()["state"], "setup_required");
+    }
     #[test]
     fn only_started_turns_can_use_controls_and_takeover_revokes_them() {
         let c = ComputerControl::new();

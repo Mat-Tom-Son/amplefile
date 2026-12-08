@@ -1,4 +1,5 @@
 use super::*;
+use crate::appearance::theme::Color;
 use crate::controls::ControlFeedback;
 use crate::path_entry::{self, Completion};
 use gpui::{Div, KeyBinding, ScrollHandle, WeakEntity, div};
@@ -36,6 +37,7 @@ pub(crate) struct PathSheet {
     active: Option<usize>,
     scroll: ScrollHandle,
     pub(crate) message: Option<String>,
+    resolved: bool,
     generation: u64,
     pending: Option<gpui::Task<()>>,
 }
@@ -51,7 +53,11 @@ impl FileManager {
         let sheet = cx.new(|sc: &mut Context<PathSheet>| {
             let input = sc.new(|cx| {
                 let mut field = InputState::new(w, cx).placeholder("Type a path, like ~/Documents");
-                field.set_value(base.to_string_lossy().into_owned(), w, cx);
+                let mut value = base.to_string_lossy().into_owned();
+                if !value.ends_with('/') {
+                    value.push('/');
+                }
+                field.set_value(value, w, cx);
                 field
             });
             sc.subscribe_in(&input, w, |v, _, ev, _, cx| {
@@ -69,6 +75,7 @@ impl FileManager {
                 active: None,
                 scroll: ScrollHandle::new(),
                 message: None,
+                resolved: false,
                 generation: 0,
                 pending: None,
             }
@@ -79,6 +86,7 @@ impl FileManager {
         let closing = sheet.downgrade();
         let input = sheet.read(cx).input.clone();
         crate::dialog::FileDialog::new("Go to Folder", move || sheet.clone())
+            .anchored_sheet(560., 72.)
             .select_input(input)
             .on_close(move |cx| {
                 let _ = closing.update(cx, |v, _| {
@@ -110,6 +118,7 @@ impl PathSheet {
         self.rows.clear();
         self.active = None;
         self.message = None;
+        self.resolved = false;
         let value = self.input.read(cx).value().to_string();
         if !value.trim().is_empty() {
             let hidden = self.hidden;
@@ -121,11 +130,15 @@ impl PathSheet {
                     .await;
                 let result = cx
                     .background_executor()
-                    .spawn(async move { path_entry::complete(&base, &value, hidden) })
+                    .spawn(async move {
+                        let rows = path_entry::complete(&base, &value, hidden);
+                        let resolved = rows.is_empty() && path_entry::locate(&base, &value).is_ok();
+                        (rows, resolved)
+                    })
                     .await;
                 let _ = view.update(cx, |v, cx| {
                     if v.generation == generation {
-                        v.rows = result;
+                        (v.rows, v.resolved) = result;
                         v.notify(cx)
                     }
                 });
@@ -239,7 +252,7 @@ impl Render for PathSheet {
                     .rounded(px(5.))
                     .map(|d| {
                         if self.active == Some(i) {
-                            d.filled_feedback(crate::appearance::rgb(0x365b82))
+                            d.filled_feedback(crate::appearance::rgb(Color::ActiveSelection))
                         } else {
                             d.control_feedback()
                         }
@@ -248,7 +261,7 @@ impl Render for PathSheet {
                         gpui::svg()
                             .path(if item.folder { "folder" } else { "documents" })
                             .size(px(15.))
-                            .text_color(crate::appearance::rgb(0x55adff))
+                            .text_color(crate::appearance::rgb(Color::AccentText))
                             .flex_shrink_0(),
                     )
                     .child(
@@ -263,7 +276,7 @@ impl Render for PathSheet {
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .text_color(crate::appearance::rgb(0xaaaab4))
+                            .text_color(crate::appearance::rgb(Color::TextMuted))
                             .child(path.clone()),
                     )
                     .on_click(cx.listener(move |v, _, w, cx| v.open(path.clone(), w, cx))),
@@ -273,23 +286,58 @@ impl Render for PathSheet {
             .flex()
             .flex_col()
             .gap(px(6.))
+            .p(px(10.))
+            .bg(crate::appearance::rgb(Color::Card))
+            .border_1()
+            .border_color(crate::appearance::rgb(Color::Border))
+            .rounded(px(12.))
             .key_context("PathSheet")
             .on_action(cx.listener(|s, _: &CompletePath, w, cx| s.complete(w, cx)))
             .on_action(cx.listener(|s, _: &ChoosePath, w, cx| s.choose(w, cx)))
             .on_action(cx.listener(|s, _: &NextPath, _, cx| s.step(true, cx)))
             .on_action(cx.listener(|s, _: &PreviousPath, _, cx| s.step(false, cx)))
             .on_action(cx.listener(|s, _: &DismissPath, w, cx| s.dismiss(w, cx)))
-            .child(Input::new(&self.input).cleanable(true))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(Input::new(&self.input).w_full())
+                    .when(!self.input.read(cx).value().is_empty(), |field| {
+                        field.child(
+                            crate::controls::icon_button(
+                                "clear-path",
+                                "Clear",
+                                "close",
+                                false,
+                                true,
+                            )
+                            .on_click(cx.listener(|s, _, w, cx| {
+                                s.input.update(cx, |input, cx| {
+                                    input.set_value("", w, cx);
+                                    input.focus(w, cx);
+                                });
+                                s.refresh(cx);
+                            })),
+                        )
+                    }),
+            )
             .child(list)
             .when_some(
                 self.message.clone().or_else(|| {
-                    (!self.rows.is_empty()).then(|| "Tab completes a name · Return opens it".into())
+                    if self.resolved {
+                        Some("Press Return to open".into())
+                    } else if !self.rows.is_empty() {
+                        Some("Tab completes a name · Return opens it".into())
+                    } else {
+                        None
+                    }
                 }),
                 |d, msg| {
                     d.child(
                         div()
                             .text_size(px(12.))
-                            .text_color(crate::appearance::rgb(0xaaaab4))
+                            .text_color(crate::appearance::rgb(Color::TextMuted))
                             .child(msg),
                     )
                 },

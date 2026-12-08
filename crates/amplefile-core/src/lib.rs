@@ -12,12 +12,17 @@ pub use chats::{
     ChatLifecycle, ChatMessage, ChatSummary, append_agent_chat_message, append_automatic_title,
     append_chat_message_pinned, chat_summary, list_chats, read_chat, valid_chat_id,
 };
-pub use folder::{EntryKind, FileEntry, entry_visible, list_folder, read_folder_entry};
+pub use folder::{
+    EntryKind, FileEntry, entry_visible, list_folder, read_folder_entry, validate_picture_git_path,
+};
 pub use history::{CheckpointSummary, list_checkpoints, list_recent_checkpoints};
 pub use registry::{
     ConnectedFolder, FolderIdentity, FolderLocation, Registry, read_identity, read_role_purpose,
     state_root,
 };
+
+#[cfg(target_os = "linux")]
+pub use checkpoint::ImagePublication;
 
 pub use checkpoint::{
     FileVersion, RestoredFile, SavedCheckpoint, current_version_hash, list_file_versions,
@@ -42,8 +47,8 @@ pub use folder::path_reserved as is_reserved_path;
 pub use registry::assert_plain_path;
 
 pub use checkpoint::{
-    TurnFileChanges, checkpoint_changed_files, checkpoint_created_files, finish_turn_checkpoint,
-    start_turn_checkpoint,
+    TurnCheckpointCoverage, TurnFileChanges, checkpoint_changed_files, checkpoint_created_files,
+    finish_turn_checkpoint, start_turn_checkpoint, start_turn_checkpoint_with_coverage,
 };
 
 pub use checkpoint::{
@@ -59,10 +64,10 @@ pub use checkpoint::{
 };
 
 pub use checkpoint::{
-    AcrossRecallResult, RecallGroup, RecallHit, RecallOptions, RecallResult, SmartSearchService,
-    SmartSearchStatus, folder_suggestion_context, refresh_smart_search, related_files,
-    set_smart_search_enabled, smart_search, smart_search_everywhere, smart_search_scoped,
-    smart_search_status,
+    AcrossRecallResult, INDEX_ATTENTION_PAGE_SIZE, IndexAttention, RecallGroup, RecallHit,
+    RecallOptions, RecallResult, SmartSearchService, SmartSearchStatus, folder_suggestion_context,
+    refresh_smart_search, related_files, set_smart_search_enabled, smart_search,
+    smart_search_attention, smart_search_everywhere, smart_search_scoped, smart_search_status,
 };
 
 mod instructions;

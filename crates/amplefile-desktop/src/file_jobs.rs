@@ -1,3 +1,4 @@
+use crate::appearance::theme::Color;
 use super::*;
 use crate::appearance::rgb;
 use amplefile_core::FileOperationStatus;
@@ -186,8 +187,8 @@ impl Render for FileJobs {
                     .px(px(12.))
                     .gap(px(6.))
                     .py(px(3.))
-                    .bg(rgb(0x27272a))
-                    .text_color(rgb(0xf1f1f3))
+                    .bg(rgb(Color::Sidebar))
+                    .text_color(rgb(Color::Text))
                     .child(gpui::div().flex_1().truncate().child(title))
                     .child(
                         Button::new(gpui::SharedString::from(format!("stop-{id}")))
@@ -206,7 +207,7 @@ impl Render for FileJobs {
             list = list.child(
                 gpui::div()
                     .px(px(12.))
-                    .text_color(rgb(0xffa39f))
+                    .text_color(rgb(Color::DangerText))
                     .child(e.clone()),
             )
         }

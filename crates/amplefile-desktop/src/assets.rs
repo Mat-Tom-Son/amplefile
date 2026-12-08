@@ -5,6 +5,9 @@ pub struct Assets;
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
+        if let Some(path) = path.strip_prefix("file-artwork/") {
+            return Ok(crate::file_icons::file_artwork(path));
+        }
         if path.starts_with("connected-folder-icons/") {
             return Ok(crate::connected_folder_icons::asset(path).map(Cow::Owned));
         }
@@ -41,6 +44,12 @@ impl AssetSource for Assets {
             "folder" => include_bytes!("../assets/folder.svg"),
             "forward" => include_bytes!("../assets/forward.svg"),
             "grid" => include_bytes!("../assets/grid.svg"),
+            "agent-new-chat" => include_bytes!("../assets/agent-new-chat.svg"),
+            "harness-claude" => include_bytes!("../assets/harness-claude.svg"),
+            "harness-codex" => include_bytes!("../assets/harness-codex.svg"),
+            "harness-antigravity" => include_bytes!("../assets/harness-antigravity.svg"),
+            "harness-copilot" => include_bytes!("../assets/harness-copilot.svg"),
+            "harness-pi" => include_bytes!("../assets/harness-pi.svg"),
             "history" => include_bytes!("../assets/history.svg"),
             "home" => include_bytes!("../assets/home.svg"),
             "list" => include_bytes!("../assets/list.svg"),

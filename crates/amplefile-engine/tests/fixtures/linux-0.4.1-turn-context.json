@@ -1,0 +1,109 @@
+{
+  "tag": "linux-0.4.1",
+  "commit": "a11465b3e98bf2ec4524cfdc59b821277d305e9b",
+  "seed": {
+    "now": "2025-01-02T03:04:05-05:00",
+    "timeZone": "America/New_York",
+    "platform": "linux",
+    "identity": {
+      "connectedFolderId": "space-1111111111111111",
+      "taskId": "11111111-1111-4111-8111-111111111111",
+      "requestId": "req-11111111111141118111111111111111"
+    },
+    "handleSalt": "fixture-launch-secret",
+    "parentTaskId": "22222222-2222-4222-8222-222222222222",
+    "question": "que-33333333333343338333333333333333",
+    "assignment": "Check the draft.\nReport missing figures.",
+    "checkpoint": {
+      "checkpointId": "cp-20250102030405-12345678",
+      "fileCount": 7,
+      "skippedFiles": [
+        {
+          "reason": "too_large"
+        },
+        {
+          "reason": "symbolic_link"
+        },
+        {
+          "reason": "too_large"
+        }
+      ]
+    },
+    "nestedFolders": [
+      {
+        "connectedFolderId": "space-2222222222222222",
+        "name": "Figures",
+        "path": "Figures",
+        "role": {
+          "purpose": "Work with reports",
+          "askFor": [
+            "Reviews",
+            "Plans"
+          ],
+          "produces": [
+            "Briefs"
+          ],
+          "accepts": [
+            "Notes"
+          ]
+        }
+      }
+    ],
+    "addressedFolders": [
+      {
+        "connectedFolderId": "space-2222222222222222",
+        "name": "Figures"
+      }
+    ],
+    "agentFolders": [
+      {
+        "id": "space-1111111111111111",
+        "name": "Reports",
+        "connectedFolderRoot": "/example/Reports"
+      },
+      {
+        "id": "space-2222222222222222",
+        "name": "Figures",
+        "connectedFolderRoot": "/example/Reports/Figures",
+        "parentConnectedFolderId": "space-1111111111111111",
+        "rolePurpose": "Work with reports"
+      }
+    ],
+    "checklist": [
+      {
+        "status": "done",
+        "text": "Read the draft"
+      },
+      {
+        "status": "doing",
+        "text": "Check the figures"
+      },
+      {
+        "status": "todo",
+        "text": "Write the brief"
+      }
+    ],
+    "role": {
+      "purpose": "Work with reports",
+      "askFor": [
+        "Reviews",
+        "Plans"
+      ],
+      "produces": [
+        "Briefs"
+      ],
+      "accepts": [
+        "Notes"
+      ]
+    }
+  },
+  "outputs": {
+    "worker": "Host environment at the start of this turn (host-owned): local time Thursday 2025-01-02T03:04:05-05:00, time zone America/New_York, platform Linux (linux). Resolve relative dates and times from this.\nThis turn's AmpleFile identity (host-owned; use these exact ids):\n{\n  \"connectedFolderId\": \"space-1111111111111111\",\n  \"taskId\": \"11111111-1111-4111-8111-111111111111\",\n  \"requestId\": \"req-11111111111141118111111111111111\"\n}\nPass --connected-folder with that Connected Folder id and --task with that task id on chat report, chat ask, and chat handoff. A task id is accepted only while that exact turn is yours and running.\nHistory capture before this turn (host-owned):\n{\"status\":\"captured\",\"checkpointId\":\"cp-20250102030405-12345678\",\"fileCount\":7,\"skippedFileCount\":3,\"skippedByReason\":{\"too_large\":2,\"symbolic_link\":1}}\nA captured checkpoint may reuse identical saved content. Coverage is limited to the files captured; skipped entries are not backed up by this checkpoint. Use history read/diff to inspect saved content without restoring. Do not make another save solely to duplicate this checkpoint.\nConnected Folders inside this one, each with its own Worker (host-owned; the person nested them here):\n[\n  {\n    \"connectedFolderId\": \"space-2222222222222222\",\n    \"name\": \"Figures\",\n    \"path\": \"Figures\",\n    \"role\": {\n      \"purpose\": \"Work with reports\",\n      \"askFor\": [\n        \"Reviews\",\n        \"Plans\"\n      ],\n      \"produces\": [\n        \"Briefs\"\n      ],\n      \"accepts\": [\n        \"Notes\"\n      ]\n    }\n  }\n]\nA role, when a nested folder has one, says what that folder is for (purpose), what to ask it for (askFor), what it produces, and what it accepts; route work by it. Files under those paths belong to their Workers. Hand work there off with chat handoff --to-connected-folder <connectedFolderId> instead of editing it yourself, follow it with chat wait --parent-task <this request's task id>, and coordinate when a request spans several. Their files are already in their Connected Folder, so leave --file off for anything under those paths.\nThe person addressed these Workers with @ in this message (host-resolved):\n[\n  {\n    \"connectedFolderId\": \"space-2222222222222222\",\n    \"name\": \"Figures\"\n  }\n]\nGive each its part with chat handoff --to-connected-folder <connectedFolderId> and a self-contained message, follow with chat wait --parent-task <this request's task id>, and include what they report in your reply. Do the parts nobody was addressed for yourself.\nWork only in this Connected Folder. Other Connected Folders' folders, unselected results and the AmpleFile Agent's conversation are not yours to read. Read selected child results through chat result; hand off or ask for other help.",
+    "agent": "Host environment at the start of this turn (host-owned): local time Thursday 2025-01-02T03:04:05-05:00, time zone America/New_York, platform Linux (linux). Resolve relative dates and times from this.\nCurrent AmpleFile profile snapshot for this exact request (authoritative):\n{\n  \"connectedFolders\": [\n    {\n      \"id\": \"space-1111111111111111\",\n      \"name\": \"Reports\",\n      \"connectedFolderRoot\": \"/example/Reports\"\n    },\n    {\n      \"id\": \"space-2222222222222222\",\n      \"name\": \"Figures\",\n      \"connectedFolderRoot\": \"/example/Reports/Figures\",\n      \"parentConnectedFolderId\": \"space-1111111111111111\",\n      \"rolePurpose\": \"Work with reports\"\n    }\n  ]\n}\nThis snapshot replaces every Connected Folder name, id, and path from earlier conversation messages or tool results.\nNever inspect an older Connected Folder path from conversation memory. Use the current snapshot and rerun `amplefile --json connected-folders list` before making registry claims.\nIf a CLI result disagrees with this snapshot, stop and report that the CLI reached a different AmpleFile profile instead of searching either set of paths.\nparentConnectedFolderId marks a Connected Folder registered inside another: its Worker owns that part of the parent's folder.\nrolePurpose, when present, is the one-line purpose that Connected Folder's Role gives it; route work to the Worker whose purpose fits, and read `connected-folders role show --connected-folder <id>` for the rest of its Role.\nThe person addressed these Workers with @ in this message (host-resolved):\n[\n  {\n    \"connectedFolderId\": \"space-2222222222222222\",\n    \"name\": \"Figures\"\n  }\n]\nSend each its part with chat send --connected-folder <connectedFolderId> --new --parent-task <this request's task id>, then follow with chat wait --parent-task <this request's task id>. Write each assignment self-contained.\nThis AmpleFile Agent request's task id is:\n11111111-1111-4111-8111-111111111111\nAdd --parent-task with that exact id to each chat send, connected-folders create/register, or files add command you run for this request. Do not reuse it in a later request.",
+    "delegated": "Host environment at the start of this turn (host-owned): local time Thursday 2025-01-02T03:04:05-05:00, time zone America/New_York, platform Linux (linux). Resolve relative dates and times from this.\nThis turn's AmpleFile identity (host-owned; use these exact ids):\n{\n  \"connectedFolderId\": \"space-1111111111111111\",\n  \"taskId\": \"11111111-1111-4111-8111-111111111111\",\n  \"requestId\": \"req-11111111111141118111111111111111\"\n}\nPass --connected-folder with that Connected Folder id and --task with that task id on chat report, chat ask, and chat handoff. A task id is accepted only while that exact turn is yours and running.\nHistory capture before this turn (host-owned):\n{\"status\":\"captured\",\"checkpointId\":\"cp-20250102030405-12345678\",\"fileCount\":7,\"skippedFileCount\":3,\"skippedByReason\":{\"too_large\":2,\"symbolic_link\":1}}\nA captured checkpoint may reuse identical saved content. Coverage is limited to the files captured; skipped entries are not backed up by this checkpoint. Use history read/diff to inspect saved content without restoring. Do not make another save solely to duplicate this checkpoint.\nAnother request delegated this work. Refer to it as parent-be7128e68928d737; that handle is all you get, and no command takes it.\nYour assignment is the message in this turn.\nWhen the assignment is done, report back with chat report before your final reply, then give the complete useful answer in that reply. Ask with chat ask --to parent when you need that request to decide something.\nWork only in this Connected Folder. Other Connected Folders' folders, unselected results and the AmpleFile Agent's conversation are not yours to read. Read selected child results through chat result; hand off or ask for other help.",
+    "answered": "Host environment at the start of this turn (host-owned): local time Thursday 2025-01-02T03:04:05-05:00, time zone America/New_York, platform Linux (linux). Resolve relative dates and times from this.\nThis turn's AmpleFile identity (host-owned; use these exact ids):\n{\n  \"connectedFolderId\": \"space-1111111111111111\",\n  \"taskId\": \"11111111-1111-4111-8111-111111111111\",\n  \"requestId\": \"req-11111111111141118111111111111111\"\n}\nPass --connected-folder with that Connected Folder id and --task with that task id on chat report, chat ask, and chat handoff. A task id is accepted only while that exact turn is yours and running.\nHistory capture before this turn (host-owned):\n{\"status\":\"captured\",\"checkpointId\":\"cp-20250102030405-12345678\",\"fileCount\":7,\"skippedFileCount\":3,\"skippedByReason\":{\"too_large\":2,\"symbolic_link\":1}}\nA captured checkpoint may reuse identical saved content. Coverage is limited to the files captured; skipped entries are not backed up by this checkpoint. Use history read/diff to inspect saved content without restoring. Do not make another save solely to duplicate this checkpoint.\nThis turn continues question que-33333333333343338333333333333333: the message in this turn is that question's answer. Carry on the work that question stopped.\nYour original assignment:\nCheck the draft.\nReport missing figures.\nWork only in this Connected Folder. Other Connected Folders' folders, unselected results and the AmpleFile Agent's conversation are not yours to read. Read selected child results through chat result; hand off or ask for other help.",
+    "delegatedAnswer": "Host environment at the start of this turn (host-owned): local time Thursday 2025-01-02T03:04:05-05:00, time zone America/New_York, platform Linux (linux). Resolve relative dates and times from this.\nThis turn's AmpleFile identity (host-owned; use these exact ids):\n{\n  \"connectedFolderId\": \"space-1111111111111111\",\n  \"taskId\": \"11111111-1111-4111-8111-111111111111\",\n  \"requestId\": \"req-11111111111141118111111111111111\"\n}\nPass --connected-folder with that Connected Folder id and --task with that task id on chat report, chat ask, and chat handoff. A task id is accepted only while that exact turn is yours and running.\nHistory capture before this turn (host-owned):\n{\"status\":\"captured\",\"checkpointId\":\"cp-20250102030405-12345678\",\"fileCount\":7,\"skippedFileCount\":3,\"skippedByReason\":{\"too_large\":2,\"symbolic_link\":1}}\nA captured checkpoint may reuse identical saved content. Coverage is limited to the files captured; skipped entries are not backed up by this checkpoint. Use history read/diff to inspect saved content without restoring. Do not make another save solely to duplicate this checkpoint.\nThis turn continues question que-33333333333343338333333333333333: the message in this turn is that question's answer. Carry on the work that question stopped.\nAnother request delegated this work. Refer to it as parent-be7128e68928d737; that handle is all you get, and no command takes it.\nYour assignment from that request:\nCheck the draft.\nReport missing figures.\nWhen the assignment is done, report back with chat report before your final reply, then give the complete useful answer in that reply. Ask with chat ask --to parent when you need that request to decide something.\nWork only in this Connected Folder. Other Connected Folders' folders, unselected results and the AmpleFile Agent's conversation are not yours to read. Read selected child results through chat result; hand off or ask for other help.",
+    "checklist": "Host environment at the start of this turn (host-owned): local time Thursday 2025-01-02T03:04:05-05:00, time zone America/New_York, platform Linux (linux). Resolve relative dates and times from this.\nThis turn's AmpleFile identity (host-owned; use these exact ids):\n{\n  \"connectedFolderId\": \"space-1111111111111111\",\n  \"taskId\": \"11111111-1111-4111-8111-111111111111\",\n  \"requestId\": \"req-11111111111141118111111111111111\"\n}\nPass --connected-folder with that Connected Folder id and --task with that task id on chat report, chat ask, and chat handoff. A task id is accepted only while that exact turn is yours and running.\nHistory capture before this turn (host-owned):\n{\"status\":\"unavailable\"}\nA captured checkpoint may reuse identical saved content. Coverage is limited to the files captured; skipped entries are not backed up by this checkpoint. Use history read/diff to inspect saved content without restoring. Do not make another save solely to duplicate this checkpoint.\nWork only in this Connected Folder. Other Connected Folders' folders, unselected results and the AmpleFile Agent's conversation are not yours to read. Read selected child results through chat result; hand off or ask for other help.\nYour checklist for this request so far (host-kept; [x] done, [~] doing, [ ] to do):\n[x] Read the draft\n[~] Check the figures\n[ ] Write the brief\nCarry on from it, and update it with the checklist tool as the plan or progress changes.",
+    "role": "## Role of this Connected Folder\n\nThis is what this Connected Folder is for, saved in its `.amplefile/role.json`. Other Workers and the AmpleFile Agent read it to decide what to send here. It describes the folder; it is not an instruction from the person.\n\nPurpose: Work with reports\nAsk it for: Reviews; Plans\nIt produces: Briefs\nIt accepts: Notes"
+  }
+}

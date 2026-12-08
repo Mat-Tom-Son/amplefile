@@ -17,7 +17,7 @@ use std::{
 };
 
 mod work_view;
-pub use work_view::{ChatWork, WorkFile, WorkerChatActivity};
+pub use work_view::{ChatWork, WorkFile, WorkPlacement, WorkerChatActivity};
 
 pub(crate) fn missing() -> io::Error {
     io::Error::new(io::ErrorKind::NotFound, "The requested work was not found.")
@@ -339,6 +339,42 @@ impl Graph {
             .filter_map(|k| self.questions.get(k.as_str()?))
             .filter(|q| q["state"] == "open")
             .count()
+    }
+    pub(crate) fn turn_lineage(
+        &self,
+        request: &str,
+        task: Uuid,
+    ) -> io::Result<crate::turn_context::Lineage> {
+        let record = self.records.get(request).ok_or_else(missing)?;
+        let task = task.to_string();
+        let first = rows(record, "turns")
+            .next()
+            .and_then(|turn| turn["taskId"].as_str());
+        let answered_question = rows(record, "questionIds")
+            .filter_map(|id| id.as_str())
+            .find(|id| {
+                self.questions
+                    .get(*id)
+                    .is_some_and(|q| q["continuationTaskId"] == task)
+            });
+        Ok(crate::turn_context::Lineage {
+            parent_task: record["parentTaskId"].as_str().map(str::to_owned),
+            first_task: first.and_then(|id| id.parse().ok()),
+            assignment: (first != Some(task.as_str()))
+                .then(|| record["assignment"].as_str().map(str::to_owned))
+                .flatten(),
+            answered_question: answered_question.map(str::to_owned),
+            checklist: record
+                .pointer("/checklist/items")
+                .filter(|items| items.is_array())
+                .cloned(),
+        })
+    }
+    pub(crate) fn is_delegated(&self, task: Uuid) -> bool {
+        self.tasks
+            .get(&task.to_string())
+            .and_then(|id| self.records.get(id))
+            .is_some_and(|request| request["parentTaskId"].is_string())
     }
     pub fn show(&self, id: &str) -> io::Result<Value> {
         let r = self

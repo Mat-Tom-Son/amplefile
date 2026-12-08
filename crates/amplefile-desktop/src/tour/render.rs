@@ -1,6 +1,7 @@
 //! Measure the highlighted control in its actual layout and keep the callout inside the window.
-use crate::controls::ControlFeedback;
 use super::*;
+use crate::appearance::theme::Color;
+use crate::controls::ControlFeedback;
 impl FileManager {
     fn tour_button(
         &self,
@@ -28,20 +29,26 @@ impl FileManager {
             .justify_center()
             .rounded(px(6.))
             .text_size(px(13.))
-            .map(|b| if !enabled {
-                b.bg(rgb(0x35353a)).opacity(0.45)
-            } else if example {
-                b.filled_feedback(rgb(0x35353a))
-            } else if primary {
-                b.filled_feedback(gpui::rgb(accent.solid))
-                    .text_color(gpui::rgb(accent.on_solid))
-            } else { b.control_feedback() })
+            .map(|b| {
+                if !enabled {
+                    b.bg(crate::appearance::rgb(Color::Button)).opacity(0.45)
+                } else if example {
+                    b.filled_feedback(crate::appearance::rgb(Color::Button))
+                } else if primary {
+                    b.filled_feedback(gpui::rgb(accent.solid))
+                        .text_color(gpui::rgb(accent.on_solid))
+                } else {
+                    b.control_feedback()
+                }
+            })
             .when(!primary, |b| b.text_color(gpui::rgb(accent.text)))
             .when(self.tour.selected == index && self.tour.keyboard, |b| {
                 b.border_1().border_color(gpui::rgb(accent.focus))
             })
             .child(label)
-            .when(enabled, |b| b.on_click(cx.listener(move |s, _, w, cx| s.tour_command(step, action, w, cx))))
+            .when(enabled, |b| {
+                b.on_click(cx.listener(move |s, _, w, cx| s.tour_command(step, action, w, cx)))
+            })
     }
     pub fn tour_overlay(&self, w: &Window, cx: &Context<Self>) -> Option<AnyElement> {
         let step = self.visible_tour()?;
@@ -112,7 +119,7 @@ impl FileManager {
             dots = dots.child(div().size(px(5.)).rounded_full().bg(if *item == step {
                 gpui::rgb(accent.solid)
             } else {
-                rgb(0x49494d)
+                crate::appearance::rgb(Color::ButtonHover)
             }));
         }
         let mut content = div().flex().flex_col().gap(px(6.)).p(px(20.));
@@ -140,7 +147,7 @@ impl FileManager {
         }
         content = content.child(
             div()
-                .text_color(rgb(0xaaaab4))
+                .text_color(crate::appearance::rgb(Color::TextMuted))
                 .text_size(px(13.))
                 .line_height(px(19.))
                 .child(body),
@@ -176,7 +183,7 @@ impl FileManager {
                     choices = choices.child(
                         div()
                             .id(("tour-standard", i))
-                            .filled_feedback(rgb(0x38383d))
+                            .filled_feedback(crate::appearance::rgb(Color::Button))
                             .rounded(px(5.))
                             .px(px(8.))
                             .py(px(4.))
@@ -210,9 +217,7 @@ impl FileManager {
                 (Command::Example, "What’s in here?"),
                 (Command::Organize, "Organize this folder"),
             ] {
-                options = options.child(
-                    self.tour_button(step, cmd, label, false, cx),
-                );
+                options = options.child(self.tour_button(step, cmd, label, false, cx));
             }
             content = content.child(options);
         }
@@ -271,9 +276,9 @@ impl FileManager {
             .rounded(px(13.))
             .shadow_lg()
             .border_1()
-            .border_color(rgb(0x37373c))
-            .bg(rgb(0x27272a))
-            .text_color(rgb(0xf1f1f3))
+            .border_color(crate::appearance::rgb(Color::Border))
+            .bg(crate::appearance::rgb(Color::Sidebar))
+            .text_color(crate::appearance::rgb(Color::Text))
             .child(content)
             .child(
                 gpui::canvas(
@@ -302,12 +307,12 @@ impl FileManager {
             .absolute()
             .inset_0(),
         );
-        let color = if appearance::is_light() {
-            0x000000a3
-        } else {
-            0x000000c7
+        let shade = || {
+            div()
+                .absolute()
+                .occlude()
+                .bg(appearance::theme::tour_backdrop(appearance::is_light()))
         };
-        let shade = || div().absolute().occlude().bg(gpui::rgba(color));
         if let Some((x, y, sw, sh)) = anchor {
             shell = shell
                 .child(shade().top_0().left_0().right_0().h(px(y.max(0.))))
@@ -365,7 +370,7 @@ impl FileManager {
                                 .map(|(x, y)| gpui::point(b.origin.x + px(x), b.origin.y + px(y)));
                             p.add_polygon(&coords, true);
                             if let Ok(p) = p.build() {
-                                w.paint_path(p, rgb(0x27272a));
+                                w.paint_path(p, crate::appearance::rgb(Color::Sidebar));
                             }
                         },
                     )

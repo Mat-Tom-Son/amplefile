@@ -15,7 +15,7 @@ mod automations;
 mod auxiliary;
 pub mod limits;
 mod titles;
-pub use attachments::{Attachment, worker_file_references};
+pub use attachments::{Attachment, agent_references, worker_file_references};
 pub use automations::Automations;
 mod catalog;
 mod choices;
@@ -43,6 +43,7 @@ pub use generated_image::{
 };
 pub use image_provider::ImageModelChoice;
 mod installed;
+mod pi_extension;
 mod probe;
 mod process;
 pub use probe::{HarnessReadiness, HarnessStatus};
@@ -56,7 +57,9 @@ mod operations;
 mod overview;
 mod setup;
 mod steering;
-pub use setup::{HarnessUpdate, InstallOwner, SetupAction, SetupPhase, SetupRequest, SetupState};
+pub use setup::{
+    HarnessUpdate, InstallOwner, SetupAction, SetupPhase, SetupRequest, SetupState,
+};
 mod worktrees;
 pub use operations::EngineOperation;
 pub use worktrees::WorktreeAction;
@@ -65,10 +68,12 @@ mod recorded_turn;
 mod retention;
 pub use interactions::{Interaction, InteractionOption, InteractionQuestion, ToolActivity};
 mod requests;
-pub use requests::{ChatWork, WorkFile, WorkerChatActivity};
+pub use requests::{ChatWork, WorkFile, WorkPlacement, WorkerChatActivity};
 mod store;
 mod tool_catalog;
 mod tool_server;
+mod turn_context;
+mod turn_failure;
 mod turn_journal;
 mod usage;
 use requests::Admission;
@@ -214,11 +219,24 @@ struct ActiveTurn {
 struct State {
     turns: Vec<std::thread::JoinHandle<()>>,
     active: HashMap<Uuid, ActiveTurn>,
+    turn_count: Option<std::sync::mpsc::Sender<Option<usize>>>,
     setups: HashMap<Harness, Arc<setup::Operation>>,
     shutting_down: bool,
     auxiliary: Vec<std::sync::Weak<AtomicBool>>,
     queued_answers: std::collections::BTreeMap<String, collaboration::QueuedAnswer>,
     pending_handoffs: HashMap<(String, String), Uuid>,
+}
+impl State {
+    fn publish_turn_count(&self) {
+        if let Some(sender) = &self.turn_count {
+            let _ = sender.send(Some(
+                self.active
+                    .values()
+                    .filter(|turn| !turn.record.compaction)
+                    .count(),
+            ));
+        }
+    }
 }
 struct Inner {
     activity: Arc<Mutex<activity::Activity>>,
@@ -226,6 +244,7 @@ struct Inner {
     catalog_stale: AtomicBool,
     image_keys: Mutex<HashMap<String, zeroize::Zeroizing<String>>>,
     computer: amplefile_computer::ComputerControl,
+    pi_extension: pi_extension::Cache,
     store: store::Store,
     state: Mutex<State>,
     drained: Condvar,
@@ -235,6 +254,7 @@ struct Inner {
     chat_reasoning: Mutex<HashMap<choices::ChatReasoningKey, String>>,
     automation_observer: Mutex<Option<automations::provenance::Observer>>,
     graph: Mutex<requests::Graph>,
+    parent_handle_salt: Uuid,
     jobs: jobs::Jobs,
     worktrees: worktrees::Worktrees,
     programs: HashMap<Harness, PathBuf>,
@@ -309,7 +329,9 @@ impl Engine {
                 catalog_stale: AtomicBool::new(false),
                 image_keys: Mutex::default(),
                 computer: amplefile_computer::ComputerControl::for_profile(&store.base),
+                pi_extension: Default::default(),
                 graph,
+                parent_handle_salt: Uuid::new_v4(),
                 jobs,
                 worktrees,
                 store,
@@ -534,13 +556,14 @@ impl Engine {
             ),
             _ => ("system", None),
         };
-        let addressed_connected_folder_ids = if let Some(scope) = &connected_folder_id {
-            addressed_workers::resolve(&self.inner.store.base, scope, addressed)?
+        let addressed_connected_folder_ids = if addressed.is_empty() {
+            Vec::new()
+        } else {
+            let registry = amplefile_core::Registry::load(&self.inner.store.base)?;
+            addressed_workers::resolve(&registry, connected_folder_id.as_deref(), addressed)
                 .into_iter()
                 .map(|worker| worker.connected_folder_id)
                 .collect()
-        } else {
-            vec![]
         };
         let mut record = TurnRecord {
             addressed_connected_folder_ids,
@@ -598,6 +621,7 @@ impl Engine {
                 cancelled: cancelled.clone(),
             },
         );
+        state.publish_turn_count();
         state.turns.retain(|thread| !thread.is_finished());
         let engine = self.clone();
         let accepted = record.clone();
@@ -616,13 +640,14 @@ impl Engine {
                     &accepted,
                     &binary,
                     &cancelled,
+                    history.as_ref().map(|(_, checkpoint)| checkpoint),
                     automation_title.as_deref(),
                 );
                 if let Some((folder, before)) = history {
                     match amplefile_core::finish_turn_checkpoint(
                         &engine.inner.store.base,
                         &folder,
-                        &before,
+                        &before.checkpoint_id,
                     ) {
                         Ok(changes) => {
                             engine.update(id, true, |turn| turn.file_changes = Some(changes))?
@@ -678,6 +703,12 @@ impl Engine {
         self.inner.store.get(id).map(Some)
     }
 
+    pub fn observe_running_turn_count(&self, sender: std::sync::mpsc::Sender<Option<usize>>) {
+        let mut state = lock(&self.inner.state);
+        state.turn_count = Some(sender);
+        state.publish_turn_count();
+    }
+
     pub fn running_worker_chat(&self, scope: &str, chat: &str) -> Option<Uuid> {
         lock(&self.inner.state)
             .active
@@ -714,14 +745,25 @@ impl Engine {
         let mut state = lock(&self.inner.state);
         let tasks = lock(&self.inner.graph).stop(id)?;
         self.inner.jobs.cancel_tasks(&tasks, "request");
-        for task in &tasks {
-            self.inner.computer.close(&task.to_string());
-            if let Some(active) = state.active.get_mut(task) {
-                active.asking = false;
-                active.cancelled.store(true, Ordering::Release);
-            }
+        let shutdown = self.revoke_turns(&mut state, &tasks);
+        drop(state);
+        for stop_helper in shutdown {
+            stop_helper();
         }
         Ok(tasks)
+    }
+
+    fn revoke_turns(&self, state: &mut State, tasks: &[Uuid]) -> Vec<impl FnOnce() + 'static> {
+        tasks
+            .iter()
+            .map(|task| {
+                if let Some(active) = state.active.get_mut(task) {
+                    active.asking = false;
+                    active.cancelled.store(true, Ordering::Release);
+                }
+                self.inner.computer.revoke(&task.to_string())
+            })
+            .collect()
     }
 
     pub fn shutdown(&self) {
@@ -734,14 +776,13 @@ impl Engine {
             op.cancel();
         }
         self.inner.drained.notify_all();
-        for active in state.active.values() {
-            self.inner
-                .computer
-                .close(&active.record.request.id.to_string());
-            active.cancelled.store(true, Ordering::Release);
-        }
+        let tasks = state.active.keys().copied().collect::<Vec<_>>();
+        let shutdown = self.revoke_turns(&mut state, &tasks);
         let turns = std::mem::take(&mut state.turns);
         drop(state);
+        for stop_helper in shutdown {
+            stop_helper();
+        }
         self.inner.jobs.close();
         // A terminal turn can still be evaluating queued answers and parent
         // deliveries. Join it before releasing the profile for the next launch.
@@ -757,6 +798,7 @@ impl Engine {
                 })
                 .unwrap_or_else(|p| p.into_inner()),
         );
+        self.inner.pi_extension.clear();
     }
 
     fn update<F>(&self, id: Uuid, persist: bool, update: F) -> io::Result<()>
@@ -835,6 +877,7 @@ impl Engine {
             retry = true;
         }
         state.active.remove(&id);
+        state.publish_turn_count();
         let follow = !state.shutting_down;
         self.inner.drained.notify_all();
         drop(state);

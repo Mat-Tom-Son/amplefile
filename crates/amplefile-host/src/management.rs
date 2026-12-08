@@ -12,9 +12,6 @@ use uuid::Uuid;
 
 #[derive(Serialize, Deserialize)]
 pub enum ManagementAct {
-    DeleteAgentChat {
-        chat: String,
-    },
     CommandLineStatus,
     ReviewDeletedItem {
         id: String,
@@ -33,6 +30,13 @@ pub enum ManagementAct {
         days: u64,
     },
     AgentOverview,
+    RenameAgentChat {
+        chat: String,
+        title: String,
+    },
+    DeleteAgentChat {
+        chat: String,
+    },
     MarkOverviewSeen {
         cursor: String,
     },
@@ -114,10 +118,11 @@ impl ManagementAct {
                 | Self::DeleteReviewedItem { .. }
                 | Self::RemoveCommandLine { .. }
                 | Self::InstallCommandLine { .. }
-                | Self::DeleteAgentChat { .. }
                 | Self::CommandLineStatus
                 | Self::SetContinuations { .. }
                 | Self::SetRetention { .. }
+                | Self::RenameAgentChat { .. }
+                | Self::DeleteAgentChat { .. }
                 | Self::MarkOverviewSeen { .. }
                 | Self::FolderAutomationSuggestions { .. }
                 | Self::SetTemplateEnabled { .. }
@@ -126,10 +131,11 @@ impl ManagementAct {
     }
     pub fn name(&self) -> &'static str {
         match self {
-            Self::DeleteAgentChat { .. } => "agent.chat.delete",
             Self::SetContinuations { .. } => "requests.continuations",
             Self::SetRetention { .. } => "recently-deleted.retention",
             Self::AgentOverview => "agent.overview",
+            Self::RenameAgentChat { .. } => "agent.chat.rename",
+            Self::DeleteAgentChat { .. } => "agent.chat.delete",
             Self::MarkOverviewSeen { .. } => "agent.overview.seen",
             Self::StopAgent { .. } => "agent.stop",
             Self::CommandLineStatus => "command-line.status",
@@ -241,17 +247,16 @@ impl Server {
         let s = surface.label();
         let service = &self.automations;
         match act {
-            ManagementAct::DeleteAgentChat { chat } => {
-                self.engine.while_chat_settled(None, &chat, || {
-                    amplefile_core::delete_agent_chat(&self.root, &chat, &receipt.to_string())
-                })
-            }
             ManagementAct::SetContinuations { enabled } => self.engine.set_continuations(enabled),
             ManagementAct::SetRetention { days } => {
                 amplefile_core::set_recently_deleted_retention(&self.root, days)?;
                 Ok(json!({"retentionDays":days}))
             }
             ManagementAct::AgentOverview => self.engine.overview(None),
+            ManagementAct::RenameAgentChat { chat, title } => {
+                self.rename_agent_chat(receipt, &chat, &title)
+            }
+            ManagementAct::DeleteAgentChat { chat } => self.delete_agent_chat(receipt, &chat),
             ManagementAct::MarkOverviewSeen { cursor } => {
                 self.engine.mark_overview_seen(s, &cursor)
             }
@@ -348,7 +353,9 @@ impl Server {
                     .ok_or_else(|| {
                         io::Error::new(io::ErrorKind::NotFound, "Recently Deleted entry not found.")
                     })?;
-                if entry["reason"] == "agent.chat.delete" {
+                if entry["connectedFolderId"] == "amplefile-agent"
+                    && entry["reason"] == "agent.chat.delete"
+                {
                     let chat = entry["originalPath"]
                         .as_str()
                         .and_then(|path| path.strip_prefix(".amplefile/conversations/"))
@@ -357,7 +364,7 @@ impl Server {
                         .ok_or_else(|| {
                             io::Error::new(io::ErrorKind::InvalidData, "Invalid deleted Chat.")
                         })?;
-                    return self.engine.while_chat_settled(None, chat, || {
+                    return self.engine.while_agent_chat_settled(chat, || {
                         Ok(json!(amplefile_core::restore_recently_deleted(
                             &self.root, &id
                         )?))

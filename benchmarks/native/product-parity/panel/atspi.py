@@ -21,6 +21,10 @@ if scenario in {"Info", "History"}:
     assert tab.getState().contains(at.STATE_SELECTED)
     assert tab.getState().contains(at.STATE_FOCUSABLE)
     assert named("Hide Panel", at.ROLE_TOGGLE_BUTTON).getState().contains(at.STATE_PRESSED)
+elif scenario in {"select-icon", "select-color"}:
+    _, kind = scenario.split("-")
+    node = named(f"Use {sys.argv[2]} {kind.title()}", at.ROLE_TOGGLE_BUTTON)
+    assert node.queryAction().doAction(0)
 elif scenario == "color":
     assert named("Use Rose Color", at.ROLE_TOGGLE_BUTTON).getState().contains(at.STATE_PRESSED)
     assert named("Connected Folder color presets", at.ROLE_PANEL)

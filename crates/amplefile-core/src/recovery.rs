@@ -145,7 +145,7 @@ fn view(manifest: &Value, registry: &Registry) -> Value {
         .iter()
         .any(|f| f.id == manifest["connectedFolderId"]);
     let ready = (deleted_chat_id(manifest).is_some()
-        && (registered || manifest["reason"] == "agent.chat.delete")
+        && (registered || agent_chat_entry(manifest))
         && manifest["held"].is_null())
         || (manifest["reason"] == "connected-folders.delete"
             && manifest["kind"] == "connected-folder"
@@ -283,11 +283,8 @@ struct DeleteSource<'a> {
     original: fs::Stat,
 }
 impl DeleteSource<'_> {
-    fn check_parent(&self) -> io::Result<()> {
-        (self.check_parent)()
-    }
     fn pin(&self) -> io::Result<()> {
-        self.check_parent()?;
+        (self.check_parent)()?;
         let now = fs::statat(self.parent, self.name, AtFlags::SYMLINK_NOFOLLOW)?;
         if now.st_dev != self.original.st_dev
             || now.st_ino != self.original.st_ino
@@ -300,6 +297,7 @@ impl DeleteSource<'_> {
     }
 }
 
+#[derive(Clone, Copy)]
 struct RecoveryOwner<'a> {
     id: &'a str,
     name: &'a str,
@@ -359,7 +357,7 @@ fn keep_in_recently_deleted(
             &payload,
             &name,
             || src.pin(),
-            || src.check_parent(),
+            src.check_parent,
         )
     })();
     let transfer = match transfer {
@@ -426,6 +424,10 @@ fn verify_chat_directory(parent: &OwnedFd, live: OwnedFd) -> io::Result<()> {
         return Err(invalid("The Chat directory changed."));
     }
     Ok(())
+}
+
+fn agent_chat_entry(m: &Value) -> bool {
+    m["reason"] == "agent.chat.delete" && m["connectedFolderId"] == AGENT_SCOPE
 }
 
 fn deleted_chat_id(m: &Value) -> Option<&str> {
@@ -850,15 +852,12 @@ pub fn restore_recently_deleted(state: &Path, id: &str) -> io::Result<RestoredEn
         ));
     }
     let registry = Registry::load(state)?;
-    if restoring_chat && initial["reason"] == "agent.chat.delete" {
+    if restoring_chat && agent_chat_entry(&initial) {
         fs::flock(&store, FlockOperation::LockExclusive)?;
         let retained =
             restore_chat_payload(&entries, id, &initial, || agent_chat_directory(state, true))?;
         let mut restored = json!({
-            "kind":"file","entryId":id,"connectedFolder":{
-                "id":AGENT_SCOPE,"name":"AmpleFile Agent","connectedFolderRoot":state.join("management")
-            },
-            "path":initial["originalPath"],"renamed":false,"safetyCheckpointId":null
+            "kind":"chat","conversationId":deleted_chat_id(&initial),"recoveryRetained":retained
         });
         if retained {
             restored["recoveryRetained"] = true.into();
@@ -1325,4 +1324,91 @@ pub fn recreate_move_parents(
         guard.created.push((name.clone(), id));
     }
     Ok(guard)
+}
+
+#[cfg(test)]
+mod agent_recovery_tests {
+    use super::*;
+    use crate::{ChatMessage, append_agent_chat_message, read_chat};
+
+    #[test]
+    fn agent_chat_delete_restores_to_machine_local_storage_without_touching_worker_chats()
+    -> io::Result<()> {
+        let scratch = tempfile::tempdir()?;
+        let state_root = scratch.path().join("state");
+        std::fs::create_dir(&state_root)?;
+        let state = state_root.as_path();
+        let chat = "conversation-agenda";
+        let message = ChatMessage::turn("user-1".into(), "user", "Keep these notes".into(), 1);
+        append_agent_chat_message(state, chat, &message)?;
+        let after_delete = delete_agent_chat(state, chat, "receipt-1")?;
+        let id = after_delete["recentlyDeleted"]["entryId"]
+            .as_str()
+            .ok_or_else(|| invalid("Missing recovery receipt"))?;
+        let listed = list_recently_deleted(state)?;
+        assert_eq!(listed.entries[0]["reason"], "agent.chat.delete");
+        assert_eq!(listed.entries[0]["connectedFolderId"], AGENT_SCOPE);
+        assert_eq!(listed.entries[0]["restorable"], "in-place");
+        assert_eq!(
+            read_chat(&state.join("management"), chat)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::NotFound
+        );
+        let worker = scratch.path().join("Worker");
+        std::fs::create_dir(&worker)?;
+        let worker = Registry::connect(state, &worker)?;
+        let other = ChatMessage::turn("other-1".into(), "user", "Worker copy".into(), 2);
+        crate::append_chat_message_pinned(&worker.root, &worker.id, chat, &other)?;
+        let result = restore_recently_deleted(state, id)?;
+        assert_eq!(result.restored["conversationId"], chat);
+        assert_eq!(
+            read_chat(&state.join("management"), chat)?[0].content,
+            "Keep these notes"
+        );
+        assert_eq!(read_chat(&worker.root, chat)?[0].content, "Worker copy");
+        assert!(list_recently_deleted(state)?.entries.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn released_agent_chat_recovery_preserves_an_existing_chat_and_restores_after_conflict_clears()
+    -> io::Result<()> {
+        let scratch = tempfile::tempdir()?;
+        let state = scratch.path();
+        let id = "trash-20261201130501-1234abcd";
+        let chat = "conversation-release";
+        let entry = state.join("recently-deleted/entries").join(id);
+        let leaf = format!("{chat}.jsonl");
+        std::fs::create_dir_all(entry.join("payload"))?;
+        let released = ChatMessage::turn("released-1".into(), "user", "Released Chat".into(), 1);
+        let mut bytes = serde_json::to_vec(&released)?;
+        bytes.push(b'\n');
+        std::fs::write(entry.join("payload").join(&leaf), &bytes)?;
+        std::fs::write(
+            entry.join("manifest.json"),
+            serde_json::to_vec(&json!({
+                "version": 1, "id": id, "kind": "file", "reason": "agent.chat.delete",
+                "connectedFolderId": "amplefile-agent", "connectedFolderName": "AmpleFile Agent",
+                "originalPath": format!(".amplefile/conversations/{leaf}"), "displayName": "Released Chat",
+                "deletedAt": "2026-12-01T13:05:01Z", "restoreBy": "2026-12-31T13:05:01Z",
+                "sizeBytes": bytes.len(), "payload": { "kind": "tree", "name": leaf }, "complete": true
+            }))?,
+        )?;
+        let current = ChatMessage::turn("current-1".into(), "user", "Current Chat".into(), 2);
+        append_agent_chat_message(state, chat, &current)?;
+        assert!(restore_recently_deleted(state, id).is_err());
+        assert_eq!(
+            read_chat(&state.join("management"), chat)?[0].content,
+            "Current Chat"
+        );
+        std::fs::remove_dir_all(state.join("management"))?;
+        restore_recently_deleted(state, id)?;
+        assert_eq!(
+            read_chat(&state.join("management"), chat)?[0].content,
+            "Released Chat"
+        );
+        assert!(list_recently_deleted(state)?.entries.is_empty());
+        Ok(())
+    }
 }

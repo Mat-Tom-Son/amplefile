@@ -1,8 +1,13 @@
 use super::*;
+use crate::appearance::theme::Color;
 use amplefile_host::{HostClient, WindowAction};
+use gpui::{EntityId, div};
 
-use gpui_component::input::{InputEvent, InputState};
-
+use gpui_component::{
+    button::ButtonVariant,
+    input::{Input, InputEvent, InputState},
+};
+use std::{cell::Cell, rc::Rc};
 
 actions!(
     file_actions,
@@ -10,7 +15,6 @@ actions!(
         UndoFile,
         RedoFile,
         NewFolder,
-        NewFile,
         RenameFile,
         CopyFiles,
         CutFiles,
@@ -18,7 +22,6 @@ actions!(
         MoveClipboard,
         DuplicateFiles,
         TrashFiles,
-        CancelName,
         OpenTrash,
         SaveCheckpoint
     ]
@@ -54,101 +57,273 @@ pub fn bind(cx: &mut App) {
             crate::trash::DeleteFromTrash,
             Some("Trash"),
         ),
-        KeyBinding::new("escape", CancelName, Some("EntryName")),
     ]);
 }
 pub enum NameAction {
     NewConnectedFolder,
-    Create { parent: PathBuf, dir: bool },
+    Create { parent: PathBuf },
     Rename(PathBuf),
 }
 impl NameAction {
     pub fn label(&self) -> &'static str {
         match self {
-            Self::Create { dir: true, .. } => "New Folder",
-            Self::Create { dir: false, .. } => "New File",
+            Self::Create { .. } => "New Folder",
             Self::Rename(_) => "Rename",
             Self::NewConnectedFolder => "New Connected Folder",
         }
     }
 }
 pub struct NameEditor {
-    pub input: Entity<InputState>,
-    pub action: Option<NameAction>,
+    form: Option<Entity<NameForm>>,
     pub busy: bool,
     pub jobs: Option<Entity<crate::file_jobs::FileJobs>>,
 }
+
+struct NameForm {
+    input: Entity<InputState>,
+    action: NameAction,
+    description: Option<String>,
+    label: &'static str,
+    working: Rc<Cell<bool>>,
+    error: Option<String>,
+}
+
+impl Render for NameForm {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let mut body = gpui_component::v_flex()
+            .gap(px(6.))
+            .when_some(self.description.clone(), |body, description| {
+                body.child(description)
+            })
+            .child(self.label)
+            .child(Input::new(&self.input).disabled(self.working.get()));
+        if let Some(error) = &self.error {
+            body = body.child(
+                div()
+                    .text_color(crate::appearance::rgb(Color::DangerText))
+                    .child(error.clone()),
+            );
+        }
+        body
+    }
+}
+
 impl NameEditor {
-    pub fn new(window: &mut Window, cx: &mut Context<FileManager>) -> Self {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Name"));
-        cx.subscribe_in(&input, window, |this, _, event, w, cx| {
-            if matches!(event, InputEvent::PressEnter { secondary: false }) {
-                this.submit_name(w, cx)
-            }
-        })
-        .detach();
+    pub fn new(_: &mut Window, _: &mut Context<FileManager>) -> Self {
         Self {
-            input,
-            action: None,
+            form: None,
             busy: false,
             jobs: None,
         }
     }
+
+    pub fn is_open(&self) -> bool {
+        self.form.is_some()
+    }
 }
+
+fn take_submitted_form<T>(
+    form: &mut Option<T>,
+    submitted: EntityId,
+    identity: impl FnOnce(&T) -> EntityId,
+) -> Option<T> {
+    if form
+        .as_ref()
+        .is_some_and(|active| identity(active) == submitted)
+    {
+        form.take()
+    } else {
+        None
+    }
+}
+
 impl FileManager {
     pub fn name(&mut self, action: NameAction, w: &mut Window, cx: &mut Context<Self>) {
         if self.edits.busy
             || (self.special.is_some() && matches!(action, NameAction::Create { .. }))
+            || crate::dialog::active(w, cx)
         {
             return;
         }
+        let connected = self.folder.is_some();
         let text = match &action {
-            NameAction::Rename(path) => path
-                .file_name()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_default(),
-            _ => String::new(),
+            NameAction::Rename(path) => super::places::folder_name(path),
+            NameAction::Create { .. } if !connected => "untitled folder".into(),
+            NameAction::Create { .. } | NameAction::NewConnectedFolder => String::new(),
         };
-        self.edits.action = Some(action);
-        self.error = None;
-        self.edits.input.update(cx, |s, cx| {
-            s.set_value(text, w, cx);
-            s.focus(w, cx)
+        let title = action.label();
+        let label = match action {
+            NameAction::Create { .. } if connected => "Create Folder",
+            NameAction::Create { .. } => "Create",
+            NameAction::Rename(_) => "Rename",
+            NameAction::NewConnectedFolder => "Create Folder",
+        };
+        let limit = matches!(action, NameAction::NewConnectedFolder);
+        let connected_create = connected && matches!(action, NameAction::Create { .. });
+        let description = match &action {
+            NameAction::Create { parent } if connected_create => {
+                let destination = self.folder.as_ref().map_or_else(
+                    || places::folder_name(parent),
+                    |folder| {
+                        parent
+                            .strip_prefix(&folder.root)
+                            .ok()
+                            .filter(|path| !path.as_os_str().is_empty())
+                            .map_or_else(|| folder.name.clone(), |path| path.display().to_string())
+                    },
+                );
+                Some(format!("Create inside {destination}."))
+            }
+            _ => None,
+        };
+        let field_label = if connected_create {
+            "Folder Name"
+        } else {
+            "Name"
+        };
+        let working = Rc::new(Cell::new(false));
+        let form = cx.new(|cx| {
+            let input = cx.new(|cx| {
+                let max = if limit { 80 } else { 255 };
+                let mut input = InputState::new(w, cx)
+                    .validate(move |input, _| input.encode_utf16().count() <= max);
+                if connected_create {
+                    input = input.placeholder("Untitled folder");
+                }
+                input
+            });
+            input.update(cx, |input, cx| input.set_value(text, w, cx));
+            cx.subscribe_in(&input, w, |s: &mut NameForm, _, event, w, cx| {
+                if matches!(event, InputEvent::Change) {
+                    if s.error.take().is_some() {
+                        cx.notify();
+                    }
+                    crate::dialog::refresh(w, cx);
+                }
+            })
+            .detach();
+            NameForm {
+                input,
+                action,
+                description,
+                label: field_label,
+                working: working.clone(),
+                error: None,
+            }
         });
+        self.edits.form = Some(form.clone());
+        self.error = None;
+        let owner = cx.weak_entity();
+        let cancel_owner = owner.clone();
+        let input = form.read(cx).input.clone();
+        let id = form.entity_id();
+        crate::dialog::FileDialog::new(title, move || form.clone())
+            .owned_by(id)
+            .select_input(input.clone())
+            .confirm_when(move |cx| !input.read(cx).value().trim().is_empty())
+            .confirm(label, ButtonVariant::Primary, move |w, cx| {
+                let _ = owner.update(cx, |v, cx| v.submit_name(w, cx));
+                false
+            })
+            .block_while(move || working.get())
+            .on_close(move |cx| {
+                let _ = cancel_owner.update(cx, |v, cx| {
+                    if v.edits
+                        .form
+                        .as_ref()
+                        .is_some_and(|form| form.entity_id() == id)
+                    {
+                        v.edits.form = None;
+                        cx.notify();
+                    }
+                });
+            })
+            .show(w, cx);
         cx.notify()
     }
-    pub fn submit_name(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+
+    fn submit_name(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.edits.busy {
             return;
         }
-        let name = self.edits.input.read(cx).value().to_string();
-        if matches!(self.edits.action, Some(NameAction::NewConnectedFolder)) {
-            self.create_named_folder(name, w, cx);
+        let Some(form) = self.edits.form.clone() else {
+            return;
+        };
+        let row = form.read(cx);
+        let name = row.input.read(cx).value().trim().to_owned();
+        if name.is_empty() {
+            self.name_error(form.entity_id(), "Enter name.".into(), cx);
             return;
         }
-        if name.is_empty()
-            || ["..", "."].contains(&name.as_str())
-            || name.contains('/')
-            || name.contains('\0')
-        {
-            self.error = Some("Choose a single file or folder name.".into());
-            cx.notify();
+        if [".", ".."].contains(&name.as_str()) || name.contains('/') || name.contains('\0') {
+            self.name_error(
+                form.entity_id(),
+                "Choose a single file or folder name.".into(),
+                cx,
+            );
             return;
         }
-        let action = match self.edits.action.as_ref() {
-            Some(NameAction::Create { parent, dir }) => WindowAction::Create {
+        row.working.set(true);
+        let action = match &row.action {
+            NameAction::NewConnectedFolder => {
+                form.update(cx, |_, cx| cx.notify());
+                crate::dialog::refresh(w, cx);
+                self.create_named_folder(form.entity_id(), name, w, cx);
+                return;
+            }
+            NameAction::Create { parent } => WindowAction::Create {
                 parent: parent.clone(),
                 name,
-                directory: *dir,
+                directory: true,
             },
-            Some(NameAction::Rename(path)) => WindowAction::Rename {
+            NameAction::Rename(path) => WindowAction::Rename {
                 path: path.clone(),
                 name,
             },
-            None | Some(NameAction::NewConnectedFolder) => return,
         };
-        self.window_action(action, w, cx)
+        form.update(cx, |s, cx| {
+            s.error = None;
+            cx.notify()
+        });
+        crate::dialog::refresh(w, cx);
+        self.run_window_action(action, None, Some(form.entity_id()), w, cx);
+        if !self.edits.busy {
+            self.name_error(
+                form.entity_id(),
+                "Wait for the current file operation to finish.".into(),
+                cx,
+            );
+            crate::dialog::refresh(w, cx);
+        }
     }
+
+    pub(super) fn name_error(&mut self, id: EntityId, error: String, cx: &mut Context<Self>) {
+        if let Some(form) = self
+            .edits
+            .form
+            .as_ref()
+            .filter(|form| form.entity_id() == id)
+        {
+            form.update(cx, |form, cx| {
+                form.working.set(false);
+                form.error = Some(error);
+                cx.notify();
+            });
+        }
+    }
+
+    pub(super) fn finish_name(&mut self, id: EntityId, w: &mut Window, cx: &mut Context<Self>) {
+        if take_submitted_form(&mut self.edits.form, id, Entity::entity_id).is_some() {
+            crate::dialog::close_owned(id, w, cx);
+        }
+    }
+
+    pub(super) fn clear_name(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(form) = self.edits.form.as_ref() {
+            self.finish_name(form.entity_id(), w, cx);
+        }
+    }
+
     fn reverse_file_change(&mut self, redo: bool, window: &Window, cx: &mut Context<Self>) {
         let Some(jobs) = self.edits.jobs.clone() else {
             return;
@@ -181,7 +356,24 @@ impl FileManager {
     pub fn window_action(&mut self, action: WindowAction, window: &Window, cx: &mut Context<Self>) {
         self.window_action_for_selection(action, None, window, cx)
     }
-    pub(super) fn window_action_for_selection(&mut self, action: WindowAction, moved_selection: Option<crate::file_clipboard::Selection>, window: &Window, cx: &mut Context<Self>) {
+    pub(super) fn window_action_for_selection(
+        &mut self,
+        action: WindowAction,
+        moved_selection: Option<crate::file_clipboard::Selection>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.run_window_action(action, moved_selection, None, window, cx);
+    }
+
+    fn run_window_action(
+        &mut self,
+        action: WindowAction,
+        moved_selection: Option<crate::file_clipboard::Selection>,
+        name_form: Option<EntityId>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.edits.busy {
             return;
         }
@@ -223,8 +415,10 @@ impl FileManager {
                     j.next_reversal(cx)
                 });
             }
-            if result.as_ref().is_ok_and(|v| v["partial"] != true && !v["failed"].is_object() && v["stopped"] != true)
-                && let Some(selection) = moved_selection {
+            if result.as_ref().is_ok_and(|v| {
+                v["partial"] != true && !v["failed"].is_object() && v["stopped"] != true
+            }) && let Some(selection) = moved_selection
+            {
                 let _ = w.update(|_, cx| crate::file_clipboard::consumed(&selection, cx));
             }
             let _ = this.update_in(w, |this, window, cx| {
@@ -259,20 +453,31 @@ impl FileManager {
                         if changes_trash {
                             trash::changed(cx);
                         }
-                        this.edits.action = None;
+                        if let Some(form) = name_form {
+                            this.finish_name(form, window, cx);
+                        }
                         if this.path == path && this.special.is_none() {
                             if let Some(target) =
                                 selection.or_else(|| outcome["path"].as_str().map(PathBuf::from))
                             {
                                 this.reveal_on_load = Some(target.clone());
                                 this.selected.clear();
-                                this.selected.insert(target);
+                                this.selected.insert(target.clone());
                             }
-                            this.focus.focus(window);
+                            if !crate::dialog::active(window, cx) {
+                                this.focus.focus(window);
+                            }
                             this.load(window, cx)
                         }
                     }
-                    Err(e) => this.error = Some(e.to_string()),
+                    Err(e) => {
+                        if let Some(form) = name_form {
+                            this.name_error(form, e.to_string(), cx);
+                            crate::dialog::refresh(window, cx);
+                        } else {
+                            this.error = Some(e.to_string());
+                        }
+                    }
                 }
                 cx.notify()
             });
@@ -305,14 +510,17 @@ impl FileManager {
                 v.edits.busy = false;
                 if v.path == destination && v.special.is_none() {
                     match result {
-                        Ok(files) if !files.paths.is_empty() => v.review_paste(files, move_items, w, cx),
+                        Ok(files) if !files.paths.is_empty() => {
+                            v.review_paste(files, move_items, w, cx)
+                        }
                         Ok(_) => v.error = Some("Copy files or folders before pasting.".into()),
                         Err(e) => v.error = Some(e.to_string()),
                     }
                 }
                 cx.notify()
             });
-        }).detach();
+        })
+        .detach();
     }
     pub fn save_checkpoint(&mut self, w: &Window, cx: &mut Context<Self>) {
         let Some(folder) = self.folder.as_ref() else {
@@ -345,12 +553,11 @@ impl FileManager {
         .detach()
     }
     fn rename_selected(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.edits.action.is_none() && self.selected.len() == 1 {
-            self.name(
-                NameAction::Rename(self.selected.iter().next().unwrap().clone()),
-                w,
-                cx,
-            )
+        if self.edits.form.is_none()
+            && self.selected.len() == 1
+            && let Some(path) = self.selected.iter().next()
+        {
+            self.name(NameAction::Rename(path.clone()), w, cx)
         }
     }
     pub fn bind_file_actions(&self, div: gpui::Div, cx: &Context<Self>) -> gpui::Div {
@@ -376,16 +583,6 @@ impl FileManager {
         .on_action(cx.listener(|v, _: &UndoFile, w, cx| v.reverse_file_change(false, w, cx)))
         .on_action(cx.listener(|v, _: &RedoFile, w, cx| v.reverse_file_change(true, w, cx)))
         .on_action(cx.listener(|this, _: &NewFolder, w, cx| this.new_folder_here(w, cx)))
-        .on_action(cx.listener(|this, _: &NewFile, w, cx| {
-            this.name(
-                NameAction::Create {
-                    parent: this.path.clone(),
-                    dir: false,
-                },
-                w,
-                cx,
-            )
-        }))
         .on_action(cx.listener(|this, _: &RenameFile, w, cx| this.rename_selected(w, cx)))
         .on_action(cx.listener(|this, _: &CopyFiles, _, cx| {
             this.transfer(this.selected.iter().cloned().collect(), false, cx)
@@ -421,23 +618,30 @@ impl FileManager {
         }))
         .on_action(cx.listener(|this, _: &PasteFiles, w, cx| this.paste(w, cx)))
         .on_action(cx.listener(|this, _: &TrashFiles, w, cx| {
-            if !this.selected.is_empty() {
-                this.window_action(
-                    WindowAction::Trash {
-                        paths: this.selected.iter().cloned().collect(),
-                    },
-                    w,
-                    cx,
-                )
-            }
-        }))
-        .on_action(cx.listener(|this, _: &CancelName, w, cx| {
-            if !this.edits.busy {
-                this.edits.action = None;
-                this.focus.focus(w);
-                cx.notify()
-            }
+            this.request_trash(this.selected.iter().cloned().collect(), w, cx)
         }))
         .on_action(cx.listener(|this, _: &SaveCheckpoint, w, cx| this.save_checkpoint(w, cx)))
+    }
+}
+
+#[cfg(test)]
+mod completion_tests {
+    use super::*;
+
+    #[test]
+    fn a_delayed_rename_cannot_take_the_new_folder_form() {
+        let rename = EntityId::from(7);
+        let new_folder = EntityId::from(8);
+        let mut active = Some((new_folder, "New Folder"));
+        assert_eq!(
+            take_submitted_form(&mut active, rename, |form| form.0),
+            None
+        );
+        assert_eq!(active, Some((new_folder, "New Folder")));
+        assert_eq!(
+            take_submitted_form(&mut active, new_folder, |form| form.0),
+            Some((new_folder, "New Folder"))
+        );
+        assert_eq!(active, None);
     }
 }

@@ -2,6 +2,7 @@
 mod inspector;
 #[path = "trash_contents.rs"]
 mod trash_contents;
+use crate::appearance::theme::Color;
 use crate::controls::{Button, ControlFeedback, icon_button, text_button};
 use super::chat::PanelTab;
 use super::places::{bytes, date, kind_label};
@@ -15,15 +16,15 @@ use gpui_component::menu::{ContextMenuExt, DropdownMenu};
 use gpui_component::{Disableable as _, Placement};
 use gpui_component::{input::Input, tooltip::Tooltip};
 
-pub(super) const SIDE: u32 = 0x27272a;
-const MAIN: u32 = 0x202024;
-const INSPECT: u32 = 0x19191d;
-const LINE: u32 = 0x37373c;
-const TEXT: u32 = 0xf1f1f3;
-pub(super) const MUTED: u32 = 0xaaaab4;
-pub(super) const CONTROL: u32 = 0x2e2e33;
-pub(super) const ACTIVE: u32 = 0x46464c;
-pub(super) const BLUE: u32 = 0x55adff;
+pub(super) const SIDE: Color = Color::Sidebar;
+const MAIN: Color = Color::Window;
+const INSPECT: Color = Color::Panel;
+const LINE: Color = Color::Border;
+const TEXT: Color = Color::Text;
+pub(super) const MUTED: Color = Color::TextMuted;
+pub(super) const CONTROL: Color = Color::Button;
+pub(super) const ACTIVE: Color = Color::ButtonHover;
+pub(super) const BLUE: Color = Color::AccentText;
 
 pub(super) fn row() -> Div {
     div().flex().items_center()
@@ -45,7 +46,7 @@ pub(super) fn with_separator(pane: Div, edge: Placement) -> Div {
     };
     pane.child(line)
 }
-pub(super) fn icon(name: &'static str, pixels: f32, color: u32) -> impl IntoElement {
+pub(super) fn icon(name: &'static str, pixels: f32, color: Color) -> impl IntoElement {
     svg()
         .path(name)
         .size(px(pixels))
@@ -67,6 +68,17 @@ fn tint(color: u32, target: u32, amount: u32) -> u32 {
         result | (component << s)
     })
 }
+pub(super) fn entry_glyph(path: &Path, folder: bool, size: f32) -> Div {
+    if folder {
+        glyph(true, false, size)
+    } else {
+        div()
+            .size(px(size))
+            .flex_shrink_0()
+            .child(crate::file_icons::file(path, size))
+    }
+}
+
 pub(super) fn glyph(folder: bool, connected: bool, n: f32) -> Div {
     styled_glyph(folder, connected, None, n)
 }
@@ -83,26 +95,26 @@ pub(super) fn styled_glyph(
                 .w(px(n * 0.60))
                 .h(px(n * 0.8))
                 .rounded(px(n * 0.06))
-                .bg(rgb(0xf2f3fa))
+                .bg(rgb(Color::DocumentPaper))
                 .flex()
                 .flex_col()
                 .justify_end()
                 .gap(px(n * 0.08))
                 .p(px(n * 0.08))
-                .child(div().h(px(n * 0.045)).bg(rgb(0xc2c5d3)))
-                .child(div().h(px(n * 0.09)).bg(rgb(0x787b91))),
+                .child(div().h(px(n * 0.045)).bg(rgb(Color::DocumentRule)))
+                .child(div().h(px(n * 0.09)).bg(rgb(Color::DocumentInk))),
         );
     }
     let (back, edge, front) = if let Some(s) = style {
         (
             s.color,
-            tint(s.color, 0xffffff, 68),
-            tint(s.color, 0xffffff, 23),
+            tint(s.color, crate::appearance::theme::ON_ACCENT, 68),
+            tint(s.color, crate::appearance::theme::ON_ACCENT, 23),
         )
     } else if connected {
-        (0xef6586, 0xffc5d0, 0xf685a0)
+        crate::appearance::theme::CONNECTED_FOLDER_ART
     } else {
-        (0x368acf, 0xacddff, 0x67b6ef)
+        crate::appearance::theme::FOLDER_ART
     };
     shell
         .child(
@@ -113,7 +125,7 @@ pub(super) fn styled_glyph(
                 .w(px(n * 0.38))
                 .h(px(n * 0.26))
                 .rounded(px(n * 0.05))
-                .bg(rgb(back)),
+                .bg(gpui::rgb(back)),
         )
         .child(
             div()
@@ -123,7 +135,7 @@ pub(super) fn styled_glyph(
                 .w_full()
                 .h(px(n * 0.62))
                 .rounded(px(n * 0.065))
-                .bg(rgb(back)),
+                .bg(gpui::rgb(back)),
         )
         .child(
             div()
@@ -133,16 +145,16 @@ pub(super) fn styled_glyph(
                 .w_full()
                 .h(px(n * 0.62))
                 .rounded(px(n * 0.065))
-                .bg(rgb(front))
+                .bg(gpui::rgb(front))
                 .border_t(px((n * 0.026).max(1.)))
-                .border_color(rgb(edge))
+                .border_color(gpui::rgb(edge))
                 .when_some(style.and_then(|s| s.icon), |d, glyph| {
                     d.flex().items_center().justify_center().child(
                         crate::connected_folder_icons::glyph(
                             glyph,
                             true,
                             n * 0.31,
-                            style.map_or(0xb64161, |s| tint(s.color, 0x100016, 24)),
+                            gpui::rgb(style.map_or(crate::appearance::theme::FOLDER_SYMBOL_INK, |s| tint(s.color, crate::appearance::theme::FOLDER_SYMBOL_SHADE, 24))),
                         ),
                     )
                 }),
@@ -169,7 +181,7 @@ fn worker_change_dot(index:usize,selected:bool) -> Stateful<Div> {
         .bg(if selected {gpui::rgb(crate::appearance::selection_text())} else {rgb(BLUE)})
         .tooltip(|w,cx|Tooltip::new("Changed by the Worker").build(w,cx))
 }
-pub(super) fn selection_marker(active: bool) -> u32 {
+pub(super) fn selection_marker(active: bool) -> Color {
     if active { ACTIVE } else { SIDE }
 }
 
@@ -385,7 +397,7 @@ impl FileManager {
                         crate::settings::open(
                             this.state.clone(),
                             this.folder.clone(),
-                            crate::settings::Page::Models,
+                            crate::settings::Page::Appearance,
                             cx,
                         )
                     })),
@@ -547,7 +559,6 @@ impl FileManager {
                         )
                         .separator()
                         .menu("New Folder…", Box::new(super::file_actions::NewFolder))
-                        .menu("New File…", Box::new(super::file_actions::NewFile))
                         .menu("Paste", Box::new(super::file_actions::PasteFiles))
                         .separator()
                         .menu("Refresh", Box::new(Refresh))
@@ -629,17 +640,34 @@ impl FileManager {
             - if self.panel { self.panel_width(w) } else { 0. }
             < 535.
     }
+    fn list_entry_glyph(&mut self, entry: &FileEntry, size: f32) -> Div {
+        match self.entry_icons.get(entry) {
+            crate::file_icons::EntryIcon::Folder(id) => styled_glyph(
+                true,
+                id.is_some(),
+                id.as_ref().and_then(|id| self.extras.styles.get(id)),
+                size,
+            ),
+            crate::file_icons::EntryIcon::File(icon) => div()
+                .size(px(size))
+                .flex_shrink_0()
+                .child(icon.draw(size)),
+        }
+    }
     fn entry(&mut self, i: usize, window: &Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         let file = self.entries[i].clone();
         let changed = self.worker_changed(&file.path);
         let selected = self.selected.contains(&file.path);
+        let focused = self.focus.is_focused(window)
+            && !crate::dialog::active(window, cx)
+            && window.is_window_active();
         let grid = self.mode == ViewMode::Icons;
         let [date_width, size_width, kind_width] = self.table_columns(window);
         let folder = file.kind == EntryKind::Folder;
         let mut out = div()
             .id(("entry", i))
             .when(selected && self.tour.is_expected_folder(&file.path),|d|d.relative().children(self.tour.mark(tour::Step::Open,cx)))
-            .when(selected, |d| {
+            .when(selected && focused, |d| {
                 d.text_color(gpui::rgb(crate::appearance::selection_text()))
             })
             .flex()
@@ -649,9 +677,9 @@ impl FileManager {
             .overflow_hidden()
             .map(|d| {
                 if selected {
-                    d.filled_feedback(rgb(0x365b82))
+                    d.filled_feedback(gpui::rgb(crate::appearance::selection_color(focused)))
                 } else if !grid && i % 2 == 1 {
-                    d.filled_feedback(rgb(0x27272b))
+                    d.filled_feedback(rgb(Color::Stripe))
                 } else {
                     d.control_feedback()
                 }
@@ -680,7 +708,7 @@ impl FileManager {
                 .justify_center()
                 .gap(px(7.))
                 .child(self.thumbnail(&file, cx).map_or_else(
-                    || glyph(folder, false, 46.).into_any_element(),
+                    || self.list_entry_glyph(&file, 46.).into_any_element(),
                     |pic| {
                         gpui::img(pic)
                             .w(px(74.))
@@ -690,9 +718,16 @@ impl FileManager {
                     },
                 ))
                 .child(if changed {
-                    row().w(px(96.)).min_w_0().justify_center().gap(px(3.))
-                        .child(worker_change_dot(i,selected)).child(div().min_w_0().truncate().child(file.name.clone()))
-                } else { div().max_w(px(96.)).truncate().child(file.name.clone()) });
+                    row()
+                        .w(px(96.))
+                        .min_w_0()
+                        .justify_center()
+                        .gap(px(3.))
+                        .child(worker_change_dot(i, selected && focused))
+                        .child(div().min_w_0().truncate().child(file.name.clone()))
+                } else {
+                    div().max_w(px(96.)).truncate().child(file.name.clone())
+                });
         } else {
             out = out
                 .h(px(crate::appearance::row_height()))
@@ -704,9 +739,17 @@ impl FileManager {
                         .min_w_0()
                         .gap(px(7.))
                         .pr(px(8.))
-                        .child(glyph(folder, false, 19.))
-                        .child(div().min_w_0().when(!changed, |d|d.flex_1()).truncate().child(file.name.clone()))
-                        .when(changed,|r|r.child(worker_change_dot(i,selected)))
+                        .child(self.list_entry_glyph(&file, 19.))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .when(!changed, |d| d.flex_1())
+                                .truncate()
+                                .child(file.name.clone()),
+                        )
+                        .when(changed, |r| {
+                            r.child(worker_change_dot(i, selected && focused))
+                        })
                         .when(self.special.is_some(), |d| {
                             d.child(
                                 caption(
@@ -722,7 +765,7 @@ impl FileManager {
             if !self.compact(window) {
                 out = out.child(
                     caption(file.modified.map(date).unwrap_or_default())
-                        .when(selected, |d| {
+                        .when(selected && focused, |d| {
                             d.text_color(gpui::rgb(crate::appearance::selection_text()))
                         })
                         .w(px(date_width))
@@ -732,7 +775,7 @@ impl FileManager {
             }
             out = out.child(
                 caption(file.size_bytes.map(bytes).unwrap_or_else(|| "–".into()))
-                    .when(selected, |d| {
+                    .when(selected && focused, |d| {
                         d.text_color(gpui::rgb(crate::appearance::selection_text()))
                     })
                     .w(px(size_width))
@@ -744,7 +787,7 @@ impl FileManager {
             if !self.compact(window) {
                 out = out.child(
                     caption(kind_label(&file))
-                        .when(selected, |d| {
+                        .when(selected && focused, |d| {
                             d.text_color(gpui::rgb(crate::appearance::selection_text()))
                         })
                         .w(px(kind_width))
@@ -775,37 +818,6 @@ impl FileManager {
             .min_w_0()
             .h_full()
             .child(self.toolbar(cx));
-        if let Some(action) = &self.edits.action {
-            area =
-                area.child(
-                    row()
-                        .key_context("EntryName")
-                        .gap(px(7.))
-                        .p(px(8.))
-                        .child(action.label())
-                        .child(div().flex_1().child(Input::new(&self.edits.input)))
-                        .child(
-                            text_button(
-                                "confirm-name",
-                                if self.edits.busy {
-                                    "Working…"
-                                } else {
-                                    "Save"
-                                },
-                            )
-                            .on_click(cx.listener(|this, _, w, cx| this.submit_name(w, cx))),
-                        )
-                        .child(button("cancel-name", "Cancel", "close", false).on_click(
-                            cx.listener(|this, _, w, cx| {
-                                if !this.edits.busy {
-                                    this.edits.action = None;
-                                    this.focus.focus(w);
-                                    cx.notify()
-                                }
-                            }),
-                        )),
-                );
-        }
         if self.is_trash() {
             return self.trash_files(area, window, cx);
         }
@@ -905,9 +917,12 @@ impl FileManager {
                 .flex_1(),
             );
         }
-        area = area.child(list);
+        area = area.child(
+            list.relative()
+                .child(crate::controls::scrollbar(&self.scroll)),
+        );
         if let Some(error) = self.error.as_ref().or(self.operation_notice.as_ref()) {
-            area = area.child(caption(error.clone()).m(px(9.)).text_color(rgb(0xffa39f)))
+            area = area.child(caption(error.clone()).m(px(9.)).text_color(rgb(Color::DangerText)))
         }
         area.child(self.path_bar(window,cx))
     }
@@ -939,6 +954,16 @@ impl FileManager {
         );
         let mut body = column()
             .key_context("SearchFiles")
+            .on_action(cx.listener(|s, _: &search::NextMatch, _, cx| {
+                s.choose_search_result(cx);
+                cx.stop_propagation();
+            }))
+            .on_action(cx.listener(|s, _: &search::OpenMatch, w, cx| {
+                if let Some(target) = s.search.chosen.clone() {
+                    s.open_search_result(target, w, cx);
+                    cx.stop_propagation();
+                }
+            }))
             .flex_1()
             .min_h_0()
             .child(controls);
@@ -988,6 +1013,10 @@ impl FileManager {
                                 .gap(px(9.))
                                 .px(px(12.))
                                 .when(i % 2 == 1, |d| d.bg(rgb(CONTROL)))
+                                .when(this.search.chosen.as_ref() == Some(&target), |d| {
+                                    d.bg(gpui::rgb(crate::appearance::selection_color(true)))
+                                        .text_color(gpui::rgb(crate::appearance::selection_text()))
+                                })
                                 .control_feedback()
                                 .when(!chat, |d| d.child(glyph(dir, false, 18.)))
                                 .when(chat, |d| d.child(icon("chat", 18., BLUE)))
@@ -997,10 +1026,8 @@ impl FileManager {
                                         .child(div().truncate().child(hit.title.clone()))
                                         .child(caption(hit.detail.clone()).truncate()),
                                 )
-                                .on_click(cx.listener(move |this, _, w, cx| match &target {
-                                    HitTarget::Folder(path) => this.go(path.clone(), w, cx),
-                                    HitTarget::File(path) => cx.open_with_system(path),
-                                    HitTarget::Chat(id) => this.open_chat(id.clone(), w, cx),
+                                .on_click(cx.listener(move |this, _, w, cx| {
+                                    this.open_search_result(target.clone(), w, cx);
                                 }));
                             match menu_target {
                                 Some(path) => row
@@ -1019,6 +1046,7 @@ impl FileManager {
                         .collect()
                 }),
             )
+            .track_scroll(self.search.scroll.clone())
             .flex_1(),
         )
     }
@@ -1145,7 +1173,7 @@ impl FileManager {
                                     .px(px(2.))
                                     .rounded_full()
                                     .when(enabled, |d| d.justify_end())
-                                    .bg(rgb(if enabled { 0x3486d8 } else { ACTIVE }))
+                                    .bg(rgb(if enabled { Color::SwitchOn } else { ACTIVE }))
                                     .child(div().size(px(15.)).rounded_full().bg(rgb(TEXT))),
                             )
                             .when(!self.extras.templates_collapsed, |r| r.on_click(cx.listener(move |this, _, _, cx| {
@@ -1160,151 +1188,13 @@ impl FileManager {
         content
     }
 
-    fn agent_overview(&self, cx: &Context<Self>) -> Stateful<Div> {
-        let mut block = column()
-            .id("agent-overview")
-            .flex_1()
-            .w_full()
-            .min_h_0()
-            .overflow_y_scroll()
-            .p(px(12.))
-            .gap(px(9.));
-        let mut header = row()
-            .justify_between()
-            .child(div().font_weight(FontWeight::SEMIBOLD).child("Overview"))
-            .child(
-                button("overview-refresh", "Refresh Overview", "refresh", false)
-                    .on_click(cx.listener(|this, _, _, cx| this.read_overview(cx))),
-            );
-        if let Some(cursor) = self
-            .overview
-            .data
-            .as_ref()
-            .and_then(|d| {
-                d["cursor"]
-                    .as_str()
-                    .filter(|c| !c.is_empty() && d["seen"]["popover"].as_str() != Some(*c))
-            })
-            .map(str::to_owned)
-        {
-            header = header.child(text_button("mark-seen", "Mark Seen").on_click(
-                cx.listener(move |this, _, _, cx| this.mark_overview_seen(cursor.clone(), cx)),
-            ));
-        }
-        block = block.child(header);
-        if let Some(e) = &self.overview.error {
-            return block.child(caption(e.clone()));
-        }
-        let Some(data) = &self.overview.data else {
-            return block.child(caption("Loading…"));
-        };
-        let mut empty = true;
-        for (key, label) in [
-            ("needsYou", "Needs You"),
-            ("running", "Running"),
-            ("changes", "Recent Changes"),
-        ] {
-            let rows = data[key].as_array().map(Vec::as_slice).unwrap_or_default();
-            if !rows.is_empty() {
-                empty = false;
-                block = block.child(
-                    div()
-                        .mt(px(6.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(label),
-                );
-            }
-            for entry in rows {
-                if let Some(text) = entry["headline"].as_str() {
-                    block = block.child(
-                        column()
-                            .rounded_md()
-                            .p(px(8.))
-                            .bg(rgb(CONTROL))
-                            .child(text.to_owned())
-                            .child(caption(entry["at"].as_str().unwrap_or("").to_owned())),
-                    );
-                }
-            }
-        }
-        if empty {
-            block = block.child(caption("No recent activity"));
-        }
-        block
-    }
-    fn agent_header(&self, cx: &Context<Self>) -> Div {
-        let chats = self.chat.chats.clone();
-        let selected = chats.iter().find(|chat| chat.id == self.chat.id).cloned();
-        let view = cx.weak_entity();
-        row()
-            .w_full()
-            .h(px(44.))
-            .map(|pane| with_separator(pane, Placement::Bottom))
-            .px(px(10.))
-            .gap(px(8.))
-            .child(
-                div()
-                    .flex_1()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child("AmpleFile Agent"),
-            )
-            .child(
-                text_button(
-                    "toggle-overview",
-                    if self.overview.open {
-                        "Chat"
-                    } else {
-                        "Overview"
-                    },
-                )
-                .on_click(cx.listener(|this, _, _, cx| this.show_overview(cx))),
-            )
-            .child(self.attachment_menu(cx))
-            .child(
-                Button::new("agent-conversations")
-                    .compact()
-                    .label("Chats")
-                    .dropdown_menu(move |mut menu, _, _| {
-                        for chat in &chats {
-                            let id = chat.id.clone();
-                            let view = view.clone();
-                            menu = menu.item(
-                                gpui_component::menu::PopupMenuItem::new(chat.title.clone())
-                                    .on_click(move |_, w, cx| {
-                                        let _ = view.update(cx, |this, cx| {
-                                            this.open_chat(id.clone(), w, cx)
-                                        });
-                                    }),
-                            );
-                        }
-                        if let Some(chat) = selected.clone() {
-                            let view = view.clone();
-                            menu = menu.separator().item(
-                                gpui_component::menu::PopupMenuItem::new("Delete Chat").on_click(
-                                    move |_, w, cx| {
-                                        let _ = view.update(cx, |this, cx| {
-                                            this.delete_agent_chat(chat.id.clone(), w, cx);
-                                        });
-                                    },
-                                ),
-                            );
-                        }
-                        menu
-                    }),
-            )
-            .child(
-                button("agent-new-chat", "New Chat", "plus", false).on_click(cx.listener(
-                    |this, _, w, cx| {
-                        this.open_chat(format!("conversation-{}", Uuid::new_v4()), w, cx)
-                    },
-                )),
-            )
-    }
-    fn inspector(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let hint=self.composer_hint();
-        if self.chat.refs.placeholder!=hint {
-            self.chat.refs.placeholder=hint.clone();
-            self.chat.input.update(cx,|input,cx|input.set_placeholder(hint,window,cx));
+    pub(super) fn inspector(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let hint = self.composer_hint();
+        if self.chat.refs.placeholder != hint {
+            self.chat.refs.placeholder = hint.clone();
+            self.chat
+                .input
+                .update(cx, |input, cx| input.set_placeholder(hint, window, cx));
         }
         let frame = self.panel_motion.sample(Some(self.chat.tab), !self.extras.templates_collapsed, window);
         let tab = self.chat.tab;
@@ -1318,7 +1208,7 @@ impl FileManager {
             .flex_shrink_0()
             .h_full()
             .bg(rgb(INSPECT))
-            .map(|pane| with_separator(pane, Placement::Left))
+            .when(!self.agent, |pane| with_separator(pane, Placement::Left))
             .when(
                 !self.agent && self.folder.is_some() && tab != PanelTab::Chat,
                 |d| {
@@ -1332,15 +1222,46 @@ impl FileManager {
                     )
                 },
             )
-            .when(!self.agent && tab == PanelTab::Chat && self.chat.child.is_none(), |d| d.child(self.worker_chat_header(cx)))
-            .when(self.agent, |d| d.w_full().when(self.chat.child.is_none(),|d|d.child(self.agent_header(cx))));
-        if let Some(child)=self.selected_child().cloned().filter(|_|tab==PanelTab::Chat){
-            let parent=self.parent_chat_title(&child);
-            let depth=self.extras.branches.find(&child.folder,&child.parent).is_some();
-            view=view.child(row().h(px(38.)).px(px(8.)).gap(px(4.))
-                .child(Button::new("back-from-child").ghost().compact().child(icon("back",14.,MUTED)).label(parent)
-                .on_click(cx.listener(|v,_,w,cx|v.chat_back(w,cx)))))
-                .child(column().px(px(12.)).gap(px(3.)).child(div().font_weight(FontWeight::SEMIBOLD).child(child.title.clone())).child(caption(self.child_meta(&child))))
+            .when(
+                !self.agent && tab == PanelTab::Chat && self.chat.child.is_none(),
+                |d| d.child(self.worker_chat_header(cx)),
+            )
+            .when(self.agent, |d| d.w_full());
+        if let Some(child) = self
+            .selected_child()
+            .cloned()
+            .filter(|_| tab == PanelTab::Chat)
+        {
+            let parent = self.parent_chat_title(&child);
+            let depth = self
+                .extras
+                .branches
+                .find(&child.folder, &child.parent)
+                .is_some();
+            view = view
+                .when(!self.agent, |view| {
+                    view.child(
+                        row().h(px(38.)).px(px(8.)).gap(px(4.)).child(
+                            Button::new("back-from-child")
+                                .ghost()
+                                .compact()
+                                .child(icon("back", 14., MUTED))
+                                .label(parent)
+                                .on_click(cx.listener(|v, _, w, cx| v.chat_back(w, cx))),
+                        ),
+                    )
+                })
+                .child(
+                    column()
+                        .px(px(12.))
+                        .gap(px(3.))
+                        .when(!self.agent, |column| {
+                            column.child(
+                                div().font_weight(FontWeight::SEMIBOLD).child(child.title.clone()),
+                            )
+                        })
+                        .child(caption(self.child_meta(&child))),
+                )
                 .children(self.child_links(cx));
             if let Some((task,key))=&child.native {
                 let current=self.chat.turns.iter().find(|t|t.request.id==*task).and_then(|t|t.native_children.iter().find(|n|n.id==*key));
@@ -1354,10 +1275,11 @@ impl FileManager {
             }else{
                 view=view.child(self.transcript(window,cx)).children(self.question_cards(cx));
             }
-            return view.child(div().px(px(12.)).py(px(8.)).child(caption(if depth{"Follow up in the original Chat."}else{"Follow up in the parent Chat."})));
-        }
-        if self.agent && self.overview.open {
-            return view.child(self.agent_overview(cx));
+            return view.child(div().px(px(12.)).py(px(8.)).child(caption(if depth {
+                "Follow up in the original Chat."
+            } else {
+                "Follow up in the parent Chat."
+            })));
         }
         match tab {
             PanelTab::Info => {
@@ -1388,7 +1310,7 @@ impl FileManager {
                     .items_start()
                     .gap(px(8.))
                     .mx(px(12.))
-                    .child(caption(error.clone()).min_w_0().text_color(rgb(0xffa39f)))
+                    .child(caption(error.clone()).min_w_0().text_color(rgb(Color::DangerText)))
                     .child(
                         Button::new("dismiss-chat-notice")
                             .compact()
@@ -1408,7 +1330,14 @@ impl FileManager {
             return view.child(banner);
         }
         if connected {
-            let mut footer = column().relative().w_full().p(px(10.)).gap(px(6.));
+            let mut footer = column()
+                .relative()
+                .w_full()
+                .p(px(10.))
+                .gap(px(6.))
+                .when(self.agent, |footer| {
+                    footer.px(px(12.)).pb(px(3.)).gap(px(2.))
+                });
             if !self.agent && self.chat.tab == PanelTab::Info && !self.chat.has_message {
                 for (i, label) in self.suggested_requests().into_iter().enumerate() {
                     let prompt = label.clone();
@@ -1442,18 +1371,11 @@ impl Render for FileManager {
         if self.chat.tab == PanelTab::Chat {
             self.prepare_question_inputs(window, cx);
         }
-        self.sync_tour(window,cx);
+        self.sync_tour(window, cx);
+        self.prepare_agent_history();
         self.accessibility.update(self, window, cx);
         if self.agent {
-            return column()
-                .track_focus(&self.focus)
-                .on_action(|_: &crate::tabs::CloseTab, w, _| w.remove_window())
-                .size_full()
-                .bg(rgb(INSPECT))
-                .text_color(rgb(TEXT))
-                .font_family(crate::appearance::interface_family())
-                .text_size(px(crate::appearance::text_size() + 1.))
-                .child(self.inspector(window, cx));
+            return self.render_agent(window, cx);
         }
         let tour=self.tour_overlay(window,cx);
         if !self.panel {

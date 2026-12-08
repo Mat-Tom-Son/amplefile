@@ -1,4 +1,5 @@
 //! Rows, cells and code share the same shaped text used for selection and clicks.
+use crate::appearance::theme::Color;
 use super::document::Column;
 use super::*;
 use crate::appearance as style;
@@ -34,7 +35,7 @@ pub(super) fn flow(
                         div()
                             .absolute()
                             .left(px((indent - size * 1.3).max(0.)))
-                            .text_color(style::rgb(0xaaaab4))
+                            .text_color(style::rgb(Color::TextMuted))
                             .child(marker.clone()),
                     );
                 }
@@ -61,11 +62,11 @@ pub(super) fn flow(
                     .pr(px(7.))
                     .h(px(34.))
                     .cursor_default()
-                    .bg(style::rgb(0x2e2e33))
+                    .bg(style::rgb(Color::Button))
                     .border_b_1()
-                    .border_color(style::rgb(0x37373c))
+                    .border_color(style::rgb(Color::Border))
                     .text_size(px(style::text_size() * 0.85))
-                    .text_color(style::rgb(0xaaaab4))
+                    .text_color(style::rgb(Color::TextMuted))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(label.clone())
@@ -76,8 +77,8 @@ pub(super) fn flow(
                         .rounded(px(8.))
                         .overflow_hidden()
                         .border_1()
-                        .border_color(style::rgb(0x37373c))
-                        .bg(style::rgb(0x242428))
+                        .border_color(style::rgb(Color::Border))
+                        .bg(style::rgb(Color::Stripe))
                         .child(toolbar)
                         .child(
                             div()
@@ -95,7 +96,7 @@ pub(super) fn flow(
             Section::Quote(children) => div()
                 .pl(px(12.))
                 .border_l_2()
-                .border_color(style::rgb(0x487ca7))
+                .border_color(style::rgb(Color::QuoteBorder))
                 .child(flow(
                     children,
                     blocks,
@@ -103,7 +104,7 @@ pub(super) fn flow(
                     (width - 14.).max(1.),
                     copy_button,
                 )),
-            Section::Rule => div().h(px(1.)).bg(style::rgb(0x424247)),
+            Section::Rule => div().h(px(1.)).bg(style::rgb(Color::ProseRule)),
             Section::Table { rows, columns } => table(rows, columns, text, width),
             Section::EmbeddedImage(image) => div().child(
                 gpui::img(image.clone())
@@ -140,9 +141,9 @@ fn table(
         let mut line = div()
             .flex()
             .items_start()
-            .when(row_index == 0, |d| d.bg(style::rgb(0x2e2e33)))
+            .when(row_index == 0, |d| d.bg(style::rgb(Color::Button)))
             .when(row_index > 0, |d| {
-                d.border_t_1().border_color(style::rgb(0x37373c))
+                d.border_t_1().border_color(style::rgb(Color::Border))
             });
         for (j, _) in row.clone().enumerate() {
             let cell = div()
@@ -169,7 +170,7 @@ fn table(
         .overflow_hidden()
         .rounded(px(8.))
         .border_1()
-        .border_color(style::rgb(0x37373c))
+        .border_color(style::rgb(Color::Border))
         .child(
             div()
                 .id(("markdown-table", first))

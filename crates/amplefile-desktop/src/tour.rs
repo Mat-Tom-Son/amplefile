@@ -2,7 +2,6 @@
 mod providers;
 mod render;
 use super::*;
-use crate::appearance::rgb;
 use crate::settings::harness_setup::{self, ProviderSurface};
 use amplefile_engine::{
     Harness, HarnessModels, ModelChoice, SetupAction, SetupPhase, SetupRequest,
@@ -400,7 +399,7 @@ impl FileManager {
         if self.tour.step.is_none() && !s.done && owner.is_none() && w.is_window_active() {
             self.begin_tour(w, cx);
         }
-        if self.tour.creating && self.edits.action.is_none() && !self.edits.busy {
+        if self.tour.creating && !self.edits.is_open() && !self.edits.busy {
             self.tour.creating = false;
             if let Some(f) = self.folder.as_ref() {
                 self.tour.target = Some(f.root.clone());

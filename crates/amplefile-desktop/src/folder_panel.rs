@@ -23,10 +23,7 @@ impl FolderStyle {
             .or_else(|| value["color"].as_str());
         // Released Connected Folders without an explicit color keep the
         // same named palette entry when they move between devices.
-        let palette = [
-            0x60646c, 0xce2c31, 0xcc4e00, 0xab6400, 0x5c7c2e, 0x1a7f37, 0x0e7490, 0x0d74ce,
-            0x6550b9, 0x953ea3, 0xc2298a, 0x815e46,
-        ];
+        let palette = crate::appearance::theme::FOLDER_DEFAULT_COLORS;
         let hash = id.encode_utf16().fold(0u32, |hash, ch| {
             hash.wrapping_mul(31).wrapping_add(u32::from(ch))
         });
@@ -95,8 +92,12 @@ impl FileManager {
     }
 
     pub fn read_sidebar_chats(&mut self, force: bool, cx: &mut Context<Self>) {
-        let roots = self
-            .folders
+        let folders = if self.agent {
+            Vec::new()
+        } else {
+            self.folders.clone()
+        };
+        let roots = folders
             .iter()
             .map(|f| (f.id.clone(), f.root.clone()))
             .collect::<Vec<_>>();
@@ -115,8 +116,7 @@ impl FileManager {
         self.extras.last = Some(Instant::now());
         self.extras.scan += 1;
         let scan = self.extras.scan;
-        let folders = self.folders.clone();
-        let current_folder=self.folder.as_ref().map(|f|f.id.clone());
+        let current_folder = self.folder.as_ref().map(|f| f.id.clone());
         let state = self.state.clone();
         let agent=self.agent;
         let need_watch=self.extras.branches.watcher.is_none();
@@ -206,7 +206,10 @@ impl FileManager {
                         for child in &mut branches{
                             if let Some(r)=rows.iter().find(|r|r.folder.id==child.folder && r.chat.id==child.chat && r.chat.title!="New Chat"){child.title=r.chat.title.clone();}
                         }
-                        this.extras.branches.rows=branches;
+                        if this.extras.branches.rows != branches {
+                            this.extras.branches.rows = branches;
+                            this.invalidate_agent_history();
+                        }
                     }
                     rows.retain(|r|this.extras.branches.find(&r.folder.id,&r.chat.id).is_none());
                     this.extras.chats = rows;

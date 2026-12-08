@@ -261,11 +261,7 @@ pub fn entry_menu(
                         w,
                         cx,
                     ),
-                    Trash => this.window_action(
-                        amplefile_host::WindowAction::Trash { paths: selected },
-                        w,
-                        cx,
-                    ),
+                    Trash => this.request_trash(selected, w, cx),
                 }
             });
         }))

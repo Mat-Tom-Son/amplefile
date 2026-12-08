@@ -1,4 +1,5 @@
 //! One phase description serves the Info tile and Customize status.
+use crate::appearance::theme::Color;
 use amplefile_core::SmartSearchStatus;
 
 #[derive(Clone, Copy)]
@@ -50,12 +51,12 @@ impl Phase {
     pub(super) fn mark(self) -> gpui::Div {
         use gpui::{ParentElement, Styled, div, px};
         let (text, color) = match self {
-            Self::Off => ("⊖", 0x9696a0),
-            Self::Waiting | Self::Pending => ("◷", 0xf0bd62),
-            Self::Reading => ("◌", 0xf0bd62),
-            Self::Paused => ("⏸", 0xf0bd62),
-            Self::Unavailable => ("⊗", 0xeb847c),
-            Self::Ready => ("✓", 0x85ca91),
+            Self::Off => ("⊖", Color::TextMuted),
+            Self::Waiting | Self::Pending => ("◷", Color::WarningText),
+            Self::Reading => ("◌", Color::WarningText),
+            Self::Paused => ("⏸", Color::WarningText),
+            Self::Unavailable => ("⊗", Color::DangerText),
+            Self::Ready => ("✓", Color::SuccessText),
         };
         div()
             .text_color(crate::appearance::rgb(color))

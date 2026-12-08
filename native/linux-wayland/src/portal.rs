@@ -11,7 +11,7 @@ use ashpd::desktop::{
     PersistMode, Session,
 };
 use futures_util::StreamExt;
-use std::{sync::Arc, time::Duration};
+use std::{future::Future, sync::Arc, time::Duration};
 use tokio::sync::{oneshot, watch};
 
 // GNOME and KDE expose the same typed methods/signals under separate names.
@@ -133,7 +133,7 @@ impl SharedScreen {
         let session = Arc::new(remote.create_session(Default::default()).await?);
         let watched = session.clone();
         let (closed_sender, closed) = watch::channel(false);
-        let lock_sender = closed_sender.clone();
+        let portal_closed = closed_sender.clone();
         let (subscribed, ready) = oneshot::channel();
         // ASHPD's signal stream borrows Session. A scoped watcher owns an Arc
         // and subscribes before Start; no self-reference or unsafe lifetime.
@@ -150,7 +150,7 @@ impl SharedScreen {
             };
             let mut stream = std::pin::pin!(stream);
             stream.next().await;
-            closed_sender.send_replace(true);
+            portal_closed.send_replace(true);
         });
         ready
             .await
@@ -169,21 +169,17 @@ impl SharedScreen {
             alive: true,
         };
         let connection = remote.connection().clone();
-        let (lock_ready, lock_subscribed) = oneshot::channel();
         // Electron does not emit lock-screen on every Linux desktop. The
         // selected desktop's native session service is therefore mandatory.
-        screen.watchers.push(tokio::spawn(async move {
-            monitor_screen_lock(&connection, lock_service, lock_ready).await;
-            lock_sender.send_replace(true);
-        }));
-        if let Err(error) = lock_subscribed
-            .await
-            .context("Screen-lock monitor ended")
-            .and_then(|r| r)
-        {
-            screen.close().await.ok();
-            return Err(error.context("Desktop screen-lock monitoring is unavailable"));
-        }
+        screen
+            .monitor_lifetime(
+                closed_sender,
+                move |ready| async move {
+                    monitor_screen_lock(&connection, lock_service, ready).await;
+                },
+                zbus::Connection::system(),
+            )
+            .await?;
         let mut revoked = screen.closed.clone();
         let operation = async {
             remote
@@ -270,6 +266,46 @@ impl SharedScreen {
         Ok(screen)
     }
 
+    async fn monitor_lifetime<F: Future<Output = ()> + Send + 'static>(
+        &mut self,
+        revoked: watch::Sender<bool>,
+        lock: impl FnOnce(oneshot::Sender<Result<()>>) -> F,
+        system_bus: impl Future<Output = zbus::Result<zbus::Connection>> + Send + 'static,
+    ) -> Result<()> {
+        let lock = self.watch_revocation(revoked.clone(), lock);
+        let sleep = self.watch_revocation(revoked, |ready| {
+            crate::session_lock::monitor_sleep(system_bus, ready)
+        });
+        let result = async {
+            lock.await
+                .context("Lock monitor ended")?
+                .context("Desktop lock monitoring is unavailable")?;
+            sleep
+                .await
+                .context("Sleep monitor ended")?
+                .context("Desktop sleep monitoring is unavailable")
+        }
+        .await;
+        if result.is_err() {
+            self.close().await.ok();
+        }
+        result
+    }
+
+    fn watch_revocation<F: Future<Output = ()> + Send + 'static>(
+        &mut self,
+        revoked: watch::Sender<bool>,
+        connect: impl FnOnce(oneshot::Sender<Result<()>>) -> F,
+    ) -> oneshot::Receiver<Result<()>> {
+        let (ready, subscribed) = oneshot::channel();
+        let monitor = connect(ready);
+        self.watchers.push(tokio::spawn(async move {
+            monitor.await;
+            revoked.send_replace(true);
+        }));
+        subscribed
+    }
+
     pub fn closed_signal(&self) -> watch::Receiver<bool> {
         self.closed.clone()
     }
@@ -324,19 +360,13 @@ impl SharedScreen {
             devices: 0,
             alive: true,
         };
-        let (lock_ready, lock_subscribed) = oneshot::channel();
-        screen.watchers.push(tokio::spawn(async move {
-            crate::session_lock::monitor_logind(lock_ready).await;
-            closed_sender.send_replace(true);
-        }));
-        if let Err(error) = lock_subscribed
-            .await
-            .context("Lock monitor ended")
-            .and_then(|r| r)
-        {
-            screen.close().await.ok();
-            return Err(error.context("Desktop lock monitoring is unavailable"));
-        }
+        screen
+            .monitor_lifetime(
+                closed_sender,
+                crate::session_lock::monitor_logind,
+                zbus::Connection::system(),
+            )
+            .await?;
         let mut revoked = screen.closed.clone();
         let operation = async {
             cast.select_sources(
@@ -616,6 +646,17 @@ mod tests {
                     .unwrap()
             }
         }
+        async fn serve_sleep(&self) -> zbus::Connection {
+            zbus::connection::Builder::address(self.address.as_str())
+                .unwrap()
+                .name("org.freedesktop.login1")
+                .unwrap()
+                .serve_at("/org/freedesktop/login1", LoginManager)
+                .unwrap()
+                .build()
+                .await
+                .unwrap()
+        }
     }
     impl Drop for TestBus {
         fn drop(&mut self) {
@@ -638,6 +679,80 @@ mod tests {
     impl KdeLock {
         fn get_active(&self) -> bool {
             self.0.load(Ordering::SeqCst)
+        }
+    }
+    struct LoginManager;
+    #[zbus::interface(name = "org.freedesktop.login1.Manager")]
+    impl LoginManager {
+        #[zbus(property)]
+        fn preparing_for_sleep(&self) -> bool {
+            false
+        }
+    }
+
+    #[tokio::test]
+    async fn desktop_lock_and_both_sleep_edges_invalidate_the_active_screen() {
+        // All inputs come from the isolated D-Bus daemon. Each run creates a
+        // live SharedScreen with the same monitors as the normal portal path.
+        for event in [None, Some(true), Some(false)] {
+            let bus = TestBus::new();
+            let desktop = bus.serve(GNOME_LOCK, false).await;
+            let logind = bus.serve_sleep().await;
+            let lock_bus = bus.connection().await;
+            let sleep_bus = bus.connection().await;
+            let (revoked, closed) = watch::channel(false);
+            let mut screen = SharedScreen {
+                session: None,
+                cast_session: None,
+                closed,
+                watchers: Vec::new(),
+                capture: None,
+                input: None,
+                mapping_id: None,
+                logical_size: None,
+                logical_position: None,
+                devices: 3,
+                alive: true,
+            };
+            tokio::time::timeout(Duration::from_secs(3), screen.monitor_lifetime(
+                revoked,
+                move |ready| async move { monitor_screen_lock(&lock_bus, GNOME_LOCK, ready).await },
+                async { Ok(sleep_bus) },
+            )).await.unwrap().unwrap();
+            screen.check().unwrap();
+            let mut closure = screen.closed_signal();
+            match event {
+                None => desktop
+                    .emit_signal(
+                        None::<&str>,
+                        GNOME_LOCK.path,
+                        GNOME_LOCK.name,
+                        "ActiveChanged",
+                        &(true,),
+                    )
+                    .await
+                    .unwrap(),
+                Some(edge) => logind
+                    .emit_signal(
+                        None::<&str>,
+                        "/org/freedesktop/login1",
+                        "org.freedesktop.login1.Manager",
+                        "PrepareForSleep",
+                        &(edge,),
+                    )
+                    .await
+                    .unwrap(),
+            }
+            tokio::time::timeout(Duration::from_secs(3), closure.changed())
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(*closure.borrow());
+            assert_eq!(
+                screen.frame().await.err().unwrap().to_string(),
+                "Desktop sharing ended; start a new sharing session"
+            );
+            assert!(screen.check().is_err());
         }
     }
     // Launched only by the private bus's generated activation files. It never

@@ -1,6 +1,7 @@
 use super::*;
+use crate::appearance::theme::Color;
 use crate::{appearance::rgb, controls::Button, views::caption};
-use amplefile_engine::WorkFile;
+use amplefile_engine::{WorkFile, WorkPlacement};
 use amplefile_host::HostClient;
 use gpui::{Div, Stateful, div};
 use gpui_component::Disableable;
@@ -38,6 +39,7 @@ impl FileManager {
             && work.checklist.is_empty()
             && work.children.is_empty()
             && work.files.is_empty()
+            && work.placements.is_empty()
             && summary.is_none()
         {
             return None;
@@ -54,7 +56,14 @@ impl FileManager {
             .mb(px(6.))
             .p(px(9.))
             .rounded(px(8.))
-            .bg(rgb(0x29292d))
+            .bg(rgb(Color::Stripe))
+            .children(
+                self.agent
+                    .then(|| agent_placement_labels(work))
+                    .into_iter()
+                    .flatten()
+                    .map(caption),
+            )
             .child(
                 div()
                     .flex()
@@ -95,22 +104,26 @@ impl FileManager {
                 caption(format!("{mark}  {}", item.text))
             }));
         if !work.children.is_empty() {
-            let label = if work.children.len() == 1 {
-                "Work Across Another Worker".into()
+            if self.agent {
+                card = card.child(caption("Delegated Work"));
             } else {
-                format!("Work Across {} Workers", work.children.len())
-            };
-            card = card.child(
-                Button::new("cross-worker-details")
-                    .compact()
-                    .ghost()
-                    .label(label)
-                    .on_click(cx.listener(|v, _, _, cx| {
-                        v.chat.questions.show_children = !v.chat.questions.show_children;
-                        cx.notify();
-                    })),
-            );
-            if self.chat.questions.show_children {
+                let label = if work.children.len() == 1 {
+                    "Work Across Another Worker".into()
+                } else {
+                    format!("Work Across {} Workers", work.children.len())
+                };
+                card = card.child(
+                    Button::new("cross-worker-details")
+                        .compact()
+                        .ghost()
+                        .label(label)
+                        .on_click(cx.listener(|v, _, _, cx| {
+                            v.chat.questions.show_children = !v.chat.questions.show_children;
+                            cx.notify();
+                        })),
+                );
+            }
+            if self.agent || self.chat.questions.show_children {
                 card = card.children(
                     work.children
                         .iter()
@@ -135,7 +148,7 @@ impl FileManager {
         Some(card)
     }
 
-    fn open_work_file(&mut self, file: WorkFile, cx: &mut Context<Self>) {
+    pub(super) fn open_work_file(&mut self, file: WorkFile, cx: &mut Context<Self>) {
         let Some(folder) = self
             .folders
             .iter()
@@ -215,4 +228,30 @@ impl FileManager {
         .detach();
         cx.notify();
     }
+}
+
+/// The popover shows placements before the durable work details and result files.
+pub(super) fn agent_placement_labels(work: &amplefile_engine::ChatWork) -> Vec<String> {
+    if work.placements.is_empty() {
+        return Vec::new();
+    }
+    std::iter::once("Files and Connected Folders".to_owned())
+        .chain(work.placements.iter().map(|item| match item {
+            WorkPlacement::Copied { name, destination } => {
+                format!("Copied {name} to {destination}")
+            }
+            WorkPlacement::Connected {
+                name: Some(name),
+                destination,
+            } => {
+                format!("Connected {name} as {destination}")
+            }
+            WorkPlacement::Connected {
+                name: None,
+                destination,
+            } => format!("Connected {destination}"),
+            WorkPlacement::Created(name) => format!("Created {name}"),
+            WorkPlacement::Unrecorded(name) => format!("{name} · No recorded placement"),
+        }))
+        .collect()
 }

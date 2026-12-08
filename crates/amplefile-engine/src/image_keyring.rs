@@ -236,11 +236,75 @@ mod native {
     }
 }
 
-pub(crate) fn get(state: &Path, provider: &str) -> io::Result<Option<String>> {
-    native::read(state, provider)
+#[derive(Clone, Copy, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Slot {
+    Native,
+    #[cfg(target_os = "linux")]
+    KWallet,
+    Removed,
 }
+
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum SavedSlot {
+    Legacy(bool),
+    Slot(Slot),
+}
+
+pub(crate) fn marker(state: &Path, provider: &str) -> std::path::PathBuf {
+    state
+        .join("native-engine-v1")
+        .join(format!("image-key-{provider}.json"))
+}
+
+pub(crate) fn slot(state: &Path, provider: &str) -> io::Result<Option<Slot>> {
+    match std::fs::read(marker(state, provider)) {
+        Ok(bytes) => Ok(Some(match serde_json::from_slice(&bytes)? {
+            SavedSlot::Legacy(true) => Slot::Native,
+            SavedSlot::Legacy(false) => Slot::Removed,
+            SavedSlot::Slot(slot) => slot,
+        })),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+pub(crate) fn get(state: &Path, provider: &str) -> io::Result<Option<Zeroizing<String>>> {
+    match slot(state, provider)? {
+        Some(Slot::Native) => native::read(state, provider).map(|key| key.map(Zeroizing::new)),
+        #[cfg(target_os = "linux")]
+        Some(Slot::KWallet) => kwallet::read(&account(state, provider)),
+        None | Some(Slot::Removed) => Ok(None),
+    }
+}
+
 pub(crate) fn set(state: &Path, provider: &str, value: Option<&str>) -> io::Result<()> {
-    native::write(state, provider, value)
+    let current = slot(state, provider)?;
+    let next = match current {
+        Some(Slot::Native) => {
+            native::write(state, provider, value)?;
+            Slot::Native
+        }
+        #[cfg(target_os = "linux")]
+        Some(Slot::KWallet) => {
+            kwallet::write(&account(state, provider), value)?;
+            Slot::KWallet
+        }
+        _ if value.is_some() => match native::write(state, provider, value) {
+            Ok(()) => Slot::Native,
+            #[cfg(target_os = "linux")]
+            Err(secret_service) => {
+                kwallet::write(&account(state, provider), value).map_err(|_| secret_service)?;
+                Slot::KWallet
+            }
+            #[cfg(not(target_os = "linux"))]
+            Err(error) => return Err(error),
+        },
+        _ => Slot::Removed,
+    };
+    let next = if value.is_none() { Slot::Removed } else { next };
+    crate::store::atomic(&marker(state, provider), &serde_json::to_vec(&next)?)
 }
 
 #[cfg(all(test, target_os = "linux"))]

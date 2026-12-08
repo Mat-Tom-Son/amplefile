@@ -123,7 +123,7 @@ fn antigravity_install(root: &Path) -> Option<PathBuf> {
     }
     bin(p)
 }
-fn executable_from(root: &Path, h: Harness) -> Option<PathBuf> {
+pub(crate) fn executable_from(root: &Path, h: Harness) -> Option<PathBuf> {
     let entry = settings(root, h);
     if entry["enabled"] == false {
         return None;

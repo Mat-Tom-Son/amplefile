@@ -1,4 +1,5 @@
 use super::*;
+use crate::appearance::theme::Color;
 use crate::connected_folder_icons::{self as catalog, Icon, PAGE_SIZE};
 use gpui::SharedString;
 use gpui_component::{Disableable as _, Selectable as _, h_flex, v_flex};
@@ -93,7 +94,12 @@ impl Picker {
                     .tooltip(icon.label.clone())
                     .selected(active)
                     .disabled(view.busy)
-                    .child(catalog::glyph(&icon.name, active, 20., 0xf1f1f3))
+                    .child(catalog::glyph(
+                        &icon.name,
+                        active,
+                        20.,
+                        crate::appearance::rgb(Color::Text),
+                    ))
                     .on_click(cx.listener(move |view, _, w, cx| view.set_icon(&icon.name, w, cx))),
             );
         }

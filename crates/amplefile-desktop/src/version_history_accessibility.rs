@@ -4,7 +4,7 @@ use crate::version_history::{
     HistoryDialog, RESTORE_DETAIL, VersionHistory, source_label, version_date,
 };
 use amplefile_core::EntryKind;
-use gpui::SharedString;
+use gpui::{EntityId, SharedString};
 
 #[derive(Clone, Hash, PartialEq, Eq)]
 pub(super) enum Control {
@@ -37,6 +37,7 @@ pub(super) fn selected_file(view: &FileManager) -> Option<&Path> {
 }
 
 pub(super) fn dialog(
+    owner: EntityId,
     history: HistoryDialog,
     title: SharedString,
     tree: &mut Contents,
@@ -61,23 +62,29 @@ pub(super) fn dialog(
                 if let Some(notice) = &history.notice {
                     tree.text(&mut dialog, "versions-notice", notice.clone());
                     if history.undo.is_some() && !history.busy {
-                        button(tree, &mut dialog, "Undo", Control::Undo);
+                        button(owner, tree, &mut dialog, "Undo", Control::Undo);
                     }
                 }
                 if let Some(version) = &history.comparison_version {
-                    comparison(history, version, tree, &mut dialog);
+                    comparison(owner, history, version, tree, &mut dialog);
                 } else {
-                    versions(history, tree, &mut dialog);
+                    versions(owner, history, tree, &mut dialog);
                 }
                 if !history.busy {
-                    button(tree, &mut dialog, "Close Version History", Control::Close);
+                    button(
+                        owner,
+                        tree,
+                        &mut dialog,
+                        "Close Version History",
+                        Control::Close,
+                    );
                 }
             }
         }
-        HistoryDialog::Restore => {
+        HistoryDialog::Restore(_) => {
             tree.text(&mut dialog, "restore-version-detail", RESTORE_DETAIL);
-            button(tree, &mut dialog, "Cancel", Control::Close);
-            button(tree, &mut dialog, "Restore", Control::AcceptRestore);
+            button(owner, tree, &mut dialog, "Cancel", Control::Close);
+            button(owner, tree, &mut dialog, "Restore", Control::AcceptRestore);
         }
     }
     let key = id(("version-dialog", title.as_str()));
@@ -86,7 +93,7 @@ pub(super) fn dialog(
     tree.rows.push((key, dialog));
 }
 
-fn versions(history: &VersionHistory, tree: &mut Contents, dialog: &mut Node) {
+fn versions(owner: EntityId, history: &VersionHistory, tree: &mut Contents, dialog: &mut Node) {
     let versions = match &history.versions {
         None => return tree.text(dialog, "version-list-status", "Loading versions"),
         Some(Err(error)) => {
@@ -95,7 +102,7 @@ fn versions(history: &VersionHistory, tree: &mut Contents, dialog: &mut Node) {
                 "version-list-status",
                 format!("Couldn’t load versions. {error}"),
             );
-            return button(tree, dialog, "Try Again", Control::RetryVersions);
+            return button(owner, tree, dialog, "Try Again", Control::RetryVersions);
         }
         Some(Ok(versions)) if versions.is_empty() => {
             return tree.text(dialog, "version-list-status", "No saved versions.");
@@ -116,12 +123,14 @@ fn versions(history: &VersionHistory, tree: &mut Contents, dialog: &mut Node) {
         );
         if !history.busy {
             button(
+                owner,
                 tree,
                 dialog,
                 format!("Compare version from {date}"),
                 Control::Compare(checkpoint.clone()),
             );
             button(
+                owner,
                 tree,
                 dialog,
                 format!("Restore version from {date}"),
@@ -132,6 +141,7 @@ fn versions(history: &VersionHistory, tree: &mut Contents, dialog: &mut Node) {
 }
 
 fn comparison(
+    owner: EntityId,
     history: &VersionHistory,
     version: &amplefile_core::FileVersion,
     tree: &mut Contents,
@@ -139,7 +149,7 @@ fn comparison(
 ) {
     let mut section = Node::new(Role::Group);
     section.set_label("Compare Versions");
-    button(tree, &mut section, "Back to Versions", Control::Back);
+    button(owner, tree, &mut section, "Back to Versions", Control::Back);
     tree.text(
         &mut section,
         "version-source",
@@ -163,7 +173,7 @@ fn comparison(
                 &mut targets,
                 Role::RadioButton,
                 label,
-                Target::VersionHistory(Control::Target(checkpoint)),
+                Target::VersionHistory(owner, Control::Target(checkpoint)),
                 &[Action::Click],
             );
             node.set_toggled(if chosen {
@@ -182,14 +192,26 @@ fn comparison(
         None => tree.text(&mut section, "compare-status", "Comparing Versions…"),
         Some(Err(error)) => {
             tree.text(&mut section, "compare-status", error.to_string());
-            button(tree, &mut section, "Try Again", Control::CompareAgain);
+            button(
+                owner,
+                tree,
+                &mut section,
+                "Try Again",
+                Control::CompareAgain,
+            );
         }
         Some(Ok(result)) => {
             let saved_target = history.comparison_target.is_some();
             for (i, line) in result.result_lines(saved_target).into_iter().enumerate() {
                 tree.text(&mut section, ("comparison-result", i), line);
             }
-            button(tree, &mut section, "Compare Again", Control::CompareAgain);
+            button(
+                owner,
+                tree,
+                &mut section,
+                "Compare Again",
+                Control::CompareAgain,
+            );
             let range = visible_rows(&history.diff_scroll, result.row_count(), DIFF_VIEW_ROWS);
             let start = range.start;
             let end = range.end;
@@ -198,6 +220,7 @@ fn comparison(
             }
             if start > 0 {
                 button(
+                    owner,
                     tree,
                     &mut section,
                     "Previous Difference Lines",
@@ -206,6 +229,7 @@ fn comparison(
             }
             if end < result.row_count() {
                 button(
+                    owner,
                     tree,
                     &mut section,
                     "Next Difference Lines",
@@ -216,7 +240,7 @@ fn comparison(
                 &mut section,
                 Role::DisclosureTriangle,
                 "Technical Details",
-                Target::VersionHistory(Control::Technical),
+                Target::VersionHistory(owner, Control::Technical),
                 &[Action::Click],
             );
             details.set_expanded(history.technical);
@@ -231,7 +255,7 @@ fn comparison(
                         &mut section,
                         Role::DisclosureTriangle,
                         label,
-                        Target::VersionHistory(Control::Text(source)),
+                        Target::VersionHistory(owner, Control::Text(source)),
                         &[Action::Click],
                     );
                     control.set_expanded(scroll.is_some());
@@ -245,6 +269,7 @@ fn comparison(
                         }
                         if start > 0 {
                             button(
+                                owner,
                                 tree,
                                 &mut section,
                                 format!("Previous Lines in {label}"),
@@ -253,6 +278,7 @@ fn comparison(
                         }
                         if end < text.row_count() {
                             button(
+                                owner,
                                 tree,
                                 &mut section,
                                 format!("Next Lines in {label}"),
@@ -269,8 +295,14 @@ fn comparison(
     tree.rows.push((key, section));
 }
 
-fn button(tree: &mut Contents, parent: &mut Node, label: impl Into<Box<str>>, control: Control) {
-    tree.button(parent, label, Target::VersionHistory(control));
+fn button(
+    owner: EntityId,
+    tree: &mut Contents,
+    parent: &mut Node,
+    label: impl Into<Box<str>>,
+    control: Control,
+) {
+    tree.button(parent, label, Target::VersionHistory(owner, control));
 }
 
 fn visible_rows(
@@ -288,21 +320,28 @@ fn visible_rows(
     start..(start + page).min(count)
 }
 
-pub(super) fn act(control: Control, w: &mut Window, cx: &mut App) {
+pub(super) fn act(owner: EntityId, control: Control, w: &mut Window, cx: &mut App) {
     use Control::*;
-    let Some((history, _)) = crate::dialog::current_history(w, cx) else {
+    let Some((active, history, _)) = crate::dialog::current_history(w, cx) else {
         return;
     };
+    if active != owner {
+        return;
+    }
     match (history, control) {
-        (HistoryDialog::Restore, AcceptRestore) => crate::dialog::accept_history(w, cx),
-        (HistoryDialog::Restore, Close) => crate::dialog::close(w, cx),
+        (HistoryDialog::Restore(confirmation), AcceptRestore) => {
+            crate::dialog::accept_history(confirmation.entity_id(), w, cx)
+        }
+        (HistoryDialog::Restore(confirmation), Close) => {
+            crate::dialog::close_owned(confirmation.entity_id(), w, cx)
+        }
         (HistoryDialog::Versions(view), control) => {
             let _ = view.update(cx, |history, cx| {
                 if history.busy {
                     return;
                 }
                 match control {
-                    Close => crate::dialog::close(w, cx),
+                    Close => crate::dialog::close_owned(cx.entity_id(), w, cx),
                     Back => {
                         history.back_to_versions(cx);
                     }

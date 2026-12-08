@@ -1,6 +1,6 @@
 //! Public Automation records are bounded projections of the scheduler and
 //! declaration. The same fields are consumed by Settings and CLI callers.
-use super::{Automations, State, millis, not_found, referenced, stamp};
+use super::{Automations, State, not_found, referenced, stamp};
 use amplefile_core::Registry;
 use serde_json::{Value, json};
 use std::io;
@@ -50,11 +50,59 @@ impl Automations {
         let state = crate::lock(&self.inner.state);
         Ok(rows.iter().map(|row| projection(row, &state)).collect())
     }
+    pub fn settings_summaries(&self) -> io::Result<Vec<Value>> {
+        let rows = self.list()?;
+        let last_runs = self.last_settled_runs();
+        let mut catalog = None;
+        Ok(rows
+            .iter()
+            .map(|row| {
+                let mut projected = projection(row, &crate::lock(&self.inner.state));
+                if let Some(last) = row["declaration"]["id"]
+                    .as_str()
+                    .and_then(|id| last_runs.get(id))
+                {
+                    projected["lastRun"] = last.clone();
+                }
+                if row["health"] == "enabled"
+                    && Self::pinned_models(&row["declaration"]).next().is_some()
+                {
+                    let catalog =
+                        catalog.get_or_insert_with(|| self.inner.engine.model_catalog(false));
+                    if let Err(problem) = Self::check_models(&row["declaration"], catalog) {
+                        projected["modelProblem"] = problem.to_string().into();
+                    }
+                }
+                projected
+            })
+            .collect())
+    }
+    /// Use the run index populated on startup and when the Engine records a
+    /// receipt. One pass gives every row its latest terminal run without I/O.
+    fn last_settled_runs(&self) -> std::collections::HashMap<String, Value> {
+        let receipts = crate::lock(&self.inner.runs);
+        let mut latest: std::collections::HashMap<String, Value> = Default::default();
+        for run in receipts.values().filter(|run| run["outcome"] != "accepted") {
+            let Some(id) = run["automationId"].as_str() else {
+                continue;
+            };
+            let Some(start) = run["startedAt"].as_str().or_else(|| run["at"].as_str()) else {
+                continue;
+            };
+            let value = latest.entry(id.to_owned()).or_insert(Value::Null);
+            if value["startedAt"].as_str().is_none_or(|old| old < start) {
+                *value =
+                    json!({"startedAt":start,"outcome":run["outcome"],"partial":run["partial"]});
+            }
+        }
+        latest
+    }
+
     pub fn details(&self, id: &str) -> io::Result<Value> {
         let row = self.show(id)?;
         let mut value = projection(&row, &crate::lock(&self.inner.state));
         if row["health"] == "enabled"
-            && let Err(error) = self.check_models(&row["declaration"])
+            && let Err(error) = self.preflight_models(&row["declaration"])
         {
             value["modelProblem"] = error.to_string().into();
         }
@@ -99,6 +147,17 @@ impl Automations {
             .find(|(_, a)| a.automation == id)
             .map(|(k, _)| k.clone())
     }
+    pub fn next_scheduled_run(&self, id: &str) -> Option<String> {
+        let state = crate::lock(&self.inner.state);
+        let row = super::record(&state.file, id).ok()?;
+        next_run(row)
+    }
+    /// Ephemeral status for the desktop inspector. Reading it performs no scan.
+    pub fn file_watch_status(&self, id: &str) -> Option<Value> {
+        let state = crate::lock(&self.inner.state);
+        let row = super::record(&state.file, id).ok()?;
+        projection(row, &state).get("fileWatch").cloned()
+    }
     pub fn status_view(&self, id: &str, run: &str) -> io::Result<Value> {
         let row = self.run_status(run)?;
         if row["automationId"] != id {
@@ -138,17 +197,10 @@ fn projection(row: &Value, state: &State) -> Value {
         return view;
     }
     let trigger = &row["declaration"]["trigger"];
-    match trigger["kind"].as_str() {
-        Some("at") => view["nextScheduledAt"] = trigger["at"].clone(),
-        Some("interval") => {
-            if let (Some(last), Some(minutes)) = (
-                millis(&row["lastScheduledAt"]),
-                trigger["intervalMinutes"].as_u64(),
-            ) {
-                view["nextScheduledAt"] = stamp(last + minutes * 60_000).into();
-            }
-        }
-        Some("files-changed") => {
+    if let Some(next) = next_run(row) {
+        view["nextScheduledAt"] = next.into();
+    }
+    if trigger["kind"] == "files-changed" && !state.quitting {
             let w = row["declaration"]["id"]
                 .as_str()
                 .and_then(|id| state.watch.get(id));
@@ -183,8 +235,22 @@ fn projection(row: &Value, state: &State) -> Value {
                 }
             }
             view["fileWatch"] = watch;
-        }
-        _ => {}
     }
     view
+}
+
+fn next_run(row: &Value) -> Option<String> {
+    if row["health"] != "enabled" {
+        return None;
+    }
+    let trigger = &row["declaration"]["trigger"];
+    match trigger["kind"].as_str()? {
+        "at" => trigger["at"].as_str().map(str::to_owned),
+        "interval" => {
+            let last = super::millis(&row["lastScheduledAt"])?;
+            let interval = trigger["intervalMinutes"].as_u64()?.checked_mul(60_000)?;
+            last.checked_add(interval).map(super::stamp)
+        }
+        _ => None,
+    }
 }

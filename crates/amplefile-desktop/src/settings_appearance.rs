@@ -1,4 +1,5 @@
 use super::*;
+use crate::appearance::theme::Color;
 use crate::appearance::{self as app, Appearance, Palette, Preset};
 use gpui_component::menu::{DropdownMenu, PopupMenuItem};
 use std::{collections::VecDeque, io};
@@ -164,6 +165,7 @@ impl Settings {
             .child(
                 Button::new("appearance-undo")
                     .small()
+                    .h(px(34.))
                     .label("Undo")
                     .disabled(!self.can_undo_appearance())
                     .on_click(cx.listener(|s, _, _, cx| s.undo_appearance(cx))),
@@ -171,6 +173,7 @@ impl Settings {
             .child(
                 Button::new("appearance-reset")
                     .small()
+                    .h(px(34.))
                     .label("Reset")
                     .disabled(p == Appearance::default())
                     .on_click(
@@ -183,7 +186,7 @@ impl Settings {
             let selected = p.preset(v) == p;
             let accent = match p.preset(v).accent {
                 app::Accent::Hex(color) => color,
-                app::Accent::System => 0x1976da,
+                app::Accent::System => theme::PREVIEW_SYSTEM_ACCENT,
             };
             let sample = div()
                 .w_full()
@@ -219,11 +222,14 @@ impl Settings {
                 );
             let button = Button::new(("appearance-preset", i))
                 .w_full()
-                .h(px(70.))
+                .h(px(75.))
                 .p_2()
                 .bg(gpui::rgb(ground.canvas))
                 .child(sample)
-                .when(selected, |b| b.border_2().border_color(rgb(0x55adff)))
+                .when(selected, |b| {
+                    b.border_2()
+                        .border_color(crate::appearance::rgb(Color::AccentText))
+                })
                 .on_click(cx.listener(move |s, _, _, cx| s.apply_builtin(v, cx)));
             presets = presets.child(
                 col()
@@ -232,13 +238,14 @@ impl Settings {
                     .items_center()
                     .gap_1()
                     .child(button)
-                    .child(label),
+                    .child(note(label).text_size(px(11.))),
             );
         }
         let mut body = col().gap_3().child(
             settings_card()
-                .p_3()
-                .gap_2()
+                .px(px(14.))
+                .py(px(15.))
+                .gap(px(10.))
                 .child(preview_heading)
                 .child(preview())
                 .child(settings_heading("Presets"))
@@ -247,7 +254,8 @@ impl Settings {
         let mut last = "";
         let mut section = settings_card();
         for (index, choice) in app::CHOICES.iter().enumerate() {
-            if last != choice.section {
+            let first = last != choice.section;
+            if first {
                 if !last.is_empty() {
                     body = body.child(section);
                 }
@@ -265,7 +273,11 @@ impl Settings {
             let view = cx.weak_entity();
             let control = Button::new(("appearance-choice", index))
                 .small()
-                .w(px(190.))
+                .w(px(206.))
+                .h(px(28.))
+                .rounded(crate::appearance::theme::CONTROL_RADIUS)
+                .border_1()
+                .border_color(crate::appearance::rgb(Color::Border))
                 .max_w_full()
                 .justify_between()
                 .label(format!("{}  ▾", choice_text(choice.key, &current, label)))
@@ -289,8 +301,12 @@ impl Settings {
                 });
             section = section.child(
                 row()
-                    .px_3()
-                    .py_2()
+                    .px(px(14.))
+                    .py(px(6.))
+                    .when(!first, |row| {
+                        row.border_t_1()
+                            .border_color(crate::appearance::rgb(Color::Border))
+                    })
                     .justify_between()
                     .child(choice.label)
                     .child(control),
@@ -300,7 +316,11 @@ impl Settings {
                 let custom = matches!(p.accent, app::Accent::Hex(_));
                 let source = Button::new("accent-source")
                     .small()
-                    .w(px(190.))
+                    .w(px(206.))
+                    .h(px(28.))
+                    .rounded(crate::appearance::theme::CONTROL_RADIUS)
+                    .border_1()
+                    .border_color(crate::appearance::rgb(Color::Border))
                     .justify_between()
                     .label(if custom {
                         "Custom Color  ▾"
@@ -312,7 +332,7 @@ impl Settings {
                         let custom_view = view.clone();
                         let value = match p.preset(p.palette).accent {
                             app::Accent::Hex(v) => v,
-                            app::Accent::System => 0x1976da,
+                            app::Accent::System => theme::PREVIEW_SYSTEM_ACCENT,
                         };
                         menu.item(
                             PopupMenuItem::new("Device Accent")
@@ -339,8 +359,10 @@ impl Settings {
                     });
                 section = section.child(
                     row()
-                        .px_3()
-                        .py_2()
+                        .px(px(14.))
+                        .py(px(6.))
+                        .border_t_1()
+                        .border_color(crate::appearance::rgb(Color::Border))
                         .justify_between()
                         .child("Accent")
                         .child(source),
@@ -466,15 +488,16 @@ fn preview() -> Div {
             .h(px(size + 10.))
             .rounded_sm()
             .when(selected, |r| {
-                r.bg(rgb(0x365b82))
+                r.bg(crate::appearance::rgb(Color::ActiveSelection))
                     .text_color(gpui::rgb(app::selection_text()))
             })
-            .child(
-                gpui::svg()
-                    .path(icon)
-                    .size(px(size + 2.))
-                    .text_color(rgb(if icon == "folder" { 0x55adff } else { 0xf1f1f3 })),
-            )
+            .child(gpui::svg().path(icon).size(px(size + 2.)).text_color(rgb(
+                if icon == "folder" {
+                    Color::AccentText
+                } else {
+                    Color::Text
+                },
+            )))
             .child(div().min_w_0().flex_1().truncate().child(name))
             .child(div().w(px(85.)).truncate().child(date))
     };
@@ -484,7 +507,7 @@ fn preview() -> Div {
         .p_2()
         .flex_shrink_0()
         .rounded_md()
-        .bg(rgb(0x27272a))
+        .bg(crate::appearance::rgb(Color::Sidebar))
         .child(note("Connected Folders"))
         .child(
             row()
@@ -493,7 +516,7 @@ fn preview() -> Div {
                     gpui::svg()
                         .path("folder")
                         .size(px(13.))
-                        .text_color(gpui::rgb(0xb897d7)),
+                        .text_color(rgb(Color::PreviewWorkshop)),
                 )
                 .child("Workshop"),
         )
@@ -504,7 +527,7 @@ fn preview() -> Div {
                     gpui::svg()
                         .path("folder")
                         .size(px(13.))
-                        .text_color(gpui::rgb(0x76b39a)),
+                        .text_color(rgb(Color::PreviewGarden)),
                 )
                 .child("Garden"),
         );
@@ -533,7 +556,7 @@ fn preview() -> Div {
             .max_w(px(150.))
             .gap_1()
             .p_2()
-            .bg(rgb(0x19191d))
+            .bg(crate::appearance::rgb(Color::Panel))
             .font_family(app::reading_family())
             .text_size(px((app::reading_size() - 3.).clamp(10., 16.)))
             .child(
@@ -541,7 +564,7 @@ fn preview() -> Div {
                     .w_full()
                     .p_1()
                     .rounded_md()
-                    .bg(rgb(0x365b82))
+                    .bg(app::chat_bubble())
                     .child("Plan a workshop for 12 people."),
             )
             .child(
@@ -553,7 +576,7 @@ fn preview() -> Div {
                 div()
                     .rounded_full()
                     .border_1()
-                    .border_color(rgb(0x37373c))
+                    .border_color(crate::appearance::rgb(Color::Border))
                     .px_2()
                     .child(note("Reply")),
             );
@@ -567,11 +590,11 @@ fn preview() -> Div {
         .rounded_md()
         .overflow_hidden()
         .border_1()
-        .border_color(rgb(0x37373c))
-        .bg(rgb(0x202024))
+        .border_color(crate::appearance::rgb(Color::Border))
+        .bg(crate::appearance::rgb(Color::Window))
         .font_family(app::interface_family())
         .text_size(px(size))
-        .text_color(rgb(0xf1f1f3))
+        .text_color(crate::appearance::rgb(Color::Text))
         .child(sidebar)
         .child(table)
         .child(chat)

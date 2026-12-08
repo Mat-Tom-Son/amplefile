@@ -47,3 +47,41 @@ pub async fn monitor_logind(ready: oneshot::Sender<Result<()>>) {
         let _ = ready.send(result);
     }
 }
+
+/// Revoke any grant when logind announces sleep. A missing or replaced
+/// system service cannot leave a grant alive across an unobserved transition.
+pub async fn monitor_sleep(
+    bus: impl std::future::Future<Output = zbus::Result<zbus::Connection>>,
+    ready: oneshot::Sender<Result<()>>,
+) {
+    let mut ready = Some(ready);
+    let result = async {
+        let connection = bus.await?;
+        let manager = zbus::Proxy::new(
+            &connection,
+            "org.freedesktop.login1",
+            "/org/freedesktop/login1",
+            "org.freedesktop.login1.Manager",
+        )
+        .await?;
+        let mut owners = manager.receive_owner_changed().await?;
+        let mut changes = manager.receive_signal("PrepareForSleep").await?;
+        ensure!(
+            !manager.get_property::<bool>("PreparingForSleep").await?,
+            "The computer is going to sleep"
+        );
+        if let Some(ready) = ready.take() {
+            let _ = ready.send(Ok(()));
+        }
+        // Revoke on either edge, including wake if the process did not run
+        // in time to handle the sleep signal.
+        tokio::select! {
+            _ = owners.next() => Ok::<_, anyhow::Error>(()),
+            _ = changes.next() => Ok(()),
+        }
+    }
+    .await;
+    if let Some(ready) = ready {
+        let _ = ready.send(result);
+    }
+}

@@ -1,6 +1,7 @@
 mod chat_menu;
 use super::*;
 use crate::appearance::rgb;
+use crate::appearance::theme::Color;
 use crate::controls::ControlFeedback;
 use gpui::{EventEmitter, Subscription, div, svg};
 use gpui_component::menu::ContextMenuExt;
@@ -348,17 +349,26 @@ impl FileTabs {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let fallback = remaining.first().map(|f| f.root.clone())
-            .or_else(|| env::var_os("HOME").map(PathBuf::from)).unwrap_or_else(|| "/".into());
+        let fallback = remaining
+            .first()
+            .map(|f| f.root.clone())
+            .or_else(|| env::var_os("HOME").map(PathBuf::from))
+            .unwrap_or_else(|| "/".into());
         // A surviving nested registration owns its own tabs and history.
-        let belongs = |path: &Path| path.starts_with(&removed.root)
-            && !remaining.iter().any(|f| f.root.starts_with(&removed.root) && path.starts_with(&f.root));
+        let belongs = |path: &Path| {
+            path.starts_with(&removed.root)
+                && !remaining
+                    .iter()
+                    .any(|f| f.root.starts_with(&removed.root) && path.starts_with(&f.root))
+        };
         let keep = |place: &Location| !matches!(place, Location::Folder(p) if belongs(p));
         for (i, tab) in self.tabs.iter_mut().enumerate() {
-            if i != self.active && tab.view.as_ref().is_some_and(|v| {
-                let v = v.read(cx);
-                v.special.is_none() && belongs(&v.path)
-            }) {
+            if i != self.active
+                && tab.view.as_ref().is_some_and(|v| {
+                    let v = v.read(cx);
+                    v.special.is_none() && belongs(&v.path)
+                })
+            {
                 let saved = SavedTab::from_view(tab.view.as_ref().unwrap().read(cx), cx);
                 *tab = Tab::from(saved);
             }
@@ -366,7 +376,7 @@ impl FileTabs {
                 manager.update(cx, |m, cx| {
                     m.direction.retain(&keep);
                     m.forward.retain(&keep);
-                    m.folders = remaining.to_vec();
+                    m.replace_folders(remaining.to_vec());
                     m.chat_for_folder.remove(&removed.id);
                     m.drafts.retain(|(id, _), _| id != &removed.id);
                     m.read_sidebar_chats(true, cx);
@@ -384,7 +394,10 @@ impl FileTabs {
                 saved.forward.retain(|p| p.read().is_some_and(|p| keep(&p)));
                 if saved.special().is_none() && belongs(&saved.path()) {
                     saved.location = fallback.as_os_str().as_bytes().to_vec();
-                    saved.view = SavedView { panel: saved.view.panel, ..Default::default() };
+                    saved.view = SavedView {
+                        panel: saved.view.panel,
+                        ..Default::default()
+                    };
                 }
             }
         }
@@ -404,7 +417,7 @@ impl FileTabs {
                     .iter()
                     .filter(|f| view.path.starts_with(&f.root))
                     .max_by_key(|f| f.root.components().count());
-                view.folders = folders.to_vec();
+                view.replace_folders(folders.to_vec());
                 if view.special.is_none()
                     && active.map(|f| &f.id) != view.folder.as_ref().map(|f| &f.id)
                 {
@@ -430,14 +443,15 @@ impl FileTabs {
             v.update(cx, |v, cx| v.begin_tour(w, cx));
         }
     }
+    pub(super) fn front_view(&self) -> Option<Entity<FileManager>> {
+        self.tabs.get(self.active)?.view.clone()
+    }
+
     pub(super) fn front_focus(&self, cx: &App) -> Option<FocusHandle> {
         self.tabs[self.active]
             .view
             .as_ref()
             .map(|view| view.focus_handle(cx))
-    }
-    pub(super) fn front_view(&self) -> Option<&Entity<FileManager>> {
-        self.tabs.get(self.active)?.view.as_ref()
     }
     pub fn front_folder(&self, cx: &App) -> Option<ConnectedFolder> {
         self.tabs[self.active]
@@ -445,7 +459,6 @@ impl FileTabs {
             .as_ref()
             .and_then(|v| v.read(cx).folder.clone())
     }
-    #[cfg(target_os = "linux")]
     pub fn handed_target(
         &mut self,
         folder: PathBuf,
@@ -507,11 +520,14 @@ impl FileTabs {
     }
 }
 impl Render for FileTabs {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut body = div()
             .size_full()
             .flex()
             .flex_col()
+            .on_action(cx.listener(|this, _: &crate::agent::ToggleAgent, w, cx| {
+                crate::agent::toggle_from(this.state.clone(), w, cx);
+            }))
             .on_action(cx.listener(|this, _: &NewTab, w, cx| {
                 if let Some(place) = this.tabs[this.active]
                     .view
@@ -544,20 +560,24 @@ impl Render for FileTabs {
                 .ml(px(4.))
                 .mr(px(6.))
                 .rounded(px(3.))
-                .bg(rgb(0xeec165))
+                .bg(rgb(Color::BrandManila))
                 .flex()
                 .justify_end()
                 .items_end()
                 .pr(px(2.))
                 .pb(px(2.))
-                .child(div().size(px(5.)).rounded_full().bg(rgb(0x376ec5)));
-            body = body.child(
-                gpui_component::TitleBar::new()
-                    .bg(rgb(0x23292a))
-                    .text_color(rgb(0xebeded))
-                    .child(badge)
-                    .child(self.menus.clone()),
-            );
+                .child(
+                    div()
+                        .size(px(5.))
+                        .rounded_full()
+                        .bg(rgb(Color::BrandSignal)),
+                );
+            body = body.child(crate::window_titlebar::titlebar(
+                _window,
+                cx,
+                badge,
+                self.menus.clone(),
+            ));
         }
         if self.show_bar || self.tabs.len() > 1 {
             let mut strip = div()
@@ -568,9 +588,9 @@ impl Render for FileTabs {
                 .overflow_x_scroll()
                 .px(px(8.))
                 .h(px(35.))
-                .bg(rgb(0x242428))
+                .bg(rgb(Color::Stripe))
                 .text_size(px(12.))
-                .text_color(rgb(0xf0f0f2))
+                .text_color(rgb(Color::Text))
                 .flex_shrink_0();
             for (i, tab) in self.tabs.iter().enumerate() {
                 let menu = self.tab_context_menu(i, cx);
@@ -581,53 +601,43 @@ impl Render for FileTabs {
                         .min_w(px(85.))
                         .max_w(px(205.))
                         .flex_1()
+                        .h(px(26.))
+                        .rounded_md()
+                        .map(|d| {
+                            if i == self.active {
+                                d.filled_feedback(rgb(Color::ButtonHover))
+                            } else {
+                                d.control_feedback()
+                            }
+                        })
+                        .on_click(cx.listener(move |this, _, w, cx| this.activate(i, w, cx)))
+                        .child(div().flex_1().min_w_0().pl(px(9.)).truncate().child(
+                            tab.view.as_ref().map_or_else(
+                                || {
+                                    tab.saved.special().map_or_else(
+                                        || places::folder_name(&tab.path(cx)),
+                                        |p| p.name().into(),
+                                    )
+                                },
+                                |v| v.read(cx).place_name(),
+                            ),
+                        ))
                         .child(
                             div()
                                 .id(("close-tab", i))
                                 .flex()
                                 .justify_center()
                                 .items_center()
-                                .w_full()
-                                .h(px(26.))
-                                .rounded_md()
-                                .map(|d| {
-                                    if i == self.active {
-                                        d.filled_feedback(rgb(0x45454b))
-                                    } else {
-                                        d.control_feedback()
-                                    }
-                                })
-                                .on_click(
-                                    cx.listener(move |this, _, w, cx| this.activate(i, w, cx)),
-                                )
-                                .child(div().flex_1().min_w_0().pl(px(9.)).truncate().child(
-                                    tab.view.as_ref().map_or_else(
-                                        || {
-                                            tab.saved.special().map_or_else(
-                                                || places::folder_name(&tab.path(cx)),
-                                                |p| p.name().into(),
-                                            )
-                                        },
-                                        |v| v.read(cx).place_name(),
-                                    ),
-                                ))
-                                .child(
-                                    div()
-                                        .id(("close-tab", i))
-                                        .flex()
-                                        .justify_center()
-                                        .items_center()
-                                        .size(px(22.))
-                                        .rounded_full()
-                                        .control_feedback()
-                                        .child(svg().path("close").size(px(12.)))
-                                        .on_click(cx.listener(move |this, _, w, cx| {
-                                            cx.stop_propagation();
-                                            this.close(i, w, cx)
-                                        })),
-                                )
-                                .context_menu(menu),
-                        ),
+                                .size(px(22.))
+                                .rounded_full()
+                                .control_feedback()
+                                .child(svg().path("close").size(px(12.)))
+                                .on_click(cx.listener(move |this, _, w, cx| {
+                                    cx.stop_propagation();
+                                    this.close(i, w, cx)
+                                })),
+                        )
+                        .context_menu(menu),
                 );
             }
             body = body.child(

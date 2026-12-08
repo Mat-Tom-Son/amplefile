@@ -7,45 +7,67 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
+
 fn quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\"'\"'"))
 }
+fn command(
+    h: Harness,
+    action: SetupAction,
+    installed: impl FnOnce() -> Option<PathBuf>,
+) -> io::Result<String> {
+    if (h, action) == (Harness::ClaudeCode, SetupAction::Install) {
+        return Ok("curl -fsSL https://claude.ai/install.sh | bash".into());
+    }
+    let program = installed().ok_or_else(|| invalid("This AI agent app is not installed."))?;
+    let cmd = quote(
+        program
+            .to_str()
+            .ok_or_else(|| invalid("Invalid executable path."))?,
+    );
+    match (h, action) {
+        (Harness::ClaudeCode, SetupAction::Update) => Ok(format!("{cmd} update")),
+        (Harness::Copilot, SetupAction::SignIn) => Ok(format!("{cmd} login")),
+        (Harness::ClaudeCode | Harness::Pi, SetupAction::SignIn) => Ok(cmd),
+        _ => Err(invalid("Unsupported terminal setup action.")),
+    }
+}
+
+impl Engine {
+    pub fn terminal_setup_command(&self, h: Harness, action: SetupAction) -> io::Result<String> {
+        let run = command(h, action, || self.executable(h))?;
+        let path = self.runtime_path()?;
+        let command = if (h, action) == (Harness::ClaudeCode, SetupAction::Install) {
+            format!("exec /bin/sh -c {}", quote(&run))
+        } else {
+            format!("exec {run}")
+        };
+        // The Engine's runtime comes first; the person's own PATH and ~/.local/bin stay reachable.
+        Ok(format!(
+            "cd \"$HOME\" && export PATH={}:\"$PATH\":\"$HOME/.local/bin\" && {command}",
+            quote(&path.to_string_lossy())
+        ))
+    }
+}
+
+fn write_script(script: &Path, invocation: &str) -> io::Result<()> {
+    let mut file = fs::File::create_new(script)?;
+    writeln!(
+        file,
+        "#!/bin/sh\n/bin/rm -f -- \"$0\"\n/bin/rmdir -- \"${{0%/*}}\""
+    )?;
+    writeln!(file, "{invocation}")?;
+    file.sync_all()?;
+    fs::set_permissions(script, fs::Permissions::from_mode(0o700))
+}
+
 pub(super) fn launch(engine: &Engine, h: Harness, action: SetupAction) -> io::Result<()> {
-    let run = match (h, action) {
-        (Harness::ClaudeCode, SetupAction::Install) => {
-            "curl -fsSL https://claude.ai/install.sh | bash".into()
-        }
-        (_, a) => {
-            let program = engine
-                .executable(h)
-                .ok_or_else(|| invalid("This AI agent app is not installed."))?;
-            let cmd = quote(
-                program
-                    .to_str()
-                    .ok_or_else(|| invalid("Invalid executable path."))?,
-            );
-            match (h, a) {
-                (Harness::ClaudeCode, SetupAction::Update) => format!("exec {cmd} update"),
-                (Harness::Copilot, SetupAction::SignIn) => format!("exec {cmd} login"),
-                (Harness::ClaudeCode | Harness::Pi, SetupAction::SignIn) => format!("exec {cmd}"),
-                _ => return Err(invalid("Unsupported terminal setup action.")),
-            }
-        }
-    };
+    let invocation = engine.terminal_setup_command(h, action)?;
     let stage = tempfile::Builder::new()
         .prefix("amplefile-setup-")
         .tempdir()?;
     let script = stage.path().join(format!("{}.command", h.label()));
-    let mut f = fs::File::create_new(&script)?;
-    writeln!(
-        f,
-        "#!/bin/sh\n/bin/rm -f -- \"$0\"\n/bin/rmdir -- \"${{0%/*}}\"\ncd \"$HOME\" || exit 1\nexport PATH={}",
-        quote(&engine.runtime_path()?.to_string_lossy())
-    )?;
-    writeln!(f, "{run}")?;
-    f.sync_all()?;
-    fs::set_permissions(&script, fs::Permissions::from_mode(0o700))?;
-    drop(f);
+    write_script(&script, &invocation)?;
     let mut command = if cfg!(target_os = "macos") {
         let mut c = Command::new("/usr/bin/open");
         c.args(["-b", "com.apple.Terminal"]).arg(&script);
@@ -107,4 +129,84 @@ fn linux_command(script: &Path) -> io::Result<Command> {
     Err(invalid(
         "Install a terminal to open the vendor's setup program.",
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    #[test]
+    fn the_copied_and_launched_commands_use_the_engine_executable_and_path() -> io::Result<()> {
+        let home = tempfile::tempdir()?;
+        let program = home.path().join("copilot's fixture");
+        fs::write(
+            &program,
+            b"#!/bin/sh\nprintf '%s\\n' \"$1\" \"$PWD\" \"$PATH\"\n",
+        )?;
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o700))?;
+        let engine = Engine::open_with_programs(
+            &home.path().join("state"),
+            HashMap::from([(Harness::Copilot, program)]),
+        )?;
+        let invocation = engine.terminal_setup_command(Harness::Copilot, SetupAction::SignIn)?;
+        let stage = tempfile::tempdir_in(home.path())?;
+        let script = stage.path().join("Copilot.command");
+        write_script(&script, &invocation)?;
+        let mut outputs = Vec::new();
+        for args in [
+            vec![std::ffi::OsStr::new("-c"), invocation.as_ref()],
+            vec![script.as_os_str()],
+        ] {
+            let output = Command::new("/bin/sh")
+                .args(args)
+                .env("HOME", home.path())
+                .env("PATH", "/private/inherited/bin")
+                .output()?;
+            assert!(output.status.success(), "{:?}", output.stderr);
+            outputs.push(String::from_utf8(output.stdout).unwrap());
+        }
+        assert_eq!(outputs[0], outputs[1]);
+        assert_eq!(
+            outputs[0],
+            format!(
+                "login\\n{}\\n{}:/private/inherited/bin:{}/.local/bin\\n",
+                home.path().display(),
+                engine.runtime_path()?.to_string_lossy(),
+                home.path().display()
+            )
+            .replace("\\n", "\n")
+        );
+        assert!(!script.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn setup_terminal_keeps_inherited_path_and_can_find_local_tools() -> io::Result<()> {
+        let scratch = tempfile::tempdir()?;
+        let terminal_home = scratch.path().join("home");
+        let local = terminal_home.join(".local/bin");
+        fs::create_dir_all(&local)?;
+        let utility = local.join("local-fixture-command");
+        fs::write(&utility, b"#!/bin/sh\nprintf 'tool ran\\n'")?;
+        fs::set_permissions(&utility, fs::Permissions::from_mode(0o700))?;
+        let stage = scratch.path().join("stage");
+        fs::create_dir(&stage)?;
+        let script = stage.join("setup.command");
+        // The same PATH prefix terminal_setup_command writes, with a command found only in ~/.local/bin.
+        write_script(
+            &script,
+            "cd \"$HOME\" && export PATH='/engine/runtime':\"$PATH\":\"$HOME/.local/bin\" && exec local-fixture-command",
+        )?;
+        let output = Command::new("/bin/sh")
+            .arg(&script)
+            .env_clear()
+            .env("HOME", &terminal_home)
+            .env("PATH", "/usr/bin:/bin")
+            .output()?;
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "tool ran\n");
+        assert!(!script.exists());
+        Ok(())
+    }
 }

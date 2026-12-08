@@ -85,7 +85,7 @@ impl Server {
                 ));
             }
             if matches!(edit, ChatEdit::Delete(_)) {
-                return self.engine.while_chat_settled(Some(&folder.id), &chat, || {
+                return self.engine.while_chat_settled(&folder.id, &chat, || {
                     let result =
                         amplefile_core::delete_chat(&self.root, folder, &chat, &id.to_string())?;
                     if result["recentlyDeleted"]["sourceRemoval"].is_null()
@@ -100,18 +100,7 @@ impl Server {
             }
             match edit {
                 ChatEdit::Rename { title, .. } => {
-                    let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
-                    let mut length = 0;
-                    event.content = title
-                        .chars()
-                        .take_while(|c| {
-                            length += c.len_utf16();
-                            length <= 80
-                        })
-                        .collect();
-                    if event.content.is_empty() {
-                        return Err(invalid("Chat title is required."));
-                    }
+                    event.content = normalized_title(&title)?;
                     event.kind = Some("conversation_title".into());
                     event.details.insert("titleSource".into(), json!("manual"));
                     result["priorTitle"] = json!(prior.title);
@@ -173,5 +162,75 @@ impl Server {
         append_chat_message_pinned(&folder.root, &folder.id, &chat, &event)?;
         result["conversation"] = json!(chat_summary(&folder.root, &chat)?);
         Ok(result)
+    }
+}
+
+fn normalized_title(title: &str) -> io::Result<String> {
+    let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut length = 0;
+    let title: String = title
+        .chars()
+        .take_while(|c| {
+            length += c.len_utf16();
+            length <= 80
+        })
+        .collect();
+    if title.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Chat title is required.",
+        ));
+    }
+    Ok(title)
+}
+
+impl Server {
+    pub(crate) fn rename_agent_chat(&self, id: Uuid, chat: &str, title: &str) -> io::Result<Value> {
+        let title = normalized_title(title)?;
+        let _reservation = self
+            .work_fence
+            .write()
+            .map_err(|_| io::Error::other("Chat reservation unavailable"))?;
+        let root = self.root.join("management");
+        let prior = chat_summary(&root, chat)?;
+        if self
+            .engine
+            .list(Some(chat))?
+            .iter()
+            .any(|turn| turn.is_agent && turn.request.chat_id == chat && !turn.status.is_terminal())
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "Wait for the current turn to finish.",
+            ));
+        }
+        let mut event = ChatMessage::turn(
+            id.to_string(),
+            "system",
+            title,
+            Utc::now().timestamp_millis() as u64,
+        );
+        event.kind = Some("conversation_title".into());
+        event.details.insert("titleSource".into(), json!("manual"));
+        amplefile_core::append_agent_chat_message(&self.root, chat, &event)?;
+        Ok(json!({"conversation": chat_summary(&root, chat)?, "priorTitle": prior.title}))
+    }
+
+    pub(crate) fn delete_agent_chat(&self, id: Uuid, chat: &str) -> io::Result<Value> {
+        let _reservation = self
+            .work_fence
+            .write()
+            .map_err(|_| io::Error::other("Chat reservation unavailable"))?;
+        self.engine.while_agent_chat_settled(chat, || {
+            let result = amplefile_core::delete_agent_chat(&self.root, chat, &id.to_string())?;
+            if result["recentlyDeleted"]["sourceRemoval"].is_null()
+                && let Err(error) =
+                    fs::remove_file(desktop_chat_draft_path(&self.root, "amplefile-agent", chat))
+                && error.kind() != io::ErrorKind::NotFound
+            {
+                eprintln!("Could not remove the deleted Chat's draft: {error}");
+            }
+            Ok(result)
+        })
     }
 }

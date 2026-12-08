@@ -651,8 +651,12 @@
       },
       "closeWhen": "On Linux Ctrl+J and View → Toggle AmpleFile Agent show and then hide the Agent.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-009",
@@ -677,8 +681,12 @@
       },
       "closeWhen": "The Agent's Chats view can be searched, is grouped by day, and shows each Chat's status and children.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-010",
@@ -701,8 +709,12 @@
       },
       "closeWhen": "An Agent Chat can be renamed from its Chats list and the new title persists.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-011",
@@ -725,8 +737,12 @@
       },
       "closeWhen": "Deleting an Agent Chat moves it to Recently Deleted and is refused while it waits on an answer.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-015",
@@ -774,8 +790,12 @@
       },
       "closeWhen": "Typing @ in the Agent composer lists Connected Folders with Role purposes and the send carries the addressed ids.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-021",
@@ -799,8 +819,12 @@
       },
       "closeWhen": "After an Agent request that delegates and copies files, the surface lists each child with its outcome and each placement.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-027",
@@ -1342,11 +1366,15 @@
       },
       "closeWhen": "A folder-change Automation's details say what folder it watches and whether watching works now.",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
       "slice": "FE-SET",
       "relatedSlices": [
         "BE-DOM"
-      ]
+      ],
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-045",
@@ -1370,12 +1398,16 @@
       },
       "closeWhen": "Deleting a folder in a Connected Folder shows the confirmation with the History / Recently Deleted sentence.",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
       "slice": "FE-SET",
       "relatedSlices": [
         "BE-DOM",
         "FE-WIN"
-      ]
+      ],
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-046",
@@ -1795,8 +1827,12 @@
       },
       "closeWhen": "In the Agent window, the tree exposes a Chats button that opens a list of saved Agent Chats, and choosing one through AT-SPI opens it.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "BE-ENG-003",
@@ -1844,8 +1880,12 @@
       },
       "closeWhen": "A harness approval request during a turn is declined with the chat ask feedback and no Allow once / Deny card appears.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-005",
@@ -1869,8 +1909,12 @@
       },
       "closeWhen": "A Pi Worker's model is offered chat_report, recall and the other AmpleFile tools as native tools and can call them.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-006",
@@ -1922,8 +1966,13 @@
       },
       "closeWhen": "Either browser_tabs, browser_open, browser_navigate, browser_close are offered to Workers again, or the scope cut is accepted for release.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "blocked",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "status": "blocked",
+        "note": "Browser tools: declared scope cut"
+      }
     },
     {
       "id": "BE-ENG-008",
@@ -1947,8 +1996,13 @@
       },
       "closeWhen": "Either browser_read, browser_screenshot, browser_evaluate, browser_wait are offered to Workers again, or the scope cut is accepted for release.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "blocked",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "status": "blocked",
+        "note": "Browser tools: declared scope cut"
+      }
     },
     {
       "id": "BE-ENG-009",
@@ -1972,8 +2026,13 @@
       },
       "closeWhen": "Either browser_click, browser_hover, browser_drag, browser_type, browser_press, browser_scroll are offered to Workers again, or the scope cut is accepted for release.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "blocked",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "status": "blocked",
+        "note": "Browser tools: declared scope cut"
+      }
     },
     {
       "id": "BE-ENG-010",
@@ -1997,8 +2056,13 @@
       },
       "closeWhen": "Either browser_upload, browser_downloads are offered to Workers again, or the scope cut is accepted for release.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "blocked",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "status": "blocked",
+        "note": "Browser tools: declared scope cut"
+      }
     },
     {
       "id": "BE-ENG-011",
@@ -2022,8 +2086,13 @@
       },
       "closeWhen": "Either browser_dialog are offered to Workers again, or the scope cut is accepted for release.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "blocked",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "status": "blocked",
+        "note": "Browser tools: declared scope cut"
+      }
     },
     {
       "id": "BE-ENG-012",
@@ -2046,8 +2115,12 @@
       },
       "closeWhen": "A Worker turn's instructions contain the operations guide's sections, or an equivalent the rebuild documents.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-013",
@@ -2070,8 +2143,12 @@
       },
       "closeWhen": "An AmpleFile Agent turn's instructions cover the same sections as 0.4.1.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-014",
@@ -2093,8 +2170,12 @@
       },
       "closeWhen": "A handed-off Worker's turn context says it was delegated and to report with chat report.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-015",
@@ -2144,8 +2225,12 @@
       },
       "closeWhen": "generate_image with path=Images/a.png over an existing single-link a.png replaces it and keeps its metadata, and a JPEG returned for a.png when a.jpg exists is refused.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-017",
@@ -2175,8 +2260,12 @@
       },
       "closeWhen": "On Wayland, share the screen, let a Chat observe the shared screen, then press Stop. Settings → Computer Control shows sharing as idle or stopped, and a new turn's find_roots lists no shared_screen root.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-018",
@@ -2202,8 +2291,12 @@
       },
       "closeWhen": "On GNOME Wayland with sharing active, lock the screen or suspend and resume. Sharing then shows stopped and a turn cannot observe the shared screen without sharing again.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-019",
@@ -2233,8 +2326,12 @@
       },
       "closeWhen": "With sharing active, act_ui on the shared state with an action that has a ref, or a scroll with no prior point, returns an error and sharing stays active (state active in Settings).",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-020",
@@ -2261,8 +2358,12 @@
       },
       "closeWhen": "On X11, observe a window that is not focused, then act_ui with a coordinate click or a keypress. The input is delivered (the window activates) instead of failing with foreground_required.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-021",
@@ -2289,8 +2390,12 @@
       },
       "closeWhen": "observe_ui on a window with more than 40 elements shows the window's structure (folded tree up to the 0.4.1 budget) in its text.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-DOM-002",
@@ -2454,8 +2559,12 @@
       },
       "closeWhen": "An agent.chat.delete entry made by 0.4.1 restores into the AmpleFile Agent's Chats, and deleting an AmpleFile Agent Chat creates such an entry.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "BE-DOM-064",
@@ -4767,8 +4876,12 @@
       },
       "closeWhen": "Clicking outside the Agent surface hides it, and the next tray click shows it again.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-003",
@@ -4790,8 +4903,12 @@
       },
       "closeWhen": "Pressing Escape in the Agent surface hides it, or first closes the Chats list.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-005",
@@ -4815,8 +4932,12 @@
       },
       "closeWhen": "Ctrl+N in the Agent surface starts a new Agent Chat.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-006",
@@ -4842,8 +4963,12 @@
       },
       "closeWhen": "Decide: either remove the Overview screen or record it as an intended addition in the rebuild docs.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-007",
@@ -4866,8 +4991,12 @@
       },
       "closeWhen": "No window action advances the popover seen marker, or the docs and Agent narration account for it.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-008",
@@ -4889,8 +5018,12 @@
       },
       "closeWhen": "Clicking an overview row opens the Chat or request it refers to (if the overview stays).",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-013",
@@ -4913,8 +5046,12 @@
       },
       "closeWhen": "With a second Agent Chat running, the Agent surface shows a strip that opens it.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-014",
@@ -4937,8 +5074,12 @@
       },
       "closeWhen": "Type in one Agent Chat, switch away and back: the draft and chips return.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-018",
@@ -4962,8 +5103,12 @@
       },
       "closeWhen": "Sending during a running Agent turn steers it.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-019",
@@ -4986,8 +5131,12 @@
       },
       "closeWhen": "Stopping a finished Agent request shows 'The work had already ended.'",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-022",
@@ -5012,8 +5161,12 @@
       },
       "closeWhen": "With the host unavailable the Agent shows the unavailable card with Try Again.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-025",
@@ -5038,8 +5191,12 @@
       },
       "closeWhen": "The rebuild docs describe the Agent window it actually ships, or the code matches them.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-028",
@@ -6034,8 +6191,12 @@
       },
       "closeWhen": "Opening Settings shows it over the window it came from and that window does not take input until Settings closes.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-002",
@@ -6059,8 +6220,12 @@
       },
       "closeWhen": "Pressing Ctrl+, while Settings is open focuses the existing Settings window and shows the requested page; only one Settings window exists.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-003",
@@ -6139,11 +6304,15 @@
       },
       "closeWhen": "A Terminal-set-up app row lets the person copy and view its setup command.",
       "confidence": "likely",
-      "status": "open",
+      "status": "closed",
       "slice": "FE-SET",
       "relatedSlices": [
         "BE-ENG"
-      ]
+      ],
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-017",
@@ -6192,8 +6361,13 @@
       },
       "closeWhen": "An indexing folder in Settings → Search shows progress and a time estimate.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "blocked",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "status": "blocked",
+        "note": "Blocked in the settings lane; see product-parity/settings/README.md"
+      }
     },
     {
       "id": "FE-SET-021",
@@ -6238,8 +6412,12 @@
       },
       "closeWhen": "Details list the unreadable files with reasons and let the person show one.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-026",
@@ -6261,8 +6439,12 @@
       },
       "closeWhen": "An Automation with ifMissed run shows its last catch-up.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-027",
@@ -6285,8 +6467,12 @@
       },
       "closeWhen": "A scheduled Automation's details show when it runs next and how its last run ended.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-028",
@@ -6309,8 +6495,12 @@
       },
       "closeWhen": "A suspended Automation names what made it stop.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-029",
@@ -6334,8 +6524,12 @@
       },
       "closeWhen": "Each step shows its source, destination and model, and residuals appear while the Automation is on.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-037",
@@ -6387,8 +6581,12 @@
       },
       "closeWhen": "A three-clash paste asks about the first clash, offers Apply to all, and answers with one click.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-048",
@@ -6410,8 +6608,12 @@
       },
       "closeWhen": "The conflict question stays above its file window and blocks it until answered.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-049",
@@ -6434,8 +6636,12 @@
       },
       "closeWhen": "Choosing Replace for a folder clash is preceded by text saying the folder and its contents are replaced.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-052",
@@ -6457,11 +6663,15 @@
       },
       "closeWhen": "Merging into a folder whose inside clashes were not counted still asks what to do with same-named items.",
       "confidence": "likely",
-      "status": "open",
+      "status": "closed",
       "slice": "FE-SET",
       "relatedSlices": [
         "BE-DOM"
-      ]
+      ],
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-058",
@@ -6882,8 +7092,12 @@
       },
       "closeWhen": "A PDF, a .py file and a .docx each show their distinct type icon in the file list.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-096",
@@ -6909,8 +7123,12 @@
       },
       "closeWhen": "A Connected Folder saved with iconName 'rocket' in 0.4.1 shows the rocket symbol on its folder in the rebuild's sidebar.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-101",
@@ -7500,8 +7718,12 @@
       },
       "closeWhen": "An MCP elicitation during a Codex turn is declined without a card.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-023",
@@ -7526,8 +7748,12 @@
       },
       "closeWhen": "With bypass disabled by Claude policy, a Claude Code Worker turn shows no approval card and behaves as 0.4.1 does.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-024",
@@ -7598,8 +7824,12 @@
       },
       "closeWhen": "job_output with no job also lists jobs running from other Chats in this Connected Folder.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-027",
@@ -7623,8 +7853,12 @@
       },
       "closeWhen": "Decided whether the Agent keeps native collaboration tools; its instructions and docs say so.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-028",
@@ -7646,8 +7880,12 @@
       },
       "closeWhen": "A Worker's instructions include the .worker/<task-id>/ rule.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-029",
@@ -7692,8 +7930,12 @@
       },
       "closeWhen": "A Worker's instructions include the Role routing and upkeep rules.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-031",
@@ -7716,8 +7958,12 @@
       },
       "closeWhen": "The standing instructions include the tool feedback guide.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-032",
@@ -7741,8 +7987,12 @@
       },
       "closeWhen": "A Worker asked 'what is tomorrow's date' answers from a host-supplied line.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-033",
@@ -7764,8 +8014,12 @@
       },
       "closeWhen": "A Worker turn's context names the checkpoint captured before it.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-034",
@@ -7787,8 +8041,12 @@
       },
       "closeWhen": "A Worker with a nested Connected Folder sees it and its Role in the turn context.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-035",
@@ -7810,8 +8068,12 @@
       },
       "closeWhen": "A message with @Folder gives the Worker a host-resolved list of addressed Workers.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-036",
@@ -7833,8 +8095,12 @@
       },
       "closeWhen": "An AmpleFile Agent turn's context lists the current Connected Folders.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-037",
@@ -7856,8 +8122,12 @@
       },
       "closeWhen": "A long Chat continues after a session reset, or the limit is documented.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-038",
@@ -7880,8 +8150,12 @@
       },
       "closeWhen": "An upgraded 0.4.1 Chat keeps its harness session, or the replay is documented as the upgrade path.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-039",
@@ -7905,8 +8179,12 @@
       },
       "closeWhen": "A small text file attached in a Worker Chat reaches the model inline.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-040",
@@ -7929,8 +8207,12 @@
       },
       "closeWhen": "Compact Chat works for a Copilot Chat whose harness offers /compact.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-041",
@@ -7976,8 +8258,12 @@
       },
       "closeWhen": "A 401 from the provider ends the turn with 0.4.1's sign-in sentence.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-043",
@@ -8024,8 +8310,12 @@
       },
       "closeWhen": "The rebuild's docs describe the scope cut.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-045",
@@ -8048,8 +8338,12 @@
       },
       "closeWhen": "In a Codex Chat, generate_image routed to Codex returns that refusal and starts no child turn.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-046",
@@ -8072,8 +8366,12 @@
       },
       "closeWhen": "generate_image from a delegated child turn, routed to Codex, gives that refusal.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-047",
@@ -8097,8 +8395,12 @@
       },
       "closeWhen": "A Codex picture child shows folded under its asking Chat with the title Picture and is recorded under the parent's request.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-048",
@@ -8121,8 +8423,12 @@
       },
       "closeWhen": "The child prompt has the same rules as codexPictureInstruction.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-049",
@@ -8145,8 +8451,12 @@
       },
       "closeWhen": "An HTTP 401, 403, 429 or 400 from a provider gives 0.4.1's model-named recovery sentence.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-050",
@@ -8170,8 +8480,12 @@
       },
       "closeWhen": "With no keys and Codex signed out, generate_image returns the 'No picture maker is set up...' text.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "be844a11",
+        "note": "Signed-out Codex picture refusal"
+      }
     },
     {
       "id": "BE-ENG-051",
@@ -8222,8 +8536,12 @@
       },
       "closeWhen": "generate_image with path .git/x.png is refused.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-053",
@@ -8248,8 +8566,12 @@
       },
       "closeWhen": "A slow high-resolution GPT Image 2 or Nano Banana Pro request over 150 s finishes as it does in 0.4.1, or the limit is documented as intended.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-054",
@@ -8273,8 +8595,12 @@
       },
       "closeWhen": "A corrupt image-model.json falls back to Automatic.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-055",
@@ -8297,8 +8623,12 @@
       },
       "closeWhen": "Reference errors match 0.4.1 and an absolute path through a symlinked parent is accepted.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-056",
@@ -8321,8 +8651,12 @@
       },
       "closeWhen": "act_ui with [{action:'click',x,y},{action:'scroll',scrollY:3}] on the shared screen scrolls and returns a successor image.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-057",
@@ -8347,8 +8681,12 @@
       },
       "closeWhen": "Two act_ui calls on the shared screen, a click and then a scroll in the next call, both succeed.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-058",
@@ -8373,8 +8711,12 @@
       },
       "closeWhen": "The observe_ui result for a shared screen tells the model the coordinates are image pixels and states the keyboard and capture-only availability.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-059",
@@ -8586,8 +8928,12 @@
       },
       "closeWhen": "act_ui with x,y beyond the last image size, or after a semantic-only observation, is refused with guidance to observe again.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-067",
@@ -8642,8 +8988,12 @@
       },
       "closeWhen": "A wait_for that times out names the timeout and returns a current stateId.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-069",
@@ -8831,8 +9181,12 @@
       },
       "closeWhen": "Two same-titled windows of one app still give images and coordinate clicks on X11, or the stricter behavior is a documented decision.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-DOM-005",
@@ -11393,8 +11747,12 @@
       },
       "closeWhen": "The tray item remains after the last window closes until the person quits.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "BE-PLAT-082",
@@ -11417,8 +11775,12 @@
       },
       "closeWhen": "Clicking the tray icon fronts the file manager window.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "BE-PLAT-083",
@@ -14460,8 +14822,12 @@
       },
       "closeWhen": "The Agent's Chats view shows the empty, no-match and error states.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-016",
@@ -14483,8 +14849,12 @@
       },
       "closeWhen": "Pasting a URL into the empty Agent composer stages it as a link chip.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-020",
@@ -14507,8 +14877,12 @@
       },
       "closeWhen": "Agent window acts use one consistent surface id.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-023",
@@ -14531,8 +14905,12 @@
       },
       "closeWhen": "The Agent header shows the current Chat title and its harness mark.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-024",
@@ -14554,8 +14932,12 @@
       },
       "closeWhen": "Header matches 0.4.1 or the additions are recorded as intended.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "FE-PANEL-026",
@@ -16139,8 +16521,12 @@
       },
       "closeWhen": "Each Shortcut Keys row describes its effect as 0.4.1 does.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-010",
@@ -16187,8 +16573,12 @@
       },
       "closeWhen": "The rows match 0.4.1, or the additions are documented as intended.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-012",
@@ -16211,11 +16601,15 @@
       },
       "closeWhen": "Every surface says 'Shortcut Keys'.",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
       "slice": "FE-SET",
       "relatedSlices": [
         "FE-WIN"
-      ]
+      ],
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-014",
@@ -16261,8 +16655,12 @@
       },
       "closeWhen": "The code field names the app whose sign-in page gives the code.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-016",
@@ -16308,8 +16706,12 @@
       },
       "closeWhen": "Labels match, including the niri variant.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-019",
@@ -16355,8 +16757,12 @@
       },
       "closeWhen": "The label follows the 0.4.1 rule.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-024",
@@ -16379,8 +16785,12 @@
       },
       "closeWhen": "The additions are documented as intended or removed.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-030",
@@ -16402,8 +16812,12 @@
       },
       "closeWhen": "Automations can be moved through with arrow keys and show their state in the list.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-031",
@@ -16449,8 +16863,12 @@
       },
       "closeWhen": "The confirmation body matches.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-033",
@@ -16495,8 +16913,12 @@
       },
       "closeWhen": "Wording matches, including the AppImage and Worker-shell sentences.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-035",
@@ -16591,8 +17013,12 @@
       },
       "closeWhen": "The note appears after a change, as in 0.4.1.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-040",
@@ -16638,8 +17064,12 @@
       },
       "closeWhen": "The title and body match.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-042",
@@ -16661,8 +17091,12 @@
       },
       "closeWhen": "The message matches.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-043",
@@ -16684,8 +17118,12 @@
       },
       "closeWhen": "Units match the rest of the app.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-044",
@@ -16707,8 +17145,12 @@
       },
       "closeWhen": "Wording matches.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-050",
@@ -16731,8 +17173,12 @@
       },
       "closeWhen": "Clash item dates read like the file list's dates and labels match.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-051",
@@ -16755,8 +17201,12 @@
       },
       "closeWhen": "Labels and default button match.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-053",
@@ -16780,11 +17230,15 @@
       },
       "closeWhen": "Rename asks in a dialog with a Rename button.",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
       "slice": "FE-SET",
       "relatedSlices": [
         "FE-WIN"
-      ]
+      ],
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-054",
@@ -16806,8 +17260,12 @@
       },
       "closeWhen": "Typing right after Rename replaces the old name.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-055",
@@ -16830,8 +17288,12 @@
       },
       "closeWhen": "New Folder produces the same default name and flow as 0.4.1.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-056",
@@ -16853,11 +17315,15 @@
       },
       "closeWhen": "Documented as intended or removed.",
       "confidence": "likely",
-      "status": "open",
+      "status": "closed",
       "slice": "FE-SET",
       "relatedSlices": [
         "FE-WIN"
-      ]
+      ],
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-057",
@@ -16879,8 +17345,12 @@
       },
       "closeWhen": "A resolved path with no completions shows the hint.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-060",
@@ -16902,8 +17372,12 @@
       },
       "closeWhen": "The doc and the code agree.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-061",
@@ -17491,8 +17965,13 @@
       },
       "closeWhen": "Opening a file's context menu visibly grows it from the pointer side within 150ms.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "blocked",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "status": "blocked",
+        "note": "Blocked in the settings lane; see product-parity/settings/README.md"
+      }
     },
     {
       "id": "FE-SET-106",
@@ -17515,8 +17994,13 @@
       },
       "closeWhen": "Holding the mouse on a text button visibly shrinks it slightly, and hover fills ease in.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "blocked",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "status": "blocked",
+        "note": "Blocked in the settings lane; see product-parity/settings/README.md"
+      }
     },
     {
       "id": "FE-SET-107",
@@ -17539,8 +18023,12 @@
       },
       "closeWhen": "Switching Settings pages rises the page 4px over 180ms.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-108",
@@ -17565,8 +18053,13 @@
       },
       "closeWhen": "Copying a message shows the check popping once, and a Worker's dot pops in when its turn starts.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "blocked",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "status": "blocked",
+        "note": "Blocked in the settings lane; see product-parity/settings/README.md"
+      }
     },
     {
       "id": "FE-SET-109",
@@ -17589,8 +18082,13 @@
       },
       "closeWhen": "Opening a subfolder slides its listing in from the right.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "blocked",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "status": "blocked",
+        "note": "Blocked in the settings lane; see product-parity/settings/README.md"
+      }
     },
     {
       "id": "FE-SET-110",
@@ -17637,8 +18135,12 @@
       },
       "closeWhen": "Toolbar icon buttons show no fill until hovered.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-112",
@@ -17662,8 +18164,12 @@
       },
       "closeWhen": "The extra migrations are documented as intentional, or removed.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-113",
@@ -17689,8 +18195,12 @@
       },
       "closeWhen": "The rebuild's visual-design.md names its Rust token and motion sources and states only behavior the GPUI app has.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-114",
@@ -17716,8 +18226,12 @@
       },
       "closeWhen": "The rebuild doc describes only the native-window files and the read-only migration from the released store.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "b76328ce",
+        "note": "Settings and dialog parity"
+      }
     },
     {
       "id": "FE-SET-128",
@@ -18212,8 +18726,12 @@
       },
       "closeWhen": "The doc and Pi's tool access agree.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-078",
@@ -18258,8 +18776,12 @@
       },
       "closeWhen": "job_input's description matches 0.4.1.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-080",
@@ -18281,8 +18803,12 @@
       },
       "closeWhen": "job_stop's description matches 0.4.1.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-081",
@@ -18304,8 +18830,12 @@
       },
       "closeWhen": "checklist's description, limit and result text match 0.4.1.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-082",
@@ -18327,8 +18857,12 @@
       },
       "closeWhen": "worktree's description matches 0.4.1.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-083",
@@ -18350,8 +18884,12 @@
       },
       "closeWhen": "chat_children's description and schema match 0.4.1.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-084",
@@ -18373,8 +18911,12 @@
       },
       "closeWhen": "chat_report's description and schema match 0.4.1.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-085",
@@ -18396,8 +18938,12 @@
       },
       "closeWhen": "chat_handoff's description and schema match 0.4.1.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-086",
@@ -18419,8 +18965,12 @@
       },
       "closeWhen": "chat_ask's description and schema match 0.4.1.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-087",
@@ -18442,8 +18992,12 @@
       },
       "closeWhen": "chat_wait's description and schema match 0.4.1.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-088",
@@ -18465,8 +19019,12 @@
       },
       "closeWhen": "chat_steer's description and schema match 0.4.1.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-089",
@@ -18488,8 +19046,12 @@
       },
       "closeWhen": "chat_stop's description and schema match 0.4.1.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-090",
@@ -18511,8 +19073,12 @@
       },
       "closeWhen": "chat_copy's description and schema match 0.4.1.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-091",
@@ -18534,8 +19100,12 @@
       },
       "closeWhen": "chat_answer's description and schema match 0.4.1.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-092",
@@ -18581,8 +19151,12 @@
       },
       "closeWhen": "Decided whether folder_context stays; documented if so.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-094",
@@ -18603,8 +19177,12 @@
       },
       "closeWhen": "Decided whether folder_search stays; documented if so.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-095",
@@ -18624,8 +19202,12 @@
       },
       "closeWhen": "Decided whether connected_folders stays; documented if so.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-096",
@@ -18672,8 +19254,12 @@
       },
       "closeWhen": "Every installed guide is listed with what it covers.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-098",
@@ -18695,8 +19281,12 @@
       },
       "closeWhen": "The preamble matches 0.4.1.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-099",
@@ -18746,8 +19336,12 @@
       },
       "closeWhen": "An answered question's continuation names the question id as 0.4.1 does.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-101",
@@ -18770,8 +19364,12 @@
       },
       "closeWhen": "Decided and documented.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-102",
@@ -18794,8 +19392,12 @@
       },
       "closeWhen": "Compaction instructions are accepted and refused for the same harnesses with the same message.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-103",
@@ -18840,8 +19442,12 @@
       },
       "closeWhen": "The setup terminal keeps the person's PATH.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-105",
@@ -18863,8 +19469,12 @@
       },
       "closeWhen": "Decided and documented.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-106",
@@ -18885,8 +19495,12 @@
       },
       "closeWhen": "The doc matches how the rebuild identifies tool acts.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-107",
@@ -18908,8 +19522,12 @@
       },
       "closeWhen": "The docs match what the rebuild sends a Worker.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-108",
@@ -18932,8 +19550,12 @@
       },
       "closeWhen": "The tool text matches 0.4.1's sentence.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-109",
@@ -18955,8 +19577,12 @@
       },
       "closeWhen": "The catalog entry matches 0.4.1's description, property descriptions and limits.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-110",
@@ -18981,8 +19607,12 @@
       },
       "closeWhen": "The prompt 'A calm teal banner, no text' gives the name 'A calm teal banner.png'.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-111",
@@ -19006,8 +19636,12 @@
       },
       "closeWhen": "History after a saved picture matches 0.4.1, with the same entries and attribution.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-112",
@@ -19084,8 +19718,12 @@
       },
       "closeWhen": "The behaviour is either intended and documented or aligned with 0.4.1.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-115",
@@ -19109,8 +19747,12 @@
       },
       "closeWhen": "The rebuild's doc matches what the Rust code does.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-116",
@@ -19168,8 +19810,12 @@
       },
       "closeWhen": "In an X11 session the find_roots schema has no shared_screen kind.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-118",
@@ -19225,8 +19871,12 @@
       },
       "closeWhen": "wait_for {stateId, value:'x'} with no ref is refused as in 0.4.1.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-120",
@@ -19362,8 +20012,12 @@
       },
       "closeWhen": "In an X11 session Settings → Computer Control shows no sharing note.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-125",
@@ -19388,8 +20042,12 @@
       },
       "closeWhen": "Five minutes after a passing check, the label reads 'Last Check Passed'.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-126",
@@ -19440,8 +20098,12 @@
       },
       "closeWhen": "The AmpleFile Agent's instructions include the Computer Control setup pointer.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-128",
@@ -19465,8 +20127,12 @@
       },
       "closeWhen": "Decide and document whether extra fields are refused.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-ENG-129",
@@ -19491,8 +20157,12 @@
       },
       "closeWhen": "Keep and document it, or remove it for parity.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "847924a9",
+        "note": "Engine parity (harness permissions, released context, native tool catalog, Computer Control, pictures)"
+      }
     },
     {
       "id": "BE-DOM-017",
@@ -21844,8 +22514,12 @@
       },
       "closeWhen": "The switches are documented as supported launch surface, or removed.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "BE-PLAT-167",
@@ -21870,8 +22544,12 @@
       },
       "closeWhen": "The tray menu lists the same items in the same order as 0.4.1.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "BE-PLAT-168",
@@ -21893,8 +22571,12 @@
       },
       "closeWhen": "The tray item shows the AmpleFile mark.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "BE-PLAT-169",
@@ -21916,8 +22598,12 @@
       },
       "closeWhen": "Hovering the tray item during a turn says AmpleFile is working on it.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "cca6f877",
+        "note": "AmpleFile Agent popover parity"
+      }
     },
     {
       "id": "BE-PLAT-170",

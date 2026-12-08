@@ -1,9 +1,12 @@
 //! Search settings are machine-local. Each row pins its Connected Folder id.
 use super::*;
-use amplefile_core::{Registry, SmartSearchMode, smart_search_master_enabled, smart_search_status};
-use amplefile_host::{FolderAct, Surface, WindowAction};
-use gpui::SharedString;
 use crate::controls::Button;
+use amplefile_core::{
+    INDEX_ATTENTION_PAGE_SIZE, IndexAttention, Registry, SmartSearchMode, smart_search_attention,
+    smart_search_master_enabled, smart_search_status,
+};
+use amplefile_host::WindowAction;
+use gpui::SharedString;
 use gpui_component::Disableable;
 use serde_json::{Value, json};
 use std::io;
@@ -17,6 +20,7 @@ pub fn read(state: &Path) -> io::Result<Value> {
             let mut row = json!({"id":folder.id,"name":folder.name});
             match smart_search_status(state, folder) {
                 Ok(status) => {
+                    row["indexing"] = json!(status.indexing_now);
                     row["active"] = json!(
                         status.indexing_now
                             || (status.mode == "on" && status.last_sync_at.is_none())
@@ -37,38 +41,110 @@ pub(super) enum Action {
     Pause(Vec<String>),
     Resume(Vec<String>),
     TurnOff(String),
-    Update(String),
+    Files(String),
+    Page(String, usize),
+    Technical(String),
+    Reveal(PathBuf),
 }
 
 impl Action {
-    pub(super) fn apply(&self, settings: &mut Settings, cx: &mut Context<Settings>) {
+    pub(super) fn apply(
+        &self,
+        settings: &mut Settings,
+        window: &mut Window,
+        cx: &mut Context<Settings>,
+    ) {
         match self {
             Self::Refresh => settings.load(Page::Search, false, cx),
             Self::Details(id) => {
                 if !settings.search_details.remove(id) {
                     settings.search_details.insert(id.clone());
+                    if !settings.search_attention.contains_key(id) {
+                        read_attention(settings, id.clone(), 0, cx);
+                    }
                 }
                 cx.notify();
             }
-            Self::Update(id) => {
-                let id = id.clone();
-                settings.change(
-                    move |host| {
-                        host.act(
-                            Uuid::new_v4(),
-                            &id,
-                            FolderAct::SmartSearchRefresh,
-                            Surface::MainWindow,
-                        )
-                        .map(|_| ())
-                    },
-                    cx,
-                );
+            Self::Files(id) => {
+                if let Some(attention) = settings.search_attention.get_mut(id) {
+                    attention.shown = !attention.shown;
+                }
+                cx.notify();
+            }
+            Self::Page(id, offset) => read_attention(settings, id.clone(), *offset, cx),
+            Self::Technical(id) => {
+                if !settings.search_technical.remove(id) {
+                    settings.search_technical.insert(id.clone());
+                }
+                cx.notify();
+            }
+            Self::Reveal(path) => {
+                crate::dialog::close(window, cx);
+                crate::window_book::reveal_file(path.clone(), window, cx);
             }
             Self::Pause(ids) => configure(settings, ids.clone(), SmartSearchMode::Paused, cx),
             Self::Resume(ids) => configure(settings, ids.clone(), SmartSearchMode::On, cx),
             Self::TurnOff(id) => configure(settings, vec![id.clone()], SmartSearchMode::Off, cx),
         }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Attention {
+    offset: usize,
+    shown: bool,
+    loading: bool,
+    result: Option<io::Result<(PathBuf, IndexAttention)>>,
+}
+
+fn read_attention(settings: &mut Settings, id: String, offset: usize, cx: &mut Context<Settings>) {
+    let row = settings.search_attention.entry(id.clone()).or_default();
+    if row.loading {
+        return;
+    }
+    row.loading = true;
+    let version = settings.version;
+    let state = settings.state.clone();
+    let scope = id.clone();
+    let read = cx.background_executor().spawn(async move {
+        let registry = Registry::load(&state)?;
+        let folder = registry.select(&scope)?;
+        Ok((
+            folder.root.clone(),
+            smart_search_attention(&state, folder, offset)?,
+        ))
+    });
+    cx.spawn(async move |view, cx| {
+        let result = read.await;
+        let _ = view.update(cx, |s, cx| {
+            if s.version == version
+                && let Some(row) = s.search_attention.get_mut(&id)
+            {
+                row.offset = offset;
+                row.loading = false;
+                row.result = Some(result);
+                cx.notify();
+            }
+        });
+    })
+    .detach();
+    cx.notify();
+}
+
+fn reason(reason: &str) -> &'static str {
+    match reason {
+        "not-downloaded" => "Download to this computer",
+        "too-large" => "Too large to read",
+        "unsupported" => "File type can’t be read",
+        "partial" => "Only part of this file is searchable",
+        "binary" => "No readable text",
+        "empty" => "No text found",
+        "damaged" => "Couldn’t read this file",
+        "locked" => "Needs a password",
+        "timed-out" => "Took too long to read",
+        "reader-ended" => "Couldn’t finish reading",
+        "unreadable" | "read-failed" => "Couldn’t open this file",
+        _ => "Couldn’t read this file",
     }
 }
 
@@ -104,14 +180,18 @@ fn summary(folder: &Value) -> &'static str {
     let status = &folder["status"];
     if status["mode"] == "paused" {
         "Paused"
+    } else if folder["indexing"] == true {
+        if status["lastSyncAt"].is_null() {
+            "Reading Files"
+        } else {
+            "Checking for Changes"
+        }
     } else if status["lastSyncAt"].is_null() {
-        "Getting Ready for Smart Search"
-    } else if has_work(folder) {
-        "Reading Files"
+        "Waiting to Start"
     } else if status["pending"].as_u64().is_some_and(|n| n > 0) {
-        "Some Files Need Attention"
+        "Some Files Are Waiting"
     } else {
-        "Up to Date"
+        "Search Is Up to Date"
     }
 }
 fn has_work(folder: &Value) -> bool {
@@ -200,9 +280,6 @@ pub(super) fn observe_work(settings: &Settings, cx: &mut Context<Settings>) {
 
 pub(super) fn page_actions(settings: &Settings) -> Vec<(&'static str, Action)> {
     let rows: Vec<_> = folders(&settings.data).collect();
-    if rows.is_empty() {
-        return Vec::new();
-    }
     let group = |filter: fn(&Value) -> bool| {
         rows.iter()
             .copied()
@@ -210,7 +287,7 @@ pub(super) fn page_actions(settings: &Settings) -> Vec<(&'static str, Action)> {
             .filter_map(|f| f["id"].as_str().map(str::to_owned))
             .collect::<Vec<_>>()
     };
-    let mut actions = vec![("Refresh", Action::Refresh)];
+    let mut actions = Vec::new();
     let pause = group(has_work);
     let resume = group(|f| f["status"]["mode"] == "paused");
     if !pause.is_empty() {
@@ -227,6 +304,8 @@ pub(super) struct FolderRow {
     pub name: String,
     pub status: String,
     pub details: Option<String>,
+    pub notes: Vec<String>,
+    pub files: Vec<(String, String, Action)>,
     pub actions: Vec<(&'static str, Action)>,
 }
 
@@ -238,8 +317,10 @@ pub(super) fn folder_rows(settings: &Settings) -> impl Iterator<Item = FolderRow
             return Some(FolderRow {
                 id: id.into(),
                 name,
-                status: error.to_owned(),
-                details: None,
+                status: "Search Couldn’t Open".into(),
+                details: Some(error.to_owned()),
+                notes: Vec::new(),
+                files: Vec::new(),
                 actions: vec![("Try Again", Action::Refresh)],
             });
         }
@@ -255,17 +336,97 @@ pub(super) fn folder_rows(settings: &Settings) -> impl Iterator<Item = FolderRow
             if expanded { "Hide Details" } else { "Details" },
             Action::Details(id.into()),
         ));
+        let mut notes = Vec::new();
+        let mut files = Vec::new();
         if expanded {
-            if status["mode"] == "on" {
-                actions.push(("Update Index", Action::Update(id.into())));
+            if let Some(attention) = settings.search_attention.get(id) {
+                match &attention.result {
+                    Some(Ok((root, page))) if page.total > 0 => {
+                        let label = if page.total == 1 {
+                            "file needs"
+                        } else {
+                            "files need"
+                        };
+                        let reasons = page
+                            .reasons
+                            .iter()
+                            .map(|(key, count)| format!("{count} · {}", reason(key)))
+                            .collect::<Vec<_>>()
+                            .join(". ");
+                        notes.push(format!("{} {label} attention. {reasons}", page.total));
+                        actions.push((
+                            if attention.shown {
+                                "Hide Files"
+                            } else {
+                                "Show Files"
+                            },
+                            Action::Files(id.into()),
+                        ));
+                        if attention.shown {
+                            for file in &page.entries {
+                                let relative = Path::new(&file.path);
+                                if relative
+                                    .components()
+                                    .all(|part| matches!(part, std::path::Component::Normal(_)))
+                                {
+                                    files.push((
+                                        file.path.clone(),
+                                        reason(&file.reason).into(),
+                                        Action::Reveal(root.join(relative)),
+                                    ));
+                                }
+                            }
+                            if attention.offset > 0 {
+                                actions.push((
+                                    "Previous Files",
+                                    Action::Page(
+                                        id.into(),
+                                        attention.offset.saturating_sub(INDEX_ATTENTION_PAGE_SIZE),
+                                    ),
+                                ));
+                            }
+                            if attention.offset + INDEX_ATTENTION_PAGE_SIZE < page.total {
+                                actions.push((
+                                    "More Files",
+                                    Action::Page(
+                                        id.into(),
+                                        attention.offset + INDEX_ATTENTION_PAGE_SIZE,
+                                    ),
+                                ));
+                            }
+                        }
+                    }
+                    Some(Err(error)) => {
+                        notes.push(format!("Couldn’t read the file list. {error}"));
+                        actions.push(("Try Again", Action::Page(id.into(), attention.offset)));
+                    }
+                    _ => (),
+                }
             }
-            actions.push(("Turn Off", Action::TurnOff(id.into())));
+            actions.push(("Technical Details", Action::Technical(id.into())));
+            if settings.search_technical.contains(id) {
+                if let Some(date) = status["lastSyncAt"].as_str() {
+                    notes.push(format!("Last indexed: {date}"));
+                }
+                if let Some(pending) = status["pending"].as_u64().filter(|count| *count > 0) {
+                    notes.push(format!("Files waiting: {pending}"));
+                }
+            }
+            let label =
+                if status["mode"] == "paused" || has_work(f) || status["lastSyncAt"].is_null() {
+                    "Stop"
+                } else {
+                    "Turn Off"
+                };
+            actions.push((label, Action::TurnOff(id.into())));
         }
         Some(FolderRow {
             id: id.into(),
             name,
             status: summary(f).into(),
             details: expanded.then(|| detail(status)),
+            notes,
+            files,
             actions,
         })
     })
@@ -283,7 +444,7 @@ fn buttons(
                 .compact()
                 .label(label)
                 .disabled(settings.busy)
-                .on_click(cx.listener(move |s, _, _, cx| action.apply(s, cx))),
+                .on_click(cx.listener(move |s, _, w, cx| action.apply(s, w, cx))),
         );
     }
     controls
@@ -293,7 +454,11 @@ pub fn render(settings: &Settings, cx: &Context<Settings>) -> Div {
     let Some(enabled) = settings.data["enabled"].as_bool() else {
         return col().child("Reading Search Settings…");
     };
-    let switch = crate::controls::toggle_switch("smart-search-master", enabled, settings.busy, cx.listener(move |s, _, _, cx| {
+    let switch = crate::controls::toggle_switch(
+        "smart-search-master",
+        enabled,
+        settings.busy,
+        cx.listener(move |s, _, _, cx| {
             s.change(
                 move |host| {
                     host.window_action(WindowAction::SetSmartSearchMaster { enabled: !enabled })
@@ -301,7 +466,8 @@ pub fn render(settings: &Settings, cx: &Context<Settings>) -> Div {
                 },
                 cx,
             )
-        }));
+        }),
+    );
     let card = settings_card()
         .p(px(14.))
         .gap(px(6.))
@@ -319,7 +485,7 @@ pub fn render(settings: &Settings, cx: &Context<Settings>) -> Div {
     let mut body = col().gap(px(18.)).child(card);
     if enabled {
         let actions = page_actions(settings);
-        if actions.is_empty() {
+        if folders(&settings.data).next().is_none() {
             return body.child(note(
                 "Turn on Smart Search in a Connected Folder’s Info tab.",
             ));
@@ -339,6 +505,23 @@ pub fn render(settings: &Settings, cx: &Context<Settings>) -> Div {
                 .child(note(folder.status));
             if let Some(details) = folder.details {
                 card = card.child(note(details));
+            }
+            for text in folder.notes {
+                card = card.child(note(text));
+            }
+            for (i, (path, reason, action)) in folder.files.into_iter().enumerate() {
+                card = card.child(
+                    row()
+                        .justify_between()
+                        .child(
+                            Button::new(("index-file", index * INDEX_ATTENTION_PAGE_SIZE + i))
+                                .compact()
+                                .ghost()
+                                .label(path)
+                                .on_click(cx.listener(move |s, _, w, cx| action.apply(s, w, cx))),
+                        )
+                        .child(note(reason)),
+                );
             }
             body = body.child(card.child(buttons(
                 &format!("index-folder-{index}"),

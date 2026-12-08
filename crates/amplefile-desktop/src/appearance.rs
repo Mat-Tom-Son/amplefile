@@ -1,14 +1,17 @@
 //! Machine-local Appearance and the semantic colors used by each native window.
+use crate::appearance::theme::Color;
 use super::*;
 use std::{
     cell::{Cell, RefCell},
     io,
     path::Path,
+    sync::OnceLock,
 };
 pub(super) mod legacy;
 pub mod model;
 mod palettes;
 pub mod store;
+pub mod theme;
 use amplefile_core::{AccentRoles, mix_color, resolve_accent_roles};
 use amplefile_platform::DeviceAppearance as Device;
 pub use model::*;
@@ -27,7 +30,7 @@ impl Colors {
             Accent::Hex(v) => v,
             Accent::System => device
                 .accent
-                .unwrap_or(if light { 0x0b6fd6 } else { 0x1ea0ff }),
+                .unwrap_or(if light { theme::LIGHT_DEVICE_ACCENT } else { theme::DARK_DEVICE_ACCENT }),
         };
         let roles = resolve_accent_roles(chosen, ground.surface, light);
         Self {
@@ -37,6 +40,19 @@ impl Colors {
             chosen,
         }
     }
+}
+#[cfg(target_os = "linux")]
+static SYSTEM_FONT: OnceLock<Option<String>> = OnceLock::new();
+
+#[cfg(target_os = "linux")]
+fn gnome_interface_font() -> Option<String> {
+    let result = std::process::Command::new("fc-match")
+        .args(["-f", "%{family}", "system-ui"])
+        .output()
+        .ok()?;
+    let names = String::from_utf8(result.stdout).ok()?;
+    let family = names.split(',').next()?.trim();
+    (result.status.success() && !family.is_empty()).then(|| family.to_owned())
 }
 #[derive(Clone, Copy)]
 struct Fonts {
@@ -49,7 +65,7 @@ struct Fonts {
 thread_local! {
     static STYLE:Cell<Appearance>=Cell::new(Appearance::default());
     static COLORS:Cell<Colors>=Cell::new(Colors::new(Appearance::default(),false,Device::default()));
-    static DEVICE:Cell<Device>=const{Cell::new(Device{contrast:false,motion:false,opaque:false,accent:None})};
+    static DEVICE:Cell<Device>=Cell::new(Device::default());
     static FILES:Cell<[Option<Stamp>;2]>=const{Cell::new([None,None])};
     static PRESET_REVISION:Cell<u64>=const{Cell::new(0)};
     static REVISION:Cell<u64>=const{Cell::new(0)};
@@ -136,7 +152,7 @@ pub fn opaque() -> bool {
     settings().transparency == Transparency::Opaque || DEVICE.get().opaque
 }
 pub fn sidebar_color() -> gpui::Rgba {
-    let mut color = rgb(0x27272a);
+    let mut color = rgb(Color::Sidebar);
     if !opaque() {
         color.a = 0.94;
     }
@@ -145,16 +161,24 @@ pub fn sidebar_color() -> gpui::Rgba {
 pub fn accent_roles() -> AccentRoles {
     COLORS.get().roles
 }
+#[cfg(target_os = "linux")]
+pub fn window_buttons() -> amplefile_platform::WindowButtons {
+    DEVICE
+        .get()
+        .buttons
+        .unwrap_or_else(amplefile_platform::WindowButtons::standard)
+}
+
 pub fn is_light() -> bool {
     COLORS.get().light
 }
 pub fn chat_bubble() -> gpui::Rgba {
     if quiet_messages() {
-        return rgb(0x2e2e33);
+        return rgb(Color::Button);
     }
     let colors = COLORS.get();
-    let accent = if settings().accent == Accent::System && DEVICE.get().accent.is_none() {
-        0x0a64d6
+    let accent = if settings().accent == Accent::System {
+        theme::ACCENT
     } else {
         colors.chosen
     };
@@ -162,10 +186,12 @@ pub fn chat_bubble() -> gpui::Rgba {
     tint.a = if colors.light { 0.14 } else { 0.30 };
     tint
 }
-pub fn rgb(c: u32) -> gpui::Rgba {
-    gpui::rgb(token(c))
+pub fn rgb(role: theme::Color) -> gpui::Rgba {
+    gpui::rgb(token(role))
 }
-fn token(c: u32) -> u32 {
+
+fn token(role: theme::Color) -> u32 {
+    use theme::Color;
     let p = settings();
     let d = DEVICE.get();
     let colors = COLORS.get();
@@ -173,82 +199,76 @@ fn token(c: u32) -> u32 {
     let light = colors.light;
     let original = p.palette == Palette::Original;
     let contrast = p.contrast == Contrast::More || d.contrast;
-    let fg = if original {
-        if light { 0x20232b } else { 0xf1f1f3 }
-    } else {
-        g.text
-    };
-    let muted = if original {
-        if light { 0x565b65 } else { 0xaaaab4 }
-    } else {
-        g.muted
-    };
-    let base = if original {
-        if light { 0xffffff } else { 0x202024 }
-    } else {
-        g.surface
-    };
-    match c {
-        0xaaaab4 | 0xaaaab2 => {
-            if contrast {
-                fg
-            } else {
-                muted
-            }
+    let tokens = if light { theme::LIGHT } else { theme::DARK };
+    let fg = if original { tokens.text } else { g.text };
+    let base = if original { tokens.window } else { g.surface };
+    match role {
+        Color::Window => base,
+        Color::Text => fg,
+        Color::TextMuted if contrast => fg,
+        Color::TextMuted => if original { tokens.secondary } else { g.muted },
+        Color::Border if contrast => mix_color(fg, base, 0.32),
+        Color::Border => if original { tokens.border } else { g.border },
+        Color::Panel => if original { tokens.panel } else if light { g.subtle } else { g.canvas },
+        Color::Sidebar | Color::Card | Color::Chrome if !original => {
+            if light { g.canvas } else { g.subtle }
         }
-        0x37373c | 0x37383c if contrast => mix_color(fg, base, 0.32),
-        0x55adff if p.accent != Accent::System || d.accent.is_some() => colors.roles.text,
-        0x365b82 | 0x3d546b | 0x354b69 | 0x3486d8
-            if p.accent != Accent::System || d.accent.is_some() =>
-        {
-            colors.chosen
-        }
-        0xf1f1f3 | 0xf0f0f2 | 0xebeded | 0xe9e9ed => fg,
-        0x19191d if !original => {
-            if light {
-                g.subtle
-            } else {
-                g.canvas
-            }
-        }
-        0x202024 if !original => g.surface,
-        0x27272a | 0x28282d | 0x23292a if !original => {
-            if light {
-                g.canvas
-            } else {
-                g.subtle
-            }
-        }
-        0x27272b | 0x29292d | 0x242428 if !original => {
-            if light {
-                g.subtle
-            } else {
-                mix_color(g.text, g.surface, 0.035)
-            }
-        }
-        0x2e2e33 | 0x44444c | 0x46464c | 0x515158 | 0x55555c if !original => g.hover,
-        0x37373c | 0x37383c if !original => g.border,
-        _ if !light => c,
-        0x19191d => 0xf9fafc,
-        0x202024 => 0xffffff,
-        0x27272a | 0x28282d | 0x23292a => 0xeceef1,
-        0x27272b | 0x29292d | 0x242428 => 0xf2f3f5,
-        0x2e2e33 | 0x44444c | 0x46464c => 0xdfe2e7,
-        0x37373c | 0x37383c => 0xcdd0d5,
-        0x365b82 | 0x3d546b | 0x354b69 => 0xafd2f4,
-        0x55adff => 0x1263ae,
-        0x515158 | 0x55555c => 0xc7cbd1,
-        0xffa39f | 0xf4a7a7 => 0x9c2033,
-        other => other,
+        Color::Sidebar => tokens.sidebar,
+        Color::Card => tokens.card,
+        Color::Chrome => tokens.chrome,
+        Color::Stripe => if original { tokens.stripe } else if light { g.subtle } else { mix_color(g.text, g.surface, 0.035) },
+        Color::Button => if original { tokens.button } else { g.hover },
+        Color::ButtonHover => if original { tokens.button_hover } else { g.hover },
+        Color::ScrollbarThumb => if original { tokens.scrollbar_thumb } else { g.hover },
+        Color::AccentText if p.accent != Accent::System || d.accent.is_some() => colors.roles.text,
+        Color::AccentText => tokens.accent_text,
+        Color::ActiveSelection => selection_color(true),
+        Color::SelectedSurface | Color::SelectedOutline | Color::SwitchOn if p.accent != Accent::System => colors.chosen,
+        Color::SelectedSurface => tokens.selected_surface,
+        Color::SelectedOutline => tokens.selected_outline,
+        Color::SwitchOn => tokens.switch_on,
+        Color::DangerText => tokens.danger_text,
+        Color::SuccessText => tokens.success_text,
+        Color::WarningText => if light { theme::LIGHT_WARNING_TEXT } else { theme::DARK_WARNING_TEXT },
+        Color::DiffAdded => tokens.diff_added,
+        Color::DiffRemoved => tokens.diff_removed,
+        Color::DiffGap => tokens.diff_gap,
+        Color::QuoteBorder => theme::QUOTE_BORDER,
+        Color::ProseRule => theme::PROSE_RULE,
+        Color::DocumentPaper => theme::DOCUMENT_PAPER,
+        Color::DocumentRule => theme::DOCUMENT_RULE,
+        Color::DocumentInk => theme::DOCUMENT_INK,
+        Color::BrandManila => theme::BRAND_MANILA,
+        Color::BrandSignal => theme::BRAND_SIGNAL,
+        Color::PreviewWorkshop => theme::PREVIEW_WORKSHOP,
+        Color::PreviewGarden => theme::PREVIEW_GARDEN,
     }
 }
-pub fn selection_text() -> u32 {
+pub fn selection_color(focused: bool) -> u32 {
     let c = COLORS.get();
-    if settings().accent != Accent::System || DEVICE.get().accent.is_some() {
-        c.roles.on_chosen
-    } else {
-        token(0xf1f1f3)
+    if focused {
+        return if settings().accent == Accent::System {
+            theme::ACCENT
+        } else {
+            c.chosen
+        };
     }
+    let base = token(theme::Color::Window);
+    let (over, alpha) = if c.light { (0, 0.09) } else { (theme::ON_ACCENT, 0.14) };
+    mix_color(over, base, alpha)
+}
+pub fn selection_text() -> u32 {
+    if settings().accent == Accent::System {
+        theme::ON_ACCENT
+    } else {
+        COLORS.get().roles.on_chosen
+    }
+}
+pub fn modal_backdrop() -> gpui::Rgba {
+    theme::modal_backdrop(
+        is_light(),
+        settings().contrast == Contrast::More || DEVICE.get().contrast,
+    )
 }
 fn fonts(p: Appearance, cx: &App) -> Fonts {
     FONTS.with_borrow_mut(|available| {
@@ -269,11 +289,12 @@ fn fonts(p: Appearance, cx: &App) -> Fonts {
         };
         let ui = match p.font {
             UiFont::Default => {
-                if cfg!(target_os = "macos") {
-                    system
-                } else {
-                    pick(&["Noto Sans", "Cantarell", "Inter"], system)
-                }
+                #[cfg(target_os = "linux")]
+                let system = SYSTEM_FONT
+                    .get()
+                    .and_then(Option::as_deref)
+                    .unwrap_or(system);
+                system
             }
             UiFont::Stable => pick(&["Segoe UI", "Tahoma", "Liberation Sans"], system),
             UiFont::Verdana => pick(&["Verdana", "DejaVu Sans"], system),
@@ -338,18 +359,20 @@ fn apply(p: Appearance, cx: &mut App) {
     let light = match p.mode {
         Mode::Light => true,
         Mode::Dark => false,
-        Mode::System => matches!(
-            cx.window_appearance(),
-            gpui::WindowAppearance::Light | gpui::WindowAppearance::VibrantLight
-        ),
+        Mode::System => DEVICE.get().prefers_light.unwrap_or_else(|| {
+            matches!(
+                cx.window_appearance(),
+                gpui::WindowAppearance::Light | gpui::WindowAppearance::VibrantLight
+            )
+        }),
     };
     let colors = Colors::new(p, light, DEVICE.get());
     COLORS.set(colors);
     RESOLVED.set(fonts(p, cx));
-    let fg = rgb(0xf1f1f3);
-    let bg = rgb(0x202024);
-    let border = rgb(0x37373c);
-    let muted = rgb(0xaaaab4);
+    let fg = rgb(Color::Text);
+    let bg = rgb(Color::Window);
+    let border = rgb(Color::Border);
+    let muted = rgb(Color::TextMuted);
     let mode = if light {
         gpui_component::ThemeMode::Light
     } else {
@@ -357,29 +380,33 @@ fn apply(p: Appearance, cx: &mut App) {
     };
     gpui_component::Theme::change(mode, None, cx);
     let t = gpui_component::Theme::global_mut(cx);
-    t.colors.link = rgb(0x55adff).into();
-    t.font_family = interface_family().into();
+    t.colors.link = rgb(Color::AccentText).into();
+    t.font_family = "Inter".into();
     t.mono_font_family = code_family().into();
-    t.font_size = px(16. * text_scale());
+    t.font_size = px(text_size());
     t.colors.background = bg.into();
     t.colors.foreground = fg.into();
     t.colors.muted_foreground = muted.into();
     t.colors.border = border.into();
-    t.colors.muted = rgb(0x27272b).into();
-    t.colors.input = if p.palette == Palette::Original { border.into() } else { gpui::rgb(colors.ground.strong).into() };
-    t.colors.popover = rgb(0x27272b).into();
+    t.colors.muted = rgb(Color::Stripe).into();
+    t.colors.input = if p.palette == Palette::Original {
+        border.into()
+    } else {
+        gpui::rgb(colors.ground.strong).into()
+    };
+    t.colors.popover = rgb(Color::Stripe).into();
     t.colors.popover_foreground = fg.into();
-    t.colors.secondary = rgb(0x2e2e33).into();
+    t.colors.secondary = rgb(Color::Button).into();
     t.colors.secondary_foreground = fg.into();
-    t.colors.secondary_hover = rgb(0x46464c).into();
-    t.colors.secondary_active = rgb(0x46464c).blend(gpui::Rgba {a:0.1,..fg}).into();
-    if p.accent != Accent::System || DEVICE.get().accent.is_some() {
-        t.colors.primary = gpui::rgb(colors.roles.solid).into();
-        t.colors.primary_foreground = gpui::rgb(colors.roles.on_solid).into();
-        t.colors.accent = gpui::rgb(colors.roles.soft).into();
-        t.colors.accent_foreground = gpui::rgb(colors.roles.text).into();
-        t.colors.ring = gpui::rgb(colors.roles.focus).into();
-    }
+    t.colors.secondary_hover = rgb(Color::ButtonHover).into();
+    t.colors.secondary_active = rgb(Color::ButtonHover).blend(gpui::Rgba { a: 0.1, ..fg }).into();
+    t.colors.primary = gpui::rgb(selection_color(true)).into();
+    t.colors.primary_foreground = gpui::rgb(selection_text()).into();
+    t.colors.accent = gpui::rgb(colors.roles.soft).into();
+    t.colors.accent_foreground = gpui::rgb(colors.roles.text).into();
+    t.colors.ring = gpui::rgb(colors.roles.focus).into();
+    t.colors.scrollbar_thumb = gpui::rgb(selection_color(false)).into();
+    t.colors.scrollbar_thumb_hover = rgb(Color::ScrollbarThumb).into();
     cx.refresh_windows()
 }
 thread_local! {static LAST_PROBE:Cell<Option<std::time::Instant>>=const{Cell::new(None)};}
@@ -391,13 +418,19 @@ pub fn refresh_device(cx: &mut App) {
         return;
     }
     LAST_PROBE.set(Some(std::time::Instant::now()));
-    let read = cx
-        .background_executor()
-        .spawn(async { amplefile_platform::device_appearance() });
+    let read = cx.background_executor().spawn(async {
+        #[cfg(target_os = "linux")]
+        let font_initialized = SYSTEM_FONT.get().is_some();
+        #[cfg(target_os = "linux")]
+        SYSTEM_FONT.get_or_init(gnome_interface_font);
+        #[cfg(not(target_os = "linux"))]
+        let font_initialized = true;
+        (amplefile_platform::device_appearance(), !font_initialized)
+    });
     cx.spawn(async move |cx| {
-        let device = read.await;
+        let (device, font_changed) = read.await;
         let _ = cx.update(|cx| {
-            if DEVICE.replace(device) != device {
+            if DEVICE.replace(device) != device || font_changed {
                 apply(settings(), cx);
             }
         });
@@ -444,6 +477,14 @@ pub fn refresh_saved(state: &Path, cx: &mut App) {
     }
 }
 pub fn load(state: &Path, cx: &mut App) {
+    if let Err(error) =
+        cx.text_system()
+            .add_fonts(vec![std::borrow::Cow::Borrowed(include_bytes!(
+                "../assets/InterVariable.ttf"
+            ))])
+    {
+        eprintln!("Could not load the bundled interface font: {error}");
+    }
     FILES.set([
         stamp(state, store::PREFERENCES),
         stamp(state, store::PRESETS_FILE),
@@ -457,6 +498,18 @@ pub fn load(state: &Path, cx: &mut App) {
     };
     apply(p, cx);
     refresh_device(cx);
+    #[cfg(target_os = "linux")]
+    cx.spawn(async move |cx| {
+        loop {
+            cx.background_executor()
+                .timer(std::time::Duration::from_secs(3))
+                .await;
+            if cx.update(refresh_device).is_err() {
+                break;
+            }
+        }
+    })
+    .detach();
 }
 pub fn refresh_system(cx: &mut App) {
     refresh_device(cx);

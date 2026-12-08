@@ -1,7 +1,7 @@
 //! XDG FileChooser backend. Only the frontend portal may present requests.
 //! Each dialog has a request path and a single reply channel. The caller
 //! writes its chosen files; selecting destinations here changes no file.
-use super::{PICKER, problem};
+use super::{PICKER_BUS, problem};
 use async_channel::{Receiver, Sender};
 use std::{
     collections::{HashMap, HashSet},
@@ -401,7 +401,7 @@ pub fn start() -> io::Result<(zbus::blocking::Connection, Receiver<Event>)> {
     let (events, rx) = async_channel::bounded(64);
     let c = zbus::blocking::connection::Builder::session()
         .map_err(problem)?
-        .name(PICKER)
+        .name(PICKER_BUS)
         .map_err(problem)?
         .serve_at("/org/freedesktop/portal/desktop", Backend { events })
         .map_err(problem)?

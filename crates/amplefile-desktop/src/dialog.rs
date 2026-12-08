@@ -1,12 +1,13 @@
 //! File-window dialogs share a focus stack, command buttons and motion policy.
+use crate::appearance::theme::Color;
 use crate::version_history::HistoryDialog;
 use crate::{controls::Button, motion::DialogEntrance, tabs::FileTabs};
 use gpui::{
-    AnyElement, App, Context, Entity, FocusHandle, Focusable, IntoElement, KeyBinding, MouseButton,
-    Render, SharedString, Window, actions, div, prelude::*, px, relative,
+    AnyElement, App, Context, Entity, EntityId, FocusHandle, Focusable, IntoElement, KeyBinding,
+    MouseButton, Render, SharedString, Window, actions, div, prelude::*, px, relative,
 };
 use gpui_component::{
-    ActiveTheme, IconName, Root, Sizable, StyledExt,
+    ActiveTheme, Disableable, IconName, Root, Sizable, StyledExt,
     button::{Button as IconButton, ButtonVariant, ButtonVariants},
     h_flex,
     input::{InputState, SelectAll},
@@ -35,10 +36,17 @@ type DismissFn = Box<dyn Fn(&mut Window, &mut App) -> bool>;
 
 pub struct FileDialog {
     title: SharedString,
+    owner: Option<EntityId>,
     content: Box<dyn Fn() -> AnyElement>,
     input: Option<Entity<InputState>>,
     confirm: Option<(SharedString, ButtonVariant, AcceptFn)>,
+    confirm_enabled: Option<Rc<dyn Fn(&App) -> bool>>,
+    title_close: bool,
     on_close: Option<Box<dyn FnOnce(&mut App)>>,
+    settings: Option<Entity<crate::settings::Settings>>,
+    surface: Option<(f32, Option<f32>)>,
+    blocked: Option<Rc<dyn Fn() -> bool>>,
+    sheet_top: Option<f32>,
     on_dismiss: Option<DismissFn>,
     on_back: Option<DismissFn>,
     history: Option<HistoryDialog>,
@@ -52,14 +60,21 @@ impl FileDialog {
     ) -> Self {
         Self {
             title: title.into(),
+            owner: None,
             content: Box::new(move || content().into_any_element()),
             input: None,
             confirm: None,
+            confirm_enabled: None,
+            title_close: false,
             on_close: None,
+            settings: None,
+            surface: None,
+            blocked: None,
+            sheet_top: None,
             on_dismiss: None,
             on_back: None,
             history: None,
-            width: 480.,
+            width: 420.,
         }
     }
 
@@ -83,8 +98,45 @@ impl FileDialog {
         self
     }
 
+    pub fn owned_by(mut self, owner: EntityId) -> Self {
+        self.owner = Some(owner);
+        self
+    }
+
     pub fn select_input(mut self, input: Entity<InputState>) -> Self {
         self.input = Some(input);
+        self.title_close = true;
+        self
+    }
+
+    pub fn confirm_when(mut self, enabled: impl Fn(&App) -> bool + 'static) -> Self {
+        self.confirm_enabled = Some(Rc::new(enabled));
+        self
+    }
+
+    pub fn block_while(mut self, blocked: impl Fn() -> bool + 'static) -> Self {
+        self.blocked = Some(Rc::new(blocked));
+        self
+    }
+
+    pub fn surface(mut self, width: f32, height: f32) -> Self {
+        self.surface = Some((width, Some(height)));
+        self
+    }
+
+    pub fn custom_sheet(mut self, width: f32) -> Self {
+        self.surface = Some((width, None));
+        self
+    }
+
+    pub fn anchored_sheet(mut self, width: f32, top: f32) -> Self {
+        self.surface = Some((width, None));
+        self.sheet_top = Some(top);
+        self
+    }
+
+    pub fn settings(mut self, view: Entity<crate::settings::Settings>) -> Self {
+        self.settings = Some(view);
         self
     }
 
@@ -103,6 +155,11 @@ impl FileDialog {
         self
     }
 
+    fn can_confirm(&self, cx: &App) -> bool {
+        !self.blocked.as_ref().is_some_and(|check| check())
+            && self.confirm_enabled.as_ref().is_none_or(|check| check(cx))
+    }
+
     pub fn show(self, w: &mut Window, cx: &mut App) {
         let Some(tabs) = tabs(w, cx) else { return };
         let layer = tabs.read(cx).dialogs.clone();
@@ -118,13 +175,20 @@ impl FileDialog {
                     .or_else(|| tabs.read(cx).front_focus(cx));
                 let focus = cx.focus_handle();
                 focus.focus(w);
+                let focus_cancel = self.input.is_none()
+                    && self
+                        .confirm
+                        .as_ref()
+                        .is_some_and(|(_, variant, _)| *variant == ButtonVariant::Danger);
                 dialogs.stack.push(Entry {
                     dialog: self,
                     focus,
                     previous,
                     origin,
                     entrance: DialogEntrance::new(),
+                    focus_cancel,
                 });
+                dialogs.update_accessibility(w, cx);
                 notify_file_view(w, cx);
                 cx.notify();
             })
@@ -138,6 +202,7 @@ struct Entry {
     previous: Option<FocusHandle>,
     origin: Option<FocusHandle>,
     entrance: DialogEntrance,
+    focus_cancel: bool,
 }
 
 #[derive(Default)]
@@ -162,19 +227,29 @@ fn notify_file_view(w: &Window, cx: &mut App) {
     }
 }
 
-pub(super) fn current_history(w: &Window, cx: &App) -> Option<(HistoryDialog, SharedString)> {
+pub(super) fn current_history(
+    w: &Window,
+    cx: &App,
+) -> Option<(EntityId, HistoryDialog, SharedString)> {
     let layer = layer(w, cx)?;
     let entry = layer.read(cx).stack.last()?;
-    Some((entry.dialog.history.clone()?, entry.dialog.title.clone()))
+    Some((
+        entry.dialog.owner?,
+        entry.dialog.history.clone()?,
+        entry.dialog.title.clone(),
+    ))
 }
 
-pub(super) fn accept_history(w: &mut Window, cx: &mut App) {
+pub(super) fn accept_history(owner: EntityId, w: &mut Window, cx: &mut App) {
     let Some(layer) = layer(w, cx) else { return };
     let scope = layer
         .read(cx)
         .stack
         .last()
-        .filter(|entry| matches!(entry.dialog.history, Some(HistoryDialog::Restore)))
+        .filter(|entry| {
+            entry.dialog.owner == Some(owner)
+                && matches!(entry.dialog.history, Some(HistoryDialog::Restore(_)))
+        })
         .map(|entry| entry.focus.clone());
     if let Some(scope) = scope {
         submit(&layer, &scope, w, cx);
@@ -186,7 +261,7 @@ fn submit(layer: &Entity<DialogLayer>, scope: &FocusHandle, w: &mut Window, cx: 
         .read(cx)
         .stack
         .last()
-        .filter(|entry| &entry.focus == scope)
+        .filter(|entry| &entry.focus == scope && entry.dialog.can_confirm(cx))
         .and_then(|entry| entry.dialog.confirm.clone())
     else {
         return;
@@ -200,15 +275,94 @@ pub fn active(w: &Window, cx: &App) -> bool {
     layer(w, cx).is_some_and(|layer| !layer.read(cx).stack.is_empty())
 }
 
+pub fn settings(w: &Window, cx: &App) -> Option<Entity<crate::settings::Settings>> {
+    layer(w, cx)?
+        .read(cx)
+        .stack
+        .iter()
+        .rev()
+        .find_map(|entry| entry.dialog.settings.clone())
+}
+
+pub fn can_show(w: &Window, cx: &App) -> bool {
+    layer(w, cx).is_some()
+}
+
 pub fn close(w: &mut Window, cx: &mut App) {
     if let Some(layer) = layer(w, cx) {
         layer.update(cx, |layer, cx| layer.pop(w, cx));
     }
 }
 
+pub fn refresh(w: &Window, cx: &mut App) {
+    if let Some(layer) = layer(w, cx) {
+        layer.update(cx, |_, cx| cx.notify());
+    }
+}
+
+pub fn close_owned(owner: EntityId, w: &mut Window, cx: &mut App) {
+    if let Some(layer) = layer(w, cx) {
+        layer.update(cx, |layer, cx| {
+            let Some(index) = layer
+                .stack
+                .iter()
+                .position(|entry| entry.dialog.owner == Some(owner))
+            else {
+                return;
+            };
+            if index + 1 == layer.stack.len() {
+                layer.pop(w, cx);
+            } else {
+                let entry = layer.stack.remove(index);
+                let above = &mut layer.stack[index];
+                above.previous = entry.previous;
+                above.origin = entry.origin;
+                if let Some(close) = entry.dialog.on_close {
+                    cx.defer(close);
+                }
+                notify_file_view(w, cx);
+                cx.notify();
+            }
+        });
+    }
+}
+
+fn dismiss(w: &mut Window, cx: &mut App) {
+    if let Some(layer) = layer(w, cx) {
+        layer.update(cx, |dialogs, cx| dialogs.dismiss(w, cx));
+    }
+}
+
 impl DialogLayer {
+    fn update_accessibility(&self, w: &Window, cx: &mut App) {
+        crate::accessibility::set_settings(
+            w,
+            self.stack
+                .last()
+                .and_then(|entry| entry.dialog.settings.as_ref().map(Entity::downgrade)),
+            cx,
+        );
+    }
+
     fn is_top(&self, scope: &FocusHandle) -> bool {
         self.stack.last().is_some_and(|entry| &entry.focus == scope)
+    }
+
+    fn dismiss(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.stack.last().is_some_and(|entry| {
+            !entry
+                .dialog
+                .blocked
+                .as_ref()
+                .is_some_and(|blocked| blocked())
+                && entry
+                    .dialog
+                    .on_dismiss
+                    .as_ref()
+                    .is_none_or(|dismiss| dismiss(w, cx))
+        }) {
+            self.pop(w, cx);
+        }
     }
 
     fn focus_control(&self, advance: fn(&mut Window), w: &mut Window, cx: &App) {
@@ -228,6 +382,7 @@ impl DialogLayer {
 
     fn pop(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if let Some(entry) = self.stack.pop() {
+            self.update_accessibility(w, cx);
             // A context menu's focus handle might already have left the tree.
             // Restore a surviving child, or the owning tab / parent dialog.
             let restore = entry
@@ -247,18 +402,6 @@ impl DialogLayer {
             }
             notify_file_view(w, cx);
             cx.notify();
-        }
-    }
-
-    fn dismiss(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.stack.last().is_some_and(|entry| {
-            entry
-                .dialog
-                .on_dismiss
-                .as_ref()
-                .is_none_or(|dismiss| dismiss(w, cx))
-        }) {
-            self.pop(w, cx);
         }
     }
 
@@ -304,15 +447,29 @@ impl Render for DialogLayer {
                     }
                 });
             }
+            if i == last && std::mem::take(&mut entry.focus_cancel) {
+                let layer = cx.weak_entity();
+                let scope = focused.clone();
+                w.on_next_frame(move |w, cx| {
+                    if let Some(layer) = layer.upgrade()
+                        && layer.read(cx).is_top(&scope)
+                        && scope.is_focused(w)
+                    {
+                        layer.read(cx).focus_control(Window::focus_next, w, cx);
+                    }
+                });
+            }
             let dialog = &entry.dialog;
-            let fraction = entry.entrance.sample(w);
+            let (shade, fraction) = entry.entrance.sample(w);
             let dismissible = dialog.confirm.is_none();
             let backdrop = div()
                 .id(("dialog-backdrop", i))
                 .absolute()
                 .inset_0()
                 .occlude()
-                .when(i == last, |d| d.bg(cx.theme().overlay))
+                .when(i == last && dialog.sheet_top.is_none(), |d| {
+                    d.bg(crate::appearance::modal_backdrop()).opacity(shade)
+                })
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |s, _, w, cx| {
@@ -322,26 +479,47 @@ impl Render for DialogLayer {
                         }
                     }),
                 );
-            let width = (w.viewport_size().width - px(32.))
-                .min(px(dialog.width))
+            let width = (w.viewport_size().width - px(48.))
+                .min(px(dialog.surface.map_or(dialog.width, |(width, _)| width)))
                 .max(px(1.));
-            let top = w.viewport_size().height / 10. + px(30. * fraction + i as f32 * 16.);
+            let top = w.viewport_size().height / 10.;
             let mut card = v_flex()
                 .id(("dialog-card", i))
                 .key_context("FileDialog")
                 .track_focus(&entry.focus)
                 .tab_group()
                 .occlude()
+                .relative()
+                .top(px(8. * (1. - fraction)))
+                .opacity(fraction)
                 .w(width)
-                .max_h(w.viewport_size().height - top - px(16.))
-                .min_h(px(96.))
-                .mt(top)
-                .p(px(24.))
-                .gap(px(16.))
-                .bg(cx.theme().background)
-                .border_1()
-                .border_color(cx.theme().border)
-                .rounded(cx.theme().radius_lg)
+                .when_some(dialog.sheet_top, |card, top| card.mt(px(top)))
+                .when_some(dialog.surface, |card, (_, height)| {
+                    let maximum = w.viewport_size().height - px(48.);
+                    card.max_h(maximum)
+                        .when_some(height, |card, height| card.h(px(height).min(maximum)))
+                })
+                .when(dialog.surface.is_none(), |card| {
+                    card.max_h(w.viewport_size().height - top - px(16.))
+                        .min_h(px(96.))
+                        .px(px(20.))
+                        .pt(px(18.))
+                        .pb(px(20.))
+                        .gap(px(14.))
+                        .bg(crate::appearance::rgb(Color::Card))
+                        .border_1()
+                        .border_color(cx.theme().border)
+                        .child(
+                            div()
+                                .font_semibold()
+                                .line_height(relative(1.))
+                                .child(dialog.title.clone()),
+                        )
+                })
+                .rounded(crate::appearance::theme::DIALOG_RADIUS)
+                .font_family(crate::appearance::interface_family())
+                .text_size(px(crate::appearance::text_size()))
+                .overflow_hidden()
                 .shadow_xl()
                 .on_action(cx.listener(|s, _: &NextControl, w, cx| {
                     s.focus_control(Window::focus_next, w, cx);
@@ -360,32 +538,38 @@ impl Render for DialogLayer {
                 .on_action(cx.listener(|s, _: &Back, w, cx| {
                     s.back(w, cx);
                     cx.stop_propagation();
-                }))
-                .child(
-                    div()
-                        .font_semibold()
-                        .line_height(relative(1.))
-                        .child(dialog.title.clone()),
-                )
-                .child(
+                }));
+            card = if dialog.surface.is_some() {
+                card.child((dialog.content)())
+            } else {
+                card.child(
                     v_flex()
                         .id(("dialog-body", i))
                         .min_h_0()
                         .overflow_y_scroll()
                         .child((dialog.content)()),
-                );
+                )
+            };
             if let Some((label, variant, _)) = &dialog.confirm {
-                let owner = cx.weak_entity();
+                let blocked = dialog.blocked.as_ref().is_some_and(|check| check());
+                let enabled = dialog.can_confirm(cx);
+                let danger = *variant == ButtonVariant::Danger;
+                let scope = focused.clone();
+                let layer = cx.weak_entity();
                 let submit = move |w: &mut Window, cx: &mut App| {
-                    if let Some(owner) = owner.upgrade() {
-                        submit(&owner, &focused, w, cx);
+                    if let Some(layer) = layer.upgrade() {
+                        submit(&layer, &focused, w, cx);
                     }
                 };
                 card = card
                     .on_action({
                         let submit = submit.clone();
                         move |_: &Accept, w, cx| {
-                            submit(w, cx);
+                            if danger && scope.is_focused(w) {
+                                dismiss(w, cx);
+                            } else {
+                                submit(w, cx);
+                            }
                             cx.stop_propagation();
                         }
                     })
@@ -397,17 +581,19 @@ impl Render for DialogLayer {
                                 Button::new("cancel")
                                     .key_context("DialogCancel")
                                     .label("Cancel")
-                                    .on_click(|_, w, cx| close(w, cx)),
+                                    .disabled(blocked)
+                                    .on_click(|_, w, cx| dismiss(w, cx)),
                             )
                             .child(
                                 Button::new("confirm")
                                     .label(label.clone())
+                                    .disabled(!enabled)
                                     .command_variant(*variant)
                                     .on_click(move |_, w, cx| submit(w, cx)),
                             ),
                     );
-            } else {
-                let layer = cx.weak_entity();
+            }
+            if dialog.surface.is_none() && (dialog.title_close || dialog.confirm.is_none()) {
                 card = card.child(
                     IconButton::new("close")
                         .absolute()
@@ -416,9 +602,8 @@ impl Render for DialogLayer {
                         .small()
                         .ghost()
                         .icon(IconName::Close)
-                        .on_click(move |_, w, cx| {
-                            let _ = layer.update(cx, |layer, cx| layer.dismiss(w, cx));
-                        }),
+                        .tooltip(format!("Close {}", dialog.title))
+                        .on_click(|_, w, cx| dismiss(w, cx)),
                 );
             }
             layer = layer.child(
@@ -427,8 +612,8 @@ impl Render for DialogLayer {
                     .inset_0()
                     .flex()
                     .justify_center()
-                    .items_start()
-                    .opacity(fraction)
+                    .when(dialog.sheet_top.is_some(), |d| d.items_start())
+                    .when(dialog.sheet_top.is_none(), |d| d.items_center())
                     .child(backdrop)
                     .child(card),
             );

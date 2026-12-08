@@ -1,5 +1,7 @@
 //! A window can disappear while its Worker runs. One private Engine process
 //! per app profile owns turns; windows and the CLI only hold client handles.
+mod agent_submission;
+pub use agent_submission::{AgentDraft, AgentSendReply, AgentSubmission, agent_submission_path};
 mod appearance;
 mod chat_edit;
 mod chat_queue;
@@ -259,6 +261,13 @@ impl HostClient {
     ) -> io::Result<Vec<amplefile_engine::HarnessUpdate>> {
         self.call(Command::HarnessUpdates { refresh })
     }
+    pub fn terminal_setup_command(
+        &self,
+        harness: amplefile_engine::Harness,
+        action: amplefile_engine::SetupAction,
+    ) -> io::Result<String> {
+        self.call(Command::TerminalSetupCommand { harness, action })
+    }
     pub fn harness_setup_states(
         &self,
     ) -> io::Result<Vec<(amplefile_engine::Harness, amplefile_engine::SetupState)>> {
@@ -379,10 +388,19 @@ impl HostClient {
         request: TurnRequest,
         attachments: Vec<String>,
     ) -> io::Result<TurnRecord> {
+        self.start_agent_message(request, attachments, vec![])
+    }
+    pub fn start_agent_message(
+        &self,
+        request: TurnRequest,
+        attachments: Vec<String>,
+        addressed_connected_folder_ids: Vec<String>,
+    ) -> io::Result<TurnRecord> {
         self.call(Command::StartAgent {
             attachments,
             request,
             surface: Surface::Popover,
+            addressed_connected_folder_ids,
         })
     }
     pub fn child_chats(
@@ -675,7 +693,13 @@ impl Server {
                 value["receiptId"]=serde_json::json!(id);
                 Ok(value)
             }),
-            Command::StartAgent{request,surface,attachments}=>self.perform(request.id,"agent.send",surface,||self.engine.start_agent_attached(request,surface.label(),None,&attachments)),
+            Command::SubmitAgentDraft { id } => self.submit_agent_draft(id),
+            Command::StartAgent { request, surface, attachments, addressed_connected_folder_ids } =>
+                self.perform(request.id, "agent.send", surface, || {
+                    let _fence = self.work_fence.read()
+                        .map_err(|_| io::Error::other("Chat reservation unavailable"))?;
+                    self.engine.start_agent_message(request, surface.label(), None, &attachments, &addressed_connected_folder_ids)
+                }),
             Command::AnswerInteraction{turn,interaction,answers}=>Response::from_result(self.engine.answer_interaction(turn,&interaction,answers)),
             Command::ChildChats{folders}=>Response::from_result(self.engine.child_chats(&folders)),
             Command::ListAgent=>Response::from_result(self.engine.list(None).map(|all|all.into_iter().filter(|r|r.is_agent).collect::<Vec<_>>())),
@@ -710,6 +734,7 @@ impl Server {
             Command::Management{id,surface,act,parent}=>self.perform_attributed(id,act.name(),surface,parent.as_deref(),|_|self.management(id,surface,act)),
             Command::Requests{id,cwd,target}=>self.perform(id,if target.is_some(){"requests.show"}else{"requests.list"},Surface::Cli,||self.request_read(&cwd,target.as_deref())),
             Command::HarnessUpdates{refresh} => Response::from_result(Ok(self.engine.harness_updates(refresh))),
+            Command::TerminalSetupCommand { harness, action } => Response::from_result(self.engine.terminal_setup_command(harness, action)),
             Command::HarnessSetupStates => Response::from_result(Ok(amplefile_engine::Harness::ALL.into_iter().filter_map(|h| self.engine.setup_state(h).map(|s|(h,s))).collect::<Vec<_>>())),
             Command::HarnessSetup{harness,request} => Response::from_result(self.engine.setup(harness,request)),
             Command::Catalog{refresh}=>Response::from_result(Ok(self.engine.model_catalog(refresh))),
@@ -736,7 +761,7 @@ impl Server {
                 amplefile_engine::generated_image_placement(&self.root,registry.select(&folder)?,&picture)
             })()),
             Command::WorkerChatActivity => Response::from_result(Ok(self.engine.worker_chat_activity())),
-            Command::ChatWork { folder, chat } => Response::from_result(self.engine.chat_work(&folder, &chat)),
+            Command::ChatWork { folder, chat } => Response::from_result(self.chat_work(&folder, &chat)),
             Command::ContinueChatWork { id, folder, chat, request } => {
                 self.perform(id, "chat.continue", Surface::MainWindow, || {
                     let _reservation = self.work_fence.read()
@@ -979,8 +1004,6 @@ fn serve_with_owner(root: &Path, desktop_lease: Option<Arc<fs::File>>) -> io::Re
         fs::remove_file(&endpoint.socket)?;
     }
     let listener = UnixListener::bind(&endpoint.socket)?;
-    #[cfg(target_os = "linux")]
-    let _status_item = linux_tray::start(root);
     fs::set_permissions(&endpoint.socket, fs::Permissions::from_mode(0o600))?;
     amplefile_core::recover_folder_edits(root)?;
     amplefile_core::recover_archive_work(root)?;
@@ -996,6 +1019,11 @@ fn serve_with_owner(root: &Path, desktop_lease: Option<Arc<fs::File>>) -> io::Re
         }
     }
     let engine = Engine::open(root)?;
+    if let Err(error) = agent_submission::recover(root, &engine) {
+        eprintln!("Could not reconcile the AmpleFile Agent draft: {error}");
+    }
+    #[cfg(target_os = "linux")]
+    let _status_item = linux_tray::start(root, &engine);
     let index = amplefile_core::SmartSearchService::start(root)?;
     let automations = amplefile_engine::Automations::open(root, engine.clone())?;
     let cli_dir = root.join("cli");

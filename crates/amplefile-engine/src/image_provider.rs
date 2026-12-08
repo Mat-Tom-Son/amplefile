@@ -44,11 +44,6 @@ const DIRECT: &[(&str, &str, &str)] = &[
         "Nano Banana (Gemini 2.5 Flash Image)",
     ),
 ];
-fn marker(state: &Path, id: &str) -> std::path::PathBuf {
-    state
-        .join("native-engine-v1")
-        .join(format!("image-key-{id}.json"))
-}
 fn provider_name(id: &str) -> io::Result<&'static str> {
     match id {
         "openai" => Ok("OpenAI"),
@@ -57,24 +52,18 @@ fn provider_name(id: &str) -> io::Result<&'static str> {
     }
 }
 fn configured(state: &Path, provider: &str) -> io::Result<(bool, bool)> {
-    match fs::read(marker(state, provider)) {
-        Ok(bytes) => {
-            let flag: bool = serde_json::from_slice(&bytes)?;
-            Ok((flag, false))
-        }
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            crate::image_key_migration::status(state, provider)
-        }
-        Err(e) => Err(e),
+    match image_keyring::slot(state, provider)? {
+        Some(slot) => Ok((!matches!(slot, image_keyring::Slot::Removed), false)),
+        None => crate::image_key_migration::status(state, provider),
     }
 }
 fn selected(state: &Path) -> io::Result<Option<ImageModelChoice>> {
     match fs::read(state.join("image-model.json")) {
         Ok(bytes) => {
-            let record: Value = serde_json::from_slice(&bytes)?;
-            Ok((record["version"] == 1 && record["model"].is_object())
-                .then(|| serde_json::from_value(record["model"].clone()))
-                .transpose()?)
+            let record = serde_json::from_slice::<Value>(&bytes).unwrap_or_default();
+            Ok((record["version"] == 1)
+                .then(|| serde_json::from_value(record["model"].clone()).ok())
+                .flatten())
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e),
@@ -150,7 +139,7 @@ impl Engine {
         provider_name(provider)?;
         let _write = lock(&self.inner.image_keys);
         let state = &self.inner.store.base;
-        let path = marker(state, provider);
+        let path = image_keyring::marker(state, provider);
         if path.try_exists()? {
             return Ok(false);
         }
@@ -170,14 +159,14 @@ impl Engine {
         if let Some(key) = fallback.get(provider) {
             return Ok(Some(key.clone()));
         }
-        if marker(state, provider).try_exists()? {
-            return image_keyring::get(state, provider).map(|key| key.map(zeroize::Zeroizing::new));
+        if image_keyring::slot(state, provider)?.is_some() {
+            return image_keyring::get(state, provider);
         }
         let key = crate::image_key_migration::read(state, provider)?;
         if let Some(key) = &key
             && save_migrated_key(state, provider, key).is_err()
         {
-            // A KWallet-only session can keep using the key without unlocking again.
+            // An unavailable secret store need not discard the already unlocked key.
             fallback.insert(provider.to_owned(), key.clone());
         }
         Ok(key)
@@ -193,10 +182,7 @@ impl Engine {
         let base = &self.inner.store.base;
         image_keyring::set(base, provider, key)?;
         fallback.remove(provider);
-        crate::store::atomic(
-            &marker(base, provider),
-            if key.is_some() { b"true" } else { b"false" },
-        )
+        Ok(())
     }
     pub(super) fn picture_model(&self, requested: &Value) -> io::Result<Value> {
         let settings = self.image_settings()?;
@@ -207,7 +193,28 @@ impl Engine {
         } else {
             &settings["automatic"]
         };
-        settings["models"].as_array().and_then(|v|v.iter().find(|m|m["provider"]==choice["provider"] && m["id"]==choice["id"])).cloned().ok_or_else(||invalid("Choose a ready image model or add its provider key in Settings → AI Providers."))
+        if let Some(model) = settings["models"].as_array().and_then(|models| {
+            models
+                .iter()
+                .find(|m| m["provider"] == choice["provider"] && m["id"] == choice["id"])
+        }) {
+            return Ok(model.clone());
+        }
+        if requested["provider"] == "codex" && requested["id"] == "codex" {
+            return Err(invalid(
+                "Codex is not ready to make pictures. Leave the model out to use another, or ask the person to sign in to Codex in Settings → AI Providers.",
+            ));
+        }
+        if let (Some(provider), Some(id)) =
+            (requested["provider"].as_str(), requested["id"].as_str())
+        {
+            return Err(invalid(format!(
+                "{id} ({provider}) is not an available image model. Leave the model out to use one that is, or add its provider's API key in Settings → AI Providers."
+            )));
+        }
+        Err(invalid(
+            "No picture maker is set up. If you have a picture tool of your own, make the picture with that. Otherwise tell the person that pictures need Codex signed in (Settings → AI Providers → AI Agent Apps) or an OpenAI or Google API key (Settings → AI Providers → Image Providers).",
+        ))
     }
     pub(super) fn direct_picture(
         &self,
@@ -246,8 +253,7 @@ impl Engine {
     }
 }
 fn save_migrated_key(state: &Path, provider: &str, key: &str) -> io::Result<()> {
-    image_keyring::set(state, provider, Some(key))?;
-    crate::store::atomic(&marker(state, provider), b"true")
+    image_keyring::set(state, provider, Some(key))
 }
 
 fn generate(
@@ -290,7 +296,6 @@ async fn generate_http(
     let http = zed_reqwest::Client::builder()
         .redirect_policy(zed_reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(15))
-        .timeout(Duration::from_secs(150))
         .build()
         .map_err(|_| io::Error::other("Could not initialize the image provider connection."))?;
     let req = http
@@ -324,9 +329,20 @@ async fn generate_http(
         .await
         .map_err(|_| io::Error::other("Could not reach the image provider."))?;
     if !response.status().is_success() {
+        let status = response.status().as_u16();
+        let recovery = match status {
+            401 => "Update the API key in Settings → AI Providers.",
+            403 => "Check that the provider account has access to this image model.",
+            429 => "Check the provider account’s quota and try again later.",
+            400 => "Revise the image description and try again.",
+            _ => "Try again later.",
+        };
+        let model_name = DIRECT
+            .iter()
+            .find(|&&(p, id, _)| (p, id) == (provider, model))
+            .map_or(model, |&(_, _, name)| name);
         return Err(io::Error::other(format!(
-            "Image provider returned HTTP {}.",
-            response.status().as_u16()
+            "{model_name} refused the request (HTTP {status}). {recovery}"
         )));
     }
     const LIMIT: usize = 71 * 1024 * 1024;
@@ -450,26 +466,66 @@ mod tests {
             let image = crate::generated_image::save(temp.path(), &image, "test").unwrap();
             assert_eq!(image.width, Some(1));
         }
-        let (url, server) = serve(
-            "openai",
-            401,
-            json!({"error":"private-fixture"}),
-            "private-fixture",
-        );
-        let error = generate(
-            &url,
-            "openai",
-            "gpt-image-2",
-            "synthetic drawing",
-            "wide",
-            "private-fixture",
-            None,
-        )
-        .unwrap_err()
-        .to_string();
-        server.join().unwrap();
-        assert!(error.contains("401") && !error.contains("private-fixture"));
+        for (status, recovery) in [
+            (401, "Update the API key in Settings → AI Providers."),
+            (
+                403,
+                "Check that the provider account has access to this image model.",
+            ),
+            (
+                429,
+                "Check the provider account’s quota and try again later.",
+            ),
+            (400, "Revise the image description and try again."),
+        ] {
+            let (url, server) = serve(
+                "openai",
+                status,
+                json!({"error":"private-fixture"}),
+                "private-fixture",
+            );
+            let error = generate(
+                &url,
+                "openai",
+                "gpt-image-2",
+                "synthetic drawing",
+                "wide",
+                "private-fixture",
+                None,
+            )
+            .unwrap_err()
+            .to_string();
+            server.join().unwrap();
+            assert_eq!(
+                error,
+                format!("GPT Image 2 refused the request (HTTP {status}). {recovery}")
+            );
+        }
     }
+    #[test]
+    fn damaged_preference_leaves_automatic_and_model_refusals_available() {
+        let scratch = tempfile::tempdir().unwrap();
+        let engine = Engine::open_with_programs(scratch.path(), Default::default()).unwrap();
+        let state = &engine.inner.store.base;
+        for damaged in [
+            b"{broken".as_slice(),
+            br#"{"version":1,"model":{"provider":1,"id":"x"}}"#,
+        ] {
+            fs::write(state.join("image-model.json"), damaged).unwrap();
+            assert!(engine.image_settings().unwrap()["selected"].is_null());
+        }
+        // The explicit model setting is read on every request and unknown models
+        // have different recovery guidance than an unavailable Codex route.
+        let absent = engine
+            .picture_model(&json!({"provider":"google","id":"missing"}))
+            .unwrap_err();
+        assert!(
+            absent
+                .to_string()
+                .starts_with("missing (google) is not an available image model.")
+        );
+    }
+
     #[test]
     fn cancelling_a_picture_closes_the_inflight_provider_socket() {
         use std::sync::{
@@ -581,7 +637,8 @@ mod tests {
         assert_eq!(
             image_keyring::get(&engine.inner.store.base, "google")
                 .unwrap()
-                .as_deref(),
+                .as_deref()
+                .map(String::as_str),
             Some("af-synthetic-release-key")
         );
         let key = engine.key_for_picture("google").unwrap().unwrap();
@@ -613,7 +670,8 @@ mod tests {
         assert_eq!(
             image_keyring::get(&engine.inner.store.base, "openai")
                 .unwrap()
-                .as_deref(),
+                .as_deref()
+                .map(String::as_str),
             Some(key.as_str())
         );
         let settings = engine.image_settings().unwrap();
@@ -636,7 +694,7 @@ mod tests {
         );
         assert_eq!(engine.image_settings().unwrap()["selectedAvailable"], false);
         assert!(
-            !fs::read_to_string(marker(&state, "openai"))
+            !fs::read_to_string(image_keyring::marker(&state, "openai"))
                 .unwrap()
                 .contains(&key)
         );

@@ -435,10 +435,14 @@ impl FileManager {
             .map(|e| e.path.clone());
         let updated_selection = match rows {
             Rows::Replace(entries) => {
+                self.entry_icons.clear();
                 self.entries = entries;
                 true
             }
             Rows::Patch(mut updates) => {
+                for path in updates.keys() {
+                    self.entry_icons.invalidate(path);
+                }
                 let selected = updates.keys().any(|p| self.selected.contains(p));
                 let mut insert = Vec::new();
                 self.entries

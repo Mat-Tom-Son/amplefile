@@ -16,15 +16,7 @@ fn field<'a>(v: &'a Value, key: &str) -> io::Result<&'a str> {
         )
     })
 }
-fn fail(v: &Value, reason: &str) -> io::Error {
-    io::Error::other(
-        v.as_str()
-            .unwrap_or(reason)
-            .chars()
-            .take(2048)
-            .collect::<String>(),
-    )
-}
+use crate::turn_failure::{self, harness as fail};
 
 pub fn codex_init(wire: &mut Wire) -> io::Result<Value> {
     codex_initialize(wire, false)
@@ -78,6 +70,7 @@ pub fn codex(
                 }
                 continue;
             }
+            wire.decline_server_request(&event)?;
             if event["params"]["threadId"] != thread_id {
                 continue;
             }
@@ -93,8 +86,9 @@ pub fn codex(
             if event["method"] == "turn/completed"
                 && event["params"]["turn"]["status"] != "completed"
             {
-                return Err(fail(
-                    &event["params"]["turn"]["error"]["message"],
+                return Err(turn_failure::codex(
+                    &event["params"]["turn"]["error"],
+                    record.request.model.as_deref(),
                     "Codex could not compact the Chat.",
                 ));
             }
@@ -216,7 +210,11 @@ pub fn codex(
                             | "imageGeneration"
                     )
                 {
-                    let label = item["tool"].as_str().unwrap_or(kind);
+                    let label = if kind == "imageGeneration" {
+                        "generate_image"
+                    } else {
+                        item["tool"].as_str().unwrap_or(kind)
+                    };
                     let status = if m == "item/started" {
                         "running"
                     } else if item["status"] == "failed" || item["error"].is_object() {
@@ -260,8 +258,9 @@ pub fn codex(
                 return if params["turn"]["status"] == "completed" {
                     sink.usage(usage.finish(model.as_deref()))
                 } else {
-                    Err(fail(
-                        &params["turn"]["error"]["message"],
+                    Err(turn_failure::codex(
+                        &params["turn"]["error"],
+                        model.as_deref(),
                         "Codex did not complete the turn.",
                     ))
                 };
@@ -375,6 +374,9 @@ pub fn claude(
             steerable = true;
         }
         if record.compaction {
+            if message["type"] == "control_request" {
+                wire.decline_server_request(&message)?;
+            }
             if message["type"] == "system" && message["subtype"] == "compact_boundary" {
                 compacted = true;
             }
@@ -474,10 +476,10 @@ pub fn claude(
                     continue;
                 }
                 if message["subtype"] != "success" || message["is_error"] == true {
-                    return Err(crate::claude_login::terminal_error(&message["result"])
-                        .unwrap_or_else(|| {
-                            fail(&message["result"], "Claude Code did not complete the turn.")
-                        }));
+                    return Err(turn_failure::claude_result(
+                        &message["result"],
+                        model.as_deref(),
+                    ));
                 }
                 if !finalizing {
                     sink.claude_usage(&message, model.as_deref(), record.session_id.is_some())?;
@@ -493,11 +495,7 @@ pub fn claude(
             Some("control_request") if message["parent_tool_use_id"].as_str().is_some_and(|id| children.iter().any(|c|c.id==id && c.ended.is_none()))
                 && wire.scoped_interaction(&message,message["parent_tool_use_id"].as_str())? => {}
             Some("control_request") if message["parent_tool_use_id"].is_null() && wire.interaction(&message)? => {}
-            Some("control_request") => {
-                return Err(io::Error::other(
-                    "Claude Code requested an interaction this adapter cannot complete.",
-                ));
-            }
+            Some("control_request") => wire.decline_server_request(&message)?,
             _ => {}
         }
     }
@@ -612,6 +610,30 @@ pub fn acp(
             json!({"sessionId":session,"configId":field(option,"id")?,"value":level}),
         )?;
     }
+    if record.compaction {
+        wire.wait_for_acp_compact(&session)?;
+        let request = wire.request(
+            "session/prompt",
+            json!({"sessionId":session,"prompt":[{"type":"text","text":"/compact"}]}),
+        )?;
+        wire.set_cancel(
+            json!({"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":session}}),
+        );
+        let result = loop {
+            let event = wire.next(None)?;
+            if event.get("method").is_none() && event["id"].as_u64() == Some(request) {
+                break process::result(&event)?;
+            }
+            wire.handle_server_request(&event)?;
+        };
+        if result["stopReason"] != "end_turn" {
+            return Err(fail(
+                &result["stopReason"],
+                "This harness did not complete compaction.",
+            ));
+        }
+        return Ok(());
+    }
     let prompt = if standing.is_empty() || system {
         record.request.prompt.clone()
     } else {
@@ -644,7 +666,23 @@ pub fn acp(
     let mut first = None;
     loop {
         let event = wire.next(None)?;
-        wire.handle_server_request(&event)?;
+        if event["method"] == "session/request_permission"
+            && event["params"]["sessionId"] == session
+            && let Some(request_id) = event.get("id")
+            && let Some(option) = event["params"]["options"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|option| option["kind"] == "allow_once")
+                .filter_map(|option| option["optionId"].as_str())
+                .find(|id| !id.trim().is_empty())
+        {
+            // The active Chat has full access. Select a per-call grant only.
+            wire.send(json!({"jsonrpc":"2.0","id":request_id,
+                "result":{"outcome":{"outcome":"selected","optionId":option}}}))?;
+        } else {
+            wire.handle_server_request(&event)?;
+        }
         if event.get("method").is_none()
             && let Some(reply_id) = event["id"].as_u64()
         {
@@ -654,7 +692,7 @@ pub fn acp(
                 wire.settle_acp_steer(&event, !accepted && first.is_none())?;
                 if accepted { Some(result) } else { first.take() }
             } else if reply_id == id {
-                let result = process::result(&event);
+                let result = turn_failure::acp_prompt(&event, record.request.model.as_deref());
                 if wire.acp_steer_id().is_some() {
                     first = Some(result);
                     None
@@ -794,9 +832,9 @@ pub fn pi(
                     && (event["message"]["stopReason"] == "error"
                         || event["message"]["stopReason"] == "aborted") =>
             {
-                last_error = Some(fail(
-                    &event["message"]["errorMessage"],
-                    "Pi did not complete the turn.",
+                last_error = Some(turn_failure::pi_message(
+                    &event["message"],
+                    record.request.model.as_deref(),
                 ));
             }
             Some("agent_end") => {
@@ -805,8 +843,10 @@ pub fn pi(
                     .and_then(|list| list.iter().rev().find(|m| m["role"] == "assistant"))
                 {
                     if last["stopReason"] == "error" || last["stopReason"] == "aborted" {
-                        last_error =
-                            Some(fail(&last["errorMessage"], "Pi did not complete the turn."));
+                        last_error = Some(turn_failure::pi_message(
+                            last,
+                            record.request.model.as_deref(),
+                        ));
                         continue;
                     }
                     last_error = None;

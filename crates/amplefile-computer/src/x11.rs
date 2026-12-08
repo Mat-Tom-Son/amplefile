@@ -853,6 +853,50 @@ fn capture_err(e: impl std::fmt::Display) -> ProtocolError {
 mod tests {
     use super::*;
     #[test]
+    fn same_title_windows_need_an_unambiguous_geometry_match() {
+        let window = |id, x| WindowInfo {
+            id,
+            pid: 2,
+            title: "Same title".into(),
+            frame: Rect {
+                x,
+                y: 40,
+                width: 300,
+                height: 200,
+            },
+            focused: false,
+            minimized: false,
+            z_order: 0,
+        };
+        let root = |w: &WindowInfo| RootSnapshot {
+            accessible: crate::atspi::AccessibleRef {
+                destination: ":1.2".into(),
+                path: format!("/fixture/{}", w.id),
+            },
+            pid: w.pid,
+            process_instance: None,
+            toolkit: "GTK".into(),
+            name: w.title.clone(),
+            app_name: "Fixture".into(),
+            role: "frame".into(),
+            frame: Some(w.frame.clone()),
+            x11_window: None,
+            is_focused: false,
+            is_minimized: false,
+            z_order: None,
+        };
+        let left = window(10, 40);
+        let right = window(11, 400);
+        let mut roots = [root(&left), root(&right)];
+        enrich_roots(&mut roots, &[right, left.clone()]);
+        assert_eq!(roots.map(|r| r.x11_window), [Some(10), Some(11)]);
+
+        let mut roots = [root(&left)];
+        enrich_roots(&mut roots, &[window(12, 40), left]);
+        assert_eq!(roots[0].x11_window, None);
+    }
+
+    #[test]
     fn policy_guards() {
         assert_eq!(
             PhysicalPolicy::AxOnly

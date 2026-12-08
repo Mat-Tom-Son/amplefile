@@ -31,6 +31,37 @@ use std::{
 pub struct SavedCheckpoint {
     pub checkpoint: CheckpointSummary,
     pub created: bool,
+    #[serde(skip)]
+    skipped_by_reason: Vec<(String, u64)>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TurnCheckpointCoverage {
+    pub checkpoint_id: String,
+    pub file_count: u64,
+    pub skipped_file_count: u64,
+    #[serde(serialize_with = "serialize_skip_counts")]
+    pub skipped_by_reason: Vec<(String, u64)>,
+}
+
+fn serialize_skip_counts<S: serde::Serializer>(
+    counts: &[(String, u64)],
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.collect_map(counts.iter().map(|(reason, count)| (reason, count)))
+}
+
+fn skip_counts(skipped: &[Skipped]) -> Vec<(String, u64)> {
+    let mut counts: Vec<(String, u64)> = Vec::new();
+    for file in skipped {
+        if let Some((_, count)) = counts.iter_mut().find(|(reason, _)| *reason == file.reason) {
+            *count += 1;
+        } else {
+            counts.push((file.reason.clone(), 1));
+        }
+    }
+    counts
 }
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -168,6 +199,12 @@ pub use recovery::{
     restore_recently_deleted, review_deleted_item, set_recently_deleted_retention,
     with_put_back_checkpoint,
 };
+
+#[cfg(target_os = "linux")]
+#[path = "image_publication.rs"]
+mod image_publication;
+#[cfg(target_os = "linux")]
+pub use image_publication::ImagePublication;
 
 #[path = "entries.rs"]
 mod entries;
@@ -817,6 +854,7 @@ fn persist(
             return Ok(SavedCheckpoint {
                 checkpoint: latest.summary,
                 created: false,
+                skipped_by_reason: skip_counts(&old.skipped),
             });
         }
     }
@@ -873,6 +911,7 @@ fn persist(
     Ok(SavedCheckpoint {
         checkpoint: summary,
         created: true,
+        skipped_by_reason: skip_counts(&cp.skipped_files),
     })
 }
 
@@ -885,11 +924,20 @@ pub fn save_checkpoint(
 }
 
 pub fn start_turn_checkpoint(state: &Path, folder: &ConnectedFolder) -> io::Result<String> {
-    Ok(
-        full_checkpoint(state, folder, "pre_turn", Some("Before turn"))?
-            .checkpoint
-            .checkpoint_id,
-    )
+    Ok(start_turn_checkpoint_with_coverage(state, folder)?.checkpoint_id)
+}
+
+pub fn start_turn_checkpoint_with_coverage(
+    state: &Path,
+    folder: &ConnectedFolder,
+) -> io::Result<TurnCheckpointCoverage> {
+    let saved = full_checkpoint(state, folder, "pre_turn", Some("Before turn"))?;
+    Ok(TurnCheckpointCoverage {
+        checkpoint_id: saved.checkpoint.checkpoint_id,
+        file_count: saved.checkpoint.file_count,
+        skipped_file_count: saved.checkpoint.skipped_file_count,
+        skipped_by_reason: saved.skipped_by_reason,
+    })
 }
 
 pub fn finish_turn_checkpoint(
@@ -1157,10 +1205,10 @@ fn checkpoint_file_delta(
 #[path = "smart_search.rs"]
 mod smart_search;
 pub use smart_search::{
-    AcrossRecallResult, RecallGroup, RecallHit, RecallOptions, RecallResult, SmartSearchService,
-    SmartSearchStatus, folder_suggestion_context, refresh_smart_search, related_files,
-    set_smart_search_enabled, smart_search, smart_search_everywhere, smart_search_scoped,
-    smart_search_status,
+    AcrossRecallResult, INDEX_ATTENTION_PAGE_SIZE, IndexAttention, RecallGroup, RecallHit,
+    RecallOptions, RecallResult, SmartSearchService, SmartSearchStatus, folder_suggestion_context,
+    refresh_smart_search, related_files, set_smart_search_enabled, smart_search,
+    smart_search_attention, smart_search_everywhere, smart_search_scoped, smart_search_status,
 };
 
 #[path = "recents.rs"]

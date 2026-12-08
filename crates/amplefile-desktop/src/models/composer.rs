@@ -1,4 +1,5 @@
 use super::*;
+use crate::appearance::theme::Color;
 use crate::controls::ControlFeedback;
 use amplefile_engine::HarnessReadiness;
 use gpui::KeyDownEvent;
@@ -119,25 +120,49 @@ fn heading(label: impl Into<SharedString>) -> Div {
         .px(px(7.))
         .text_size(px(11.))
         .font_weight(FontWeight::SEMIBOLD)
-        .text_color(rgb(0xaaaab2))
+        .text_color(crate::appearance::rgb(Color::TextMuted))
         .child(label.into())
 }
 impl FileManager {
-    fn pick_composer_option(&mut self, action: Pick, cx: &mut Context<Self>) {
+    pub(crate) fn open_composer_settings(
+        &mut self,
+        providers: bool,
+        w: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.chat.models.open = false;
+        if providers && self.agent {
+            settings::connect_from_agent(w, cx);
+        } else {
+            let (page, scope) = if providers {
+                (settings::Page::Providers, None)
+            } else {
+                let scope = if self.agent {
+                    Some(crate::agent::SCOPE.into())
+                } else {
+                    self.folder.as_ref().map(|folder| folder.id.clone())
+                };
+                (settings::Page::Models, scope)
+            };
+            settings::open_from(
+                Some(w.window_handle()),
+                self.state.clone(),
+                self.folder.clone(),
+                page,
+                scope,
+                cx,
+            );
+        }
+        cx.notify();
+    }
+
+    fn pick_composer_option(&mut self, action: Pick, w: &Window, cx: &mut Context<Self>) {
         match action {
             Pick::Model(choice) => self.choose_model(choice, cx),
-            action => {
-                self.chat.models.open = false;
-                let page = if matches!(action, Pick::Providers) {
-                    settings::Page::Providers
-                } else {
-                    settings::Page::Models
-                };
-                settings::open(self.state.clone(), self.folder.clone(), page, cx);
-                cx.notify();
-            }
+            action => self.open_composer_settings(matches!(action, Pick::Providers), w, cx),
         }
     }
+
     pub(crate) fn model_picker(&self, cx: &Context<Self>) -> Div {
         let picker = &self.chat.models;
         let query = if picker.filterable() {
@@ -188,9 +213,9 @@ impl FileManager {
                         .rounded(px(5.))
                         .map(|d| {
                             if picker.cursor == Some(index) {
-                                d.filled_feedback(rgb(0x46464c))
+                                d.filled_feedback(crate::appearance::rgb(Color::ButtonHover))
                             } else if item.selected {
-                                d.filled_feedback(rgb(0x3d546b))
+                                d.filled_feedback(crate::appearance::rgb(Color::SelectedSurface))
                             } else {
                                 d.control_feedback()
                             }
@@ -200,12 +225,12 @@ impl FileManager {
                             d.child(
                                 div()
                                     .text_size(px(11.))
-                                    .text_color(rgb(0xaaaab2))
+                                    .text_color(crate::appearance::rgb(Color::TextMuted))
                                     .child(status),
                             )
                         })
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.pick_composer_option(action.clone(), cx)
+                        .on_click(cx.listener(move |this, _, w, cx| {
+                            this.pick_composer_option(action.clone(), w, cx)
                         })),
                 );
             }
@@ -238,10 +263,14 @@ impl FileManager {
                         .compact()
                         .small()
                         .child(level_name(level))
-                        .when(current == Some(level), |b| b.bg(rgb(0x3d546b)))
-                        .when(picker.cursor == Some(index), |b| b.bg(rgb(0x46464c)))
-                        .on_click(cx.listener(move |v, _, _, cx| {
-                            v.pick_composer_option(action.clone(), cx)
+                        .when(current == Some(level), |b| {
+                            b.bg(crate::appearance::rgb(Color::SelectedSurface))
+                        })
+                        .when(picker.cursor == Some(index), |b| {
+                            b.bg(crate::appearance::rgb(Color::ButtonHover))
+                        })
+                        .on_click(cx.listener(move |v, _, w, cx| {
+                            v.pick_composer_option(action.clone(), w, cx)
                         })),
                 );
             }
@@ -267,9 +296,11 @@ impl FileManager {
                     .w_full()
                     .justify_start()
                     .child("Model Settings")
-                    .when(picker.cursor == Some(settings), |b| b.bg(rgb(0x46464c)))
+                    .when(picker.cursor == Some(settings), |b| {
+                        b.bg(crate::appearance::rgb(Color::ButtonHover))
+                    })
                     .on_click(
-                        cx.listener(|v, _, _, cx| v.pick_composer_option(Pick::Settings, cx)),
+                        cx.listener(|v, _, w, cx| v.pick_composer_option(Pick::Settings, w, cx)),
                     ),
             )
             .capture_key_down(cx.listener(move |v, event: &KeyDownEvent, w, cx| {
@@ -286,7 +317,7 @@ impl FileManager {
                     "enter" | "space" if !search || key == "enter" => {
                         if let Some(ix) = p.cursor.or((search && !query.is_empty()).then_some(0)) {
                             if !(search && ix >= scroll_rows.len()) {
-                                v.pick_composer_option(actions[ix].clone(), cx);
+                                v.pick_composer_option(actions[ix].clone(), w, cx);
                             }
                         }
                         None
@@ -330,9 +361,9 @@ impl FileManager {
 
 fn context_ring(percent: Option<f32>) -> Div {
     let color = rgb(if percent.is_some_and(|p| p >= 85.) {
-        0xe7a43c
+        Color::WarningText
     } else {
-        0xaaaab2
+        Color::TextMuted
     });
     div()
         .size(px(13.))
@@ -527,7 +558,7 @@ impl FileManager {
             .child(
                 div()
                     .text_size(px(12.))
-                    .text_color(rgb(0xaaaab2))
+                    .text_color(crate::appearance::rgb(Color::TextMuted))
                     .child(if compacting {
                         "Compacting…"
                     } else {
@@ -550,13 +581,17 @@ impl FileManager {
             })
             .when_some(percent, |d, p| {
                 d.child(
-                    div().h(px(4.)).bg(rgb(0x37373c)).rounded_full().child(
-                        div()
-                            .h_full()
-                            .w(gpui::relative(p / 100.))
-                            .rounded_full()
-                            .bg(rgb(0x55adff)),
-                    ),
+                    div()
+                        .h(px(4.))
+                        .bg(crate::appearance::rgb(Color::Border))
+                        .rounded_full()
+                        .child(
+                            div()
+                                .h_full()
+                                .w(gpui::relative(p / 100.))
+                                .rounded_full()
+                                .bg(crate::appearance::rgb(Color::AccentText)),
+                        ),
                 )
             })
             .child(

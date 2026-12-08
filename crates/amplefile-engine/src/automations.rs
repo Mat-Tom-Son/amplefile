@@ -373,18 +373,22 @@ impl Automations {
         }
         Ok(())
     }
-    fn check_models(&self, declaration: &Value) -> io::Result<()> {
-        let mut pins = declaration["steps"]
+    pub(super) fn pinned_models(declaration: &Value) -> impl Iterator<Item = (&Value, &Value)> {
+        declaration["steps"]
             .as_array()
             .into_iter()
             .flatten()
             .filter_map(|step| step.get("model").map(|model| (step, model)))
-            .peekable();
-        if pins.peek().is_none() {
+
+    }
+    fn preflight_models(&self, declaration: &Value) -> io::Result<()> {
+        if Self::pinned_models(declaration).next().is_none() {
             return Ok(());
         }
-        let catalog = self.inner.engine.model_catalog(false);
-        for (step, model) in pins {
+        Self::check_models(declaration, &self.inner.engine.model_catalog(false))
+    }
+    pub(super) fn check_models(declaration: &Value, catalog: &[crate::HarnessModels]) -> io::Result<()> {
+        for (step, model) in Self::pinned_models(declaration) {
             let provider = field(model, "provider")?;
             let harness: Harness = provider.parse()?;
             let id = field(model, "id")?;
@@ -431,7 +435,7 @@ impl Automations {
             return Err(invalid("Automation declaration digest changed."));
         }
         self.check_targets(&v)?;
-        self.check_models(&v)?;
+        self.preflight_models(&v)?;
         let id = field(&v, "id")?;
         let mut state = lock(&self.inner.state);
         let admitted_at = now();
@@ -626,7 +630,7 @@ impl Automations {
                 "Automation scheduling is suspended.",
             ));
         }
-        self.check_models(&row["declaration"])?;
+        self.preflight_models(&row["declaration"])?;
         let overlaps = state.active.values().any(|a| a.automation == id);
         if overlaps && cause["kind"] == "run-now" && !state.quitting {
             return self.append(json!({
@@ -1463,6 +1467,9 @@ impl Automations {
         effect: impl FnOnce() -> io::Result<T>,
     ) -> io::Result<T> {
         let mut st = lock(&self.inner.state);
+        let name = Registry::load(&self.inner.root)
+            .ok()
+            .and_then(|registry| registry.select(id).ok().map(|folder| folder.name.clone()));
         let outcome = effect()?;
         let stopped = st
             .active
@@ -1484,6 +1491,9 @@ impl Automations {
             let automation = field(&r["declaration"], "id")?.to_owned();
             r["health"] = "suspended".into();
             r["suspension"] = json!({"at":stamp(now()),"missingConnectedFolderIds":[id],"reRegisteredConnectedFolderIds":[]});
+            if let Some(name) = &name {
+                r["suspension"]["reason"] = format!("{name} is no longer available. Review the automation before turning it on again.").into();
+            }
             self.append(json!({"scope":"automation","outcome":"suspended","automationId":automation,"digest":r["digest"]}))?;
             missing.push(automation);
         }

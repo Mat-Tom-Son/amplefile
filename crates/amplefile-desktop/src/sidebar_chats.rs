@@ -1,4 +1,5 @@
 use super::*;
+use crate::appearance::theme::Color;
 use crate::{
     appearance::rgb,
     chat::PanelTab,
@@ -92,10 +93,10 @@ impl Status {
         }
     }
 
-    fn color(self) -> u32 {
+    fn color(self) -> Color {
         match self {
-            Self::Question => 0xedbe72,
-            Self::NewReply => 0x69ce90,
+            Self::Question => Color::WarningText,
+            Self::NewReply => Color::SuccessText,
             Self::Working => BLUE,
         }
     }

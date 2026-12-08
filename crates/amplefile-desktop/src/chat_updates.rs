@@ -52,6 +52,7 @@ impl FileManager {
             id,
             agent: self.agent,
         };
+        let allow_missing = self.is_agent_new_draft();
         let state = self.state.clone();
         let initial_state = state.clone();
         let initial = cx.background_executor().spawn(async move {
@@ -68,7 +69,7 @@ impl FileManager {
             // is queued for the same identity and coalesced by its turn id.
             let messages = if opening {
                 match read_chat(&target.folder, &target.id) {
-                    Err(e) if target.agent && e.kind() == io::ErrorKind::NotFound => Ok(vec![]),
+                    Err(e) if allow_missing && e.kind() == io::ErrorKind::NotFound => Ok(vec![]),
                     other => other,
                 }
             } else {

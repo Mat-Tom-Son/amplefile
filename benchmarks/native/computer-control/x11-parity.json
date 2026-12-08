@@ -1,0 +1,43 @@
+{
+  "backend": {
+    "accessibility": true,
+    "platform": "linux",
+    "screenRecording": true,
+    "sessionType": "x11",
+    "supportedOS": true,
+    "waylandPortal": {
+      "available": false,
+      "interactiveUseEnabled": false,
+      "probed": false,
+      "readOnlyProbe": true,
+      "reason": "not_wayland"
+    }
+  },
+  "checks": [
+    "exact GTK window owned by fixture PID",
+    "cross-turn references rejected",
+    "secure field unreadable",
+    "set actual text through AT-SPI",
+    "read bounded text page",
+    "button activation changed GTK label",
+    "scoped wait observed result",
+    "X11 PNG returned",
+    "X11 catalog omits the Shared Screen root kind",
+    "X11 Settings status has no desktop sharing note",
+    "takeover disallows further calls",
+    "closed turn cannot recreate session",
+    "coordinate click activated the inactive window and changed its GTK label",
+    "semantic observation refused a coordinate click",
+    "timeout returned the current observation and a readable headline"
+  ],
+  "toolCalls": [
+    "find_roots",
+    "observe_ui",
+    "search_ui",
+    "inspect_ui",
+    "expand_ui",
+    "act_ui",
+    "read_text",
+    "wait_for"
+  ]
+}

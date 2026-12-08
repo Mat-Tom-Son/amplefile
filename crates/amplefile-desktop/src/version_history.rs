@@ -14,7 +14,7 @@ use std::io;
 #[derive(Clone)]
 pub(super) enum HistoryDialog {
     Versions(WeakEntity<VersionHistory>),
-    Restore,
+    Restore(Entity<()>),
 }
 
 pub(super) const RESTORE_DETAIL: &str =
@@ -88,6 +88,7 @@ impl FileManager {
         let content = dialog.clone();
         let back = dialog.clone();
         FileDialog::new("Version History", move || content.clone())
+            .owned_by(dialog.entity_id())
             .width(680.)
             .history(HistoryDialog::Versions(dialog.downgrade()))
             .on_back(move |_, cx| back.update(cx, |view, cx| view.back_to_versions(cx)))
@@ -272,8 +273,10 @@ impl VersionHistory {
         };
         let notice = format!("Restored \"{name}\" to the version from {date}.");
         let view = cx.weak_entity();
+        let confirmation = cx.new(|_| ());
         FileDialog::new(title, || caption(RESTORE_DETAIL))
-            .history(HistoryDialog::Restore)
+            .owned_by(confirmation.entity_id())
+            .history(HistoryDialog::Restore(confirmation))
             .confirm("Restore", ButtonVariant::Danger, move |w, cx| {
                 view.update(cx, |view, cx| {
                     view.change(action.clone(), notice.clone(), None, w, cx)

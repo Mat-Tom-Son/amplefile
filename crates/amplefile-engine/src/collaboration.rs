@@ -82,36 +82,80 @@ impl Engine {
         {
             return Err(invalid("This task belongs to a Worker."));
         }
+        let already_ended = !matches!(
+            r["record"]["state"].as_str(),
+            Some("working" | "waiting" | "handed_off")
+        );
         let tasks = graph.stop_key(task)?;
-        self.inner.jobs.cancel_tasks(&tasks, "request");
-        for task in tasks {
-            if let Some(a) = state.active.get_mut(&task) {
-                a.asking = false;
-                a.cancelled.store(true, Ordering::Release);
+        let mut children = Vec::new();
+        let mut agent_aborted = false;
+        for task in &tasks {
+            if let Some(active) = state.active.get(task) {
+                if active.record.is_agent {
+                    agent_aborted = true;
+                } else {
+                    let name = graph.show(&task.to_string()).ok().and_then(|child| {
+                        child["record"]["owner"]["connectedFolderName"]
+                            .as_str()
+                            .map(str::to_owned)
+                    });
+                    children.push(serde_json::json!({
+                        "taskId": task, "connectedFolderName": name, "aborted": true
+                    }));
+                }
             }
         }
-        Ok(serde_json::json!({"taskId":task,"requestId":r["record"]["requestId"],"stopped":true}))
+        drop(graph);
+        self.inner.jobs.cancel_tasks(&tasks, "request");
+        let shutdown = self.revoke_turns(&mut state, &tasks);
+        drop(state);
+        for stop_helper in shutdown {
+            stop_helper();
+        }
+        Ok(serde_json::json!({
+            "taskId": task, "requestId": r["record"]["requestId"],
+            "stopped": !already_ended || agent_aborted || !children.is_empty(),
+            "ampleFileAgentAborted": agent_aborted,
+            "children": children
+        }))
     }
     pub fn while_chat_settled<T>(
         &self,
-        folder: Option<&str>,
+        folder: &str,
         chat: &str,
         action: impl FnOnce() -> io::Result<T>,
     ) -> io::Result<T> {
         let state = lock(&self.inner.state);
         if state.active.values().any(|a| {
-            a.record.connected_folder_id.as_deref() == folder
-                && (folder.is_some() || a.record.is_agent)
+            a.record.connected_folder_id.as_deref() == Some(folder)
                 && a.record.request.chat_id == chat
-        }) || folder.is_some_and(|id| {
-            state
-                .pending_handoffs
-                .contains_key(&(id.to_owned(), chat.to_owned()))
-        }) || lock(&self.inner.graph).unsettled_chat(folder, Some(chat))
+        }) || state
+            .pending_handoffs
+            .contains_key(&(folder.to_owned(), chat.to_owned()))
+            || lock(&self.inner.graph).unsettled_chat(Some(folder), Some(chat))
         {
             return Err(io::Error::new(
                 io::ErrorKind::WouldBlock,
                 "Finish or stop this Chat’s outstanding work before deleting it.",
+            ));
+        }
+        action()
+    }
+    pub fn while_agent_chat_settled<T>(
+        &self,
+        chat: &str,
+        action: impl FnOnce() -> io::Result<T>,
+    ) -> io::Result<T> {
+        let state = lock(&self.inner.state);
+        if state
+            .active
+            .values()
+            .any(|turn| turn.record.is_agent && turn.record.request.chat_id == chat)
+            || lock(&self.inner.graph).unsettled_chat(None, Some(chat))
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "Finish or stop this Chat's outstanding work before deleting it.",
             ));
         }
         action()
@@ -394,11 +438,7 @@ impl Engine {
         let original_id = r["owner"]["connectedFolderId"].as_str();
         let request = TurnRequest {
             id: receipt,
-            prompt: format!(
-                "{}\n\nAnswer: {}",
-                q["text"].as_str().unwrap_or("Question"),
-                text
-            ),
+            prompt: text.to_owned(),
             ..original.request
         };
         self.start_with_identity(

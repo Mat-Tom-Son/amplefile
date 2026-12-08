@@ -1,4 +1,4 @@
-//! The OS panel opens the same machine-local Agent as the File menu.
+//! The OS panel opens the same machine-local Agent as the View menu.
 use super::*;
 
 use gpui::Global;
@@ -69,7 +69,7 @@ pub fn start(state: PathBuf, cx: &mut App) {
         while let Ok(command) = rx.recv().await {
             if cx
                 .update(|cx| match command {
-                    Command::Agent(anchor) => agent::open_at(state.clone(), anchor, cx),
+                    Command::Agent(anchor) => agent::toggle(state.clone(), anchor, cx),
                     Command::Window => cx.dispatch_action(&NewWindow),
                     Command::Quit => cx.dispatch_action(&Quit),
                 })
