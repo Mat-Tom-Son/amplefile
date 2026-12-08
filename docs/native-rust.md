@@ -1,6 +1,6 @@
 # Native Rust development
 
-The native candidate uses a GPUI window, an AmpleFile Engine written in Rust, and a Rust CLI. The development profile defaults to **AmpleFile Rust Development** in the platform configuration directory. The preview keeps its own profile, package, desktop id, command and outside-agent Skill alongside the release. Linux parity is measured against 0.4.1. The in-app Browser pane is deferred. Their source and fixtures stay available in this checkout while the candidate is under development.
+The native candidate uses a GPUI window, an AmpleFile Engine written in Rust, and a Rust CLI. The development profile defaults to **AmpleFile Rust Development** in the platform configuration directory. The preview keeps its own profile, package, desktop id, command and outside-agent Skill alongside the release. Linux parity is measured against 0.4.1. The in-app Browser pane is deferred. The Electron source and its fixtures remain in this checkout as the Linux reference.
 
 In a Connected Folder, Info uses the saved Worker model to suggest up to four requests and matching ready-made Automations. It considers the visible folder’s items, short text excerpts allowed by its ignore rules, recent Chat titles and requests, its Role and Worker instructions. Selecting a suggested request sends it to a new Worker Chat. Enabling an Automation creates its normal declaration. Existing Automations remain available when the model recommends other templates. A folder without a usable model offers the standard requests and templates.
 
