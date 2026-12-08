@@ -37,14 +37,6 @@ pub(super) enum OperationNotice {
     Error(String),
 }
 
-impl OperationNotice {
-    fn text(&self) -> &str {
-        match self {
-            Self::Notice(text) | Self::Error(text) => text,
-        }
-    }
-}
-
 fn announcement(id: &'static str, role: Role, message: &str) -> impl IntoElement + use<> {
     Description::new(id, role, message)
         .properties(|node| {
@@ -651,6 +643,18 @@ impl Render for FileManager {
         }
         let panel = self.panel.then(|| self.inspector(window, cx));
         let preview = self.preview_overlay(cx);
+        let notices = self.notice_cards(cx);
+        let inline_error = self
+            .error
+            .as_ref()
+            .filter(|_| self.has_inline_folder_error())
+            .map(|text| {
+                if self.is_trash() {
+                    format!("Couldn’t load the Trash. {text}")
+                } else {
+                    text.clone()
+                }
+            });
         self.bind_file_actions(self.bind_places(row(), cx), cx)
             .capture_key_down(cx.listener(|s, e: &gpui::KeyDownEvent, w, cx| s.tour_key(e, w, cx)))
             .relative()
@@ -787,7 +791,8 @@ impl Render for FileManager {
             .children(self.history_toast(cx))
             .children(preview)
             .children(tour)
-            .child(self.announcements())
+            .child(notices)
+            .children(inline_error.map(|text| announcement("window-error", Role::Alert, &text)))
             .into_any_element()
     }
 }

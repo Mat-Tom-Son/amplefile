@@ -596,6 +596,27 @@ def search_worker(exe, folder, scratch):
     print("Search sent a plain-folder fallback and a Connected Folder query to the intended Worker")
 
 
+def notice_cards(exe, folder, scratch):
+    with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")):
+        try:
+            focus_window("AmpleFile", (1100, 740))
+            named(f"{folder.name} contents", "list box")
+            message = "Copy files or folders before pasting."
+            with announcements() as heard:
+                key("v", "Control_L")
+                notice = named(message, "notification")
+                heard(message, 2)
+            _, _, width, height = notice.queryComponent().getExtents(at.DESKTOP_COORDS)
+            assert width >= 180 and height >= 40, (width, height)
+            activate(named("Dismiss Notification", "button", notice))
+            eventually("the dismissed paste error disappears", lambda:
+                       not any(n.name == message for n in tree()), timeout=3)
+            assert not any(n.name == "Dismiss Notification" for n in tree())
+        finally:
+            subprocess.run([exe, "--quit"], timeout=8, check=False)
+    print("A failed paste showed a visible, assertive card with Dismiss Notification")
+
+
 def drives(exe, folder, scratch):
     # Replace utilities only inside the app and Engine's mount namespace.
     # The product still enumerates, resolves, mounts, and ejects through the
@@ -1991,6 +2012,8 @@ def isolated(mode, exe):
                         folder_activity(exe, folder, scratch)
                     elif mode == "search-worker":
                         search_worker(exe, folder, scratch)
+                    elif mode == "notice-cards":
+                        notice_cards(exe, folder, scratch)
                     elif mode == "drives":
                         drives(exe, folder, scratch)
                     elif mode == "chooser":

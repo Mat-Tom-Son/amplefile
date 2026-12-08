@@ -144,23 +144,6 @@ impl FileManager {
                     .wrap(caption(progress).px(px(4.)).pb(px(6.))),
             );
         }
-        if let Some(notice) = &self.operation_notice {
-            list = list.child(
-                row()
-                    .gap(px(6.))
-                    .px(px(4.))
-                    .pb(px(6.))
-                    .child(caption(notice.text().to_owned()))
-                    .when(self.trash.restored.is_some(), |r| {
-                        r.child(
-                            Description::new("show-put-back", Role::Button, "Show").press(
-                                text_button("show-put-back", "Show"),
-                                cx.listener(|v, _, w, cx| v.show_put_back(w, cx)),
-                            ),
-                        )
-                    }),
-            );
-        }
         let mut head = with_separator(row().h(px(28.)).w_full().flex_shrink_0(), Placement::Bottom);
         for (i, key) in Column::ALL.into_iter().enumerate() {
             let arrow = if self.trash.saved.sort == key {

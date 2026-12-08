@@ -84,6 +84,7 @@ mod trash;
 mod version_history;
 mod views;
 mod window_book;
+mod window_notices;
 #[cfg(target_os = "linux")]
 mod window_titlebar;
 
@@ -182,6 +183,7 @@ struct FileManager {
     folder_unavailable: bool,
     error: Option<String>,
     operation_notice: Option<OperationNotice>,
+    notice_timers: window_notices::NoticeTimers,
     front_tab: bool,
     file_watch: Option<folder_watch::FileWatch>,
     item_info: item_info::SelectedInfo,
@@ -270,6 +272,7 @@ impl FileManager {
             folder_unavailable: false,
             error: None,
             operation_notice: None,
+            notice_timers: Default::default(),
             front_tab: !agent,
             file_watch: None,
             item_info: Default::default(),

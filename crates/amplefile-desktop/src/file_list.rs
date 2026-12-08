@@ -744,15 +744,6 @@ impl FileManager {
             self.focus.clone(),
         )));
         area = area.child(listing);
-        if let Some(error) = self.error.as_ref().filter(|_| !unavailable) {
-            area = area.child(
-                caption(error.clone())
-                    .m(px(9.))
-                    .text_color(rgb(Color::DangerText)),
-            );
-        } else if let Some(notice) = &self.operation_notice {
-            area = area.child(caption(notice.text().to_owned()).m(px(9.)));
-        }
         area.child(self.path_bar(window, cx))
     }
 }
