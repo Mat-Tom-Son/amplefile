@@ -426,6 +426,12 @@ fn rank(
     if (query.is_empty() && similar_to.is_none()) || query.len() > 16 * 1024 {
         return Err(invalid("Enter a search query of up to 16 KiB."));
     }
+    let refreshed = if scope.agent_chats && mode(scope)? == "on" {
+        sync::refresh_agent_for_recall(state)?
+    } else {
+        None
+    };
+    let scope = refreshed.as_ref().unwrap_or(scope);
     let st = status(scope, state)?;
     let mut result = RecallResult {
         query: query.into(),

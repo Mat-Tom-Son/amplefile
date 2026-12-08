@@ -974,6 +974,12 @@ fn agent_index_tracks_chat_changes_and_excludes_the_live_request_before_ranking(
         "Is an iridescent moth nocturnal?",
         true,
     )?;
+    // No Connected Folder is opted in. The first Agent recall builds the
+    // separate Chat cache when global Smart Search is enabled.
+    let first = smart_search_agent_chats(&state, "iridescent", 10, None)?;
+    assert_eq!(first.coverage["chatMessages"], 3);
+    assert_eq!(first.hits.len(), 3);
+
     let worker = temp.path().join("Studio");
     fs::create_dir(&worker)?;
     let folder = Registry::connect(&state, &worker)?;
@@ -990,28 +996,14 @@ fn agent_index_tracks_chat_changes_and_excludes_the_live_request_before_ranking(
         ),
     )?;
 
-    let deadline = Instant::now() + Duration::from_secs(12);
-    loop {
-        let results = smart_search_agent_chats(&state, "iridescent", 10, None)?;
-        if results.coverage["chatMessages"] == 3 {
-            assert_eq!(results.hits.len(), 3);
-            assert!(
-                results
-                    .hits
-                    .iter()
-                    .any(|h| h.message_id.as_deref() == Some("archived"))
-            );
-            assert!(
-                results
-                    .hits
-                    .iter()
-                    .all(|h| h.conversation_id.as_deref() != Some("worker-chat"))
-            );
-            break;
-        }
-        assert!(Instant::now() < deadline, "{results:?}");
-        std::thread::sleep(Duration::from_millis(30));
-    }
+    refresh_smart_search(&state, &folder)?;
+    let all = smart_search_agent_chats(&state, "iridescent", 10, None)?;
+    assert_eq!(all.hits.len(), 3);
+    assert!(
+        all.hits
+            .iter()
+            .all(|h| h.conversation_id.as_deref() != Some("worker-chat"))
+    );
     let search = |from| {
         smart_search_agent_chats(
             &state,
@@ -1042,16 +1034,38 @@ fn agent_index_tracks_chat_changes_and_excludes_the_live_request_before_ranking(
         "An iridescent shell was recovered",
         true,
     )?;
-    let deadline = Instant::now() + Duration::from_secs(12);
-    loop {
-        let hits = search(None)?.hits;
-        if hits.iter().any(|h| h.message_id.as_deref() == Some("new")) {
-            assert_eq!(hits.len(), 1);
-            break;
+    {
+        // Observe the background writer without triggering a recall refresh.
+        let db = rusqlite::Connection::open_with_flags(
+            state.join("state/amplefile-agent/index/index.sqlite"),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .map_err(io::Error::other)?;
+        db.busy_timeout(Duration::from_secs(2))
+            .map_err(io::Error::other)?;
+        let deadline = Instant::now() + Duration::from_secs(12);
+        loop {
+            let ready: bool = db
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM chat_messages WHERE message_id='new')
+                     AND NOT EXISTS(SELECT 1 FROM chat_messages WHERE message_id='archived')",
+                    [],
+                    |row| row.get(0),
+                )
+                .map_err(io::Error::other)?;
+            if ready {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "Agent Chat changes were not indexed"
+            );
+            std::thread::sleep(Duration::from_millis(30));
         }
-        assert!(Instant::now() < deadline, "{hits:?}");
-        std::thread::sleep(Duration::from_millis(30));
     }
+    let hits = search(None)?.hits;
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].message_id.as_deref(), Some("new"));
     indexer.shutdown();
     amplefile_core::set_smart_search_master(&state, false)?;
     assert!(

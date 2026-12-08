@@ -879,11 +879,61 @@ pub(super) fn refresh_agent_watching(
     monitor: &mut dyn FnMut(&Path),
     cancelled: &dyn Fn() -> bool,
 ) -> io::Result<bool> {
-    let Some(scope) = agent_index_scope(state, true)? else {
+    let Some(scope) = agent_index_scope(state, false)? else {
         return Ok(false);
     };
     monitor(&scope.path);
+    // 0.4.1 first creates this index when the Agent recalls its own Chats.
+    if !watch_agent_cache(state, scope.state_lease()?, monitor)? {
+        if let Some(portable) = optional(child_dir(&scope.root, ".amplefile"))? {
+            let path = scope.path.join(".amplefile");
+            monitor(&path);
+            if optional(child_dir(&portable, "conversations"))?.is_some() {
+                monitor(&path.join("conversations"));
+            }
+        }
+        return Ok(false);
+    }
+    let Some(scope) = agent_index_scope(state, false)? else {
+        return Ok(false);
+    };
     refresh_scope(state, &scope, monitor, cancelled).map(|(_, more)| more)
+}
+
+fn watch_agent_cache(
+    state: &Path,
+    profile: &OwnedFd,
+    monitor: &mut dyn FnMut(&Path),
+) -> io::Result<bool> {
+    // Observe creation top-down so a first pass can finish in the background
+    // even if it outlives the recall wait and no Chat changes follow.
+    let mut path = state.to_owned();
+    let mut dir = rustix::io::dup(profile)?;
+    for name in ["state", AGENT_INDEX_SCOPE, "index"] {
+        let Some(child) = optional(child_dir(&dir, name))? else {
+            return Ok(false);
+        };
+        path.push(name);
+        monitor(&path);
+        dir = child;
+    }
+    Ok(
+        optional(fs::statat(&dir, "index.sqlite", AtFlags::SYMLINK_NOFOLLOW).map_err(Into::into))?
+            .is_some(),
+    )
+}
+
+pub(super) fn refresh_agent_for_recall(state: &Path) -> io::Result<Option<Scope>> {
+    let Some(scope) = agent_index_scope(state, true)? else {
+        return Ok(None);
+    };
+    let deadline = std::time::Instant::now() + Duration::from_millis(1500);
+    // Search the last committed rows if the index is busy or the pass runs
+    // beyond the recall wait. The background service keeps following changes.
+    let _ = refresh_scope(state, &scope, &mut |_| {}, &|| {
+        std::time::Instant::now() >= deadline
+    });
+    Ok(Some(scope))
 }
 
 fn refresh_scope(
@@ -1140,6 +1190,46 @@ mod tests {
             );
             assert!(smart_search(&state, &folder, "amber", 10)?.hits.is_empty());
         }
+        Ok(())
+    }
+
+    #[test]
+    fn agent_background_updates_wait_for_first_recall() -> io::Result<()> {
+        let fixture = tempfile::tempdir()?;
+        let state = fixture.path();
+        let file = state.join("state/amplefile-agent/index/index.sqlite");
+        let add = |id: &str, text: &str| {
+            crate::append_agent_chat_message(
+                state,
+                "Research",
+                &crate::ChatMessage::turn(id.into(), "user", text.into(), 1_700_000_000_000),
+            )
+        };
+        add("before", "Bluebells in spring")?;
+        refresh_agent_watching(state, &mut |_| {}, &|| false)?;
+        assert!(!file.exists());
+
+        set_smart_search_master(state, false)?;
+        assert!(
+            smart_search_agent_chats(state, "bluebells", 10, None)?
+                .hits
+                .is_empty()
+        );
+        assert!(!file.exists());
+        set_smart_search_master(state, true)?;
+        assert!(!file.exists());
+
+        assert_eq!(
+            smart_search_agent_chats(state, "bluebells", 10, None)?
+                .hits
+                .len(),
+            1
+        );
+        assert!(file.exists());
+        add("after", "Snowdrops in winter")?;
+        refresh_agent_watching(state, &mut |_| {}, &|| false)?;
+        let scope = agent_index_scope(state, false)?.expect("Agent Chat scope");
+        assert_eq!(status(&scope, state)?.chat_messages, Some(2));
         Ok(())
     }
 

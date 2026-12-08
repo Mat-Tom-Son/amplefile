@@ -33,6 +33,7 @@ enum Watch {
     Portable(String),
     Conversations(String),
     State(String),
+    AgentBootstrap(&'static str),
 }
 impl Watch {
     fn id(&self) -> &str {
@@ -40,6 +41,7 @@ impl Watch {
             Self::Content(id) | Self::Portable(id) | Self::Conversations(id) | Self::State(id) => {
                 id
             }
+            Self::AgentBootstrap(_) => AGENT_INDEX_SCOPE,
         }
     }
     fn includes(&self, name: &str) -> bool {
@@ -52,6 +54,7 @@ impl Watch {
             Self::Portable(_) => matches!(name, "conversations" | "connected-folder.json"),
             Self::Conversations(_) => name.ends_with(".jsonl"),
             Self::State(_) => name == "ignore.json",
+            Self::AgentBootstrap(child) => name == *child,
         }
     }
 }
@@ -123,8 +126,16 @@ impl Signals {
                 pending.reconcile = true;
                 self.revision.fetch_add(1, Ordering::AcqRel);
                 changed = true;
+            } else if parent == root
+                && name == "state"
+                && matches!(event.kind, EventKind::Create(_))
+            {
+                pending.dirty.insert(AGENT_INDEX_SCOPE.into());
+                changed = true;
             } else if let Some(w) = pending.watches.get(parent)
                 && w.includes(name)
+                && (!matches!(w, Watch::AgentBootstrap(_))
+                    || matches!(event.kind, EventKind::Create(_)))
             {
                 let id = w.id().to_owned();
                 pending.dirty.insert(id);
@@ -447,12 +458,21 @@ fn run(state: PathBuf, signals: Arc<Signals>, power: PowerMonitor) {
             let root = folder.map_or_else(|| state.join("management"), |f| f.root.clone());
             let meta = root.join(".amplefile");
             let logs = meta.join("conversations");
+            let records = state.join("state");
+            let agent_record = records.join(AGENT_INDEX_SCOPE);
+            let agent_index = agent_record.join("index");
             let mut seen = BTreeSet::new();
             let mut subscribe = |path: &Path| {
                 let rule = if path == meta {
                     Watch::Portable(id.clone())
                 } else if path == logs {
                     Watch::Conversations(id.clone())
+                } else if folder.is_none() && path == records {
+                    Watch::AgentBootstrap(AGENT_INDEX_SCOPE)
+                } else if folder.is_none() && path == agent_record {
+                    Watch::AgentBootstrap("index")
+                } else if folder.is_none() && path == agent_index {
+                    Watch::AgentBootstrap("index.sqlite")
                 } else {
                     Watch::Content(id.clone())
                 };

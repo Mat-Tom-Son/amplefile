@@ -209,7 +209,9 @@ The Agent’s `recall` tool searches its own Chats through a profile-local
 Smart Search index. It ranks by words and uses meaning when the installed
 search model is available. It skips the current Chat by default. With
 `includeThisChat`, it searches earlier messages in the open Chat and stops at
-the current request. Settings → Search also controls and clears this index.
+the current request. The first `my-chats` recall builds the index when
+Smart Search is on in Settings → Search. After that, background indexing
+keeps it up to date. Turning off Smart Search clears the index.
 
 The Agent composer saves each Chat's draft. Sending clears the draft before
 the host starts the turn. The host restores the draft if the message could
