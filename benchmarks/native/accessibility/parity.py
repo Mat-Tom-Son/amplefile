@@ -327,7 +327,7 @@ def x11_parent():
             x.XSync(connection, 0)
             return child
 
-        def verify(child):
+        def verify(child, expect_modal=True):
             owner = xid()
             eventually("chooser recorded its X11 parent",
                        lambda: x.XGetTransientForHint(connection, child, c.byref(owner)))
@@ -350,7 +350,16 @@ def x11_parent():
                         return True
                 return False
 
-            eventually("mapped chooser requested _NET_WM_STATE_MODAL", requested)
+            if expect_modal:
+                eventually("mapped chooser requested _NET_WM_STATE_MODAL", requested)
+            else:
+                # The bridge may wait up to 500ms for MapNotify before it
+                # sends the EWMH request. Keep listening beyond that bound.
+                deadline = time.monotonic() + 0.75
+                while time.monotonic() < deadline:
+                    assert not requested(), "modal=false requested _NET_WM_STATE_MODAL"
+                    time.sleep(0.025)
+                assert mapped, "did not observe the non-modal chooser map"
 
         yield f"x11:{parent:x}", map_chooser, verify
     finally:
@@ -1300,12 +1309,15 @@ def chooser(exe, folder, scratch):
 
         assert backend.wait(timeout=8) == 0
 
-    with chooser_backend(exe, scratch) as backend:
+    with x11_parent() as (parent, map_chooser, verify_parent), chooser_backend(exe, scratch) as backend:
         cancel_save = ask_portal({
+            "modal": GLib.Variant("b", False),
             "current_folder": GLib.Variant("ay", os.fsencode(folder) + b"\x00"),
             "current_name": GLib.Variant("s", "Selected name.txt"),
-        }, "Cancel a Save", "SaveFile")
-        focus_window("Cancel a Save")
+        }, "Cancel a Save", "SaveFile", parent=parent)
+        child = map_chooser()
+        assert focus_window("Cancel a Save") == child
+        verify_parent(child, expect_modal=False)
         filename = named("File name", "entry", named("Cancel a Save — AmpleFile", "frame"))
         eventually("Save name is focused and filled",
                    lambda: focused(filename) and value(filename) == "Selected name.txt")
