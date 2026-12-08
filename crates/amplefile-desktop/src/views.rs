@@ -299,13 +299,19 @@ impl FileManager {
                 content = content.child(caption(e.clone()));
             }
             controls = controls.child(
-                text_button("customize-connected-folder", "Customize")
-                    .flex_1()
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        if let Some(f) = this.folder.clone() {
-                            crate::customize::open(f, this.state.clone(), cx)
+                crate::semantics::Description::new(
+                    "customize-connected-folder",
+                    accesskit::Role::Button,
+                    "Customize",
+                )
+                .press(
+                    text_button("customize-connected-folder", "Customize").flex_1(),
+                    cx.listener(|this, _, _, cx| {
+                        if let Some(folder) = this.folder.clone() {
+                            crate::customize::open(folder, this.state.clone(), cx)
                         }
-                    })),
+                    }),
+                ),
             );
             content = content.child(controls);
             let templates = self.suggested_automations();

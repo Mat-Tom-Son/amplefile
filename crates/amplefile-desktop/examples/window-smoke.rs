@@ -46,6 +46,9 @@ mod reference;
 #[cfg(target_os = "linux")]
 #[path = "window-smoke/rich_links.rs"]
 mod rich_links;
+#[cfg(target_os = "linux")]
+#[path = "window-smoke/settings.rs"]
+mod settings;
 #[path = "window-smoke/setup.rs"]
 mod setup;
 #[cfg(target_os = "linux")]
@@ -517,9 +520,6 @@ fn sample_color(window: &str, x: usize, y: usize, want: [u8; 3]) -> bool {
 fn preview_color(w: &str, want: [u8; 3]) -> bool {
     sample_color(w, 635, 420, want)
 }
-fn first_row(w: &str, evidence: &Path) -> Result<()> {
-    first_row_with_color(w, evidence, [54, 91, 130])
-}
 fn first_row_with_color(w: &str, evidence: &Path, selection_color: [u8; 3]) -> Result<()> {
     let mut last = Instant::now() - Duration::from_secs(1);
     wait_until(
@@ -561,6 +561,8 @@ fn first_row_with_color(w: &str, evidence: &Path, selection_color: [u8; 3]) -> R
     })
 }
 fn scenario(evidence: &Path) -> Result<()> {
+    #[cfg(target_os = "linux")]
+    let accessibility = atspi::Session::start()?;
     let own = env::current_exe()?;
     let bin = own
         .parent()
@@ -711,11 +713,19 @@ fn scenario(evidence: &Path) -> Result<()> {
                 })
             })
     };
-    click_label(&id, evidence, &["Organize", "New", "Files"], None)?;
+    let toggle_organize = |_pressed| {
+        #[cfg(target_os = "linux")]
+        return accessibility.activate_toggle("Organize New Files", _pressed);
+        #[cfg(not(target_os = "linux"))]
+        return click_label(&id, evidence, &["Organize", "New", "Files"], None);
+    };
+    toggle_organize(false)?;
     wait_until(|| toggled(true), "Organize New Files enabled")?;
-    thread::sleep(Duration::from_millis(220));
-    click_label(&id, evidence, &["Organize", "New", "Files"], None)?;
+    toggle_organize(true)?;
     wait_until(|| toggled(false), "Organize New Files disabled")?;
+    #[cfg(target_os = "linux")]
+    accessibility.activate(atspi::Role::Button, "Customize")?;
+    #[cfg(not(target_os = "linux"))]
     click_label(&id, evidence, &["Customize"], None)?;
     let mut customize = String::new();
     wait_until(
@@ -734,21 +744,14 @@ fn scenario(evidence: &Path) -> Result<()> {
     xd(&["windowfocus", &customize])?;
     thread::sleep(Duration::from_millis(220));
     capture(&customize, evidence, "customize.png")?;
-    xd(&[
-        "mousemove",
-        "--window",
-        &customize,
-        "93",
-        "87",
-        "click",
-        "1",
-    ])?;
+    #[cfg(target_os = "linux")]
+    accessibility.activate_toggle("Use Teal Color", false)?;
     wait_until(
         || {
             amplefile_core::read_appearance(&profile, &folder.id).is_ok_and(|v| {
                 v["primary"]["referenceHex"]
                     .as_str()
-                    .is_some_and(|h| h.eq_ignore_ascii_case("#6aafb3"))
+                    .is_some_and(|h| h.eq_ignore_ascii_case("#14b8a6"))
             })
         },
         "teal appearance saved",
@@ -759,127 +762,8 @@ fn scenario(evidence: &Path) -> Result<()> {
         "closing Customize",
     )?;
     xd(&["windowfocus", &id])?;
-    xd(&["key", "ctrl+comma"])?;
-    let mut settings = String::new();
-    wait_until(
-        || {
-            settings = xd(&["search", "--onlyvisible", "--name", "^Settings"]).unwrap_or_default();
-            !settings.is_empty()
-        },
-        "native Settings",
-    )?;
-    xd(&[
-        "windowfocus",
-        &settings,
-        "mousemove",
-        "--window",
-        &settings,
-        "300",
-        "220",
-    ])?;
-    thread::sleep(Duration::from_millis(240));
-    capture(&settings, evidence, "settings-models.png")?;
-    // A page tab is one keyboard stop. Arrow keys navigate the Settings sections.
-    let page_tab = |label: &[&str]| {
-        click_label_in(
-            &settings,
-            evidence,
-            label,
-            None,
-            Some((38, 32, 183, 374)),
-            "1",
-        )
-    };
-    page_tab(&["Appearance"])?;
-    xd(&[
-        "key", "--delay", "60", "Home", "Down", "Down", "Down", "Down", "Down", "Down",
-    ])?;
-    thread::sleep(Duration::from_millis(200));
-    capture(&settings, evidence, "settings-command-line.png")?;
-    click_label(&settings, evidence, &["Add", "to", "Terminal"], None)?;
-    wait_until(
-        || host_home.join(".local/bin/amplefile-native").is_file(),
-        "Install Command",
-    )?;
-    thread::sleep(Duration::from_millis(180));
-    fs::create_dir_all(host_home.join(".codex/skills/amplefile"))?;
-    let released_skill = host_home.join(".codex/skills/amplefile/SKILL.md");
-    fs::write(&released_skill, "---\nname: amplefile\n---\nReleased Skill")?;
-    click_label(&settings, evidence, &["Codex"], Some(798))?;
-    wait_until(
-        || {
-            host_home
-                .join(".codex/skills/amplefile-native/SKILL.md")
-                .is_file()
-        },
-        "install outside-agent Codex Skill",
-    )?;
-    assert_eq!(
-        fs::read_to_string(released_skill)?,
-        "---\nname: amplefile\n---\nReleased Skill"
-    );
-    capture(&settings, evidence, "settings-installed.png")?;
-    // Keyboard focus stays on the chosen page when a setup button is clicked.
-    page_tab(&["Search"])?;
-    thread::sleep(Duration::from_millis(350));
-    capture(&settings, evidence, "settings-search.png")?;
-    click_label_in(
-        &settings,
-        evidence,
-        &["Smart", "Search"],
-        Some(823),
-        Some((230, 65, 420, 100)),
-        "1",
-    )?;
-    wait_until(
-        || amplefile_core::smart_search_master_enabled(&profile).is_ok_and(|v| !v),
-        "turning off Smart Search in Settings",
-    )?;
-    click_label_in(
-        &settings,
-        evidence,
-        &["Smart", "Search"],
-        Some(823),
-        Some((230, 65, 420, 100)),
-        "1",
-    )?;
-    wait_until(
-        || amplefile_core::smart_search_master_enabled(&profile).is_ok_and(|v| v),
-        "turning on Smart Search in Settings",
-    )?;
-    page_tab(&["Appearance"])?;
-    thread::sleep(Duration::from_millis(180));
-    capture(&settings, evidence, "appearance-settings.png")?;
-    click_label(&settings, evidence, &["Color", "Mode"], Some(794))?;
-    click_label(&settings, evidence, &["Light"], None)?;
-    let mode = |expected: &str| {
-        fs::read(profile.join("native-window/appearance.json"))
-            .ok()
-            .and_then(|v| serde_json::from_slice::<Value>(&v).ok())
-            .is_some_and(|v| v["mode"] == expected)
-    };
-    wait_until(
-        || mode("light") && sample_color(&id, 810, 753, [255, 255, 255]),
-        "Light settings applied to the file window",
-    )?;
-    capture(&settings, evidence, "light-settings.png")?;
-    click_label(&settings, evidence, &["Color", "Mode"], Some(794))?;
-    click_label(&settings, evidence, &["Dark"], None)?;
-    wait_until(
-        || mode("dark") && sample_color(&id, 810, 753, [32, 32, 36]),
-        "Dark settings restored",
-    )?;
-    // The menu lives in its own focus scope. Move back to the page tab before
-    // checking the window shortcut, then verify the X11 window really closed.
-    page_tab(&["Appearance"])?;
-    xd(&["windowfocus", &settings, "key", "ctrl+w"])?;
-    wait_until(
-        || xd(&["getwindowname", &settings]).is_err(),
-        "closing Settings",
-    )
-    .inspect_err(|_| {
-        let _ = capture(&settings, evidence, "settings-close-failed.png");
-    })?;
+    #[cfg(target_os = "linux")]
+    settings::scenario(&accessibility, &id, evidence, &profile, &host_home)?;
     xd(&[
         "windowfocus",
         &id,
@@ -1602,7 +1486,7 @@ fn main() -> Result<()> {
             .arg(format!("--config-file={}", bus.display()))
             .arg("--");
     }
-    if accessible {
+    if !tray {
         let bus_home = evidence.join("a11y-profile");
         fs::create_dir(&bus_home)?;
         virtual_display
