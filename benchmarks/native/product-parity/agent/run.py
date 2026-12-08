@@ -374,7 +374,13 @@ def main():
             calls = scratch / "home/peer/calls.jsonl"
             until(lambda: calls.exists() and "fixture waiting" in calls.read_text(), "a running turn")
             time.sleep(.4)
+            x11.key("Control_L+v")
+            accessible("Remove https://example.test/agent-reference")
             x11.type("steer this reply")
+            x11.key("Return")
+            assert text_value("Message the AmpleFile Agent") == "steer this reply"
+            assert not any(row.get("delivery") == "steer" for row in agent_messages())
+            activate("Remove https://example.test/agent-reference")
             x11.key("Return")
             until(lambda: any(row.get("delivery") == "steer" and row.get("content") == "steer this reply"
                               for row in agent_messages()), "the saved live steer")

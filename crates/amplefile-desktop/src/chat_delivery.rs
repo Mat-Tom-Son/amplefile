@@ -130,6 +130,7 @@ impl FileManager {
     fn steering_available(&self) -> bool {
         self.running_turn()
             .is_some_and(|turn| turn.can_steer && !turn.compaction)
+            && self.chat.refs.checking == 0
             && !self.has_references()
     }
 
@@ -147,7 +148,7 @@ impl FileManager {
     }
 
     fn steer_message(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
-        if self.chat.delivery.steering {
+        if self.chat.delivery.steering || !self.steering_available() {
             return;
         }
         let Some(turn) = self.chat.running() else {
