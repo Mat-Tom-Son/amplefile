@@ -1907,8 +1907,12 @@
       },
       "closeWhen": "A Copilot or Antigravity Worker runs a shell command and edits a file in its Connected Folder without any permission card.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "e2ec5623",
+        "note": "Engine parity, third pass"
+      }
     },
     {
       "id": "BE-ENG-004",
@@ -2251,8 +2255,12 @@
       },
       "closeWhen": "A KDE desktop with only KWallet can add an image-provider key in Settings and make a picture.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "e2ec5623",
+        "note": "Engine parity, third pass"
+      }
     },
     {
       "id": "BE-ENG-016",
@@ -8134,8 +8142,12 @@
       },
       "closeWhen": "Repeating a chat_handoff call after a lost reply returns the first receipt instead of starting a second handoff.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "e2ec5623",
+        "note": "Engine parity, third pass"
+      }
     },
     {
       "id": "BE-ENG-026",
@@ -8850,8 +8862,12 @@
       },
       "closeWhen": "The agent's generate_image matches 0.4.1 for description, storage and path saving.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "e2ec5623",
+        "note": "Engine parity, third pass"
+      }
     },
     {
       "id": "BE-ENG-052",
@@ -9079,8 +9095,12 @@
       },
       "closeWhen": "With the AT-SPI bus unavailable and sharing active, an unfiltered find_roots returns the shared_screen root.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "e2ec5623",
+        "note": "Engine parity, third pass"
+      }
     },
     {
       "id": "BE-ENG-060",
@@ -9106,8 +9126,12 @@
       },
       "closeWhen": "After act_ui, an unchanged element keeps its @e ref and the result names what changed.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "e2ec5623",
+        "note": "Engine parity, third pass"
+      }
     },
     {
       "id": "BE-ENG-061",
@@ -9159,8 +9183,12 @@
       },
       "closeWhen": "On X11, a window whose outline is mostly unlabeled buttons returns an image in fused mode and after act_ui.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "e2ec5623",
+        "note": "Engine parity, third pass"
+      }
     },
     {
       "id": "BE-ENG-063",
@@ -9185,8 +9213,12 @@
       },
       "closeWhen": "On Wayland, observe_ui mode=visual on an application root returns its outline.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "e2ec5623",
+        "note": "Engine parity, third pass"
+      }
     },
     {
       "id": "BE-ENG-064",
@@ -9213,8 +9245,12 @@
       },
       "closeWhen": "An act_ui whose expect was already true reports it as preexisting, and a setText the app reverted reports that it did not work.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "e2ec5623",
+        "note": "Engine parity, third pass"
+      }
     },
     {
       "id": "BE-ENG-065",
@@ -9240,8 +9276,12 @@
       },
       "closeWhen": "An act_ui that clicks a dialog's Close button returns a non-error result saying the action was delivered and the root closed.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "e2ec5623",
+        "note": "Engine parity, third pass"
+      }
     },
     {
       "id": "BE-ENG-066",
@@ -9358,8 +9398,12 @@
       },
       "closeWhen": "search_ui with a misspelled label finds the control and shows its path.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "e2ec5623",
+        "note": "Engine parity, third pass"
+      }
     },
     {
       "id": "BE-ENG-070",
@@ -9415,8 +9459,12 @@
       },
       "closeWhen": "An @r ref from one find_roots still observes after a narrower find_roots, and a typo in text still ranks the intended window.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "e2ec5623",
+        "note": "Engine parity, third pass"
+      }
     },
     {
       "id": "BE-ENG-072",
@@ -9440,8 +9488,12 @@
       },
       "closeWhen": "With accessibility off, find_roots tells the model to have the person enable it and check Settings → Computer Control.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "e2ec5623",
+        "note": "Engine parity, third pass"
+      }
     },
     {
       "id": "BE-ENG-073",
@@ -9495,8 +9547,12 @@
       },
       "closeWhen": "While the GNOME share chooser is open, Settings shows an enabled Stop Sharing that closes the chooser.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "e2ec5623",
+        "note": "Engine parity, third pass"
+      }
     },
     {
       "id": "BE-ENG-075",
@@ -19936,8 +19992,12 @@
       },
       "closeWhen": "recall's availability and description match 0.4.1.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "e2ec5623",
+        "note": "Engine parity, third pass"
+      }
     },
     {
       "id": "BE-ENG-093",
@@ -20226,8 +20286,12 @@
       },
       "closeWhen": "After switching a Chat's model, Compact uses the new harness.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "e2ec5623",
+        "note": "Engine parity, third pass"
+      }
     },
     {
       "id": "BE-ENG-104",
@@ -20472,8 +20536,12 @@
       },
       "closeWhen": "The messages match 0.4.1.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "e2ec5623",
+        "note": "Engine parity, third pass"
+      }
     },
     {
       "id": "BE-ENG-113",
@@ -20761,8 +20829,12 @@
       },
       "closeWhen": "inspect_ui with the stateId from before an act_ui succeeds, as in 0.4.1.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "e2ec5623",
+        "note": "Engine parity, third pass"
+      }
     },
     {
       "id": "BE-ENG-123",
