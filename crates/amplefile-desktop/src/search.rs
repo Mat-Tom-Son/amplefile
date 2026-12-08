@@ -421,7 +421,10 @@ impl FileManager {
                                         )
                                     });
                                 let row = Description::new(
-                                    ("search-hit", crate::accessibility::id(&target).0),
+                                    (
+                                        "search-hit",
+                                        crate::accessibility::id((&target, &hit.title, i)).0,
+                                    ),
                                     Role::ListBoxOption,
                                     hit.title.clone(),
                                 )
