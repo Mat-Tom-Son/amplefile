@@ -92,6 +92,15 @@ fn main() -> io::Result<()> {
     assert_eq!(filtered["totalMatches"], 0, "{filtered}");
     let obs = inspect(&root)?;
     let state = obs["stateId"].as_str().unwrap();
+    let missing_label = "no such label in the fixture";
+    let no_match = c.call(
+        "first",
+        "search_ui",
+        json!({"stateId":state,"text":missing_label}),
+    )?;
+    assert_eq!(no_match["structuredContent"]["stateId"], state);
+    assert_eq!(no_match["structuredContent"]["result"]["totalMatches"], 0);
+    assert_eq!(no_match["content"].as_array().unwrap().len(), 1);
     assert!(call(
         "second",
         "observe_ui",
@@ -303,6 +312,30 @@ fn main() -> io::Result<()> {
         );
         assert_eq!(closed["structuredContent"]["postcondition"], "verified");
     }
+    let visual = call("first", "observe_ui", json!({"root":root,"mode":"visual"}))?;
+    let visual_id = visual["stateId"].as_str().unwrap();
+    let search_visual = |text| {
+        c.call(
+            "first",
+            "search_ui",
+            json!({"stateId":visual_id,"text":text}),
+        )
+    };
+    let existing = search_visual("Save document")?;
+    assert_eq!(existing["structuredContent"]["stateId"], visual_id);
+    let escalated = search_visual(missing_label)?;
+    let successor = &escalated["structuredContent"]["stateId"];
+    assert!(successor.is_string());
+    assert_ne!(successor, visual_id);
+    assert_eq!(escalated["content"].as_array().unwrap().len(), 1);
+    assert!(escalated["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("The observation was refreshed to check for more text."));
+    assert_eq!(
+        search_visual(missing_label)?["structuredContent"]["stateId"],
+        visual_id
+    );
     let roots = call(
         "first",
         "find_roots",
@@ -343,6 +376,7 @@ fn main() -> io::Result<()> {
         "exact GTK window owned by fixture PID",
         "fuzzy root search preserved the ref across a narrower query",
         "fuzzy search returned the right AT-SPI button with its path",
+        "search refreshed a visual look once after no actionable match and preserved a semantic look",
         "cross-turn references rejected",
         "secure field unreadable",
         "set actual text through AT-SPI",

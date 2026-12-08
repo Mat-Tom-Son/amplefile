@@ -26,6 +26,7 @@ pub(super) struct Node {
     pub(super) end: usize,
     pub(super) focused: bool,
     pub(super) truncated: bool,
+    actionable: bool,
 }
 #[derive(Clone)]
 pub(super) struct Capture {
@@ -36,6 +37,42 @@ pub(super) struct Capture {
     pub time: Instant,
     pub nodes: Vec<Node>,
     pub image_size: Option<(u64, u64)>,
+    pub text_search_allowed: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ObservationMode {
+    Semantic,
+    Fused,
+    Visual,
+    SearchText,
+}
+
+impl ObservationMode {
+    pub(super) fn parse(mode: &str) -> Result<Self> {
+        match mode {
+            "semantic" => Ok(Self::Semantic),
+            "fused" => Ok(Self::Fused),
+            "visual" => Ok(Self::Visual),
+            _ => Err(bad("Unsupported observation mode.")),
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Semantic => "semantic",
+            Self::Fused => "fused",
+            Self::Visual | Self::SearchText => "visual",
+        }
+    }
+
+    fn read_text(self) -> &'static str {
+        match self {
+            Self::Semantic => "never",
+            Self::Fused => "auto",
+            Self::Visual | Self::SearchText => "always",
+        }
+    }
 }
 fn clipped(v: &Value, max: usize) -> String {
     v.as_str().unwrap_or("").chars().take(max).collect()
@@ -149,20 +186,18 @@ impl Data {
         &mut self,
         backend: &Arc<Mutex<HelperState>>,
         root: &Window,
-        mode: &str,
+        mode: ObservationMode,
         epoch: u64,
     ) -> Result<Value> {
-        if !matches!(mode, "semantic" | "visual" | "fused") {
-            return Err(bad("Unsupported observation mode."));
-        }
         // Native Wayland screenshots require a granted portal session even if XWayland is present.
-        let include_image = mode != "semantic" && platform::visual_supported();
+        let include_image = mode != ObservationMode::Semantic && platform::visual_supported();
         let capture = json!({
             "rootRef":root.wire,
             "includeImage":include_image,
+            "readText":mode.read_text(),
             "maxDepth":20,
             "maxNodes":512,
-            "maxDimension":if mode=="visual"{1600}else{900}
+            "maxDimension":if mode==ObservationMode::Visual{1600}else{900}
         });
         let mut result = platform::look(backend, &capture)
             .await
@@ -173,7 +208,7 @@ impl Data {
         if let Some(previous) = previous {
             super::observations::stabilize(&previous.nodes, &mut nodes);
         }
-        let reason = image_reason(mode, &nodes);
+        let reason = image_reason(mode.label(), &nodes);
         let look = field(&result, "lookId", 256)?.to_owned();
         let id = format!("state-{}", Uuid::new_v4().simple());
         let (outline, rendered, truncated) = folded_outline(&nodes);
@@ -198,13 +233,15 @@ impl Data {
             ""
         };
         let mut text = format!(
-            "Observed {mode} {} {} — {}\n\nOutline ({} nodes, stateId {id}{render_limit}):\n{rendered}",
+            "Observed {} {} {} — {}\n\nOutline ({} nodes, stateId {id}{render_limit}):\n{rendered}",
+            mode.label(),
             root.id,
             root.app,
             root.title,
             nodes.len()
         );
-        if let Some(reason) = reason.filter(|_| image.is_some() || mode == "visual") {
+        if let Some(reason) = reason.filter(|_| image.is_some() || mode == ObservationMode::Visual)
+        {
             text.push_str("\n\n");
             text.push_str(reason);
         }
@@ -225,6 +262,8 @@ impl Data {
             time: Instant::now(),
             nodes,
             image_size,
+            text_search_allowed: mode != ObservationMode::Semantic
+                && result["readText"]["executed"] != true,
         });
         Ok(answer)
     }
@@ -287,6 +326,12 @@ pub(super) fn flatten(v: &Value, parent: Option<usize>, depth: usize, into: &mut
         end: index + 1,
         focused: v["focused"] == true,
         truncated: v["truncated"] == true,
+        actionable: ["canPress", "canFocus", "canSetValue", "pictureOnly"]
+            .iter()
+            .any(|flag| v[*flag] == true)
+            || v["actions"]
+                .as_array()
+                .is_some_and(|actions| !actions.is_empty()),
     });
     for child in v["children"].as_array().into_iter().flatten() {
         flatten(child, Some(index), depth + 1, into);
@@ -380,6 +425,15 @@ impl Capture {
             .iter()
             .find(|n| n.id == id)
             .ok_or_else(|| bad("This element belongs to another observation."))
+    }
+
+    pub(super) fn search_has_actionable_match(&self, result: &Value) -> bool {
+        result["structuredContent"]["result"]["matches"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|row| row["ref"].as_str())
+            .any(|reference| self.node(reference).is_ok_and(|node| node.actionable))
     }
     pub(super) fn inspect(&self, name: &str, p: &Value) -> Result<Value> {
         let info = match name {

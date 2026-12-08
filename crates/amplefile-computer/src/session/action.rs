@@ -361,6 +361,7 @@ mod tests {
             time: Instant::now(),
             nodes: vec![],
             image_size: None,
+            text_search_allowed: false,
         };
         let click = |x, y| json!({"actions":[{"action":"click","x":x,"y":y}]});
         assert!(steps(&capture, &click(10, 10)).is_err());

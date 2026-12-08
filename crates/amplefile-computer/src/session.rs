@@ -19,7 +19,7 @@ mod observations;
 mod outline;
 mod outputs;
 mod ranking;
-use outline::{Capture, Window};
+use outline::{Capture, ObservationMode, Window};
 
 type Result<T> = io::Result<T>;
 fn bad(msg: impl ToString) -> io::Error {
@@ -293,7 +293,7 @@ impl Service {
                 .get(field(args, "root", 150)?)
                 .ok_or_else(|| bad("Choose a root returned by find_roots in this Chat."))?
                 .clone();
-            let mode = args["mode"].as_str().unwrap_or("fused");
+            let mode = ObservationMode::parse(args["mode"].as_str().unwrap_or("fused"))?;
             return data
                 .observe(&s.native, &root, mode, self.epoch(root.pid))
                 .await;
@@ -318,39 +318,32 @@ impl Service {
         match name {
             "search_ui" => {
                 let initial = cap.inspect(name, args)?;
-                let actionable = initial["structuredContent"]["result"]["matches"]
-                    .as_array()
-                    .is_some_and(|matches| {
-                        matches.iter().any(|node| {
-                            node["capabilities"]
-                                .as_array()
-                                .is_some_and(|flags| !flags.is_empty())
-                        })
-                    });
-                if actionable {
+                if cap.search_has_actionable_match(&initial) {
                     return Ok(initial);
                 }
-                // Most Linux text is already available from the accessibility
-                // snapshot. A visual look also gives sparse matches context.
-                let Ok(observed) = data
-                    .observe(&s.native, &cap.root, "visual", self.epoch(cap.root.pid))
-                    .await
+                let Some(current) = data
+                    .captures
+                    .last_mut()
+                    .filter(|current| current.id == cap.id && current.text_search_allowed)
                 else {
                     return Ok(initial);
                 };
+                // Like the release, only the current look can request text recognition.
+                // Semantic mode never opts into it, and a look can try only once.
+                current.text_search_allowed = false;
+                data.observe(&s.native, &cap.root, ObservationMode::SearchText, cap.epoch)
+                    .await?;
                 let Some(latest) = data.captures.last() else {
                     return Ok(initial);
                 };
                 let mut result = latest.inspect(name, args)?;
-                if let Some(content) = result["content"].as_array_mut() {
-                    content.extend(
-                        observed["content"]
-                            .as_array()
-                            .into_iter()
-                            .flatten()
-                            .filter(|part| part["type"] == "image")
-                            .cloned(),
-                    );
+                if let Some(text) = result["content"][0]["text"].as_str() {
+                    let note = if latest.text_search_allowed {
+                        "The observation was refreshed to check for more text."
+                    } else {
+                        "Text recognition was run for this search after the outline had no matches."
+                    };
+                    result["content"][0]["text"] = format!("{text}\n{note}").into();
                 }
                 Ok(result)
             }
@@ -385,7 +378,12 @@ impl Service {
                     )
                 };
                 let mut observed = data
-                    .observe(&s.native, &cap.root, "fused", self.epoch(cap.root.pid))
+                    .observe(
+                        &s.native,
+                        &cap.root,
+                        ObservationMode::Fused,
+                        self.epoch(cap.root.pid),
+                    )
                     .await?;
                 if let Some(successor) = data.captures.last() {
                     observations::replace_with_diff(&mut observed, &cap, successor);
@@ -461,8 +459,13 @@ impl Service {
                         }
                     }
                     tokio::time::sleep(Duration::from_millis(120)).await;
-                    data.observe(&s.native, &cap.root, "fused", self.epoch(cap.root.pid))
-                        .await
+                    data.observe(
+                        &s.native,
+                        &cap.root,
+                        ObservationMode::Fused,
+                        self.epoch(cap.root.pid),
+                    )
+                    .await
                 };
                 let next = tokio::select! {
                     biased;

@@ -293,6 +293,7 @@ mod tests {
             time: Instant::now(),
             nodes,
             image_size: None,
+            text_search_allowed: false,
         }
     }
 

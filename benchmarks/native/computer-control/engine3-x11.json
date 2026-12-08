@@ -27,6 +27,7 @@
     "exact GTK window owned by fixture PID",
     "fuzzy root search preserved the ref across a narrower query",
     "fuzzy search returned the right AT-SPI button with its path",
+    "search refreshed a visual look once after no actionable match and preserved a semantic look",
     "cross-turn references rejected",
     "secure field unreadable",
     "set actual text through AT-SPI",
