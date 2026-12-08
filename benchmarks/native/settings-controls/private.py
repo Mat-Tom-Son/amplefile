@@ -36,8 +36,11 @@ def on(label):
     print("Checking",label.splitlines()[0][:100],flush=True)
     return eventually(lambda:node(label),label)
 def press(label):
-    n=on(label)
-    assert n.get_action_iface().do_action(0),label
+    print("Activating",label,flush=True)
+    def action():
+        n=node(label)
+        return n and n.get_action_iface()
+    assert eventually(action,"enabled action "+label).do_action(0),label
 def wait_closed(label):
     eventually(lambda:not node(label),"waiting for "+label+" to close")
 def capture(win,name):
@@ -81,9 +84,10 @@ try:
     def found(p):return eventually(lambda:p.exists(),str(p))
     def gone(p):return eventually(lambda:not p.exists(),str(p))
     def fill(label,text):
-        n=on(label)
+        n=eventually(lambda:node(label, Atspi.Role.ENTRY),label)
         eventually(lambda:"true" in call("gdbus","call","--address",busaddr,"--dest",n.app.bus_name,"--object-path",n.path,"--method","org.a11y.atspi.Component.GrabFocus"),"focus "+label)
         call(xd,"key","ctrl+a");call(xd,"type","--clearmodifiers",text)
+        eventually(lambda:n.get_text_iface().get_text(0,-1)==text,"typed value in "+label)
     tab("Recently Deleted")
     fill("Keep Deleted Items","17");press("Save Retention")
     retention=base/"state/recently-deleted/settings.json"
