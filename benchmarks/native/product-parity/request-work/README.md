@@ -43,3 +43,5 @@ Hovering the disabled Compact Chat control says **This harness does not offer co
 Pass `--folder-size` to drive the Info panel with ordinary folders. The driver selects a folder and reads its size without clicking a measurement action. [Automatic measurement receipt](automatic-size.json)
 
 The partial measurement checks **More than 2 items** and the tooltip after an unreadable child is skipped. [Partial size receipt](partial-size.json)
+
+An unreadable folder shows **Couldn’t measure** and **Try Again**. Restoring access and clicking Try Again shows the measured item count. [Retry receipt](retry-size.json) · [Size row](retry-size.png)

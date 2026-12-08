@@ -1,0 +1,24 @@
+{
+  "finding": "FE-PANEL-101",
+  "window": [
+    1280,
+    800
+  ],
+  "states": {
+    "failed-size": {
+      "visible": [
+        "Couldn't measure",
+        "Try Again"
+      ],
+      "sha256": "b6bb928df9187160f216c5f06e0687d5148217d7282d4704383598ae95b7651e"
+    },
+    "retried-size": {
+      "visible": [
+        "Size",
+        "Contains",
+        "0 items"
+      ],
+      "sha256": "ec4a49acb669be1a6b4870207db9616b0aedea65da9898f16f4edc105d9e6f42"
+    }
+  }
+}
