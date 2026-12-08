@@ -201,8 +201,7 @@ pub fn disclosure_chevron(fraction: f32) -> gpui::Svg {
         )))
 }
 
-/// Dialogs use the toolkit's 250 ms entrance. Start at their first render
-/// so constructing an input or waiting for a busy window does not consume it.
+/// Start at the first frame so preparing the dialog does not consume its entrance.
 pub enum DialogEntrance {
     FirstFrame,
     Moving(Instant),
@@ -218,9 +217,9 @@ impl DialogEntrance {
         }
     }
 
-    pub fn sample(&mut self, window: &Window) -> f32 {
+    pub fn sample(&mut self, window: &Window) -> (f32, f32) {
         if matches!(self, Self::Settled) {
-            return 1.;
+            return (1., 1.);
         }
         let now = Instant::now();
         let started = match *self {
@@ -228,17 +227,20 @@ impl DialogEntrance {
             _ => now,
         };
         let elapsed = now.duration_since(started);
-        let duration = Duration::from_millis(250);
-        if appearance::reduce_motion() || elapsed >= duration {
+        if appearance::reduce_motion() || elapsed >= SLOW {
             *self = Self::Settled;
-            return 1.;
+            return (1., 1.);
         }
         *self = Self::Moving(started);
         window.request_animation_frame();
-        gpui_component::animation::cubic_bezier(0.32, 0.72, 0., 1.)(
-            elapsed.as_secs_f32() / duration.as_secs_f32(),
-        )
+        let backdrop = (elapsed.as_secs_f32() / BASE.as_secs_f32()).min(1.);
+        let alpha = 1. - (1. - backdrop) * (1. - backdrop);
+        (alpha, smooth(elapsed.as_secs_f32() / SLOW.as_secs_f32()))
     }
+}
+
+pub fn settings_page() -> gpui::Animation {
+    gpui::Animation::new(BASE).with_easing(smooth)
 }
 
 /// A branch owns travel only during an explicit disclosure. Logical expansion

@@ -36,7 +36,7 @@ pub(crate) fn icon_button(
     selected: bool,
     enabled: bool,
 ) -> Stateful<Div> {
-    let surface = appearance::rgb(if selected { 0x46464c } else { 0x2e2e33 });
+    let surface = appearance::rgb(0x46464c);
     div()
         .id(id)
         .flex()
@@ -44,10 +44,12 @@ pub(crate) fn icon_button(
         .justify_center()
         .size(px(30.))
         .rounded_full()
-        .bg(surface)
+        .when(selected, |b| b.bg(surface))
         .map(|b| {
-            if enabled {
+            if enabled && selected {
                 b.filled_feedback(surface)
+            } else if enabled {
+                b.control_feedback()
             } else {
                 b.opacity(0.45)
             }
@@ -80,6 +82,12 @@ pub(crate) fn text_button(
         .child(label.into())
 }
 
+pub(crate) fn scrollbar(
+    handle: &(impl gpui_component::scroll::ScrollbarHandle + Clone),
+) -> gpui_component::scroll::Scrollbar {
+    gpui_component::scroll::Scrollbar::vertical(handle)
+        .scrollbar_show(gpui_component::scroll::ScrollbarShow::Hover)
+}
 /// The switch keeps the kit's activation behavior. Under Reduce Motion each
 /// checked state has its own persistent thumb, so it is painted at rest.
 pub(crate) fn toggle_switch(

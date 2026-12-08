@@ -62,6 +62,8 @@ mod transfers;
 mod trash;
 mod views;
 mod window_book;
+#[cfg(target_os = "linux")]
+mod window_titlebar;
 
 use amplefile_core::{ConnectedFolder, FileEntry, state_root};
 use gpui::{
@@ -189,6 +191,8 @@ impl FileManager {
     ) -> Self {
         let focus = cx.focus_handle();
         focus.focus(window);
+        cx.on_focus(&focus, window, |_, _, cx| cx.notify()).detach();
+        cx.on_blur(&focus, window, |_, _, cx| cx.notify()).detach();
         let mut view = Self {
             tour: tour::Guide::new(cx),
             accessibility: accessibility::Accessibility::new(window, cx),

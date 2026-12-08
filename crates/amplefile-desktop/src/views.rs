@@ -731,13 +731,16 @@ impl FileManager {
         let file = self.entries[i].clone();
         let changed = self.worker_changed(&file.path);
         let selected = self.selected.contains(&file.path);
+        let focused = self.focus.is_focused(window)
+            && !crate::dialog::active(window, cx)
+            && window.is_window_active();
         let grid = self.mode == ViewMode::Icons;
         let [date_width, size_width, kind_width] = self.table_columns(window);
         let folder = file.kind == EntryKind::Folder;
         let mut out = div()
             .id(("entry", i))
             .when(selected && self.tour.is_expected_folder(&file.path),|d|d.relative().children(self.tour.mark(tour::Step::Open,cx)))
-            .when(selected, |d| {
+            .when(selected && focused, |d| {
                 d.text_color(gpui::rgb(crate::appearance::selection_text()))
             })
             .flex()
@@ -747,7 +750,7 @@ impl FileManager {
             .overflow_hidden()
             .map(|d| {
                 if selected {
-                    d.filled_feedback(rgb(0x365b82))
+                    d.filled_feedback(gpui::rgb(crate::appearance::selection_color(focused)))
                 } else if !grid && i % 2 == 1 {
                     d.filled_feedback(rgb(0x27272b))
                 } else {
@@ -789,7 +792,7 @@ impl FileManager {
                 ))
                 .child(if changed {
                     row().w(px(96.)).min_w_0().justify_center().gap(px(3.))
-                        .child(worker_change_dot(i,selected)).child(div().min_w_0().truncate().child(file.name.clone()))
+                        .child(worker_change_dot(i,selected && focused)).child(div().min_w_0().truncate().child(file.name.clone()))
                 } else { div().max_w(px(96.)).truncate().child(file.name.clone()) });
         } else {
             out = out
@@ -804,7 +807,7 @@ impl FileManager {
                         .pr(px(8.))
                         .child(self.list_entry_glyph(&file, 19.))
                         .child(div().min_w_0().when(!changed, |d|d.flex_1()).truncate().child(file.name.clone()))
-                        .when(changed,|r|r.child(worker_change_dot(i,selected)))
+                        .when(changed,|r|r.child(worker_change_dot(i,selected && focused)))
                         .when(self.special.is_some(), |d| {
                             d.child(
                                 caption(
@@ -820,7 +823,7 @@ impl FileManager {
             if !self.compact(window) {
                 out = out.child(
                     caption(file.modified.map(date).unwrap_or_default())
-                        .when(selected, |d| {
+                        .when(selected && focused, |d| {
                             d.text_color(gpui::rgb(crate::appearance::selection_text()))
                         })
                         .w(px(date_width))
@@ -830,7 +833,7 @@ impl FileManager {
             }
             out = out.child(
                 caption(file.size_bytes.map(bytes).unwrap_or_else(|| "–".into()))
-                    .when(selected, |d| {
+                    .when(selected && focused, |d| {
                         d.text_color(gpui::rgb(crate::appearance::selection_text()))
                     })
                     .w(px(size_width))
@@ -842,7 +845,7 @@ impl FileManager {
             if !self.compact(window) {
                 out = out.child(
                     caption(kind_label(&file))
-                        .when(selected, |d| {
+                        .when(selected && focused, |d| {
                             d.text_color(gpui::rgb(crate::appearance::selection_text()))
                         })
                         .w(px(kind_width))
@@ -1003,7 +1006,7 @@ impl FileManager {
                 .flex_1(),
             );
         }
-        area = area.child(list);
+        area = area.child(list.relative().child(crate::controls::scrollbar(&self.scroll)));
         if let Some(error) = self.error.as_ref().or(self.operation_notice.as_ref()) {
             area = area.child(caption(error.clone()).m(px(9.)).text_color(rgb(0xffa39f)))
         }
@@ -1286,7 +1289,7 @@ impl FileManager {
             )
             .flex_1()
             .min_h_0();
-            log.child(list)
+            log.relative().child(list).child(crate::controls::scrollbar(&self.chat.transcript.list))
         } else {
             log = log
                 .track_scroll(&self.chat.transcript.compact_scroll)
@@ -1295,7 +1298,9 @@ impl FileManager {
             for i in 0..self.chat.transcript.len() {
                 log = log.child(self.transcript_line(i, window, cx));
             }
-            self.chat.transcript.compact_view(log)
+            self.chat.transcript.compact_view(
+                log.relative().child(crate::controls::scrollbar(&self.chat.transcript.compact_scroll)),
+            )
         }
     }
     fn transcript_line(

@@ -23,7 +23,7 @@ mod search_page;
 #[path = "settings_shell.rs"]
 mod shell;
 use super::*;
-use crate::appearance::rgb;
+use crate::appearance::{rgb, theme};
 use amplefile_engine::{HarnessModels, HarnessReadiness, ModelChoice};
 use amplefile_host::{ComputerControlAction, HostClient, ManagementAct, Surface};
 #[path = "settings_connect_ai.rs"]
@@ -143,12 +143,8 @@ pub(super) fn settings_action(
         .xsmall()
         .min_w(px(96.))
         .h(px(27.))
-        .rounded(px(6.))
-        .bg(rgb(if crate::appearance::is_light() {
-            0x44444c
-        } else {
-            0x3d3d42
-        }))
+        .rounded(theme::CONTROL_RADIUS)
+        .bg(rgb(0x3d3d42))
         .border_1()
         .border_color(rgb(0x37373c))
         .child(
@@ -416,7 +412,7 @@ impl Render for Settings {
             self.reload_presets();
         }
         self.access.update(self, w, cx);
-        let width = (f32::from(w.viewport_size().width) - 48.).min(880.);
+        let width = (f32::from(w.viewport_size().width) - 48.).min(theme::SETTINGS_WIDTH);
         let narrow = width < 700.;
         self.update_navigation_layout(w, cx);
         let nav = self.navigation(narrow, cx);
@@ -442,8 +438,12 @@ impl Render for Settings {
             inner
                 .with_animation(
                     ("settings-page-enter", self.page as usize),
-                    gpui::Animation::new(std::time::Duration::from_millis(150)),
-                    |page, progress| page.opacity(progress),
+                    crate::motion::settings_page(),
+                    |page, progress| {
+                        page.relative()
+                            .top(px(4. * (1. - progress)))
+                            .opacity(progress)
+                    },
                 )
                 .into_any_element()
         };
@@ -600,7 +600,7 @@ fn open_in(
         let view = view.clone();
         move || view.clone()
     })
-    .surface(880., 640.)
+    .surface(theme::SETTINGS_WIDTH, theme::SETTINGS_HEIGHT)
     .settings(view.clone())
     .show(w, cx);
     w.defer(cx, move |w, cx| {

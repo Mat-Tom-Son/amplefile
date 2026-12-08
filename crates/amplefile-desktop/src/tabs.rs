@@ -494,7 +494,7 @@ impl FileTabs {
     }
 }
 impl Render for FileTabs {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut body = div()
             .size_full()
             .flex()
@@ -538,13 +538,7 @@ impl Render for FileTabs {
                 .pr(px(2.))
                 .pb(px(2.))
                 .child(div().size(px(5.)).rounded_full().bg(rgb(0x376ec5)));
-            body = body.child(
-                gpui_component::TitleBar::new()
-                    .bg(rgb(0x23292a))
-                    .text_color(rgb(0xebeded))
-                    .child(badge)
-                    .child(self.menus.clone()),
-            );
+            body = body.child(crate::window_titlebar::titlebar(_window, cx, badge, self.menus.clone()));
         }
         if self.show_bar || self.tabs.len() > 1 {
             let mut strip = div()

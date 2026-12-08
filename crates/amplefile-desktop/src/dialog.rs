@@ -35,6 +35,8 @@ pub struct FileDialog {
     on_close: Option<Box<dyn FnOnce(&mut App)>>,
     settings: Option<Entity<crate::settings::Settings>>,
     surface: Option<(f32, Option<f32>)>,
+    blocked: Option<Rc<dyn Fn() -> bool>>,
+    sheet_top: Option<f32>,
 }
 
 impl FileDialog {
@@ -50,11 +52,18 @@ impl FileDialog {
             on_close: None,
             settings: None,
             surface: None,
+            blocked: None,
+            sheet_top: None,
         }
     }
 
     pub fn select_input(mut self, input: Entity<InputState>) -> Self {
         self.input = Some(input);
+        self
+    }
+
+    pub fn block_while(mut self, blocked: impl Fn() -> bool + 'static) -> Self {
+        self.blocked = Some(Rc::new(blocked));
         self
     }
 
@@ -65,6 +74,12 @@ impl FileDialog {
 
     pub fn custom_sheet(mut self, width: f32) -> Self {
         self.surface = Some((width, None));
+        self
+    }
+
+    pub fn anchored_sheet(mut self, width: f32, top: f32) -> Self {
+        self.surface = Some((width, None));
+        self.sheet_top = Some(top);
         self
     }
 
@@ -168,6 +183,12 @@ pub fn close(w: &mut Window, cx: &mut App) {
     }
 }
 
+fn dismiss(w: &mut Window, cx: &mut App) {
+    if let Some(layer) = layer(w, cx) {
+        layer.update(cx, |dialogs, cx| dialogs.dismiss(w, cx));
+    }
+}
+
 impl DialogLayer {
     fn update_accessibility(&self, w: &Window, cx: &mut App) {
         crate::accessibility::set_settings(
@@ -181,6 +202,18 @@ impl DialogLayer {
 
     fn is_top(&self, scope: &FocusHandle) -> bool {
         self.stack.last().is_some_and(|entry| &entry.focus == scope)
+    }
+
+    fn dismiss(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if !self.stack.last().is_some_and(|entry| {
+            entry
+                .dialog
+                .blocked
+                .as_ref()
+                .is_some_and(|blocked| blocked())
+        }) {
+            self.pop(w, cx);
+        }
     }
 
     fn focus_control(&self, advance: fn(&mut Window), w: &mut Window, cx: &App) {
@@ -261,34 +294,40 @@ impl Render for DialogLayer {
                 });
             }
             let dialog = &entry.dialog;
-            let fraction = entry.entrance.sample(w);
+            let (shade, fraction) = entry.entrance.sample(w);
             let dismissible = dialog.confirm.is_none();
             let backdrop = div()
                 .id(("dialog-backdrop", i))
                 .absolute()
                 .inset_0()
                 .occlude()
-                .when(i == last, |d| d.bg(cx.theme().overlay))
+                .when(i == last && dialog.sheet_top.is_none(), |d| {
+                    d.bg(crate::appearance::modal_backdrop()).opacity(shade)
+                })
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |s, _, w, cx| {
                         cx.stop_propagation();
                         if dismissible && i + 1 == s.stack.len() {
-                            s.pop(w, cx);
+                            s.dismiss(w, cx);
                         }
                     }),
                 );
             let width = (w.viewport_size().width - px(48.))
-                .min(px(dialog.surface.map_or(480., |(width, _)| width)))
+                .min(px(dialog.surface.map_or(420., |(width, _)| width)))
                 .max(px(1.));
-            let top = w.viewport_size().height / 10. + px(30. * fraction + i as f32 * 16.);
+            let top = w.viewport_size().height / 10.;
             let mut card = v_flex()
                 .id(("dialog-card", i))
                 .key_context("FileDialog")
                 .track_focus(&entry.focus)
                 .tab_group()
                 .occlude()
+                .relative()
+                .top(px(8. * (1. - fraction)))
+                .opacity(fraction)
                 .w(width)
+                .when_some(dialog.sheet_top, |card, top| card.mt(px(top)))
                 .when_some(dialog.surface, |card, (_, height)| {
                     let maximum = w.viewport_size().height - px(48.);
                     card.max_h(maximum)
@@ -297,10 +336,11 @@ impl Render for DialogLayer {
                 .when(dialog.surface.is_none(), |card| {
                     card.max_h(w.viewport_size().height - top - px(16.))
                         .min_h(px(96.))
-                        .mt(top)
-                        .p(px(24.))
-                        .gap(px(16.))
-                        .bg(cx.theme().background)
+                        .px(px(20.))
+                        .pt(px(18.))
+                        .pb(px(20.))
+                        .gap(px(14.))
+                        .bg(crate::appearance::rgb(0x28282d))
                         .border_1()
                         .border_color(cx.theme().border)
                         .child(
@@ -310,7 +350,9 @@ impl Render for DialogLayer {
                                 .child(dialog.title.clone()),
                         )
                 })
-                .rounded(px(12.))
+                .rounded(crate::appearance::theme::DIALOG_RADIUS)
+                .font_family(crate::appearance::interface_family())
+                .text_size(px(crate::appearance::text_size()))
                 .overflow_hidden()
                 .shadow_xl()
                 .on_action(cx.listener(|s, _: &NextControl, w, cx| {
@@ -322,7 +364,7 @@ impl Render for DialogLayer {
                     cx.stop_propagation();
                 }))
                 .on_action(cx.listener(|s, _: &Dismiss, w, cx| {
-                    s.pop(w, cx);
+                    s.dismiss(w, cx);
                     cx.stop_propagation();
                 }));
             card = if dialog.surface.is_some() {
@@ -355,7 +397,7 @@ impl Render for DialogLayer {
                         let submit = submit.clone();
                         move |_: &Accept, w, cx| {
                             if danger && scope.is_focused(w) {
-                                close(w, cx);
+                                dismiss(w, cx);
                             } else {
                                 submit(w, cx);
                             }
@@ -370,7 +412,7 @@ impl Render for DialogLayer {
                                 Button::new("cancel")
                                     .key_context("DialogCancel")
                                     .label("Cancel")
-                                    .on_click(|_, w, cx| close(w, cx)),
+                                    .on_click(|_, w, cx| dismiss(w, cx)),
                             )
                             .child(
                                 Button::new("confirm")
@@ -388,7 +430,7 @@ impl Render for DialogLayer {
                         .small()
                         .ghost()
                         .icon(IconName::Close)
-                        .on_click(|_, w, cx| close(w, cx)),
+                        .on_click(|_, w, cx| dismiss(w, cx)),
                 );
             }
             layer = layer.child(
@@ -397,9 +439,8 @@ impl Render for DialogLayer {
                     .inset_0()
                     .flex()
                     .justify_center()
-                    .when(dialog.surface.is_some(), |d| d.items_center())
-                    .when(dialog.surface.is_none(), |d| d.items_start())
-                    .opacity(fraction)
+                    .when(dialog.sheet_top.is_some(), |d| d.items_start())
+                    .when(dialog.sheet_top.is_none(), |d| d.items_center())
                     .child(backdrop)
                     .child(card),
             );
