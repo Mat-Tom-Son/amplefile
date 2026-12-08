@@ -174,6 +174,9 @@ mod ignore_rules;
 use ignore_rules::{IgnoreRules, read_patterns};
 pub use ignore_rules::{IgnoreUpdate, set_ignored};
 
+mod exclusive_rename;
+use exclusive_rename::rename_exclusive;
+
 mod file_versions;
 pub use file_versions::{
     current_version_hash, list_file_versions, read_file_version, restore_file_version,

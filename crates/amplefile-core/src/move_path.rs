@@ -396,14 +396,14 @@ pub(super) fn move_witnessed(
     cross_verified: impl FnOnce(&Stage, &[u8]) -> io::Result<()>,
 ) -> io::Result<Transfer> {
     check()?;
-    match fs::renameat_with(src, s, dst, d, RenameFlags::NOREPLACE) {
+    match rename_exclusive(src, s, dst, d, &check) {
         Ok(()) => {
             fs::fsync(dst)?;
             fs::fsync(src)?;
             return Ok(Transfer::moved());
         }
-        Err(rustix::io::Errno::XDEV) => {}
-        Err(e) => return Err(e.into()),
+        Err(e) if e.raw_os_error() == Some(rustix::io::Errno::XDEV.raw_os_error()) => {}
+        Err(e) => return Err(e),
     }
     let dest_stage = Stage::new(dst)?;
     let (original, destination_stamp) = prepare_verified_copy(src, s, &dest_stage.dir, d)?;

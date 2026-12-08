@@ -1094,13 +1094,12 @@ fn execute(
                     source.check()?;
                     to.check()?;
                     u.source_pin.same_entry(&source.dir, &source.name)?;
-                    match fs::renameat_with(
-                        &source.dir,
-                        source.name.as_c_str(),
-                        &to.dir,
-                        available.as_str(),
-                        RenameFlags::NOREPLACE,
-                    ) {
+                    let name = CString::new(available.as_str())?;
+                    match rename_exclusive(&source.dir, &source.name, &to.dir, &name, || {
+                        source.check()?;
+                        to.check()?;
+                        u.source_pin.same_entry(&source.dir, &source.name)
+                    }) {
                         Ok(()) => {
                             let path = to
                                 .path
@@ -1114,8 +1113,8 @@ fn execute(
                             fs::fsync(&to.dir)?;
                             return Ok(path);
                         }
-                        Err(rustix::io::Errno::EXIST) => continue,
-                        Err(e) => return Err(e.into()),
+                        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                        Err(e) => return Err(e),
                     }
                 }
                 Err(invalid("The destination kept changing."))
