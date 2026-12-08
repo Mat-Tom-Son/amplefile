@@ -28,7 +28,19 @@ use error::{ErrorCode, ProtocolError};
 
 pub fn catalog() -> Vec<Value> {
     if cfg!(target_os = "linux") {
-        serde_json::from_str(include_str!("catalog.json")).expect("compiled tool schemas")
+        let mut tools: Vec<Value> =
+            serde_json::from_str(include_str!("catalog.json")).expect("compiled tool schemas");
+        #[cfg(target_os = "linux")]
+        if x11::SessionKind::detect() != x11::SessionKind::Wayland {
+            if let Some(roots) = tools.iter_mut().find(|tool| tool["name"] == "find_roots") {
+                let kind = &mut roots["inputSchema"]["properties"]["kind"];
+                if let Some(values) = kind["enum"].as_array_mut() {
+                    values.retain(|value| value != "shared_screen");
+                }
+                kind["description"] = json!("Filter by root kind.");
+            }
+        }
+        tools
     } else if cfg!(target_os = "macos") {
         serde_json::from_str(include_str!("catalog-mac.json")).expect("compiled Mac tool schemas")
     } else {
@@ -83,7 +95,20 @@ impl ComputerControl {
         #[cfg(target_os = "linux")]
         {
             let mut v = stored;
-            v["computerSession"] = self.service.sharing.summary();
+            if x11::SessionKind::detect() == x11::SessionKind::Wayland {
+                v["computerSession"] = self.service.sharing.summary();
+            }
+            if v["state"] == "ready"
+                && v["checkedAt"]
+                    .as_str()
+                    .and_then(|time| chrono::DateTime::parse_from_rfc3339(time).ok())
+                    .is_some_and(|time| {
+                        chrono::Utc::now().signed_duration_since(time)
+                            >= chrono::TimeDelta::minutes(5)
+                    })
+            {
+                v["state"] = json!("last_check_passed");
+            }
             v["activeSessions"] = json!(self.service.active_sessions());
             v
         }
@@ -202,6 +227,13 @@ impl ComputerControl {
         #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         let _ = session;
     }
+    /// An explicit Stop revokes the owning turn's desktop grant as well as its refs.
+    pub fn cancel(&self, session: &str) {
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        self.service.cancel(session);
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        let _ = session;
+    }
     pub fn take_over(&self, session: &str) {
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         self.service.take_over(session);
@@ -212,6 +244,17 @@ impl ComputerControl {
 #[cfg(all(test, target_os = "linux"))]
 mod session_tests {
     use super::*;
+    #[test]
+    fn successful_desktop_check_becomes_a_historical_observation() {
+        let c = ComputerControl::new();
+        let now = chrono::Utc::now();
+        for (age, state) in [(10, "ready"), (301, "last_check_passed")] {
+            *c.last_check.lock().unwrap() = json!({"state":"ready","checkedAt":(now - chrono::TimeDelta::seconds(age)).to_rfc3339()});
+            assert_eq!(c.status()["state"], state);
+        }
+        *c.last_check.lock().unwrap() = json!({"state":"setup_required","checkedAt":(now - chrono::TimeDelta::minutes(6)).to_rfc3339()});
+        assert_eq!(c.status()["state"], "setup_required");
+    }
     #[test]
     fn only_started_turns_can_use_controls_and_takeover_revokes_them() {
         let c = ComputerControl::new();

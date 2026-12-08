@@ -82,6 +82,7 @@ impl Engine {
         let tasks = graph.stop_key(task)?;
         self.inner.jobs.cancel_tasks(&tasks, "request");
         for task in tasks {
+            self.inner.computer.cancel(&task.to_string());
             if let Some(a) = state.active.get_mut(&task) {
                 a.asking = false;
                 a.cancelled.store(true, Ordering::Release);

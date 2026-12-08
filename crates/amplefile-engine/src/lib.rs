@@ -693,7 +693,7 @@ impl Engine {
         let tasks = lock(&self.inner.graph).stop(id)?;
         self.inner.jobs.cancel_tasks(&tasks, "request");
         for task in tasks {
-            self.inner.computer.close(&task.to_string());
+            self.inner.computer.cancel(&task.to_string());
             if let Some(active) = state.active.get_mut(&task) {
                 active.asking = false;
                 active.cancelled.store(true, Ordering::Release);
@@ -714,7 +714,7 @@ impl Engine {
         for active in state.active.values() {
             self.inner
                 .computer
-                .close(&active.record.request.id.to_string());
+                .cancel(&active.record.request.id.to_string());
             active.cancelled.store(true, Ordering::Release);
         }
         let turns = std::mem::take(&mut state.turns);

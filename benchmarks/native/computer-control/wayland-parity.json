@@ -1,0 +1,56 @@
+{
+  "stop": {
+    "checks": [
+      "no grant before the person starts sharing",
+      "real GTK portal dialog accepted inside disposable GNOME",
+      "input and capture from selected monitor",
+      "another accepted turn could not observe this root",
+      "actual pointer click, typed text and Ctrl+S persisted expected bytes",
+      "old observation rejected",
+      "model and native refusals preserved the share",
+      "scroll defaulted its horizontal delta and kept the previous action point",
+      "stop closed the native session and a fresh turn found no shared screen"
+    ],
+    "frame": {
+      "height": 720,
+      "width": 1280
+    },
+    "session": "GNOME Wayland with PipeWire, portal and libei"
+  },
+  "sleep": {
+    "checks": [
+      "no grant before the person starts sharing",
+      "real GTK portal dialog accepted inside disposable GNOME",
+      "input and capture from selected monitor",
+      "another accepted turn could not observe this root",
+      "actual pointer click, typed text and Ctrl+S persisted expected bytes",
+      "old observation rejected",
+      "model and native refusals preserved the share",
+      "scroll defaulted its horizontal delta and kept the previous action point",
+      "sleep closed the native session and a fresh turn found no shared screen"
+    ],
+    "frame": {
+      "height": 720,
+      "width": 1280
+    },
+    "session": "GNOME Wayland with PipeWire, portal and libei"
+  },
+  "lock": {
+    "checks": [
+      "no grant before the person starts sharing",
+      "real GTK portal dialog accepted inside disposable GNOME",
+      "input and capture from selected monitor",
+      "another accepted turn could not observe this root",
+      "actual pointer click, typed text and Ctrl+S persisted expected bytes",
+      "old observation rejected",
+      "model and native refusals preserved the share",
+      "scroll defaulted its horizontal delta and kept the previous action point",
+      "lock closed the native session and a fresh turn found no shared screen"
+    ],
+    "frame": {
+      "height": 720,
+      "width": 1280
+    },
+    "session": "GNOME Wayland with PipeWire, portal and libei"
+  }
+}

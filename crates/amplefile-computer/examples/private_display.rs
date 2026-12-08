@@ -22,6 +22,9 @@ fn main() -> io::Result<()> {
         if res["isError"] == true {
             return Err(io::Error::other(res.to_string()));
         }
+        if let Some(detail) = res.get("structuredContent") {
+            return Ok(detail.clone());
+        }
         serde_json::from_str(
             res["content"].as_array().unwrap().last().unwrap()["text"]
                 .as_str()
@@ -122,6 +125,52 @@ fn main() -> io::Result<()> {
         .any(|v| v["type"] == "image"
             && v["mimeType"] == "image/png"
             && v["data"].as_str().unwrap_or("").len() > 100));
+    if std::env::var_os("AMPLEFILE_TEST_INACTIVE_X11").is_some() {
+        let before = call(
+            "first",
+            "find_roots",
+            json!({"pid":pid,"text":"AmpleFile accessibility qualification"}),
+        )?;
+        assert_eq!(before["roots"][0]["focused"], false, "{before}");
+        let state = shot["structuredContent"]["stateId"]
+            .as_str()
+            .ok_or_else(|| io::Error::other("Missing visual observation."))?;
+        let button = search(state, "Save document")?;
+        let rect = call("first", "inspect_ui", json!({"stateId":state,"ref":button}))?["result"]
+            ["rect"]
+            .clone();
+        let x = rect["x"].as_f64().unwrap() + rect["w"].as_f64().unwrap() / 2.0;
+        let y = rect["y"].as_f64().unwrap() + rect["h"].as_f64().unwrap() / 2.0;
+        let unobserved = observed["stateId"].as_str().unwrap();
+        assert!(call(
+            "first",
+            "act_ui",
+            json!({"stateId":unobserved,"actions":[{"action":"click","x":x,"y":y}]})
+        )
+        .is_err());
+        let clicked = call(
+            "first",
+            "act_ui",
+            json!({"stateId":state,"actions":[{"action":"click","x":x,"y":y}],"expect":{"text":"(2)","timeoutMs":1200}}),
+        )?;
+        assert!(clicked["stateId"].is_string());
+        let after = call(
+            "first",
+            "find_roots",
+            json!({"pid":pid,"text":"AmpleFile accessibility qualification"}),
+        )?;
+        assert_eq!(after["roots"][0]["focused"], true, "{after}");
+        let timeout = c.call(
+            "first",
+            "wait_for",
+            json!({"stateId":clicked["stateId"],"text":"not present anywhere","timeoutMs":100}),
+        )?;
+        assert!(timeout["structuredContent"]["stateId"].is_string());
+        assert!(timeout["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("Timed out after 100ms waiting for condition."));
+    }
     c.take_over("first");
     assert!(c.begin("first").is_err());
     assert!(c.call("first", "find_roots", json!({})).is_err());

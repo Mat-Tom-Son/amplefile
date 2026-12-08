@@ -7,6 +7,9 @@ use std::{
     time::{Duration, Instant},
 };
 fn details(v: &Value) -> io::Result<Value> {
+    if let Some(detail) = v.get("structuredContent") {
+        return Ok(detail.clone());
+    }
     serde_json::from_str(
         v["content"][0]["text"]
             .as_str()
@@ -44,6 +47,38 @@ fn main() -> io::Result<()> {
         .call(other, "observe_ui", json!({"root":r}))
         .is_err());
     let state = &o["stateId"];
+    assert_eq!(o["coordinateSpace"], "shared-screen-image-pixels");
+    assert!(obs["content"][0]["text"]
+        .as_str()
+        .unwrap_or("")
+        .contains("Keyboard input affects"));
+    for invalid in [
+        json!({"action":"click","ref":"@e1"}),
+        json!({"action":"scroll","scrollY":3}),
+        json!({"action":"click","x":500,"y":160,"button":"invalid"}),
+    ] {
+        assert!(control
+            .call(
+                owner,
+                "act_ui",
+                json!({"stateId":state,"actions":[invalid]})
+            )
+            .is_err());
+        assert_eq!(control.status()["computerSession"]["state"], "active");
+    }
+    assert!(control
+        .call(
+            owner,
+            "act_ui",
+            json!({"stateId":state,"actions":[
+                {"action":"click","x":20000,"y":20000}
+            ]})
+        )
+        .is_err());
+    assert_eq!(control.status()["computerSession"]["state"], "active");
+    let refreshed = control.call(owner, "observe_ui", json!({"root":r,"mode":"visual"}))?;
+    let refreshed = details(&refreshed)?;
+    let state = &refreshed["stateId"];
     let result=control.call(owner,"act_ui",json!({"stateId":state,"actions":[{"action":"click","x":500,"y":160},{"action":"typeText","text":"AmpleFile native portal qualification."},{"action":"keypress","keys":["Ctrl","s"]}]}))?;
     let next = details(&result)?;
     assert_eq!(next["inputSent"], true);
@@ -65,13 +100,72 @@ fn main() -> io::Result<()> {
         fs::read_to_string(path)?,
         "AmpleFile native portal qualification."
     );
-    control.take_over(owner);
+    let scrolled = control.call(
+        owner,
+        "act_ui",
+        json!({"stateId":next["stateId"],"actions":[{"action":"scroll","scrollY":3}]}),
+    )?;
+    assert_eq!(details(&scrolled)?["actionCount"], 1);
+    let batch = control.call(
+        owner,
+        "act_ui",
+        json!({"stateId":details(&scrolled)?["stateId"],
+        "actions":[{"action":"click","x":500,"y":160},{"action":"scroll","scrollY":3}]}),
+    )?;
+    assert_eq!(details(&batch)?["actionCount"], 2);
+    let scenario = std::env::var("AMPLEFILE_WAYLAND_TEST_END").unwrap_or_else(|_| "stop".into());
+    match scenario.as_str() {
+        "stop" => control.cancel(owner),
+        "lock" | "sleep" => {
+            let mut signal = std::process::Command::new("gdbus");
+            if scenario == "lock" {
+                signal.args([
+                    "call",
+                    "--session",
+                    "--dest",
+                    "org.gnome.ScreenSaver",
+                    "--object-path",
+                    "/org/gnome/ScreenSaver",
+                    "--method",
+                    "org.gnome.ScreenSaver.Lock",
+                ]);
+            } else {
+                // The private container only has the fixture logind service.
+                signal.args([
+                    "call",
+                    "--system",
+                    "--dest",
+                    "org.freedesktop.login1",
+                    "--object-path",
+                    "/org/freedesktop/login1",
+                    "--method",
+                    "org.freedesktop.DBus.Mock.EmitSignal",
+                    "org.freedesktop.login1.Manager",
+                    "PrepareForSleep",
+                    "b",
+                    "[<true>]",
+                ]);
+            }
+            assert!(signal.status()?.success());
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while control.status()["computerSession"]["state"] != "idle"
+                && Instant::now() < deadline
+            {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            assert_eq!(control.status()["computerSession"]["state"], "idle");
+            control.close(owner);
+        }
+        _ => return Err(io::Error::other("Unknown Wayland qualification scenario.")),
+    }
     assert_eq!(control.status()["computerSession"]["state"], "idle");
     assert!(lookup().is_err());
+    let fresh = control.call(other, "find_roots", json!({"kind":"shared_screen"}))?;
+    assert_eq!(details(&fresh)?["totalMatches"], 0);
     println!(
         "{}",
         serde_json::to_string_pretty(
-            &json!({"session":"GNOME Wayland with PipeWire, portal and libei","frame":{"width":o["frame"]["width"],"height":o["frame"]["height"]},"checks":["no grant before the person starts sharing","real GTK portal dialog accepted inside disposable GNOME","input and capture from selected monitor","another accepted turn could not observe this root","actual pointer click, typed text and Ctrl+S persisted expected bytes","old observation rejected","takeover closed the native session and revoked its turn"]})
+            &json!({"session":"GNOME Wayland with PipeWire, portal and libei","frame":{"width":o["frame"]["width"],"height":o["frame"]["height"]},"checks":["no grant before the person starts sharing","real GTK portal dialog accepted inside disposable GNOME","input and capture from selected monitor","another accepted turn could not observe this root","actual pointer click, typed text and Ctrl+S persisted expected bytes","old observation rejected","model and native refusals preserved the share","scroll defaulted its horizontal delta and kept the previous action point",format!("{scenario} closed the native session and a fresh turn found no shared screen")]})
         )?
     );
     Ok(())
