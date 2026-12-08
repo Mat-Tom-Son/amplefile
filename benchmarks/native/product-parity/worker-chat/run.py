@@ -314,6 +314,16 @@ def main():
             def stored(content):
                 return next((row for row in lines(log) if row["content"] == content), None)
 
+            def settled_message(content):
+                message = until(lambda: stored(content), f"the saved message {content!r}")
+                def settled():
+                    result = act("chat", "status", "--connected-folder", "Workshop",
+                                 "--task", message["turnId"])
+                    return result["task"] if result["waitState"] == "settled" else None
+                task = until(settled, f"the reply to {content!r} finishing")
+                assert task["state"] == "succeeded", task
+                return message
+
             def called(kind, suffix):
                 trace = home / "peer/calls.jsonl"
                 return trace.exists() and any(call["type"] == kind and call.get("message", "").endswith(suffix)
@@ -434,7 +444,7 @@ def main():
             until(lambda: (draft := queue()["draft"]) and draft["content"] == follow_up,
                   "queuing the edited composer text")
             (home / "peer/settle").touch()
-            until(lambda: stored(follow_up), "edited queued follow-up after settlement")
+            settled_message(follow_up)
             checks["queueAndUpArrow"] = True
             until(lambda: sum(row["role"] == "assistant" for row in lines(log)) >= 5, "the queued reply")
             trace = lines(home / "peer/calls.jsonl")
@@ -491,7 +501,7 @@ def main():
                   "the reopened Chats disclosure")
             open_workshop_chat()
             display.key("Return")
-            until(lambda: stored("draft through quit"), "the draft after relaunch")
+            settled_message("draft through quit")
             checks["draftAfterQuit"] = True
             checks["disclosureAfterQuit"] = True
             time.sleep(.4)
@@ -511,7 +521,7 @@ def main():
                 raise AssertionError(f"{error}. Queue: {queue()!r}. Message Box draft: {saved_draft()!r}") from error
             assert not stored("return to composer")
             send_draft()
-            until(lambda: stored("return to composer"), "queued draft restored by Stop")
+            settled_message("return to composer")
             checks["stopRestoresQueue"] = True
             time.sleep(.4)
 
@@ -527,7 +537,7 @@ def main():
             display.key("Up")
             time.sleep(.45)
             display.key("Return")
-            until(lambda: stored("hold this draft"), "the held draft retrieved after external Stop")
+            settled_message("hold this draft")
             checks["heldAfterExternalStop"] = True
             time.sleep(.4)
 
@@ -594,7 +604,7 @@ def main():
                     source.terminate()
             display.focus(display.client("Workshop"))
             send_draft()
-            attachment = until(lambda: stored("with an attachment"), "an attached message")
+            attachment = settled_message("with an attachment")
             assert attachment["attachments"][0]["sourcePath"] == "Material/notes.txt"
             attachment_chip = native_button("notes.txt")
             capture("sent-attachment")
