@@ -915,7 +915,6 @@ impl Server {
             "usage",
             "stopRequestedAt",
             "reconciledAt",
-            "actions",
         ] {
             v[field] = record[field].clone();
         }

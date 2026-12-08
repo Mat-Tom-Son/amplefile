@@ -333,9 +333,15 @@ impl Server {
             }
             ManagementAct::ListRecentlyDeleted => {
                 let items = amplefile_core::list_recently_deleted(&self.root)?;
-                Ok(
-                    json!({"entries":items.entries,"retentionDays":items.retention_days,"damagedCount":items.damaged.len(),"damaged":items.damaged}),
-                )
+                let mut listing = json!({
+                    "entries": items.entries,
+                    "retentionDays": items.retention_days,
+                    "damagedCount": items.damaged.len(),
+                });
+                if !matches!(surface, Surface::Cli) {
+                    listing["damaged"] = json!(items.damaged);
+                }
+                Ok(listing)
             }
             ManagementAct::RetryManagedTransfer { id } => {
                 let _fence = self
