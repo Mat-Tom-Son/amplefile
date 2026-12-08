@@ -100,12 +100,23 @@ def main():
     modes.add_argument("--panel-history", action="store_true", help="remember History across folder changes and relaunch")
     modes.add_argument("--folder-size", action="store_true", help="check automatic, partial, cached and failed folder sizes")
     modes.add_argument("--transcript-navigation", action="store_true", help="navigate a long Chat with the wheel and keyboard")
+    modes.add_argument("--tour", action="store_true", help="walk through the returning tour with no Chats")
     modes.add_argument("--steps", action="store_true", help="check the saved reply's work steps")
     modes.add_argument("--acp-peer", type=Path, help="check Context with the harness_protocols fixture")
     modes.add_argument("--interrupted-reply", action="store_true", help="continue an interrupted reply")
     options = parser.parse_args()
     output, build = options.output.resolve(), options.build.resolve()
     assert os.environ.get("DBUS_SESSION_BUS_ADDRESS"), "Use dbus-run-session"
+    display_name = os.environ["DISPLAY"].split(".")[0].encode()
+    for process in Path("/proc").glob("[0-9]*"):
+        try:
+            if ((process / "comm").read_text().strip() == "Xvfb"
+                    and display_name in (process / "cmdline").read_bytes().split(b"\0")):
+                break
+        except OSError:
+            continue
+    else:
+        raise RuntimeError("Use a private Xvfb display")
     output.mkdir()
     home, state, bin_dir = (output / name for name in ("home", "state", "bin"))
     parent, child = output / "Workshop", output / "Research"
@@ -160,7 +171,7 @@ def main():
         def painted():
             frame, image = screenshot()
             lines = ocr.lines(image, *rectangle)
-            if options.question_card or options.single_choice or options.interrupted_reply or options.steps or options.acp_peer or options.panel_history or options.folder_size or "Continue with Saved Results" in labels or rectangle[3] < 40:
+            if options.question_card or options.single_choice or options.interrupted_reply or options.steps or options.acp_peer or options.panel_history or options.folder_size or options.tour or "Continue with Saved Results" in labels or rectangle[3] < 40:
                 lines.extend(ocr.lines(image, *rectangle, high_contrast=True))
             positions = {}
             for label in labels:
@@ -288,6 +299,39 @@ def main():
                 (output / "receipt.json").write_text(json.dumps({
                     "finding": ["FE-PANEL-068", "FE-PANEL-083"], "window": [1280, 800],
                     "states": observed, "savedMessages": 2000,
+                }, indent=2) + "\n")
+                return
+            if options.tour:
+                display.key("Control_L+r", "Control_L+r")
+                click("Workshop", (0, 170, 220, 200))
+                marker = state / "native-window/tour-done.json"
+                marker.unlink()
+                entire_window = (12, 45, 1256, 720)
+                display.key("Control_L+comma")
+                click("About", entire_window)
+                click("Take the Tour", entire_window)
+                visible(None, ["AmpleFile is a file manager"], entire_window)
+                for label in ("Connect Any Folder", "These are the folders", "Workers run on these apps",
+                              "Type a request for this folder"):
+                    display.key("Return")
+                    visible(None, [label], entire_window)
+                display.key("Return")
+                visible("empty-chats", ["Your Chats will appear here"], entire_window)
+                display.key("Return")
+                visible(None, ["Open History to see what changed"], entire_window)
+                display.key("Return")
+                visible("settings", ["change the Worker Model"], entire_window)
+                _, image = screenshot()
+                text = [line for line, _ in ocr.lines(image, *entire_window)]
+                assert all("open settings…" not in line.lower() and line.lower() != "open settings"
+                           for line in text), text
+                # Done and Skip are the two controls at this step. The first
+                # Tab reaches Skip and Return closes the tour.
+                display.key("Tab", "Return")
+                until(marker.exists, "completed tour")
+                (output / "receipt.json").write_text(json.dumps({
+                    "finding": ["FE-PANEL-133", "FE-PANEL-137"], "window": [1280, 800],
+                    "states": observed, "settingsShortcutAbsent": True,
                 }, indent=2) + "\n")
                 return
             if options.folder_size:

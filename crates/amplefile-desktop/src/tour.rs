@@ -52,7 +52,6 @@ pub enum Command {
     Organize,
     Models,
     Example,
-    Settings,
 }
 gpui::actions!(
     product_tour,
@@ -263,7 +262,7 @@ impl Guide {
                 (C::Example, "What’s in here?"),
                 (C::Organize, "Organize this folder"),
             ],
-            Settings => vec![(C::Advance, "Done"), (C::Settings, "Open Settings…")],
+            Settings => vec![(C::Advance, "Done")],
             _ => vec![(C::Advance, "Next")],
         };
         if step == Make && self.choosing {
@@ -546,12 +545,6 @@ impl FileManager {
                     self.connect(w, cx);
                 }
             }
-            C::Settings => settings::open(
-                self.state.clone(),
-                self.folder.clone(),
-                settings::Page::Appearance,
-                cx,
-            ),
             C::Models => {
                 self.tour.picker = !self.tour.picker;
                 if self.tour.picker
