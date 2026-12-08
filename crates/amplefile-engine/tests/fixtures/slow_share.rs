@@ -279,6 +279,20 @@ pub(super) fn exercise_stop() {
         })
         .unwrap();
     assert!(amplefile_core::chat_summary(&folder.root, chat).is_err());
+    let controls = engine.computer_controls();
+    controls.begin("next-share-session").unwrap();
+    assert_eq!(
+        controls
+            .call(
+                "next-share-session",
+                "observe_ui",
+                json!({"root":shared["roots"][0]["ref"]})
+            )
+            .unwrap_err()
+            .to_string(),
+        "Shared-screen state is unavailable. Find the current shared screen and observe it again.",
+    );
+    controls.close("next-share-session");
     fs::remove_file(dir.join("release-helper")).unwrap();
     fs::remove_file(dir.join("helper-stopping")).unwrap();
     fs::write(dir.join("hold-chooser"), []).unwrap();

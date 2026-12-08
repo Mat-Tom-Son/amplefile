@@ -25,6 +25,8 @@ struct State {
     busy: bool,
 }
 type Point = (f64, f64);
+const STALE_SCREEN: &str =
+    "Shared-screen state is unavailable. Find the current shared screen and observe it again.";
 
 #[derive(Clone)]
 struct Observation {
@@ -227,7 +229,7 @@ impl Sharing {
                 if find {
                     return Ok(Some(data(json!({"roots":[],"totalMatches":0}))));
                 }
-                return Err(fail("Screen sharing has ended."));
+                return Err(fail(STALE_SCREEN));
             };
             if s.owner.as_deref().is_some_and(|v| v != key) {
                 return Err(fail("Another Chat is using this shared desktop."));
@@ -241,9 +243,7 @@ impl Sharing {
                     || stored
                         && q["stateId"].as_str() != s.observed.as_ref().map(|o| o.id.as_str()))
             {
-                return Err(fail(
-                    "Shared-screen state is unavailable. Find the current shared screen and observe it again.",
-                ));
+                return Err(fail(STALE_SCREEN));
             }
             if observe && q["mode"] == "semantic" {
                 return Err(fail("A shared screen is visual-only. Use visual or fused observation; no accessibility identity has been established."));
@@ -265,7 +265,7 @@ impl Sharing {
             } else {
                 None
             };
-            let wire = s.wire.clone().ok_or_else(|| fail("Screen sharing has ended."))?;
+            let wire = s.wire.clone().ok_or_else(|| fail(STALE_SCREEN))?;
             let root = s
                 .root
                 .get_or_insert_with(|| format!("@rshare-{}", Uuid::new_v4().simple()))
