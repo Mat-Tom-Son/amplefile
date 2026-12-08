@@ -856,18 +856,42 @@ fn scenario(evidence: &Path) -> Result<()> {
     xd(&["key", "ctrl+a"])?;
     xd(&["type", "--", "appe"])?;
     #[cfg(target_os = "linux")]
-    accessibility.find(atspi::Role::ListItem, "appearance")?;
-    xd(&["key", "Down", "Tab"])?;
+    {
+        wait_until(
+            || {
+                path_field
+                    .text(&accessibility.bus)
+                    .is_ok_and(|text| text == "appe")
+            },
+            "the typed relative folder prefix",
+        )?;
+        let option = accessibility.find(atspi::Role::ListItem, "appearance")?;
+        xd(&["key", "Down"])?;
+        wait_until(
+            || option.is_selected(&accessibility.bus).unwrap_or(false),
+            "Down selected the exact completion for appe",
+        )?;
+    }
+    #[cfg(not(target_os = "linux"))]
+    xd(&["key", "Down"])?;
+    xd(&["key", "Tab"])?;
     let appearance_path = format!("{}/", sample.join("appearance").display());
     #[cfg(target_os = "linux")]
-    wait_until(
+    if let Err(error) = wait_until(
         || {
             path_field
                 .text(&accessibility.bus)
                 .is_ok_and(|text| text == appearance_path)
         },
         "Tab filled in the absolute folder path",
-    )?;
+    ) {
+        let _ = capture(&id, evidence, "path-completion-failure.png");
+        return Err(format!(
+            "{error}. Expected {appearance_path:?}. Field is {:?}",
+            path_field.text(&accessibility.bus)
+        )
+        .into());
+    }
     #[cfg(not(target_os = "linux"))]
     xd(&["key", "ctrl+a", "ctrl+c"])?;
     #[cfg(not(target_os = "linux"))]
