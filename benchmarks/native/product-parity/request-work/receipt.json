@@ -4,7 +4,7 @@
     1280,
     800
   ],
-  "desktopSha256": "2d126b25623de799099bd073b8afb28181d903b8c7db2a3326b9d05716e67375",
+  "desktopSha256": "22633dc0e1b006dd21ad33d96f1daa6f4876779f4014ccc7b1bea1e88713c82e",
   "states": {
     "checklist": {
       "visible": [
@@ -12,14 +12,21 @@
         "Review the figures",
         "Assemble the report"
       ],
-      "sha256": "f1a62a7cff715732f17c4f4c70889860d0ea202a1a15d9f12f112cded2a356c2"
+      "sha256": "70e5309b180e00426a8391450caf4694d2f889175b0550c01e8b633493cc19e4"
     },
     "collaborating": {
       "visible": [
         "Working with Other Workers",
         "Research"
       ],
-      "sha256": "c43fa85712971baa54ddf47ee2d4428b4aeb03a71cebbb44559c2de83f3213f7"
+      "sha256": "9fd5f28c9c28aa014a6045563bf6ecccf9c5335c1d8a4124f9fb52096fc6ea88"
+    },
+    "attention-before": {
+      "visible": [
+        "Brief Review",
+        "New Chat"
+      ],
+      "sha256": "6a311778e65a97fa6ffd8edc250689b63514bd4060d394b70ae67927d4623b9e"
     },
     "waiting": {
       "visible": [
@@ -27,14 +34,28 @@
         "Needs Your Answer",
         "Review the figures"
       ],
-      "sha256": "b92df86ab3b716bb13550792ef7095a9203d0bff2e1bb9fec2f75c97b7e43ee4"
+      "sha256": "f4c4b884daf0edc53433cba8767567962474d3160aeb63dafa39dfcc4ff236f9"
+    },
+    "attention-held": {
+      "visible": [
+        "Brief Review",
+        "New Chat"
+      ],
+      "sha256": "2bb8b25243819d8a3145ab68d84ff9a18bb70ffb4a35f399a4e74b0f41be1779"
+    },
+    "attention-reordered": {
+      "visible": [
+        "Brief Review",
+        "New Chat"
+      ],
+      "sha256": "046331bae352bb1ffccc668f1b5fe99c44d9218644f2e506d70f65d090dd479d"
     },
     "question": {
       "visible": [
         "Needs Your Answer",
         "Which figures should I use"
       ],
-      "sha256": "34ae9bb6a6a314e5f07516b0fa509ceaf275becf372ac05b3a167a7f88566dab"
+      "sha256": "e3ff720fa8652da9cec513ee749ddcc8689ed266fd93f03b12edf9dd4e80bec8"
     },
     "ready": {
       "visible": [
@@ -44,14 +65,14 @@
         "Research",
         "Review the figures"
       ],
-      "sha256": "a98f0e6ab941a1d3abc25f4bb56062d3ff1ad2e6acac2f1c507e659076b48358"
+      "sha256": "0325943697f4426bd99a7253e3b8b31cb988ca04e8c2d8b8d3eb86440dd4fe96"
     },
     "continuing": {
       "visible": [
-        "Working",
+        "Continuing with results or questions",
         "Review the figures"
       ],
-      "sha256": "e21540a10d3aeb8cce27aced7b52d751042bc5e80678bf34193ad3bf47f5aba4"
+      "sha256": "c1ff6ed7a9bf98c6bba5d60f3509cb12fd9a577769abdb5c15ec5d80ceb83863"
     },
     "finished": {
       "visible": [
@@ -59,8 +80,13 @@
         "figures.txt",
         "Work Across Another Worker"
       ],
-      "sha256": "f98713e0470101d4a99c1b377644193ccd77eeb950012d659d75a3f884dab125"
+      "sha256": "cf222bd06eab2dc740bfcff3505bb4e5063944685edd42535a0591a4877302e4"
     }
   },
-  "parentContinuationCount": 1
+  "parentContinuationCount": 1,
+  "quietContinuationNote": true,
+  "attention": {
+    "heldWhileHovered": true,
+    "questionFirstAfterPointerLeft": true
+  }
 }

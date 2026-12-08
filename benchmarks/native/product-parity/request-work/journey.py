@@ -337,17 +337,22 @@ def main():
                               "figures.txt", "Research", "Review the figures"])
             click("Continue with Saved Results")
             until(lambda: gate(parent, "continuation-entered").exists(), "admitted parent continuation")
-            visible("continuing", ["Working", "Review the figures"])
+            visible("continuing", ["Continuing with results or questions", "Review the figures"])
             gate(parent, "continuation-release").touch()
             until(lambda: work_record(root_chat)["state"] == "done", "finished parent")
             visible("finished", ["Finished", "figures.txt", "Work Across Another Worker"])
             record = work_record(root_chat)
             assert record["continuationCount"] == 1, record
             assert record["state"] == "done", record
+            messages = [json.loads(line) for line in transcript.read_text().splitlines()]
+            notes = [message for message in messages if message.get("kind") == "assistant_continuation"]
+            assert len(notes) == 1 and notes[0]["role"] == "assistant"
+            assert notes[0]["content"] == "Continuing with results or questions from delegated work."
+            assert all("The following delegated tasks" not in message["content"] for message in messages)
             (output / "receipt.json").write_text(json.dumps({
                 "finding": "FE-PANEL-073", "window": [1280, 800],
                 "desktopSha256": hashlib.sha256(desktop.read_bytes()).hexdigest(),
-                "states": observed, "parentContinuationCount": 1,
+                "states": observed, "parentContinuationCount": 1, "quietContinuationNote": True,
                 "attention": {"heldWhileHovered": True, "questionFirstAfterPointerLeft": True},
             }, indent=2) + "\n")
         finally:

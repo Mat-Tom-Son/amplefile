@@ -29,3 +29,5 @@ Pass `--interrupted-reply` to open a saved interruption and click **Continue**. 
 The default journey also checks the sidebar while the delegated question arrives. Its Working Chats keep their order under the pointer. The Chat with the question rises to the top when the pointer leaves. [Chat attention receipt](attention.json)
 
 The steps journey also opens the command and the edit separately and reads their captured content. [Step details receipt](step-details.json)
+
+The running continuation paints a quiet note in the transcript. The driver checks the saved note’s message kind and confirms that the host’s continuation payload stays out of the saved conversation.

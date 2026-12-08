@@ -199,8 +199,9 @@ impl Store {
                 amplefile_core::append_agent_chat_message(&self.base, &request.chat_id, &note)
             };
         }
-        let append = |id: String, role: &str, content: &str, timestamp_ms| {
+        let append = |id: String, role: &str, content: &str, timestamp_ms, kind: Option<&str>| {
             let mut message = ChatMessage::turn(id, role, content.to_owned(), timestamp_ms);
+            message.kind = kind.map(str::to_owned);
             message
                 .details
                 .insert("turnId".into(), request.id.to_string().into());
@@ -212,7 +213,7 @@ impl Store {
                     .unwrap_or_else(|| request.id.to_string())
                     .into(),
             );
-            if role == "assistant" && !record.tools.is_empty() {
+            if role == "assistant" && kind.is_none() && !record.tools.is_empty() {
                 let trail=record.tools.iter().enumerate().map(|(index,tool)| {
                     let mut row=serde_json::json!({"kind":"tool","text":tool.name,"toolName":tool.name,"phase":match tool.status.as_str(){"succeeded"=>"complete","failed"=>"error",other=>other},"order":index});
                     if let Some(detail) = &tool.detail {
@@ -251,11 +252,21 @@ impl Store {
                 amplefile_core::append_agent_chat_message(&self.base, &request.chat_id, &message)
             }
         };
+        let (role, prompt, kind) = if record.delegated_follow_up {
+            (
+                "assistant",
+                crate::DELEGATED_FOLLOW_UP_NOTE,
+                Some("assistant_continuation"),
+            )
+        } else {
+            ("user", request.prompt.as_str(), None)
+        };
         append(
             record.user_message_id(),
-            "user",
-            &request.prompt,
+            role,
+            prompt,
             record.started_at_ms,
+            kind,
         )?;
         if settled && (!record.reply.is_empty() || !record.tools.is_empty()) {
             append(
@@ -263,6 +274,7 @@ impl Store {
                 "assistant",
                 &record.reply,
                 record.ended_at_ms.unwrap_or(record.started_at_ms),
+                None,
             )?;
         }
         Ok(())

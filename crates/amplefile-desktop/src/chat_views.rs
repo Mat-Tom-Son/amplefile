@@ -137,7 +137,9 @@ impl FileManager {
         let latest = index + 1 == self.chat.transcript.message_count();
         let text = match line {
             Line::Work => {
-                return self.request_progress(cx).map(|work| wrap.child(work).into_any_element())
+                return self
+                    .request_progress(cx)
+                    .map(|work| wrap.child(work).into_any_element())
                     .unwrap_or_else(|| div().into_any_element());
             }
             Line::Queued => {
@@ -153,9 +155,7 @@ impl FileManager {
                     }
                     Some("assistant_continuation") => {
                         return wrap
-                            .child(caption(
-                                "Continuing with results or questions from delegated work.",
-                            ))
+                            .child(caption(amplefile_engine::DELEGATED_FOLLOW_UP_NOTE))
                             .into_any_element();
                     }
                     _ => {}
@@ -181,6 +181,11 @@ impl FileManager {
             }
             Line::Prompt(i) => {
                 let t = &self.chat.turns[i];
+                if t.delegated_follow_up {
+                    return wrap
+                        .child(caption(amplefile_engine::DELEGATED_FOLLOW_UP_NOTE))
+                        .into_any_element();
+                }
                 chips = self.sent_attachment_chips(
                     t.attachments
                         .iter()

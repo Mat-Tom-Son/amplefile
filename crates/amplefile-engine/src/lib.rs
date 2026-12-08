@@ -69,6 +69,8 @@ mod retention;
 pub use interactions::{Interaction, InteractionOption, InteractionQuestion, ToolActivity};
 mod requests;
 pub use requests::{ChatWork, WorkFile, WorkPlacement, WorkerChatActivity};
+pub const DELEGATED_FOLLOW_UP_NOTE: &str =
+    "Continuing with results or questions from delegated work.";
 mod store;
 mod tool_catalog;
 mod tool_server;
@@ -147,6 +149,8 @@ pub struct TurnRecord {
     pub context_usage: Option<ChatContextUsage>,
     #[serde(default)]
     pub user_message_persisted: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub delegated_follow_up: bool,
     #[serde(default)]
     pub request_id: Option<String>,
     #[serde(default)]
@@ -571,6 +575,7 @@ impl Engine {
             actor_kind: Some(actor.into()),
             parent_agent_task,
             user_message_persisted: false,
+            delegated_follow_up: matches!(admission, Admission::Delivery(_)),
             file_changes: None,
             usage: None,
             context_usage: None,
