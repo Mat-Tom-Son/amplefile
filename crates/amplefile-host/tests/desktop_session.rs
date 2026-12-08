@@ -9,6 +9,62 @@ use std::{
 };
 use uuid::Uuid;
 
+#[test]
+fn desktop_engine_readiness_starts_after_a_slow_login_shell() -> io::Result<()> {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    const FIXTURE: &str = "AMPLEFILE_TEST_SLOW_LOGIN";
+    if let Some(profile) = std::env::var_os(FIXTURE) {
+        let profile = Path::new(&profile);
+        amplefile_host::own_desktop_session(profile)?;
+        let desktop = HostClient::launch(profile)?;
+        assert!(profile.join("shell-finished").is_file());
+        desktop.shutdown()?;
+        return Ok(());
+    }
+
+    let scratch = tempfile::tempdir()?;
+    let profile = scratch.path().join("profile");
+    let home = scratch.path().join("home");
+    fs::create_dir(&profile)?;
+    fs::create_dir(&home)?;
+    let shell = scratch.path().join("slow-shell");
+    fs::write(
+        &shell,
+        "#!/bin/sh\nsleep 8.3\ntouch \"$AMPLEFILE_TEST_SLOW_LOGIN/shell-finished\"\nexec /bin/sh -c \"$2\"\n",
+    )?;
+    fs::set_permissions(&shell, fs::Permissions::from_mode(0o700))?;
+    let launcher = scratch.path().join("desktop-fixture");
+    fs::copy(std::env::current_exe()?, &launcher)?;
+    symlink(
+        env!("CARGO_BIN_EXE_amplefile-engine"),
+        scratch.path().join("amplefile-engine"),
+    )?;
+    let result = Command::new(launcher)
+        .args([
+            "--exact",
+            "desktop_engine_readiness_starts_after_a_slow_login_shell",
+        ])
+        .env(FIXTURE, &profile)
+        .env("HOME", &home)
+        .env("XDG_DATA_HOME", home.join("data"))
+        .env("XDG_CONFIG_HOME", home.join("config"))
+        .env("XDG_CACHE_HOME", home.join("cache"))
+        .env("SHELL", &shell)
+        .env_remove("TERM")
+        .env_remove("AMPLEFILE_DISABLE_LOGIN_SHELL_ENV")
+        .env_remove("AMPLEFILE_RESOLVING_LOGIN_SHELL")
+        .env_remove("DBUS_SESSION_BUS_ADDRESS")
+        .output()?;
+    assert!(
+        result.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    Ok(())
+}
+
 struct Session {
     child: Child,
 }
@@ -1104,6 +1160,18 @@ fn window_archives_are_receipted_and_cancellable_while_streaming() -> io::Result
     let receipt: Uuid = serde_json::from_value(copied["receiptId"].clone())?;
     let saved = cli.receipt(Uuid::new_v4(), receipt)?;
     assert_eq!(saved["state"], "ok", "{saved}");
+    let mixed_case = format!("  {}  ", receipt.to_string().to_ascii_uppercase());
+    assert_eq!(cli.receipt(Uuid::new_v4(), mixed_case)?, saved);
+    for invalid_target in [
+        "00000000-0000-0000-0000-000000000000",
+        "01010101-0101-4101-7101-010101010101",
+        "01010101-0101-9101-8101-010101010101",
+    ] {
+        assert!(
+            cli.receipt(Uuid::new_v4(), invalid_target).is_err(),
+            "{invalid_target}"
+        );
+    }
     let review = window.window_action(WindowAction::ReviewExtract {
         path: archive.clone(),
     })?;
@@ -1160,18 +1228,6 @@ fn window_search_settings_write_the_released_marker_and_resume_its_index() -> io
         pictures: Some(false),
     })?;
     assert_eq!(config["pictures"], false);
-    let mixed_case = format!("  {}  ", receipt.to_string().to_ascii_uppercase());
-    assert_eq!(cli.receipt(Uuid::new_v4(), mixed_case)?, saved);
-    for invalid_target in [
-        "00000000-0000-0000-0000-000000000000",
-        "01010101-0101-4101-7101-010101010101",
-        "01010101-0101-9101-8101-010101010101",
-    ] {
-        assert!(
-            cli.receipt(Uuid::new_v4(), invalid_target).is_err(),
-            "{invalid_target}"
-        );
-    }
     assert_eq!(config["mode"], "on");
     let stopped = window.window_action(WindowAction::SetSmartSearchMaster { enabled: false })?;
     assert_eq!(stopped["enabled"], false);

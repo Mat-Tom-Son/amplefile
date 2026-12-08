@@ -113,35 +113,22 @@ fn spawn_engine(mut command: Process, binary: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn start_desktop_engine(mut command: Process, binary: PathBuf, root: PathBuf) -> io::Result<()> {
-    // One interactive profile is owned by a desktop process. Only the
-    // startup thread probes the shell. Callers use the normal host readiness
-    // deadline, and listing ordinary folders never needs the Engine.
-    static STARTING: AtomicBool = AtomicBool::new(false);
-    if STARTING.swap(true, Ordering::AcqRel) {
-        return Ok(());
+fn start_desktop_engine(
+    mut command: Process,
+    binary: &Path,
+    root: &Path,
+) -> io::Result<HostClient> {
+    // Desktop callers already run on the background executor. Serialize
+    // launches so each caller waits for the shell probe before the readiness
+    // deadline starts and a concurrent caller can reuse the live Engine.
+    static STARTING: Mutex<()> = Mutex::new(());
+    let _starting = STARTING.lock().unwrap_or_else(|error| error.into_inner());
+    if let Ok(client) = HostClient::connect(root) {
+        return Ok(client);
     }
-    struct Starting;
-    impl Drop for Starting {
-        fn drop(&mut self) {
-            STARTING.store(false, Ordering::Release);
-        }
-    }
-    let starting = Starting;
-    thread::Builder::new()
-        .name("AmpleFile Engine startup".into())
-        .spawn(move || {
-            let _starting = starting;
-            if HostClient::connect(&root).is_err() {
-                login_environment::apply(&mut command);
-                if let Err(error) = spawn_engine(command, &binary)
-                    .and_then(|()| HostClient::wait_for_engine(&root).map(|_| ()))
-                {
-                    eprintln!("Could not start the AmpleFile Engine: {error}");
-                }
-            }
-        })?;
-    Ok(())
+    login_environment::apply(&mut command);
+    spawn_engine(command, binary)?;
+    HostClient::wait_for_engine(root)
 }
 
 const IO_TIMEOUT: Duration = Duration::from_secs(15);
@@ -292,10 +279,9 @@ impl HostClient {
             .stderr(Stdio::null())
             .process_group(0);
         if interactive {
-            start_desktop_engine(command, binary, root.to_owned())?;
-        } else {
-            spawn_engine(command, &binary)?;
+            return start_desktop_engine(command, &binary, root);
         }
+        spawn_engine(command, &binary)?;
         Self::wait_for_engine(root)
     }
     fn wait_for_engine(root: &Path) -> io::Result<Self> {
@@ -911,8 +897,6 @@ impl Server {
                 Response::from_result(Ok(()))
             },
             Command::Get{id}=>Response::from_result(self.engine.get(id)),
-                let target = normalize_receipt_target(&target)
-                    .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
             Command::List{chat_id}=>Response::from_result(self.engine.list(chat_id.as_deref())),
             Command::Stop{id,receipt_id,surface}=>self.perform(receipt_id,"chat.abort",surface,||self.engine.stop(id)),
             Command::Start { request, surface, expected, attachments, addressed_connected_folder_ids } => {
@@ -927,6 +911,8 @@ impl Server {
                 Ok(serde_json::json!({"id":folder.id,"name":folder.name,"connectedFolderRoot":folder.root}))
             }),
             Command::Receipt{id,target}=>self.perform(id,"receipts.show",Surface::Cli,||{
+                let target = normalize_receipt_target(&target)
+                    .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
                 Ok(self.ledger.lock().map_err(|_|io::Error::other("Receipt journal unavailable"))?.lookup(&target))
             }),
             Command::Shutdown=>{
