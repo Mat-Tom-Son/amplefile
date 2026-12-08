@@ -53,6 +53,7 @@ pub use collaboration::QuestionInput;
 mod copy_chat;
 mod interactions;
 mod job_output;
+mod job_tool_reply;
 mod jobs;
 mod operations;
 mod overview;

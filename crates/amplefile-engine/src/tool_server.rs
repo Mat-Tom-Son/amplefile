@@ -389,6 +389,12 @@ impl ToolServer {
         )
     }
     fn invoke(&self, name: &str, args: &Value, id: Uuid) -> io::Result<Value> {
+        // Validate before the act sends any command to a shell.
+        let pattern = if name == "job_start" {
+            crate::jobs::output_pattern(args["until"].as_str())?
+        } else {
+            None
+        };
         let dir = self
             .host
             .parent()
@@ -425,10 +431,20 @@ impl ToolServer {
                 .as_str()
                 .ok_or_else(|| invalid("The CLI did not return a job id."))?;
             let mut follow = json!({"job":job,"wait":if name == "job_start" { args["wait"].as_u64().unwrap_or(3) } else { 0 }});
-            if let Some(pattern) = args.get("until") {
-                follow["until"] = pattern.clone();
+            if pattern.is_some() {
+                follow["until"] = args["until"].clone();
             }
-            return self.invoke("job_output", &follow, id);
+            let output = self.invoke("job_output", &follow, id)?;
+            if name == "job_stop" || output["isError"] == true {
+                return Ok(output);
+            }
+            let data: Value =
+                serde_json::from_str(output["content"][0]["text"].as_str().unwrap_or(""))?;
+            return Ok(crate::job_tool_reply::started(
+                &data["data"],
+                &args["wait"],
+                pattern.as_ref(),
+            ));
         }
         Ok(json!({"content":[{"type":"text","text":text}],"isError":!success}))
     }
