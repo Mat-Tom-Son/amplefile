@@ -1,0 +1,598 @@
+#!/usr/bin/env python3
+"""Drive a delegated request through its real X11 window and Engine."""
+import argparse
+import ctypes
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import uuid
+
+from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "worker-chat"))
+from run import until
+from x11 import Display
+
+
+class PaintedText:
+    """Read painted controls from the window, including ones without AT-SPI nodes."""
+
+    def __init__(self):
+        lib = ctypes.CDLL("libtesseract.so.5.5")
+
+        def bind(name, result, *arguments):
+            fn = getattr(lib, "Tess" + name)
+            fn.restype = result
+            fn.argtypes = arguments
+            return fn
+
+        ptr = ctypes.c_void_p
+        number = ctypes.c_int
+        string = ctypes.c_char_p
+        self.api = bind("BaseAPICreate", ptr)()
+        assert bind("BaseAPIInit3", number, ptr, string, string)(self.api, None, b"eng") == 0
+        self.page_mode = bind("BaseAPISetPageSegMode", None, ptr, number)
+        self.set_image = bind("BaseAPISetImage", None, ptr, string, number, number, number, number)
+        self.delete = bind("BaseAPIDelete", None, ptr)
+        self.recognize = bind("BaseAPIRecognize", number, ptr, ptr)
+        self.iterator = bind("BaseAPIGetIterator", ptr, ptr)
+        self.delete_iter = bind("ResultIteratorDelete", None, ptr)
+        self.page = bind("ResultIteratorGetPageIterator", ptr, ptr)
+        self.next = bind("ResultIteratorNext", number, ptr, number)
+        self.text = bind("ResultIteratorGetUTF8Text", ptr, ptr, number)
+        self.delete_text = bind("DeleteText", None, ptr)
+        self.first = bind("PageIteratorIsAtBeginningOf", number, ptr, number)
+        self.bounds = bind("PageIteratorBoundingBox", number, ptr, number,
+                           *[ctypes.POINTER(number)] * 4)
+
+    def lines(self, image, left, top, width, height, *, high_contrast=False):
+        crop = image.crop((left, top, left + width, top + height)).convert("L")
+        if high_contrast:
+            threshold = 90 if height < 40 else 126
+            crop = crop.point(lambda value: 0 if value > threshold else 255)
+        crop = crop.resize((width * 2, height * 2))
+        data = crop.tobytes()
+        self.page_mode(self.api, 7 if height < 40 else 11)
+        self.set_image(self.api, data, crop.width, crop.height, 1, crop.width)
+        assert self.recognize(self.api, None) == 0
+        iterator = self.iterator(self.api)
+        if not iterator:
+            return []
+        page = self.page(iterator)
+        lines = [[]]
+        word, line = 3, 2
+        try:
+            while True:
+                if self.first(page, line) and lines[-1]:
+                    lines.append([])
+                text = self.text(iterator, word)
+                if text:
+                    try:
+                        box = [ctypes.c_int() for _ in range(4)]
+                        if self.bounds(page, word, *(ctypes.byref(edge) for edge in box)):
+                            x, y, right, bottom = [edge.value for edge in box]
+                            lines[-1].append((ctypes.string_at(text).decode(),
+                                              left + (x + right) // 4, top + (y + bottom) // 4))
+                    finally:
+                        self.delete_text(text)
+                if not self.next(iterator, word):
+                    break
+        finally:
+            self.delete_iter(iterator)
+        return [(" ".join(word for word, _, _ in words), words) for words in lines]
+
+
+def main(activate_work_control=None):
+    parser = argparse.ArgumentParser()
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--build", type=Path, default=Path("target/debug"))
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--no-ai", action="store_true", help="check a refused send and its draft")
+    modes.add_argument("--question-card", action="store_true", help="check a native structured question")
+    modes.add_argument("--single-choice", action="store_true", help="submit a native question by clicking a choice")
+    modes.add_argument("--panel-history", action="store_true", help="remember History across folder changes and relaunch")
+    modes.add_argument("--folder-size", action="store_true", help="check automatic, partial, cached and failed folder sizes")
+    modes.add_argument("--tour", action="store_true", help="walk through the returning tour with no Chats")
+    modes.add_argument("--customize-model", action="store_true", help="save a Worker model in Customize")
+    modes.add_argument("--transcript-navigation", action="store_true", help="navigate a long Chat with the wheel and keyboard")
+    modes.add_argument("--steps", action="store_true", help="check the saved reply's work steps")
+    modes.add_argument("--acp-peer", type=Path, help="check Context with the harness_protocols fixture")
+    modes.add_argument("--interrupted-reply", action="store_true", help="continue an interrupted reply")
+    options = parser.parse_args()
+    output, build = options.output.resolve(), options.build.resolve()
+    assert os.environ.get("DBUS_SESSION_BUS_ADDRESS"), "Use dbus-run-session"
+    display_name = os.environ["DISPLAY"].split(".")[0].encode()
+    for process in Path("/proc").glob("[0-9]*"):
+        try:
+            if ((process / "comm").read_text().strip() == "Xvfb"
+                    and display_name in (process / "cmdline").read_bytes().split(b"\0")):
+                break
+        except OSError:
+            continue
+    else:
+        raise RuntimeError("Use a private Xvfb display")
+    output.mkdir()
+    home, state, bin_dir = (output / name for name in ("home", "state", "bin"))
+    parent, child = output / "Workshop", output / "Research"
+    for folder in (home, state, bin_dir, parent, child, output / "runtime"):
+        folder.mkdir(mode=0o700)
+    choices = state / "requests"
+    choices.mkdir()
+    (choices / "settings.json").write_text('{"version":1,"continuationsEnabled":false}\n')
+    (state / "native-window").mkdir()
+    (state / "native-window/tour-done.json").write_text("true\n")
+    fixture = Path(__file__).resolve().parents[1] / "worker-chat/pi-fixture.py"
+    if options.acp_peer:
+        (bin_dir / "copilot").symlink_to(options.acp_peer.resolve())
+    elif options.question_card or options.single_choice:
+        shutil.copy(Path(__file__).with_name("claude-fixture.py"), bin_dir / "claude")
+        (bin_dir / "claude").chmod(0o700)
+    elif not options.no_ai:
+        shutil.copy(fixture, bin_dir / "pi")
+        (bin_dir / "pi").chmod(0o700)
+    env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(output / "config"),
+               XDG_DATA_HOME=str(output / "data"), XDG_CACHE_HOME=str(output / "cache"),
+               XDG_RUNTIME_DIR=str(output / "runtime"), AMPLEFILE_DESKTOP_STATE_DIR=str(state),
+               AMPLEFILE_STATE_DIR=str(state), AMPLEFILE_DISABLE_LOGIN_SHELL_ENV="1",
+               XDG_SESSION_TYPE="x11", PATH=f"{bin_dir}:/usr/bin:/bin")
+    if not (options.steps or options.interrupted_reply):
+        env["AMPLEFILE_WORK_JOURNEY"] = "1"
+    env.pop("WAYLAND_DISPLAY", None)
+    if options.single_choice:
+        env["AMPLEFILE_SINGLE_CHOICE"] = "1"
+    if options.customize_model:
+        env["AMPLEFILE_CUSTOMIZE_JOURNEY"] = "1"
+    if options.no_ai:
+        env["PATH"] = str(bin_dir)
+    capture = shutil.which("import")
+    display = Display()
+    ocr = PaintedText()
+    desktop = build / "amplefile-desktop"
+    cli = build / "amplefile"
+    observed = {}
+
+    def act(*args):
+        result = subprocess.run([cli, *args, "--request-id", str(uuid.uuid4()), "--json"],
+                                env=env, capture_output=True, text=True, timeout=20)
+        assert result.returncode == 0, (args, result.stdout, result.stderr)
+        return json.loads(result.stdout)["data"]
+
+    def screenshot():
+        frame = subprocess.check_output([capture, "-window", "root", "png:-"], env=env)
+        image = Image.open(io.BytesIO(frame))
+        assert image.size == (1280, 800), image.size
+        return frame, image
+
+    def visible(name, labels, rectangle=(946, 72, 334, 665), on_miss=None):
+        def painted():
+            frame, image = screenshot()
+            lines = ocr.lines(image, *rectangle)
+            if options.question_card or options.single_choice or options.interrupted_reply or options.steps or options.acp_peer or options.panel_history or options.folder_size or options.tour or options.customize_model or "Continue with Saved Results" in labels or rectangle[3] < 40:
+                lines.extend(ocr.lines(image, *rectangle, high_contrast=True))
+            positions = {}
+            for label in labels:
+                pattern = re.compile(r"\b" + re.escape(label).replace(r"\.", r"\.\s*").replace("'", "['’]") + r"\b", re.IGNORECASE)
+                for content, words in sorted(lines, key=lambda row: len(row[0])):
+                    match = pattern.search(content)
+                    if match:
+                        offset = 0
+                        for word, x, y in words:
+                            offset += len(word) + 1
+                            if offset > match.start():
+                                positions[label] = (x, y)
+                                break
+                        break
+            if len(positions) == len(labels):
+                if name:
+                    (output / f"{name}.png").write_bytes(frame)
+                    observed[name] = {"visible": list(labels), "sha256": hashlib.sha256(frame).hexdigest()}
+                return positions
+            (output / "latest.png").write_bytes(frame)
+            (output / "latest.txt").write_text(str([line for line, _ in lines]))
+            if on_miss:
+                on_miss()
+        return until(painted, ", ".join(labels))
+
+    def click(label, rectangle=(946, 72, 334, 665)):
+        position = visible(None, [label], rectangle)[label]
+        if activate_work_control is None or not activate_work_control(label):
+            display.click(*position)
+
+    def scope(folder):
+        return ("--connected-folder", folder.name)
+
+    def select_folder_chat(folder, title):
+        click(folder.name, (0, 65, 215, 410))
+        click(title, (0, 200, 215, 545))
+
+    def work_record(chat):
+        with (choices / "requests.jsonl").open() as records:
+            matches = [row for line in records if (row := json.loads(line))["owner"]["conversationId"] == chat]
+        return matches[-1]
+
+    def gate(folder, phase):
+        return home / "peer" / f"{folder.name}-{phase}"
+
+    with (output / "desktop.log").open("w") as log:
+        app = subprocess.Popen([desktop, parent], env=env, stdout=log, stderr=log,
+                               start_new_session=True)
+        try:
+            until((state / "native-host/cli-session").exists, "interactive Engine")
+            display.focus(until(lambda: display.client("Workshop"), "1280×800 window"))
+            act("connected-folders", "register", "--path", str(parent))
+            root_chat = "brief-review"
+            transcript = parent / ".amplefile/conversations" / f"{root_chat}.jsonl"
+            transcript.parent.mkdir(exist_ok=True)
+            transcript.write_text('{"id":"title","kind":"conversation_title","role":"system",'
+                                  '"content":"Brief Review","createdAt":"2026-01-01T12:00:00Z"}\n')
+            if options.no_ai:
+                with transcript.open("a") as log:
+                    log.write('{"id":"earlier","role":"user","content":"Read the introduction",'
+                              '"createdAt":"2026-01-01T12:01:00Z"}\n')
+                before = transcript.read_bytes()
+                display.key("Control_L+r", "Control_L+r")
+                select_folder_chat(parent, "Brief Review")
+                display.click(1045, 737)
+                display.type("Review the draft")
+                display.key("Return")
+                visible("setup", ["Connect Your AI"], (300, 55, 700, 680))
+                display.key("Escape")
+                visible("draft-retained", ["Review the draft"], (1005, 728, 115, 20))
+                assert transcript.read_bytes() == before
+                (output / "receipt.json").write_text(json.dumps({
+                    "finding": "FE-PANEL-040", "window": [1280, 800], "states": observed,
+                    "transcriptUnchanged": True,
+                }, indent=2) + "\n")
+                return
+            if options.question_card or options.single_choice:
+                act("chat", "send", *scope(parent), "--conversation", root_chat,
+                    "--harness", "claude", "--model", "smoke-model", "--message", "Prepare a brief")
+                display.key("Control_L+r", "Control_L+r")
+                select_folder_chat(parent, "Brief Review")
+                labels = ["Workshop asks", "Source material", "Which sources should I use",
+                          "Annual report", "Audited numbers", "annual.pdf", "Workshop notes",
+                          "Planning notes", "notes.txt"]
+                if not options.single_choice:
+                    labels.append("Choose at least 2")
+                visible("question-card", labels)
+                click("Annual report")
+                answer_file = parent / "answer.json"
+                if options.single_choice:
+                    expected = "Annual report"
+                else:
+                    display.click(1120, 534)
+                    assert not answer_file.exists(), "A single choice satisfied the two-choice minimum"
+                    click("Workshop notes")
+                    click("Send Answer")
+                    expected = "Annual report, Workshop notes"
+                until(answer_file.exists, "answer delivered to the native peer")
+                answer = json.loads(answer_file.read_text())
+                assert answer == {"Which sources should I use?": expected}, answer
+                visible("question-answered", ["I will use both sources"])
+                (output / "receipt.json").write_text(json.dumps({
+                    "finding": "FE-PANEL-076" if options.single_choice else "FE-PANEL-074", "window": [1280, 800], "states": observed,
+                    "answer": answer,
+                }, indent=2) + "\n")
+                return
+            if options.customize_model:
+                act("connected-folders", "worker", "model", *scope(parent),
+                    "--provider", "pi", "--model", "fixture/chat-fixture")
+                display.key("Control_L+r", "Control_L+r")
+                click("Workshop", (0, 170, 220, 200))
+                click("Customize")
+                customize = until(lambda: display.client("Customize Connected Folder", (500, 650)),
+                                  "Customize window")
+                display.focus(customize)
+                contents = (385, 85, 510, 625)
+                scroll = lambda: display.click(700, 600, button=5)
+                fields = visible("customize-worker-model", ["Fixture Model", "Instructions"],
+                                 contents, on_miss=scroll)
+                display.click(*fields["Fixture Model"])
+                model = visible("customize-model-options", ["Second Fixture Model"],
+                                contents, on_miss=scroll)["Second Fixture Model"]
+                display.click(*model)
+                expected = {"provider": "pi", "id": "fixture/chat-secondary"}
+                until(lambda: act("connected-folders", "worker", "show", *scope(parent))["model"] == expected,
+                      "saved folder model")
+                display.key("Escape")
+                (output / "receipt.json").write_text(json.dumps({
+                    "finding": "FE-PANEL-119", "window": [1280, 800], "states": observed,
+                    "savedModel": expected,
+                }, indent=2) + "\n")
+                return
+            if options.transcript_navigation:
+                with transcript.open("a") as log:
+                    for number in range(1, 2001):
+                        log.write(json.dumps({
+                            "id": f"entry-{number}", "role": "assistant",
+                            "content": ("First saved reply" if number == 1 else
+                                        "Last saved reply" if number == 2000 else f"Reply number {number}"),
+                            "createdAt": "2026-01-01T12:01:00Z",
+                        }) + "\n")
+                display.key("Control_L+r", "Control_L+r")
+                select_folder_chat(parent, "Brief Review")
+                visible("navigation-open", ["Last saved reply"])
+                for _ in range(4):
+                    display.click(1110, 480, button=4)
+                visible("away-from-latest", ["Latest"])
+                click("Latest")
+                visible("follow-latest", ["Last saved reply"])
+                display.click(1030, 655)
+                display.key("Home")
+                visible("first-reply", ["First saved reply"])
+                display.key("End")
+                visible("keyboard-latest", ["Last saved reply"])
+                (output / "receipt.json").write_text(json.dumps({
+                    "finding": ["FE-PANEL-068", "FE-PANEL-083"], "window": [1280, 800],
+                    "states": observed, "savedMessages": 2000,
+                }, indent=2) + "\n")
+                return
+            if options.tour:
+                display.key("Control_L+r", "Control_L+r")
+                click("Workshop", (0, 170, 220, 200))
+                marker = state / "native-window/tour-done.json"
+                marker.unlink()
+                entire_window = (12, 45, 1256, 720)
+                display.key("Control_L+comma")
+                click("About", entire_window)
+                click("Take the Tour", entire_window)
+                visible(None, ["AmpleFile is a file manager"], entire_window)
+                for label in ("Connect Any Folder", "These are the folders", "Workers run on these apps",
+                              "Type a request for this folder"):
+                    display.key("Return")
+                    visible(None, [label], entire_window)
+                display.key("Return")
+                visible("empty-chats", ["Your Chats will appear here"], entire_window)
+                display.key("Return")
+                visible(None, ["Open History to see what changed"], entire_window)
+                display.key("Return")
+                visible("settings", ["change the Worker Model"], entire_window)
+                _, image = screenshot()
+                text = [line for line, _ in ocr.lines(image, *entire_window)]
+                assert all("open settings…" not in line.lower() and line.lower() != "open settings"
+                           for line in text), text
+                # Done and Skip are the two controls at this step. The first
+                # Tab reaches Skip and Return closes the tour.
+                display.key("Tab", "Return")
+                until(marker.exists, "completed tour")
+                (output / "receipt.json").write_text(json.dumps({
+                    "finding": ["FE-PANEL-133", "FE-PANEL-137"], "window": [1280, 800],
+                    "states": observed, "settingsShortcutAbsent": True,
+                }, indent=2) + "\n")
+                return
+            if options.folder_size:
+                sample, other, partial, blocked = (
+                    parent / name for name in ("Sample", "Another", "Partial", "Unavailable"))
+                for folder in (sample, other, partial, blocked):
+                    folder.mkdir()
+                (sample / "sample.txt").write_bytes(b"x" * 2048)
+                (other / "other.txt").write_bytes(b"x" * 8192)
+                (partial / "visible.txt").write_bytes(b"x" * 4096)
+                hidden_contents = partial / "No permission"
+                hidden_contents.mkdir()
+                hidden_contents.chmod(0)
+                blocked.chmod(0)
+                try:
+                    display.key("Control_L+r", "Control_L+r")
+                    click("Workshop", (0, 170, 220, 200))
+                    files_rect = (250, 120, 450, 530)
+                    click("Sample", files_rect)
+                    visible("automatic-size", ["Size", "2.0 KB", "Contains", "1 item"])
+                    click("Another", files_rect)
+                    visible("other-size", ["Size", "8.0 KB"])
+                    (sample / "sample.txt").write_bytes(b"x" * 5120)
+                    click("Sample", files_rect)
+                    visible("cached-size", ["Size", "2.0 KB"])
+                    click("Partial", files_rect)
+                    positions = visible("partial-size", ["At least 4.0 KB", "More than 2 items"])
+                    display.move(*positions["At least 4.0 KB"])
+                    visible("partial-size-detail", ["Some items couldn't be read"], (810, 80, 470, 610))
+                    click("Unavailable", files_rect)
+                    visible("failed-size", ["Couldn't measure", "Try Again"])
+                    blocked.chmod(0o700)
+                    click("Try Again")
+                    visible("retried-size", ["Size", "Contains", "0 items"])
+                    display.key("Control_L+f")
+                    display.type("sample")
+                    click("sample.txt", (240, 90, 685, 560))
+                    visible("search-result-info", ["sample.txt", "5.0 KB"])
+                    click("History", (950, 40, 320, 90))
+                    visible("search-result-history", ["Versions"])
+                finally:
+                    hidden_contents.chmod(0o700)
+                    blocked.chmod(0o700)
+                (output / "receipt.json").write_text(json.dumps({
+                    "finding": ["FE-PANEL-099", "FE-PANEL-100", "FE-PANEL-101", "FE-PANEL-102", "FE-PANEL-104"],
+                    "window": [1280, 800], "states": observed,
+                }, indent=2) + "\n")
+                return
+            if options.panel_history:
+                act("connected-folders", "register", "--path", str(child))
+                display.key("Control_L+r", "Control_L+r")
+                click("Workshop", (0, 170, 220, 200))
+                click("History", (950, 40, 320, 90))
+                visible("first-folder-history", ["No changes yet"])
+                click("Research", (0, 170, 220, 200))
+                until(lambda: display.client("Research"), "switched folder")
+                visible("second-folder-history", ["No changes yet"])
+                subprocess.run([desktop, "--quit"], env=env, timeout=8, check=True)
+                app.wait(timeout=7)
+                app = subprocess.Popen([desktop], env=env, stdout=log, stderr=log,
+                                       start_new_session=True)
+                display.focus(until(lambda: display.client("Research"), "restored folder"))
+                visible("restored-history", ["No changes yet"])
+                click("Info", (950, 40, 320, 90))
+                visible("restored-info", ["Customize"])
+                (output / "receipt.json").write_text(json.dumps({
+                    "finding": "FE-PANEL-095", "window": [1280, 800], "states": observed,
+                }, indent=2) + "\n")
+                return
+            if options.acp_peer:
+                act("connected-folders", "worker", "model", *scope(parent),
+                    "--provider", "copilot", "--model", "small")
+
+                def send_and_wait(prompt, task_count):
+                    act("chat", "send", *scope(parent), "--conversation", root_chat, "--message", prompt)
+                    until(lambda: transcript.read_text().count('"content":"Hello"') >= task_count,
+                          f"{prompt} settled")
+
+                send_and_wait("Start a Copilot Chat", 1)
+                unsupported = parent / "no-acp-compaction"
+                unsupported.touch()
+                send_and_wait("Check available commands", 2)
+                display.key("Control_L+r", "Control_L+r")
+                select_folder_chat(parent, "Brief Review")
+                display.click(1220, 777)
+                display.move(978, 660)
+                context_rect = (930, 506, 350, 280)
+                button = visible("compact-unavailable", ["Compact Chat"], (1060, 735, 160, 25))["Compact Chat"]
+                display.move(*button)
+                visible("compact-unavailable-reason", ["This harness does not offer compaction"],
+                        (800, 505, 480, 292))
+                display.click(*button)
+                assert "context_compaction" not in transcript.read_text()
+                display.click(930, 645)
+                unsupported.unlink()
+                send_and_wait("Refresh available commands", 3)
+                display.click(1220, 777)
+                display.move(978, 660)
+                click("Compact Chat", context_rect)
+                until(lambda: "context_compaction" in transcript.read_text(), "saved compaction note")
+                visible("compacted", ["Earlier messages were summarized"])
+                (output / "receipt.json").write_text(json.dumps({
+                    "finding": ["FE-PANEL-053", "FE-PANEL-054"],
+                    "window": [1280, 800], "states": observed,
+                }, indent=2) + "\n")
+                return
+            if options.steps or options.interrupted_reply:
+                act("connected-folders", "worker", "model", *scope(parent),
+                    "--provider", "pi", "--model", "fixture/chat-fixture")
+                if options.steps:
+                    act("chat", "send", *scope(parent), "--conversation", root_chat,
+                        "--message", "Review the saved activity")
+                    until(lambda: "A reply from the fixture." in transcript.read_text(), "saved steps")
+                    display.key("Control_L+r", "Control_L+r")
+                    select_folder_chat(parent, "Brief Review")
+                    visible("folded-steps", ["Read a file, ran a command"])
+                    click("Read a file")
+                    visible("expanded-steps", ["Read ideas.md"])
+                    click("Ran printf")
+                    visible("recorded-command", ["Recorded Command", "Read the Workshop notes"])
+                    click("Edited a file")
+                    visible("captured-edit", ["Captured when this edit completed", "Workshop draft"])
+                    finding = "FE-PANEL-062"
+                else:
+                    with transcript.open("a") as log:
+                        log.write(json.dumps({
+                            "id": "interrupted", "role": "assistant", "content": "The first part is ready.",
+                            "createdAt": "2026-01-01T12:01:00Z",
+                            "interruption": {"reason": "app_interrupted", "partialResponse": True},
+                        }) + "\n")
+                    display.key("Control_L+r", "Control_L+r")
+                    select_folder_chat(parent, "Brief Review")
+                    visible("interrupted-reply", ["AmpleFile Closed During This Reply", "Continue"])
+                    click("Continue")
+                    until(lambda: "Continue where you left off." in transcript.read_text(),
+                          "the new continuation message")
+                    visible("resumed-reply", ["A reply from the fixture"])
+                    finding = "FE-PANEL-059"
+                (output / "receipt.json").write_text(json.dumps({
+                    "finding": finding, "window": [1280, 800], "states": observed,
+                }, indent=2) + "\n")
+                return
+            act("connected-folders", "register", "--path", str(child))
+            for folder in (parent, child):
+                act("connected-folders", "worker", "model", *scope(folder),
+                    "--provider", "pi", "--model", "fixture/chat-fixture")
+            initial = act("chat", "send", *scope(parent), "--conversation", root_chat,
+                          "--message", "Assemble the brief")
+            root_task = initial["taskId"]
+            act("requests", "checklist", *scope(parent), "--task", root_task, "--items", json.dumps([
+                {"text": "Read the brief", "status": "done"},
+                {"text": "Review the figures", "status": "doing"},
+                {"text": "Assemble the report", "status": "todo"},
+            ]))
+            delegated = act("chat", "handoff", *scope(parent), "--task", root_task,
+                            "--to-connected-folder", child.name, "--message", "Check the figures")
+            child_task = delegated["taskId"]
+            child_chat = delegated["conversationId"]
+            display.key("Control_L+r", "Control_L+r")
+            select_folder_chat(parent, "Brief Review")
+            visible("checklist", ["Read the brief", "Review the figures", "Assemble the report"])
+            click("Work Across Another Worker")
+            display.move(935, 470)
+            gate(parent, "release").touch()
+            visible("collaborating", ["Working with Other Workers", "Research"])
+
+            def root_before_child(snapshot=None):
+                labels = visible(snapshot, ["Brief Review", "New Chat"], (5, 365, 210, 180))
+                return labels["Brief Review"][1] < labels["New Chat"][1]
+
+            # Sidebar hover ordering is checked in the pointer journey.
+            if activate_work_control is None:
+                until(root_before_child, "newest Working Chat first")
+                display.move(80, 403)
+                assert root_before_child("attention-before")
+            act("chat", "ask", *scope(child), "--task", child_task, "--asynchronous",
+                "--question", "Which figures should I use?", "--option", "Use the latest figures")
+            gate(child, "release").touch()
+            visible("waiting", ["Waiting for a Worker", "Needs Your Answer", "Review the figures"])
+            if activate_work_control is None:
+                visible(None, ["Question"], (5, 365, 210, 180))
+                assert root_before_child("attention-held")
+                display.move(935, 470)
+                until(lambda: not root_before_child(), "Question first after the pointer leaves")
+                assert not root_before_child("attention-reordered")
+            select_folder_chat(child, "New Chat")
+            visible("question", ["Needs Your Answer", "Which figures should I use"])
+            click("Use the latest figures")
+            until(lambda: gate(child, "answer-entered").exists(), "one admitted child answer")
+            answer_task = work_record(child_chat)["turns"][-1]["taskId"]
+            assert answer_task != child_task
+            (child / "figures.txt").write_text("The latest figures.\n")
+            act("chat", "report", *scope(child), "--task", answer_task,
+                "--summary", "Research verified the figures.", "--file", "figures.txt")
+            gate(child, "answer-release").touch()
+            select_folder_chat(parent, "Brief Review")
+            visible("ready", ["The delegated work is ready", "Continue with Saved Results",
+                              "figures.txt", "Research", "Review the figures"])
+            click("Continue with Saved Results")
+            until(lambda: gate(parent, "continuation-entered").exists(), "admitted parent continuation")
+            visible("continuing", ["Continuing with results or questions", "Review the figures"])
+            gate(parent, "continuation-release").touch()
+            until(lambda: work_record(root_chat)["state"] == "done", "finished parent")
+            visible("finished", ["Finished", "figures.txt", "Work Across Another Worker"])
+            record = work_record(root_chat)
+            assert record["continuationCount"] == 1, record
+            assert record["state"] == "done", record
+            messages = [json.loads(line) for line in transcript.read_text().splitlines()]
+            notes = [message for message in messages if message.get("kind") == "assistant_continuation"]
+            assert len(notes) == 1 and notes[0]["role"] == "assistant"
+            assert notes[0]["content"] == "Continuing with results or questions from delegated work."
+            assert all("The following delegated tasks" not in message["content"] for message in messages)
+            (output / "receipt.json").write_text(json.dumps({
+                "finding": "FE-PANEL-073", "window": [1280, 800],
+                "desktopSha256": hashlib.sha256(desktop.read_bytes()).hexdigest(),
+                "states": observed, "parentContinuationCount": 1, "quietContinuationNote": True,
+                **({"attention": {"heldWhileHovered": True, "questionFirstAfterPointerLeft": True}}
+                   if activate_work_control is None else {}),
+            }, indent=2) + "\n")
+        finally:
+            subprocess.run([desktop, "--quit"], env=env, capture_output=True, timeout=8, check=False)
+            try:
+                app.wait(timeout=7)
+            except subprocess.TimeoutExpired:
+                os.killpg(app.pid, signal.SIGKILL)
+                app.wait()
+            ocr.delete(ocr.api)
+
+
+if __name__ == "__main__":
+    main()

@@ -8,8 +8,10 @@ pub(super) struct Cpu {
 }
 impl Cpu {
     pub(super) fn start(window: &Run) -> Self {
-        let root = window.child.id();
-        let tag = window.tag.clone();
+        Self::start_pid(window.child.id(), window.tag.clone())
+    }
+
+    fn start_pid(root: u32, tag: String) -> Self {
         let done = Arc::new(AtomicBool::new(false));
         let stop = done.clone();
         let sampler = thread::spawn(move || {
@@ -65,4 +67,10 @@ impl Cpu {
             .join()
             .map_err(|_| "CPU sampler failed.".into())
     }
+}
+
+pub(crate) fn sample(root: u32, tag: String, duration: Duration) -> Result<Value> {
+    let cpu = Cpu::start_pid(root, tag);
+    sleep(duration);
+    cpu.finish()
 }

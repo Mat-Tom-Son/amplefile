@@ -1,0 +1,28 @@
+{
+  "finding": "FE-PANEL-068",
+  "window": [
+    1280,
+    800
+  ],
+  "states": {
+    "navigation-open": {
+      "visible": [
+        "Last saved reply"
+      ],
+      "sha256": "f9d1e1dd9b769b5d1874e91e5b08b975ba275d7daeaaedb49f8a2cd6deabfc3e"
+    },
+    "away-from-latest": {
+      "visible": [
+        "Latest"
+      ],
+      "sha256": "f404a10749460b03d84b198fba3c5ef46ffcd2f859340af0964a819c2a6812bd"
+    },
+    "follow-latest": {
+      "visible": [
+        "Last saved reply"
+      ],
+      "sha256": "c4f76842561100a721d2eb8c3e43eb3ab34c3d5f9e49ff0447195b9a1075042e"
+    }
+  },
+  "savedMessages": 2000
+}

@@ -9,6 +9,132 @@ use std::{
 };
 use uuid::Uuid;
 
+#[test]
+fn desktop_engine_readiness_starts_after_a_slow_login_shell() -> io::Result<()> {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    const FIXTURE: &str = "AMPLEFILE_TEST_SLOW_LOGIN";
+    if let Some(profile) = std::env::var_os(FIXTURE) {
+        let profile = Path::new(&profile);
+        amplefile_host::own_desktop_session(profile)?;
+        let desktop = HostClient::launch(profile)?;
+        assert!(profile.join("shell-finished").is_file());
+        desktop.shutdown()?;
+        return Ok(());
+    }
+
+    let scratch = tempfile::tempdir()?;
+    let profile = scratch.path().join("profile");
+    let home = scratch.path().join("home");
+    fs::create_dir(&profile)?;
+    fs::create_dir(&home)?;
+    let shell = scratch.path().join("slow-shell");
+    fs::write(
+        &shell,
+        "#!/bin/sh\nsleep 8.3\ntouch \"$AMPLEFILE_TEST_SLOW_LOGIN/shell-finished\"\nexec /bin/sh -c \"$2\"\n",
+    )?;
+    fs::set_permissions(&shell, fs::Permissions::from_mode(0o700))?;
+    let launcher = scratch.path().join("desktop-fixture");
+    copy_desktop_fixture(&launcher)?;
+    symlink(
+        env!("CARGO_BIN_EXE_amplefile-engine"),
+        scratch.path().join("amplefile-engine"),
+    )?;
+    let result = Command::new(launcher)
+        .args([
+            "--exact",
+            "desktop_engine_readiness_starts_after_a_slow_login_shell",
+        ])
+        .env(FIXTURE, &profile)
+        .env("HOME", &home)
+        .env("XDG_DATA_HOME", home.join("data"))
+        .env("XDG_CONFIG_HOME", home.join("config"))
+        .env("XDG_CACHE_HOME", home.join("cache"))
+        .env("SHELL", &shell)
+        .env_remove("TERM")
+        .env_remove("AMPLEFILE_DISABLE_LOGIN_SHELL_ENV")
+        .env_remove("AMPLEFILE_RESOLVING_LOGIN_SHELL")
+        .env_remove("DBUS_SESSION_BUS_ADDRESS")
+        .output()?;
+    assert!(
+        result.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    Ok(())
+}
+
+#[test]
+fn concurrent_desktop_launches_share_one_failed_attempt() -> io::Result<()> {
+    use std::{os::unix::fs::PermissionsExt, sync::Barrier};
+
+    const FIXTURE: &str = "AMPLEFILE_TEST_FAILED_START";
+    const TEST: &str = "concurrent_desktop_launches_share_one_failed_attempt";
+    if let Some(profile) = std::env::var_os(FIXTURE) {
+        let profile = Path::new(&profile);
+        amplefile_host::own_desktop_session(profile)?;
+        let arrive = Barrier::new(4);
+        let failures = thread::scope(|scope| {
+            let calls: Vec<_> = (0..4)
+                .map(|_| {
+                    scope.spawn(|| {
+                        arrive.wait();
+                        HostClient::launch(profile)
+                            .err()
+                            .expect("fixture Engine never starts")
+                    })
+                })
+                .collect();
+            calls
+                .into_iter()
+                .map(|call| call.join().unwrap())
+                .collect::<Vec<_>>()
+        });
+        assert!(failures.iter().all(|error| {
+            error.kind() == io::ErrorKind::TimedOut && error.to_string() == failures[0].to_string()
+        }));
+        assert_eq!(fs::read_to_string(profile.join("attempts"))?, "start\n");
+        return Ok(());
+    }
+
+    let scratch = tempfile::tempdir()?;
+    let profile = scratch.path().join("profile");
+    let home = scratch.path().join("home");
+    fs::create_dir(&profile)?;
+    fs::create_dir(&home)?;
+    let launcher = scratch.path().join("desktop-fixture");
+    copy_desktop_fixture(&launcher)?;
+    let engine = scratch.path().join("amplefile-engine");
+    fs::write(
+        &engine,
+        "#!/bin/sh\nprintf 'start\\n' >> \"$2/attempts\"\nexit 1\n",
+    )?;
+    fs::set_permissions(&engine, fs::Permissions::from_mode(0o700))?;
+    let result = Command::new(launcher)
+        .args(["--exact", TEST])
+        .env(FIXTURE, &profile)
+        .env("HOME", &home)
+        .env("XDG_DATA_HOME", home.join("data"))
+        .env("XDG_CONFIG_HOME", home.join("config"))
+        .env("XDG_CACHE_HOME", home.join("cache"))
+        .env("AMPLEFILE_DISABLE_LOGIN_SHELL_ENV", "1")
+        .env_remove("DBUS_SESSION_BUS_ADDRESS")
+        .output()?;
+    assert!(
+        result.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    Ok(())
+}
+
+fn copy_desktop_fixture(launcher: &Path) -> io::Result<()> {
+    let executable = std::env::current_exe()?;
+    fs::hard_link(&executable, launcher).or_else(|_| fs::copy(executable, launcher).map(drop))
+}
+
 struct Session {
     child: Child,
 }
@@ -1448,6 +1574,36 @@ fn trash_stop_preserves_the_unfinished_items_and_reports_the_partial_result() ->
     assert_eq!(cli.receipt(Uuid::new_v4(), id)?["state"], "ok");
     window.shutdown()?;
     assert!(session.child.wait()?.success());
+    Ok(())
+}
+
+#[test]
+fn receipt_lookup_normalizes_a_target_sent_directly_to_the_host() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let state = temp.path().join("state");
+    let home = temp.path().join("home");
+    let folder = home.join("Notes");
+    fs::create_dir_all(&folder)?;
+    let (_session, window, cli) = start(&state, &home, &home.join("data"))?;
+    let receipt = Uuid::new_v4();
+    window.register(receipt, &folder, Surface::MainWindow)?;
+    let saved = cli.receipt(Uuid::new_v4(), receipt)?;
+    assert_eq!(saved["requestId"], receipt.to_string());
+    assert_eq!(saved["command"], "connected-folders.register");
+    assert_eq!(saved["state"], "ok");
+    let mixed_case = format!("  {}  ", receipt.to_string().to_ascii_uppercase());
+    assert_eq!(cli.receipt(Uuid::new_v4(), mixed_case)?, saved);
+    for invalid_target in [
+        "00000000-0000-0000-0000-000000000000",
+        "01010101-0101-4101-7101-010101010101",
+        "01010101-0101-9101-8101-010101010101",
+    ] {
+        assert!(
+            cli.receipt(Uuid::new_v4(), invalid_target).is_err(),
+            "{invalid_target}"
+        );
+    }
+    window.shutdown()?;
     Ok(())
 }
 

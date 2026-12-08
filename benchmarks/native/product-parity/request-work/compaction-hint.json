@@ -1,0 +1,15 @@
+{
+  "finding": "FE-PANEL-054",
+  "window": [
+    1280,
+    800
+  ],
+  "states": {
+    "compact-unavailable-reason": {
+      "visible": [
+        "This harness does not offer compaction"
+      ],
+      "sha256": "76794f0c077947e2254fcf5f4427f872a0667c0bd077ac42565684f27502095d"
+    }
+  }
+}

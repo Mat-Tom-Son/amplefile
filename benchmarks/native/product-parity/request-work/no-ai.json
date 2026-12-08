@@ -1,0 +1,22 @@
+{
+  "finding": "FE-PANEL-040",
+  "window": [
+    1280,
+    800
+  ],
+  "states": {
+    "setup": {
+      "visible": [
+        "Connect Your AI"
+      ],
+      "sha256": "f000d27f1334930afe0561f82d03f1eac5cf9e4f62fd0940ec5dfdfb63f7b9bc"
+    },
+    "draft-retained": {
+      "visible": [
+        "Review the draft"
+      ],
+      "sha256": "51a12e52a5ce79f9e1ffbf758ec8cb7c8074fdb332c9c1fa59f2debf14c5b4fb"
+    }
+  },
+  "transcriptUnchanged": true
+}

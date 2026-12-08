@@ -51,12 +51,26 @@ impl Phase {
     pub(super) fn mark(self) -> gpui::Div {
         use gpui::{ParentElement, Styled, div, px};
         let (text, color) = match self {
-            Self::Off => ("⊖", Color::TextMuted),
-            Self::Waiting | Self::Pending => ("◷", Color::WarningText),
-            Self::Reading => ("◌", Color::WarningText),
-            Self::Paused => ("⏸", Color::WarningText),
-            Self::Unavailable => ("⊗", Color::DangerText),
-            Self::Ready => ("✓", Color::SuccessText),
+            Self::Off => ("⊖", Color::TextSubtle),
+            Self::Waiting | Self::Pending => ("◷", Color::IndexBusy),
+            Self::Reading => ("◌", Color::IndexBusy),
+            Self::Paused => {
+                return div()
+                    .size(px(16.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(2.))
+                    .children((0..2).map(|_| {
+                        div()
+                            .w(px(2.))
+                            .h(px(8.))
+                            .rounded(px(1.))
+                            .bg(crate::appearance::rgb(Color::IndexBusy))
+                    }));
+            }
+            Self::Unavailable => ("⊗", Color::IndexProblem),
+            Self::Ready => ("✓", Color::IndexReady),
         };
         div()
             .text_color(crate::appearance::rgb(color))

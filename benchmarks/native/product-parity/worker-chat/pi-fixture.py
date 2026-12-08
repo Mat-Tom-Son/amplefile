@@ -58,6 +58,8 @@ for line in sys.stdin:
         # The host test starts a competing turn while this admission resolves its model.
         pause("catalog")
         data = {"models": [model]}
+        if os.environ.get("AMPLEFILE_CUSTOMIZE_JOURNEY") == "1":
+            data["models"].append(dict(model, id="chat-secondary", name="Second Fixture Model"))
     else:
         data = {}
     if method == "steer":
@@ -69,16 +71,26 @@ for line in sys.stdin:
             log.write(json.dumps(call) + "\n")
     if method == "prompt":
         message = call["message"]
-        if message.endswith("fixture waiting"):
+        if os.environ.get("AMPLEFILE_WORK_JOURNEY") == "1":
+            folder = Path.cwd().name
+            if message.endswith("Use the latest figures"):
+                phase = "answer-"
+            elif "The following delegated tasks or background jobs settled" in message:
+                phase = "continuation-"
+            else:
+                phase = ""
+            (state / f"{folder}-{phase}entered").touch()
+            threading.Thread(target=wait, args=(state / f"{folder}-{phase}release",), daemon=True).start()
+        elif message.endswith("fixture waiting"):
             threading.Thread(target=wait, args=(state / "settle",), daemon=True).start()
         elif message.endswith("fixture failure"):
             emit({"type": "message_end", "message": {
                 "role": "assistant", "stopReason": "error", "errorMessage": "HTTP 401 Authentication required",
             }}, {"type": "agent_settled"})
         else:
-            if message.endswith("@Research \ngather"):
+            if message.endswith(("@Research \ngather", "Review the saved activity")):
                 for index, (tool, extra) in enumerate([
-                    ("read", {}),
+                    ("read", {"args": {"path": "ideas.md"}}),
                     ("bash", {"args": {"command": "printf 'Read the Workshop notes' "}}),
                     ("edit", {"result": {"details": {"diff": "- Draft\n+ Workshop draft"}}}),
                 ]):

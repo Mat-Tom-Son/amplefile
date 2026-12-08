@@ -52,10 +52,7 @@ impl FileManager {
     }
     pub fn tour_overlay(&self, w: &Window, cx: &Context<Self>) -> Option<AnyElement> {
         let step = self.visible_tour()?;
-        let (title, mut body) = self.tour_copy(step);
-        if step == Chats && self.extras.chats.is_empty() {
-            body = "Your Chats will appear here when you message a Worker.".into();
-        }
+        let (title, body) = self.tour_copy(step);
         let bounds = self.tour.container.get();
         let (ow, oh) = if bounds.size.width > px(0.) {
             (f32::from(bounds.size.width), f32::from(bounds.size.height))

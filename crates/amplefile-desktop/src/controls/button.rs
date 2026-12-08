@@ -1,18 +1,29 @@
 //! Labeled app commands keep their foreground in every appearance. The kit
 //! owns focus, disabling, selection, press handling, tooltips and popovers.
+use crate::semantics::{Click, Description};
+use accesskit::{Role, Toggled};
 use gpui::{
-    AnyElement, App, ClickEvent, ElementId, InteractiveElement, Interactivity, IntoElement,
-    ParentElement, RenderOnce, SharedString, StyleRefinement, Styled, Window, div, relative,
+    AnyElement, App, ClickEvent, ElementId, FocusHandle, InteractiveElement, Interactivity,
+    IntoElement, ParentElement, RenderOnce, SharedString, StyleRefinement, Styled, Window, div,
+    relative,
 };
 use gpui_component::{
     ActiveTheme, Disableable, Selectable, Sizable, Size,
     button::{Button as KitButton, ButtonRounded, ButtonVariant, ButtonVariants},
     menu::DropdownMenu,
 };
+use std::rc::Rc;
+
+type NodeProperties = Box<dyn FnOnce(&mut accesskit::Node)>;
 
 #[derive(IntoElement)]
 pub(crate) struct Button {
     kit: KitButton,
+    id: ElementId,
+    click: Option<Click>,
+    semantics: Option<(Role, Option<SharedString>)>,
+    accessible_properties: Option<NodeProperties>,
+    focus: Option<FocusHandle>,
     label: Option<SharedString>,
     children: Vec<AnyElement>,
     variant: ButtonVariant,
@@ -21,8 +32,14 @@ pub(crate) struct Button {
 
 impl Button {
     pub fn new(id: impl Into<ElementId>) -> Self {
+        let id = id.into();
         Self {
-            kit: KitButton::new(id),
+            kit: KitButton::new(id.clone()),
+            id,
+            click: None,
+            semantics: None,
+            accessible_properties: None,
+            focus: None,
             label: None,
             children: Vec::new(),
             variant: ButtonVariant::Secondary,
@@ -31,6 +48,25 @@ impl Button {
     }
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
         self.label = Some(label.into());
+        self
+    }
+    pub fn accessible(mut self) -> Self {
+        self.semantics = Some((Role::Button, None));
+        self
+    }
+    pub fn accessible_as(mut self, role: Role, label: impl Into<SharedString>) -> Self {
+        self.semantics = Some((role, Some(label.into())));
+        self
+    }
+    pub fn accessible_properties(
+        mut self,
+        properties: impl FnOnce(&mut accesskit::Node) + 'static,
+    ) -> Self {
+        self.accessible_properties = Some(Box::new(properties));
+        self
+    }
+    pub fn accessible_focus(mut self, focus: FocusHandle) -> Self {
+        self.focus = Some(focus);
         self
     }
     pub fn compact(mut self) -> Self {
@@ -62,7 +98,9 @@ impl Button {
         mut self,
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     ) -> Self {
-        self.kit = self.kit.on_click(handler);
+        let handler: Click = Rc::new(handler);
+        self.click = Some(handler.clone());
+        self.kit = self.kit.on_click(move |event, w, cx| handler(event, w, cx));
         self
     }
 }
@@ -109,6 +147,33 @@ impl RenderOnce for Button {
     fn render(mut self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         // The kit gives the button's children the hover foreground. Pin app
         // labels to their semantic ink while preserving native disabled ink.
+        let desc = self.semantics.take().and_then(|(role, label)| {
+            let label = label.or_else(|| self.label.clone())?;
+            let mut desc =
+                Description::new(self.id.clone(), role, label.to_string()).properties(|node| {
+                    if self.disabled {
+                        node.set_disabled();
+                    } else if role == Role::CheckBox {
+                        node.set_toggled(Toggled::from(self.kit.is_selected()));
+                    } else if matches!(role, Role::ListBoxOption | Role::Tab) {
+                        node.set_selected(self.kit.is_selected());
+                    }
+                    if let Some(properties) = self.accessible_properties.take() {
+                        properties(node);
+                    }
+                });
+            if !self.disabled {
+                desc = if let Some(focus) = self.focus.take() {
+                    desc.focused_with(focus)
+                } else {
+                    desc.kit_focus(self.id.clone())
+                };
+            }
+            if let Some(click) = self.click.take() {
+                desc = desc.click(click);
+            }
+            Some(desc)
+        });
         if let Some(label) = self.label {
             let mut text = div().flex_none().line_height(relative(1.)).child(label);
             if !self.disabled && !self.kit.is_selected() {
@@ -127,6 +192,11 @@ impl RenderOnce for Button {
             }
             self.kit = self.kit.child(text);
         }
-        self.kit.children(self.children)
+        let button = self.kit.children(self.children);
+        if let Some(desc) = desc {
+            desc.wrap(button).into_any_element()
+        } else {
+            button.into_any_element()
+        }
     }
 }

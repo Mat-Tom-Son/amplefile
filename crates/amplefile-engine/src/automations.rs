@@ -3,7 +3,7 @@
 //! new act. Folder, Chat and History work uses the same domain services as CLI.
 use crate::{
     Engine, Harness, ModelChoice, TurnRequest, Uuid,
-    automation_declaration::{check_at_horizon, digest, field, normalize},
+    automation_declaration::{check_at_horizon, digest, field, normalize, normalize_stored},
     automation_watch::{self, Snapshot},
     invalid, lock, now, store,
 };
@@ -612,7 +612,7 @@ impl Automations {
                 ));
             }
         }
-        let d = normalize(row["declaration"].clone())?;
+        let d = normalize_stored(row["declaration"].clone())?;
         let sum = digest(&d)?;
         if row["digest"] != sum
             || row["grants"]

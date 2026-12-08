@@ -237,7 +237,7 @@ impl Customize {
         let id = self.folder.id.clone();
         let state = self.state.clone();
         let save = cx.background_executor().spawn(async move {
-            HostClient::connect(&state)?.act(
+            HostClient::launch(&state)?.act(
                 Uuid::new_v4(),
                 &id,
                 FolderAct::Appearance(act),
@@ -251,9 +251,12 @@ impl Customize {
                 this.busy = false;
                 match result {
                     Ok(appearance) => {
+                        let previous_icon = this.selected_icon();
                         this.appearance = appearance;
                         let icon = this.selected_icon();
-                        this.icon_picker.reveal(icon, w, cx);
+                        if icon != previous_icon {
+                            this.icon_picker.reveal_changed_icon(icon, cx);
+                        }
                         this.notice = None;
                         this.can_undo = true;
                         let color = this.folder_style().color;

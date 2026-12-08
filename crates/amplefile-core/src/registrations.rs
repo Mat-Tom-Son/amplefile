@@ -44,7 +44,6 @@ pub(crate) fn locked(state: &Path) -> io::Result<OwnedFd> {
     let dir = root_dir_no_link(state)?;
     unix::flock(&dir, FlockOperation::LockExclusive)?;
     recover_rename(state, &dir)?;
-    crate::managed_recovery::recover(state, &dir);
     recover_unregistrations(state, &dir)?;
     Ok(dir)
 }
@@ -124,7 +123,8 @@ fn recover_rename(state: &Path, lease: &OwnedFd) -> io::Result<()> {
     Ok(())
 }
 pub fn recover_folder_edits(state: &Path) -> io::Result<()> {
-    drop(locked(state)?);
+    let lease = locked(state)?;
+    crate::managed_recovery::recover(state, &lease);
     Ok(())
 }
 pub fn rename_connected_folder(

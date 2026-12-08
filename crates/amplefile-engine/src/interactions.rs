@@ -19,16 +19,24 @@ pub struct ToolActivity {
 pub struct InteractionOption {
     pub id: String,
     pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview: Option<String>,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InteractionQuestion {
     pub id: String,
     pub prompt: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub header: Option<String>,
     pub options: Vec<InteractionOption>,
     pub allow_text: bool,
     #[serde(default)]
     pub multiple: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_selections: Option<usize>,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Interaction {
@@ -55,7 +63,8 @@ impl Interaction {
                     .collect::<io::Result<Vec<_>>>()?,
                 _ => return Err(invalid("Invalid interaction answer.")),
             };
-            if selected.is_empty()
+            let distinct = selected.iter().copied().collect::<HashSet<_>>().len();
+            if distinct < question.min_selections.unwrap_or(1)
                 || selected.len() > 64
                 || selected.iter().any(|s| {
                     s.is_empty()
@@ -113,6 +122,20 @@ pub(crate) struct Pending {
     req: Value,
     kind: Callback,
 }
+fn nonempty_text(value: &Value, key: &str, limit: usize) -> Option<String> {
+    value[key]
+        .as_str()
+        .filter(|text| !text.trim().is_empty())
+        .map(|text| text[..text.floor_char_boundary(limit)].to_owned())
+}
+
+fn min_selections(question: &Value) -> Option<usize> {
+    question["minSelections"]
+        .as_u64()
+        .filter(|n| question["multiSelect"] == true && (1..=64).contains(n))
+        .map(|n| n as usize)
+}
+
 fn choices(value: &Value, id_key: &str, label_key: &str) -> Vec<InteractionOption> {
     value
         .as_array()
@@ -125,6 +148,8 @@ fn choices(value: &Value, id_key: &str, label_key: &str) -> Vec<InteractionOptio
             Some(InteractionOption {
                 id: id.chars().take(1024).collect(),
                 label: label.chars().take(1024).collect(),
+                description: nonempty_text(v, "description", 1024),
+                preview: nonempty_text(v, "preview", 2048),
             })
         })
         .collect()
@@ -133,15 +158,19 @@ fn permits(title: &str, opts: Vec<InteractionOption>) -> InteractionQuestion {
     InteractionQuestion {
         id: "decision".into(),
         prompt: title.chars().take(4096).collect(),
+        header: None,
         options: opts,
         allow_text: false,
         multiple: false,
+        min_selections: None,
     }
 }
 fn opt(id: &str, label: &str) -> InteractionOption {
     InteractionOption {
         id: id.into(),
         label: label.into(),
+        description: None,
+        preview: None,
     }
 }
 fn values(v: &Value) -> Vec<&str> {
@@ -161,13 +190,17 @@ impl Pending {
                     .iter()
                     .take(32)
                     .filter_map(|q| {
+                        let minimum = min_selections(q);
                         Some(InteractionQuestion {
                             id: q["id"].as_str()?.into(),
                             prompt: q["question"].as_str()?.into(),
+                            header: nonempty_text(q, "header", 1024),
                             options: choices(&q["options"], "label", "label"),
-                            allow_text: q["isOther"] == true
-                                || q["options"].as_array().is_none_or(Vec::is_empty),
-                            multiple: false,
+                            allow_text: minimum.is_none_or(|n| n < 2)
+                                && (q["isOther"] == true
+                                    || q["options"].as_array().is_none_or(Vec::is_empty)),
+                            multiple: q["multiSelect"] == true,
+                            min_selections: minimum,
                         })
                     })
                     .collect();
@@ -184,12 +217,17 @@ impl Pending {
                     .iter()
                     .enumerate()
                     .take(32)
-                    .map(|(i, q)| InteractionQuestion {
-                        id: format!("question-{i}"),
-                        prompt: q["question"].as_str().unwrap_or("Question").into(),
-                        options: choices(&q["options"], "label", "label"),
-                        allow_text: true,
-                        multiple: q["multiSelect"] == true,
+                    .map(|(i, q)| {
+                        let minimum = min_selections(q);
+                        InteractionQuestion {
+                            id: format!("question-{i}"),
+                            prompt: q["question"].as_str().unwrap_or("Question").into(),
+                            header: nonempty_text(q, "header", 1024),
+                            options: choices(&q["options"], "label", "label"),
+                            allow_text: minimum.is_none_or(|n| n < 2),
+                            multiple: q["multiSelect"] == true,
+                            min_selections: minimum,
+                        }
                     })
                     .collect();
                 (v["request_id"].clone(), Callback::ClaudeQuestion(input), qs)

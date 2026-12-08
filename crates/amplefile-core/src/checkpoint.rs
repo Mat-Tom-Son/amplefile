@@ -216,7 +216,9 @@ pub use entries::{
     AddedFiles, CreatedEntry, MovedPath, RenamedEntry, add_files, copy_from_checkpoint,
     copy_from_connected_folder, copy_to_plain, create_entry, move_entry, move_path, rename_entry,
 };
-pub(crate) use entries::{Stage, discard_duplicate, fingerprint, prepare_verified_copy};
+pub(crate) use entries::{
+    Stage, VerifiedPair, discard_duplicate_with_verification, fingerprint, prepare_verified_copy,
+};
 pub use entries::{entry_tree_stamp, move_back};
 
 struct Scope {

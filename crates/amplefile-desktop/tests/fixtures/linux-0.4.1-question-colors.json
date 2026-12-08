@@ -1,0 +1,10 @@
+{
+  "light": {
+    "question": "#5c440f",
+    "questionBadge": "#8b6104"
+  },
+  "dark": {
+    "question": "#f4d385",
+    "questionBadge": "#f5bc31"
+  }
+}

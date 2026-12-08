@@ -70,6 +70,11 @@ impl FileManager {
                     let q = &mut view.chat.questions;
                     match work {
                         Ok(work) if q.work != work => {
+                            if q.work.as_ref().map(|work| &work.request_id)
+                                != work.as_ref().map(|work| &work.request_id)
+                            {
+                                q.show_children = false;
+                            }
                             if !work.as_ref().is_some_and(|work| work.can_stop)
                                 && view.chat.running().is_none()
                             {
@@ -138,22 +143,14 @@ impl FileManager {
         }
     }
 
-    pub fn question_cards(&mut self, cx: &mut Context<Self>) -> Option<gpui::Stateful<Div>> {
+    pub fn question_cards(&self, cx: &Context<Self>) -> Option<Div> {
         if self.chat.questions.rows.is_empty() && self.chat.questions.notice.is_none() {
             return None;
         }
-        let mut cards = div()
-            .id("request-questions")
-            .flex()
-            .flex_col()
-            .flex_shrink_0()
-            .w_full()
-            .max_h(px(230.))
-            .overflow_y_scroll()
-            .p(px(8.))
-            .gap(px(7.));
+        let mut cards = div().flex().flex_col().w_full().gap(px(7.));
         for question in self.chat.questions.rows.clone() {
             let id = question.question_id;
+            let scope = gpui::SharedString::from(format!("person-question-{id}"));
             let Some(input) = self.chat.questions.inputs.get(&id).cloned() else {
                 continue;
             };
@@ -165,7 +162,15 @@ impl FileManager {
                 .p(px(9.))
                 .rounded(px(7.))
                 .bg(rgb(Color::Stripe))
-                .child(question.text);
+                .child(crate::views::caption(format!(
+                    "{} asks",
+                    self.question_origin()
+                )))
+                .child(crate::semantics::text(
+                    (scope.clone(), 0),
+                    question.text.clone(),
+                    div().child(question.text.clone()),
+                ));
             let sending = self.chat.questions.sending.contains(&id);
             if !question.options.is_empty() {
                 let mut options = div().w_full().flex().flex_wrap().gap(px(5.));
@@ -174,6 +179,7 @@ impl FileManager {
                     options = options.child(
                         Button::new((gpui::SharedString::from(format!("question-option-{id}")), i))
                             .label(option.clone())
+                            .accessible()
                             .compact()
                             .disabled(sending)
                             .on_click(cx.listener(move |view, _, _, cx| {
@@ -190,19 +196,19 @@ impl FileManager {
                     .flex()
                     .items_center()
                     .gap(px(5.))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .relative()
-                            .child(Input::new(&input))
-                            .children(self.accessibility.question_input_bounds(&id, cx)),
-                    )
+                    .child(div().flex_1().min_w_0().child(crate::semantics::input(
+                        (scope.clone(), 1),
+                        format!("Your answer to {}", question.text),
+                        &input,
+                        cx,
+                        Input::new(&input),
+                    )))
                     .child(
                         Button::new(gpui::SharedString::from(format!("answer-{id}")))
                             .compact()
                             .disabled(sending)
                             .label(if sending { "Sending…" } else { "Send Answer" })
+                            .accessible()
                             .on_click(cx.listener(move |v, _, _, cx| {
                                 v.answer_person_question(
                                     &key,

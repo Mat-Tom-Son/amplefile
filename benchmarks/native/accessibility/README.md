@@ -15,3 +15,57 @@ VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json \
 ```
 
 Additional dialogs, long Chats and macOS VoiceOver have separate acceptance criteria.
+
+## Parity walks
+
+The parity driver uses the installed AT-SPI registry on a private D-Bus
+session and ImageMagick's `import` command for the caret check. Give it a
+GPUI build and the Engine next to that build. It creates
+its Home, XDG directories, Connected Folder, and portal frontend under
+`target/`. X11 supplies initial window focus. The checks discover controls
+by AT-SPI role and name and invoke their AT-SPI actions. The chooser walk
+sends requests to the actual XDG backend and checks the returned URIs and
+choices. The dialog walk uses a disposable Trash and cancels both
+permanent-deletion confirmations.
+
+```sh
+cargo build -p amplefile-desktop -p amplefile-host --bin amplefile-desktop --bin amplefile-engine --locked --offline -j 3
+export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json
+benchmarks/native/accessibility/run-parity.sh target/debug/amplefile-desktop
+```
+
+The runner opens a separate D-Bus and Xvfb session for each journey. It
+retries up to twice in fresh sessions if the initial AT-SPI window tree fails to
+arrive. An optional second argument selects one journey from `window`,
+`dialogs`, `chooser`, or `chooser-keys`. The chooser walk checks that Escape in
+either dropdown, an invalid Save name, and Cancel in Replace all leave the
+portal request pending. It also checks that an obsolete row action cannot
+select a different file. The keyboard walk waits for a visible caret blink,
+then clicks at the accessible row bounds to verify that the painted file
+grid still responds.
+
+The optional `request-work` journey uses the panel parity fixture at
+1280 × 800. It finds the Work Progress section, reads its checklist and
+result file, and uses AT-SPI to expand delegated work, choose the answer, and
+continue with saved results. Build the CLI alongside the desktop and Engine.
+
+```sh
+benchmarks/native/accessibility/run-parity.sh target/debug/amplefile-desktop request-work
+```
+
+### Idle CPU with accessibility enabled
+
+The `caret-idle` journey verifies a focused input and observes its caret
+changing pixels. It samples the tagged application process family for eight
+seconds using the window benchmark's Linux CPU counter. Use the same build
+profile and Vulkan driver for both executables, and keep the matching Engine
+beside each executable. `caret-idle-chooser` runs the same Save-name sample
+without the file-window sample.
+
+```sh
+cargo build --manifest-path benchmarks/native/window/Cargo.toml --bin profile_journey \
+  --target-dir target/window-pilot --locked --offline -j 3
+export AMPLEFILE_WINDOW_CPU_SAMPLER="$PWD/target/window-pilot/debug/profile_journey"
+benchmarks/native/accessibility/run-parity.sh target/lane-tmp/baseline/amplefile-desktop caret-idle-chooser
+benchmarks/native/accessibility/run-parity.sh target/debug/amplefile-desktop caret-idle-chooser
+```

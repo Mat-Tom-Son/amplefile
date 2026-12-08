@@ -223,6 +223,84 @@ fn capture(id: &str, dir: &Path, name: &str) -> Result<()> {
     run(cmd)?;
     Ok(())
 }
+
+fn drag_to_composer(id: &str, file: (u32, u32), composer: (u32, u32)) -> Result<()> {
+    xd(&[
+        "mousemove",
+        "--window",
+        id,
+        &file.0.to_string(),
+        &file.1.to_string(),
+        "mousedown",
+        "1",
+        "sleep",
+        "0.12",
+        "mousemove_relative",
+        "--",
+        "20",
+        "2",
+        "sleep",
+        "0.12",
+        "mousemove",
+        "--window",
+        id,
+        &composer.0.to_string(),
+        &composer.1.to_string(),
+        "sleep",
+        "0.15",
+        "mouseup",
+        "1",
+    ])?;
+    Ok(())
+}
+
+fn attach_display(evidence: &Path) -> Result<()> {
+    let own = env::current_exe()?;
+    let desktop = own
+        .parent()
+        .and_then(Path::parent)
+        .ok_or("Could not locate desktop executable")?
+        .join("amplefile-desktop");
+    let profile = evidence.join("profile");
+    let folder = evidence.join("Attach Fixture");
+    fs::create_dir(&folder)?;
+    fs::write(folder.join("Proposal"), "Disposable attachment")?;
+    previously_onboarded(&profile)?;
+    amplefile_core::Registry::connect(&profile, &folder)?;
+    let _app = WindowProcess(
+        Command::new(desktop)
+            .arg(&folder)
+            .env("AMPLEFILE_DESKTOP_STATE_DIR", &profile)
+            .env_remove("WAYLAND_DISPLAY")
+            .spawn()?,
+        profile,
+    );
+    let mut id = String::new();
+    wait_until(
+        || {
+            id = xd(&["search", "--onlyvisible", "--name", "^Attach Fixture"]).unwrap_or_default();
+            !id.is_empty()
+        },
+        "the attachment fixture window",
+    )?;
+    xd(&["windowfocus", &id])?;
+    let composer = label_position(&id, evidence, &["Work", "in"], Some((977, 709, 1260, 754)))?;
+    let file = label_position(&id, evidence, &["Proposal"], Some((235, 112, 500, 160)))?;
+    let chip_region = Some((970, 648, 1260, 714));
+    capture(&id, evidence, "before-drag.png")?;
+    let before = image_words(&evidence.join("before-drag.png"), chip_region)?;
+    assert!(
+        before
+            .iter()
+            .all(|(word, ..)| !word.eq_ignore_ascii_case("Proposal")),
+        "the attachment chip was already visible before the drop: {before:?}"
+    );
+    drag_to_composer(&id, file, composer)?;
+    label_position(&id, evidence, &["Proposal"], chip_region)?;
+    capture(&id, evidence, "after-drag.png")?;
+    Ok(())
+}
+
 #[cfg(target_os = "linux")]
 fn window_words(id: &str, dir: &Path) -> Result<String> {
     capture(id, dir, "menu-words.png")?;
@@ -271,61 +349,30 @@ fn label_position(
     label: &[&str],
     region: Option<(u32, u32, u32, u32)>,
 ) -> Result<(u32, u32)> {
+    label_position_excluding_suffix(window, evidence, label, region, None)
+}
+
+fn label_position_excluding_suffix(
+    window: &str,
+    evidence: &Path,
+    label: &[&str],
+    region: Option<(u32, u32, u32, u32)>,
+    excluded_suffix: Option<&str>,
+) -> Result<(u32, u32)> {
     let image = evidence.join("locate-control.png");
     let until = Instant::now() + Duration::from_secs(12);
     loop {
         capture(window, evidence, "locate-control.png")?;
-        // A low-contrast placeholder can disappear during full-window text segmentation.
-        // Normalize only the searched region. Convert its coordinates back before clicking.
-        let (source, left, top, scale) = if let Some((l, t, r, b)) = region {
-            let source = evidence.join("locate-region.png");
-            let mut preprocess = Command::new("magick");
-            preprocess
-                .arg(&image)
-                .args([
-                    "-crop",
-                    &format!("{}x{}+{l}+{t}", r - l, b - t),
-                    "+repage",
-                    "-colorspace",
-                    "gray",
-                    "-auto-level",
-                    "-negate",
-                    "-resize",
-                    "200%",
-                ])
-                .arg(&source);
-            run(preprocess)?;
-            (source, l, t, 2)
-        } else {
-            (image.clone(), 0, 0, 1)
-        };
-        let words = Command::new("tesseract")
-            .arg(&source)
-            .args(["stdout", "--psm", "11", "tsv"])
-            .output()?;
-        if !words.status.success() {
-            return Err(String::from_utf8_lossy(&words.stderr).into_owned().into());
-        }
-        let tsv = String::from_utf8(words.stdout)?;
-        let words: Vec<_> = tsv
-            .lines()
-            .filter_map(|line| {
-                let fields: Vec<_> = line.splitn(12, '\t').collect();
-                if fields.len() != 12 || fields[0] != "5" {
-                    return None;
-                }
-                Some((
-                    fields[11]
-                        .trim()
-                        .trim_matches(['.', '…', '‘', '’', '“', '”', '\'', '"']),
-                    left + (fields[6].parse::<u32>().ok()? + fields[8].parse::<u32>().ok()? / 2)
-                        / scale,
-                    top + (fields[7].parse::<u32>().ok()? + fields[9].parse::<u32>().ok()? / 2)
-                        / scale,
-                ))
-            })
-            .collect();
-        for matched in words.windows(label.len()) {
+        let words = image_words(&image, region)?;
+        for (start, matched) in words.windows(label.len()).enumerate() {
+            if let Some(suffix) = excluded_suffix
+                && let Some(next) = words.get(start + label.len())
+                && next.2.abs_diff(matched[0].2) < 10
+                && next.1 > matched[0].1
+                && next.0.eq_ignore_ascii_case(suffix)
+            {
+                continue;
+            }
             if region.is_none_or(|(l, t, r, b)| {
                 (l..r).contains(&matched[0].1) && (t..b).contains(&matched[0].2)
             }) && matched
@@ -345,6 +392,61 @@ fn label_position(
         }
         thread::sleep(Duration::from_millis(100));
     }
+}
+fn image_words(
+    image: &Path,
+    region: Option<(u32, u32, u32, u32)>,
+) -> Result<Vec<(String, u32, u32)>> {
+    // A low-contrast placeholder can disappear during full-window text segmentation.
+    // Normalize only the searched region. Convert its coordinates back before clicking.
+    let (source, left, top, scale) = if let Some((l, t, r, b)) = region {
+        let source = image.with_file_name("locate-region.png");
+        let mut preprocess = Command::new("magick");
+        preprocess
+            .arg(image)
+            .args([
+                "-crop",
+                &format!("{}x{}+{l}+{t}", r - l, b - t),
+                "+repage",
+                "-colorspace",
+                "gray",
+                "-auto-level",
+                "-negate",
+                "-resize",
+                "200%",
+            ])
+            .arg(&source);
+        run(preprocess)?;
+        (source, l, t, 2)
+    } else {
+        (image.to_owned(), 0, 0, 1)
+    };
+    let words = Command::new("tesseract")
+        .arg(&source)
+        .args(["stdout", "--psm", "11", "tsv"])
+        .output()?;
+    if !words.status.success() {
+        return Err(String::from_utf8_lossy(&words.stderr).into_owned().into());
+    }
+    let tsv = String::from_utf8(words.stdout)?;
+    Ok(tsv
+        .lines()
+        .filter_map(|line| {
+            let fields: Vec<_> = line.splitn(12, '\t').collect();
+            if fields.len() != 12 || fields[0] != "5" {
+                return None;
+            }
+            Some((
+                fields[11]
+                    .trim()
+                    .trim_matches(['.', '…', '‘', '’', '“', '”', '\'', '"'])
+                    .to_owned(),
+                left + (fields[6].parse::<u32>().ok()? + fields[8].parse::<u32>().ok()? / 2)
+                    / scale,
+                top + (fields[7].parse::<u32>().ok()? + fields[9].parse::<u32>().ok()? / 2) / scale,
+            ))
+        })
+        .collect())
 }
 fn sample_pdf(path: &Path) -> Result<()> {
     use std::io::Write;
@@ -515,11 +617,29 @@ fn scenario(evidence: &Path) -> Result<()> {
     assert_eq!(first["first"], "appearance");
     assert_eq!(first["count"], 11);
     wait_until(
-        || sample_color(&id, 848, 781, [32, 32, 36]),
+        || sample_color(&id, 848, 781, [30, 30, 33]),
         "painted file manager",
     )?;
     capture(&id, evidence, "ordinary.png")?;
-    xd(&["mousemove", "--window", &id, "1100", "772", "click", "1"])?;
+    // The inspector starts with a reduced folder summary while it reads Info.
+    // Wait for the full summary so the Connect button has reached its final row.
+    label_position(&id, evidence, &["Contains"], Some((975, 250, 1267, 330)))?;
+    let (connect_x, connect_y) = label_position_excluding_suffix(
+        &id,
+        evidence,
+        &["Connect", "This", "Folder"],
+        Some((975, 405, 1267, 570)),
+        Some("to"),
+    )?;
+    xd(&[
+        "mousemove",
+        "--window",
+        &id,
+        &connect_x.to_string(),
+        &connect_y.to_string(),
+        "click",
+        "1",
+    ])?;
     wait_until(
         || sample.join(".amplefile/connected-folder.json").is_file(),
         "Connect This Folder",
@@ -893,6 +1013,8 @@ fn scenario(evidence: &Path) -> Result<()> {
     thread::sleep(Duration::from_millis(200));
     let (file_x, file_y) =
         label_position(&id, evidence, &["DESIGN.md"], Some((270, 186, 510, 222)))?;
+    // Selecting a file already shows its name above the composer. Start
+    // without a selection so the chip can only come from the drop.
     xd(&[
         "mousemove",
         "--window",
@@ -901,42 +1023,22 @@ fn scenario(evidence: &Path) -> Result<()> {
         &file_y.to_string(),
         "click",
         "1",
+        "key",
+        "Escape",
     ])?;
-    label_position(&id, evidence, &["DESIGN.md"], Some((1000, 245, 1235, 416)))?;
-    let (composer_x, composer_y) =
-        label_position(&id, evidence, &["Work", "on", "this", "file"], composer_region)?;
-    xd(&[
-        "mousemove",
-        "--window",
-        &id,
-        &file_x.to_string(),
-        &file_y.to_string(),
-        "mousedown",
-        "1",
-        "sleep",
-        "0.12",
-        "mousemove_relative",
-        "--",
-        "20",
-        "2",
-        "sleep",
-        "0.12",
-        "mousemove",
-        "--window",
-        &id,
-        &composer_x.to_string(),
-        &composer_y.to_string(),
-        "sleep",
-        "0.15",
-        "mouseup",
-        "1",
-    ])?;
+    let (composer_x, composer_y) = label_position(&id, evidence, &["Work", "in"], composer_region)?;
+    drag_to_composer(&id, (file_x, file_y), (composer_x, composer_y))?;
     thread::sleep(Duration::from_millis(180));
     capture(&id, evidence, "attached-file.png")?;
     label_position(&id, evidence, &["DESIGN.md"], Some((975, 651, 1230, 713)))?;
     xd(&["key", "ctrl+l"])?;
     xd(&["type", "Echo this test message"])?;
-    label_position(&id,evidence,&["Echo","this","test","message"],Some((850,680,1260,795)))?;
+    label_position(
+        &id,
+        evidence,
+        &["Echo", "this", "test", "message"],
+        Some((850, 680, 1260, 795)),
+    )?;
     xd(&["key", "Return"])?;
     wait_until(
         || {
@@ -1291,7 +1393,7 @@ fn main() -> Result<()> {
             args.next().ok_or("Missing notice evidence directory")?,
         ));
     }
-    #[cfg(target_os="linux")]
+    #[cfg(target_os = "linux")]
     if mode.as_deref() == Some(OsStr::new("--tray-display")) {
         return tray::scenario(&PathBuf::from(
             args.next().ok_or("Missing evidence directory")?,
@@ -1307,7 +1409,7 @@ fn main() -> Result<()> {
             args.next().ok_or("Missing evidence folder")?,
         ));
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(target_os="linux")]
     if mode.as_deref() == Some(OsStr::new("--rich-links-display")) {
         return rich_links::scenario(&PathBuf::from(args.next().ok_or("Missing file link evidence directory")?));
     }
@@ -1353,6 +1455,11 @@ fn main() -> Result<()> {
     if mode.as_deref() == Some(OsStr::new("--isolated-display")) {
         return scenario(&PathBuf::from(
             args.next().ok_or("Missing evidence directory")?,
+        ));
+    }
+    if mode.as_deref() == Some(OsStr::new("--attach-display")) {
+        return attach_display(&PathBuf::from(
+            args.next().ok_or("Missing attachment evidence directory")?,
         ));
     }
     let evidence = env::temp_dir().join(format!("amplefile-window-smoke-{}", Uuid::new_v4()));

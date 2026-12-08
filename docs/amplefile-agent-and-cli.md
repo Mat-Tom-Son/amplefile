@@ -47,6 +47,10 @@ reads the summary, question or answer before admitting the act, so an
 unreadable or invalid text file leaves no receipt. The host reads
 `--data @file` after admitting the report and verifying the live task. A
 data-file failure on that report has a rejected receipt.
+
+The `--instructions-file` and `--command-file` flags take paths to files. A
+file named `-` can be passed as `./-`. These flags do not read standard input.
+
 [Native CLI build and installation](native-linux.md) · [Paired CLI checks](../benchmarks/native/contracts/README.md)
 
 ## What the AmpleFile Agent is

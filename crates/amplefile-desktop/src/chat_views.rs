@@ -1,15 +1,18 @@
 use super::*;
 use crate::appearance::theme::Color;
+use crate::semantics::{self, Description};
 use crate::{
     appearance::rgb,
     chat::PanelTab,
     controls::{Button, ControlFeedback, icon_button},
     views::{ACTIVE, BLUE, CONTROL, MUTED, caption, column, glyph, icon, row},
 };
+use accesskit::{Action, ActionData, ActionRequest, Live, Role};
 use gpui::{Div, FontWeight, SharedString, Stateful, div};
 use gpui_component::{
     Disableable, input::Input, menu::DropdownMenu, popover::Popover, tooltip::Tooltip,
 };
+use std::rc::Rc;
 
 impl FileManager {
     pub(super) fn transcript(
@@ -21,6 +24,7 @@ impl FileManager {
         self.chat
             .transcript
             .set_queued(self.chat.delivery.has_queued());
+        self.chat.transcript.set_work(self.has_request_progress());
         self.chat.transcript.update_appearance(&self.chat.turns);
         let focus = self.chat.transcript.focus.clone();
         let mut log = column()
@@ -29,24 +33,30 @@ impl FileManager {
             .min_h_0()
             .key_context("ChatTranscript")
             .track_focus(&focus)
-            .on_action(cx.listener(|this, _: &FirstMessage, _, cx| {
+            .on_action(cx.listener(|this, _: &FirstMessage, w, cx| {
+                this.chat.transcript.focus.focus(w);
                 this.chat.transcript.first();
                 cx.notify();
             }))
-            .on_action(cx.listener(|this, _: &LastMessage, _, cx| {
+            .on_action(cx.listener(|this, _: &LastMessage, w, cx| {
+                this.chat.transcript.focus.focus(w);
                 this.chat.transcript.end();
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &PageUpMessages, w, cx| {
+                this.chat.transcript.focus.focus(w);
                 this.chat.transcript.page(-w.viewport_size().height * 0.65);
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &PageDownMessages, w, cx| {
+                this.chat.transcript.focus.focus(w);
                 this.chat.transcript.page(w.viewport_size().height * 0.65);
                 cx.notify();
             }));
         if self.chat.opening || self.chat.unavailable || self.chat.transcript.len() == 0 {
             return log
+                .relative()
+                .children(self.transcript_announcement())
                 .justify_center()
                 .items_center()
                 .p(px(25.))
@@ -88,6 +98,7 @@ impl FileManager {
             .flex_1()
             .min_h_0()
             .child(content)
+            .children(self.transcript_announcement())
             .when(self.chat.transcript.away_from_latest(), |log| {
                 log.child(
                     div().absolute().right(px(24.)).bottom(px(10.)).child(
@@ -102,6 +113,41 @@ impl FileManager {
                 )
             })
     }
+
+    fn transcript_announcement(&self) -> Option<impl IntoElement + use<>> {
+        let label = if !self.chat.questions.rows.is_empty()
+            || self
+                .chat
+                .turns
+                .iter()
+                .any(|turn| !turn.status.is_terminal() && turn.interaction.is_some())
+        {
+            "Worker has a question"
+        } else if self.chat.stopping {
+            "Stopping"
+        } else if self.chat.running().is_some() {
+            "Worker is working"
+        } else {
+            self.chat
+                .turns
+                .last()
+                .filter(|turn| self.chat.reply_notice == Some(turn.request.id))?;
+            if self.agent {
+                "The AmpleFile Agent replied."
+            } else {
+                "The Worker replied."
+            }
+        };
+        let node_id =
+            accessibility::id(("chat-announcement", &self.chat.id, self.chat.reply_notice));
+        Some(
+            Description::new("chat-announcement", Role::Status, label)
+                .identified_by(node_id)
+                .properties(|node| node.set_live(Live::Polite))
+                .wrap(div().absolute().size(px(0.))),
+        )
+    }
+
     fn transcript_line(
         &mut self,
         index: usize,
@@ -135,6 +181,12 @@ impl FileManager {
         let mut steps = None;
         let latest = index + 1 == self.chat.transcript.message_count();
         let text = match line {
+            Line::Work => {
+                return self
+                    .request_progress(cx)
+                    .map(|work| wrap.child(work).into_any_element())
+                    .unwrap_or_else(|| div().into_any_element());
+            }
             Line::Queued => {
                 return wrap
                     .children(self.chat.delivery.queued_message(cx))
@@ -144,12 +196,21 @@ impl FileManager {
                 let m = &self.chat.messages[i];
                 match m.kind.as_deref() {
                     Some("context_compaction") => {
-                        return wrap.child(caption(m.content.clone())).into_any_element();
+                        return wrap
+                            .child(semantics::text(
+                                SharedString::from(format!("summary-{}", m.id)),
+                                m.content.clone(),
+                                caption(m.content.clone()),
+                            ))
+                            .into_any_element();
                     }
                     Some("assistant_continuation") => {
+                        let text = amplefile_engine::DELEGATED_FOLLOW_UP_NOTE;
                         return wrap
-                            .child(caption(
-                                "Continuing with results or questions from delegated work.",
+                            .child(semantics::text(
+                                SharedString::from(format!("continuation-{}", m.id)),
+                                text,
+                                caption(text),
                             ))
                             .into_any_element();
                     }
@@ -176,6 +237,11 @@ impl FileManager {
             }
             Line::Prompt(i) => {
                 let t = &self.chat.turns[i];
+                if t.delegated_follow_up {
+                    return wrap
+                        .child(caption(amplefile_engine::DELEGATED_FOLLOW_UP_NOTE))
+                        .into_any_element();
+                }
                 chips = self.sent_attachment_chips(
                     t.attachments
                         .iter()
@@ -200,9 +266,16 @@ impl FileManager {
                 )
             }
             Line::Error(i) => {
-                return wrap
-                    .child(self.interrupted_turn(&self.chat.turns[i], latest, cx))
-                    .into_any_element();
+                let turn = &self.chat.turns[i];
+                let content = self.interrupted_turn(turn, latest, cx);
+                return if let Some(error) = &turn.error {
+                    Description::new(("turn-error", i), Role::Alert, error.clone())
+                        .properties(|node| node.set_live(Live::Assertive))
+                        .wrap(wrap.child(content))
+                        .into_any_element()
+                } else {
+                    wrap.child(content).into_any_element()
+                };
             }
             Line::Compacted => {
                 return wrap
@@ -212,7 +285,13 @@ impl FileManager {
                     .into_any_element();
             }
             Line::Working(_) => {
-                return wrap.child(caption("Working…")).into_any_element();
+                return wrap
+                    .child(semantics::text(
+                        "chat-working",
+                        "Working…",
+                        caption("Working…"),
+                    ))
+                    .into_any_element();
             }
             Line::Steps(i) => {
                 return wrap
@@ -285,7 +364,16 @@ impl FileManager {
             .when(user, |d| d.items_end())
             .children(chips)
             .children(steps)
-            .when(!content.is_empty(), |message| message.child(surface))
+            .when(!content.is_empty(), |message| {
+                message.child(
+                    Description::new(
+                        SharedString::from(format!("chat-message-{id}")),
+                        Role::Paragraph,
+                        content.to_string(),
+                    )
+                    .wrap(surface),
+                )
+            })
             .children(interruption)
             .when_some(timestamp.filter(|_| !content.is_empty()), |d, time| {
                 let copied = self.chat.copied_message.as_deref() == Some(id.as_str());
@@ -460,6 +548,43 @@ impl FileManager {
             self.agent && self.chat.input.read(cx).focus_handle(cx).is_focused(window);
         let mentions = self.worker_mentions(cx);
         let mention_keys = mentions.is_some();
+        let enabled = !self.chat.stopping && (running || can_send);
+        let label = if self.chat.stopping {
+            "Stopping"
+        } else if running && self.agent {
+            "Stop"
+        } else if running {
+            "Stop Worker"
+        } else {
+            "Send Message"
+        };
+        let command = icon_button(
+            "send-stop",
+            label,
+            if running { "stop" } else { "send" },
+            running || can_send,
+            enabled,
+        )
+        .flex_shrink_0();
+        let desc =
+            crate::semantics::Description::new("composer-command", accesskit::Role::Button, label);
+        let command = if enabled {
+            desc.press(
+                command,
+                cx.listener(move |this, _, w, cx| {
+                    if running {
+                        this.stop(w, cx)
+                    } else {
+                        this.send(w, cx)
+                    }
+                }),
+            )
+            .into_any_element()
+        } else {
+            desc.properties(|node| node.set_disabled())
+                .wrap(command)
+                .into_any_element()
+        };
         footer
             .relative()
             .when(chat_panel, |footer| footer.px(px(22.)))
@@ -517,50 +642,54 @@ impl FileManager {
                             .w(input_width)
                             .min_h(px(32.))
                             .map(|input| self.delivery_input(input, mention_keys, cx))
-                            .child(
-                                Input::new(&self.chat.input)
-                                    .disabled(self.agent_send_pending())
-                                    .w(input_width)
-                                    .appearance(false),
-                            )
-                            .children(self.accessibility.composer_bounds(cx)),
+                            .child(self.composer_entry(input_width, cx)),
                     )
-                    .child(
-                        icon_button(
-                            "send-stop",
-                            if self.chat.stopping {
-                                "Stopping (Ctrl+.)"
-                            } else if running {
-                                if self.agent {
-                                    "Stop"
-                                } else {
-                                    "Stop Worker (Ctrl+.)"
-                                }
-                            } else {
-                                "Send Message (Return)"
-                            },
-                            if running { "stop" } else { "send" },
-                            running || can_send,
-                            !self.chat.stopping && (running || can_send),
-                        )
-                        .flex_shrink_0()
-                        .when(
-                            !self.chat.stopping && (running || can_send),
-                            |b| {
-                                b.on_click(cx.listener(move |this, _, w, cx| {
-                                    if running {
-                                        this.stop(w, cx)
-                                    } else {
-                                        this.send(w, cx)
-                                    }
-                                }))
-                            },
-                        ),
-                    ),
+                    .child(command),
             )
             .children(self.delivery_actions(cx))
             .child(self.model_control(cx))
     }
+    fn composer_entry(&self, width: gpui::Pixels, cx: &Context<Self>) -> impl IntoElement {
+        let disabled = self.agent_send_pending();
+        let input = self.chat.input.read(cx);
+        let description = Description::new(
+            "composer-entry",
+            Role::TextInput,
+            self.composer_hint().to_string(),
+        )
+        .focused_with(input.focus_handle(cx))
+        .properties(|node| {
+            node.set_value(input.value().to_string());
+            if disabled {
+                node.set_disabled();
+            }
+        });
+        let description = if disabled {
+            description
+        } else {
+            description.actions(
+                &[Action::SetValue],
+                Rc::new(cx.listener(|view, request: &ActionRequest, w, cx| {
+                    if view.agent_send_pending() {
+                        return;
+                    }
+                    if let Some(ActionData::Value(value)) = &request.data {
+                        view.chat.input.update(cx, |input, cx| {
+                            input.set_value(value.to_string(), w, cx);
+                            input.focus(w, cx);
+                        });
+                    }
+                })),
+            )
+        };
+        description.wrap(
+            Input::new(&self.chat.input)
+                .disabled(disabled)
+                .w(width)
+                .appearance(false),
+        )
+    }
+
     fn model_control(&self, cx: &Context<Self>) -> Div {
         let picker = &self.chat.models;
         let control = Button::new("harness-picker")

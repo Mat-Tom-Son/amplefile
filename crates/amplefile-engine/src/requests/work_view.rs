@@ -183,35 +183,24 @@ impl Graph {
                 .is_some();
         let background = !live && rows(record, "jobs").any(|job| job["state"] == "running");
         let mut files = Vec::new();
+        let mut registry = None;
         let summary = if can_stop {
             None
         } else {
-            self.result_files(record, &mut files)?
+            self.result_files(record, &mut files, &mut registry)?
         };
         let mut children = Vec::new();
-        let mut registry = None;
         for child in rows(record, "childRequestIds").filter_map(|id| self.records.get(id.as_str()?))
         {
             children.push(WorkChild {
-                title: child["owner"]["connectedFolderName"]
-                    .as_str()
-                    .or_else(|| {
-                        let id = child["owner"]["connectedFolderId"].as_str()?;
-                        let registry = registry
-                            .get_or_insert_with(|| {
-                                self.base
-                                    .parent()
-                                    .and_then(|state| amplefile_core::Registry::load(state).ok())
-                            })
-                            .as_ref()?;
-                        Some(registry.select(id).ok()?.name.as_str())
-                    })
+                title: self
+                    .folder_name(child, &mut registry)
                     .unwrap_or("AmpleFile")
                     .into(),
                 label: self.label(child).into(),
             });
             if !can_stop && !outstanding(child) {
-                self.result_files(child, &mut files)?;
+                self.result_files(child, &mut files, &mut registry)?;
             }
         }
         let mut seen = HashSet::new();
@@ -260,7 +249,29 @@ impl Graph {
         }))
     }
 
-    fn result_files(&self, record: &Value, out: &mut Vec<WorkFile>) -> io::Result<Option<String>> {
+    fn folder_name<'a>(
+        &self,
+        record: &'a Value,
+        registry: &'a mut Option<Option<amplefile_core::Registry>>,
+    ) -> Option<&'a str> {
+        let owner = &record["owner"];
+        owner["connectedFolderName"].as_str().or_else(|| {
+            let id = owner["connectedFolderId"].as_str()?;
+            let registry = registry.get_or_insert_with(|| {
+                self.base
+                    .parent()
+                    .and_then(|state| amplefile_core::Registry::load(state).ok())
+            });
+            Some(registry.as_ref()?.select(id).ok()?.name.as_str())
+        })
+    }
+
+    fn result_files(
+        &self,
+        record: &Value,
+        out: &mut Vec<WorkFile>,
+        registry: &mut Option<Option<amplefile_core::Registry>>,
+    ) -> io::Result<Option<String>> {
         let Some(report) = rows(record, "results").last() else {
             return Ok(None);
         };
@@ -277,8 +288,8 @@ impl Graph {
         )?)?;
         let envelope = &result["envelope"];
         if let Some(folder) = record["owner"]["connectedFolderId"].as_str() {
-            let name = record["owner"]["connectedFolderName"]
-                .as_str()
+            let name = self
+                .folder_name(record, registry)
                 .unwrap_or("Connected Folder");
             out.extend(rows(envelope, "files").filter_map(|file| {
                 Some(WorkFile {

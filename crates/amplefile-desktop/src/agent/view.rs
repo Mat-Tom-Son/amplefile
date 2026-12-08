@@ -81,6 +81,7 @@ impl FileManager {
             })
             .child(
                 cap("agent-new-chat", "New Chat", "agent-new-chat")
+                    .accessible_as(accesskit::Role::Button, "New Chat")
                     .disabled(self.agent_send_pending())
                     .on_click(cx.listener(|this, _, w, cx| this.new_agent_chat(w, cx))),
             )

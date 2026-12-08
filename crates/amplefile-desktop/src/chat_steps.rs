@@ -57,6 +57,16 @@ struct Step<'a> {
 }
 
 impl Step<'_> {
+    fn recorded_file(&self) -> Option<&str> {
+        if !matches!(Action::from_tool(self.name), Action::Read | Action::Write) {
+            return None;
+        }
+        let path = self.detail?.trim();
+        path.rsplit(['/', '\\'])
+            .next()
+            .filter(|name| !name.is_empty() && !name.contains('\n'))
+    }
+
     fn words(&self) -> String {
         if self.reasoning {
             return if self.status == "running" {
@@ -68,7 +78,15 @@ impl Step<'_> {
         }
         let action = Action::from_tool(self.name);
         let running = matches!(self.status, "running" | "start" | "delta");
-        let mut label = if action == Action::Command && self.detail.is_some() {
+        let mut label = if let Some(file) = self.recorded_file() {
+            let verb = match (action, running) {
+                (Action::Read, true) => "Reading",
+                (Action::Read, false) => "Read",
+                (_, true) => "Writing",
+                (_, false) => "Wrote",
+            };
+            format!("{verb} {file}")
+        } else if action == Action::Command && self.detail.is_some() {
             let verb = if running { "Running" } else { "Ran" };
             format!(
                 "{verb} {}",
@@ -120,6 +138,9 @@ fn summary(steps: &[Step<'_>]) -> String {
     }
     if words.is_empty() {
         return "Thought".into();
+    }
+    for word in words.iter_mut().skip(1) {
+        word[..1].make_ascii_lowercase();
     }
     words.join(", ")
 }
@@ -195,6 +216,8 @@ impl FileManager {
                 Button::new(SharedString::from(key.clone()))
                     .compact()
                     .ghost()
+                    .accessible_as(accesskit::Role::Button, summary(steps))
+                    .accessible_properties(move |node| node.set_expanded(expanded))
                     .child(caption(label).truncate())
                     .on_click(cx.listener(move |v, _, _, cx| v.toggle_step(&key, cx))),
             );
@@ -205,28 +228,54 @@ impl FileManager {
         for (index, step) in steps.iter().enumerate() {
             let key = format!("{message}-step-{index}");
             let label = step.words();
-            if let Some(detail) = step.detail {
+            if let Some(detail) = step.detail.filter(|_| step.recorded_file().is_none()) {
                 let open = self.chat.expanded_steps.contains(&key);
                 list = list.child(
                     Button::new(SharedString::from(key.clone()))
                         .compact()
                         .ghost()
+                        .accessible_as(accesskit::Role::Button, label.clone())
+                        .accessible_properties(move |node| node.set_expanded(open))
                         .child(caption(label).truncate())
                         .on_click(cx.listener(move |v, _, _, cx| v.toggle_step(&key, cx))),
                 );
                 if open {
+                    let heading = match Action::from_tool(step.name) {
+                        Action::Command => Some("Recorded Command"),
+                        Action::Edit => Some("Captured when this edit completed."),
+                        _ => None,
+                    };
                     list = list.child(
                         div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(4.))
                             .p(px(6.))
                             .rounded(px(5.))
                             .bg(rgb(Color::Button))
-                            .font_family(crate::appearance::code_family())
-                            .text_size(px(12.))
-                            .child(detail.to_owned()),
+                            .children(heading.map(|heading| {
+                                crate::semantics::text(
+                                    SharedString::from(format!("{message}-detail-heading-{index}")),
+                                    heading,
+                                    caption(heading),
+                                )
+                            }))
+                            .child(crate::semantics::text(
+                                SharedString::from(format!("{message}-detail-{index}")),
+                                detail,
+                                div()
+                                    .font_family(crate::appearance::code_family())
+                                    .text_size(px(12.))
+                                    .child(detail.to_owned()),
+                            )),
                     );
                 }
             } else {
-                list = list.child(caption(label));
+                list = list.child(crate::semantics::text(
+                    SharedString::from(key),
+                    label.clone(),
+                    caption(label),
+                ));
             }
         }
         Some(list)

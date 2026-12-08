@@ -19,6 +19,7 @@ pub enum Color {
     Stripe,
     Text,
     TextMuted,
+    TextSubtle,
     Border,
     Button,
     ButtonHover,
@@ -31,6 +32,11 @@ pub enum Color {
     DangerText,
     SuccessText,
     WarningText,
+    ChatQuestion,
+    ChatQuestionBadge,
+    IndexReady,
+    IndexBusy,
+    IndexProblem,
     DiffAdded,
     DiffRemoved,
     DiffGap,
@@ -51,6 +57,33 @@ pub const QUOTE_BORDER: u32 = 0x487ca7;
 pub const PROSE_RULE: u32 = 0x424247;
 pub const DARK_WARNING_TEXT: u32 = 0xe7a43c;
 pub const LIGHT_WARNING_TEXT: u32 = 0x875500;
+const LIGHT_ATTENTION: u32 = 0x9a6a00;
+const DARK_ATTENTION: u32 = 0xf6b516;
+
+pub(super) fn question_color(light: bool, foreground: u32, badge: bool) -> u32 {
+    let original = if light { LIGHT } else { DARK };
+    if foreground == original.text {
+        // Match the release's rasterized sRGB values for the Original palette.
+        return match (light, badge) {
+            (true, false) => 0x5c440f,
+            (true, true) => 0x8b6104,
+            (false, false) => 0xf4d385,
+            (false, true) => 0xf5bc31,
+        };
+    }
+    let attention = if light {
+        LIGHT_ATTENTION
+    } else {
+        DARK_ATTENTION
+    };
+    let weight = if badge { 88 } else { 50 };
+    [16, 8, 0].into_iter().fold(0, |color, shift| {
+        let a = (attention >> shift) & 255;
+        let b = (foreground >> shift) & 255;
+        let channel = (weight * a + (100 - weight) * b + 50) / 100;
+        color << 8 | channel
+    })
+}
 
 pub const FOLDER_DEFAULT_COLORS: [u32; 12] = [
     0x60646c, 0xce2c31, 0xcc4e00, 0xab6400, 0x5c7c2e, 0x1a7f37, 0x0e7490, 0x0d74ce, 0x6550b9,
@@ -78,6 +111,7 @@ pub(super) struct Original {
     pub card: u32,
     pub text: u32,
     pub secondary: u32,
+    pub tertiary: u32,
     pub border: u32,
     pub button: u32,
     pub button_hover: u32,
@@ -93,6 +127,9 @@ pub(super) struct Original {
     pub diff_gap: u32,
     pub danger_text: u32,
     pub success_text: u32,
+    pub index_ready: u32,
+    pub index_busy: u32,
+    pub index_problem: u32,
 }
 
 pub(super) const DARK: Original = Original {
@@ -102,6 +139,7 @@ pub(super) const DARK: Original = Original {
     card: 0x28282c,
     text: 0xf1f1f4,
     secondary: 0xadadb4,
+    tertiary: 0xa2a2a9,
     border: 0x323235,
     button: 0x3c3c41,
     button_hover: 0x47474c,
@@ -117,6 +155,9 @@ pub(super) const DARK: Original = Original {
     diff_gap: 0x344359,
     danger_text: 0xffa39f,
     success_text: 0x86ca9e,
+    index_ready: 0x34c262,
+    index_busy: 0xffb340,
+    index_problem: 0xff453a,
 };
 pub(super) const LIGHT: Original = Original {
     window: 0xffffff,
@@ -125,6 +166,7 @@ pub(super) const LIGHT: Original = Original {
     card: 0xffffff,
     text: 0x1d1d1f,
     secondary: 0x5d5d62,
+    tertiary: 0x66666c,
     border: 0xeaeaec,
     button: 0xffffff,
     button_hover: 0xf6f6f8,
@@ -140,6 +182,9 @@ pub(super) const LIGHT: Original = Original {
     diff_gap: 0xe6edf7,
     danger_text: 0x9c2033,
     success_text: 0x216941,
+    index_ready: 0x1e9e4a,
+    index_busy: 0xc26a00,
+    index_problem: 0xd70015,
 };
 
 pub fn modal_backdrop(light: bool, high_contrast: bool) -> Rgba {
@@ -159,6 +204,73 @@ pub fn tour_backdrop(light: bool) -> Rgba {
     Rgba {
         a: if light { 163. / 255. } else { 199. / 255. },
         ..rgb(0)
+    }
+}
+
+pub fn quick_look_backdrop() -> Rgba {
+    Rgba {
+        a: 112. / 255.,
+        ..rgb(0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn smart_search_marks_use_the_released_index_colors() {
+        // These rules come from linux-0.4.1's file-manager-index.css.
+        let css = include_str!("../../tests/fixtures/linux-0.4.1-index-colors.css");
+        for (selector, tokens) in [
+            (".fm-index-mark {", LIGHT),
+            (":root[data-theme=\"dark\"] .fm-index-mark {", DARK),
+        ] {
+            let (_, rule) = css.split_once(selector).unwrap();
+            let (declarations, _) = rule.split_once('}').unwrap();
+            for (name, actual) in [
+                ("--fm-index-ready", tokens.index_ready),
+                ("--fm-index-busy", tokens.index_busy),
+            ] {
+                let expected = declarations
+                    .lines()
+                    .filter_map(|line| line.trim().split_once(':'))
+                    .find_map(|(key, value)| {
+                        (key == name).then(|| value.trim().trim_end_matches(';'))
+                    })
+                    .unwrap();
+                assert_eq!(format!("#{actual:06x}"), expected, "{selector} {name}");
+            }
+        }
+    }
+
+    #[test]
+    fn original_question_words_and_badges_use_the_released_ink() {
+        // Chromium sampled a one-pixel canvas filled with the computed
+        // .fm-chat-words and .fm-chat-badge Question styles from linux-0.4.1.
+        let expected: serde_json::Value = serde_json::from_str(include_str!(
+            "../../tests/fixtures/linux-0.4.1-question-colors.json"
+        ))
+        .unwrap();
+        for (mode, foreground) in [("light", LIGHT.text), ("dark", DARK.text)] {
+            for (name, badge) in [("question", false), ("questionBadge", true)] {
+                let actual = question_color(mode == "light", foreground, badge);
+                assert_eq!(format!("#{actual:06x}"), expected[mode][name]);
+            }
+        }
+    }
+
+    #[test]
+    fn paper_question_colors_mix_the_palette_text_with_attention() {
+        use super::super::Palette;
+
+        // Apply the released CSS's 50% and 88% sRGB mixes to the tagged Paper
+        // foregrounds, rounding each channel to the nearest integer.
+        for (light, question, badge) in [(true, 0x654c14, 0x8d6305), (false, 0xf4d07a, 0xf5bb2e)] {
+            let foreground = Palette::Paper.ground(light).text;
+            assert_eq!(question_color(light, foreground, false), question);
+            assert_eq!(question_color(light, foreground, true), badge);
+        }
     }
 }
 

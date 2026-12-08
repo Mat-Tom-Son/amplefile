@@ -1210,8 +1210,12 @@
       },
       "closeWhen": "A Chat whose request has a checklist, children, or result files shows them, with Continue with Saved Results when offered",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "9585a53c",
+        "note": "Panel and Worker Chat parity, second pass"
+      }
     },
     {
       "id": "FE-PANEL-087",
@@ -1474,8 +1478,12 @@
       },
       "closeWhen": "Opening any app's Open dialog with AmpleFile's chooser shows Places and Connected Folders rows, and clicking a Connected Folder lists its contents.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-091",
@@ -1531,8 +1539,12 @@
       },
       "closeWhen": "With two folder tabs open, Orca/Accerciser shows a tab list with two tabs, the front one selected, each with a Close Tab button, and activating a tab through AT-SPI switches tabs.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-116",
@@ -1643,8 +1655,12 @@
       },
       "closeWhen": "The AT-SPI tree of a file window has a menu bar with File, Edit, View and Go menus whose items can be invoked, and labelled Minimize, Maximize and Close buttons.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-122",
@@ -1671,8 +1687,12 @@
       },
       "closeWhen": "When a paste hits a name conflict, Accerciser shows the conflict window with a dialog node naming the item, its choices as buttons, and the apply-to-all checkbox, and choosing Keep Both through AT-SPI completes the transfer.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-124",
@@ -1700,8 +1720,12 @@
       },
       "closeWhen": "Opening a file chooser from another app through the portal shows, in Accerciser, the path field, a list of folder items with selection state, the file-type choice and Open/Cancel buttons.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-125",
@@ -1728,8 +1752,12 @@
       },
       "closeWhen": "With a query that matches files, the AT-SPI tree shows a 'Search results' list whose items name each hit with its match and location, and activating one opens it.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-139",
@@ -1756,8 +1784,12 @@
       },
       "closeWhen": "Starting Rename or New Folder publishes a focused, labelled text input (with the current name as its value) and Orca reads it.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-140",
@@ -1783,8 +1815,12 @@
       },
       "closeWhen": "Choosing Empty Trash… publishes a dialog node with the title, the cannot-be-undone body and Cancel/Empty Trash buttons, and focus is inside it.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-141",
@@ -1809,8 +1845,12 @@
       },
       "closeWhen": "Opening Rename… on a Chat publishes a dialog with a labelled 'Chat Title' input holding the current title and a Rename button.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-154",
@@ -5546,8 +5586,12 @@
       },
       "closeWhen": "Send with no ready harness opens the Set Up AI flow and keeps the draft",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "9585a53c",
+        "note": "Panel and Worker Chat parity, second pass"
+      }
     },
     {
       "id": "FE-PANEL-045",
@@ -5618,8 +5662,12 @@
       },
       "closeWhen": "A Chat with a question rises to the top, and rows do not reorder under the pointer",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "9585a53c",
+        "note": "Panel and Worker Chat parity, second pass"
+      }
     },
     {
       "id": "FE-PANEL-053",
@@ -5642,8 +5690,12 @@
       },
       "closeWhen": "Compact Chat is enabled for any harness that advertises compaction (for example Copilot or Antigravity) and disabled with an explanation otherwise",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "9585a53c",
+        "note": "Panel and Worker Chat parity, second pass"
+      }
     },
     {
       "id": "FE-PANEL-056",
@@ -5696,8 +5748,12 @@
       },
       "closeWhen": "An interrupted reply offers Continue, which sends the continuation message",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "9585a53c",
+        "note": "Panel and Worker Chat parity, second pass"
+      }
     },
     {
       "id": "FE-PANEL-060",
@@ -5752,7 +5808,11 @@
       "closeWhen": "Steps read 'Read ideas.md' and fold to 'Read a file, ran commands' after the reply starts",
       "confidence": "verified",
       "slice": "FE-PANEL",
-      "status": "open"
+      "status": "closed",
+      "resolution": {
+        "merge": "9585a53c",
+        "note": "Panel and Worker Chat parity, second pass"
+      }
     },
     {
       "id": "FE-PANEL-062",
@@ -5774,8 +5834,12 @@
       },
       "closeWhen": "Clicking a command step shows the recorded command; an edit step shows its diff",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "9585a53c",
+        "note": "Panel and Worker Chat parity, second pass"
+      }
     },
     {
       "id": "FE-PANEL-063",
@@ -5923,8 +5987,12 @@
       },
       "closeWhen": "A question card names who asks and shows option descriptions and minimum selections",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "9585a53c",
+        "note": "Panel and Worker Chat parity, second pass"
+      }
     },
     {
       "id": "FE-PANEL-078",
@@ -6230,8 +6298,12 @@
       },
       "closeWhen": "Customize → Worker lets you choose this folder's model",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "9585a53c",
+        "note": "Panel and Worker Chat parity, second pass"
+      }
     },
     {
       "id": "FE-PANEL-120",
@@ -6927,8 +6999,12 @@
       },
       "closeWhen": "The chooser list shows Name, Date Modified, Size and Kind columns with the same file-type icons as the file window.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-065",
@@ -6954,8 +7030,12 @@
       },
       "closeWhen": "The chooser lists names in natural, case-insensitive order by default and its column headers change the sort.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-066",
@@ -6977,8 +7057,12 @@
       },
       "closeWhen": "The chooser footer offers a dropdown of every filter label and selecting one applies it.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-067",
@@ -7000,8 +7084,12 @@
       },
       "closeWhen": "A request with an option choice shows a select listing its options, and a boolean choice shows a checkbox.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-068",
@@ -7024,8 +7112,12 @@
       },
       "closeWhen": "Saving to an existing name shows a modal 'Replace “name”?' confirmation whose default is Cancel.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-071",
@@ -7097,8 +7189,12 @@
       },
       "closeWhen": "Ctrl+H toggles hidden files and Ctrl+L selects the path field in the chooser.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-078",
@@ -7120,8 +7216,12 @@
       },
       "closeWhen": "In the chooser, End selects the last row, typing 're' jumps to 'report.pdf', and Ctrl+A selects all files in a multiple request.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-079",
@@ -7144,8 +7244,12 @@
       },
       "closeWhen": "Shift-clicking two rows in a multiple Open request selects every row between them.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-080",
@@ -7167,8 +7271,12 @@
       },
       "closeWhen": "In a Select Folder request, Enter on a highlighted folder navigates into it and Ctrl+Enter selects it.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-082",
@@ -7191,8 +7299,12 @@
       },
       "closeWhen": "Typing '~/Documents/report.pdf' and Enter shows Documents with report.pdf selected.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-086",
@@ -7214,8 +7326,12 @@
       },
       "closeWhen": "A request whose current_filter is not in filters opens with that filter selected and listed.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-087",
@@ -7237,8 +7353,12 @@
       },
       "closeWhen": "A 'text/plain' filter lists .py and .md files, as the GTK chooser does.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-095",
@@ -7402,8 +7522,12 @@
       },
       "closeWhen": "The AT-SPI tree shows a 'View' group with Icons and List toggle buttons whose pressed state matches the shown view, and pressing one switches the view.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-120",
@@ -7428,8 +7552,12 @@
       },
       "closeWhen": "With a file selected in the list, pressing the Menu key or Shift+F10 opens that file's context menu with focus in it.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-123",
@@ -7454,8 +7582,12 @@
       },
       "closeWhen": "In the conflict window, focus starts on Keep Both, Return chooses it, and Escape stops the transfer and closes the window.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-126",
@@ -7508,8 +7640,12 @@
       },
       "closeWhen": "In list view the AT-SPI tree shows column headers with a sort direction on the sorted one, and activating 'Size' re-sorts.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-131",
@@ -7535,8 +7671,12 @@
       },
       "closeWhen": "The sidebar node for the folder shown reports itself as current or selected, and no other sidebar node does.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-133",
@@ -7675,8 +7815,12 @@
       },
       "closeWhen": "Pressing Space on a file publishes a dialog named 'Preview of <name>' with a Close Preview button.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-145",
@@ -7866,8 +8010,13 @@
       },
       "closeWhen": "Ctrl+= enlarges the whole window's interface in steps, Ctrl+0 resets it, and the View menu lists the three commands.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "blocked",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "status": "blocked",
+        "note": "Whole-window text scaling across fixed-pixel and rem layouts"
+      }
     },
     {
       "id": "BE-ENG-022",
@@ -15580,8 +15729,12 @@
       },
       "closeWhen": "Hovering a disabled Compact Chat explains why",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "9585a53c",
+        "note": "Panel and Worker Chat parity, second pass"
+      }
     },
     {
       "id": "FE-PANEL-055",
@@ -15626,8 +15779,12 @@
       },
       "closeWhen": "An assistant_continuation message shows the one-line note",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "9585a53c",
+        "note": "Panel and Worker Chat parity, second pass"
+      }
     },
     {
       "id": "FE-PANEL-066",
@@ -15670,8 +15827,12 @@
       },
       "closeWhen": "Scrolling up shows a 'Latest' button that returns to the bottom",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "9585a53c",
+        "note": "Panel and Worker Chat parity, second pass"
+      }
     },
     {
       "id": "FE-PANEL-069",
@@ -15794,8 +15955,12 @@
       },
       "closeWhen": "Clicking an option in a one-field single-select question submits it",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "9585a53c",
+        "note": "Panel and Worker Chat parity, second pass"
+      }
     },
     {
       "id": "FE-PANEL-077",
@@ -15935,8 +16100,12 @@
       },
       "closeWhen": "Keep and document, or remove",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "9585a53c",
+        "note": "Panel and Worker Chat parity, second pass"
+      }
     },
     {
       "id": "FE-PANEL-084",
@@ -16161,8 +16330,12 @@
       },
       "closeWhen": "Choosing History, switching folders and relaunching still shows History",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "9585a53c",
+        "note": "Panel and Worker Chat parity, second pass"
+      }
     },
     {
       "id": "FE-PANEL-098",
@@ -16212,8 +16385,12 @@
       },
       "closeWhen": "Selecting a folder shows 'Calculating…' and then its size without a click",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "9585a53c",
+        "note": "Panel and Worker Chat parity, second pass"
+      }
     },
     {
       "id": "FE-PANEL-100",
@@ -16236,8 +16413,12 @@
       },
       "closeWhen": "A partial size shows the reason on hover and 'More than N items'",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "9585a53c",
+        "note": "Panel and Worker Chat parity, second pass"
+      }
     },
     {
       "id": "FE-PANEL-101",
@@ -16259,8 +16440,12 @@
       },
       "closeWhen": "A failed measurement shows 'Couldn’t measure' and Try Again",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "9585a53c",
+        "note": "Panel and Worker Chat parity, second pass"
+      }
     },
     {
       "id": "FE-PANEL-102",
@@ -16283,8 +16468,12 @@
       },
       "closeWhen": "Measure A, measure B, go back to A: A's size still shows",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "9585a53c",
+        "note": "Panel and Worker Chat parity, second pass"
+      }
     },
     {
       "id": "FE-PANEL-103",
@@ -16333,8 +16522,12 @@
       },
       "closeWhen": "Choosing a search result shows its details in Info",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "9585a53c",
+        "note": "Panel and Worker Chat parity, second pass"
+      }
     },
     {
       "id": "FE-PANEL-105",
@@ -16693,8 +16886,12 @@
       },
       "closeWhen": "With no Chats, the Chats step shows the empty text",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "9585a53c",
+        "note": "Panel and Worker Chat parity, second pass"
+      }
     },
     {
       "id": "FE-PANEL-134",
@@ -16786,8 +16983,12 @@
       },
       "closeWhen": "The difference is accepted on purpose or removed",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "closed",
+      "slice": "FE-PANEL",
+      "resolution": {
+        "merge": "9585a53c",
+        "note": "Panel and Worker Chat parity, second pass"
+      }
     },
     {
       "id": "FE-PANEL-138",
@@ -17882,8 +18083,12 @@
       },
       "closeWhen": "A request titled 'Open File' opens a window titled 'Open File — AmpleFile', and an untitled one opens 'AmpleFile'.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-070",
@@ -17905,8 +18110,12 @@
       },
       "closeWhen": "The chooser opens at 850×550.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-072",
@@ -17953,8 +18162,12 @@
       },
       "closeWhen": "A directory OpenFile request without accept_label shows 'Select Folder'.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-075",
@@ -17978,8 +18191,12 @@
       },
       "closeWhen": "In an Open request with no file selected the accept button is visibly disabled.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-076",
@@ -18001,8 +18218,12 @@
       },
       "closeWhen": "The chooser header shows a 'Hidden files' checkbox reflecting the current state.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-081",
@@ -18024,8 +18245,12 @@
       },
       "closeWhen": "Double-clicking an existing file in a Save chooser fills the name field without starting a save.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-083",
@@ -18049,8 +18274,12 @@
       },
       "closeWhen": "A Save chooser opens with the File name field focused and its text selected.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-084",
@@ -18072,8 +18301,12 @@
       },
       "closeWhen": "Opening an empty folder in the chooser says 'No matching items'.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-085",
@@ -18097,8 +18330,12 @@
       },
       "closeWhen": "A SaveFiles request for a.txt and b.txt shows 'a.txt, b.txt' in the chooser.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-088",
@@ -18120,8 +18357,12 @@
       },
       "closeWhen": "Behavior matches the reference, or the stricter check is a deliberate, documented choice with its own message.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-089",
@@ -18144,8 +18385,12 @@
       },
       "closeWhen": "A SaveFile request with directory=true still lists the folder's files.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-090",
@@ -18167,8 +18412,12 @@
       },
       "closeWhen": "The parent button shows the 'Parent folder' tooltip and is disabled at /.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-092",
@@ -18217,8 +18466,12 @@
       },
       "closeWhen": "A chooser that cannot open its window returns response 2 to the portal.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-094",
@@ -18242,8 +18495,12 @@
       },
       "closeWhen": "A failing ReloadConfig makes Choose Files in Other Apps report an error instead of turning on.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-097",
@@ -18688,8 +18945,12 @@
       },
       "closeWhen": "In Trash, the sorted column's node reports its sort direction and the others report none.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-129",
@@ -18713,8 +18974,12 @@
       },
       "closeWhen": "A file row's accessible description reads the same Kind text and Date Modified that the list view shows.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-130",
@@ -18769,8 +19034,12 @@
       },
       "closeWhen": "The sidebar tree groups its items under named Standard Folders, Connected Folders, Drives and Chats sections.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-135",
@@ -18821,8 +19090,12 @@
       },
       "closeWhen": "In a fresh window, the tree contains Back and Forward buttons marked disabled.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-137",
@@ -18847,8 +19120,12 @@
       },
       "closeWhen": "Accessible names match the reference wording for each place.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-138",
@@ -18873,8 +19150,12 @@
       },
       "closeWhen": "Crumbs are grouped under a 'Path' navigation node, named by folder, and an AT-SPI action can open one.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-150",
@@ -19032,8 +19313,12 @@
       },
       "closeWhen": "Settings tabs are children of a TabList node and the page content of a tab panel.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "a1b95bb4",
+        "note": "Accessibility and file chooser parity"
+      }
     },
     {
       "id": "FE-SET-158",
@@ -21384,8 +21669,12 @@
       },
       "closeWhen": "Documented as intentional, or matched in the reference lane.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "4a5030b5",
+        "note": "Intentional cross-filesystem Cut journal documented"
+      }
     },
     {
       "id": "BE-DOM-063",

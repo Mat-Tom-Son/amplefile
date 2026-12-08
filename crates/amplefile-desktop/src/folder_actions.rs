@@ -1,5 +1,6 @@
 //! Actions pinned to the Connected Folder whose menu the person opened.
 use super::*;
+use crate::menus::MenuItems;
 use amplefile_host::{FolderAct, HostClient, Surface, folder_setup::Choice};
 use gpui::WeakEntity;
 use gpui_component::{
@@ -33,17 +34,16 @@ fn connected_menu(
 ) -> PopupMenu {
     let target = folder.clone();
     let owner = view.clone();
-    let menu = menu
-        .item(
-            PopupMenuItem::new("Customize Connected Folder").on_click(move |_, _, cx| {
-                if let Some(view) = owner.upgrade() {
-                    crate::customize::open(target.clone(), view.read(cx).state.clone(), cx);
-                }
-            }),
-        );
+    let menu = menu.entry(PopupMenuItem::new("Customize Connected Folder").on_click(
+        move |_, _, cx| {
+            if let Some(view) = owner.upgrade() {
+                crate::customize::open(target.clone(), view.read(cx).state.clone(), cx);
+            }
+        },
+    ));
     let organizer = view.clone();
     let target = folder.clone();
-    let mut menu = menu.item(PopupMenuItem::new("Organize").on_click(move |_, w, cx| {
+    let mut menu = menu.entry(PopupMenuItem::new("Organize").on_click(move |_, w, cx| {
         let _ = organizer.update(cx, |v, cx| {
             v.folder_prompt(target.clone(), Choice::Organize, w, cx)
         });
@@ -51,7 +51,7 @@ fn connected_menu(
     if from_sidebar {
         let owner = view.clone();
         let path = folder.root.clone();
-        menu = menu.item(
+        menu = menu.entry(
             PopupMenuItem::new("Open Terminal Here").on_click(move |_, w, cx| {
                 let _ = owner.update(cx, |v, cx| v.terminal_here(path.clone(), w, cx));
             }),
@@ -59,7 +59,7 @@ fn connected_menu(
         #[cfg(target_os = "macos")]
         {
             let path = folder.root.clone();
-            menu = menu.item(
+            menu = menu.entry(
                 PopupMenuItem::new("Show in Finder").on_click(move |_, _, cx| {
                     cx.reveal_path(&path);
                 }),
@@ -80,7 +80,7 @@ fn connected_menu(
         _ => return menu,
     };
     menu.separator()
-        .item(PopupMenuItem::new(item).on_click(move |_, w, cx| {
+        .entry(PopupMenuItem::new(item).on_click(move |_, w, cx| {
             let view = view.clone();
             let folder = folder.clone();
             crate::dialog::FileDialog::new(format!("{confirm} {}?", folder.name), move || body)

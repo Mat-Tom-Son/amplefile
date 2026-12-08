@@ -1,4 +1,5 @@
 use super::*;
+use crate::menus::MenuItems;
 use gpui::{ClipboardItem, WeakEntity};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use std::{
@@ -135,7 +136,7 @@ pub fn place_menu(
         {
             continue;
         }
-        menu = menu.item(place_item(label, view.clone(), path.clone(), action));
+        menu = menu.entry(place_item(label, view.clone(), path.clone(), action));
     }
     menu
 }
@@ -145,13 +146,13 @@ pub(super) fn folder_navigation_menu(
     view: &WeakEntity<FileManager>,
     path: &Path,
 ) -> PopupMenu {
-    menu.item(place_item(
+    menu.entry(place_item(
         "Open in New Tab",
         view.clone(),
         path.to_owned(),
         PlaceAction::NewTab,
     ))
-    .item(place_item(
+    .entry(place_item(
         "Open in New Window",
         view.clone(),
         path.to_owned(),
