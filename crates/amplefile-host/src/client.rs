@@ -821,6 +821,39 @@ mod transport_tests {
     }
 
     #[test]
+    fn a_cli_connection_waits_for_a_busy_engine_to_free_a_peer_slot() -> io::Result<()> {
+        let scratch = tempfile::tempdir()?;
+        with_engine(scratch.path(), |_, client| {
+            let mut held = (0..32)
+                .map(|_| client.socket.connect())
+                .collect::<io::Result<Vec<_>>>()?;
+            let mut stream = client.socket.connect()?;
+            stream.set_read_timeout(Some(Duration::from_millis(250)))?;
+            wire::write_request(
+                &mut stream,
+                &Request {
+                    version: wire::VERSION,
+                    token: client.token.clone(),
+                    request_id: Some(Uuid::new_v4()),
+                    created_at_ms: Some(chrono::Utc::now().timestamp_millis()),
+                    command: Command::Ping,
+                },
+            )?;
+            let wait = wire::read_response(&stream)
+                .err()
+                .expect("the Engine still has 32 open peers");
+            assert!(matches!(
+                wait.kind(),
+                io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+            ));
+            drop(held.pop());
+            stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+            wire::read_response(&stream)?.into_result::<()>()?;
+            Ok(())
+        })
+    }
+
+    #[test]
     fn startup_panic_releases_waiters_and_clears_the_attempt() -> io::Result<()> {
         let root = tempfile::tempdir()?;
         let start = Arc::new(EngineStart::default());

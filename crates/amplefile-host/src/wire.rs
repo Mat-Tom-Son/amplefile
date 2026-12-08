@@ -5,7 +5,10 @@ use std::{
     io::{self, Read, Write},
     os::unix::net::UnixStream,
     path::PathBuf,
-    sync::atomic::{AtomicUsize, Ordering},
+    sync::{
+        Arc, Condvar, Mutex,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    },
     time::{Duration, Instant},
 };
 use uuid::Uuid;
@@ -13,9 +16,76 @@ use uuid::Uuid;
 const MAX_REQUEST: usize = 128 * 1024 * 1024;
 const MAX_RESPONSE: usize = 256 * 1024 * 1024;
 const REQUEST_BUDGET: usize = 256 * 1024 * 1024;
+const MAX_PEERS: usize = 32;
 const CLI_REQUEST_MAX_AGE_MS: i64 = 5 * 60 * 1000;
 const CLI_REQUEST_FUTURE_SKEW_MS: i64 = 60 * 1000;
 pub const VERSION: u8 = 1;
+
+#[derive(Default)]
+pub(super) struct PeerSlots {
+    active: Mutex<usize>,
+    changed: Condvar,
+}
+
+impl PeerSlots {
+    pub(super) fn wait_for_capacity(&self, quitting: &AtomicBool) -> bool {
+        let active = self
+            .active
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        drop(
+            self.changed
+                .wait_while(active, |active| {
+                    *active == MAX_PEERS && !quitting.load(Ordering::Acquire)
+                })
+                .unwrap_or_else(|error| error.into_inner()),
+        );
+        !quitting.load(Ordering::Acquire)
+    }
+
+    /// The socket accept loop is the sole producer of peer slots.
+    pub(super) fn take(self: &Arc<Self>) -> PeerSlot {
+        *self
+            .active
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) += 1;
+        PeerSlot(self.clone())
+    }
+
+    pub(super) fn wait_until_idle(&self) {
+        let active = self
+            .active
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        drop(
+            self.changed
+                .wait_while(active, |active| *active != 0)
+                .unwrap_or_else(|error| error.into_inner()),
+        );
+    }
+
+    pub(super) fn wake(&self) {
+        let _active = self
+            .active
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        self.changed.notify_one();
+    }
+}
+
+pub(super) struct PeerSlot(Arc<PeerSlots>);
+
+impl Drop for PeerSlot {
+    fn drop(&mut self) {
+        let mut active = self
+            .0
+            .active
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        *active -= 1;
+        self.0.changed.notify_one();
+    }
+}
 
 pub(super) fn cli_admission_deadline(created_at_ms: Option<i64>) -> io::Result<Instant> {
     let received = Instant::now();

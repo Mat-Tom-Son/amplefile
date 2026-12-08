@@ -37,7 +37,8 @@ CLI socket requests are fresh for five minutes, with up to one minute of
 clock skew into the future. The Engine checks freshness before dispatch
 and again before journal admission. A command that expires waiting for
 admission leaves a rejected receipt. An admitted command keeps its receipt
-and finishes even if the caller stops waiting.
+and finishes even if the caller stops waiting. When all 32 socket handlers
+are busy, additional connections wait for capacity.
 
 The preview's `connected-folders worker model --provider` names an AI agent
 app such as `pi` or `codex`. For Pi, pass its provider and model together

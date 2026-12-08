@@ -112,7 +112,7 @@ pub(super) fn watch(owner: Weak<Server>, lease: &File, socket: &Endpoint) -> io:
         }
         drop(retained);
         if server.engine.retire_if_idle() {
-            server.quitting.store(true, Ordering::Release);
+            server.request_quit();
             // The serve loop holds this same open file through teardown.
             let _ = socket.connect();
             return Ok(());

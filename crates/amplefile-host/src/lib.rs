@@ -66,7 +66,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicBool, Ordering},
     },
     thread,
     time::Duration,
@@ -165,7 +165,7 @@ struct Server {
     quitting: AtomicBool,
     desktop_detached: AtomicBool,
     desktop_background: Arc<desktop_lifetime::Background>,
-    peers: AtomicUsize,
+    peers: Arc<wire::PeerSlots>,
     request_budget: wire::RequestBudget,
 }
 
@@ -382,8 +382,7 @@ impl Server {
                 Ok(self.ledger.lock().map_err(|_|io::Error::other("Receipt journal unavailable"))?.lookup(&target))
             }),
             Command::Shutdown=>{
-                self.quitting.store(true,Ordering::Release);
-                self.desktop_background.set(false);
+                self.request_quit();
                 Response::from_result(Ok(()))
             }
         }
@@ -514,6 +513,12 @@ impl Server {
         };
         wire::write_response(stream, &reply)
     }
+
+    fn request_quit(&self) {
+        self.quitting.store(true, Ordering::Release);
+        self.desktop_background.set(false);
+        self.peers.wake();
+    }
 }
 
 fn publish_token(directory: &Path, name: &str) -> io::Result<String> {
@@ -623,7 +628,7 @@ fn serve_with_owner(
         quitting: AtomicBool::new(false),
         desktop_detached: AtomicBool::new(false),
         desktop_background: Default::default(),
-        peers: AtomicUsize::new(0),
+        peers: Arc::default(),
         request_budget: wire::RequestBudget::default(),
     });
     server.queue_changed();
@@ -633,8 +638,7 @@ fn serve_with_owner(
         let socket = endpoint.clone();
         watch_termination(move || {
             if let Some(server) = owner.upgrade() {
-                server.quitting.store(true, Ordering::Release);
-                server.desktop_background.set(false);
+                server.request_quit();
                 let _ = socket.connect();
             }
         })?;
@@ -672,20 +676,22 @@ fn serve_with_owner(
     }
     // Blocking accept lets an idle Engine sleep without a polling timer.
     let accepted = loop {
+        // Let the Unix listener queue waiters while all handlers are busy.
+        // Every accepted request receives the normal framed response.
+        if !server.peers.wait_for_capacity(&server.quitting) {
+            break Ok(());
+        }
         match listener.accept() {
             Ok((stream, _)) => {
                 if server.quitting.load(Ordering::Acquire) {
                     break Ok(());
                 }
-                if server.peers.fetch_add(1, Ordering::AcqRel) >= 32 {
-                    server.peers.fetch_sub(1, Ordering::AcqRel);
-                    continue;
-                }
+                let slot = server.peers.take();
                 let owner = Arc::clone(&server);
                 let wake = endpoint.clone();
                 thread::spawn(move || {
                     let _ = owner.handle(stream);
-                    owner.peers.fetch_sub(1, Ordering::AcqRel);
+                    drop(slot);
                     if owner.quitting.load(Ordering::Acquire) {
                         let _ = wake.connect();
                     }
@@ -695,12 +701,9 @@ fn serve_with_owner(
             Err(e) => break Err(e),
         }
     };
-    server.quitting.store(true, Ordering::Release);
-    server.desktop_background.set(false);
+    server.request_quit();
     drop(listener);
-    while server.peers.load(Ordering::Acquire) > 0 {
-        thread::sleep(Duration::from_millis(10));
-    }
+    server.peers.wait_until_idle();
     server.scheduler.wake();
     let _ = scheduler.join();
     let _ = retention.join();
@@ -710,10 +713,10 @@ fn serve_with_owner(
     server.automations.shutdown();
     server.engine.shutdown();
     let _ = fs::remove_file(state.join("cli-session"));
+    let _ = fs::remove_file(state.join("session"));
     endpoint.remove(&state);
     drop(server);
     drop(lock);
     drop(desktop_lease);
     accepted
 }
-    let _ = fs::remove_file(state.join("session"));
