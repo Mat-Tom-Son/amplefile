@@ -95,11 +95,14 @@ impl FileManager {
                         crate::chat_drafts::read(&view.state, &key).unwrap_or_default()
                     });
                     merge(&mut draft.items, references);
-                    if !draft.items.is_empty() {
-                        view.agent_state.drafts_present.insert(key.1.clone());
-                    }
+                    let draft_added = !draft.items.is_empty()
+                        && view.agent_state.drafts_present.insert(key.1.clone());
                     if let Err(error) = crate::chat_drafts::write(&view.state, &key, Some(draft)) {
                         eprintln!("Could not save the AmpleFile Agent draft: {error}");
+                    }
+                    if draft_added {
+                        view.invalidate_agent_history();
+                        cx.notify();
                     }
                 }
             });

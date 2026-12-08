@@ -432,6 +432,7 @@ impl FileManager {
         }
         self.chat_for_folder.insert(folder_id.clone(), root_chat);
         self.chat.id = id.clone();
+        self.invalidate_agent_history();
         self.update_agent_reference_checks();
         self.panel = true;
         self.chat.busy = true;

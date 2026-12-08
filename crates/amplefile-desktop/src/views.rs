@@ -1378,6 +1378,7 @@ impl Render for FileManager {
             self.prepare_question_inputs(window, cx);
         }
         self.sync_tour(window,cx);
+        self.prepare_agent_history();
         self.accessibility.update(self, window, cx);
         if self.agent {
             return self.render_agent(window, cx);

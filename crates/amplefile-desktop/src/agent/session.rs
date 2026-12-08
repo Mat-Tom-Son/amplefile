@@ -64,6 +64,7 @@ impl FileManager {
         {
             history.open = true;
             history.last_query.clone_from(&saved.search);
+            history.dirty = true;
             history
                 .query
                 .update(cx, |input, cx| input.set_value(saved.search, w, cx));

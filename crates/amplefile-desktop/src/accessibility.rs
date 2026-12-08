@@ -782,13 +782,17 @@ fn build(
                 w,
                 cx,
             );
-            for chat in v.agent_filtered_chats(cx) {
-                let label = v.agent_chat_status(&chat.id).map_or_else(
+            if v.agent_unsaved_draft_visible() && !v.agent_send_pending() {
+                t.button(&mut root, "New Chat · Draft", Target::NewAgentChat);
+            }
+            for row in v.agent_filtered_chats() {
+                let chat = &row.chat;
+                let status = row.status;
+                let label = status.map_or_else(
                     || chat.title.clone(),
                     |status| format!("{} · {status}", chat.title),
                 );
                 t.button(&mut root, label, Target::AgentChat(chat.id.clone()));
-                let status = v.agent_chat_status(&chat.id);
                 if !history.busy && status != Some("Working") {
                     t.button(
                         &mut root,
@@ -1336,7 +1340,7 @@ fn act(
         Target::NewAgentChat => v.new_agent_chat(w, cx),
         Target::AgentChat(id) => {
             if v.agent_history.as_ref().is_some_and(|history| history.open)
-                && v.agent_filtered_chats(cx).iter().any(|chat| chat.id == id)
+                && v.agent_filtered_chats().any(|row| row.chat.id == id)
             {
                 v.select_agent_chat(id, w, cx);
             }

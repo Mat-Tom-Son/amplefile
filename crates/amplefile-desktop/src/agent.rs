@@ -1,5 +1,6 @@
 use super::*;
 mod history;
+mod history_model;
 mod history_view;
 mod references;
 mod session;
@@ -84,7 +85,9 @@ fn show(
     let options = window::options(anchor, source, cx);
     if let Err(e) = cx.open_window(options, move |w, cx| {
         #[cfg(target_os = "linux")]
-        window::set_x11_hints();
+        cx.background_executor()
+            .spawn(async { window::set_x11_hints() })
+            .detach();
         let view = cx.new(|cx| {
             let view = FileManager::surface(state.join("management"), state, true, w, cx);
             cx.observe_window_activation(w, |this, w, cx| {
@@ -172,7 +175,10 @@ impl FileManager {
     }
 
     pub(crate) fn new_agent_chat(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.agent_state.loading_chat || self.agent_state.load_error.is_some() || self.agent_state.sending {
+        if self.agent_state.loading_chat
+            || self.agent_state.load_error.is_some()
+            || self.agent_state.sending
+        {
             return;
         }
         let draft = self
@@ -208,10 +214,13 @@ impl FileManager {
         if self.agent && self.chat.child.is_none() && !self.chat.id.is_empty() {
             let present = !self.chat.input.read(cx).value().trim().is_empty()
                 || !self.chat.refs.items.is_empty();
-            if present {
-                self.agent_state.drafts_present.insert(self.chat.id.clone());
+            let changed = if present {
+                self.agent_state.drafts_present.insert(self.chat.id.clone())
             } else {
-                self.agent_state.drafts_present.remove(&self.chat.id);
+                self.agent_state.drafts_present.remove(&self.chat.id)
+            };
+            if changed {
+                self.invalidate_agent_history();
             }
         }
     }
@@ -256,12 +265,20 @@ impl FileManager {
                 .chain(saved_draft.iter())
                 .filter(|id| {
                     let key = (SCOPE.to_owned(), (*id).clone());
-                    crate::chat_drafts::read(&state, &key)
-                        .is_some_and(|draft| !draft.text.trim().is_empty() || !draft.items.is_empty())
+                    crate::chat_drafts::read(&state, &key).is_some_and(|draft| {
+                        !draft.text.trim().is_empty() || !draft.items.is_empty()
+                    })
                 })
                 .cloned()
                 .collect();
-            Ok::<_, std::io::Error>((id, saved_draft, chats, folders, drafts_present, session::read(&state)))
+            Ok::<_, std::io::Error>((
+                id,
+                saved_draft,
+                chats,
+                folders,
+                drafts_present,
+                session::read(&state),
+            ))
         });
         cx.spawn_in(w, async move |this, w| {
             let result = work.await;
@@ -274,6 +291,7 @@ impl FileManager {
                         this.agent_state.new_chat = saved_draft;
                         this.agent_state.drafts_present = drafts_present;
                         this.chat.chats = chats;
+                        this.invalidate_agent_history();
                         this.folders = folders;
                         this.refresh_worker_registry(w, cx);
                         this.observe_agent_activity(cx);

@@ -207,7 +207,10 @@ impl FileManager {
                         for child in &mut branches{
                             if let Some(r)=rows.iter().find(|r|r.folder.id==child.folder && r.chat.id==child.chat && r.chat.title!="New Chat"){child.title=r.chat.title.clone();}
                         }
-                        this.extras.branches.rows=branches;
+                        if this.extras.branches.rows != branches {
+                            this.extras.branches.rows = branches;
+                            this.invalidate_agent_history();
+                        }
                     }
                     rows.retain(|r|this.extras.branches.find(&r.folder.id,&r.chat.id).is_none());
                     this.extras.chats = rows;

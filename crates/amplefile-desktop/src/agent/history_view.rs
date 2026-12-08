@@ -1,46 +1,18 @@
-use super::{
-    history::{Edit, groups},
-    *,
-};
+use super::{history::Edit, history_model::HistoryRow, *};
 use crate::{
     appearance::rgb,
     controls::Button,
     views::{ACTIVE, BLUE, CONTROL, caption, column, icon, row},
 };
-use amplefile_core::ChatSummary;
-use chrono::{DateTime, Datelike, Local, NaiveDate};
 use gpui::{Animation, AnimationExt, AnyElement, Div, FontWeight, SharedString, Stateful, div};
 use gpui_component::{Disableable, input::Input};
 
-fn chat_date_label(updated: &str, today: NaiveDate) -> String {
-    let Ok(updated) = DateTime::parse_from_rfc3339(updated) else {
-        return String::new();
-    };
-    let updated = updated.with_timezone(&Local);
-    let days = today.signed_duration_since(updated.date_naive()).num_days();
-    let pattern = if (0..=1).contains(&days) {
-        "%-I:%M %p"
-    } else if updated.year() == today.year() {
-        "%b %-d"
-    } else {
-        "%b %-d, %Y"
-    };
-    updated.format(pattern).to_string()
-}
-
 impl FileManager {
-    fn agent_chat_row(&self, chat: &ChatSummary, today: NaiveDate, cx: &Context<Self>) -> Div {
-        let id = chat.id.clone();
-        let status = self.agent_chat_status(&id);
-        let label = chat.title.clone();
-        let date = chat_date_label(&chat.updated_at, today);
-        let detail = status.map_or(date.clone(), |status| {
-            if date.is_empty() {
-                status.into()
-            } else {
-                format!("{date} · {status}")
-            }
-        });
+    fn agent_chat_row(&self, entry: &HistoryRow, cx: &Context<Self>) -> Div {
+        let id = entry.chat.id.clone();
+        let status = entry.status;
+        let label = entry.chat.title.clone();
+        let detail = entry.detail.clone();
         let selected = self.chat.id == id && self.chat.child.is_none();
         let branch = self.branch_toggle(SCOPE, &id, &label, std::time::Instant::now(), cx);
         let trigger = id.clone();
@@ -110,7 +82,13 @@ impl FileManager {
                                 Button::new("agent-delete")
                                     .compact()
                                     .label("Delete Chat")
-                                    .disabled(history.busy || matches!(status, Some("Question" | "Needs Your Answer")))
+                                    .disabled(
+                                        history.busy
+                                            || matches!(
+                                                status,
+                                                Some("Question" | "Needs Your Answer")
+                                            ),
+                                    )
                                     .on_click(cx.listener(move |this, _, w, cx| {
                                         this.delete_agent_chat(delete.clone(), w, cx);
                                     })),
@@ -128,7 +106,10 @@ impl FileManager {
                                 Button::new("agent-save-title")
                                     .compact()
                                     .label("Save")
-                                    .disabled(history.busy || history.rename.read(cx).value().trim().is_empty())
+                                    .disabled(
+                                        history.busy
+                                            || history.rename.read(cx).value().trim().is_empty(),
+                                    )
                                     .on_click(cx.listener(move |this, _, w, cx| {
                                         this.submit_agent_rename(rename.clone(), w, cx)
                                     })),
@@ -186,11 +167,8 @@ impl FileManager {
 
     pub(crate) fn agent_history_contents(&self, cx: &Context<Self>) -> Option<Stateful<Div>> {
         let history = self.agent_history.as_ref().filter(|history| history.open)?;
-        let query = history.query.read(cx).value();
-        let today = Local::now().date_naive();
-        let groups = groups(&self.chat.chats, &query, today);
-        let show_draft =
-            "new chat".contains(&query.trim().to_lowercase()) && self.agent_has_unsaved_draft();
+        let groups = &history.projection.groups;
+        let show_draft = history.projection.show_draft;
         let mut body = column()
             .id("agent-history")
             .w_full()
@@ -211,7 +189,7 @@ impl FileManager {
                 ),
             );
         } else if groups.is_empty() && !show_draft {
-            body = body.child(caption(if query.trim().is_empty() {
+            body = body.child(caption(if history.last_query.trim().is_empty() {
                 "Send a message to start your first Chat."
             } else {
                 "No matching Chats. Try another name."
@@ -234,51 +212,33 @@ impl FileManager {
                         .child(group.title),
                 )
                 .child(
-                    column().rounded(px(8.)).bg(rgb(CONTROL)).children(
-                        group
-                            .chats
-                            .into_iter()
-                            .map(|chat| self.agent_chat_row(chat, today, cx)),
-                    ),
+                    column()
+                        .rounded(px(8.))
+                        .bg(rgb(CONTROL))
+                        .children(group.rows.iter().map(|row| self.agent_chat_row(row, cx))),
                 );
         }
         Some(body)
     }
 
     pub(crate) fn agent_background_work(&self, cx: &Context<Self>) -> Option<Button> {
-        let history = self.agent_history.as_ref()?;
-        let mut active: Vec<_> = history
-            .activity
-            .values()
-            .filter(|activity| {
-                activity.chat != self.chat.id && (activity.working || activity.question)
-            })
-            .filter_map(|activity| self.chat.chats.iter().find(|chat| chat.id == activity.chat))
-            .collect();
-        active.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
-        let mut chats = active.into_iter();
-        let first = chats.next()?;
-        let mut question = self.agent_chat_status(&first.id) == Some("Question");
-        let count = 1 + chats
-            .map(|chat| {
-                question |= self.agent_chat_status(&chat.id) == Some("Question");
-            })
-            .count();
-        let name = if count == 1 {
-            first.title.clone()
-        } else {
-            format!("{count} chats")
-        };
-        let status = if question { "Question" } else { "Working" };
-        let id = first.id.clone();
+        let background = self
+            .agent_history
+            .as_ref()?
+            .projection
+            .background
+            .as_ref()?;
+        let count = background.count;
+        let id = background.id.clone();
         Some(
             Button::new("agent-background-work")
                 .ghost()
+                .disabled(self.agent_send_pending())
                 .child(
                     row()
                         .gap(px(7.))
-                        .child(attention_dot(Some(status)))
-                        .child(format!("{name} · {status}"))
+                        .child(attention_dot(Some("Working")))
+                        .child(background.label.clone())
                         .child(icon("chevron", 14., crate::views::MUTED)),
                 )
                 .on_click(cx.listener(move |this, _, w, cx| {
@@ -297,11 +257,10 @@ fn attention_dot(status: Option<&str>) -> AnyElement {
         Some("Question" | "Needs Your Answer") => 0x69ce90,
         _ => BLUE,
     };
-    let dot = div()
-        .size(px(6.))
-        .rounded_full()
-        .flex_shrink_0()
-        .when(matches!(status, Some("Working" | "Question" | "Needs Your Answer")), |dot| dot.bg(rgb(color)));
+    let dot = div().size(px(6.)).rounded_full().flex_shrink_0().when(
+        matches!(status, Some("Working" | "Question" | "Needs Your Answer")),
+        |dot| dot.bg(rgb(color)),
+    );
     if status == Some("Working") && !crate::appearance::reduce_motion() {
         dot.with_animation(
             "agent-working-dot",

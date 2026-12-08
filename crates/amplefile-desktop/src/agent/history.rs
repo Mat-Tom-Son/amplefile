@@ -1,8 +1,7 @@
+use super::history_model::{HistoryRow, Projection};
 use super::*;
-use amplefile_core::ChatSummary;
 use amplefile_engine::WorkerChatActivity;
 use amplefile_host::{ManagementAct, Surface};
-use chrono::{DateTime, Datelike, Days, Local, NaiveDate};
 use gpui_component::input::{InputEvent, InputState};
 
 pub(crate) struct History {
@@ -14,6 +13,8 @@ pub(crate) struct History {
     pub(crate) busy: bool,
     list_epoch: u64,
     pub(crate) error: Option<String>,
+    pub(super) dirty: bool,
+    pub(super) projection: Projection,
     pub(super) activity: HashMap<String, WorkerChatActivity>,
     observation: Option<gpui::Task<()>>,
 }
@@ -35,6 +36,7 @@ impl History {
             {
                 history.last_query = input.read(cx).value().to_string();
                 history.editing = None;
+                history.dirty = true;
                 cx.notify();
             }
         })
@@ -62,65 +64,28 @@ impl History {
             list_epoch: 0,
             error: None,
             activity: HashMap::new(),
+            dirty: true,
+            projection: Projection::default(),
             observation: None,
         }
     }
 }
 
-pub(super) struct DayGroup<'a> {
-    pub(super) title: String,
-    pub(super) chats: Vec<&'a ChatSummary>,
-}
-
-pub(super) fn groups<'a>(
-    chats: &'a [ChatSummary],
-    query: &str,
-    today: NaiveDate,
-) -> Vec<DayGroup<'a>> {
-    let query = query.trim().to_lowercase();
-    let mut matching: Vec<_> = chats
-        .iter()
-        .filter(|chat| chat.title.to_lowercase().contains(&query))
-        .map(|chat| (chat, DateTime::parse_from_rfc3339(&chat.updated_at).ok()))
-        .collect();
-    matching.sort_by_key(|(_, at)| std::cmp::Reverse(*at));
-    let monday = today.checked_sub_days(Days::new(today.weekday().num_days_from_monday().into()));
-    let last_monday = monday.and_then(|monday| monday.checked_sub_days(Days::new(7)));
-    let mut groups = Vec::<DayGroup<'a>>::new();
-    for (chat, at) in matching {
-        let day = at.map(|at| at.with_timezone(&Local).date_naive());
-        let title = match day {
-            Some(day) if day == today => "Today",
-            Some(day) if day.checked_add_days(Days::new(1)) == Some(today) => "Yesterday",
-            Some(day) if monday.is_some_and(|monday| day >= monday) => "Earlier This Week",
-            Some(day) if last_monday.is_some_and(|monday| day >= monday) => "Last Week",
-            _ => "Older",
-        };
-        if let Some(group) = groups.iter_mut().find(|group| group.title == title) {
-            group.chats.push(chat);
-        } else {
-            groups.push(DayGroup {
-                title: title.into(),
-                chats: vec![chat],
-            });
-        }
-    }
-    groups
-}
-
 impl FileManager {
-    pub(crate) fn agent_filtered_chats<'a>(&'a self, cx: &App) -> Vec<&'a ChatSummary> {
-        let Some(history) = &self.agent_history else {
-            return Vec::new();
-        };
-        groups(
-            &self.chat.chats,
-            &history.query.read(cx).value(),
-            Local::now().date_naive(),
-        )
-        .into_iter()
-        .flat_map(|group| group.chats)
-        .collect()
+    pub(crate) fn agent_filtered_chats(&self) -> impl Iterator<Item = &HistoryRow> {
+        self.agent_history.iter().flat_map(|history| {
+            history
+                .projection
+                .groups
+                .iter()
+                .flat_map(|group| group.rows.iter())
+        })
+    }
+
+    pub(crate) fn agent_unsaved_draft_visible(&self) -> bool {
+        self.agent_history
+            .as_ref()
+            .is_some_and(|history| history.projection.show_draft)
     }
 
     pub(crate) fn agent_history_escape(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -207,6 +172,7 @@ impl FileManager {
                             history.error = None;
                         }
                         view.chat.chats = chats;
+                        history.dirty = true;
                     }
                     Err(error) => history.error = Some(error.to_string()),
                 }
@@ -244,18 +210,23 @@ impl FileManager {
                 if view
                     .update(cx, |view, cx| {
                         if let (Some(history), Ok(rows)) = (&mut view.agent_history, rows) {
-                            history.activity = rows
+                            let activity = rows
                                 .into_iter()
-                                .filter(|row| row.folder == SCOPE)
+                                .filter(|row| row.folder == SCOPE && (row.working || row.question))
                                 .map(|row| (row.chat.clone(), row))
-                                .collect();
-                            let missing = history.activity.keys().any(|id| {
-                                !view.chat.chats.iter().any(|chat| &chat.id == id)
-                                    && history
-                                        .activity
-                                        .get(id)
-                                        .is_some_and(|activity| activity.working)
-                            });
+                                .collect::<HashMap<_, _>>();
+                            if activity == history.activity {
+                                return;
+                            }
+                            let known = view
+                                .chat
+                                .chats
+                                .iter()
+                                .map(|chat| chat.id.as_str())
+                                .collect::<std::collections::HashSet<_>>();
+                            let missing = activity.keys().any(|id| !known.contains(id.as_str()));
+                            history.activity = activity;
+                            history.dirty = true;
                             if missing {
                                 view.read_agent_chat_list(cx);
                             }
@@ -274,32 +245,12 @@ impl FileManager {
     }
 
     pub(crate) fn agent_chat_status(&self, id: &str) -> Option<&'static str> {
-        let history = self.agent_history.as_ref()?;
-        let chat = self.chat.chats.iter().find(|chat| chat.id == id)?;
-        self.calculate_agent_chat_status(chat, history)
-    }
-
-    fn calculate_agent_chat_status(&self, chat: &ChatSummary, history: &History) -> Option<&'static str> {
-        let activity = history.activity.get(&chat.id);
-        let branch = self.extras.branches.attention(SCOPE, &chat.id);
-        let lifecycle = chat.lifecycle(chrono::Utc::now());
-        if activity.is_some_and(|row| row.live_question) || branch == Some("Question · ") {
-            Some("Question")
-        } else if activity.is_some_and(|row| row.question) {
-            Some("Needs Your Answer")
-        } else if activity.is_some_and(|row| row.running)
-            || branch.is_some()
-            || self.chat.id == chat.id && self.chat.running().is_some()
-        {
-            Some("Working")
-        } else {
-            match lifecycle {
-                amplefile_core::ChatLifecycle::Archived => Some("Archived"),
-                amplefile_core::ChatLifecycle::Snoozed => Some("Snoozed"),
-                amplefile_core::ChatLifecycle::Active if self.agent_state.drafts_present.contains(&chat.id) => Some("Draft"),
-                amplefile_core::ChatLifecycle::Active => None,
-            }
-        }
+        self.agent_history
+            .as_ref()?
+            .projection
+            .statuses
+            .get(id)
+            .copied()
     }
 
     pub(crate) fn toggle_agent_chat_actions(&mut self, id: String, cx: &mut Context<Self>) {
@@ -350,7 +301,13 @@ impl FileManager {
         let Some(history) = &self.agent_history else {
             return;
         };
-        let title = history.rename.read(cx).value().split_whitespace().collect::<Vec<_>>().join(" ");
+        let title = history
+            .rename
+            .read(cx)
+            .value()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
         if title.is_empty() {
             return;
         }
@@ -388,6 +345,7 @@ impl FileManager {
                         history.editing = None;
                         history.query.update(cx, |input, cx| input.focus(w, cx));
                         view.chat.chats = chats;
+                        history.dirty = true;
                         if let Some(deleted) = deleting {
                             view.drafts.remove(&(SCOPE.into(), deleted.clone()));
                             view.agent_state.drafts_present.remove(&deleted);
@@ -406,62 +364,5 @@ impl FileManager {
         })
         .detach();
         cx.notify();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use chrono::{LocalResult, TimeZone};
-
-    #[test]
-    fn search_uses_release_recency_groups_in_local_time_and_keeps_recency_order() {
-        let Some(today) = NaiveDate::from_ymd_opt(2026, 12, 9) else {
-            return;
-        };
-        let chats: Vec<_> = [
-            (2, "Old plan"),
-            (8, "Trip"),
-            (9, "New Plan"),
-            (7, "Week plan"),
-            (1, "Linked plan"),
-        ]
-        .into_iter()
-        .map(|(day, title)| {
-            let LocalResult::Single(date) = Local.with_ymd_and_hms(2026, 12, day, 12, 0, 0) else {
-                panic!("Expected an unambiguous local noon");
-            };
-            ChatSummary {
-                id: day.to_string(),
-                title: title.into(),
-                created_at: date.to_rfc3339(),
-                updated_at: date.to_rfc3339(),
-                archived_at: None,
-                snoozed_until: None,
-            }
-        })
-        .collect();
-        let actual: Vec<_> = groups(&chats, "  PLAN ", today)
-            .into_iter()
-            .map(|group| {
-                (
-                    group.title,
-                    group
-                        .chats
-                        .into_iter()
-                        .map(|chat| chat.id.as_str())
-                        .collect::<Vec<_>>(),
-                )
-            })
-            .collect();
-        assert_eq!(
-            actual,
-            [
-                ("Today".into(), vec!["9"]),
-                ("Earlier This Week".into(), vec!["7"]),
-                ("Last Week".into(), vec!["2", "1"])
-            ]
-        );
-        assert!(groups(&chats, "missing", today).is_empty());
     }
 }

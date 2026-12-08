@@ -163,10 +163,7 @@ fn x11_desktop(read_pointer: bool) -> Option<(Option<Point<Pixels>>, Option<Boun
         connection::Connection,
         protocol::xproto::{AtomEnum, ConnectionExt},
     };
-    if std::env::var_os("WAYLAND_DISPLAY").is_some()
-        || std::env::var_os("WAYLAND_SOCKET").is_some()
-        || std::env::var("XDG_SESSION_TYPE").is_ok_and(|kind| kind == "wayland")
-    {
+    if !x11_session() {
         return None;
     }
     let (connection, screen) = x11rb::connect(None).ok()?;
@@ -235,6 +232,13 @@ fn x11_desktop(read_pointer: bool) -> Option<(Option<Point<Pixels>>, Option<Boun
 }
 
 #[cfg(target_os = "linux")]
+fn x11_session() -> bool {
+    std::env::var_os("WAYLAND_DISPLAY").is_none()
+        && std::env::var_os("WAYLAND_SOCKET").is_none()
+        && !std::env::var("XDG_SESSION_TYPE").is_ok_and(|kind| kind == "wayland")
+}
+
+#[cfg(target_os = "linux")]
 pub(super) fn set_x11_hints() {
     use x11rb::{connection::Connection, protocol::xproto::*, wrapper::ConnectionExt as _};
 
@@ -273,7 +277,12 @@ pub(super) fn set_x11_hints() {
         let atom = |name: &[u8]| -> Result<Atom, Box<dyn std::error::Error>> {
             Ok(connection.intern_atom(false, name)?.reply()?.atom)
         };
-        let root = connection.setup().roots[screen].root;
+        let root = connection
+            .setup()
+            .roots
+            .get(screen)
+            .ok_or_else(|| std::io::Error::other("The X11 display has no screen."))?
+            .root;
         let Some(window) = find(&connection, root, atom(b"_NET_WM_PID")?)? else {
             return Ok(());
         };
@@ -307,7 +316,7 @@ pub(super) fn set_x11_hints() {
     }
 
     if std::env::var_os("DISPLAY").is_some()
-        && std::env::var_os("WAYLAND_DISPLAY").is_none()
+        && x11_session()
         && let Err(error) = apply()
     {
         eprintln!("Could not set AmpleFile Agent taskbar hints: {error}");
