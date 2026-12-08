@@ -12,6 +12,52 @@ pub(super) fn press_control(bus: &zbus::blocking::Connection, label: &str) -> Re
     assert!(success, "action {label}");
     Ok(())
 }
+
+fn click_highlight(window: &str, evidence: &Path, count: &str) -> Result<()> {
+    let mut center = None;
+    wait_until(
+        || {
+            let capture_name = "tour-highlight.png";
+            if capture(window, evidence, capture_name).is_err() {
+                return false;
+            }
+            let Ok(frame) = image::open(evidence.join(capture_name)).map(|img| img.to_rgb8())
+            else {
+                return false;
+            };
+            // Peek through the dimmed tour backdrop for the default accent's
+            // focus ring. The short progress dots don't make a horizontal edge.
+            let mut edges = frame.enumerate_rows().filter_map(|(y, row)| {
+                let mut matches = row.filter(|(_, _, pixel)| pixel.0 == [30, 160, 255]);
+                let left = matches.next()?.0;
+                let right = matches.last()?.0;
+                (right - left >= 80).then_some((y, left, right))
+            });
+            if let Some(top) = edges.next()
+                && let Some(bottom) = edges.last()
+                && bottom.0 - top.0 >= 12
+            {
+                center = Some(((top.1 + top.2) / 2, (top.0 + bottom.0) / 2));
+            }
+            center.is_some()
+        },
+        "the tour's highlighted control",
+    )?;
+    let (x, y) = center.ok_or("Missing tour highlight")?;
+    xd(&[
+        "mousemove",
+        "--window",
+        window,
+        &x.to_string(),
+        &y.to_string(),
+        "click",
+        "--repeat",
+        count,
+        "1",
+    ])?;
+    Ok(())
+}
+
 fn painted(
     window: &str,
     evidence: &Path,
@@ -172,36 +218,9 @@ cat "$2" >"$HOME/reviewed-install-command"
         "real folder was created",
     )?;
     expect("Double-click AmpleFile to open it.")?;
-    // Keep the horizontal edges of the tour highlight outside the text crop.
-    let (x, y) = label_position(&win, evidence, &["AmpleFile"], Some((265, 124, 380, 143)))?;
-    xd(&[
-        "mousemove",
-        "--window",
-        &win,
-        &x.to_string(),
-        &y.to_string(),
-        "click",
-        "--repeat",
-        "2",
-        "1",
-    ])?;
+    click_highlight(&win, evidence, "2")?;
     expect("Click Connect This Folder in Info to give this folder a Worker.")?;
-    let (x, y) = label_position_excluding_suffix(
-        &win,
-        evidence,
-        &["Connect", "This", "Folder"],
-        Some((970, 185, 1276, 620)),
-        Some("to"),
-    )?;
-    xd(&[
-        "mousemove",
-        "--window",
-        &win,
-        &x.to_string(),
-        &y.to_string(),
-        "click",
-        "1",
-    ])?;
+    click_highlight(&win, evidence, "1")?;
     let folder = docs.join("AmpleFile");
     wait_until(
         || {
