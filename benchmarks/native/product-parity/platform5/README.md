@@ -108,3 +108,64 @@ env -u DISPLAY -u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u AT_SPI_BUS_ADDRESS -u DBU
   dbus-run-session -- xvfb-run -a -s '-noreset -screen 0 1280x800x24' \
   /usr/bin/python3 benchmarks/native/product-parity/platform5/file-manager-window.py "$work" native "$PWD"
 ```
+
+## Independent review after merging `47add7dd`
+
+The fixes are in `6f48543d`, `384cd4b3`, `b578b5d9`, `f63863a7`,
+`9fdbaff3` and `7b16986d`. The normal Engine suite launches the private
+GNOME keyring driver. It checks the missing-password case before seeding
+the released record, locks the collection for the locked-keyring case,
+and uses two whole-profile copies to verify independence through Engine.
+The driver checks that a read of a path-derived credential leaves the
+marker and revision unchanged. The fake KWallet exercises credential
+operations and decryption failure with libsecret unavailable. A separate
+run against the real KWallet 6 daemon passed after the fallback preserved
+the result of an attempted decryption.
+
+The identity check ran Core's compiled generator against temporary copies
+of the identity files. It rejected both names for the release smoke app ID
+and a case variant of the release URL scheme. The private MIME tests used
+real `gio` and a fixture `xdg-mime` that modifies Open With before exiting
+with failure or leaving the active default unchanged. Both restored the
+preview's associations and preserved unrelated entries. The isolated
+1280 × 800 preview window turned the integration on and back off, restoring
+Fixture File Manager. The installed 0.4.1 Settings window was observed at
+the same size in a separate disposable session.
+
+The eight complete crate suites passed. After the KWallet follow-up,
+the complete Engine suite and all 34 `harness_protocols` scenarios passed
+again, along with workspace checking and strict backend Clippy. The workspace
+formatter reports inherited differences in seven desktop files. The
+reviewed files match the formatter. Cargo reports the existing
+`proc-macro-error2` future-incompatibility notice.
+
+The [reviewed package record](review-packages.json) covers a clean source
+build after the review. The desktop and document reader were linked
+using cached Ubuntu 24.04 tooling. The index and Wayland helpers came
+from the offline build cache. Verification extracted each artifact and
+checked the payload against the bundle manifest. The RPM metadata includes
+Artistic-2.0 and the other bundled runtime terms. The dependency notice
+contains MIT grants and attributions for crates without license files.
+The source archive, build record, source record and all three installers
+passed `sha256sum -c SHA256SUMS`. The extracted DEB command ran under
+Ubuntu and printed `AmpleFile 0.1.0`.
+
+### Additional review commands
+
+The formatting, workspace check, strict Clippy, eight-crate test and build
+commands above were rerun for this review.
+
+```sh
+cargo test --locked --offline -j 2 --no-fail-fast -p amplefile-engine
+TMPDIR=/tmp bash benchmarks/native/engine/qualify-image-keyring.sh --kwallet6-fixture "$engine_test"
+python3 benchmarks/native/product-parity/platform5/check-identity.py "$identity_build_script"
+TMPDIR=/tmp bash benchmarks/native/product-parity/settings/run.sh release
+cargo rustc --locked --offline -j 2 -p amplefile-desktop --bin amplefile-desktop -- -C linker="$review/ubuntu-linker"
+cargo rustc --locked --offline -j 2 -p amplefile-core --features document-reader --bin amplefile-document-reader -- -C linker="$review/ubuntu-linker"
+target/debug/examples/local_candidate "$review/bin" /opt/AmpleFile/resources/index-model "$review/bundles" /opt/AmpleFile/resources/engine
+"$review/ubuntu-run" "$PWD/target/debug/examples/local_linux_package" deb "$bundle" "$out"
+target/debug/examples/local_rpm "$bundle" "$out"
+target/debug/examples/local_linux_package appimage "$bundle" "$out" "$runtime/runtimes/runtime-x64"
+python3 packaging/native/record-linux-release.py "$bundle" "$review/release" "$out"/*.rpm "$out"/*.deb "$out"/*.AppImage
+(cd "$review/release" && sha256sum -c SHA256SUMS)
+```

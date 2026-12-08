@@ -44,7 +44,7 @@ that the same Engine session could still use its recovered key. KDE 4 and a
 standalone KDE 5 daemon were unavailable for live tests. The tests did not
 launch an installed AmpleFile or call an image provider.
 
-The RPM spec declares `libsecret`, verified by `rpm -qp --requires` on an
-RPM assembled from that spec and a metadata fixture. The DEB control generator
-includes `libsecret-1-0`. This machine lacked `dpkg-deb` for verification
-against a built package.
+The reviewed RPM and DEB both declare libsecret and recommend GNOME
+Keyring. The package verifier checked these relationships against the
+built package metadata. The extracted DEB command ran in Ubuntu 24.04.
+[Platform5 package verification](../platform5/review-packages.json)
