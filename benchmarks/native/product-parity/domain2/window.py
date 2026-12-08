@@ -154,11 +154,14 @@ def answer_in_composer(cli, profile, scope, task):
 def window_deletions(cli, work, profile, folder, scope, start_worker):
     inbox = folder / "Inbox"
     notes = folder / "notes.txt"
-    link_a, link_b = folder / "z-link-a", folder / "z-link-b"
+    large, link = folder / "z-large.txt", folder / "z-link"
+    large_size = 101 * 1024 * 1024
     notes.chmod(0o600)
     (inbox / "outline.md").write_text("Recover this outline.\n")
-    for link in (link_a, link_b):
-        link.symlink_to("notes.txt")
+    with large.open("wb") as file:
+        file.write(b"Keep these bytes.\n")
+        file.truncate(large_size)
+    link.symlink_to("notes.txt")
     time.sleep(0.6)
     click(308, 134)
     keys("Shift_L+Down", "Delete")
@@ -184,7 +187,7 @@ def window_deletions(cli, work, profile, folder, scope, start_worker):
     time.sleep(0.5)
     click(308, 186)
     keys("Shift_L+Down", "Delete")
-    wait_for(lambda: not link_a.is_symlink() and not link_b.is_symlink(), "the window's link deletes")
+    wait_for(lambda: not large.exists() and not link.is_symlink(), "the two Recently Deleted moves")
     wait_for(lambda: sum(row["command"] == "files.trash" and row["outcome"] == "ok"
                          for row in saved_acts(profile)) == 2, "both completed window deletions")
     entries = cli("recently-deleted", "list")["entries"]
@@ -193,10 +196,12 @@ def window_deletions(cli, work, profile, folder, scope, start_worker):
         row = cli("receipts", "show", "--id", entry["receiptId"])["receipt"]
         assert row["undoRef"] == {"kind": "recently-deleted-entry", "value": entry["id"]}
     task = start_worker()
-    restore = next(entry for entry in entries if entry["name"] == link_a.name)
+    restore = next(entry for entry in entries if entry["name"] == large.name)
     result = cli("recently-deleted", "restore", "--entry", restore["id"])
-    assert result["restored"]["path"] == link_a.name
-    assert link_a.readlink() == Path("notes.txt")
+    assert result["restored"]["path"] == large.name
+    assert large.stat().st_size == large_size
+    with large.open("rb") as file:
+        assert file.readline() == b"Keep these bytes.\n"
     assert cli("chat", "status", "--connected-folder", scope, "--task", task)["task"]["state"] == "running"
 
     keys("Control_L+comma")
