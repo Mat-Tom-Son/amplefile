@@ -63,21 +63,21 @@ pub enum Command {
     },
     EngineOperation {
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        parent: Option<Uuid>,
+        parent: Option<String>,
         id: Uuid,
         selector: Option<String>,
         op: amplefile_engine::EngineOperation,
     },
     Management {
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        parent: Option<Uuid>,
+        parent: Option<String>,
         id: Uuid,
         surface: Surface,
         act: crate::ManagementAct,
     },
     Conversation {
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        parent: Option<Uuid>,
+        parent: Option<String>,
         id: Uuid,
         selector: Option<String>,
         act: crate::ConversationAct,
@@ -149,7 +149,7 @@ pub enum Command {
     },
     FolderAct {
         #[serde(default)]
-        parent: Option<Uuid>,
+        parent: Option<String>,
         id: Uuid,
         selector: String,
         act: crate::FolderAct,
@@ -164,7 +164,7 @@ pub enum Command {
     },
     Register {
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        parent: Option<Uuid>,
+        parent: Option<String>,
         id: Uuid,
         folder: PathBuf,
         surface: Surface,

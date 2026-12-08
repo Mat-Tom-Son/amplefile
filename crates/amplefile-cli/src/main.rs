@@ -112,7 +112,7 @@ impl ReceiptId {
 #[derive(Args)]
 struct Scoped {
     #[arg(long)]
-    parent_task: Option<Uuid>,
+    parent_task: Option<String>,
     #[arg(long)]
     connected_folder: String,
     #[command(flatten)]
@@ -124,7 +124,7 @@ enum ConnectedFolders {
     Appearance(Appearance),
     Create {
         #[arg(long)]
-        parent_task: Option<Uuid>,
+        parent_task: Option<String>,
         #[arg(long)]
         name: String,
         #[command(flatten)]
@@ -145,7 +145,7 @@ enum ConnectedFolders {
     List(OptionalScope),
     Register {
         #[arg(long)]
-        parent_task: Option<Uuid>,
+        parent_task: Option<String>,
         #[arg(long)]
         path: PathBuf,
         #[command(flatten)]
@@ -456,13 +456,10 @@ fn read(command: &'static str, root: &Path, scope: OptionalScope) -> io::Result<
 fn perform(root: &Path, scope: Scoped, act: FolderAct) -> io::Result<Output> {
     let id = scope.receipt.get();
     let name = act.name();
-    let data = client(root)?.act_for(
-        id,
-        &scope.connected_folder,
-        act,
-        Surface::Cli,
-        scope.parent_task,
-    )?;
+    if scope.parent_task.is_some() && matches!(name, "connected-folders.role.show" | "connected-folders.worker.show" | "chats.list" | "history.list" | "history.versions" | "history.read" | "history.diff" | "search") {
+        return Err(invalid(&format!("--parent-task cannot be used with '{}'.", name.replace('.', " "))));
+    }
+    let data = client(root)?.with_parent(scope.parent_task).act(id, &scope.connected_folder, act, Surface::Cli)?;
     Ok(Output::act(name, id, data))
 }
 fn read_prompt(path: PathBuf) -> io::Result<String> {

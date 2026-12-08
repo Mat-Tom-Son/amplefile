@@ -25,7 +25,7 @@ pub struct JobId {
 pub enum Jobs {
     Start {
         #[arg(long)]
-        parent_task: Option<Uuid>,
+        parent_task: Option<String>,
         #[command(flatten)]
         scope: Scope,
         #[arg(long)]
@@ -76,7 +76,7 @@ pub enum Jobs {
         #[command(flatten)]
         job: JobId,
         #[arg(long)]
-        parent_task: Option<Uuid>,
+        parent_task: Option<String>,
     },
     Input {
         #[command(flatten)]
@@ -123,7 +123,7 @@ pub struct Checklist {
 fn run(root: &Path, scope: Scope, op: Op) -> io::Result<Output> {
     run_for(root, scope, op, None)
 }
-fn run_for(root: &Path, scope: Scope, op: Op, parent: Option<Uuid>) -> io::Result<Output> {
+fn run_for(root: &Path, scope: Scope, op: Op, parent: Option<String>) -> io::Result<Output> {
     let id = scope.receipt.get();
     let name = op.name();
     let data = client(root)?.with_parent(parent).engine_operation(id, scope.connected_folder.as_deref(), op)?;
@@ -141,7 +141,7 @@ pub fn checklist(root: &Path, value: Checklist) -> io::Result<Output> {
 }
 pub fn jobs(root: &Path, action: Jobs) -> io::Result<Output> {
     let parent = match &action {
-        Jobs::Start { parent_task, .. } | Jobs::Stop { parent_task, .. } => *parent_task,
+        Jobs::Start { parent_task, .. } | Jobs::Stop { parent_task, .. } => parent_task.clone(),
         _ => None,
     };
     let (scope, op) = match action {
@@ -208,12 +208,12 @@ pub fn jobs(root: &Path, action: Jobs) -> io::Result<Output> {
         ),
         Jobs::Stop {
             job: id,
-            parent_task,
+            parent_task: _,
         } => (
             id.scope,
             Op::JobStop {
                 job: id.job,
-                parent: parent_task,
+                parent: None,
             },
         ),
         Jobs::Input {

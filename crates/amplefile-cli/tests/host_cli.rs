@@ -2,7 +2,7 @@ use amplefile_host::HostClient;
 use serde_json::Value;
 use std::{
     env, fs, io,
-    os::unix::fs::DirBuilderExt,
+    os::unix::fs::{DirBuilderExt, PermissionsExt},
     path::PathBuf,
     process::{Child, Command, Output, Stdio},
     thread,
@@ -30,6 +30,7 @@ impl Profile {
             .mode(0o700)
             .create(profile.state.join("cli/receipts"))?;
         fs::create_dir(profile.scratch.join("home"))?;
+        fs::create_dir(profile.scratch.join("bin"))?;
         Ok(profile)
     }
 
@@ -38,6 +39,11 @@ impl Profile {
         command
             .current_dir(&self.scratch)
             .env("HOME", self.scratch.join("home"))
+            .env(
+                "PATH",
+                env::join_paths([self.scratch.join("bin"), "/usr/bin".into()]).unwrap(),
+            )
+            .env("AMPLEFILE_TEST_PI_GATES", &self.scratch)
             .env("XDG_RUNTIME_DIR", &self.scratch)
             .env("XDG_CONFIG_HOME", self.scratch.join("home/config"))
             .env("XDG_DATA_HOME", self.scratch.join("home/data"))
@@ -65,6 +71,40 @@ impl Profile {
         }
     }
 
+    fn stop(&mut self) -> io::Result<()> {
+        if let Some(mut process) = self.process.take() {
+            let graceful = HostClient::connect(&self.state)
+                .and_then(|host| host.shutdown())
+                .is_ok();
+            if !graceful {
+                process.kill()?;
+            }
+            process.wait()?;
+        }
+        Ok(())
+    }
+
+    fn pi(&self) -> io::Result<()> {
+        let path = self.scratch.join("bin/pi");
+        fs::write(&path, include_str!("fixtures/pi"))?;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700))
+    }
+
+    fn wait_for_gate(&self, gate: &str) -> io::Result<()> {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while !self.scratch.join(gate).exists() {
+            if Instant::now() >= deadline {
+                return Err(io::Error::other(format!("Pi never signalled {gate}.")));
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        Ok(())
+    }
+
+    fn receipt(&self, id: &str) -> io::Result<Value> {
+        self.success(&["receipts", "show", "--id", id])
+    }
+
     fn cli(&self, args: &[&str]) -> io::Result<Output> {
         self.command(env!("CARGO_BIN_EXE_amplefile"))
             .args(args)
@@ -85,17 +125,28 @@ impl Profile {
 
 impl Drop for Profile {
     fn drop(&mut self) {
-        if let Some(mut process) = self.process.take() {
-            let graceful = HostClient::connect(&self.state)
-                .and_then(|host| host.shutdown())
-                .is_ok();
-            if !graceful {
-                let _ = process.kill();
-            }
-            let _ = process.wait();
-        }
+        let _ = self.stop();
         let _ = fs::remove_dir_all(&self.scratch);
     }
+}
+
+fn field<'a>(value: &'a Value, key: &str) -> &'a str {
+    value[key]
+        .as_str()
+        .unwrap_or_else(|| panic!("Missing {key}: {value}"))
+}
+
+fn cli_error(output: Output, exit: i32, code: &str) -> Value {
+    assert_eq!(
+        output.status.code(),
+        Some(exit),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let body: Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(body["error"]["code"], code);
+    body
 }
 
 #[test]
@@ -141,5 +192,844 @@ fn cli_opens_and_reads_release_receipts() -> io::Result<()> {
             );
         }
     }
+    Ok(())
+}
+
+const STALE_PARENT: &str =
+    "The AmpleFile Agent request named by --parent-task is no longer active.";
+
+#[test]
+fn released_parent_flags_reach_host_admission() -> io::Result<()> {
+    let mut profile = Profile::new()?;
+    profile.start()?;
+    let task = "11111111-2222-4333-8444-555555555555";
+    let cases: &[&[&str]] = &[
+        &["connected-folders", "create", "--name", "Example"],
+        &["connected-folders", "register", "--path", "/Example"],
+        &[
+            "connected-folders",
+            "rename",
+            "--connected-folder",
+            "Example",
+            "--name",
+            "Renamed",
+        ],
+        &[
+            "connected-folders",
+            "unregister",
+            "--connected-folder",
+            "Example",
+        ],
+        &[
+            "connected-folders",
+            "delete",
+            "--connected-folder",
+            "Example",
+        ],
+        &[
+            "connected-folders",
+            "appearance",
+            "apply",
+            "--connected-folder",
+            "Example",
+            "--proposal",
+            "proposal.json",
+        ],
+        &[
+            "connected-folders",
+            "appearance",
+            "reset",
+            "--connected-folder",
+            "Example",
+        ],
+        &[
+            "connected-folders",
+            "appearance",
+            "undo",
+            "--connected-folder",
+            "Example",
+        ],
+        &[
+            "connected-folders",
+            "role",
+            "set",
+            "--connected-folder",
+            "Example",
+            "--purpose",
+            "Notes",
+        ],
+        &[
+            "connected-folders",
+            "role",
+            "clear",
+            "--connected-folder",
+            "Example",
+        ],
+        &[
+            "connected-folders",
+            "worker",
+            "model",
+            "--connected-folder",
+            "Example",
+            "--provider",
+            "pi",
+            "--model",
+            "test/model",
+        ],
+        &[
+            "connected-folders",
+            "worker",
+            "instructions",
+            "--connected-folder",
+            "Example",
+            "--instructions",
+            "Use Markdown",
+        ],
+        &[
+            "chat",
+            "send",
+            "--connected-folder",
+            "Example",
+            "--new",
+            "--message",
+            "hello",
+        ],
+        &[
+            "chat",
+            "status",
+            "--connected-folder",
+            "Example",
+            "--task",
+            task,
+        ],
+        &[
+            "chat",
+            "result",
+            "--connected-folder",
+            "Example",
+            "--task",
+            task,
+        ],
+        &[
+            "chat",
+            "wait",
+            "--connected-folder",
+            "Example",
+            "--task",
+            task,
+        ],
+        &[
+            "chat",
+            "report",
+            "--connected-folder",
+            "Example",
+            "--task",
+            task,
+            "--summary",
+            "Done",
+        ],
+        &[
+            "chat",
+            "ask",
+            "--connected-folder",
+            "Example",
+            "--task",
+            task,
+            "--question",
+            "Ready?",
+        ],
+        &[
+            "chat",
+            "answer",
+            "--connected-folder",
+            "Example",
+            "--question",
+            "question",
+            "--answer",
+            "Yes",
+        ],
+        &[
+            "chat",
+            "handoff",
+            "--connected-folder",
+            "Example",
+            "--task",
+            task,
+            "--to-connected-folder",
+            "Other",
+            "--message",
+            "Continue",
+        ],
+        &[
+            "chat",
+            "steer",
+            "--connected-folder",
+            "Example",
+            "--target-task",
+            task,
+            "--message",
+            "Continue",
+        ],
+        &[
+            "chat",
+            "rename",
+            "--connected-folder",
+            "Example",
+            "--conversation",
+            "chat",
+            "--title",
+            "Title",
+        ],
+        &[
+            "chat",
+            "snooze",
+            "--connected-folder",
+            "Example",
+            "--conversation",
+            "chat",
+            "--until",
+            "2027-01-01T12:00:00Z",
+        ],
+        &[
+            "chat",
+            "archive",
+            "--connected-folder",
+            "Example",
+            "--conversation",
+            "chat",
+        ],
+        &[
+            "chat",
+            "resume",
+            "--connected-folder",
+            "Example",
+            "--conversation",
+            "chat",
+        ],
+        &[
+            "chat",
+            "compact",
+            "--connected-folder",
+            "Example",
+            "--conversation",
+            "chat",
+        ],
+        &[
+            "chat",
+            "copy",
+            "--connected-folder",
+            "Example",
+            "--conversation",
+            "chat",
+        ],
+        &["agent", "status", "--task", task],
+        &["agent", "result", "--task", task],
+        &["agent", "wait", "--task", task],
+        &["agent", "ask", "--task", task, "--question", "Ready?"],
+        &[
+            "agent",
+            "answer",
+            "--question",
+            "question",
+            "--answer",
+            "Yes",
+        ],
+        &[
+            "files",
+            "add",
+            "--connected-folder",
+            "Example",
+            "--from",
+            "notes.txt",
+        ],
+        &[
+            "files",
+            "move",
+            "--connected-folder",
+            "Example",
+            "--path",
+            "notes.txt",
+            "--to",
+            "new",
+        ],
+        &[
+            "files",
+            "rename",
+            "--connected-folder",
+            "Example",
+            "--path",
+            "notes.txt",
+            "--name",
+            "new.txt",
+        ],
+        &[
+            "files",
+            "delete",
+            "--connected-folder",
+            "Example",
+            "--path",
+            "notes.txt",
+        ],
+        &[
+            "files",
+            "mkdir",
+            "--connected-folder",
+            "Example",
+            "--path",
+            "new",
+        ],
+        &[
+            "files",
+            "create",
+            "--connected-folder",
+            "Example",
+            "--path",
+            "notes.txt",
+        ],
+        &["history", "save", "--connected-folder", "Example"],
+        &[
+            "history",
+            "restore",
+            "--connected-folder",
+            "Example",
+            "--checkpoint",
+            "first",
+        ],
+        &[
+            "history",
+            "restore-file",
+            "--connected-folder",
+            "Example",
+            "--path",
+            "notes.txt",
+            "--version",
+            "one",
+        ],
+        &["automations", "enable", "--proposal", "proposal.json"],
+        &["automations", "run", "--automation", "example"],
+        &["automations", "stop", "--automation", "example"],
+        &["automations", "disable", "--automation", "example"],
+        &["automations", "delete", "--automation", "example"],
+        &["recently-deleted", "restore", "--entry", "entry"],
+        &[
+            "jobs",
+            "start",
+            "--connected-folder",
+            "Example",
+            "--task",
+            task,
+            "--command",
+            "true",
+        ],
+        &[
+            "jobs",
+            "stop",
+            "--connected-folder",
+            "Example",
+            "--job",
+            "job",
+        ],
+    ];
+    for args in cases {
+        let mut argv = args.to_vec();
+        argv.extend(["--parent-task", "task-unknown"]);
+        let error = cli_error(profile.cli(&argv)?, 5, "conflict");
+        assert_eq!(error["error"]["message"], STALE_PARENT, "{argv:?}");
+        let receipt = profile.receipt(field(&error, "receiptId"))?;
+        assert_eq!(receipt["state"], "rejected", "{argv:?}");
+        assert_eq!(
+            receipt["receipt"]["parentTaskId"], "task-unknown",
+            "{argv:?}"
+        );
+    }
+    for args in [
+        vec!["connected-folders", "role", "show"],
+        vec!["connected-folders", "worker", "show"],
+        vec!["chats", "list"],
+        vec!["history", "list"],
+        vec!["history", "versions", "--path", "notes.txt"],
+        vec![
+            "history",
+            "read",
+            "--path",
+            "notes.txt",
+            "--checkpoint",
+            "first",
+        ],
+        vec![
+            "history",
+            "diff",
+            "--path",
+            "notes.txt",
+            "--from-checkpoint",
+            "first",
+        ],
+        vec!["search", "--query", "text"],
+    ] {
+        let mut argv = args;
+        argv.extend(["--connected-folder", "Example", "--parent-task", task]);
+        cli_error(profile.cli(&argv)?, 2, "usage");
+    }
+    Ok(())
+}
+
+#[test]
+fn active_parent_owns_acts_and_child_across_host_restart() -> io::Result<()> {
+    let mut profile = Profile::new()?;
+    profile.pi()?;
+    profile.start()?;
+    let attachment = profile.scratch.join("notes.txt");
+    fs::write(&attachment, "attachment contents")?;
+    let parent = profile.success(&[
+        "agent",
+        "send",
+        "--new",
+        "--harness",
+        "pi",
+        "--model",
+        "test/model",
+        "--message",
+        "Hold parent.",
+        "--attach",
+        attachment.to_str().unwrap(),
+    ])?;
+    let task = field(&parent, "taskId");
+    profile.wait_for_gate("parent.started")?;
+    let create_receipt = Uuid::new_v4().to_string();
+    let create = [
+        "connected-folders",
+        "create",
+        "--name",
+        "New Folder",
+        "--parent-task",
+        task,
+        "--request-id",
+        &create_receipt,
+    ];
+    let created = profile.success(&create)?;
+    assert_eq!(
+        profile.receipt(&create_receipt)?["receipt"]["parentTaskId"],
+        task
+    );
+    let created_id = field(&created["connectedFolder"], "id");
+
+    fs::create_dir(profile.scratch.join("Existing"))?;
+    let registered = profile.success(&[
+        "connected-folders",
+        "register",
+        "--path",
+        profile.scratch.join("Existing").to_str().unwrap(),
+        "--parent-task",
+        task,
+    ])?;
+    let registered_id = field(&registered["connectedFolder"], "id");
+    let copied = profile.success(&[
+        "files",
+        "add",
+        "--connected-folder",
+        registered_id,
+        "--from",
+        attachment.to_str().unwrap(),
+        "--parent-task",
+        task,
+    ])?;
+    assert_eq!(copied["copied"], serde_json::json!(["notes.txt"]));
+    assert_eq!(
+        fs::read_to_string(profile.scratch.join("Existing/notes.txt"))?,
+        "attachment contents"
+    );
+    let child_receipt = Uuid::new_v4().to_string();
+    let mut send = vec![
+        "chat",
+        "send",
+        "--connected-folder",
+        registered_id,
+        "--new",
+        "--harness",
+        "pi",
+        "--model",
+        "test/model",
+        "--message",
+        "Hold child.",
+        "--parent-task",
+        task,
+        "--request-id",
+        &child_receipt,
+    ];
+    let child = profile.success(&send)?;
+    let child_task = field(&child, "taskId");
+    profile.wait_for_gate("child.started")?;
+    let status = profile.success(&["agent", "status", "--task", task, "--parent-task", task])?;
+    let actions = status["actions"].as_array().unwrap();
+    assert!(actions.iter().any(
+        |a| a["command"] == "connected-folders.create" && a["connectedFolderId"] == created_id
+    ));
+    assert!(
+        actions
+            .iter()
+            .any(|a| a["command"] == "connected-folders.register"
+                && a["connectedFolderId"] == registered_id)
+    );
+    let placement = &status["dispositions"][0];
+    assert_eq!(placement["status"], "placed");
+    assert_eq!(placement["copied"], copied["copied"]);
+    assert_eq!(placement["checkpointId"], copied["checkpointId"]);
+    assert!(actions.iter().any(|a| a["command"] == "files.add" && a["sources"][0] == attachment.to_str().unwrap()));
+    assert!(
+        actions
+            .iter()
+            .any(|a| a["command"] == "chat.send" && a["taskId"] == child_task)
+    );
+
+    let repeated = cli_error(profile.cli(&send)?, 5, "conflict");
+    assert!(
+        field(&repeated["error"], "message")
+            .starts_with("This act request id was already executed (chat send, ok at ")
+    );
+    assert_eq!(
+        profile.receipt(&child_receipt)?["receipt"]["parentTaskId"],
+        task
+    );
+    fs::write(profile.scratch.join("child.release"), "")?;
+    profile.success(&[
+        "chat",
+        "wait",
+        "--connected-folder",
+        registered_id,
+        "--task",
+        child_task,
+        "--parent-task",
+        task,
+        "--timeout",
+        "10",
+    ])?;
+    fs::write(profile.scratch.join("parent.release"), "")?;
+    profile.success(&["agent", "wait", "--task", task, "--timeout", "10"])?;
+
+    profile.stop()?;
+    profile.start()?;
+    let request = profile.success(&["requests", "show", "--request", task])?;
+    assert_eq!(request["request"]["state"], "done");
+    assert_eq!(
+        request["request"]["childRequests"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let persisted_child = &request["request"]["childRequests"][0];
+    assert_eq!(persisted_child["taskId"], child_task);
+    assert_eq!(persisted_child["parentTaskId"], task);
+    assert_eq!(persisted_child["state"], "done");
+    assert_eq!(
+        request["request"]["actions"].as_array().unwrap().len(),
+        actions.len()
+    );
+
+    let replay_after_restart = cli_error(profile.cli(&send)?, 5, "conflict");
+    assert_eq!(replay_after_restart, repeated);
+    let new_id = Uuid::new_v4().to_string();
+    *send.last_mut().unwrap() = &new_id;
+    let stale = cli_error(profile.cli(&send)?, 5, "conflict");
+    assert_eq!(stale["error"]["message"], STALE_PARENT);
+    assert_eq!(profile.receipt(&new_id)?["receipt"]["parentTaskId"], task);
+    Ok(())
+}
+
+fn attributed(profile: &Profile, task: &str, args: &[&str]) -> io::Result<Value> {
+    let id = Uuid::new_v4().to_string();
+    let mut args = args.to_vec();
+    args.extend(["--parent-task", task, "--request-id", &id]);
+    let data = profile.success(&args)?;
+    let receipt = profile.receipt(&id)?;
+    assert_eq!(receipt["state"], "ok", "{args:?}");
+    assert_eq!(receipt["receipt"]["parentTaskId"], task, "{args:?}");
+    Ok(data)
+}
+
+#[test]
+fn live_parent_attributes_collaboration_lifecycle_automations_and_jobs() -> io::Result<()> {
+    let mut profile = Profile::new()?;
+    profile.pi()?;
+    let host = profile.start()?;
+    host.choose_model(
+        None,
+        None,
+        Some(amplefile_engine::ModelChoice {
+            id: amplefile_engine::Harness::Pi,
+            model: "test/model".into(),
+            thinking: None,
+        }),
+    )?;
+    let parent = profile.success(&[
+        "agent",
+        "send",
+        "--new",
+        "--harness",
+        "pi",
+        "--model",
+        "test/model",
+        "--message",
+        "Hold parent.",
+    ])?;
+    let task = field(&parent, "taskId");
+    profile.wait_for_gate("parent.started")?;
+    let first = attributed(
+        &profile,
+        task,
+        &["connected-folders", "create", "--name", "First"],
+    )?;
+    let second = attributed(
+        &profile,
+        task,
+        &["connected-folders", "create", "--name", "Second"],
+    )?;
+    let first = field(&first["connectedFolder"], "id");
+    let second = field(&second["connectedFolder"], "id");
+    let child = attributed(
+        &profile,
+        task,
+        &[
+            "chat",
+            "send",
+            "--connected-folder",
+            first,
+            "--new",
+            "--harness",
+            "pi",
+            "--model",
+            "test/model",
+            "--message",
+            "Hold child.",
+        ],
+    )?;
+    let child_task = field(&child, "taskId");
+    profile.wait_for_gate("child.started")?;
+    attributed(
+        &profile,
+        task,
+        &[
+            "chat",
+            "steer",
+            "--connected-folder",
+            first,
+            "--target-task",
+            child_task,
+            "--message",
+            "Add detail.",
+        ],
+    )?;
+    attributed(
+        &profile,
+        task,
+        &[
+            "chat",
+            "report",
+            "--connected-folder",
+            first,
+            "--task",
+            child_task,
+            "--summary",
+            "Notes ready.",
+        ],
+    )?;
+    let job = attributed(
+        &profile,
+        task,
+        &[
+            "jobs",
+            "start",
+            "--connected-folder",
+            first,
+            "--task",
+            child_task,
+            "--command",
+            "true",
+        ],
+    )?;
+    attributed(
+        &profile,
+        task,
+        &[
+            "jobs",
+            "stop",
+            "--connected-folder",
+            first,
+            "--job",
+            field(&job["job"], "jobId"),
+        ],
+    )?;
+    let handoff = attributed(
+        &profile,
+        task,
+        &[
+            "chat",
+            "handoff",
+            "--connected-folder",
+            first,
+            "--task",
+            child_task,
+            "--to-connected-folder",
+            second,
+            "--message",
+            "Review the notes.",
+        ],
+    )?;
+    profile.success(&[
+        "chat",
+        "wait",
+        "--connected-folder",
+        second,
+        "--task",
+        field(&handoff, "taskId"),
+        "--timeout",
+        "10",
+    ])?;
+    let ask = attributed(
+        &profile,
+        task,
+        &[
+            "chat",
+            "ask",
+            "--connected-folder",
+            first,
+            "--task",
+            child_task,
+            "--asynchronous",
+            "--question",
+            "Use the shorter draft?",
+        ],
+    )?;
+    attributed(
+        &profile,
+        task,
+        &[
+            "chat",
+            "answer",
+            "--connected-folder",
+            first,
+            "--question",
+            field(&ask["question"], "questionId"),
+            "--answer",
+            "Yes",
+        ],
+    )?;
+    let ask = attributed(
+        &profile,
+        task,
+        &[
+            "agent",
+            "ask",
+            "--task",
+            task,
+            "--asynchronous",
+            "--question",
+            "File the notes?",
+        ],
+    )?;
+    attributed(
+        &profile,
+        task,
+        &[
+            "agent",
+            "answer",
+            "--question",
+            field(&ask["question"], "questionId"),
+            "--answer",
+            "Yes",
+        ],
+    )?;
+
+    let lifecycle = profile.success(&[
+        "chat",
+        "send",
+        "--connected-folder",
+        second,
+        "--new",
+        "--harness",
+        "pi",
+        "--model",
+        "test/model",
+        "--message",
+        "A settled Chat for lifecycle changes.",
+    ])?;
+    let chat = field(&lifecycle, "conversationId");
+    profile.success(&[
+        "chat",
+        "wait",
+        "--connected-folder",
+        second,
+        "--task",
+        field(&lifecycle, "taskId"),
+        "--timeout",
+        "10",
+    ])?;
+    for (verb, extra) in [
+        ("rename", &["--title", "New title"][..]),
+        ("snooze", &["--until", "2030-01-01T00:00:00Z"]),
+        ("archive", &[]),
+        ("resume", &[]),
+        ("compact", &[]),
+    ] {
+        let mut args = vec![
+            "chat",
+            verb,
+            "--connected-folder",
+            second,
+            "--conversation",
+            chat,
+        ];
+        args.extend(extra);
+        attributed(&profile, task, &args)?;
+    }
+
+    let file = profile.scratch.join("automation.json");
+    let automation_id = "automation-12345678";
+    fs::write(
+        &file,
+        serde_json::to_vec(&serde_json::json!({
+            "kind":"amplefile.automation","version":6,"id":automation_id,
+            "createdBy":"human","createdAt":"2026-01-01T00:00:00.000Z","title":"Test run",
+            "trigger":{"kind":"manual"},"steps":[
+              {"kind":"chat","id":"run","connectedFolder":second,"message":"Hold automation.","model":{"provider":"pi","id":"test/model"}}
+            ]
+        }))?,
+    )?;
+    attributed(
+        &profile,
+        task,
+        &[
+            "automations",
+            "enable",
+            "--proposal",
+            file.to_str().unwrap(),
+        ],
+    )?;
+    let run = attributed(
+        &profile,
+        task,
+        &["automations", "run", "--automation", automation_id],
+    )?;
+    profile.wait_for_gate("automation.started")?;
+    attributed(
+        &profile,
+        task,
+        &["automations", "stop", "--automation", automation_id],
+    )?;
+    attributed(
+        &profile,
+        task,
+        &["automations", "disable", "--automation", automation_id],
+    )?;
+    let waited = profile.cli(&[
+        "automations", "wait", "--automation", automation_id,
+        "--run", field(&run["run"], "runId"), "--timeout", "10",
+    ])?;
+    assert_eq!(serde_json::from_slice::<Value>(&waited.stdout)?["data"]["run"]["state"], "settled");
+    attributed(
+        &profile,
+        task,
+        &["automations", "delete", "--automation", automation_id],
+    )?;
     Ok(())
 }

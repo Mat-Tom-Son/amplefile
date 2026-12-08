@@ -69,12 +69,12 @@ pub enum Chat {
         #[arg(long)]
         task: Option<Uuid>,
         #[arg(long)]
-        parent_task: Option<Uuid>,
+        parent_task: Option<String>,
     },
     Create(Scope),
     Compact {
         #[arg(long)]
-        parent_task: Option<Uuid>,
+        parent_task: Option<String>,
         #[command(flatten)]
         scope: Scope,
         #[arg(long)]
@@ -82,7 +82,7 @@ pub enum Chat {
     },
     Rename {
         #[arg(long)]
-        parent_task: Option<Uuid>,
+        parent_task: Option<String>,
         #[command(flatten)]
         scope: Scope,
         #[arg(long)]
@@ -92,7 +92,7 @@ pub enum Chat {
     },
     Snooze {
         #[arg(long)]
-        parent_task: Option<Uuid>,
+        parent_task: Option<String>,
         #[command(flatten)]
         scope: Scope,
         #[arg(long)]
@@ -102,7 +102,7 @@ pub enum Chat {
     },
     Archive {
         #[arg(long)]
-        parent_task: Option<Uuid>,
+        parent_task: Option<String>,
         #[command(flatten)]
         scope: Scope,
         #[arg(long)]
@@ -110,7 +110,7 @@ pub enum Chat {
     },
     Resume {
         #[arg(long)]
-        parent_task: Option<Uuid>,
+        parent_task: Option<String>,
         #[command(flatten)]
         scope: Scope,
         #[arg(long)]
@@ -119,7 +119,7 @@ pub enum Chat {
     List(Scope),
     Steer {
         #[arg(long)]
-        parent_task: Option<Uuid>,
+        parent_task: Option<String>,
         #[command(flatten)]
         scope: Scope,
         #[arg(long)]
@@ -145,7 +145,7 @@ pub enum Chat {
         #[arg(long)]
         model: Option<String>,
         #[arg(long)]
-        parent_task: Option<Uuid>,
+        parent_task: Option<String>,
     },
     Status {
         #[command(flatten)]
@@ -179,7 +179,7 @@ pub enum Chat {
     },
     Ask {
         #[arg(long)]
-        parent_task: Option<Uuid>,
+        parent_task: Option<String>,
         #[arg(long)]
         asynchronous: bool,
         #[command(flatten)]
@@ -195,7 +195,7 @@ pub enum Chat {
     },
     Answer {
         #[arg(long)]
-        parent_task: Option<Uuid>,
+        parent_task: Option<String>,
         #[command(flatten)]
         scope: Scope,
         #[arg(long)]
@@ -205,7 +205,7 @@ pub enum Chat {
     },
     Report {
         #[arg(long)]
-        parent_task: Option<Uuid>,
+        parent_task: Option<String>,
         #[command(flatten)]
         scope: Scope,
         #[arg(long)]
@@ -221,7 +221,7 @@ pub enum Chat {
     },
     Handoff {
         #[arg(long)]
-        parent_task: Option<Uuid>,
+        parent_task: Option<String>,
         #[arg(long = "file")]
         files: Vec<String>,
         #[command(flatten)]
@@ -298,7 +298,7 @@ pub enum Agent {
     },
     Ask {
         #[arg(long)]
-        parent_task: Option<Uuid>,
+        parent_task: Option<String>,
         #[arg(long)]
         asynchronous: bool,
         #[command(flatten)]
@@ -314,7 +314,7 @@ pub enum Agent {
     },
     Answer {
         #[arg(long)]
-        parent_task: Option<Uuid>,
+        parent_task: Option<String>,
         #[command(flatten)]
         receipt: ReceiptId,
         #[arg(long)]
@@ -446,7 +446,7 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
         | Chat::Handoff { parent_task, .. }
         | Chat::Send { parent_task, .. }
         | Chat::Copy { parent_task, .. }
-        => *parent_task,
+        => parent_task.clone(),
         _ => None,
     };
     let edit = |scope: Scope, edit: amplefile_host::ChatEdit| {
@@ -456,7 +456,7 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
             ));
         }
         let scope = super::Scoped {
-            parent_task: parent,
+            parent_task: parent.clone(),
             connected_folder: scope
                 .connected_folder
                 .ok_or_else(|| invalid("Provide --connected-folder."))?,
@@ -476,7 +476,7 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
             message,
             message_file,
             task,
-            parent_task,
+            parent_task: _,
         } => {
             let prompt = match message_file {
                 Some(file) => Some(read_prompt(file)?),
@@ -489,7 +489,7 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
                     title,
                     prompt,
                     caller: task,
-                    agent_parent: parent_task,
+                    agent_parent: None,
                 },
             )
         }
@@ -586,7 +586,7 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
             prompt,
             harness,
             model,
-            parent_task,
+            parent_task: _,
             ..
         } => (
             scope,
@@ -597,7 +597,7 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
                 prompt: prompt.read()?,
                 harness,
                 model,
-                parent: parent_task,
+                parent: None,
             },
         ),
         Chat::Status { scope, target } => (scope, ConversationAct::Status(target.select())),

@@ -20,7 +20,7 @@ pub struct AttributedAutomation {
     #[command(flatten)]
     target: AutomationId,
     #[arg(long)]
-    parent_task: Option<Uuid>,
+    parent_task: Option<String>,
 }
 #[derive(Subcommand)]
 pub enum Automations {
@@ -29,7 +29,7 @@ pub enum Automations {
     Show(AutomationId),
     Enable {
         #[arg(long)]
-        parent_task: Option<Uuid>,
+        parent_task: Option<String>,
         #[arg(long)]
         proposal: PathBuf,
         #[command(flatten)]
@@ -71,7 +71,7 @@ pub enum RecentlyDeleted {
     List(ReceiptId),
     Restore {
         #[arg(long)]
-        parent_task: Option<Uuid>,
+        parent_task: Option<String>,
         #[arg(long)]
         entry: String,
         #[command(flatten)]
@@ -81,7 +81,7 @@ pub enum RecentlyDeleted {
 pub(super) fn perform(root: &Path, receipt: ReceiptId, act: ManagementAct) -> io::Result<Output> {
     perform_for(root, receipt, act, None)
 }
-fn perform_for(root: &Path, receipt: ReceiptId, act: ManagementAct, parent: Option<Uuid>) -> io::Result<Output> {
+fn perform_for(root: &Path, receipt: ReceiptId, act: ManagementAct, parent: Option<String>) -> io::Result<Output> {
     let id = receipt.get();
     let name = act.name();
     Ok(Output::act(
@@ -91,7 +91,7 @@ fn perform_for(root: &Path, receipt: ReceiptId, act: ManagementAct, parent: Opti
     ))
 }
 pub fn recently_deleted(root: &Path, action: RecentlyDeleted) -> io::Result<Output> {
-    let parent = match &action { RecentlyDeleted::Restore { parent_task, .. } => *parent_task, _ => None };
+    let parent = match &action { RecentlyDeleted::Restore { parent_task, .. } => parent_task.clone(), _ => None };
     let (id, act) = match action {
         RecentlyDeleted::List(id) => (id, ManagementAct::ListRecentlyDeleted),
         RecentlyDeleted::Restore { entry, receipt, .. } => {
@@ -102,8 +102,8 @@ pub fn recently_deleted(root: &Path, action: RecentlyDeleted) -> io::Result<Outp
 }
 pub fn automations(root: &Path, action: Automations) -> io::Result<Output> {
     let parent = match &action {
-        Automations::Enable { parent_task, .. } => *parent_task,
-        Automations::Run(a) | Automations::Stop(a) | Automations::Disable(a) | Automations::Delete(a) => a.parent_task,
+        Automations::Enable { parent_task, .. } => parent_task.clone(),
+        Automations::Run(a) | Automations::Stop(a) | Automations::Disable(a) | Automations::Delete(a) => a.parent_task.clone(),
         _ => None,
     };
     let (id, act) = match action {

@@ -26,6 +26,8 @@ target/debug/amplefile connected-folders list --json
 
 The window starts the Engine for that profile. Closing the last window keeps the interactive app alive. If its process crashes, an idle Engine exits. A busy Engine finishes accepted work and persists its results. Reopening the app during a turn reattaches to the running Engine. [Engine lifetime and crash checks](../benchmarks/native/engine/lifetime/README.md) The CLI reads context even when the app is closed. Acts need a running interactive session. CLI acts use a request UUID and leave a receipt. `receipts show --id` also accepts the original receipt IDs from released Linux profiles, including `settings:<uuid>` and `work-ui:<uuid>`. An installed AI coding harness owns its own sign-in and executes its vendor protocol in a separate process.
 
+An outside agent can pass `--parent-task` to attribute a supported command to a live turn. `chat send` links its new request to that turn. The parent and child records survive a restart, and `agent status` reports how recorded acts placed attached files. See the [CLI parent-task run](../benchmarks/native/product-parity/compat/parent-task.md).
+
 A Worker accepts files dropped onto its message box. Each file appears in the draft and can be removed before sending.
 
 Click a segment in the path bar to copy its absolute path. Double-click a folder to open it, or right-click to open it in another tab or window. **Go to Folder** (Ctrl+Shift+G on Linux) opens a path field. The arrow keys select a completion, Tab fills it in, and Return opens it. Opening a file path selects the file in its containing folder.

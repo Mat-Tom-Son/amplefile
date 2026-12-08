@@ -159,29 +159,32 @@ impl Ledger {
         }
         Ok(())
     }
-    pub fn reject_parent(
-        &mut self,
-        id: Uuid,
-        name: &str,
-        surface: &str,
-        task: Uuid,
-    ) -> io::Result<()> {
-        self.append(
-            id,
-            name,
-            surface,
-            "rejected",
-            Some("conflict"),
-            Some(&json!({"parentTaskId":task})),
-        )
-    }
-    pub fn begin(
+    #[cfg(test)]
+    fn begin(
         &mut self,
         id: Uuid,
         name: &str,
         surface: &str,
         parent: Option<Uuid>,
     ) -> io::Result<()> {
+        self.admit(
+            id,
+            name,
+            surface,
+            parent.map(|id| id.to_string()).as_deref(),
+            |_| true,
+        )?;
+        Ok(())
+    }
+
+    fn admit(
+        &mut self,
+        id: Uuid,
+        name: &str,
+        surface: &str,
+        parent: Option<&str>,
+        accepting: impl FnOnce(Uuid) -> bool,
+    ) -> io::Result<Option<Uuid>> {
         if self.journals.iter().any(|journal| {
             journal
                 .damaged_until
@@ -191,21 +194,64 @@ impl Ledger {
                 "AmpleFile could not verify the act receipt journal.",
             ));
         }
-        if self
-            .history
-            .get(&id.to_string())
-            .is_some_and(|h| h.accepted.is_some() || h.settled.is_some())
+        if let Some(h) = self.history.get(&id.to_string())
+            && (h.accepted.is_some() || h.settled.is_some())
         {
-            self.append(id, name, surface, "rejected", Some("conflict"), None)?;
+            let ran = h.accepted.as_ref().map_or(String::new(), |accepted| {
+                let verb = accepted.command.replace('.', " ");
+                let outcome = h.settled.as_ref().map_or_else(
+                    || format!("started at {}", accepted.at),
+                    |settled| format!("{} at {}", settled.outcome, settled.at),
+                );
+                format!(" ({verb}, {outcome})")
+            });
+            let _ = self.append(
+                id,
+                name,
+                surface,
+                "rejected",
+                Some("conflict"),
+                Some(&json!({"detail":"duplicate act request id"})),
+            );
             return Err(io::Error::new(
                 io::ErrorKind::AlreadyExists,
-                "This request id has already been accepted; look up its receipt",
+                format!(
+                    "This act request id was already executed{ran}, so it was not run again. 'amplefile receipts show --id {id}' shows its receipt; send the command with a new --request-id to run it again."
+                ),
             ));
         }
-        let context = parent.map(|task| json!({"parentTaskId":task}));
-        self.append(id, name, surface, "accepted", None, context.as_ref())?;
+        let task = if let Some(raw) = parent {
+            match raw.parse::<Uuid>().ok().filter(|id| accepting(*id)) {
+                Some(task) => Some(task),
+                None => {
+                    let _ = self.append(
+                        id,
+                        name,
+                        surface,
+                        "rejected",
+                        Some("conflict"),
+                        Some(&json!({
+                            "parentTaskId":raw,"detail":"inactive AmpleFile Agent parent"
+                        })),
+                    );
+                    return Err(io::Error::new(
+                        io::ErrorKind::AlreadyExists,
+                        "The AmpleFile Agent request named by --parent-task is no longer active.",
+                    ));
+                }
+            }
+        } else {
+            None
+        };
+        let context = task.map(|task| json!({"parentTaskId":task}));
+        self.append(id, name, surface, "accepted", None, context.as_ref())
+            .map_err(|_| {
+                io::Error::other(
+                    "AmpleFile could not record the act receipt, so the command was not run.",
+                )
+            })?;
         self.active.insert(id);
-        Ok(())
+        Ok(task)
     }
     pub fn end(
         &mut self,
@@ -238,13 +284,19 @@ impl Ledger {
         let mut fields = output
             .map(|data| receipt_fields(name, data))
             .unwrap_or_default();
-        if let Some(parent) = self
-            .history
-            .get(&id.to_string())
-            .and_then(|h| h.accepted.as_ref())
-            .and_then(|e| e.fields.get("parentTaskId"))
+        if matches!(outcome, "ok" | "error")
+            && let Some(parent) = self
+                .history
+                .get(&id.to_string())
+                .and_then(|h| h.accepted.as_ref())
+                .and_then(|e| e.fields.get("parentTaskId"))
         {
             fields.insert("parentTaskId".into(), parent.clone());
+        }
+        if outcome == "rejected"
+            && let Some(detail) = output.and_then(|value| value.get("detail"))
+        {
+            fields.insert("detail".into(), detail.clone());
         }
         let e = Entry {
             v: 3,
@@ -368,8 +420,9 @@ pub(super) fn perform<T: Serialize>(
     id: Uuid,
     name: &str,
     surface: Surface,
-    parent: Option<Uuid>,
-    effect: impl FnOnce() -> io::Result<T>,
+    parent: Option<&str>,
+    accepting: impl FnOnce(Uuid) -> bool,
+    effect: impl FnOnce(Option<Uuid>) -> io::Result<T>,
 ) -> Response {
     let journal = || {
         ledger
@@ -378,8 +431,9 @@ pub(super) fn perform<T: Serialize>(
     };
     let mut outcome_recorded = true;
     let result = (|| {
-        journal()?.begin(id, name, surface.label(), parent)?;
-        let result = effect().and_then(|data| serde_json::to_value(data).map_err(io::Error::other));
+        let task = journal()?.admit(id, name, surface.label(), parent, accepting)?;
+        let result =
+            effect(task).and_then(|data| serde_json::to_value(data).map_err(io::Error::other));
         let error = result.as_ref().err().map(|e| match e.kind() {
             io::ErrorKind::AlreadyExists | io::ErrorKind::WouldBlock => "conflict",
             io::ErrorKind::NotFound => "notFound",
@@ -513,8 +567,7 @@ mod tests {
         let path = tmp.path().join("act.jsonl");
         let id = Uuid::new_v4();
         let older = chrono::Utc::now() - chrono::Duration::minutes(7);
-        let row =
-            json!({"v":3,"at":older.to_rfc3339(),"requestId":id,"command":"chat.send","outcome":"accepted"});
+        let row = json!({"v":3,"at":older.to_rfc3339(),"requestId":id,"command":"chat.send","outcome":"accepted"});
         fs::write(&path, format!("broken\n{row}\n"))?;
         let mut ledger = Ledger::open(tmp.path())?;
         assert_eq!(ledger.lookup(&id.to_string())["state"], "accepted");
@@ -539,28 +592,52 @@ mod tests {
         let tmp = tempfile::tempdir()?;
         let ledger = Mutex::new(Ledger::open(tmp.path())?);
         let ok = Uuid::new_v4();
-        let response = perform(&ledger, ok, "files.create", Surface::Cli, None, || {
-            ledger.lock().unwrap().journals[0].fail_next_append = true;
-            Ok(json!({"path":"created"}))
-        });
+        let response = perform(
+            &ledger,
+            ok,
+            "files.create",
+            Surface::Cli,
+            None,
+            |_| true,
+            |_| {
+                ledger.lock().unwrap().journals[0].fail_next_append = true;
+                Ok(json!({"path":"created"}))
+            },
+        );
         assert!(
             matches!(&response, Response::ValueWithReceiptWarning(data) if data["path"] == "created")
         );
         let failed = Uuid::new_v4();
-        let response = perform(&ledger, failed, "files.create", Surface::Cli, None, || {
-            ledger.lock().unwrap().journals[0].fail_next_append = true;
-            Err::<Value, _>(io::Error::new(
-                io::ErrorKind::NotFound,
-                "The source is missing.",
-            ))
-        });
+        let response = perform(
+            &ledger,
+            failed,
+            "files.create",
+            Surface::Cli,
+            None,
+            |_| true,
+            |_| {
+                ledger.lock().unwrap().journals[0].fail_next_append = true;
+                Err::<Value, _>(io::Error::new(
+                    io::ErrorKind::NotFound,
+                    "The source is missing.",
+                ))
+            },
+        );
         let error = response.into_result::<Value>().unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::NotFound);
         assert_eq!(error.to_string(), "The source is missing.");
 
         let next = Uuid::new_v4();
-        perform(&ledger, next, "files.create", Surface::Cli, None, || Ok(()))
-            .into_result::<()>()?;
+        perform(
+            &ledger,
+            next,
+            "files.create",
+            Surface::Cli,
+            None,
+            |_| true,
+            |_| Ok(()),
+        )
+        .into_result::<()>()?;
         drop(ledger);
         let reopened = Ledger::open(tmp.path())?;
         assert_eq!(reopened.lookup(&ok.to_string())["state"], "accepted");
