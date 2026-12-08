@@ -387,18 +387,30 @@ def main():
             checks["rolesRefreshWhileOpen"] = True
             reply = until(lambda: stored("A reply from the fixture."), "the first reply")
             steps = reply["workTrail"]
-            assert [(step["toolName"], step["phase"]) for step in steps] == [
-                ("read", "complete"), ("bash", "complete"), ("edit", "complete"),
-            ]
-            assert steps[1]["detail"].startswith("printf")
-            assert steps[2]["detail"] == "- Draft\n+ Workshop draft"
-            time.sleep(.5)
+            files = ["notes.md", *(f"extra-{i:02}.txt" for i in range(1, 7))]
+            assert [step["toolName"] for step in steps] == ["Thinking", "read", "bash", "edit", *(["write"] * len(files))]
+            assert all(step["phase"] == "complete" for step in steps)
+            assert steps[0]["detail"] == "Check the outline before revising."
+            assert steps[1]["paths"] == ["ideas.md"]
+            command = "printf 'Read the Workshop notes' "
+            diff = "- Draft\n+ Workshop draft"
+            assert steps[2]["detail"] == command
+            assert steps[3]["detail"] == diff
+            assert steps[3]["paths"] == ["ideas.md"]
+            assert [step["paths"] for step in steps[4:]] == [[path] for path in files]
+            summary = "Read a file, ran a command, edited a file, wrote 7 files"
+            group = native_button(summary)
+            assert not native_control(f"Ran {command}", Atspi.Role.PUSH_BUTTON)
+            assert not native_control(command, Atspi.Role.LABEL)
+            assert not native_control(diff, Atspi.Role.LABEL)
             capture("saved-steps")
-            display.click(1080, 410)
+            assert group.get_action_iface().do_action(0)
+            for action, detail in ((f"Ran {command}", command), ("Edited ideas.md", diff)):
+                assert native_button(action).get_action_iface().do_action(0)
+                until(lambda: native_control(detail, Atspi.Role.LABEL), f"the exact detail for {action}")
             capture("expanded-steps")
-            detail = (990, 480, 1240, 540)
-            assert ink("saved-steps", detail) == 0
-            assert ink("expanded-steps", detail) > 100, "Expanding must show the saved command and edit"
+            assert native_button(summary).get_action_iface().do_action(0)
+            until(lambda: not native_control(diff, Atspi.Role.LABEL), "the saved command and edit collapsed")
             checks["expandSavedSteps"] = True
             display.click(1055, 730)
             checks["portableWorkTrail"] = True
