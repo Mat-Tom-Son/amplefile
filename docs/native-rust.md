@@ -68,6 +68,8 @@ move between enabled commands.
 Escape returns focus to the trigger. The Linux AccessKit bridge publishes
 popup, expansion and autocomplete states through AT-SPI. Go to Folder
 also emits an active-descendant event when its highlighted suggestion changes.
+The [AccessKit patch record](../vendor/accesskit_atspi_common/PATCHES.md)
+pins the upstream source and documents the check for unrecorded changes.
 
 The file window compares its collected tree with the previous frame and
 sends AccessKit the nodes whose semantics changed. AT-SPI scrolling moves
