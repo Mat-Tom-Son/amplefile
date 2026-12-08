@@ -386,7 +386,6 @@ impl FileManager {
         }
         self.chat.tab = tab;
         if tab == PanelTab::History {
-            self.cancel_size_walk();
             self.show_history(cx);
         }
         if self.chat.tab == PanelTab::Info {
@@ -876,6 +875,7 @@ impl FileManager {
     }
     pub fn show_history(&mut self, cx: &mut Context<Self>) {
         let entering = self.chat.tab != PanelTab::History;
+        self.cancel_size_walk();
         self.chat.return_to_history = true;
         self.chat.tab = PanelTab::History;
         self.chat.error = None;
