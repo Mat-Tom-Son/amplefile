@@ -101,7 +101,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         || amplefile_host::folder_setup::offered(&state, &ctx.id).is_ok_and(|v| !v),
         "consumed setup card",
     )?;
-    xd(&["windowactivate", first])?;
+    xd(&["windowactivate", "--sync", first])?;
     wait_until(
         || {
             if capture(first, evidence, "after-setup.png").is_err() {
@@ -124,16 +124,34 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     if clipboard.is_null() || amplefile_host::folder_setup::offered(&state, &ctx.id)? {
         return Err("A repeated registration reopened the offer".into());
     }
-    // The folder name also appears in the title, toolbar and Info pane.
-    click_label_in(
-        first,
-        evidence,
-        &["Setup", "Workshop"],
-        None,
-        Some((10, 150, 230, 490)),
-        "3",
-    )?;
-    click_label(first, evidence, &["Organize"], None)?;
+    #[cfg(target_os = "linux")]
+    {
+        let sidebar_folder =
+            accessibility.find_when(atspi::Role::Button, "Setup Workshop", |proxy| {
+                atspi::inside(proxy, "Sidebar")
+            })?;
+        let (x, y, width, height) = sidebar_folder.screen_bounds(&accessibility.bus)?;
+        xd(&[
+            "mousemove",
+            &(x + width / 2).to_string(),
+            &(y + height / 2).to_string(),
+            "click",
+            "3",
+        ])?;
+        accessibility.activate(atspi::Role::MenuItem, "Organize")?;
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        click_label_in(
+            first,
+            evidence,
+            &["Setup", "Workshop"],
+            None,
+            Some((10, 150, 230, 490)),
+            "3",
+        )?;
+        click_label(first, evidence, &["Organize"], None)?;
+    }
     wait_until(
         || {
             host.list(None).is_ok_and(|v| {

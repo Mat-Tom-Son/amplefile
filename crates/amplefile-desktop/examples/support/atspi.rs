@@ -237,6 +237,24 @@ pub(crate) fn flat(bus: &Connection) -> Result<Vec<Item>> {
     }
     Ok(rows)
 }
+
+pub(crate) fn inside(item: &Proxy<'_>, ancestor: &str) -> Result<bool> {
+    let mut parent: (String, OwnedObjectPath) = item.get_property("Parent")?;
+    while parent.1.as_str() != "/org/a11y/atspi/null" && !parent.0.is_empty() {
+        let proxy = Proxy::new(
+            item.connection(),
+            parent.0.as_str(),
+            parent.1.as_str(),
+            "org.a11y.atspi.Accessible",
+        )?;
+        if proxy.get_property::<String>("Name")? == ancestor {
+            return Ok(true);
+        }
+        parent = proxy.get_property("Parent")?;
+    }
+    Ok(false)
+}
+
 pub(crate) fn wait_for(bus: &Connection, label: &str) -> Result<Item> {
     wait_for_matching(bus, label, |_| Ok(true))
 }
