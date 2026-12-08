@@ -44,7 +44,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         },
         "the picture Chat",
     )?;
-    xd(&["windowfocus", &w])?;
+    xd(&["windowactivate", "--sync", &w])?;
     let mut counts = [0; 3];
     wait_until(
         || {
@@ -90,7 +90,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         },
         "the Worker picture window",
     )?;
-    xd(&["windowfocus", &window])?;
+    xd(&["windowactivate", "--sync", &window])?;
     #[cfg(target_os = "linux")]
     accessibility.activate(atspi::Role::Button, "Generated pictures — Picture Workshop")?;
     #[cfg(not(target_os = "linux"))]

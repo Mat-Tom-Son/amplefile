@@ -143,6 +143,9 @@ pub fn scenario(evidence: &Path, accessible: bool) -> Result<()> {
         },
         "two windows restored to the same Worker",
     )?;
+    for window in &wins {
+        xd(&["windowactivate", "--sync", window])?;
+    }
     let host = HostClient::connect(&profile)?;
     let fresh = Uuid::new_v4();
     let request = TurnRequest {
