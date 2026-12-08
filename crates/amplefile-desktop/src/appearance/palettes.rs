@@ -13,26 +13,23 @@ pub struct Ground {
 impl Palette {
     pub fn ground(self, light: bool) -> Ground {
         match (self, light) {
-            (Self::Original, true) => Ground {
-                canvas: 0xe9eae6,
-                surface: 0xfafbf8,
-                subtle: 0xf0f1ed,
-                hover: 0xdce2d8,
-                border: 0xdce0d7,
-                strong: 0xc3cabe,
-                text: 0x29322f,
-                muted: 0x5c6460,
-            },
-            (Self::Original, false) => Ground {
-                canvas: 0x202425,
-                surface: 0x242a2c,
-                subtle: 0x292f31,
-                hover: 0x414b4d,
-                border: 0x394143,
-                strong: 0x4a5455,
-                text: 0xe6eae7,
-                muted: 0xb3bcb7,
-            },
+            (Self::Original, light) => {
+                let t = if light {
+                    super::theme::LIGHT
+                } else {
+                    super::theme::DARK
+                };
+                Ground {
+                    canvas: t.panel,
+                    surface: t.window,
+                    subtle: t.card,
+                    hover: t.button_hover,
+                    border: t.border,
+                    strong: t.button,
+                    text: t.text,
+                    muted: t.secondary,
+                }
+            }
             (Self::Paper, true) => Ground {
                 canvas: 0xeeeae2,
                 surface: 0xfaf7f0,

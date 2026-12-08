@@ -54,7 +54,9 @@ mod operations;
 mod overview;
 mod setup;
 mod steering;
-pub use setup::{HarnessUpdate, InstallOwner, SetupAction, SetupPhase, SetupRequest, SetupState};
+pub use setup::{
+    HarnessUpdate, InstallOwner, SetupAction, SetupPhase, SetupRequest, SetupState,
+};
 mod worktrees;
 pub use operations::EngineOperation;
 pub use worktrees::WorktreeAction;

@@ -75,6 +75,7 @@ impl FileManager {
     }
     pub(super) fn create_named_folder(
         &mut self,
+        form: gpui::EntityId,
         value: String,
         w: &Window,
         cx: &mut Context<Self>,
@@ -106,10 +107,13 @@ impl FileManager {
                 }
                 match result {
                     Ok(target) => {
-                        v.edits.action = None;
+                        v.finish_name(form, w, cx);
                         v.arrive_at_path(target, w, cx);
                     }
-                    Err(e) => v.error = Some(e.to_string()),
+                    Err(e) => {
+                        v.name_error(form, e.to_string(), cx);
+                        crate::dialog::refresh(w, cx);
+                    }
                 }
                 cx.notify();
             });

@@ -6,6 +6,9 @@ pub struct DeviceAppearance {
     pub motion: bool,
     pub opaque: bool,
     pub accent: Option<u32>,
+    pub prefers_light: Option<bool>,
+    #[cfg(target_os = "linux")]
+    pub buttons: Option<crate::WindowButtons>,
 }
 #[cfg(target_os = "linux")]
 pub fn device_appearance() -> DeviceAppearance {
@@ -30,6 +33,7 @@ pub fn device_appearance() -> DeviceAppearance {
         "org.freedesktop.appearance",
         "org.gnome.desktop.interface",
         "org.gnome.desktop.a11y.interface",
+        "org.gnome.desktop.wm.preferences",
     ];
     let values: Settings = proxy.call("ReadAll", &(&groups[..],)).unwrap_or_default();
     let value = |scope: &str, name: &str| values.get(scope)?.get(name)?.try_clone().ok();
@@ -60,8 +64,45 @@ pub fn device_appearance() -> DeviceAppearance {
     } else {
         false
     };
+    let prefers_light = match value(groups[0], "color-scheme").and_then(|v| u32::try_from(v).ok()) {
+        Some(1) => Some(false),
+        Some(2) => Some(true),
+        _ => None,
+    };
+    let kde = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|desktop| {
+        desktop
+            .split(':')
+            .any(|part| part.eq_ignore_ascii_case("kde"))
+    });
+    let buttons = if kde {
+        let config = std::env::var_os("XDG_CONFIG_HOME")
+            .map(std::path::PathBuf::from)
+            .or_else(|| {
+                std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(".config"))
+            });
+        let text = config
+            .and_then(|root| std::fs::read_to_string(root.join("kwinrc")).ok())
+            .unwrap_or_default();
+        Some(crate::WindowButtons::kde(&text))
+    } else {
+        value(groups[3], "button-layout")
+            .and_then(|v| String::try_from(v).ok())
+            .or_else(|| {
+                Command::new("gsettings")
+                    .args(["get", groups[3], "button-layout"])
+                    .output()
+                    .ok()
+                    .filter(|o| o.status.success())
+                    .and_then(|o| String::from_utf8(o.stdout).ok())
+                    .map(|layout| layout.trim().trim_matches('\'').to_owned())
+            })
+            .as_deref()
+            .and_then(crate::WindowButtons::gnome)
+    };
     DeviceAppearance {
         accent,
+        prefers_light,
+        buttons,
         contrast,
         motion,
         opaque: false,
@@ -100,5 +141,6 @@ pub fn device_appearance() -> DeviceAppearance {
         contrast: accessibility("increaseContrast"),
         motion: accessibility("reduceMotion"),
         opaque: accessibility("reduceTransparency"),
+        prefers_light: None,
     }
 }

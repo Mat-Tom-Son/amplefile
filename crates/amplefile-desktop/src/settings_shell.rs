@@ -1,5 +1,6 @@
-use crate::controls::ControlFeedback;
 use super::*;
+use crate::appearance::theme::Color;
+use crate::controls::ControlFeedback;
 use gpui::ScrollHandle;
 
 pub(super) struct Navigation {
@@ -45,10 +46,10 @@ fn close() -> Button {
             gpui::svg()
                 .path("close")
                 .size(px(14.))
-                .text_color(rgb(0xaaaab2)),
+                .text_color(crate::appearance::rgb(Color::TextMuted)),
         )
         .tooltip("Close Settings")
-        .on_click(|_, w, _| w.remove_window())
+        .on_click(|_, w, cx| crate::dialog::close(w, cx))
 }
 impl Settings {
     pub(super) fn select_page(&mut self, page: Page, w: &mut Window, cx: &mut Context<Self>) {
@@ -79,6 +80,7 @@ impl Settings {
     }
     pub(super) fn navigation(&self, narrow: bool, cx: &Context<Self>) -> Div {
         let font = crate::appearance::text_size();
+        let radius = crate::appearance::theme::DIALOG_RADIUS;
         let rail = div()
             .flex()
             .id("settings-nav-pages")
@@ -126,13 +128,19 @@ impl Settings {
                     .text_size(px(font))
                     .border_1()
                     .border_color(gpui::transparent_black())
-                    .map(|d| if selected { d.filled_feedback(rgb(0x46464c)) } else { d.control_feedback() })
-                    .focus(|s| s.border_color(rgb(0x55adff)))
+                    .map(|d| {
+                        if selected {
+                            d.filled_feedback(crate::appearance::rgb(Color::ButtonHover))
+                        } else {
+                            d.control_feedback()
+                        }
+                    })
+                    .focus(|s| s.border_color(crate::appearance::rgb(Color::AccentText)))
                     .child(
                         gpui::svg()
                             .path(page.symbol())
                             .size(px(16.))
-                            .text_color(rgb(0x55adff)),
+                            .text_color(crate::appearance::rgb(Color::AccentText)),
                     )
                     .child(div().whitespace_nowrap().child(page.label()))
                     .on_click(cx.listener(move |s, _, w, cx| s.select_page(page, w, cx))),
@@ -144,8 +152,10 @@ impl Settings {
                 .px(px(10.))
                 .flex_shrink_0()
                 .border_b_1()
-                .border_color(rgb(0x37373c))
-                .bg(rgb(0x27272a))
+                .border_color(crate::appearance::rgb(Color::Border))
+                .bg(crate::appearance::rgb(Color::Sidebar))
+                .rounded_tl(radius)
+                .rounded_tr(radius)
                 .child(rail)
                 .child(close())
         } else {
@@ -156,8 +166,10 @@ impl Settings {
                 .p(px(10.))
                 .flex_shrink_0()
                 .border_r_1()
-                .border_color(rgb(0x37373c))
-                .bg(rgb(0x27272a))
+                .border_color(crate::appearance::rgb(Color::Border))
+                .bg(crate::appearance::rgb(Color::Sidebar))
+                .rounded_tl(radius)
+                .rounded_bl(radius)
                 .child(
                     note("Settings")
                         .px(px(8.))
@@ -176,10 +188,14 @@ impl Settings {
             .min_h_0()
             .overflow_y_scroll()
             .track_scroll(&self.navigation.body)
-            .px(px(24.))
+            .pl(px(24.))
+            .pr(px(34.))
             .pt(px(6.))
             .pb(px(28.))
             .child(inner);
+        if let Some(notice) = &self.notice {
+            body = body.child(note(notice.clone()));
+        }
         if let Some(e) = &self.error {
             body = body.child(note(e.clone()));
             if self.read_failed {
@@ -211,7 +227,16 @@ impl Settings {
                     )
                     .when(!narrow, |r| r.child(close())),
             )
-            .child(body)
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .child(body)
+                    .child(crate::controls::scrollbar(&self.navigation.body)),
+            )
     }
     pub(super) fn shortcuts(&self, cx: &App) -> Div {
         let mut groups = Vec::<(&str, Vec<(&'static str, String)>)>::new();
@@ -219,7 +244,9 @@ impl Settings {
             if groups.last().is_none_or(|g| g.0 != group) {
                 groups.push((group, Vec::new()));
             }
-            groups.last_mut().unwrap().1.push((label, keys));
+            if let Some((_, rows)) = groups.last_mut() {
+                rows.push((label, keys));
+            }
         }
         let render_group = |(name, bindings): (&str, Vec<(&'static str, String)>)| {
             let mut card = settings_card();
@@ -235,10 +262,32 @@ impl Settings {
                             "ctrl" => "Ctrl".into(),
                             "shift" => "Shift".into(),
                             "alt" => "Alt".into(),
-                            "up" => "↑".into(),
-                            "down" => "↓".into(),
-                            "left" => "←".into(),
-                            "right" => "→".into(),
+                            "up" => if cfg!(target_os = "macos") {
+                                "↑"
+                            } else {
+                                "Arrow up"
+                            }
+                            .into(),
+                            "down" => if cfg!(target_os = "macos") {
+                                "↓"
+                            } else {
+                                "Arrow down"
+                            }
+                            .into(),
+                            "left" => if cfg!(target_os = "macos") {
+                                "←"
+                            } else {
+                                "Arrow left"
+                            }
+                            .into(),
+                            "right" => if cfg!(target_os = "macos") {
+                                "→"
+                            } else {
+                                "Arrow right"
+                            }
+                            .into(),
+                            "pageup" => "Page Up".into(),
+                            "pagedown" => "Page Down".into(),
                             "enter" => "Enter".into(),
                             "escape" => "Esc".into(),
                             s if s.len() == 1 => s.to_uppercase(),
@@ -252,7 +301,7 @@ impl Settings {
                         caps = caps.child(
                             div()
                                 .rounded(px(4.))
-                                .bg(rgb(0x2e2e33))
+                                .bg(crate::appearance::rgb(Color::Button))
                                 .px(px(4.))
                                 .text_size(px(11.))
                                 .child(text),
@@ -264,7 +313,10 @@ impl Settings {
                         .min_h(px(31.))
                         .px(px(9.))
                         .gap(px(5.))
-                        .when(i > 0, |r| r.border_t_1().border_color(rgb(0x37373c)))
+                        .when(i > 0, |r| {
+                            r.border_t_1()
+                                .border_color(crate::appearance::rgb(Color::Border))
+                        })
                         .child(div().flex_1().min_w_0().child(label))
                         .child(caps),
                 );
@@ -281,7 +333,7 @@ impl Settings {
         page
     }
     pub(super) fn take_tour(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        w.remove_window();
+        crate::dialog::close(w, cx);
         cx.defer(crate::window_book::replay_tour);
     }
     pub(super) fn about(&self, cx: &Context<Self>) -> Div {
@@ -327,17 +379,19 @@ impl Settings {
                         },
                     )
                     .border_t_1()
-                    .border_color(rgb(0x37373c)),
+                    .border_color(crate::appearance::rgb(Color::Border)),
                 ),
             )
             .child(
                 col()
                     .items_start()
                     .gap(px(12.))
-                    .child(row().w_full().justify_center().child(
-                        settings_action("take-tour","Take the Tour")
-                            .on_click(cx.listener(|s, _, w, cx| s.take_tour(w, cx))),
-                    ))
+                    .child(
+                        row().w_full().justify_center().child(
+                            settings_action("take-tour", "Take the Tour")
+                                .on_click(cx.listener(|s, _, w, cx| s.take_tour(w, cx))),
+                        ),
+                    )
                     .child(
                         Button::new("icon-credits")
                             .ghost()
@@ -354,9 +408,18 @@ impl Settings {
                             })),
                     )
                     .when(self.icon_credits, |d| {
-                        d.child(note(
-                            "Fluent UI System Icons by Microsoft Corporation, licensed under MIT.",
-                        ))
+                        d.child(
+                            col().gap_2()
+                                .child(note("File type and folder icons come from vscode-icons by Roberto Huertas and contributors (MIT), adapted for inline rendering with simplified paths."))
+                                .child(row().gap_2()
+                                    .child(Button::new("vscode-icon-project").compact().ghost().label("vscode-icons")
+                                        .on_click(|_, _, cx| cx.open_url("https://github.com/vscode-icons/vscode-icons")))
+                                    .child(Button::new("vscode-icon-license").compact().ghost().label("MIT")
+                                        .on_click(|_, _, cx| cx.open_url("https://github.com/vscode-icons/vscode-icons/blob/master/LICENSE"))))
+                                .child(note("Connected Folder symbols come from Fluent UI System Icons by Microsoft (MIT)."))
+                                .child(note("Brand names and marks belong to their respective owners. Their use does not imply endorsement."))
+                                .child(note("The artwork licenses are separate from the MIT license for AmpleFile’s code. The icons come without warranties under their respective licenses.")),
+                        )
                     }),
             )
     }

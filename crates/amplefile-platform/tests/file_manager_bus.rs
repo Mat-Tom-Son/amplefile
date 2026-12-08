@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 use amplefile_platform::linux_file_manager::{
-    self as fm, DESKTOP_ID, LinuxFileManager, Setting,
+    self as fm, DESKTOP_ID, FILE_REVEAL_BUS, LinuxFileManager, PICKER_BUS, Setting,
     picker::{self, Event, Selection},
 };
 use std::{
@@ -22,6 +22,7 @@ fn private_session() {
         "home",
         "data/applications",
         "config",
+        "cache",
         "sysdata",
         "sysconfig",
         "runtime",
@@ -29,7 +30,8 @@ fn private_session() {
     ] {
         fs::create_dir_all(scratch.path().join(dir)).unwrap();
     }
-    let out = Command::new("dbus-run-session")
+    let mut command = Command::new("dbus-run-session");
+    command
         .arg("--")
         .arg(env::current_exe().unwrap())
         .args(["--exact", "private_session_child", "--nocapture"])
@@ -39,12 +41,15 @@ fn private_session() {
         .env("HOME", scratch.path().join("home"))
         .env("XDG_DATA_HOME", scratch.path().join("data"))
         .env("XDG_CONFIG_HOME", scratch.path().join("config"))
+        .env("XDG_CACHE_HOME", scratch.path().join("cache"))
         .env("XDG_RUNTIME_DIR", scratch.path().join("runtime"))
         .env("XDG_DATA_DIRS", scratch.path().join("sysdata"))
         .env("XDG_CONFIG_DIRS", scratch.path().join("sysconfig"))
-        .env("XDG_CURRENT_DESKTOP", "TEST")
-        .output()
-        .unwrap();
+        .env("XDG_CURRENT_DESKTOP", "TEST");
+    if let Some(script) = env::var_os("AMPLEFILE_RELEASE_PICKER_CONFIGURE") {
+        command.env("AMPLEFILE_RELEASE_PICKER_CONFIGURE", script);
+    }
+    let out = command.output().unwrap();
     assert!(
         out.status.success(),
         "{}\n{}",
@@ -81,12 +86,29 @@ fn private_session_child() {
     let previous = "# A hand-written file\n[D-BUS Service]\nName=org.freedesktop.FileManager1\nExec=/bin/false\n";
     put(&activation, previous);
     assert!(!service.status().unwrap().show_files);
+    let released = Connection::session().unwrap();
+    released
+        .request_name("org.freedesktop.FileManager1")
+        .unwrap();
     let status = service.set(Setting::ShowFiles, true).unwrap();
+    assert_eq!(fs::read_to_string(&activation).unwrap(), previous);
+    assert!(
+        root.join(format!("data/dbus-1/services/{FILE_REVEAL_BUS}.service"))
+            .is_file()
+    );
+    assert!(
+        zbus::blocking::fdo::DBusProxy::new(&released)
+            .unwrap()
+            .get_name_owner("org.freedesktop.FileManager1".try_into().unwrap())
+            .is_ok_and(
+                |owner| Some(owner.as_str()) == released.unique_name().map(|name| name.as_str())
+            )
+    );
     assert_eq!(status.show_files_state, "Ready");
     let conn = Connection::session().unwrap();
     let proxy = Proxy::new(
         &conn,
-        "org.freedesktop.FileManager1",
+        FILE_REVEAL_BUS,
         "/org/freedesktop/FileManager1",
         "org.freedesktop.FileManager1",
     )
@@ -133,6 +155,15 @@ fn private_session_child() {
     let mime = root.join("config/mimeapps.list");
     let prior =
         "[Default Applications]\ninode/directory=original.desktop;\ntext/plain=old.desktop;\n";
+    put(
+        &applications.join("amplefile-desktop.desktop"),
+        &app("Released AmpleFile"),
+    );
+    let release_default = "[Default Applications]\ninode/directory=amplefile-desktop.desktop;\ntext/plain=old.desktop;\n";
+    put(&mime, release_default);
+    assert!(!service.status().unwrap().open_folders_available);
+    assert!(service.set(Setting::OpenFolders, true).is_err());
+    assert_eq!(fs::read_to_string(&mime).unwrap(), release_default);
     put(&mime, prior);
     let before = service.status().unwrap();
     assert_eq!(before.folder_handler.as_deref(), Some("original.desktop"));
@@ -157,19 +188,8 @@ fn private_session_child() {
     );
     assert!(restored.previous_folder_handler_name.is_none());
     assert_eq!(fs::read_to_string(&mime).unwrap(), prior);
-    let cfg = root.join("sysdata/xdg-desktop-portal/test-portals.conf");
-    let inherited = "[preferred]\ndefault=gtk;\norg.freedesktop.impl.portal.FileChooser=gtk;kde;\n";
-    put(&cfg, inherited);
-    assert!(service.set(Setting::FilePicker, true).unwrap().file_picker);
-    let user = root.join("config/xdg-desktop-portal/test-portals.conf");
-    assert!(
-        fs::read_to_string(&user)
-            .unwrap()
-            .contains("amplefile;gtk;kde;")
-    );
-    assert!(!service.set(Setting::FilePicker, false).unwrap().file_picker);
-    assert!(!user.exists());
-    assert_eq!(fs::read_to_string(cfg).unwrap(), inherited);
+    legacy_cleanup(&root, &launcher, &state, &service);
+    picker_coexistence(&root, &service);
     let (_backend, requests) = picker::start().unwrap();
     let frontend = Connection::session().unwrap();
     frontend
@@ -180,7 +200,7 @@ fn private_session_child() {
     let submit = |bus: &Connection, op: &str, options: Dict| {
         Proxy::new(
             bus,
-            "org.freedesktop.impl.portal.desktop.amplefile",
+            PICKER_BUS,
             "/org/freedesktop/portal/desktop",
             "org.freedesktop.impl.portal.FileChooser",
         )
@@ -262,7 +282,7 @@ fn private_session_child() {
         let cancel = |bus: &Connection| {
             Proxy::new(
                 bus,
-                "org.freedesktop.impl.portal.desktop.amplefile",
+                PICKER_BUS,
                 &*path,
                 "org.freedesktop.impl.portal.Request",
             )
@@ -273,4 +293,207 @@ fn private_session_child() {
         cancel(&frontend).unwrap();
         assert_eq!(request.join().unwrap().unwrap().0, 1);
     });
+}
+
+const KEY: &str = "org.freedesktop.impl.portal.FileChooser";
+const OLD_REVEAL: &str = "org.freedesktop.FileManager1";
+const OLD_PICKER: &str = "org.freedesktop.impl.portal.desktop.amplefile";
+const OLD_OWN: &str = "# Installed by AmpleFile\n";
+const OLD_REVEAL_MARK: &str =
+    "# Written by AmpleFile for Settings → File Manager → Show Files from Other Apps.\n";
+const OLD_REVEAL_HINT: &str = "# Turning that off restores the previous service.\n";
+const RELEASE_REVEAL_HINT: &str =
+    "# Turning that off removes this file and puts back any file it replaced.\n";
+
+fn picker_paths(root: &Path) -> (PathBuf, PathBuf, PathBuf) {
+    (
+        root.join("config/xdg-desktop-portal/test-portals.conf"),
+        root.join(format!("data/dbus-1/services/{OLD_PICKER}.service")),
+        root.join("data/xdg-desktop-portal/portals/amplefile.portal"),
+    )
+}
+
+fn install_legacy_picker(root: &Path, exec: &str) -> (String, String) {
+    let (_, service, portal) = picker_paths(root);
+    let activate = format!("{OLD_OWN}[D-BUS Service]\nName={OLD_PICKER}\nExec={exec}\n");
+    let descriptor = format!("{OLD_OWN}[portal]\nDBusName={OLD_PICKER}\nInterfaces={KEY};\n");
+    put(&service, &activate);
+    put(&portal, &descriptor);
+    (activate, descriptor)
+}
+
+fn legacy_cleanup(root: &Path, launcher: &Path, state: &Path, running: &LinuxFileManager) {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    let reveal = root.join(format!("data/dbus-1/services/{OLD_REVEAL}.service"));
+    let (user, picker, portal) = picker_paths(root);
+    let release = format!(
+        "{OLD_REVEAL_MARK}{RELEASE_REVEAL_HINT}[D-BUS Service]\nName={OLD_REVEAL}\nExec=/opt/AmpleFile/amplefile-desktop\n"
+    );
+    let legacy = format!(
+        "{OLD_REVEAL_MARK}{OLD_REVEAL_HINT}# amplefile-replaced: {}\n[D-BUS Service]\nName={OLD_REVEAL}\nExec='{}'\n",
+        STANDARD.encode(&release),
+        launcher.display()
+    );
+    let preference = format!(
+        "[preferred]\ndefault=gtk;\n{KEY}=amplefile;gtk;kde\n[another group]\n{KEY}=amplefile;\n"
+    );
+    let fallback = preference.replacen("amplefile;", "", 1);
+    put(&reveal, &legacy);
+    put(&user, &preference);
+    install_legacy_picker(
+        root,
+        &format!("'{}' --file-picker-portal", launcher.display()),
+    );
+    let started = LinuxFileManager::open(launcher, state, |_| {}).unwrap();
+    assert!(!started.status().unwrap().show_files);
+    assert!(!started.status().unwrap().file_picker);
+    assert_eq!(fs::read_to_string(&reveal).unwrap(), release);
+    assert_eq!(fs::read_to_string(&user).unwrap(), fallback);
+    assert!(!picker.exists());
+    assert!(!portal.exists());
+
+    // Edits made by an earlier preview while this one is running are cleaned
+    // up by the off switches as well. The package path can already be gone.
+    put(
+        &reveal,
+        &format!(
+            "{OLD_REVEAL_MARK}{OLD_REVEAL_HINT}[D-BUS Service]\nName={OLD_REVEAL}\nExec=/opt/amplefile-native-local/amplefile-desktop\n"
+        ),
+    );
+    put(&user, &preference);
+    install_legacy_picker(
+        root,
+        "/opt/amplefile-native-local/amplefile-desktop --file-picker-portal",
+    );
+    running.set(Setting::ShowFiles, false).unwrap();
+    running.set(Setting::FilePicker, false).unwrap();
+    assert!(!reveal.exists());
+    assert!(!picker.exists());
+    assert!(!portal.exists());
+    assert_eq!(fs::read_to_string(&user).unwrap(), fallback);
+
+    // The shared marker alone is insufficient. Match the command as well.
+    put(
+        &reveal,
+        &release.replace(RELEASE_REVEAL_HINT, OLD_REVEAL_HINT),
+    );
+    put(&user, &preference);
+    let (release_picker, release_portal) = install_legacy_picker(
+        root,
+        "/usr/bin/python3 '/opt/AmpleFile/resources/file-picker/portal.py'",
+    );
+    LinuxFileManager::open(launcher, state, |_| {}).unwrap();
+    running.set(Setting::ShowFiles, false).unwrap();
+    running.set(Setting::FilePicker, false).unwrap();
+    assert_eq!(
+        fs::read_to_string(reveal).unwrap(),
+        release.replace(RELEASE_REVEAL_HINT, OLD_REVEAL_HINT)
+    );
+    assert_eq!(fs::read_to_string(&user).unwrap(), preference);
+    assert_eq!(fs::read_to_string(&picker).unwrap(), release_picker);
+    assert_eq!(fs::read_to_string(&portal).unwrap(), release_portal);
+    fs::remove_file(user).unwrap();
+    fs::remove_file(picker).unwrap();
+    fs::remove_file(portal).unwrap();
+}
+
+fn picker_coexistence(root: &Path, service: &LinuxFileManager) {
+    let config = root.join("sysdata/xdg-desktop-portal/test-portals.conf");
+    let (user, release_service, release_portal) = picker_paths(root);
+    let inherited = format!("[preferred]\ndefault=gtk;\n{KEY}=gtk;kde;\n");
+    put(&config, &inherited);
+    assert!(service.set(Setting::FilePicker, true).unwrap().file_picker);
+    assert_eq!(
+        fs::read_to_string(&user).unwrap().lines().last().unwrap(),
+        format!("{KEY}=amplefile-native;gtk;kde;")
+    );
+    assert!(!service.set(Setting::FilePicker, false).unwrap().file_picker);
+    assert!(!user.exists());
+    assert_eq!(fs::read_to_string(config).unwrap(), inherited);
+    let release = format!("[preferred]\n{KEY}=amplefile;gtk;\n");
+    let together = format!("[preferred]\n{KEY}=amplefile;amplefile-native;gtk;\n");
+    put(&user, &release);
+    let (activate, portal) = install_legacy_picker(
+        root,
+        "/usr/bin/python3 '/opt/AmpleFile/resources/file-picker/portal.py'",
+    );
+
+    let status = service.set(Setting::FilePicker, true).unwrap();
+    assert!(
+        status.file_picker && status.file_picker_available && status.file_picker_behind_release
+    );
+    assert_eq!(fs::read_to_string(&user).unwrap(), together);
+    assert!(!service.set(Setting::FilePicker, false).unwrap().file_picker);
+    assert_eq!(fs::read_to_string(&user).unwrap(), release);
+    assert_eq!(fs::read_to_string(&release_service).unwrap(), activate);
+    assert_eq!(fs::read_to_string(&release_portal).unwrap(), portal);
+    service.set(Setting::FilePicker, true).unwrap();
+    assert_eq!(fs::read_to_string(&user).unwrap(), together);
+
+    let after_release = format!("[preferred]\n{KEY}=amplefile-native;gtk;\n");
+    release_picker_off(root, Some(&after_release));
+    assert_eq!(fs::read_to_string(&user).unwrap(), after_release);
+    assert!(!release_service.exists());
+    assert!(!release_portal.exists());
+    let status = service.status().unwrap();
+    assert!(status.file_picker && !status.file_picker_behind_release);
+    assert!(!service.set(Setting::FilePicker, false).unwrap().file_picker);
+    assert_eq!(
+        fs::read_to_string(&user).unwrap(),
+        format!("[preferred]\n{KEY}=gtk;\n")
+    );
+
+    // If the preview was enabled first, its removal lets the release clean up
+    // the copied config after the last picker is turned off.
+    fs::remove_file(&user).unwrap();
+    assert!(service.set(Setting::FilePicker, true).unwrap().file_picker);
+    let preview_config = fs::read_to_string(&user).unwrap();
+    put(
+        &user,
+        &preview_config.replacen(
+            &format!("{KEY}=amplefile-native;"),
+            &format!("{KEY}=amplefile;amplefile-native;"),
+            1,
+        ),
+    );
+    install_legacy_picker(
+        root,
+        "/usr/bin/python3 '/opt/AmpleFile/resources/file-picker/portal.py'",
+    );
+    assert!(!service.set(Setting::FilePicker, false).unwrap().file_picker);
+    assert!(
+        fs::read_to_string(&user)
+            .unwrap()
+            .contains(&format!("{KEY}=amplefile;gtk;kde;"))
+    );
+    release_picker_off(root, None);
+    assert!(!user.exists());
+    assert!(!release_service.exists());
+    assert!(!release_portal.exists());
+}
+
+fn release_picker_off(root: &Path, remaining_user_config: Option<&str>) {
+    if let Some(script) = env::var_os("AMPLEFILE_RELEASE_PICKER_CONFIGURE") {
+        let result = Command::new("/usr/bin/python3")
+            .arg(script)
+            .arg("disable")
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+    } else {
+        // 0.4.1 strips the first ID and removes its resource files. It
+        // removes the user copy if the remaining choices match the system.
+        let (user, service, portal) = picker_paths(root);
+        if let Some(config) = remaining_user_config {
+            put(&user, config);
+        } else {
+            fs::remove_file(user).unwrap();
+        }
+        fs::remove_file(service).unwrap();
+        fs::remove_file(portal).unwrap();
+    }
 }

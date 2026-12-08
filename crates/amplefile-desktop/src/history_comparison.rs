@@ -1,5 +1,6 @@
 //! Presentation of the bounded comparison produced by the shared History reader.
 use super::*;
+use crate::appearance::theme::Color;
 #[path = "history_text.rs"]
 mod history_text;
 use crate::{appearance::rgb, controls::Button, views::caption};
@@ -301,9 +302,9 @@ pub(super) fn render(
                     .filter_map(|i| comparison.lines.rows.get(i))
                     .map(|(kind, line)| {
                         let (sign, color) = match kind {
-                            Kind::Add => ("+", Some(0x214734)),
-                            Kind::Remove => ("−", Some(0x572c35)),
-                            Kind::Gap => ("", Some(0x344359)),
+                            Kind::Add => ("+", Some(Color::DiffAdded)),
+                            Kind::Remove => ("−", Some(Color::DiffRemoved)),
+                            Kind::Gap => ("", Some(Color::DiffGap)),
                             Kind::Same | Kind::Note => ("", None),
                         };
                         h_flex()
@@ -312,7 +313,7 @@ pub(super) fn render(
                             .px(px(6.))
                             .font_family("monospace")
                             .when_some(color, |row, color| {
-                                row.bg(rgb(color)).text_color(rgb(0xf1f1f3))
+                                row.bg(rgb(color)).text_color(rgb(Color::Text))
                             })
                             .child(div().w(px(12.)).child(sign))
                             .child(div().whitespace_nowrap().child(line.clone()))

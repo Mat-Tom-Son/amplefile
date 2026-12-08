@@ -1,7 +1,7 @@
 //! The same text describes a run visually and to accessibility clients.
 use chrono::{DateTime, Local};
 use serde_json::Value;
-fn date(v: &Value) -> String {
+pub fn date(v: &Value) -> String {
     let text = v.as_str().unwrap_or_default();
     DateTime::parse_from_rfc3339(text)
         .map(|t| {
@@ -11,6 +11,13 @@ fn date(v: &Value) -> String {
         })
         .unwrap_or_else(|_| text.to_owned())
 }
+pub fn list_date(v: &Value) -> String {
+    let text = v.as_str().unwrap_or_default();
+    DateTime::parse_from_rfc3339(text)
+        .map(|at| at.with_timezone(&Local).format("%b %-d, %-I:%M %p").to_string())
+        .unwrap_or_else(|_| text.to_owned())
+}
+
 pub fn trigger(v: &Value) -> String {
     match v["kind"].as_str() {
         Some("manual") => "Manual only".to_owned(),

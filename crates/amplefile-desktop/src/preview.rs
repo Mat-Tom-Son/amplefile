@@ -1,3 +1,4 @@
+use crate::appearance::theme::Color;
 use super::*;
 use crate::appearance::rgb;
 use gpui::{Div, Image, ImageFormat, ObjectFit, SharedString, div, img, uniform_list};
@@ -374,8 +375,8 @@ impl FileManager {
             .gap(px(10.))
             .rounded(px(12.))
             .border_1()
-            .border_color(rgb(0x5c5c67))
-            .bg(rgb(0x202024))
+            .border_color(rgb(Color::ScrollbarThumb))
+            .bg(rgb(Color::Window))
             .occlude()
             .on_action(cx.listener(|this, _: &ClosePreview, w, cx| {
                 this.preview = None;

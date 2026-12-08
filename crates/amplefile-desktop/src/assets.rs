@@ -5,6 +5,9 @@ pub struct Assets;
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
+        if let Some(path) = path.strip_prefix("file-artwork/") {
+            return Ok(crate::file_icons::file_artwork(path));
+        }
         if path.starts_with("connected-folder-icons/") {
             return Ok(crate::connected_folder_icons::asset(path).map(Cow::Owned));
         }

@@ -1,4 +1,4 @@
-//! Settings is a separate GPUI window with its own platform accessibility tree.
+//! Settings publishes its controls through the owning file window’s accessibility adapter.
 use super::*;
 use crate::accessibility::{self as platform, Event};
 use crate::appearance::{self, Palette};
@@ -14,6 +14,7 @@ enum Control {
     TakeTour,
     Computer(ComputerControlAction),
     ComputerStatus,
+    ComputerSharing(usize),
     Status(Harness),
     StartProvider(Harness),
     CancelProvider(Harness, Uuid),
@@ -64,6 +65,7 @@ enum Control {
     AutomationEdit,
     AutomationHistory(String),
     AutomationHistoryText(String, usize),
+    AutomationWatchText(usize),
     AutomationToggle(String, bool),
     AutomationRun(String, bool),
     AutomationDelete(String, String),
@@ -112,9 +114,9 @@ impl Control {
         }
         match self {
             Self::Retention | Self::CopyNotice(_) => (),
-            Self::Close => w.remove_window(),
+            Self::Close => crate::dialog::close(w, cx),
             Self::Page(p) => s.select_page(p, w, cx),
-            Self::TakeTour => s.take_tour(w,cx),
+            Self::TakeTour => s.take_tour(w, cx),
             Self::IconCredits => {
                 s.icon_credits = !s.icon_credits;
                 cx.notify();
@@ -141,7 +143,7 @@ impl Control {
                 let p = appearance::settings();
                 let col = match p.preset(p.palette).accent {
                     appearance::Accent::Hex(v) => v,
-                    _ => 0x1976da,
+                    _ => theme::PREVIEW_SYSTEM_ACCENT,
                 };
                 let hex = format!("#{col:06x}");
                 s.style
@@ -179,7 +181,11 @@ impl Control {
                     s.save_model_row(i, Some(choice), cx);
                 }
             }
-            Self::Status(_) | Self::ComputerStatus | Self::Code(_) | Self::ImageKey(_) => (),
+            Self::Status(_)
+            | Self::ComputerStatus
+            | Self::ComputerSharing(_)
+            | Self::Code(_)
+            | Self::ImageKey(_) => (),
             Self::EditImageKey(id) => s.edit_image_key(id, w, cx),
             Self::SaveImageKey(id, remove) => s.save_image_key(id, remove, w, cx),
             Self::ImageModel(model) => s.choose_image_model(model, cx),
@@ -227,15 +233,19 @@ impl Control {
             Self::Proposal(file, digest) => {
                 s.act(ManagementAct::EnableListedAutomation { file, digest }, cx)
             }
-            Self::AutomationFilter(id)=>s.filter_automations(id,cx),
-            Self::AutomationEdit=>s.edit_automation(cx),
-            Self::AutomationHistory(id)=>s.expand_automation_run(&id,cx),
-            Self::AutomationHistoryText(..)=>(),
-            Self::AutomationSelect(id) => s.select_automation(id, cx),
+            Self::AutomationFilter(id) => s.filter_automations(id, cx),
+            Self::AutomationEdit => s.edit_automation(cx),
+            Self::AutomationHistory(id) => s.expand_automation_run(&id, cx),
+            Self::AutomationHistoryText(..) => (),
+            Self::AutomationWatchText(..) => (),
+            Self::AutomationSelect(id) => {
+                s.automation_list_focus.focus(w);
+                s.select_automation(id, cx);
+            }
             Self::AutomationToggle(id, enabled) => {
                 s.act(ManagementAct::SetAutomationEnabled { id, enabled }, cx)
             }
-            Self::AutomationRun(id, stop) => s.run_or_stop(id,stop,cx),
+            Self::AutomationRun(id, stop) => s.run_or_stop(id, stop, cx),
             Self::AutomationDelete(id, name) => s.confirm_delete_automation(id, name, w, cx),
             Self::SaveRetention => s.save_retention(cx),
             Self::RestoreItem(id) => s.act(ManagementAct::RestoreRecentlyDeleted { id }, cx),
@@ -251,21 +261,13 @@ impl Control {
                 s.show_outside_skill = !s.show_outside_skill;
                 cx.notify()
             }
-            Self::CopySkill => {
-                if let Some(text) = s.data["skillText"].as_str() {
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.to_owned()));
-                }
-            }
+            Self::CopySkill => s.copy_skill(cx),
             #[cfg(target_os = "linux")]
             Self::FileManagerSetting(i, enabled) => {
-                if let Some(row) = crate::linux_integration::ROWS.get(i) {
-                    let setting = row.setting;
-                    let manager = crate::linux_integration::service(cx);
-                    s.change(move |_| manager?.set(setting, enabled).map(|_| ()), cx)
-                }
+                crate::linux_integration::change(s, i, enabled, cx)
             }
             Self::RetryRead => s.load(s.page, true, cx),
-            Self::SearchFolder(_, action) => action.apply(s, cx),
+            Self::SearchFolder(_, action) => action.apply(s, w, cx),
             Self::SearchMaster(enabled) => s.change(
                 move |h| {
                     h.window_action(amplefile_host::WindowAction::SetSmartSearchMaster { enabled })
@@ -277,40 +279,33 @@ impl Control {
         }
     }
 }
+#[derive(Default)]
 pub(super) struct SettingsTree {
-    adapter: RefCell<Option<platform::Adapter>>,
     actions: RefCell<HashMap<NodeId, Control>>,
     input_bounds: std::rc::Rc<RefCell<HashMap<gpui::EntityId, accesskit::Rect>>>,
 }
-impl SettingsTree {
-    pub(super) fn new(w: &Window, cx: &mut Context<Settings>) -> Self {
-        let (adapter, events) = platform::platform(w);
-        cx.spawn_in(w, async move |view, cx| {
-            while let Ok(event) = events.recv().await {
-                if view
-                    .update_in(cx, |s, w, cx| match event {
-                        Event::Activate => cx.notify(),
-                        Event::Deactivate => s.access.actions.borrow_mut().clear(),
-                        Event::Act(req) => {
-                            let action = s.access.actions.borrow().get(&req.target_node).cloned();
-                            if let Some(action) = action {
-                                action.apply(req, s, w, cx);
-                            }
-                        }
-                    })
-                    .is_err()
-                {
-                    break;
+
+impl Settings {
+    pub(crate) fn accessibility_event(
+        &mut self,
+        event: Event,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            Event::Activate => cx.notify(),
+            Event::Deactivate => self.access.actions.borrow_mut().clear(),
+            Event::Act(req) => {
+                let action = self.access.actions.borrow().get(&req.target_node).cloned();
+                if let Some(action) = action {
+                    action.apply(req, self, w, cx);
                 }
             }
-        })
-        .detach();
-        Self {
-            adapter: RefCell::new(adapter),
-            actions: Default::default(),
-            input_bounds: Default::default(),
         }
     }
+}
+
+impl SettingsTree {
     pub(super) fn input_bounds(
         &self,
         input: &Entity<InputState>,
@@ -341,9 +336,8 @@ impl SettingsTree {
         .into_any_element()
     }
     pub(super) fn update(&self, s: &Settings, w: &Window, cx: &App) {
-        let mut adapter = self.adapter.borrow_mut();
-        if let Some(adapter) = adapter.as_mut() {
-            platform::publish(adapter, w, || {
+        if let Some(adapter) = platform::settings_publisher(w) {
+            adapter.publish_settings(w, || {
                 let mut actions = self.actions.borrow_mut();
                 actions.clear();
                 let root = NodeId(1);
@@ -360,8 +354,19 @@ impl SettingsTree {
                     node.set_label(label);
                     #[cfg(target_os = "linux")]
                     if let Control::FileManagerSetting(i, _) = &act
-                        && let Some(detail) = crate::linux_integration::ROWS.get(*i).and_then(|row| row.detail(&s.data)) {
+                        && let Some(detail) = crate::linux_integration::ROWS
+                            .get(*i)
+                            .and_then(|row| row.detail(&s.data))
+                    {
                         node.set_description(detail);
+                    }
+                    #[cfg(target_os = "linux")]
+                    if let Control::FileManagerSetting(i, _) = &act
+                        && crate::linux_integration::ROWS
+                            .get(*i)
+                            .is_some_and(|row| row.disabled(&s.data))
+                    {
+                        node.set_disabled();
                     }
                     if let Some(v) = selected {
                         if matches!(role, Role::Switch | Role::RadioButton | Role::CheckBox) {
@@ -413,7 +418,12 @@ impl SettingsTree {
                 match s.page {
                     _ if s.read_failed && s.data.is_null() => (),
                     Page::About => {
-                        add("Take the Tour".into(),Role::Button,Control::TakeTour,None);
+                        add(
+                            "Take the Tour".into(),
+                            Role::Button,
+                            Control::TakeTour,
+                            None,
+                        );
                         add(
                             "Icon Credits".into(),
                             Role::Button,
@@ -536,6 +546,14 @@ impl SettingsTree {
                             Control::ComputerStatus,
                             None,
                         );
+                        for (index, line) in s.computer_sharing_lines().into_iter().enumerate() {
+                            add(
+                                line.into(),
+                                Role::Label,
+                                Control::ComputerSharing(index),
+                                None,
+                            );
+                        }
                         for (label, action) in s.computer_actions() {
                             add(label, Role::Button, Control::Computer(action), None);
                         }
@@ -739,7 +757,15 @@ impl SettingsTree {
                                 );
                             }
                         }
-                        for (id,name) in s.automation_filters(){let selected=s.automation_folder==id;add(format!("Filter by Connected Folder, {name}"),Role::RadioButton,Control::AutomationFilter(id),Some(selected));}
+                        for (id, name) in s.automation_filters() {
+                            let selected = s.automation_folder == id;
+                            add(
+                                format!("Filter by Connected Folder, {name}"),
+                                Role::RadioButton,
+                                Control::AutomationFilter(id),
+                                Some(selected),
+                            );
+                        }
                         for row in s.visible_automations() {
                             if let (Some(id), Some(title)) =
                                 (row["automationId"].as_str(), row["title"].as_str())
@@ -753,14 +779,75 @@ impl SettingsTree {
                                     Some(selected),
                                 );
                                 if selected {
-                                    add("Edit with AmpleFile Agent".into(),Role::Button,Control::AutomationEdit,None);
-                                    if let Some(activity)=s.run_activity(){add(activity,Role::Label,Control::AutomationHistoryText("active".into(),0),None);}
-                                    let runs=s.data["history"]["runs"].as_array().into_iter().flatten();
-                                    for run in runs{if let Some(key)=run["runId"].as_str(){
-                                        let open=s.automation_expanded.contains(key);
-                                        add(automations_page::progress::title(run),Role::Button,Control::AutomationHistory(key.into()),Some(open));
-                                        if open {for (n,line) in automations_page::progress::lines(run,&s.data["connectedFolders"]).into_iter().enumerate(){add(line,Role::Label,Control::AutomationHistoryText(key.into(),n),None);}}
-                                    }}
+                                    add(
+                                        "Edit with AmpleFile Agent".into(),
+                                        Role::Button,
+                                        Control::AutomationEdit,
+                                        None,
+                                    );
+                                    let detail = automations_page::detail::inspect(
+                                        &s.data["details"],
+                                        &s.data["history"],
+                                        &s.data["connectedFolders"],
+                                    );
+                                    for (index, line) in detail
+                                        .into_iter()
+                                        .flat_map(|section| {
+                                            section
+                                                .title
+                                                .into_iter()
+                                                .map(str::to_owned)
+                                                .chain(section.lines)
+                                        })
+                                        .enumerate()
+                                    {
+                                        add(
+                                            line,
+                                            Role::Label,
+                                            Control::AutomationWatchText(index),
+                                            None,
+                                        );
+                                    }
+                                    if let Some(activity) = s.run_activity() {
+                                        add(
+                                            activity,
+                                            Role::Label,
+                                            Control::AutomationHistoryText("active".into(), 0),
+                                            None,
+                                        );
+                                    }
+                                    let runs =
+                                        s.data["history"]["runs"].as_array().into_iter().flatten();
+                                    for run in runs {
+                                        if let Some(key) = run["runId"].as_str() {
+                                            let open = s.automation_expanded.contains(key);
+                                            add(
+                                                automations_page::progress::title(run),
+                                                Role::Button,
+                                                Control::AutomationHistory(key.into()),
+                                                Some(open),
+                                            );
+                                            if open {
+                                                for (n, line) in automations_page::progress::lines(
+                                                    run,
+                                                    &s.data["connectedFolders"],
+                                                )
+                                                .into_iter()
+                                                .enumerate()
+                                                {
+                                                    add(
+                                                        line,
+                                                        Role::Label,
+                                                        Control::AutomationHistoryText(
+                                                            key.into(),
+                                                            n,
+                                                        ),
+                                                        None,
+                                                    );
+                                                }
+                                            }
+                                        }
+                                    }
                                     if matches!(
                                         row["health"].as_str(),
                                         Some("enabled" | "disabled" | "suspended")
@@ -1061,15 +1148,39 @@ impl SettingsTree {
                             );
                             if enabled {
                                 for (label, action) in super::search_page::page_actions(s) {
-                                    add(label.into(), Role::Button, Control::SearchFolder(None, action), None);
+                                    add(
+                                        label.into(),
+                                        Role::Button,
+                                        Control::SearchFolder(None, action),
+                                        None,
+                                    );
                                 }
                                 for folder in super::search_page::folder_rows(s) {
                                     let name = &folder.name;
-                                    let description = folder.details.as_deref().unwrap_or(&folder.status);
+                                    let description =
+                                        folder.details.as_deref().unwrap_or(&folder.status);
                                     let label = format!("{name}, {description}");
-                                    add(label.clone(), Role::Label, Control::CopyNotice(label), None);
+                                    add(
+                                        label.clone(),
+                                        Role::Label,
+                                        Control::CopyNotice(label),
+                                        None,
+                                    );
+                                    for (path, reason, action) in folder.files {
+                                        add(
+                                            format!("{path} · {reason}"),
+                                            Role::Button,
+                                            Control::SearchFolder(Some(folder.id.clone()), action),
+                                            None,
+                                        );
+                                    }
                                     for (label, action) in folder.actions {
-                                        add(format!("{label}, {name}"), Role::Button, Control::SearchFolder(Some(folder.id.clone()), action), None);
+                                        add(
+                                            format!("{label}, {name}"),
+                                            Role::Button,
+                                            Control::SearchFolder(Some(folder.id.clone()), action),
+                                            None,
+                                        );
                                     }
                                 }
                             }
@@ -1087,11 +1198,30 @@ impl SettingsTree {
                         window.push_child(key);
                     }
                 }
+                #[cfg(target_os = "linux")]
+                if let Some((index, message)) = &s.file_manager_feedback.error
+                    && s.page == Page::FileManager
+                {
+                    let key = platform::id(&("file-manager-error", index));
+                    let mut error = Node::new(Role::Alert);
+                    error.set_label(message.clone());
+                    error.set_live(accesskit::Live::Assertive);
+                    nodes.push((key, error));
+                    window.push_child(key);
+                }
+                if let Some(message) = &s.notice {
+                    let key = NodeId(3);
+                    let mut status = Node::new(Role::Status);
+                    status.set_label(message.clone());
+                    status.set_live(accesskit::Live::Polite);
+                    nodes.push((key, status));
+                    window.push_child(key);
+                }
                 if let Some(message) = &s.error {
                     let key = NodeId(2);
-                    let mut error = Node::new(Role::Status);
+                    let mut error = Node::new(Role::Alert);
                     error.set_label(message.clone());
-                    error.set_live(accesskit::Live::Polite);
+                    error.set_live(accesskit::Live::Assertive);
                     nodes.push((key, error));
                     window.push_child(key);
                 }

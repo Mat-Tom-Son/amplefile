@@ -1,4 +1,5 @@
 use super::*;
+use crate::appearance::theme::Color;
 use crate::{
     appearance::rgb,
     chat::PanelTab,
@@ -472,10 +473,10 @@ impl FileManager {
                     .w_full()
                     .when(!self.agent, |row| {
                         row.drag_over::<crate::transfers::Dragged>(|s, _, _, _| {
-                            s.border_color(rgb(0x55adff))
+                            s.border_color(rgb(Color::AccentText))
                         })
                         .drag_over::<gpui::ExternalPaths>(|s, _, _, _| {
-                            s.border_color(rgb(0x55adff))
+                            s.border_color(rgb(Color::AccentText))
                         })
                         .on_drop(cx.listener(|s, files: &crate::transfers::Dragged, _, cx| {
                             cx.stop_propagation();

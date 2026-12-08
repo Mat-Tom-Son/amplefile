@@ -1,4 +1,4 @@
-use super::NAME;
+use super::FILE_REVEAL_BUS;
 use percent_encoding::percent_decode_str;
 use std::{
     collections::{HashSet, VecDeque},
@@ -8,7 +8,6 @@ use std::{
 };
 use zbus::{
     blocking::{Connection, fdo::DBusProxy},
-    fdo::RequestNameFlags,
 };
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct OpenTarget {
@@ -102,12 +101,12 @@ pub(super) fn start(open: Arc<dyn Fn(Vec<OpenTarget>) + Send + Sync>) -> zbus::R
             seen: Mutex::default(),
         },
     )?;
-    conn.request_name_with_flags(NAME, RequestNameFlags::ReplaceExisting.into())?;
+    conn.request_name(FILE_REVEAL_BUS)?;
     Ok(conn)
 }
 pub(super) fn owns_name(c: &Connection) -> bool {
     DBusProxy::new(c)
-        .and_then(|p| Ok(p.get_name_owner(NAME.try_into()?)?))
+        .and_then(|p| Ok(p.get_name_owner(FILE_REVEAL_BUS.try_into()?)?))
         .ok()
         .is_some_and(|n| c.unique_name().is_some_and(|v| v.as_str() == n.as_str()))
 }

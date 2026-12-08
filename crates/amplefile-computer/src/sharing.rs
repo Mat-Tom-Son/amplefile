@@ -32,6 +32,16 @@ fn data(v: Value) -> Value {
     json!({"content":[{"type":"text","text":v.to_string()}],"isError":false})
 }
 impl Sharing {
+    pub fn owner(&self) -> Option<Uuid> {
+        self.state
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .owner
+            .as_deref()?
+            .parse()
+            .ok()
+    }
+
     pub fn summary(&self) -> Value {
         let mut s = self.state.lock().unwrap_or_else(|p| p.into_inner());
         if s.wire.as_ref().is_some_and(|p| !p.alive()) {

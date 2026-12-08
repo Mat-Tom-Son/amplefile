@@ -617,12 +617,7 @@ impl FileManager {
                         this.watch(id, cx);
                     }
                     Err(SendError::NeedsAiSetup) => {
-                        crate::settings::open(
-                            this.state.clone(),
-                            this.folder.clone(),
-                            crate::settings::Page::Providers,
-                            cx,
-                        );
+                        this.open_composer_settings(true, window, cx);
                     }
                     Err(SendError::Transport(error)) => this.chat.error = Some(error.to_string()),
                 }

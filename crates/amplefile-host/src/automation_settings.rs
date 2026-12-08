@@ -25,7 +25,7 @@ impl Server {
         folder: Option<&str>,
         proposals: bool,
     ) -> io::Result<Value> {
-        let mut rows = self.automations.summaries()?;
+        let mut rows = self.automations.settings_summaries()?;
         let registry = Registry::load(&self.root)?;
         let mut ids = BTreeSet::new();
         for row in &mut rows {
@@ -56,7 +56,17 @@ impl Server {
             .collect::<Vec<_>>();
         let folder = folder.filter(|id| rows.len() > 1 && ids.len() > 1 && ids.contains(*id));
         let id = selected_id(&rows, selected, folder);
-        let details = id.map(|id| self.automations.details(id)).transpose()?;
+        let details = id
+            .map(|id| {
+                let mut detail = self.automations.details(id)?;
+                detail["fileWatch"] = json!(self.automations.file_watch_status(id));
+                if let Some(row) = rows.iter().find(|row| row["automationId"] == id) {
+                    detail["nextScheduledAt"] = row["nextScheduledAt"].clone();
+                    detail["modelProblem"] = row["modelProblem"].clone();
+                }
+                Ok::<_, io::Error>(detail)
+            })
+            .transpose()?;
         let history = id
             .map(|id| self.automations.settings_history(id))
             .transpose()?;

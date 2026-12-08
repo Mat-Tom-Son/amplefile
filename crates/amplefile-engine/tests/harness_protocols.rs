@@ -2394,6 +2394,37 @@ fn automation_suite() {
     svc.tick().unwrap();
     svc.disable(Uuid::new_v4(), "cli", "automation-watch123")
         .unwrap();
+    assert!(svc.file_watch_status("automation-watch123").is_none());
+    let watch_id = "automation-watch-state";
+    let mut watched_subfolder = wd["declaration"].clone();
+    watched_subfolder["id"] = json!(watch_id);
+    watched_subfolder["trigger"]["watch"]["path"] = json!("Watched");
+    fs::create_dir(one.join("Watched")).unwrap();
+    let declaration =
+        amplefile_engine::Automations::declaration(watched_subfolder.clone()).unwrap();
+    svc.enable(
+        Uuid::new_v4(),
+        "cli",
+        watched_subfolder,
+        declaration["digest"].as_str().unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        svc.file_watch_status(watch_id).unwrap()["state"],
+        "watching"
+    );
+    fs::rename(one.join("Watched"), one.join("Moved")).unwrap();
+    assert!(svc.tick().is_err());
+    let failed = svc.file_watch_status(watch_id).unwrap();
+    assert_eq!(failed["state"], "error");
+    assert!(failed["detail"].is_string());
+    fs::rename(one.join("Moved"), one.join("Watched")).unwrap();
+    svc.tick().unwrap();
+    assert_eq!(
+        svc.file_watch_status(watch_id).unwrap()["state"],
+        "watching"
+    );
+    svc.disable(Uuid::new_v4(), "cli", watch_id).unwrap();
     assert!(!svc.has_active_triggers());
     // The enabled setting may be restored from the released store. A snapshot taken
     // before turn-off contains an ordinary metadata map from the same selector.
@@ -2421,6 +2452,12 @@ fn automation_suite() {
         settled(&svc, catch_up["runId"].as_str().unwrap())["outcome"],
         "succeeded"
     );
+    let displayed = svc.settings_history("automation-watch123").unwrap();
+    assert_eq!(
+        displayed["lastCatchUp"]["count"],
+        catch_up["cause"]["catchUp"]["count"]
+    );
+    assert_eq!(displayed["lastCatchUp"]["at"], catch_up["at"]);
     // Simulate a crash before the post-run observer could save and clear the marker.
     assert!(snapshot.with_extension("running").exists());
     svc.disable(Uuid::new_v4(), "cli", "automation-watch123")
@@ -2494,12 +2531,23 @@ fn automation_suite() {
     let sum = amplefile_engine::Automations::declaration(once.clone()).unwrap();
     svc.enable(Uuid::new_v4(), "cli", once, sum["digest"].as_str().unwrap())
         .unwrap();
+    assert_eq!(
+        svc.next_scheduled_run("automation-onetime1").as_deref(),
+        Some("2020-01-01T00:00:00.000Z")
+    );
     svc.tick().unwrap();
     let claim = svc.show("automation-onetime1").unwrap()["atOccurrence"]["runId"]
         .as_str()
         .unwrap()
         .to_owned();
     assert_eq!(settled(&svc, &claim)["outcome"], "succeeded");
+    assert!(svc.next_scheduled_run("automation-onetime1").is_none());
+    let summaries = svc.settings_summaries().unwrap();
+    let finished = summaries.iter().find(|row| row["automationId"] == "automation-onetime1").unwrap();
+    assert_eq!(finished["health"], "completed");
+    assert_eq!(finished["lastRun"]["outcome"], "succeeded");
+    assert!(finished["lastRun"]["startedAt"].is_string());
+    assert!(finished["nextScheduledAt"].is_null());
     svc.tick().unwrap();
     assert_eq!(
         svc.receipts(Some("automation-onetime1"))

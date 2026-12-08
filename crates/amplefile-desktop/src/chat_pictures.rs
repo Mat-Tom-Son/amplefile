@@ -1,4 +1,5 @@
 //! Generated picture references can travel with a Chat; their bytes are local.
+use crate::appearance::theme::Color;
 use super::*;
 use crate::views::caption;
 use amplefile_engine::{ChatToolImage, generated_image_path, read_generated_image};
@@ -209,7 +210,7 @@ impl FileManager {
                         .w_full()
                         .h(px(154.))
                         .border_1().border_color(gpui::transparent_black())
-                        .cursor_default().hover(|s|s.border_color(crate::appearance::rgb(0x55adff)))
+                        .cursor_default().hover(|s|s.border_color(crate::appearance::rgb(Color::AccentText)))
                         .child(
                             gpui::img(image.clone())
                                 .size_full()

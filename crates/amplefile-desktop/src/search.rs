@@ -3,8 +3,11 @@ use amplefile_core::{SearchOptions, SearchPage};
 use gpui_component::input::{InputEvent, InputState};
 use std::time::Duration;
 
-actions!(folder_search, [FindFiles, CloseSearch]);
-#[derive(Clone)]
+actions!(
+    folder_search,
+    [FindFiles, CloseSearch, NextMatch, OpenMatch]
+);
+#[derive(Clone, PartialEq, Eq)]
 pub enum HitTarget {
     File(PathBuf),
     Folder(PathBuf),
@@ -25,6 +28,8 @@ pub struct FileSearch {
     pub ranked: Vec<Hit>,
     pub error: Option<String>,
     pub cursor: Option<String>,
+    pub chosen: Option<HitTarget>,
+    pub scroll: gpui::UniformListScrollHandle,
     generation: u64,
 }
 impl FileSearch {
@@ -46,6 +51,8 @@ impl FileSearch {
             ranked: vec![],
             error: None,
             cursor: None,
+            chosen: None,
+            scroll: Default::default(),
             generation: 0,
         }
     }
@@ -57,6 +64,7 @@ impl FileSearch {
         self.hits.clear();
         self.ranked.clear();
         self.cursor = None;
+        self.chosen = None;
         self.error = None;
         if self.input.read(cx).text().len() > 0 {
             self.input.update(cx, |s, cx| s.set_value("", w, cx));
@@ -64,6 +72,36 @@ impl FileSearch {
     }
 }
 impl FileManager {
+    pub(super) fn choose_search_result(&mut self, cx: &mut Context<Self>) {
+        let mut hits = self.search.ranked.iter().chain(&self.search.hits);
+        let index = self
+            .search
+            .chosen
+            .as_ref()
+            .and_then(|current| hits.clone().position(|hit| &hit.target == current))
+            .map_or(0, |i| i + 1);
+        if let Some(next) = hits.nth(index) {
+            self.search.chosen = Some(next.target.clone());
+            self.search
+                .scroll
+                .scroll_to_item(index, gpui::ScrollStrategy::Bottom);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn open_search_result(
+        &mut self,
+        target: HitTarget,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match target {
+            HitTarget::Folder(path) => self.go(path, w, cx),
+            HitTarget::File(path) => cx.open_with_system(&path),
+            HitTarget::Chat(id) => self.open_chat(id, w, cx),
+        }
+    }
+
     pub fn toggle_search(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.special == Some(SpecialPlace::Recents) {
             return;
@@ -103,6 +141,7 @@ impl FileManager {
             self.search.hits.clear();
             self.search.ranked.clear();
             self.search.cursor = None;
+            self.search.chosen = None;
             self.search.partial = false;
         }
         self.search.error = None;

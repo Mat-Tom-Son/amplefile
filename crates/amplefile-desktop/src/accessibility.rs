@@ -61,7 +61,7 @@ enum Target {
     Info,
     History,
     OpenVersionHistory(PathBuf),
-    VersionHistory(version_history_accessibility::Control),
+    VersionHistory(gpui::EntityId, version_history_accessibility::Control),
     Restore(crate::history_panel::Restore),
     UndoRestore(crate::history_panel::Restore),
     MoreHistory,
@@ -124,6 +124,7 @@ struct WindowAccessibility {
     needs_layout: bool,
     listening: bool,
     target: Option<WeakEntity<FileManager>>,
+    settings: Option<WeakEntity<crate::settings::Settings>>,
     actions: HashMap<NodeId, Target>,
 }
 thread_local! {
@@ -165,6 +166,7 @@ impl Accessibility {
             needs_layout: false,
             listening: false,
             target: None,
+            settings: None,
             actions: HashMap::new(),
         }));
         WINDOWS.with(|w| {
@@ -176,6 +178,13 @@ impl Accessibility {
         cx.spawn_in(window, async move |_, cx| {
             while let Ok(event) = recv.recv().await {
                 let Some(shared) = weak.upgrade() else { break };
+                let settings = shared.borrow().settings.clone();
+                if let Some(settings) = settings {
+                    let _ = settings.update_in(cx, |settings, w, cx| {
+                        settings.accessibility_event(event, w, cx)
+                    });
+                    continue;
+                }
                 if matches!(event, Event::Deactivate) {
                     let mut state = shared.borrow_mut();
                     state.listening = false;
@@ -267,6 +276,9 @@ impl Accessibility {
     pub fn update(&self, view: &FileManager, w: &Window, cx: &Context<FileManager>) {
         let mut shared = self.0.borrow_mut();
         shared.target = Some(cx.weak_entity());
+        if shared.settings.is_some() {
+            return;
+        }
         let WindowAccessibility {
             adapter,
             actions,
@@ -283,6 +295,47 @@ impl Accessibility {
             bounds.retain(|id, _| actions.contains_key(id));
             tree
         });
+    }
+}
+
+fn window_accessibility(w: &Window) -> Option<Rc<RefCell<WindowAccessibility>>> {
+    WINDOWS.with(|windows| {
+        windows
+            .borrow()
+            .get(&w.window_handle().window_id())
+            .and_then(Weak::upgrade)
+    })
+}
+
+pub(super) fn set_settings(
+    w: &Window,
+    settings: Option<WeakEntity<crate::settings::Settings>>,
+    cx: &mut App,
+) {
+    let Some(shared) = window_accessibility(w) else {
+        return;
+    };
+    let mut shared = shared.borrow_mut();
+    if shared.settings == settings {
+        return;
+    }
+    shared.settings = settings;
+    if let Some(target) = shared.target.as_ref().and_then(WeakEntity::upgrade) {
+        cx.notify(target.entity_id());
+    }
+}
+
+pub(super) fn settings_publisher(w: &Window) -> Option<Accessibility> {
+    window_accessibility(w)
+        .filter(|window| window.borrow().settings.is_some())
+        .map(Accessibility)
+}
+
+impl Accessibility {
+    pub(super) fn publish_settings(&self, w: &Window, update: impl FnOnce() -> TreeUpdate) {
+        if let Some(adapter) = self.0.borrow_mut().adapter.as_mut() {
+            publish(adapter, w, update);
+        }
     }
 }
 pub(super) fn publish(adapter: &mut Adapter, w: &Window, update: impl FnOnce() -> TreeUpdate) {
@@ -428,8 +481,8 @@ fn build(
     } else {
         format!("{} — AmpleFile", v.place_name())
     });
-    if let Some((history, title)) = crate::dialog::current_history(w, cx) {
-        version_history_accessibility::dialog(history, title, &mut t, &mut root, cx);
+    if let Some((owner, history, title)) = crate::dialog::current_history(w, cx) {
+        version_history_accessibility::dialog(owner, history, title, &mut t, &mut root, cx);
         t.rows.push((ROOT, root));
         return TreeUpdate {
             nodes: t.rows,
@@ -1169,10 +1222,10 @@ fn act(
     w: &mut Window,
     cx: &mut Context<FileManager>,
 ) {
-    if let Target::VersionHistory(control) = target {
+    if let Target::VersionHistory(owner, control) = target {
         // Restore and Undo read the file view's shared job state.
         w.defer(cx, move |w, cx| {
-            version_history_accessibility::act(control, w, cx)
+            version_history_accessibility::act(owner, control, w, cx)
         });
         return;
     }
@@ -1302,10 +1355,10 @@ fn act(
                 v.open_version_history(&path, w, cx);
             }
         }
-        Target::VersionHistory(_) => {}
+        Target::VersionHistory(_, _) => {}
 
         Target::ConnectFromInfo => v.connect(w, cx),
-        Target::SetUpPanelAi => v.open_panel_ai_setup(cx),
+        Target::SetUpPanelAi => v.open_panel_ai_setup(w, cx),
         Target::Restore(action) | Target::UndoRestore(action) => v.restore_history(action, w, cx),
         Target::ReceiptFile(path) => {
             if v.chat.tab==chat::PanelTab::History && v.chat.worker_changes.as_ref().is_some_and(|r|r.files().take(4).any(|(p,verb)|p==path && verb!="Removed")) {
@@ -1367,11 +1420,7 @@ fn act(
         Target::ModelMenu => v.show_models(false, w, cx),
         Target::ShowContext => {v.chat.models.context_open=!v.chat.models.context_open;v.chat.models.open=false;cx.notify();},
         Target::CompactChat => v.compact_current_chat(None, None, w, cx),
-        Target::ComposerSettings(providers) => {
-            v.chat.models.open=false;
-            settings::open(v.state.clone(),v.folder.clone(),if providers.is_some() { settings::Page::Providers } else { settings::Page::Models },cx);
-            cx.notify();
-        }
+        Target::ComposerSettings(providers) => v.open_composer_settings(providers.is_some(), w, cx),
         Target::ModelDefault => v.choose_model(None, cx),
         Target::Model(id, model, thinking) => v.choose_model(
             Some(amplefile_engine::ModelChoice {

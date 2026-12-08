@@ -1,4 +1,5 @@
 use super::*;
+use crate::appearance::theme::Color;
 use crate::controls::Button;
 use amplefile_core::{ChatLifecycle as Lifecycle, ChatSummary};
 use amplefile_host::{ChatEdit, ConversationAct, FolderAct, HostClient, Surface};
@@ -256,12 +257,12 @@ impl FileManager {
                 .mb(px(10.))
                 .p(px(10.))
                 .rounded(px(8.))
-                .bg(crate::appearance::rgb(0x2e2e33))
+                .bg(crate::appearance::rgb(Color::Button))
                 .child(
                     gpui::svg()
                         .path(icon)
                         .size(px(16.))
-                        .text_color(crate::appearance::rgb(0xd0d0d4)),
+                        .text_color(crate::appearance::rgb(Color::Text)),
                 )
                 .child(
                     div()

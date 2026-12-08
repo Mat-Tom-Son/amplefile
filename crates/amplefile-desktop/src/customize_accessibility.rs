@@ -1,6 +1,7 @@
 //! Screen-reader controls for the Connected Folder pinned to this window.
 use super::*;
 use crate::accessibility::{self as platform, Event};
+use crate::appearance::theme::FOLDER_COLOR_PRESETS as COLORS;
 use accesskit::{Action, ActionData, Node, NodeId, Role, TreeId, TreeInfo, TreeUpdate};
 use std::cell::RefCell;
 

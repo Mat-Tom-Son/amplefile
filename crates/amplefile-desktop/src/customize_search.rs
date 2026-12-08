@@ -1,4 +1,5 @@
 use super::*;
+use crate::appearance::theme::Color;
 
 impl Customize {
     pub(super) fn read_search(&mut self, cx: &mut Context<Self>) {
@@ -114,7 +115,7 @@ impl Customize {
                     )
                     .child(
                         div()
-                            .text_color(rgb(0xaaaab4))
+                            .text_color(rgb(Color::TextMuted))
                             .child("Finds words in photos, screenshots, and scanned PDFs."),
                     );
             }
@@ -168,13 +169,13 @@ impl Customize {
                         .h(px(4.))
                         .w_full()
                         .rounded_full()
-                        .bg(rgb(0x424249))
+                        .bg(rgb(Color::ButtonHover))
                         .child(
                             div()
                                 .h_full()
                                 .w(gpui::relative(done as f32 / (done + pending) as f32))
                                 .rounded_full()
-                                .bg(rgb(0x55adff)),
+                                .bg(rgb(Color::AccentText)),
                         ),
                 );
         }

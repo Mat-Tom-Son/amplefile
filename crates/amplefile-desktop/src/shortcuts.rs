@@ -1,77 +1,123 @@
-//! Settings reads the active GPUI bindings, including platform-specific aliases.
+//! The Shortcut Keys pane describes the file window's everyday key bindings.
 use super::*;
+
+const PREVIEW: &str = if cfg!(target_os = "macos") {
+    "Quick Look the selected item."
+} else {
+    "Preview the selected item. Space or Esc closes it."
+};
+
 pub(super) fn bindings(cx: &App) -> Vec<(&'static str, &'static str, String)> {
     use file_actions::*;
     let catalog: &[(&str, &str, &dyn gpui::Action)] = &[
-        ("Files", "Select Next Item", &NextRow),
-        ("Files", "Select Previous Item", &PreviousRow),
-        ("Files", "Extend Selection Down", &ExtendDown),
-        ("Files", "Extend Selection Up", &ExtendUp),
-        ("Files", "First Item", &FirstRow),
-        ("Files", "Last Item", &LastRow),
-        ("Files", "Select All", &SelectAll),
-        ("Files", "Open Selection", &OpenSelection),
-        ("Files", "Preview Selection", &preview::PreviewFile),
-        ("Files", "Get Info", &GetInfo),
-        ("Files", "Show Hidden Files", &ShowHidden),
-        ("Files", "Go to Folder", &GoToFolder),
-        ("Files", "Enclosing Folder", &Up),
-        ("Files", "Back", &Back),
-        ("Files", "Forward", &Forward),
-        ("File Actions", "Undo File Change", &UndoFile),
-        ("File Actions", "Redo File Change", &RedoFile),
-        ("File Actions", "Copy", &CopyFiles),
-        ("File Actions", "Cut", &CutFiles),
-        ("File Actions", "Paste", &PasteFiles),
-        ("File Actions", "Move Copied Items Here", &MoveClipboard),
-        ("File Actions", "Duplicate", &DuplicateFiles),
-        ("File Actions", "Rename", &RenameFile),
-        ("File Actions", "Delete", &TrashFiles),
+        ("Files", "Select the item above.", &PreviousRow),
+        ("Files", "Select the item below.", &NextRow),
+        ("Files", "Add the next item to the selection.", &ExtendDown),
+        ("Files", "Select every item.", &SelectAll),
+        ("Files", PREVIEW, &preview::PreviewFile),
+        ("Files", "Open the selected item.", &OpenSelection),
+        ("Files", "Go to the enclosing folder.", &Up),
+        ("Files", "Go back.", &Back),
+        ("Files", "Go forward.", &Forward),
+        ("Files", "Go to a folder by its path.", &GoToFolder),
+        ("File Actions", "Copy selected items.", &CopyFiles),
+        ("File Actions", "Cut selected items.", &CutFiles),
+        ("File Actions", "Paste items here.", &PasteFiles),
+        ("File Actions", "Move copied items here.", &MoveClipboard),
         (
             "File Actions",
-            "Clear Selection or Cancel Cut",
+            "Duplicate the selected items.",
+            &DuplicateFiles,
+        ),
+        ("File Actions", "Undo the last file change.", &UndoFile),
+        ("File Actions", "Redo the last file change.", &RedoFile),
+        ("File Actions", "Rename the selected item.", &RenameFile),
+        (
+            "File Actions",
+            "Delete. Undo it from History, or from the Trash in a Standard Folder.",
+            &TrashFiles,
+        ),
+        (
+            "File Actions",
+            "Clear the selection or cancel a cut.",
             &ClearSelection,
         ),
-        ("Search", "Find Files and Chats", &search::FindFiles),
-        ("Search", "Close Search", &search::CloseSearch),
-        ("Chat", "New Chat", &NewWorkerChat),
-        ("Chat", "Stop Reply", &StopWorker),
-        ("Chat", "Focus Message Box", &FocusChat),
-        ("Tabs", "New Tab", &tabs::NewTab),
-        ("Tabs", "Close Tab", &tabs::CloseTab),
-        ("Tabs", "Next Tab", &tabs::NextTab),
-        ("Tabs", "Previous Tab", &tabs::PriorTab),
-        ("AmpleFile", "New Window", &NewWindow),
-        ("AmpleFile", "New Connected Folder", &NewConnectedFolder),
+        ("File Actions", "Show or hide hidden files.", &ShowHidden),
+        ("Search", "Search names and contents.", &search::FindFiles),
+        ("Search", "Choose the next result.", &search::NextMatch),
+        ("Search", "Open the chosen result.", &search::OpenMatch),
+        ("Search", "Clear the search.", &search::CloseSearch),
+        (
+            "Chat",
+            "Start a new Chat in this Connected Folder.",
+            &NewWorkerChat,
+        ),
+        ("Chat", "Stop the Worker's reply.", &StopWorker),
+        ("Tabs", "Open a new tab at the folder shown.", &tabs::NewTab),
+        (
+            "Tabs",
+            "Close the tab in front. Closing the last one closes the window.",
+            &tabs::CloseTab,
+        ),
+        ("Tabs", "Show the next tab.", &tabs::NextTab),
+        ("Tabs", "Show the previous tab.", &tabs::PriorTab),
+        ("AmpleFile", "Open a new window at this folder.", &NewWindow),
         (
             "AmpleFile",
-            "Connect Existing Folder",
+            "Create a new Connected Folder.",
+            &NewConnectedFolder,
+        ),
+        (
+            "AmpleFile",
+            "Connect an existing folder.",
             &ConnectExistingFolder,
         ),
-        ("AmpleFile", "Refresh", &Refresh),
-        ("AmpleFile", "AmpleFile Agent", &agent::OpenAgent),
-        ("AmpleFile", "Settings", &settings::OpenSettings),
-        ("AmpleFile", "Shortcut Keys", &settings::ShowShortcuts),
-        ("AmpleFile", "Quit", &Quit),
+        ("AmpleFile", "Refresh the folder.", &Refresh),
+        (
+            "AmpleFile",
+            "Get Info on the selection, or on the folder shown.",
+            &GetInfo,
+        ),
+        (
+            "AmpleFile",
+            "Show or hide the AmpleFile Agent.",
+            &agent::ToggleAgent,
+        ),
+        ("AmpleFile", "Open Settings.", &settings::OpenSettings),
+        ("AmpleFile", "Open Shortcut Keys.", &settings::ShowShortcuts),
     ];
     let keymap = cx.key_bindings();
     let keys = keymap.borrow();
     catalog
         .iter()
-        .filter_map(|&(section, label, action)| {
+        .flat_map(|&(section, label, action)| {
             let mut alternatives = Vec::new();
             for binding in keys.bindings_for_action(action) {
                 let combination = binding
                     .keystrokes()
                     .iter()
-                    .map(|k| format!("{k}"))
+                    .map(ToString::to_string)
                     .collect::<Vec<_>>()
                     .join(" ");
+                if matches!(
+                    combination.as_str(),
+                    "f2" | "delete"
+                        | "alt-left"
+                        | "alt-right"
+                        | "alt-up"
+                        | "ctrl-shift-a"
+                        | "cmd-shift-a"
+                ) {
+                    continue;
+                }
                 if !alternatives.contains(&combination) {
                     alternatives.push(combination);
                 }
             }
-            (!alternatives.is_empty()).then(|| (section, label, alternatives.join("  /  ")))
+            if section != "Tabs" && !alternatives.is_empty() {
+                alternatives = vec![alternatives.join("  /  ")];
+            }
+            alternatives.into_iter().map(move |keys| (section, label, keys))
         })
         .collect()
 }

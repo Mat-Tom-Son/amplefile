@@ -57,13 +57,13 @@ pub(super) fn search(query: &str, group: &str) -> Vec<&'static Icon> {
     results.into_iter().map(|(_, icon)| icon).collect()
 }
 
-pub(super) fn glyph(name: &str, filled: bool, size: f32, color: u32) -> impl IntoElement {
+pub(super) fn glyph(name: &str, filled: bool, size: f32, color: gpui::Rgba) -> impl IntoElement {
     let style = if filled { "filled" } else { "regular" };
     svg()
         .path(format!("connected-folder-icons/{style}/{name}"))
         .size(px(size))
         .flex_shrink_0()
-        .text_color(crate::appearance::rgb(color))
+        .text_color(color)
 }
 
 pub(super) fn asset(path: &str) -> Option<Vec<u8>> {
@@ -105,6 +105,18 @@ mod tests {
         assert_eq!(names("pouring coffee", "all"), Vec::<&str>::new());
         assert!(names("cafe", "all").contains(&"coffee"));
         assert_eq!(resolve(" archive-restore "), Some("archive"));
-        assert!(asset("connected-folder-icons/filled/coffee").is_some());
+        for style in ["regular", "filled"] {
+            let icons = ["leaf", "cat", "rocket", "document-pdf"].map(|name| {
+                let name = resolve(name).unwrap();
+                asset(&format!("connected-folder-icons/{style}/{name}")).unwrap()
+            });
+            assert_eq!(
+                icons.iter().collect::<std::collections::HashSet<_>>().len(),
+                4
+            );
+            for svg in icons {
+                assert!(resvg::usvg::Tree::from_data(&svg, &Default::default()).is_ok());
+            }
+        }
     }
 }

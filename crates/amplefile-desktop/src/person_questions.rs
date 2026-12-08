@@ -1,6 +1,7 @@
 //! Person questions live in the request graph and survive a window or harness restart.
 use super::*;
 use crate::appearance::rgb;
+use crate::appearance::theme::Color;
 use crate::controls::Button;
 use amplefile_host::{ConversationAct, HostClient, PersonQuestion, Surface};
 use gpui::{Div, div};
@@ -165,7 +166,7 @@ impl FileManager {
                 .gap(px(6.))
                 .p(px(9.))
                 .rounded(px(7.))
-                .bg(rgb(0x29292d))
+                .bg(rgb(Color::Stripe))
                 .child(question.text);
             let sending = self.chat.questions.sending.contains(&id);
             if !question.options.is_empty() {

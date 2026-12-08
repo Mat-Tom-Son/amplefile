@@ -9,6 +9,14 @@ pub(super) struct Controls {
     configured_on_edit: bool,
     feedback: Option<(String, String)>,
 }
+
+fn configured(data: &Value, id: &str) -> bool {
+    data["providers"].as_array().is_some_and(|rows| {
+        rows.iter()
+            .any(|provider| provider["id"] == id && provider["configured"] == true)
+    })
+}
+
 impl Controls {
     pub fn new(w: &mut Window, cx: &mut Context<Settings>) -> Self {
         let key = cx.new(|cx| InputState::new(w, cx).placeholder("API Key").masked(true));
@@ -50,12 +58,9 @@ impl Settings {
         }
         self.images.revealed = false;
         self.images.feedback = None;
-        self.images.configured_on_edit = provider.as_ref().is_some_and(|id| {
-            self.data["providers"].as_array().is_some_and(|rows| {
-                rows.iter()
-                    .any(|p| p["id"] == id.as_str() && p["configured"] == true)
-            })
-        });
+        self.images.configured_on_edit = provider
+            .as_deref()
+            .is_some_and(|id| configured(&self.data, id));
         self.images.key.update(cx, |field, cx| {
             field.set_value("", w, cx);
             field.set_masked(true, w, cx);
@@ -86,7 +91,11 @@ impl Settings {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.busy || self.images.saving || self.images.editing.as_ref() != Some(&provider) {
+        if self.busy
+            || self.images.saving
+            || self.images.editing.as_ref() != Some(&provider)
+            || configured(&self.data, &provider) != self.images.configured_on_edit
+        {
             return;
         }
         let key = if remove {
@@ -207,9 +216,19 @@ impl Settings {
             if editing {
                 let changed = saved != self.images.configured_on_edit;
                 if changed {
+                    let provider = id.clone();
                     provider_row = provider_row.child(
-                        note("This key changed in another window.")
-                            .text_size(px(crate::appearance::text_size() - 1.)),
+                        row()
+                            .child(note("Image keys changed in another window."))
+                            .child(
+                                Button::new(("reload-image-key", i))
+                                    .compact()
+                                    .label("Reload")
+                                    .on_click(cx.listener(move |s, _, w, cx| {
+                                        s.edit_image_key(Some(provider.clone()), w, cx);
+                                        s.load(Page::Providers, true, cx);
+                                    })),
+                            ),
                     );
                 }
                 provider_row = provider_row
@@ -247,7 +266,7 @@ impl Settings {
                         Button::new(("image-key-remove", i))
                             .compact()
                             .label("Remove Key")
-                            .disabled(disabled)
+                            .disabled(disabled || changed)
                             .on_click(cx.listener(move |s, _, w, cx| {
                                 s.save_image_key(id.clone(), true, w, cx)
                             })),
@@ -269,7 +288,9 @@ impl Settings {
                                 .primary()
                                 .label("Save Key")
                                 .disabled(
-                                    disabled || self.images.key.read(cx).value().trim().is_empty(),
+                                    disabled
+                                        || changed
+                                        || self.images.key.read(cx).value().trim().is_empty(),
                                 )
                                 .on_click(cx.listener(move |s, _, w, cx| {
                                     s.save_image_key(save.clone(), false, w, cx)

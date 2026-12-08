@@ -23,10 +23,7 @@ impl FolderStyle {
             .or_else(|| value["color"].as_str());
         // Released Connected Folders without an explicit color keep the
         // same named palette entry when they move between devices.
-        let palette = [
-            0x60646c, 0xce2c31, 0xcc4e00, 0xab6400, 0x5c7c2e, 0x1a7f37, 0x0e7490, 0x0d74ce,
-            0x6550b9, 0x953ea3, 0xc2298a, 0x815e46,
-        ];
+        let palette = crate::appearance::theme::FOLDER_DEFAULT_COLORS;
         let hash = id.encode_utf16().fold(0u32, |hash, ch| {
             hash.wrapping_mul(31).wrapping_add(u32::from(ch))
         });
