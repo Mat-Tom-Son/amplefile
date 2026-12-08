@@ -194,9 +194,9 @@ impl ChatPanel {
         }
     }
     pub fn reset(&mut self, window: &mut Window, cx: &mut Context<FileManager>) {
+        self.return_to_history |= self.tab == PanelTab::History;
         self.clear_conversation(window, cx);
         self.chats.clear();
-        self.return_to_history = false;
         self.tab = PanelTab::Info;
         self.history.clear();
         self.history_ticket += 1;
@@ -346,6 +346,9 @@ impl FileManager {
         } else {
             PanelTab::Info
         };
+        if self.folder.is_some() {
+            self.chat.return_to_history = history;
+        }
         if self.chat.tab == PanelTab::Chat {
             self.stash_draft(cx);
             if let Some(folder) = &self.folder {
@@ -837,6 +840,7 @@ impl FileManager {
     }
     pub fn show_history(&mut self, cx: &mut Context<Self>) {
         let entering = self.chat.tab != PanelTab::History;
+        self.chat.return_to_history = true;
         self.chat.tab = PanelTab::History;
         self.chat.error = None;
         self.chat.history.clear();

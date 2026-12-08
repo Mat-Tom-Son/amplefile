@@ -33,3 +33,5 @@ The steps journey also opens the command and the edit separately and reads their
 The running continuation paints a quiet note in the transcript. The driver checks the saved note’s message kind and confirms that the host’s continuation payload stays out of the saved conversation.
 
 Pass `--single-choice` to exercise a one-field single-choice harness question. Clicking the option delivers that answer immediately. [Single-choice receipt](single-choice.json)
+
+Pass `--panel-history` to choose History, switch Connected Folders, quit and reopen the file window, then return to Info. [Panel history receipt](panel-history.json)

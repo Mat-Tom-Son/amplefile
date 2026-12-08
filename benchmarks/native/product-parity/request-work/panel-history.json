@@ -1,0 +1,33 @@
+{
+  "finding": "FE-PANEL-095",
+  "window": [
+    1280,
+    800
+  ],
+  "states": {
+    "first-folder-history": {
+      "visible": [
+        "No changes yet"
+      ],
+      "sha256": "16a73cad0ccb4642708c5590f05f0502ccb5669be01f0446c1d031b711e8c071"
+    },
+    "second-folder-history": {
+      "visible": [
+        "No changes yet"
+      ],
+      "sha256": "fe4b2051c941bd7bfdc673299b9c1c0f6f085bacf540f0c6d2786311417f2f0d"
+    },
+    "restored-history": {
+      "visible": [
+        "No changes yet"
+      ],
+      "sha256": "3bb02e7357ac9e65e4ba772d4fd6a821dc0086996e812d2864ab50f923241067"
+    },
+    "restored-info": {
+      "visible": [
+        "Customize"
+      ],
+      "sha256": "36c7d55633a16ce353014c502d0a9b0b5f1b83c4a9fa4bd34918c9baf2325e7f"
+    }
+  }
+}

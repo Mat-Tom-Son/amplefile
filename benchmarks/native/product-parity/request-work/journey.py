@@ -96,6 +96,7 @@ def main():
     modes.add_argument("--no-ai", action="store_true", help="check a refused send and its draft")
     modes.add_argument("--question-card", action="store_true", help="check a native structured question")
     modes.add_argument("--single-choice", action="store_true", help="submit a native question by clicking a choice")
+    modes.add_argument("--panel-history", action="store_true", help="remember History across folder changes and relaunch")
     modes.add_argument("--steps", action="store_true", help="check the saved reply's work steps")
     modes.add_argument("--interrupted-reply", action="store_true", help="continue an interrupted reply")
     options = parser.parse_args()
@@ -153,7 +154,7 @@ def main():
         def painted():
             frame, image = screenshot()
             lines = ocr.lines(image, *rectangle)
-            if options.question_card or options.single_choice or options.interrupted_reply or options.steps or "Continue with Saved Results" in labels or rectangle[3] < 40:
+            if options.question_card or options.single_choice or options.interrupted_reply or options.steps or options.panel_history or "Continue with Saved Results" in labels or rectangle[3] < 40:
                 lines.extend(ocr.lines(image, *rectangle, high_contrast=True))
             positions = {}
             for label in labels:
@@ -254,6 +255,27 @@ def main():
                 (output / "receipt.json").write_text(json.dumps({
                     "finding": "FE-PANEL-076" if options.single_choice else "FE-PANEL-074", "window": [1280, 800], "states": observed,
                     "answer": answer,
+                }, indent=2) + "\n")
+                return
+            if options.panel_history:
+                act("connected-folders", "register", "--path", str(child))
+                display.key("Control_L+r", "Control_L+r")
+                click("Workshop", (0, 170, 220, 200))
+                click("History", (950, 40, 320, 90))
+                visible("first-folder-history", ["No changes yet"])
+                click("Research", (0, 170, 220, 200))
+                until(lambda: display.client("Research"), "switched folder")
+                visible("second-folder-history", ["No changes yet"])
+                subprocess.run([desktop, "--quit"], env=env, timeout=8, check=True)
+                app.wait(timeout=7)
+                app = subprocess.Popen([desktop], env=env, stdout=log, stderr=log,
+                                       start_new_session=True)
+                display.focus(until(lambda: display.client("Research"), "restored folder"))
+                visible("restored-history", ["No changes yet"])
+                click("Info", (950, 40, 320, 90))
+                visible("restored-info", ["Customize"])
+                (output / "receipt.json").write_text(json.dumps({
+                    "finding": "FE-PANEL-095", "window": [1280, 800], "states": observed,
                 }, indent=2) + "\n")
                 return
             if options.steps or options.interrupted_reply:

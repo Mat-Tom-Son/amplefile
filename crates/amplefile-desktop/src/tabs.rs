@@ -162,8 +162,7 @@ impl SavedTab {
                 .open
                 .then(|| view.search.input.read(cx).value().to_string()),
             search_scope: view.search.scope,
-            history: view.chat.tab == chat::PanelTab::History
-                || (view.chat.tab == chat::PanelTab::Chat && view.chat.return_to_history),
+            history: view.chat.tab == chat::PanelTab::History || view.chat.return_to_history,
         });
         Self {
             view: saved_view,
@@ -799,6 +798,7 @@ impl FileManager {
         if let Some(panel) = saved.panel {
             self.panel = panel;
         }
+        self.chat.return_to_history = saved.history;
         if saved.offset.iter().all(|n| n.is_finite()) && saved.offset != [0., 0.] {
             self.scroll
                 .0
