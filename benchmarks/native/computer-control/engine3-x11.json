@@ -1,0 +1,46 @@
+{
+  "backend": {
+    "supportedOS": true,
+    "platform": "linux",
+    "accessibility": true,
+    "screenRecording": true,
+    "sessionType": "x11",
+    "waylandPortal": {
+      "probed": false,
+      "available": false,
+      "interactiveUseEnabled": false,
+      "readOnlyProbe": true,
+      "reason": "not_wayland"
+    }
+  },
+  "toolCalls": [
+    "find_roots",
+    "observe_ui",
+    "search_ui",
+    "inspect_ui",
+    "expand_ui",
+    "act_ui",
+    "read_text",
+    "wait_for"
+  ],
+  "checks": [
+    "exact GTK window owned by fixture PID",
+    "fuzzy root search preserved the ref across a narrower query",
+    "fuzzy search returned the right AT-SPI button with its path",
+    "cross-turn references rejected",
+    "secure field unreadable",
+    "set actual text through AT-SPI",
+    "read bounded text page",
+    "button activation changed GTK label",
+    "unchanged refs persisted and act reported modified values as a diff",
+    "preexisting postcondition and reverted setText were distinguished",
+    "scoped wait observed result",
+    "X11 PNG returned",
+    "X11 catalog omits the Shared Screen root kind",
+    "X11 Settings status has no desktop sharing note",
+    "takeover disallows further calls",
+    "closed turn cannot recreate session",
+    "fused observation and action successor both carried a PNG for the mostly unlabeled window",
+    "dialog close reported delivered action and verified absence even without a successor"
+  ]
+}
