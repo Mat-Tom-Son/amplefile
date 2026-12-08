@@ -171,15 +171,20 @@ fi
     )?;
     xd(&["windowfocus", &id])?;
     let (x, y) = label_position(&id, evidence, &["Estimate.pdf"], None)?;
-    xd(&[
-        "mousemove",
-        "--window",
-        &id,
-        &x.to_string(),
-        &y.to_string(),
-        "click",
-        "3",
-    ])?;
+    // The file stays in the same row throughout this fixture. Reuse its
+    // position after the picker, when selection changes the text contrast.
+    let click_file = |button| {
+        xd(&[
+            "mousemove",
+            "--window",
+            &id,
+            &x.to_string(),
+            &y.to_string(),
+            "click",
+            button,
+        ])
+    };
+    click_file("3")?;
     let menu = Some((x + 7, y + 7, x + 172, y + 284));
     let (_, open) =
         label_position_excluding_suffix(&id, evidence, &["Open"], menu, Some("With"))?;
@@ -200,14 +205,7 @@ fi
         || fs::read_to_string(home.join("viewer-arguments")).is_ok_and(|s| s == expected),
         "selected PDF delivered to chosen desktop entry",
     )?;
-    click_label_in(
-        &id,
-        evidence,
-        &["Estimate.pdf"],
-        None,
-        Some((230, 112, 515, 155)),
-        "3",
-    )?;
+    click_file("3")?;
     click_label(&id, evidence, &["Open", "With"], None)?;
     label_position(&id, evidence, &["Other", "Application"], None)?;
     assert_eq!(
@@ -229,14 +227,7 @@ fi
         &app,
         fs::read_to_string(&app)?.replace("Chosen Viewer", "Updated Viewer"),
     )?;
-    click_label_in(
-        &id,
-        evidence,
-        &["Estimate.pdf"],
-        None,
-        Some((230, 112, 515, 155)),
-        "3",
-    )?;
+    click_file("3")?;
     click_label(&id, evidence, &["Open", "With"], None)?;
     label_position(&id, evidence, &["Updated", "Viewer"], None)?;
     assert_eq!(
@@ -248,21 +239,9 @@ fi
         "editing a desktop entry invalidated cached choices"
     );
     xd(&["key", "Escape"])?;
-    let (x, y) = label_position(&id, evidence, &["Estimate.pdf"], Some((230, 110, 510, 150)))?;
-    let x = x.to_string();
-    let y = y.to_string();
-    xd(&[
-        "mousemove",
-        "--window",
-        &id,
-        &x,
-        &y,
-        "click",
-        "1",
-        "key",
-        "ctrl+a",
-    ])?;
-    xd(&["mousemove", "--window", &id, &x, &y, "click", "3"])?;
+    click_file("1")?;
+    xd(&["key", "ctrl+a"])?;
+    click_file("3")?;
     label_position(
         &id,
         evidence,
