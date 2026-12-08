@@ -717,12 +717,7 @@ fn open_in(
         })
         .detach();
         let retention_field = cx.new(|cx| InputState::new(w, cx).placeholder("1–365"));
-        cx.subscribe(&retention_field, |_, _, event, cx| {
-            if matches!(event, InputEvent::Change) {
-                cx.notify()
-            }
-        })
-        .detach();
+        cx.observe(&retention_field, |_, _, cx| cx.notify()).detach();
         let focus = cx.focus_handle();
         let view = Settings {
             access: accessibility::SettingsTree::default(),
