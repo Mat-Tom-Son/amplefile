@@ -1,5 +1,5 @@
 use crate::{
-    Engine, Harness, TurnRecord, TurnRequest, TurnStatus, Uuid, invalid, requests::missing,
+    Engine, Harness, TurnRecord, TurnRequest, TurnStatus, Uuid, invalid, lock, requests::missing,
 };
 use serde_json::{Value, json};
 use std::{
@@ -53,12 +53,19 @@ impl Engine {
     }
     pub(super) fn capabilities(&self, parent: &TurnRecord, args: &Value) -> Value {
         let query = args["search"].as_str().unwrap_or("").to_lowercase();
+        let runtime = lock(&self.inner.state)
+            .active
+            .get(&parent.request.id)
+            .map_or("default", |turn| turn.runtime_mode);
         let providers=self.model_catalog(false).into_iter().map(|h|{
             let can=h.ready();let matching=h.models.iter().filter(|m|format!("{} {}",m.id,m.name).to_lowercase().contains(&query)).collect::<Vec<_>>();
             let cap=if query.is_empty(){6}else{30};
-            json!({"providerInstanceId":h.status.harness,"driverKind":h.status.harness,"displayName":h.status.harness.label(),"models":matching.iter().take(cap).map(|m|json!({"id":m.id,"label":m.name})).collect::<Vec<_>>(),"omittedModels":matching.len().saturating_sub(cap),"canRunChildTask":can,"canRunCrossProviderChildTask":can,"runtimeModes":["full-access"],"constraints":if can{vec![]}else{vec![h.status.detail.unwrap_or_else(||"This AI agent app is unavailable.".into())]}})
+            let runtime_modes = if h.status.harness == Harness::ClaudeCode {
+                if parent.request.harness == Harness::ClaudeCode { vec![runtime] } else { vec!["full-access", "auto", "default"] }
+            } else { vec!["full-access"] };
+            json!({"providerInstanceId":h.status.harness,"driverKind":h.status.harness,"displayName":h.status.harness.label(),"models":matching.iter().take(cap).map(|m|json!({"id":m.id,"label":m.name})).collect::<Vec<_>>(),"omittedModels":matching.len().saturating_sub(cap),"canRunChildTask":can,"canRunCrossProviderChildTask":can,"runtimeModes":runtime_modes,"constraints":if can{vec![]}else{vec![h.status.detail.unwrap_or_else(||"This AI agent app is unavailable.".into())]}})
         }).collect::<Vec<_>>();
-        json!({"parentThreadId":parent.request.chat_id,"inheritedProviderInstanceId":parent.request.harness,"inheritedModel":parent.request.model,"runtimeMode":"full-access","interactionMode":"default","providers":providers,"features":{"appOwnedSubagents":true,"asyncPolling":true,"cancellation":true,"batchThreadCreation":false,"threadManagement":true,"incrementalThreadRead":true,"scheduledTasks":false,"maxBatchThreads":1}})
+        json!({"parentThreadId":parent.request.chat_id,"inheritedProviderInstanceId":parent.request.harness,"inheritedModel":parent.request.model,"runtimeMode":runtime,"interactionMode":"default","providers":providers,"features":{"appOwnedSubagents":true,"asyncPolling":true,"cancellation":true,"batchThreadCreation":false,"threadManagement":true,"incrementalThreadRead":true,"scheduledTasks":false,"maxBatchThreads":1}})
     }
     pub(super) fn start_child(
         &self,

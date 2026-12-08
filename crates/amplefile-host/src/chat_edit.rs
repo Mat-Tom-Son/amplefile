@@ -60,6 +60,7 @@ impl Server {
             | ChatEdit::Archive(chat)
             | ChatEdit::Resume(chat) => chat.clone(),
         };
+        let archiving = matches!(edit, ChatEdit::Archive(_));
         let invalid = |msg: &'static str| io::Error::new(io::ErrorKind::InvalidInput, msg);
         let mut result = json!({});
         let mut event = ChatMessage::turn(
@@ -159,7 +160,15 @@ impl Server {
                 }
             }
         }
-        append_chat_message_pinned(&folder.root, &folder.id, &chat, &event)?;
+        let stop = archiving.then(|| {
+            self.engine
+                .revoke_computer_sharing(Some(&folder.id), Some(&chat))
+        });
+        let appended = append_chat_message_pinned(&folder.root, &folder.id, &chat, &event);
+        if let Some(stop) = stop {
+            stop();
+        }
+        appended?;
         result["conversation"] = json!(chat_summary(&folder.root, &chat)?);
         Ok(result)
     }

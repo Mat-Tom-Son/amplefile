@@ -7,6 +7,18 @@ use crate::{
 };
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde_json::{Value, json};
+pub(super) fn output_pattern(until: Option<&str>) -> io::Result<Option<regex::Regex>> {
+    until
+        .filter(|pattern| !pattern.is_empty())
+        .map(|pattern| {
+            if pattern.len() > 4096 {
+                return Err(invalid("The output pattern exceeds 4 KiB."));
+            }
+            regex::Regex::new(pattern)
+                .map_err(|error| invalid(format!("until is not a usable pattern: {error}")))
+        })
+        .transpose()
+}
 use std::{
     collections::HashMap,
     fs::{self, File, OpenOptions},
@@ -192,15 +204,7 @@ impl Jobs {
                         return Err(crate::requests::missing());
                     }
                 }
-                let pattern = until
-                    .as_deref()
-                    .map(|s| {
-                        if s.len() > 4096 {
-                            return Err(invalid("The output pattern exceeds 4 KiB."));
-                        }
-                        regex::Regex::new(s).map_err(|e| invalid(e.to_string()))
-                    })
-                    .transpose()?;
+                let pattern = output_pattern(until.as_deref())?;
                 let deadline = Instant::now() + Duration::from_secs(wait.unwrap_or(0).min(600));
                 loop {
                     let (r, revision) = {
@@ -210,9 +214,13 @@ impl Jobs {
                     let view = job_output::read(&self.dir.join(&job), &r["output"], offset, limit)?;
                     if !alive(&r)
                         || Instant::now() >= deadline
-                        || pattern
-                            .as_ref()
-                            .is_some_and(|p| p.is_match(view["content"].as_str().unwrap_or("")))
+                        || pattern.as_ref().is_some_and(|p| {
+                            view["content"]
+                                .as_str()
+                                .unwrap_or("")
+                                .lines()
+                                .any(|line| p.is_match(line))
+                        })
                     {
                         if !alive(&r)
                             && let Some(task) = task
@@ -507,7 +515,10 @@ impl Jobs {
             st.live.remove(id);
             self.signal(&mut st);
         }
-        if settled && let Some(task) = r["taskId"].as_str().and_then(|t| t.parse().ok()) {
+        if settled
+            && r["service"] != true
+            && let Some(task) = r["taskId"].as_str().and_then(|t| t.parse().ok())
+        {
             e.follow(task);
         }
     }

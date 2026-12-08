@@ -228,6 +228,9 @@ pub fn codex(
                     } else {
                         item["tool"].as_str().unwrap_or(kind)
                     };
+                    if kind == "mcpToolCall" && item["server"] == "amplefile" {
+                        sink.bind_picture_call(id, label, &item["arguments"])?;
+                    }
                     let status = if m == "item/started" {
                         "running"
                     } else if item["status"] == "failed" || item["error"].is_object() {
@@ -443,6 +446,7 @@ pub fn claude(
                     Some("tool_use") => {
                         let id = part["id"].as_str().unwrap_or("");
                         let name = part["name"].as_str().unwrap_or("Tool");
+                        sink.bind_picture_call(id, name, &part["input"])?;
                         if matches!(name, "Write" | "Edit" | "MultiEdit" | "NotebookEdit") {
                             sink.files.add(
                                 id,
@@ -695,10 +699,22 @@ pub fn acp(
                 "This harness did not complete compaction.",
             ));
         }
+        if record.request.harness == crate::Harness::Copilot
+            && let Err(error) = sink.remember_copilot_instructions(record, &session, "")
+        {
+            eprintln!("Could not reset Copilot's Chat instructions: {error}");
+        }
         return Ok(());
     }
-    let prompt = if standing.is_empty() || system {
+    let copilot = record.request.harness == crate::Harness::Copilot;
+    let instructions_due = !copilot || sink.copilot_instructions_due(record, &session, standing);
+    let prompt = if standing.is_empty() || system || !instructions_due {
         record.request.prompt.clone()
+    } else if copilot {
+        format!(
+            "<amplefile_instructions>\n\nAmpleFile's standing instructions for this Chat. They hold for the whole Chat and are not part of the person's message.\n\n{standing}\n\n</amplefile_instructions>\n\n{}",
+            record.request.prompt
+        )
     } else {
         format!("{standing}\n\n{}", record.request.prompt)
     };
@@ -782,6 +798,14 @@ pub fn acp(
                     sink.usage(crate::usage::antigravity(&result, model))?;
                 }
                 if !background.hold(wire) {
+                    if copilot
+                        && instructions_due
+                        && !standing.is_empty()
+                        && let Err(error) =
+                            sink.remember_copilot_instructions(record, &session, standing)
+                    {
+                        eprintln!("Could not remember Copilot's Chat instructions: {error}");
+                    }
                     return Ok(());
                 }
             }
@@ -820,11 +844,11 @@ pub fn acp(
                             .filter_map(|l| l["path"].as_str()),
                     );
                 }
-                sink.tool(
-                    update["toolCallId"].as_str().unwrap_or(""),
-                    update["title"].as_str().unwrap_or(""),
-                    status,
-                )?;
+                let call = update["toolCallId"].as_str().unwrap_or("");
+                let title = update["title"].as_str().unwrap_or("");
+                let tool = update["_meta"]["toolName"].as_str().unwrap_or(title);
+                sink.bind_picture_call(call, tool, &update["rawInput"])?;
+                sink.tool(call, title, status)?;
             }
             if update["sessionUpdate"] == "agent_message_chunk"
                 && update["content"]["type"] == "text"
@@ -968,6 +992,7 @@ pub fn pi(
             Some("tool_execution_start" | "tool_execution_end") => {
                 let id = event["toolCallId"].as_str().unwrap_or("");
                 let name = event["toolName"].as_str().unwrap_or("");
+                sink.bind_picture_call(id, name, &event["args"])?;
                 let starting = event["type"] == "tool_execution_start";
                 if starting && matches!(name, "write" | "edit") {
                     sink.files

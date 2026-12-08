@@ -228,7 +228,12 @@ impl Engine {
                 },
                 _ => {
                     match h {
-                        Harness::ClaudeCode => return terminal::launch(self, h, op.action),
+                        Harness::ClaudeCode if op.action == SetupAction::Install => {
+                            return terminal::launch(self, h, op.action);
+                        }
+                        Harness::ClaudeCode => {
+                            return Err(invalid("Use the original installer to update this app."));
+                        }
                         Harness::Codex => codex_install::install(self, &op)?,
                         Harness::Antigravity => install::antigravity(self, &op)?,
                         Harness::Pi | Harness::Copilot => install::npm(self, h, &op)?,

@@ -139,7 +139,11 @@ impl Engine {
                 "Finish or stop this Chat’s outstanding work before deleting it.",
             ));
         }
-        action()
+        let stop = self.revoke_computer_sharing(Some(folder), Some(chat));
+        let result = action();
+        drop(state);
+        stop();
+        result
     }
     pub fn while_agent_chat_settled<T>(
         &self,
@@ -158,7 +162,34 @@ impl Engine {
                 "Finish or stop this Chat's outstanding work before deleting it.",
             ));
         }
-        action()
+        let stop = self.revoke_computer_sharing(None, Some(chat));
+        let result = action();
+        drop(state);
+        stop();
+        result
+    }
+
+    /// Invalidate a matching grant before the scope is removed. Run the
+    /// returned transport cleanup after releasing the Engine state lock.
+    pub fn revoke_computer_sharing(
+        &self,
+        folder: Option<&str>,
+        chat: Option<&str>,
+    ) -> impl FnOnce() + 'static {
+        let computer = &self.inner.computer;
+        let task = computer.sharing_scope_task().filter(|&task| {
+            self.inner.store.get(task).is_ok_and(|turn| {
+                turn.connected_folder_id.as_deref() == folder
+                    && (folder.is_some() || turn.is_agent)
+                    && chat.is_none_or(|chat| turn.request.chat_id == chat)
+            })
+        });
+        let stop = task.map(|task| computer.revoke(&task.to_string()));
+        move || {
+            if let Some(stop) = stop {
+                stop();
+            }
+        }
     }
     pub fn has_running_worker(&self, folder_id: &str) -> bool {
         lock(&self.inner.state).active.values().any(|turn| {

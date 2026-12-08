@@ -176,6 +176,8 @@ fn peer(mode: &str) {
                 assert_eq!(claude_mode, expected);
             }
             if prompt.contains("expect-mode ") {
+                fs::write("runtime-negotiated", []).unwrap();
+                background_fixture_gate("runtime-inspected");
                 let reply = human(
                     json!({"type":"control_request","request_id":"claude-permission",
                     "request":{"subtype":"can_use_tool","tool_name":"Read","input":{"file_path":"notes.txt"}}}),
@@ -251,6 +253,19 @@ fn peer(mode: &str) {
             return;
         }
         if mode == "pi" && v["type"] == "prompt" {
+            let prompt = v["message"].as_str().unwrap_or_default();
+            if let Some(call) = prompt
+                .rsplit("\n\n")
+                .next()
+                .unwrap_or(prompt)
+                .strip_prefix("picture step fixture ")
+                .and_then(|prompt| prompt.strip_suffix(" wait to steer"))
+            {
+                emit(
+                    json!({"type":"tool_execution_start","toolCallId":"fixture-picture-event",
+                    "toolName":"generate_image","args":{"amplefileCall":call}}),
+                );
+            }
             if v["message"]
                 .as_str()
                 .is_some_and(|s| s.ends_with("record work activity"))
@@ -749,6 +764,11 @@ fn peer(mode: &str) {
             }
             Some("session/set_config_option") => response(id, json!({})),
             Some("session/prompt") => {
+                if text.ends_with("inspect Copilot standing instructions") {
+                    fs::write("copilot-prompt.txt", text).unwrap();
+                    response(id, json!({"stopReason":"end_turn"}));
+                    continue;
+                }
                 if text.ends_with("verify native background wait") {
                     let update = |detail| note("session/update", json!({"sessionId":session,"update":detail}));
                     update(json!({"sessionUpdate":"tool_call","toolCallId":"fixture-shell",
@@ -1317,6 +1337,7 @@ fn main() {
             automatic_title_suite();
             budget_suite();
             collaboration_suite();
+            copilot_instructions_suite();
             request_latest_turn();
             free_text_answers();
             automatic_delivery_suite();
@@ -1531,8 +1552,26 @@ fn runtime_permissions_private() {
         let req = request(&cwd, Harness::ClaudeCode, &format!("expect-mode {mode}"));
         let id = req.id;
         engine.start_worker(req, &pin).unwrap();
+        wait(&engine, id, |_| cwd.join("runtime-negotiated").is_file());
+        let reported = engine
+            .harness_tool(
+                id,
+                Uuid::new_v4(),
+                "orchestrator_capabilities".into(),
+                json!({}),
+            )
+            .unwrap();
+        let expected = if mode == "bypassPermissions" {
+            "full-access"
+        } else {
+            mode
+        };
+        assert_eq!(reported["structuredContent"]["runtimeMode"], expected);
+        fs::write(cwd.join("runtime-inspected"), []).unwrap();
         let r = wait(&engine, id, |r| r.status.is_terminal());
         assert_eq!(r.status, TurnStatus::Succeeded, "{r:?}");
+        fs::remove_file(cwd.join("runtime-negotiated")).unwrap();
+        fs::remove_file(cwd.join("runtime-inspected")).unwrap();
     }
     let req = request(&cwd, Harness::Codex, "consent form");
     let id = req.id;
@@ -1846,6 +1885,47 @@ fn collaboration_suite() {
     assert_eq!(reopened.requests(Some(&a.id)).unwrap().len(), 8);
     println!(
         "PASS machine-local Agent Chat, request lineage, folder-scoped handoff, report file digest, exactly-once answer, stopped questions, and restart."
+    );
+}
+
+fn copilot_instructions_suite() {
+    let scratch = tempfile::tempdir().unwrap();
+    let state = scratch.path().join("state");
+    let work = scratch.path().join("work");
+    fs::create_dir(&work).unwrap();
+    let folder = amplefile_core::Registry::connect(&state, &work).unwrap();
+    let engine = Engine::open_with_programs(
+        &state,
+        HashMap::from([(Harness::Copilot, env::current_exe().unwrap())]),
+    )
+    .unwrap();
+    let inspect = || {
+        let mut turn = request(
+            &work,
+            Harness::Copilot,
+            "inspect Copilot standing instructions",
+        );
+        turn.chat_id = "copilot-instructions".into();
+        let id = turn.id;
+        engine.start_worker(turn, &folder.id).unwrap();
+        let done = wait(&engine, id, |record| record.status.is_terminal());
+        assert_eq!(done.status, TurnStatus::Succeeded, "{done:?}");
+        fs::read_to_string(work.join("copilot-prompt.txt")).unwrap()
+    };
+    let first = inspect();
+    assert!(first.starts_with("<amplefile_instructions>\n\nAmpleFile's standing instructions"));
+    assert!(first.contains("You are this Connected Folder's Worker"));
+    assert!(!inspect().contains("<amplefile_instructions>"));
+    amplefile_core::set_worker_instructions(&state, &folder.id, "Use metric units.", true).unwrap();
+    let edited = inspect();
+    assert!(edited.starts_with("<amplefile_instructions>"));
+    assert!(edited.contains("Use metric units."));
+    assert!(!inspect().contains("<amplefile_instructions>"));
+    amplefile_core::set_worker_instructions(&state, &folder.id, "", false).unwrap();
+    fs::remove_file(work.join("copilot-prompt.txt")).unwrap();
+    engine.shutdown();
+    println!(
+        "PASS Copilot receives standing instructions on the first prompt and after an instruction edit."
     );
 }
 
@@ -2436,6 +2516,26 @@ fn background_jobs_suite() {
         .as_str()
         .unwrap()
         .to_owned();
+    let service = e
+        .operate(
+            Uuid::new_v4(),
+            owner,
+            Op::JobStart {
+                task,
+                command:
+                    "while test ! -e finish-service; do sleep 0.02; done; printf 'service ended\n'"
+                        .into(),
+                name: Some("Fixture service".into()),
+                cwd: None,
+                timeout: Some(30),
+                interactive: false,
+                service: true,
+            },
+        )
+        .unwrap()["job"]["jobId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     fs::write(cwd.join("finish-turn"), "").unwrap();
     wait(&e, task, |r| r.status.is_terminal());
     assert!(e.has_unsettled_work(&folder.id));
@@ -2462,6 +2562,36 @@ fn background_jobs_suite() {
         .expect("The recorded job continuation did not finish.");
     assert_eq!(wake.status, TurnStatus::Succeeded, "{wake:?}");
     assert!(wake.request.prompt.contains("background result"));
+    let request_id = turn.request_id.as_deref().unwrap();
+    let check = || e.request(request_id).unwrap()["record"].clone();
+    assert_eq!(check()["state"], "done");
+    assert!(
+        e.has_unsettled_work(&folder.id),
+        "the live service must block folder removal"
+    );
+    fs::write(cwd.join("finish-service"), []).unwrap();
+    let until = Instant::now() + Duration::from_secs(30);
+    loop {
+        let record = check();
+        if record["jobs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["jobId"] == service && row["state"] == "exited")
+        {
+            assert_eq!(record["state"], "done");
+            assert_eq!(record["turns"].as_array().unwrap().len(), 2);
+            assert!(
+                !e.chat_work(&folder.id, &turn.request.chat_id)
+                    .unwrap()
+                    .unwrap()
+                    .can_continue
+            );
+            break;
+        }
+        assert!(Instant::now() < until, "The service did not settle");
+        std::thread::sleep(Duration::from_millis(15));
+    }
     let holding = e
         .start_worker(request(&cwd, Harness::Codex, "wait"), &folder.id)
         .unwrap();
@@ -4304,11 +4434,28 @@ fn product_tools() {
             .is_empty()
     );
 
-    let mut request_image = request(&root, Harness::Pi, "wait to steer");
+    let mut request_image = request(&root, Harness::Pi, "");
+    let picture_call = {
+        use sha2::{Digest, Sha256};
+        let mut hash = Sha256::new();
+        hash.update(b"amplefile-harness-call\0");
+        hash.update(request_image.id.as_bytes());
+        let mut bytes = [0; 16];
+        bytes.copy_from_slice(&hash.finalize()[..16]);
+        let template = uuid::Builder::from_random_bytes(bytes)
+            .into_uuid()
+            .to_string();
+        format!("{}000001", &template[..template.len() - 6])
+            .parse::<Uuid>()
+            .unwrap()
+    };
+    request_image.prompt = format!("picture step fixture {picture_call} wait to steer");
     request_image.chat_id = "picture-owner".into();
     let image_turn = e.start_worker(request_image, &own.id).unwrap();
     let picture_task = image_turn.request.id;
-    wait(&e, picture_task, |r| r.can_steer);
+    wait(&e, picture_task, |r| {
+        r.can_steer && r.tools.iter().any(|step| step.name == "generate_image")
+    });
     let image = |args| call(picture_task, Uuid::new_v4(), "generate_image", args);
     #[cfg(target_os = "linux")]
     let (original, meta) = {
@@ -4339,7 +4486,7 @@ fn product_tools() {
     let mut refs = direct.clone();
     refs["references"] = json!([alias.join("reference.png")]);
     let result = e
-        .harness_tool(picture_task, Uuid::new_v4(), "generate_image".into(), refs)
+        .harness_tool(picture_task, picture_call, "generate_image".into(), refs)
         .unwrap();
     assert_eq!(
         result["content"][0]["text"],
@@ -4349,6 +4496,14 @@ fn product_tools() {
     assert_eq!(produced["width"], 2, "{produced}");
     assert_eq!(produced["height"], 3);
     let image_id = produced["imageId"].as_str().unwrap();
+    let record = e.get(picture_task).unwrap();
+    let steps = record
+        .tools
+        .iter()
+        .filter(|step| step.name == "generate_image")
+        .collect::<Vec<_>>();
+    assert_eq!(steps.len(), 1, "{steps:?}");
+    assert_eq!(steps[0].image.as_ref().unwrap().id, image_id);
     let pic = amplefile_engine::read_generated_image(&state, image_id).unwrap();
     assert_eq!(fs::read(root.join("Pictures/orchid.png")).unwrap(), pic.1);
     #[cfg(target_os = "linux")]
