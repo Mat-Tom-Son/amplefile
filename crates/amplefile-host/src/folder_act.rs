@@ -221,7 +221,7 @@ impl Server {
                 let options = amplefile_core::SearchOptions {
                     path,
                     cursor,
-                    max_matches: limit.unwrap_or(100),
+                    max_matches: limit.unwrap_or(200),
                     ..Default::default()
                 };
                 let (files, chats) = match scope.as_str() {
@@ -289,6 +289,13 @@ impl Server {
             } else {
                 self.automations.note_placed_files(Some(&f.id), parent, &paths);
             }
+        }
+        if matches!(
+            name,
+            "files.create" | "files.mkdir" | "files.rename" | "files.move" | "files.add"
+        ) || (name == "files.delete" && data["deleted"] == true)
+        {
+            let _ = amplefile_core::touch_connected_folder(&self.root, f);
         }
         data["connectedFolder"] = folder_ref(f);
         Ok(data)

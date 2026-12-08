@@ -52,7 +52,7 @@ impl Automations {
     }
     pub fn settings_summaries(&self) -> io::Result<Vec<Value>> {
         let rows = self.list()?;
-        let last_runs = self.last_settled_runs();
+        let last_runs = self.last_settled_runs(&rows)?;
         let mut catalog = None;
         Ok(rows
             .iter()
@@ -77,30 +77,6 @@ impl Automations {
             })
             .collect())
     }
-    /// Use the run index populated on startup and when the Engine records a
-    /// receipt. One pass gives every row its latest terminal run without I/O.
-    fn last_settled_runs(&self) -> std::collections::HashMap<String, Value> {
-        let receipts = crate::lock(&self.inner.runs);
-        let mut latest: std::collections::HashMap<String, Value> = Default::default();
-        for run in receipts
-            .values()
-            .filter(|run| !matches!(run["outcome"].as_str(), Some("accepted" | "queued")))
-        {
-            let Some(id) = run["automationId"].as_str() else {
-                continue;
-            };
-            let Some(start) = run["startedAt"].as_str().or_else(|| run["at"].as_str()) else {
-                continue;
-            };
-            let value = latest.entry(id.to_owned()).or_insert(Value::Null);
-            if value["startedAt"].as_str().is_none_or(|old| old < start) {
-                *value =
-                    json!({"startedAt":start,"outcome":run["outcome"],"partial":run["partial"]});
-            }
-        }
-        latest
-    }
-
     pub fn details(&self, id: &str) -> io::Result<Value> {
         let row = self.show(id)?;
         let mut value = projection(&row, &crate::lock(&self.inner.state));
@@ -163,11 +139,22 @@ impl Automations {
     }
     pub fn status_view(&self, id: &str, run: &str) -> io::Result<Value> {
         self.ensure_operational()?;
-        let row = self.run_status(run)?;
-        if row["automationId"] != id {
-            return Err(not_found());
-        }
         let title = self.show(id)?["declaration"]["title"].clone();
+        let row = {
+            let state = crate::lock(&self.inner.state);
+            crate::lock(&self.inner.runs)
+                .records
+                .get(run)
+                .filter(|row| row["automationId"] == id)
+                .cloned()
+                .or_else(|| state.queued.iter()
+                    .find(|entry| entry.run == run && entry.automation == id)
+                    .map(|entry| entry.receipt("queued")))
+        }
+            .ok_or_else(|| io::Error::new(
+                io::ErrorKind::NotFound,
+                "The running app does not know this run of this automation: it may have run before AmpleFile last started, or be too old to keep in memory. Its record is in 'automations receipts --automation <id>'.",
+            ))?;
         let mut view = json!({"runId":run});
         match row["outcome"].as_str() {
             Some("queued") => view["state"] = "queued".into(),

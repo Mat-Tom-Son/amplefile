@@ -156,13 +156,27 @@ pub(super) fn embed(text: &str, query: bool) -> Option<Embedding> {
     request_embedding(text, query, None)
 }
 fn request_embedding(text: &str, query: bool, source: Option<&[f32]>) -> Option<Embedding> {
+    try_embedding(text, query, source).ok()
+}
+
+enum EmbeddingMiss {
+    Unavailable,
+    WorkerEnded,
+}
+
+fn try_embedding(
+    text: &str,
+    query: bool,
+    source: Option<&[f32]>,
+) -> Result<Embedding, EmbeddingMiss> {
+    use EmbeddingMiss::{Unavailable, WorkerEnded};
     let cache = LAST_QUERY.get_or_init(Default::default);
     if query
         && source.is_none()
-        && let Some((key, v)) = &*cache.lock().ok()?
+        && let Some((key, v)) = &*cache.lock().map_err(|_| Unavailable)?
         && key == text
     {
-        return Some(v.clone());
+        return Ok(v.clone());
     }
     let pool = SERVICE.get_or_init(Default::default);
     IDLE_REAPER
@@ -173,15 +187,15 @@ fn request_embedding(text: &str, query: bool, source: Option<&[f32]>) -> Option<
                 .map(|_| ())
         })
         .as_ref()
-        .ok()?;
+        .map_err(|_| Unavailable)?;
     let service = &pool.service;
     let mut service = if query {
-        service.try_lock().ok()?
+        service.try_lock().map_err(|_| Unavailable)?
     } else {
-        service.lock().ok()?
+        service.lock().map_err(|_| Unavailable)?
     };
     if service.retry_after.is_some_and(|t| Instant::now() < t) {
-        return None;
+        return Err(Unavailable);
     }
     if service
         .worker
@@ -191,7 +205,14 @@ fn request_embedding(text: &str, query: bool, source: Option<&[f32]>) -> Option<
         service.worker = None
     }
     if service.worker.is_none() {
-        service.worker = Worker::start().ok()
+        match Worker::start() {
+            Ok(worker) => service.worker = Some(worker),
+            Err(_) => {
+                READY.store(false, std::sync::atomic::Ordering::Relaxed);
+                service.retry_after = Some(Instant::now() + Duration::from_secs(30));
+                return Err(Unavailable);
+            }
+        }
     }
     if let Some(w) = &mut service.worker
         && let Ok(v) = w.get(text, query, source)
@@ -203,20 +224,22 @@ fn request_embedding(text: &str, query: bool, source: Option<&[f32]>) -> Option<
         }
         READY.store(true, std::sync::atomic::Ordering::Relaxed);
         if query && source.is_none() {
-            *cache.lock().ok()? = Some((text.to_owned(), v.clone()))
+            *cache.lock().map_err(|_| Unavailable)? = Some((text.to_owned(), v.clone()))
         }
         // Workers predating source-vector calibration ignore the optional key.
         // Their embedding of the empty text cannot rank file neighbours.
         if source.is_some_and(|vector| vector != v.vector.as_slice()) {
-            return None;
+            return Err(Unavailable);
         }
-        return Some(v);
+        return Ok(v);
     }
     READY.store(false, std::sync::atomic::Ordering::Relaxed);
     service.worker = None;
     service.release_at = None;
-    service.retry_after = Some(Instant::now() + Duration::from_secs(30));
-    None
+    if query {
+        service.retry_after = Some(Instant::now() + Duration::from_secs(30));
+    }
+    Err(WorkerEnded)
 }
 pub(super) fn encode(values: &[f32]) -> Vec<u8> {
     let scale = values.iter().map(|v| v.abs()).fold(0f32, f32::max) / 127.;
@@ -340,54 +363,208 @@ pub(super) fn candidates(
 }
 pub(super) fn index_pending(
     db: &Connection,
-    cancelled: &dyn Fn() -> bool,
+    verify: &dyn Fn() -> io::Result<()>,
     progress: &mut progress::Pass<'_>,
 ) -> io::Result<bool> {
-    const CANDIDATES: &str = "FROM chunks c JOIN contents s ON s.sha256=c.sha256 WHERE c.ordinal<400 AND length(c.body)<=131072 AND s.kind IN ('text','markdown','docx','pptx','pdf','document','picture','chat') AND NOT EXISTS(SELECT 1 FROM vectors v WHERE v.chunk_id=c.id AND v.embedder=?)";
-    let total = db
-        .query_row(&format!("SELECT count(*) {CANDIDATES}"), [ID], |row| {
-            Ok(row.get::<_, u32>(0)? as usize)
-        })
+    const LIMIT: usize = 400;
+    const CHUNKS: &str = "FROM chunks c JOIN contents s ON s.sha256=c.sha256
+        LEFT JOIN embedding_tries t ON t.chunk_id=c.id AND t.embedder=?1
+        LEFT JOIN vectors v ON v.chunk_id=c.id AND v.embedder=?1
+        WHERE c.ordinal<400 AND length(c.body)<=131072
+        AND s.kind IN ('text','markdown','docx','pptx','pdf','document','picture','chat')";
+    const PENDING: &str = "v.chunk_id IS NULL AND coalesce(t.tries,0)<2";
+    let (total, pending): (usize, usize) = db
+        .query_row(
+            &format!("SELECT count(*), count(*) FILTER (WHERE {PENDING}) {CHUNKS}"),
+            [ID],
+            |row| {
+                Ok((
+                    row.get::<_, u32>(0)? as usize,
+                    row.get::<_, u32>(1)? as usize,
+                ))
+            },
+        )
         .map_err(sql)?;
-    if total == 0 {
+    if pending == 0 {
         return Ok(false);
     }
-    progress.phase(IndexPhase::Meaning, Some(total));
-    let mut q = db
+    let mut done = total - pending;
+    progress.phase_at(IndexPhase::Meaning, Some(total), done);
+    let waiting = db
         .prepare(&format!(
-            "SELECT c.id,c.body {CANDIDATES} ORDER BY c.id LIMIT 400"
+            "SELECT c.id, coalesce(t.tries,0) {CHUNKS} AND {PENDING} ORDER BY c.id LIMIT {LIMIT}"
         ))
+        .map_err(sql)?
+        .query_map([ID], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, u32>(1)?))
+        })
+        .map_err(sql)?
+        .collect::<Result<Vec<_>, _>>()
         .map_err(sql)?;
-    let mut rows = q.query([ID]).map_err(sql)?;
-    let mut updated = 0;
-    while let Some(r) = rows.next().map_err(sql)? {
-        if cancelled() {
-            return Err(io::Error::new(
-                io::ErrorKind::Interrupted,
-                "Indexing stopped.",
-            ));
+    let mut read = db
+        .prepare("SELECT body FROM chunks WHERE id=?")
+        .map_err(sql)?;
+    let mut endings = 0;
+    for (chunk, tries) in waiting {
+        verify()?;
+        let bytes: Vec<u8> = read.query_row([chunk], |row| row.get(0)).map_err(sql)?;
+        let body = rank::inflate(&bytes)?;
+        let result = try_embedding(&body, false, None);
+        verify()?;
+        if matches!(result, Err(EmbeddingMiss::Unavailable)) {
+            return Ok(false);
         }
-        let bytes = r
-            .get_ref(1)
-            .map_err(sql)?
-            .as_blob()
-            .map_err(io::Error::other)?;
-        let body = rank::inflate(bytes)?;
-        let Some(e) = embed(&body, false) else { break };
-        db.execute(
-            "INSERT INTO vectors(chunk_id,embedder,encoded) VALUES(?,?,?)",
-            params![r.get::<_, i64>(0).map_err(sql)?, ID, encode(&e.vector)],
-        )
-        .map_err(sql)?;
-        updated += 1;
-        progress.advance(updated);
+        let tx = db.unchecked_transaction().map_err(sql)?;
+        match result {
+            Ok(e) => {
+                tx.execute(
+                    "INSERT INTO vectors(chunk_id,embedder,encoded) VALUES(?,?,?)",
+                    params![chunk, ID, encode(&e.vector)],
+                )
+                .map_err(sql)?;
+                tx.execute(
+                    "DELETE FROM embedding_tries WHERE chunk_id=? AND embedder=?",
+                    params![chunk, ID],
+                )
+                .map_err(sql)?;
+                tx.execute(
+                    "INSERT OR REPLACE INTO meta(key,value) VALUES('vectorsToken',?)",
+                    [uuid::Uuid::new_v4().to_string()],
+                )
+                .map_err(sql)?;
+                endings = 0;
+                done += 1;
+            }
+            Err(_) => {
+                let tries = tries + 1;
+                tx.execute(
+                    "INSERT INTO embedding_tries(chunk_id,embedder,tries) VALUES(?,?,?)
+                     ON CONFLICT(chunk_id,embedder) DO UPDATE SET tries=excluded.tries",
+                    params![chunk, ID, tries],
+                )
+                .map_err(sql)?;
+                endings += 1;
+                if tries == 2 {
+                    tx.execute(
+                        "INSERT INTO vectors(chunk_id,embedder,encoded) VALUES(?,?,X'')",
+                        params![chunk, ID],
+                    )
+                    .map_err(sql)?;
+                    done += 1;
+                }
+            }
+        }
+        verify()?;
+        tx.commit().map_err(sql)?;
+        progress.advance(done);
+        if endings == 9 {
+            return Ok(false);
+        }
     }
-    if updated > 0 {
-        db.execute(
-            "INSERT OR REPLACE INTO meta(key,value) VALUES('vectorsToken',?)",
-            [uuid::Uuid::new_v4().to_string()],
-        )
-        .map_err(sql)?;
+    // A failed passage waits for a later ordinary pass. Only unread work
+    // beyond this pass's budget calls for an immediate continuation.
+    Ok(pending > LIMIT)
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+    use std::{fs as std_fs, os::unix::fs::PermissionsExt};
+
+    #[test]
+    fn poisoned_passage_is_confirmed_once_and_does_not_block_later_vectors() -> io::Result<()> {
+        let Some(fixture) = std::env::var_os("AMPLEFILE_TEST_POISONED_PASSAGE") else {
+            let temp = tempfile::tempdir()?;
+            let worker = temp.path().join("index-worker");
+            std_fs::write(
+                &worker,
+                r#"#!/usr/bin/python3
+import json
+import sys
+for line in sys.stdin:
+    if json.loads(line)["text"].startswith("poison"):
+        sys.exit(3)
+    print(json.dumps({"vector": [0.2] * 384, "baseline": None}), flush=True)
+"#,
+            )?;
+            std_fs::set_permissions(&worker, std_fs::Permissions::from_mode(0o700))?;
+            let result = Command::new(std::env::current_exe()?)
+                .args([
+                    "poisoned_passage_is_confirmed_once_and_does_not_block_later_vectors",
+                    "--nocapture",
+                ])
+                .env("AMPLEFILE_TEST_POISONED_PASSAGE", temp.path())
+                .env("AMPLEFILE_INDEX_WORKER", &worker)
+                .env("AMPLEFILE_INDEX_MODEL", temp.path().join("model"))
+                .output()?;
+            assert!(
+                result.status.success(),
+                "{}",
+                String::from_utf8_lossy(&result.stdout)
+            );
+            assert!(String::from_utf8_lossy(&result.stdout).contains("1 passed"));
+            return Ok(());
+        };
+        let fixture = PathBuf::from(fixture);
+        let state = fixture.join("profile");
+        let root = fixture.join("Project");
+        std_fs::create_dir(&root)?;
+        let folder = Registry::connect(&state, &root)?;
+        set_smart_search_enabled(&state, &folder, true)?;
+        // One file orders both chunks independently of directory traversal.
+        std_fs::write(
+            root.join("notes.txt"),
+            format!("poison {}\nhealthy", "word ".repeat(399)),
+        )?;
+        for expected in [1, 2, 2] {
+            let (_, more) =
+                super::super::sync::refresh_watching(&state, &folder, &mut |_| {}, &|| false)?;
+            assert!(!more);
+            let scope = Scope::new(&state, &folder, false)?;
+            let db = open_db(&scope, &state, false)?.expect("index database");
+            let tries: u32 = db
+                .query_row(
+                    "SELECT t.tries FROM embedding_tries t JOIN chunks c ON c.id=t.chunk_id
+                 WHERE t.embedder=? AND c.ordinal=0",
+                    [ID],
+                    |row| row.get(0),
+                )
+                .map_err(sql)?;
+            assert_eq!(tries, expected);
+            let markers = db.prepare(
+                "SELECT c.ordinal,length(v.encoded) FROM vectors v JOIN chunks c ON c.id=v.chunk_id
+                 WHERE v.embedder=? ORDER BY c.ordinal",
+            ).map_err(sql)?
+                .query_map([ID], |row| Ok((row.get::<_, u32>(0)?, row.get::<_, u32>(1)?)))
+                .map_err(sql)?
+                .collect::<Result<Vec<_>, _>>().map_err(sql)?;
+            if expected == 1 {
+                assert_eq!(markers, [(1, 390)]);
+            } else {
+                assert_eq!(markers, [(0, 0), (1, 390)]);
+            }
+        }
+        // An exactly full batch does not request another pass. With one
+        // more eligible passage, the next pass processes only the remainder.
+        std_fs::write(root.join("exact.txt"), "first ".repeat(400 * 400))?;
+        let (_, more) =
+            super::super::sync::refresh_watching(&state, &folder, &mut |_| {}, &|| false)?;
+        assert!(!more);
+        std_fs::write(root.join("next.txt"), "second ".repeat(400 * 400))?;
+        std_fs::write(root.join("final.txt"), "final passage")?;
+        let (_, more) =
+            super::super::sync::refresh_watching(&state, &folder, &mut |_| {}, &|| false)?;
+        assert!(more);
+        let (_, more) =
+            super::super::sync::refresh_watching(&state, &folder, &mut |_| {}, &|| false)?;
+        assert!(!more);
+        let scope = Scope::new(&state, &folder, false)?;
+        let db = open_db(&scope, &state, false)?.expect("index database");
+        assert_eq!(
+            count(&db, "SELECT count(*) FROM vectors WHERE length(encoded)>0").map_err(sql)?,
+            802
+        );
+        stop();
+        Ok(())
     }
-    Ok(updated == 400 && updated < total)
 }

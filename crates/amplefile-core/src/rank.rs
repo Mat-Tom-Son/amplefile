@@ -400,7 +400,7 @@ fn rank(
     let mut result = RecallResult {
         query: query.into(),
         hits: Vec::new(),
-        coverage: json!({"state":"not-indexed","complete":false,"files":null,"chunks":null,"chatMessages":null,"ranking":"lexical","embedder":"none","lexicalOnlyReason":"embedder-unavailable","lastSyncAt":st.last_sync_at,"walk":null,"running":false,"staleHits":0}),
+        coverage: json!({"state":"not-indexed","complete":false,"files":null,"chunks":null,"chatMessages":null,"ranking":"lexical","embedder":"none","lexicalOnlyReason":"embedder-unavailable","lastSyncAt":st.last_sync_at,"walk":null,"running":st.indexing_now,"staleHits":0}),
     };
     if !st.enabled {
         result.coverage["disabledReason"] = json!(if st.master_enabled {
@@ -452,7 +452,7 @@ fn rank(
         "SELECT count(*) FROM files WHERE status='unreadable' AND reason='interrupted'",
     )
     .map_err(sql)?;
-    result.coverage = json!({"state":if words_complete{"words-only"}else{"partial"},"complete":false,"wordsComplete":words_complete,"chatsComplete":chats_complete,"vectors":"none","files":files,"chatMessages":st.chat_messages,"chunks":{"total":st.chunks,"embedded":0,"embeddable":embeddable},"partlyIndexed":partial,"partlyEmbedded":partly_embedded,"stoppedTheApp":interrupted,"embedder":"none","ranking":"lexical","lexicalOnlyReason":"embedder-unavailable","lastSyncAt":st.last_sync_at,"running":false,"walk":walk,"staleHits":0});
+    result.coverage = json!({"state":if words_complete{"words-only"}else{"partial"},"complete":false,"wordsComplete":words_complete,"chatsComplete":chats_complete,"vectors":"none","files":files,"chatMessages":st.chat_messages,"chunks":{"total":st.chunks,"embedded":0,"embeddable":embeddable},"partlyIndexed":partial,"partlyEmbedded":partly_embedded,"stoppedTheApp":interrupted,"embedder":"none","ranking":"lexical","lexicalOnlyReason":"embedder-unavailable","lastSyncAt":st.last_sync_at,"running":st.indexing_now,"walk":walk,"staleHits":0});
     let reasons:BTreeMap<String,u32>=tx.prepare("SELECT reason,count(*) FROM files WHERE status='unreadable' AND lower(path) LIKE '%.pdf' AND reason IN ('locked','damaged','timed-out','reader-ended') GROUP BY reason").map_err(sql)?.query_map([],|r|Ok((r.get(0)?,r.get(1)?))).map_err(sql)?.collect::<Result<_,_>>().map_err(sql)?;
     if !reasons.is_empty() {
         result.coverage["pdfsNotRead"] = json!(reasons)
@@ -553,7 +553,7 @@ fn rank(
         result.coverage["embedder"] = json!(semantic::ID);
         result.coverage["chunks"]["embedded"] = json!(attempted);
         result.coverage["chunks"]["embeddable"] = json!(total);
-        if words_complete && total == embedded {
+        if words_complete && total == embedded && !st.indexing_now {
             result.coverage["state"] = json!("complete");
             result.coverage["complete"] = json!(true)
         } else {
@@ -770,6 +770,22 @@ pub struct RecallGroup {
     pub hits: Vec<RecallHit>,
     pub coverage: Value,
 }
+
+/// Merge ranked results before grouping them by the folder that owns each hit.
+pub fn order_across_hits(hits: &mut Vec<(String, RecallHit)>, limit: usize) {
+    hits.sort_by(|a, b| better(&a.1, &b.1));
+    let mut weak = 0;
+    hits.retain(|(_, hit)| {
+        if hit.strength == "weak" && hit.reasons == ["semantic"] {
+            weak += 1;
+            weak <= 4
+        } else {
+            true
+        }
+    });
+    hits.truncate(limit.clamp(1, 50));
+}
+
 pub fn smart_search_everywhere(
     state: &Path,
     query: &str,
@@ -806,6 +822,7 @@ pub fn smart_search_everywhere(
     let mut references = BTreeMap::new();
     let mut merged = Vec::new();
     let (mut answered, mut complete, mut lexical, mut hybrid, mut stale) = (0, 0, 0, 0, 0);
+    let mut running = false;
     let mut files: BTreeMap<String, u64> = BTreeMap::new();
     for folder in folders.into_iter().take(200) {
         result.searched += 1;
@@ -818,6 +835,7 @@ pub fn smart_search_everywhere(
             result.failed.push(reference);
             continue;
         };
+        running |= r.coverage["running"] == true;
         if r.coverage.get("disabledReason").is_some() {
             result.disabled_folders.push(reference);
             continue;
@@ -840,18 +858,9 @@ pub fn smart_search_everywhere(
             merged.push((folder.id.clone(), h))
         }
     }
-    merged.sort_by(|a, b| better(&a.1, &b.1));
-    let mut weak = 0;
-    merged.retain(|(_, h)| {
-        if h.strength == "weak" && h.reasons == ["semantic"] {
-            weak += 1;
-            weak <= 4
-        } else {
-            true
-        }
-    });
+    order_across_hits(&mut merged, options.limit);
     let mut by_id: BTreeMap<String, usize> = BTreeMap::new();
-    for (id, h) in merged.into_iter().take(options.limit.clamp(1, 50)) {
+    for (id, h) in merged {
         let i = *by_id.entry(id.clone()).or_insert_with(|| {
             let i = result.groups.len();
             let (r, c) = references.remove(&id).unwrap();
@@ -864,6 +873,6 @@ pub fn smart_search_everywhere(
         });
         result.groups[i].hits.push(h);
     }
-    result.coverage = json!({"complete":complete==result.searched&&beyond==0,"folders":{"complete":complete,"wordsOnly":lexical,"partial":answered-complete-lexical,"notIndexed":result.not_indexed.len(),"disabled":result.disabled_folders.len(),"failed":result.failed.len()},"files":files,"ranking":if hybrid==0{"lexical"}else if hybrid==answered{"hybrid"}else{"mixed"},"staleHits":stale,"running":false});
+    result.coverage = json!({"complete":!running&&complete==result.searched&&beyond==0,"folders":{"complete":complete,"wordsOnly":lexical,"partial":answered-complete-lexical,"notIndexed":result.not_indexed.len(),"disabled":result.disabled_folders.len(),"failed":result.failed.len()},"files":files,"ranking":if hybrid==0{"lexical"}else if hybrid==answered{"hybrid"}else{"mixed"},"staleHits":stale,"running":running});
     Ok(result)
 }

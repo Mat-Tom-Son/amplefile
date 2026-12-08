@@ -113,7 +113,7 @@ fn automation_receipts(data: &Value) -> String {
     let count = receipts.len();
     let omitted = count.saturating_sub(50);
     let mut text = format!("{count} automation receipt{}:", plural(count as u64));
-    for entry in &receipts[omitted..] {
+    for entry in receipts[..count.min(50)].iter().rev() {
         let run = get(entry, "runId");
         let scope = match entry["scope"].as_str() {
             Some("hop") => {
@@ -159,14 +159,14 @@ fn automation_receipts(data: &Value) -> String {
     if omitted > 0 {
         let _ = write!(text, "\n{omitted} older receipt(s) in the --json result.");
     }
-    if let Some(damaged) = data["damagedLineCount"].as_u64() {
+    if data["truncated"] == true {
+        text.push_str("\nThe journal read stopped at its bound; older receipts were omitted.");
+    }
+    if let Some(damaged) = data["damagedLineCount"].as_u64().filter(|count| *count > 0) {
         let _ = write!(
             text,
             "\n{damaged} journal line(s) could not be read and are omitted."
         );
-    }
-    if data["truncated"] == true {
-        text.push_str("\nThe journal read stopped at its bound; older receipts were omitted.");
     }
     text
 }

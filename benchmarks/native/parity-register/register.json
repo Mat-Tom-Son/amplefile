@@ -9760,8 +9760,12 @@
       },
       "closeWhen": "Creating a file in a Connected Folder advances its registry and manifest updatedAt, and it sorts first in Registry::load.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-010",
@@ -9785,8 +9789,12 @@
       },
       "closeWhen": "With ~/.config a symlink, deleting a managed Connected Folder registered by 0.4.1 moves it into Recently Deleted.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-011",
@@ -9867,8 +9875,12 @@
       },
       "closeWhen": "Creating twelve Connected Folders in a fresh profile gives twelve distinct accents in appearance.json or the id picks.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-014",
@@ -10157,8 +10169,12 @@
       },
       "closeWhen": "Copying a folder that contains .pi/settings.json to another folder produces a copy with that file.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-044",
@@ -10263,8 +10279,12 @@
       },
       "closeWhen": "A second full capture of an unchanged folder reads no file contents (observable via a read counter or timing on a multi-GB folder), while restore still reads real bytes.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-067",
@@ -10486,8 +10506,12 @@
       },
       "closeWhen": "Quitting midway through the first index of a large folder keeps the files already read; the next launch continues rather than restarting.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-075",
@@ -10512,8 +10536,12 @@
       },
       "closeWhen": "A passage that reliably kills the index worker is recorded and skipped while later passages get vectors.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-076",
@@ -10538,8 +10566,12 @@
       },
       "closeWhen": "With power saver on or battery under 20% discharging, background indexing stops and resumes afterwards.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-077",
@@ -10590,8 +10622,12 @@
       },
       "closeWhen": "A tree recall lists the folder holding the strongest hit first and orders hits strong-before-weak.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-079",
@@ -10614,8 +10650,13 @@
       },
       "closeWhen": "A .doc and a .ppt with known words are found by recall.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "blocked",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "status": "blocked",
+        "note": "Needs a packaged document reader, decoder or OCR model"
+      }
     },
     {
       "id": "BE-DOM-080",
@@ -10639,8 +10680,13 @@
       },
       "closeWhen": "A .pages document's text is returned by recall.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "blocked",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "status": "blocked",
+        "note": "Needs a packaged document reader, decoder or OCR model"
+      }
     },
     {
       "id": "BE-DOM-081",
@@ -10663,8 +10709,13 @@
       },
       "closeWhen": "A photo with sparse rotated lettering that Tesseract misses is found by its label text.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "blocked",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "status": "blocked",
+        "note": "Needs a packaged document reader, decoder or OCR model"
+      }
     },
     {
       "id": "BE-DOM-082",
@@ -21236,8 +21287,12 @@
       },
       "closeWhen": "A registry with a linked intent in phase 'app-state-removed' is finalized on first lock.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-018",
@@ -21287,8 +21342,12 @@
       },
       "closeWhen": "bannerName ' Aurora ' reads back as 'aurora'.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-020",
@@ -21389,11 +21448,15 @@
       },
       "closeWhen": "The watch budget follows /proc/sys/fs/inotify/max_user_watches as in 0.4.1.",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
       "slice": "BE-DOM",
       "relatedSlices": [
         "BE-DOM search"
-      ]
+      ],
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-024",
@@ -21439,8 +21502,12 @@
       },
       "closeWhen": "A managed delete with a nested registration returns the 0.4.1 message.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-026",
@@ -21468,8 +21535,12 @@
       },
       "closeWhen": "Each Connect refusal returns the 0.4.1 text.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-027",
@@ -21593,8 +21664,12 @@
       },
       "closeWhen": "The doc matches the code, or the code implements the check.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-032",
@@ -21617,8 +21692,12 @@
       },
       "closeWhen": "The doc matches the code, or the code implements the starting color.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-047",
@@ -21883,8 +21962,12 @@
       },
       "closeWhen": "Both lanes accept the same maximum selection.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-057",
@@ -22159,8 +22242,12 @@
       },
       "closeWhen": "Defaults and maximum page budgets equal 0.4.1's.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-088",
@@ -22186,8 +22273,12 @@
       },
       "closeWhen": "Each invalid input returns its own 0.4.1 message.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-089",
@@ -22261,8 +22352,12 @@
       },
       "closeWhen": "A non-UTF-8 entry is either searched or counted so coverage is incomplete.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-092",
@@ -22286,8 +22381,12 @@
       },
       "closeWhen": "Chat matches format previews like file matches and read records up to 16 MiB.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-093",
@@ -22360,8 +22459,13 @@
       },
       "closeWhen": "Text in an AVIF picture is searchable with picture reading on.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "blocked",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "status": "blocked",
+        "note": "Needs a packaged document reader, decoder or OCR model"
+      }
     },
     {
       "id": "BE-DOM-096",
@@ -22383,8 +22487,12 @@
       },
       "closeWhen": "A 20 MiB transcript is indexed for its first 16 MiB/5,000 messages and marked partial.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-097",
@@ -22407,8 +22515,12 @@
       },
       "closeWhen": "A 10 MiB JSONL export is found by words from its first 4 MiB.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-098",
@@ -22431,8 +22543,12 @@
       },
       "closeWhen": "A Markdown hit's location includes its section heading.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-099",
@@ -22501,8 +22617,12 @@
       },
       "closeWhen": "An unversioned smart-search.json leaves every Connected Folder off.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-102",
@@ -22547,8 +22667,12 @@
       },
       "closeWhen": "chat ask with a repeated or multi-line --option is refused.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ca2f2a81",
+        "note": "Domain parity, third pass"
+      }
     },
     {
       "id": "BE-DOM-128",

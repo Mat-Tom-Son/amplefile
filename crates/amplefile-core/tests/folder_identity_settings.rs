@@ -7,6 +7,67 @@ use serde_json::json;
 use std::{fs, io, os::unix::fs::symlink};
 
 #[test]
+fn newly_created_and_connected_folders_fill_the_starting_palette() -> io::Result<()> {
+    use amplefile_core::{
+        accent, create_managed_folder, folder_accent, read_appearance, update_appearance,
+    };
+    let scratch = tempfile::tempdir()?;
+    let state = scratch.path().join("profile");
+    fs::create_dir(&state)?;
+    let mut colors = std::collections::BTreeSet::new();
+    let mut overrides = 0;
+    for n in 0..12 {
+        let folder = if n % 2 == 0 {
+            create_managed_folder(&state, &format!("Managed {n}"))?
+        } else {
+            let root = scratch.path().join(format!("Linked {n}"));
+            fs::create_dir(&root)?;
+            Registry::connect(&state, &root)?
+        };
+        let appearance = read_appearance(&state, &folder.id)?;
+        assert!(
+            colors.insert(folder_accent(&folder.id, &appearance)),
+            "{appearance}"
+        );
+        if !appearance.is_null() {
+            overrides += 1;
+            assert_ne!(
+                folder_accent(&folder.id, &appearance),
+                folder_accent(&folder.id, &serde_json::Value::Null)
+            );
+        }
+        if n == 11 {
+            let saved = json!({"schema": 2, "primary": accent("#417ca3")?});
+            update_appearance(&state, &folder.id, |_| Ok((saved.clone(), ())))?;
+            let moved = scratch.path().join("Moved");
+            fs::rename(&folder.root, &moved)?;
+            assert_eq!(Registry::connect(&state, &moved)?.id, folder.id);
+            assert_eq!(read_appearance(&state, &folder.id)?, saved);
+        }
+    }
+    assert_eq!(colors.len(), 12);
+    // A saturated palette still distributes new folders, even when their id pick is used.
+    for n in 0..12 {
+        let f = create_managed_folder(&state, &format!("More {n}"))?;
+        if !read_appearance(&state, &f.id)?.is_null() {
+            overrides += 1;
+        }
+    }
+    assert!(overrides > 0);
+    fs::write(state.join("appearance.json"), br#"{"version":99}"#)?;
+    let created = create_managed_folder(&state, "With a newer appearance store")?;
+    assert_eq!(
+        Registry::load(&state)?.select(&created.id)?.root,
+        created.root
+    );
+    assert_eq!(
+        fs::read(state.join("appearance.json"))?,
+        br#"{"version":99}"#
+    );
+    Ok(())
+}
+
+#[test]
 fn portable_role_merges_fields_and_preserves_unreadable_metadata() -> io::Result<()> {
     let t = tempfile::tempdir()?;
     let folder = t.path().join("folder");
@@ -72,6 +133,95 @@ fn instructions_follow_identity_and_append_a_line_at_most_once() -> io::Result<(
 }
 
 #[test]
+fn released_managed_root_through_symlinked_config_can_be_deleted_and_restored() -> io::Result<()> {
+    use amplefile_core::{
+        create_managed_folder, delete_managed_folder, list_checkpoints, restore_managed_folder,
+        save_checkpoint,
+    };
+    let scratch = tempfile::tempdir()?;
+    let physical = scratch.path().join("physical-config");
+    let alias = scratch.path().join(".config");
+    let profile = physical.join("AmpleFile");
+    fs::create_dir_all(&profile)?;
+    symlink(&physical, &alias)?;
+    let created = create_managed_folder(&profile, "Project")?;
+    let actual = created.root.clone();
+    fs::write(actual.join("notes.txt"), "portable content")?;
+    let original = alias.join("AmpleFile/spaces/project");
+    let registry_file = profile.join("connected-folder-registry.json");
+    let mut registry: serde_json::Value = serde_json::from_slice(&fs::read(&registry_file)?)?;
+    registry["connectedFolders"][0]["connectedFolderRoot"] = json!(original);
+    fs::write(&registry_file, serde_json::to_vec(&registry)?)?;
+    let registry = Registry::load(&profile)?;
+    let f = registry.select(&created.id)?;
+    let checkpoint = save_checkpoint(&profile, f, Some("Keep this History"))?;
+    let removal = delete_managed_folder(&profile, f, "remove-released-folder")?;
+    let entry = removal["recentlyDeleted"]["entryId"].as_str().unwrap();
+    assert!(!actual.exists());
+    let restored = restore_managed_folder(&profile, entry)?;
+    assert_eq!(restored["renamed"], false);
+    let registry = Registry::load(&profile)?;
+    let f = registry.select(&created.id)?;
+    assert_eq!(f.root, original);
+    assert_eq!(fs::read(actual.join("notes.txt"))?, b"portable content");
+    assert!(
+        list_checkpoints(&profile, &original)?
+            .iter()
+            .any(|row| { row.checkpoint_id == checkpoint.checkpoint.checkpoint_id })
+    );
+
+    let outside = scratch.path().join("outside");
+    let outside_base = outside.join("AmpleFile/spaces");
+    fs::create_dir_all(&outside_base)?;
+    fs::rename(&actual, outside_base.join("project"))?;
+    fs::remove_file(&alias)?;
+    symlink(&outside, &alias)?;
+    assert!(delete_managed_folder(&profile, f, "refuse-escape").is_err());
+    assert_eq!(
+        fs::read(outside_base.join("project/notes.txt"))?,
+        b"portable content"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_registration_cannot_delete_a_managed_root_nested_under_the_content_base() -> io::Result<()> {
+    use amplefile_core::{create_managed_folder, delete_managed_folder, list_recently_deleted};
+
+    let scratch = tempfile::tempdir()?;
+    let parent = create_managed_folder(scratch.path(), "Outer")?;
+    let root = parent.root.join("Inner");
+    fs::create_dir(&root)?;
+    fs::write(parent.root.join("parent.txt"), "outer content")?;
+    fs::write(root.join("child.txt"), "inner content")?;
+    let child = Registry::connect(scratch.path(), &root)?;
+    let manifest = root.join(".amplefile/connected-folder.json");
+    let identity = fs::read(&manifest)?;
+    let registry = scratch.path().join("connected-folder-registry.json");
+    let mut data: serde_json::Value = serde_json::from_slice(&fs::read(&registry)?)?;
+    data["connectedFolders"][1]["location"]["storage"] = json!("managed");
+    fs::write(&registry, serde_json::to_vec(&data)?)?;
+
+    let registrations = Registry::load(scratch.path())?;
+    let child = registrations.select(&child.id)?;
+    let error =
+        delete_managed_folder(scratch.path(), child, "refuse-nested-managed-root").unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "The managed folder is outside its registered content directory."
+    );
+    assert_eq!(fs::read(parent.root.join("parent.txt"))?, b"outer content");
+    assert_eq!(fs::read(root.join("child.txt"))?, b"inner content");
+    assert_eq!(fs::read(manifest)?, identity);
+    assert!(list_recently_deleted(scratch.path())?.entries.is_empty());
+    assert_eq!(
+        Registry::load(scratch.path())?.select(&child.id)?.root,
+        root
+    );
+    Ok(())
+}
+
+#[test]
 fn managed_removal_and_restore_keep_identity_chat_history_and_new_occupants() -> io::Result<()> {
     use amplefile_core::{
         create_managed_folder, delete_managed_folder, list_checkpoints, list_recently_deleted,
@@ -101,7 +251,12 @@ fn managed_removal_and_restore_keep_identity_chat_history_and_new_occupants() ->
     let child = Registry::connect(state, &child_path)?;
     apply_appearance(state, &f.id)?;
     apply_appearance(state, &child.id)?;
-    assert!(delete_managed_folder(state, &f, "test").is_err());
+    let refusal = delete_managed_folder(state, &f, "test").unwrap_err();
+    assert_eq!(refusal.kind(), io::ErrorKind::AlreadyExists);
+    assert_eq!(
+        refusal.to_string(),
+        "Remove the nested Connected Folder registrations before deleting this Connected Folder."
+    );
     unregister_folder(state, &child)?;
     assert_appearance_retired(state, &child.id)?;
     assert!(apply_appearance(state, &child.id).is_err());
@@ -160,5 +315,31 @@ fn disconnect_retires_only_the_selected_machine_cache() -> io::Result<()> {
             .iter()
             .any(|c| c.checkpoint_id == neighbor.checkpoint.checkpoint_id)
     );
+    Ok(())
+}
+
+#[test]
+fn appearance_reads_release_banner_names_with_case_and_whitespace_normalized() -> io::Result<()> {
+    let fixture = tempfile::tempdir()?;
+    let state = fixture.path().join("state");
+    let root = fixture.path().join("Project");
+    fs::create_dir(&root)?;
+    let folder = Registry::connect(&state, &root)?;
+    let data = state.join("appearance.json");
+    for (name, expected) in [
+        (" Aurora ", json!("aurora")),
+        ("UNAVAILABLE-BANNER", serde_json::Value::Null),
+    ] {
+        fs::write(
+            &data,
+            serde_json::to_vec(&json!({
+                "version":2,"revision":1,"customizations":{&folder.id:{"bannerName":name}}
+            }))?,
+        )?;
+        assert_eq!(
+            amplefile_core::read_appearance(&state, &folder.id)?["bannerName"],
+            expected
+        );
+    }
     Ok(())
 }

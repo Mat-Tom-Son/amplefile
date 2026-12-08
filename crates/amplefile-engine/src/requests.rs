@@ -873,13 +873,24 @@ impl Graph {
         if text.trim().is_empty()
             || text.len() > crate::limits::QUESTION_BYTES
             || options.len() > 64
-            || options
-                .iter()
-                .any(|x| x.trim().is_empty() || x.len() > 4096)
+            || options.iter().any(|x| x.len() > 4096)
         {
             return Err(invalid(
                 "The question exceeds its text or options limits in Settings → Automations → Limits.",
             ));
+        }
+        let options: Vec<_> = options.iter().map(|choice| choice.trim()).collect();
+        let mut offered = std::collections::HashSet::new();
+        for &choice in &options {
+            if choice.is_empty() {
+                return Err(invalid("A question choice cannot be empty."));
+            }
+            if choice.contains(['\n', '\r']) {
+                return Err(invalid("A question choice must be one line."));
+            }
+            if !offered.insert(choice) {
+                return Err(invalid("A question offers the same choice twice."));
+            }
         }
         let at = stamp(now());
         let qid = id("q", receipt);

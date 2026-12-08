@@ -240,6 +240,7 @@ fn safety(scope: &Scope, history: &OwnedFd, cp: &Checkpoint) -> io::Result<Affec
             configured: configured_rules(scope.folder_state.as_ref().unwrap(), &scope.path)?,
             git: vec![],
             capture,
+            cache: None,
         };
         walker.visit(&scope.root, Path::new(""))?;
         capture = walker.capture;

@@ -289,7 +289,7 @@ pub fn read_role_purpose(root: &Path) -> io::Result<Option<String>> {
     Ok(crate::read_role(root).and_then(|r| r.fields.purpose))
 }
 
-fn lexical(path: &Path) -> io::Result<PathBuf> {
+pub(crate) fn lexical(path: &Path) -> io::Result<PathBuf> {
     use std::path::Component;
     let absolute = std::path::absolute(path)?;
     let mut out = PathBuf::new();
