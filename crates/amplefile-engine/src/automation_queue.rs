@@ -201,7 +201,7 @@ impl Automations {
         let mut result = admission.receipt("skipped");
         result["detail"] = detail.into();
         if let Err(error) = self.append(result.clone()) {
-            lock(&self.inner.runs).insert(admission.run, result);
+            lock(&self.inner.runs).record(&admission.run, result);
             eprintln!("AmpleFile could not journal a skipped Automation: {error}");
         }
     }
@@ -268,6 +268,12 @@ mod tests {
         for _ in 0..2 {
             let reopened = Automations::open(&profile, engine.clone())?;
             let result = reopened.run_status(run)?;
+            let status_error = reopened.status_view(id, run).unwrap_err();
+            assert_eq!(status_error.kind(), io::ErrorKind::NotFound);
+            assert_eq!(
+                status_error.to_string(),
+                "The running app does not know this run of this automation: it may have run before AmpleFile last started, or be too old to keep in memory. Its record is in 'automations receipts --automation <id>'."
+            );
             assert_eq!(result["outcome"], "skipped");
             assert_eq!(
                 result["detail"],

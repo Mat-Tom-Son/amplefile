@@ -83,6 +83,7 @@ impl Automations {
         let receipts = crate::lock(&self.inner.runs);
         let mut latest: std::collections::HashMap<String, Value> = Default::default();
         for run in receipts
+            .records
             .values()
             .filter(|run| !matches!(run["outcome"].as_str(), Some("accepted" | "queued")))
         {
@@ -163,11 +164,15 @@ impl Automations {
     }
     pub fn status_view(&self, id: &str, run: &str) -> io::Result<Value> {
         self.ensure_operational()?;
-        let row = self.run_status(run)?;
-        if row["automationId"] != id {
-            return Err(not_found());
-        }
         let title = self.show(id)?["declaration"]["title"].clone();
+        let row = crate::lock(&self.inner.runs)
+            .session_record(run)
+            .filter(|row| row["automationId"] == id)
+            .cloned()
+            .ok_or_else(|| io::Error::new(
+                io::ErrorKind::NotFound,
+                "The running app does not know this run of this automation: it may have run before AmpleFile last started, or be too old to keep in memory. Its record is in 'automations receipts --automation <id>'.",
+            ))?;
         let mut view = json!({"runId":run});
         match row["outcome"].as_str() {
             Some("queued") => view["state"] = "queued".into(),

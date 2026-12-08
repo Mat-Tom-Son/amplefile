@@ -164,6 +164,37 @@ struct State {
 }
 #[path = "automation_history.rs"]
 mod history;
+#[derive(Default)]
+struct RunIndex {
+    records: HashMap<String, Value>,
+    unsettled: HashSet<String>,
+    recent: VecDeque<String>,
+}
+
+impl RunIndex {
+    fn record(&mut self, id: &str, row: Value) {
+        if matches!(row["outcome"].as_str(), Some("queued" | "accepted")) {
+            self.unsettled.insert(id.into());
+        } else {
+            self.unsettled.remove(id);
+            self.recent.retain(|previous| previous != id);
+            self.recent.push_back(id.into());
+            if self.recent.len() > 500 {
+                self.recent.pop_front();
+            }
+        }
+        self.records.insert(id.into(), row);
+    }
+
+    fn session_record(&self, id: &str) -> Option<&Value> {
+        if self.unsettled.contains(id) || self.recent.iter().any(|run| run == id) {
+            self.records.get(id)
+        } else {
+            None
+        }
+    }
+}
+
 struct Inner {
     capacity: usize,
     history: Mutex<history::Cache>,
@@ -173,7 +204,7 @@ struct Inner {
     engine: Engine,
     state: Mutex<State>,
     drained: Condvar,
-    runs: Mutex<HashMap<String, Value>>,
+    runs: Mutex<RunIndex>,
 }
 #[derive(Clone)]
 pub struct Automations {
@@ -234,7 +265,7 @@ impl Automations {
             if r["scope"] == "run"
                 && let Some(id) = r["runId"].as_str()
             {
-                lock(&svc.inner.runs).insert(id.into(), r.clone());
+                lock(&svc.inner.runs).records.insert(id.into(), r.clone());
                 if matches!(r["outcome"].as_str(), Some("accepted" | "queued")) {
                     unfinished.insert(id.to_owned(), r);
                 } else {
@@ -248,6 +279,13 @@ impl Automations {
         svc.recover_interrupted_runs(unfinished)?;
         for run in missed_once.into_values() {
             svc.finish_skipped_once(&mut lock(&svc.inner.state), &run)?;
+        }
+        {
+            // Startup settlements own their durable receipts. Status is a
+            // view of what this session admitted, including immediate refusals.
+            let mut runs = lock(&svc.inner.runs);
+            runs.unsettled.clear();
+            runs.recent.clear();
         }
         svc.attach_observer();
         Ok(svc)
@@ -348,7 +386,7 @@ impl Automations {
         if r["scope"] == "run"
             && let Some(id) = r["runId"].as_str()
         {
-            lock(&self.inner.runs).insert(id.into(), r.clone());
+            lock(&self.inner.runs).record(id, r.clone());
         }
         Ok(r)
     }
@@ -1291,6 +1329,7 @@ impl Automations {
     }
     pub fn run_status(&self, run: &str) -> io::Result<Value> {
         lock(&self.inner.runs)
+            .records
             .get(run)
             .cloned()
             .ok_or_else(not_found)
