@@ -16,9 +16,6 @@ use std::{
 };
 
 impl Engine {
-    pub fn require_agent_parent(&self, id: Uuid) -> io::Result<()> {
-        self.authorize_copy("", "", None, Some(id))
-    }
     pub fn authorize_copy(
         &self,
         folder: &str,

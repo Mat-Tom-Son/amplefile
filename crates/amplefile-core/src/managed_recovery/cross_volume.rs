@@ -43,6 +43,7 @@ pub(super) fn transfer_folder(
         Ok(())
     };
     if !at_pin(to, dest, &copy.root)? {
+        #[cfg(test)]
         step(Step::BeforePublish)?;
         check_original(source, &source_c)?;
         let stage = checked_stage(workspace, copy)?
@@ -51,6 +52,7 @@ pub(super) fn transfer_folder(
             return Err(invalid("The staged folder copy changed."));
         }
         transfer(&stage, dest, to, dest, &copy.root)?;
+        #[cfg(test)]
         step(Step::Published)?;
     }
 
@@ -75,6 +77,7 @@ pub(super) fn transfer_folder(
     };
     let release = || {
         if checked_at(from, source)?.as_ref() == Some(&change.root) {
+            #[cfg(test)]
             step(Step::BeforeClaim)?;
             transfer(from, source, from, &held, &change.root)?;
         }
@@ -96,7 +99,9 @@ pub(super) fn transfer_folder(
                 },
                 |_| {
                     removed.set(true);
-                    step(Step::Discarded)
+                    #[cfg(test)]
+                    step(Step::Discarded)?;
+                    Ok(())
                 },
             )?;
         }

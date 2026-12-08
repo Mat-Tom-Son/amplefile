@@ -397,19 +397,6 @@ pub enum PurgeSelection<'a> {
     Empty { reviewed_token: &'a str },
 }
 
-pub fn delete_selected(ids: &[String]) -> io::Result<PurgeResult> {
-    purge(PurgeSelection::Items(ids), |_, _, _| true)
-}
-
-pub fn empty_reviewed(token: &str) -> io::Result<PurgeResult> {
-    purge(
-        PurgeSelection::Empty {
-            reviewed_token: token,
-        },
-        |_, _, _| true,
-    )
-}
-
 /// The callback runs at each item boundary, before touching its payload or
 /// recovery record. Stopping retains the rest of the person's reviewed set.
 pub fn purge(

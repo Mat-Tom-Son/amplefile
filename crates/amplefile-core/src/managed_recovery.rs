@@ -186,6 +186,7 @@ struct Retained {
     partly_removed: bool,
 }
 
+#[cfg(test)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Step {
     BeforePublish,
@@ -204,15 +205,12 @@ thread_local! {
 #[cfg(test)]
 type TestFault = Box<dyn FnMut(Step) -> io::Result<()>>;
 
+#[cfg(test)]
 fn step(step: Step) -> io::Result<()> {
-    #[cfg(test)]
     FAULT.with_borrow_mut(|hook| match hook {
         Some(hook) => hook(step),
         None => Ok(()),
-    })?;
-    #[cfg(not(test))]
-    let _ = step;
-    Ok(())
+    })
 }
 
 fn remove_if_present(dir: &OwnedFd, name: &str, flags: AtFlags) -> io::Result<()> {
@@ -443,6 +441,7 @@ fn finish(
         |verify| {
             locks.without_application_locks(|| {
                 let verified = verify()?;
+                #[cfg(test)]
                 step(Step::VerifiedRelease)?;
                 Ok(verified)
             })

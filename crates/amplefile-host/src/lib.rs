@@ -514,10 +514,6 @@ pub fn serve(root: &Path) -> io::Result<()> {
     serve_with_owner(root, None, false)
 }
 
-pub fn serve_desktop(root: &Path) -> io::Result<()> {
-    serve_with_owner(root, Some(desktop_lifetime::monitor_lock(root)?), false)
-}
-
 /// Entry point for the separate Engine process. Library-owned test hosts
 /// retain the caller's signal disposition.
 pub fn serve_process(root: &Path, desktop: bool) -> io::Result<()> {

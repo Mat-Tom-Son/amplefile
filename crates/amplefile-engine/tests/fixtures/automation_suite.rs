@@ -718,7 +718,7 @@ pub(super) fn automation_suite() {
     svc.enable(Uuid::new_v4(), "cli", once, sum["digest"].as_str().unwrap())
         .unwrap();
     assert_eq!(
-        svc.next_scheduled_run("automation-onetime1").as_deref(),
+        svc.details("automation-onetime1").unwrap()["nextScheduledAt"].as_str(),
         Some(
             scheduled
                 .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
@@ -740,12 +740,12 @@ pub(super) fn automation_suite() {
             .to_string(),
         "This one-time automation is completed; its scheduled occurrence has already been consumed."
     );
-    assert!(svc.next_scheduled_run("automation-onetime1").is_none());
     let summaries = svc.settings_summaries().unwrap();
     let finished = summaries
         .iter()
         .find(|row| row["automationId"] == "automation-onetime1")
         .unwrap();
+    assert!(finished.get("nextScheduledAt").is_none());
     assert_eq!(finished["health"], "completed");
     assert_eq!(finished["lastRun"]["outcome"], "succeeded");
     assert!(finished["lastRun"]["startedAt"].is_string());
