@@ -389,6 +389,11 @@ def seed(folder, state):
 
 
 def file_window(exe, folder, scratch):
+    scroll_fixture = folder / "Scrolling fixture"
+    scroll_fixture.mkdir()
+    (scroll_fixture / "Measurement fixture.bin").write_bytes(bytes(3072))
+    for index in range(48):
+        (scroll_fixture / f"Scroll {index:02d}.txt").touch()
     with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")):
         try:
             focus_window("AmpleFile", (1100, 740))
@@ -431,9 +436,6 @@ def file_window(exe, folder, scratch):
             eventually("Create Folder enabled", lambda: create.getState().contains(at.STATE_SENSITIVE))
             activate(create)
             eventually("new folder exists", lambda: (folder / "Via AT-SPI").is_dir())
-            (folder / "Via AT-SPI" / "Measurement fixture.bin").write_bytes(bytes(3072))
-            for index in range(48):
-                (folder / "Via AT-SPI" / f"Scroll {index:02d}.txt").touch()
 
             activate(named("Search", "button"))
             search = named(f"Search {folder.name}", "entry")
@@ -442,16 +444,16 @@ def file_window(exe, folder, scratch):
             results = named("Search results", "list box")
             hit = named("Parity note.txt", "list item", results, description="Parity note.txt")
             assert hit.description
-            assert search.queryEditableText().setTextContents("Via AT-SPI")
-            result = named("Via AT-SPI", "list item", results)
+            assert search.queryEditableText().setTextContents(scroll_fixture.name)
+            result = named(scroll_fixture.name, "list item", results)
             activate(result)
             eventually("search hit is selected", lambda: selected(result))
             named("Size, 3.0 KB", "label")
             assert result.queryComponent().grabFocus()
             eventually("the selected Search result is focused", lambda: focused(result))
             key("Return")
-            named("Via AT-SPI — AmpleFile", "frame")
-            files = named("Via AT-SPI contents", "list box")
+            named(f"{scroll_fixture.name} — AmpleFile", "frame")
+            files = named(f"{scroll_fixture.name} contents", "list box")
             chosen = named("Scroll 12.txt", "list item", files)
             marker = named("Scroll 09.txt", "list item", files)
             activate(chosen)
