@@ -123,7 +123,13 @@ try:
     press("Add to Terminal");link=base/"home/.local/bin/amplefile-native";found(link)
     assert link.resolve()==build/"amplefile"
     press("Add Codex Skill");skill=base/"home/.codex/skills/amplefile-native/SKILL.md";found(skill);body=skill.read_text()
-    press("Show Skill");on(body)
+    press("Show Skill")
+
+    def shown_skill():
+        document = node("The skill file", Atspi.Role.DOCUMENT_FRAME)
+        return document is not None and document.get_description() == body
+
+    eventually(shown_skill, "the displayed Skill matches the installed file")
     press("Copy Skill")
     gi.require_version("Gtk","3.0"); from gi.repository import Gtk,Gdk
     clip=Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
