@@ -3,14 +3,14 @@
 use super::*;
 use crate::appearance::rgb;
 use crate::appearance::theme::Color;
-use crate::menus::{ContextMenuExt, MenuItems};
 use crate::controls::ControlFeedback;
+use crate::menus::{ContextMenuExt, MenuItems};
 use crate::semantics::Description;
 use accesskit::{Action, Role};
 use gpui::{ClickEvent, ClipboardItem, SharedString, div, svg};
 use gpui_component::{menu::PopupMenuItem, tooltip::Tooltip};
-use std::{path::Path, time::Duration};
 use std::rc::Rc;
+use std::{path::Path, time::Duration};
 
 struct Segment {
     path: PathBuf,
@@ -162,10 +162,8 @@ impl FileManager {
                     .text_color(rgb(Color::TextMuted)),
             )
             .tooltip(|w, cx| Tooltip::new("Go to Folder…").build(w, cx));
-        let start = Description::new("path-open", Role::Button, "Go to Folder").press(
-            start,
-            cx.listener(|v, _, w, cx| v.open_path_sheet(w, cx)),
-        );
+        let start = Description::new("path-open", Role::Button, "Go to Folder")
+            .press(start, cx.listener(|v, _, w, cx| v.open_path_sheet(w, cx)));
         let mut trail = div()
             .id("path-segments")
             .flex()
@@ -259,22 +257,30 @@ impl FileManager {
                 crumb.into_any_element()
             };
             trail = trail.child(
-                Description::new(("path-segment", key.0), if opens { Role::Link } else { Role::Button }, segment.label)
-                    .properties(|node| node.set_description(segment.detail))
-                    .actions(&[Action::Click], Rc::new(cx.listener(
-                        move |v, _: &accesskit::ActionRequest, w, cx| {
-                            if v.path_segments(w).iter().any(|segment| segment.path == current && segment.opens == opens) {
-                                if opens {
-                                    if current != v.path {
-                                        v.go(current.clone(), w, cx);
-                                    }
-                                } else {
-                                    v.copy_path_segment(&current, cx);
+                Description::new(
+                    ("path-segment", key.0),
+                    if opens { Role::Link } else { Role::Button },
+                    segment.label,
+                )
+                .properties(|node| node.set_description(segment.detail))
+                .actions(
+                    &[Action::Click],
+                    Rc::new(cx.listener(move |v, _: &accesskit::ActionRequest, w, cx| {
+                        if v.path_segments(w)
+                            .iter()
+                            .any(|segment| segment.path == current && segment.opens == opens)
+                        {
+                            if opens {
+                                if current != v.path {
+                                    v.go(current.clone(), w, cx);
                                 }
+                            } else {
+                                v.copy_path_segment(&current, cx);
                             }
-                        },
-                    )))
-                    .wrap(crumb),
+                        }
+                    })),
+                )
+                .wrap(crumb),
             );
         }
         let mut status = if self.path_copied.is_some() {
@@ -317,16 +323,18 @@ impl FileManager {
             .when(!self.loading && self.error.is_none(), |d| {
                 d.child(
                     Description::new("path-status", Role::Status, status.clone())
-                    .properties(|node| {
-                        if self.path_copied.is_some() {
-                            node.set_live(accesskit::Live::Polite);
-                        }
-                    })
-                    .wrap(div()
-                        .min_w_0()
-                        .max_w(gpui::relative(0.38))
-                        .truncate()
-                        .child(status)),
+                        .properties(|node| {
+                            if self.path_copied.is_some() {
+                                node.set_live(accesskit::Live::Polite);
+                            }
+                        })
+                        .wrap(
+                            div()
+                                .min_w_0()
+                                .max_w(gpui::relative(0.38))
+                                .truncate()
+                                .child(status),
+                        ),
                 )
             });
         Description::new("path-bar", Role::Navigation, "Path").wrap(bar)

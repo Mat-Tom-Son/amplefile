@@ -1,10 +1,10 @@
-use crate::appearance::theme::Color;
 use super::*;
+use crate::appearance::theme::Color;
 use crate::semantics::{Click, Description};
-use accesskit::{Action, Role};
-use std::rc::Rc;
 use crate::trash::{self, Column};
+use accesskit::{Action, Role};
 use gpui_component::Sizable;
+use std::rc::Rc;
 
 fn cell(width: f32, column: usize) -> Div {
     div()
@@ -31,8 +31,11 @@ impl FileManager {
                             .min_w_0()
                             .relative()
                             .child(crate::semantics::input(
-                                "trash-search-field", "Search Trash", &self.search.input,
-                                cx, Input::new(&self.search.input).w_full(),
+                                "trash-search-field",
+                                "Search Trash",
+                                &self.search.input,
+                                cx,
+                                Input::new(&self.search.input).w_full(),
                             )),
                     )
                     .child(
@@ -60,11 +63,16 @@ impl FileManager {
             if let Some(e) = &self.error {
                 let message = format!("Couldn’t load the Trash. {e}");
                 empty = empty
-                    .child(Description::new("trash-error", Role::Alert, message.clone()).wrap(caption(message)))
-                    .child(Description::new("trash-retry", Role::Button, "Try Again").press(
-                        text_button("trash-retry", "Try Again"),
-                        cx.listener(|v, _, w, cx| v.read_trash(w, cx)),
-                    ));
+                    .child(
+                        Description::new("trash-error", Role::Alert, message.clone())
+                            .wrap(caption(message)),
+                    )
+                    .child(
+                        Description::new("trash-retry", Role::Button, "Try Again").press(
+                            text_button("trash-retry", "Try Again"),
+                            cx.listener(|v, _, w, cx| v.read_trash(w, cx)),
+                        ),
+                    );
             } else {
                 empty = empty.child(caption("Loading Trash…"));
             }
@@ -171,32 +179,37 @@ impl FileManager {
             };
             head = head.child(
                 Description::new(("trash-column", i), Role::ColumnHeader, key.label())
-                .properties(|node| {
-                    if self.trash.saved.sort == key {
-                        let ascending = self.trash.saved.ascending;
-                        node.set_sort_direction(if ascending {
-                            accesskit::SortDirection::Ascending
-                        } else {
-                            accesskit::SortDirection::Descending
-                        });
-                        node.set_description(if ascending { "Ascending" } else { "Descending" });
-                    }
-                })
-                .press(cell(widths[i], i)
-                    .id(("trash-column", i))
-                    .truncate()
-                    .control_feedback()
-                    .text_color(rgb(MUTED))
-                    .child(div().w_full().truncate().child(format!(
-                        "{}{arrow}",
-                        match key {
-                            Column::Deleted if pane_width < 500. => "Deleted",
-                            Column::Location if pane_width < 500. => "Location",
-                            _ => key.label(),
+                    .properties(|node| {
+                        if self.trash.saved.sort == key {
+                            let ascending = self.trash.saved.ascending;
+                            node.set_sort_direction(if ascending {
+                                accesskit::SortDirection::Ascending
+                            } else {
+                                accesskit::SortDirection::Descending
+                            });
+                            node.set_description(if ascending {
+                                "Ascending"
+                            } else {
+                                "Descending"
+                            });
                         }
-                    ))),
-                    cx.listener(move |v, _, _, cx| v.sort_trash(key, cx)),
-                ),
+                    })
+                    .press(
+                        cell(widths[i], i)
+                            .id(("trash-column", i))
+                            .truncate()
+                            .control_feedback()
+                            .text_color(rgb(MUTED))
+                            .child(div().w_full().truncate().child(format!(
+                                "{}{arrow}",
+                                match key {
+                                    Column::Deleted if pane_width < 500. => "Deleted",
+                                    Column::Location if pane_width < 500. => "Location",
+                                    _ => key.label(),
+                                }
+                            ))),
+                        cx.listener(move |v, _, _, cx| v.sort_trash(key, cx)),
+                    ),
             );
         }
         list = list.child(head);
@@ -249,7 +262,9 @@ impl FileManager {
                                     .rounded(px(5.))
                                     .map(|r| {
                                         if selected {
-                                            r.filled_feedback(crate::appearance::rgb(Color::ActiveSelection))
+                                            r.filled_feedback(crate::appearance::rgb(
+                                                Color::ActiveSelection,
+                                            ))
                                         } else if i % 2 == 1 {
                                             r.filled_feedback(crate::appearance::rgb(Color::Stripe))
                                         } else {
@@ -272,47 +287,56 @@ impl FileManager {
                                     );
                                 }
                                 let id = item.id.clone();
-                                let select: Click = Rc::new(cx.listener(move |v, e: &ClickEvent, w, cx| {
-                                    cx.stop_propagation();
-                                    let row = (0..v.trash.visible.len()).position(|i| {
-                                        v.trash.item(i).is_some_and(|item| item.id == id)
-                                    });
-                                    if let Some(row) = row {
-                                        let m = e.modifiers();
-                                        v.select_trash(
-                                            row,
-                                            m.shift,
-                                            m.control || m.platform,
-                                            w,
-                                            cx,
-                                        );
-                                        let previous = v.trash.last_click.replace(id.clone());
-                                        if previous.as_ref() == Some(&id)
-                                            && e.click_count() == 2
-                                            && !m.shift
-                                            && !m.control
-                                            && !m.platform
-                                        {
-                                            v.put_back(w, cx);
+                                let select: Click =
+                                    Rc::new(cx.listener(move |v, e: &ClickEvent, w, cx| {
+                                        cx.stop_propagation();
+                                        let row = (0..v.trash.visible.len()).position(|i| {
+                                            v.trash.item(i).is_some_and(|item| item.id == id)
+                                        });
+                                        if let Some(row) = row {
+                                            let m = e.modifiers();
+                                            v.select_trash(
+                                                row,
+                                                m.shift,
+                                                m.control || m.platform,
+                                                w,
+                                                cx,
+                                            );
+                                            let previous = v.trash.last_click.replace(id.clone());
+                                            if previous.as_ref() == Some(&id)
+                                                && e.click_count() == 2
+                                                && !m.shift
+                                                && !m.control
+                                                && !m.platform
+                                            {
+                                                v.put_back(w, cx);
+                                            }
                                         }
-                                    }
-                                }));
+                                    }));
                                 let click = select.clone();
                                 let key = crate::accessibility::id(("trash-item", &item.id));
-                                Description::new(("trash-item", key.0), Role::ListBoxOption, item.name.clone())
-                                    .identified_by(key)
-                                    .properties(|node| {
-                                        node.set_selected(selected);
-                                        node.set_size_of_set(v.trash.visible.len());
-                                        node.set_position_in_set(i + 1);
-                                        node.set_description(format!(
-                                            "Was in {}, deleted {}, {}",
-                                            trash::location_text(item), trash::deleted_text(item), trash::size_text(item),
-                                        ));
-                                    })
-                                    .actions(&[Action::Focus, Action::Click, Action::ScrollIntoView],
-                                        Rc::new(move |_, w, cx| select(&ClickEvent::default(), w, cx)))
-                                    .wrap(r.on_click(move |event, w, cx| click(event, w, cx)))
+                                Description::new(
+                                    ("trash-item", key.0),
+                                    Role::ListBoxOption,
+                                    item.name.clone(),
+                                )
+                                .identified_by(key)
+                                .properties(|node| {
+                                    node.set_selected(selected);
+                                    node.set_size_of_set(v.trash.visible.len());
+                                    node.set_position_in_set(i + 1);
+                                    node.set_description(format!(
+                                        "Was in {}, deleted {}, {}",
+                                        trash::location_text(item),
+                                        trash::deleted_text(item),
+                                        trash::size_text(item),
+                                    ));
+                                })
+                                .actions(
+                                    &[Action::Focus, Action::Click, Action::ScrollIntoView],
+                                    Rc::new(move |_, w, cx| select(&ClickEvent::default(), w, cx)),
+                                )
+                                .wrap(r.on_click(move |event, w, cx| click(event, w, cx)))
                             })
                         })
                         .collect()
@@ -322,39 +346,52 @@ impl FileManager {
             .size_full();
             list = list.child(
                 Description::new("trash-items", Role::ListBox, "Trash contents")
-                .focused_with(self.focus.clone())
-                .properties(|node| {
-                    node.set_multiselectable();
-                    if let Some(item) = self.trash.cursor().and_then(|i| self.trash.item(i)) {
-                        node.set_active_descendant(crate::accessibility::id(("trash-item", &item.id)));
-                    }
-                })
-                .actions(&[Action::ScrollUp, Action::ScrollDown], Rc::new(cx.listener(
-                    |v, req: &accesskit::ActionRequest, w, cx| {
-                        let page = ((f32::from(w.bounds().size.height) / 32.).floor() as usize)
-                            .saturating_sub(3).max(1);
-                        let current = v.trash.cursor().unwrap_or(0);
-                        let index = if req.action == Action::ScrollDown {
-                            current.saturating_add(page)
-                        } else {
-                            current.saturating_sub(page)
-                        };
-                        if !v.trash.visible.is_empty() {
-                            v.select_trash(index.min(v.trash.visible.len() - 1), false, false, w, cx);
+                    .focused_with(self.focus.clone())
+                    .properties(|node| {
+                        node.set_multiselectable();
+                        if let Some(item) = self.trash.cursor().and_then(|i| self.trash.item(i)) {
+                            node.set_active_descendant(crate::accessibility::id((
+                                "trash-item",
+                                &item.id,
+                            )));
                         }
-                    },
-                )))
-                .wrap(div()
-                    .id("trash-list-background")
-                    .flex_1()
-                    .min_h_0()
-                    .w_full()
-                    .on_click(cx.listener(|v, _, w, cx| {
-                        v.trash.clear_selection();
-                        v.focus.focus(w);
-                        cx.notify();
-                    }))
-                    .child(rows)),
+                    })
+                    .actions(
+                        &[Action::ScrollUp, Action::ScrollDown],
+                        Rc::new(cx.listener(|v, req: &accesskit::ActionRequest, w, cx| {
+                            let page = ((f32::from(w.bounds().size.height) / 32.).floor() as usize)
+                                .saturating_sub(3)
+                                .max(1);
+                            let current = v.trash.cursor().unwrap_or(0);
+                            let index = if req.action == Action::ScrollDown {
+                                current.saturating_add(page)
+                            } else {
+                                current.saturating_sub(page)
+                            };
+                            if !v.trash.visible.is_empty() {
+                                v.select_trash(
+                                    index.min(v.trash.visible.len() - 1),
+                                    false,
+                                    false,
+                                    w,
+                                    cx,
+                                );
+                            }
+                        })),
+                    )
+                    .wrap(
+                        div()
+                            .id("trash-list-background")
+                            .flex_1()
+                            .min_h_0()
+                            .w_full()
+                            .on_click(cx.listener(|v, _, w, cx| {
+                                v.trash.clear_selection();
+                                v.focus.focus(w);
+                                cx.notify();
+                            }))
+                            .child(rows),
+                    ),
             );
         }
         if contents.truncated {

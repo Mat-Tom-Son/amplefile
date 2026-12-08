@@ -161,7 +161,9 @@ impl FileManager {
         let key = (folder.to_owned(), id.to_owned());
         let open = !self.extras.branches.expanded.remove(&key);
         self.extras.branches.motion.toggle(&key, open);
-        if open { self.extras.branches.expanded.insert(key); }
+        if open {
+            self.extras.branches.expanded.insert(key);
+        }
         cx.notify();
     }
     pub fn branch_toggle(

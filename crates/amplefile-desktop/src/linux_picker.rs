@@ -11,8 +11,9 @@ use crate::{appearance, places::Sort, semantics};
 use amplefile_core::{EntryKind, FileEntry};
 use amplefile_platform::linux_file_manager::picker::{self, Event, Mode, Request, Selection};
 use gpui::{
-    Application, Bounds, Context, Entity, FocusHandle, Focusable, KeyDownEvent, ScrollHandle, ScrollStrategy,
-    UniformListScrollHandle, Window, WindowBounds, WindowOptions, prelude::*, px, size,
+    Application, Bounds, Context, Entity, FocusHandle, Focusable, KeyDownEvent, ScrollHandle,
+    ScrollStrategy, UniformListScrollHandle, Window, WindowBounds, WindowOptions, prelude::*, px,
+    size,
 };
 use gpui_component::{
     Root,
@@ -115,17 +116,16 @@ impl Dialog {
         let name = cx.new(|cx| InputState::new(w, cx).default_value(request.name.clone()));
         let location =
             cx.new(|cx| InputState::new(w, cx).default_value(request.folder.display().to_string()));
-        cx.observe_self(|this, _| this.accessibility.invalidate()).detach();
-        cx.subscribe_in(&location, w, |this, _, event, w, cx| {
-            match event {
-                InputEvent::PressEnter { .. } => this.navigate(
-                    PathBuf::from(this.location.read(cx).value().as_str()),
-                    w,
-                    cx,
-                ),
-                InputEvent::Change => cx.notify(),
-                _ => {},
-            }
+        cx.observe_self(|this, _| this.accessibility.invalidate())
+            .detach();
+        cx.subscribe_in(&location, w, |this, _, event, w, cx| match event {
+            InputEvent::PressEnter { .. } => this.navigate(
+                PathBuf::from(this.location.read(cx).value().as_str()),
+                w,
+                cx,
+            ),
+            InputEvent::Change => cx.notify(),
+            _ => {}
         })
         .detach();
         cx.subscribe_in(&name, w, |this, _, event, w, cx| match event {
@@ -166,7 +166,12 @@ impl Dialog {
         let parent = match cx.compositor_name() {
             "Wayland" => picker_parent::WaylandParent::attach(w, &request.parent_window),
             "X11" => {
-                picker_parent::x11(w, &request.parent_window, request.modal, cx.background_executor());
+                picker_parent::x11(
+                    w,
+                    &request.parent_window,
+                    request.modal,
+                    cx.background_executor(),
+                );
                 None
             }
             _ => None,
@@ -270,9 +275,9 @@ impl Dialog {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<&FileEntry> {
-        let entry = self
-            .selected
-            .choose(&self.entries, i, self.request.multiple, extend, toggle)?;
+        let entry =
+            self.selected
+                .choose(&self.entries, i, self.request.multiple, extend, toggle)?;
         if self.request.mode == Mode::Save && entry.kind == EntryKind::File {
             self.name
                 .update(cx, |input, cx| input.set_value(entry.name.clone(), w, cx));

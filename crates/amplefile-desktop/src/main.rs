@@ -44,8 +44,8 @@ mod item_info;
 mod linux_integration;
 #[cfg(target_os = "linux")]
 mod linux_picker;
-mod models;
 mod menus;
+mod models;
 mod motion;
 #[cfg(target_os = "linux")]
 mod open_with;

@@ -185,7 +185,9 @@ impl Request {
             } else {
                 !p.is_file()
             } {
-                return Err(problem("The selection has changed. Choose an existing item."));
+                return Err(problem(
+                    "The selection has changed. Choose an existing item.",
+                ));
             }
             selected.push(p);
         }
@@ -193,7 +195,9 @@ impl Request {
             selected.push(folder.clone());
         }
         if selected.is_empty() {
-            return Err(problem("The selection has changed. Choose an existing item."));
+            return Err(problem(
+                "The selection has changed. Choose an existing item.",
+            ));
         }
         if !matches!(self.mode, Mode::SaveFiles) {
             return Ok(selected);

@@ -374,40 +374,49 @@ impl FileManager {
                     column()
                         .flex_1()
                         .min_w_0()
-                        .child(
-                            semantics::text("receipt-title", title.clone(), div()
+                        .child(semantics::text(
+                            "receipt-title",
+                            title.clone(),
+                            div()
                                 .w_full()
                                 .truncate()
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .child(title)),
-                        )
-                        .child(semantics::text("receipt-summary", receipt.summary(),
-                            caption(receipt.summary()).w_full().truncate())),
+                                .child(title),
+                        ))
+                        .child(semantics::text(
+                            "receipt-summary",
+                            receipt.summary(),
+                            caption(receipt.summary()).w_full().truncate(),
+                        )),
                 ),
             );
             for (i, (file, verb)) in receipt.files().take(4).enumerate() {
                 let name = places::folder_name(file);
                 let line = card_row(true)
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .child(name.clone()),
-                    )
+                    .child(div().flex_1().min_w_0().truncate().child(name.clone()))
                     .child(caption(verb).flex_shrink_0());
                 if verb == "Removed" {
                     receipt_card = receipt_card.child(semantics::text(
-                        ("removed", i), format!("{verb} {name}"), line,
+                        ("removed", i),
+                        format!("{verb} {name}"),
+                        line,
                     ));
                 } else {
                     let path = file.to_owned();
                     receipt_card = receipt_card.child(
-                        Description::new(("receipt-item", i), Role::Button, format!("{verb} {name}")).press(
+                        Description::new(
+                            ("receipt-item", i),
+                            Role::Button,
+                            format!("{verb} {name}"),
+                        )
+                        .press(
                             line.id(("receipt-file", i)).control_feedback(),
                             cx.listener(move |v, _, w, cx| {
                                 if v.visible_worker_receipt().is_some_and(|receipt| {
-                                    receipt.files().take(4).any(|(file, verb)| file == path && verb != "Removed")
+                                    receipt
+                                        .files()
+                                        .take(4)
+                                        .any(|(file, verb)| file == path && verb != "Removed")
                                 }) {
                                     v.reveal_inspected_file(&path, w, cx)
                                 }
@@ -419,7 +428,9 @@ impl FileManager {
             if count > 4 {
                 let more = format!("and {} more", count - 4);
                 receipt_card = receipt_card.child(semantics::text(
-                    "receipt-more", more.clone(), card_row(true).child(caption(more)),
+                    "receipt-more",
+                    more.clone(),
+                    card_row(true).child(caption(more)),
                 ));
             }
             let undo = receipt.before_checkpoint_id.clone();
@@ -431,7 +442,9 @@ impl FileManager {
                         Description::new("receipt-undo", Role::Button, "Undo").press(
                             text_button("undo-worker-turn", "Undo").h(px(24.)),
                             cx.listener(move |v, _, w, cx| {
-                                if v.visible_worker_receipt().is_some_and(|receipt| receipt.before_checkpoint_id == undo) {
+                                if v.visible_worker_receipt()
+                                    .is_some_and(|receipt| receipt.before_checkpoint_id == undo)
+                                {
                                     v.undo_worker_interval(w, cx)
                                 }
                             }),
@@ -441,7 +454,9 @@ impl FileManager {
                         Description::new("receipt-done", Role::Button, "Done").press(
                             text_button("dismiss-worker-turn", "Done").h(px(24.)),
                             cx.listener(move |v, _, _, cx| {
-                                if v.visible_worker_receipt().is_some_and(|receipt| receipt.before_checkpoint_id == done) {
+                                if v.visible_worker_receipt()
+                                    .is_some_and(|receipt| receipt.before_checkpoint_id == done)
+                                {
                                     v.dismiss_worker_receipt(cx)
                                 }
                             }),

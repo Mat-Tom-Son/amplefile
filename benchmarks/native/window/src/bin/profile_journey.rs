@@ -195,7 +195,11 @@ fn main() -> Result<()> {
     {
         let pid = pid.to_string_lossy().parse()?;
         let seconds = seconds.to_string_lossy().parse()?;
-        let sample = engine::sample_cpu(pid, tag.to_string_lossy().into_owned(), Duration::from_secs(seconds))?;
+        let sample = engine::sample_cpu(
+            pid,
+            tag.to_string_lossy().into_owned(),
+            Duration::from_secs(seconds),
+        )?;
         println!("{sample}");
         return Ok(());
     }

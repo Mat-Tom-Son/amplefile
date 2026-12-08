@@ -164,10 +164,15 @@ impl Accessibility {
     pub fn new(window: &Window, cx: &mut Context<FileManager>) -> Self {
         cx.observe_self(|view, cx| {
             let mut shared = view.accessibility.0.borrow_mut();
-            if shared.target.as_ref().is_some_and(|target| target.entity_id() == cx.entity_id()) {
+            if shared
+                .target
+                .as_ref()
+                .is_some_and(|target| target.entity_id() == cx.entity_id())
+            {
                 shared.legacy_dirty = true;
             }
-        }).detach();
+        })
+        .detach();
         let id = window.window_handle().window_id();
         if let Some(value) = WINDOWS.with(|w| w.borrow().get(&id).and_then(Weak::upgrade)) {
             return Self(value);
@@ -346,7 +351,9 @@ impl Accessibility {
             && !state.history
             && shared.legacy.as_ref() == Some(&state)
             && shared.legacy_inputs.iter().all(|(input, value)| {
-                input.upgrade().is_some_and(|input| input.read(cx).value() == *value)
+                input
+                    .upgrade()
+                    .is_some_and(|input| input.read(cx).value() == *value)
             })
         {
             return;
@@ -443,7 +450,9 @@ pub(super) fn settings_publisher(w: &Window) -> Option<Accessibility> {
 impl Accessibility {
     pub(super) fn publish_settings(&self, w: &Window, update: impl FnOnce() -> TreeUpdate) {
         let mut shared = self.0.borrow_mut();
-        let WindowAccessibility { adapter, updates, .. } = &mut *shared;
+        let WindowAccessibility {
+            adapter, updates, ..
+        } = &mut *shared;
         if let Some(adapter) = adapter {
             updates.publish(adapter, w, update());
         }

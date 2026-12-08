@@ -6,8 +6,8 @@ use crate::semantics::{self, Click, Description};
 use accesskit::{Live, NodeId, Role};
 use gpui::{Div, KeyBinding, ScrollHandle, WeakEntity, div};
 use gpui_component::input::{Input, InputEvent, InputState};
-use std::time::Duration;
 use std::rc::Rc;
+use std::time::Duration;
 
 gpui::actions!(
     path_sheet,
@@ -243,47 +243,51 @@ impl Render for PathSheet {
             }));
             list = list.child(
                 Description::new(("complete-path", key.0), Role::ListBoxOption, label.clone())
-                .identified_by(key)
-                .properties(|node| node.set_selected(selected))
-                .click(click.clone())
-                .wrap(div()
-                    .id(("complete-path-row", key.0))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .min_h(px(29.))
-                    .px(px(7.))
-                    .rounded(px(5.))
-                    .map(|d| {
-                        if selected {
-                            d.filled_feedback(crate::appearance::rgb(Color::ActiveSelection))
-                        } else {
-                            d.control_feedback()
-                        }
-                    })
-                    .child(
-                        gpui::svg()
-                            .path(if item.folder { "folder" } else { "documents" })
-                            .size(px(15.))
-                            .text_color(crate::appearance::rgb(Color::AccentText))
-                            .flex_shrink_0(),
-                    )
-                    .child(
+                    .identified_by(key)
+                    .properties(|node| node.set_selected(selected))
+                    .click(click.clone())
+                    .wrap(
                         div()
-                            .flex_shrink_0()
-                            .max_w(gpui::relative(0.55))
-                            .truncate()
-                            .child(label),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_color(crate::appearance::rgb(Color::TextMuted))
-                            .child(path),
-                    )
-                    .on_click(move |event, w, cx| click(event, w, cx))),
+                            .id(("complete-path-row", key.0))
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .min_h(px(29.))
+                            .px(px(7.))
+                            .rounded(px(5.))
+                            .map(|d| {
+                                if selected {
+                                    d.filled_feedback(crate::appearance::rgb(
+                                        Color::ActiveSelection,
+                                    ))
+                                } else {
+                                    d.control_feedback()
+                                }
+                            })
+                            .child(
+                                gpui::svg()
+                                    .path(if item.folder { "folder" } else { "documents" })
+                                    .size(px(15.))
+                                    .text_color(crate::appearance::rgb(Color::AccentText))
+                                    .flex_shrink_0(),
+                            )
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .max_w(gpui::relative(0.55))
+                                    .truncate()
+                                    .child(label),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_color(crate::appearance::rgb(Color::TextMuted))
+                                    .child(path),
+                            )
+                            .on_click(move |event, w, cx| click(event, w, cx)),
+                    ),
             );
         }
         let completions = crate::accessibility::id("go-to-folder-completions");
@@ -307,23 +311,26 @@ impl Render for PathSheet {
                     .flex()
                     .items_center()
                     .gap_1()
-                    .child(semantics::input(
-                        "path-entry",
-                        "Folder or file path",
-                        &self.input,
-                        cx,
-                        Input::new(&self.input).w_full(),
-                    ).properties(|node| {
-                        node.set_role(Role::EditableComboBox);
-                        node.set_expanded(!self.rows.is_empty());
-                        node.set_controls(vec![completions]);
-                        if let Some(active) = self.active.and_then(|index| self.rows.get(index)) {
-                            node.set_active_descendant(completion_id(&active.path));
-                        }
-                    }))
+                    .child(
+                        semantics::input(
+                            "path-entry",
+                            "Folder or file path",
+                            &self.input,
+                            cx,
+                            Input::new(&self.input).w_full(),
+                        )
+                        .properties(|node| {
+                            node.set_role(Role::EditableComboBox);
+                            node.set_expanded(!self.rows.is_empty());
+                            node.set_controls(vec![completions]);
+                            if let Some(active) = self.active.and_then(|index| self.rows.get(index))
+                            {
+                                node.set_active_descendant(completion_id(&active.path));
+                            }
+                        }),
+                    )
                     .when(!self.input.read(cx).value().is_empty(), |field| {
-                        field.child(
-                            Description::new("clear", Role::Button, "Clear").press(
+                        field.child(Description::new("clear", Role::Button, "Clear").press(
                             crate::controls::icon_button(
                                 "clear-path",
                                 "Clear",
@@ -337,13 +344,15 @@ impl Render for PathSheet {
                                     input.focus(w, cx);
                                 });
                                 s.refresh(cx);
-                            })),
-                        )
+                            }),
+                        ))
                     }),
             )
-            .child(Description::new("completions", Role::ListBox, "Completions")
-                .identified_by(completions)
-                .wrap(list))
+            .child(
+                Description::new("completions", Role::ListBox, "Completions")
+                    .identified_by(completions)
+                    .wrap(list),
+            )
             .when_some(
                 self.message.clone().or_else(|| {
                     if self.resolved {
@@ -357,11 +366,13 @@ impl Render for PathSheet {
                 |d, msg| {
                     d.child(
                         Description::new("path-status", Role::Status, msg.clone())
-                        .properties(|node| node.set_live(Live::Polite))
-                        .wrap(div()
-                            .text_size(px(12.))
-                            .text_color(crate::appearance::rgb(Color::TextMuted))
-                            .child(msg)),
+                            .properties(|node| node.set_live(Live::Polite))
+                            .wrap(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(crate::appearance::rgb(Color::TextMuted))
+                                    .child(msg),
+                            ),
                     )
                 },
             );

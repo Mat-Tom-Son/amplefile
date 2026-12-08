@@ -664,10 +664,11 @@ impl Render for Dialog {
         let sidebar = self.sidebar_scroll.clone();
         let listing = self.scroll.clone();
         let dropdowns = self.dropdowns.clone();
-        self.accessibility.wrap(body, move || semantics::SurfaceLayout {
-            dropdown_revision: dropdowns.revision(),
-            sidebar_scroll: sidebar.offset(),
-            listing_scroll: listing.0.borrow().base_handle.offset(),
-        })
+        self.accessibility
+            .wrap(body, move || semantics::SurfaceLayout {
+                dropdown_revision: dropdowns.revision(),
+                sidebar_scroll: sidebar.offset(),
+                listing_scroll: listing.0.borrow().base_handle.offset(),
+            })
     }
 }

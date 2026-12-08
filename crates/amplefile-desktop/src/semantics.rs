@@ -11,7 +11,11 @@ use gpui::{
     Pixels, Stateful, StatefulInteractiveElement, StyleRefinement, Styled, Window, WindowId,
 };
 use gpui_component::input::InputState;
-use std::{cell::RefCell, collections::{HashMap, HashSet}, rc::Rc};
+use std::{
+    cell::RefCell,
+    collections::{HashMap, HashSet},
+    rc::Rc,
+};
 
 pub(crate) type ComponentActions = HashMap<NodeId, Callback>;
 pub(crate) type Callback = Rc<dyn Fn(&ActionRequest, &mut Window, &mut App)>;
@@ -31,12 +35,21 @@ impl Updates {
             return None;
         }
         let delta = if let Some(previous) = &self.previous {
-            let previous_nodes: HashMap<_, _> = previous.nodes.iter().map(|(id, node)| (*id, node)).collect();
+            let previous_nodes: HashMap<_, _> = previous
+                .nodes
+                .iter()
+                .map(|(id, node)| (*id, node))
+                .collect();
             let delta = TreeUpdate {
-                nodes: tree.nodes.iter()
+                nodes: tree
+                    .nodes
+                    .iter()
                     .filter(|(id, node)| previous_nodes.get(id) != Some(&node))
-                    .cloned().collect(),
-                tree: (tree.tree != previous.tree).then(|| tree.tree.clone()).flatten(),
+                    .cloned()
+                    .collect(),
+                tree: (tree.tree != previous.tree)
+                    .then(|| tree.tree.clone())
+                    .flatten(),
                 tree_id: tree.tree_id,
                 focus: tree.focus,
             };
@@ -60,7 +73,12 @@ impl Updates {
         *self = Self::default();
     }
 
-    pub(crate) fn publish(&mut self, adapter: &mut accessibility::Adapter, w: &Window, tree: TreeUpdate) {
+    pub(crate) fn publish(
+        &mut self,
+        adapter: &mut accessibility::Adapter,
+        w: &Window,
+        tree: TreeUpdate,
+    ) {
         self.publish_frame(adapter, w, Some(tree));
     }
 
@@ -73,7 +91,9 @@ impl Updates {
         #[cfg(target_os = "linux")]
         {
             let bounds = accessibility::x11_bounds(w);
-            if self.window_bounds != bounds && let Some(bounds) = bounds {
+            if self.window_bounds != bounds
+                && let Some(bounds) = bounds
+            {
                 adapter.set_root_window_bounds(bounds, bounds);
             }
             self.window_bounds = bounds;
@@ -195,7 +215,10 @@ impl Frame {
             self.children
                 .retain(|key, _| *key == ROOT || visible.contains(key));
             self.actions.retain(|key, _| visible.contains(key));
-            update.focus = self.focus.filter(|key| visible.contains(key)).unwrap_or(modal);
+            update.focus = self
+                .focus
+                .filter(|key| visible.contains(key))
+                .unwrap_or(modal);
             if let Some((_, root)) = update.nodes.first_mut() {
                 root.set_children(Vec::new());
             }
@@ -258,24 +281,39 @@ mod tests {
             frame.nodes.push((ITEM, node));
             frame.children.insert(ROOT, vec![ITEM]);
             frame.focus = focused.then_some(ITEM);
-            frame.actions.insert(ITEM, Rc::new(move |_, _, _| { let _ = label; }));
+            frame.actions.insert(
+                ITEM,
+                Rc::new(move |_, _, _| {
+                    let _ = label;
+                }),
+            );
             frame
         };
         let mut actions = HashMap::new();
         let mut cache = FrameCache::default();
         let mut updates = Updates::default();
-        let initial = cache.update(frame("Open", false), &base, 1, &mut actions).unwrap();
+        let initial = cache
+            .update(frame("Open", false), &base, 1, &mut actions)
+            .unwrap();
         assert_eq!(updates.changed_tree(initial).unwrap().nodes.len(), 2);
         let original = actions[&ITEM].clone();
-        assert!(cache.update(frame("Open", false), &base, 1, &mut actions).is_none());
+        assert!(
+            cache
+                .update(frame("Open", false), &base, 1, &mut actions)
+                .is_none()
+        );
         assert!(!Rc::ptr_eq(&actions[&ITEM], &original));
 
-        let changed = cache.update(frame("Open", true), &base, 1, &mut actions).unwrap();
+        let changed = cache
+            .update(frame("Open", true), &base, 1, &mut actions)
+            .unwrap();
         let delta = updates.changed_tree(changed).unwrap();
         assert_eq!(delta.focus, ITEM);
         assert!(delta.nodes.is_empty());
 
-        let changed = cache.update(frame("Save", true), &base, 1, &mut actions).unwrap();
+        let changed = cache
+            .update(frame("Save", true), &base, 1, &mut actions)
+            .unwrap();
         let delta = updates.changed_tree(changed).unwrap();
         assert_eq!(delta.nodes.len(), 1);
         assert_eq!(delta.nodes[0].1.label(), Some("Save"));
@@ -331,7 +369,11 @@ mod tests {
             }
             frame.nodes.push((BACKGROUND, Node::new(Role::Button)));
             frame.actions.insert(BACKGROUND, Rc::new(|_, _, _| {}));
-            frame.focus = Some(if top == Some(INNER) { CONFIRM } else { BACKGROUND });
+            frame.focus = Some(if top == Some(INNER) {
+                CONFIRM
+            } else {
+                BACKGROUND
+            });
             if top == Some(MODAL) {
                 // A late-painted control outside the modal must not steal focus.
                 frame.nodes.push((NodeId(25), Node::new(Role::Button)));
@@ -770,7 +812,9 @@ impl Element for SemanticElement {
             let mut state = state.borrow_mut();
             let frame = state.get_mut(&window)?;
             let desc = &self.description;
-            let key = desc.node_id.unwrap_or_else(|| accessibility::id(("component", id)));
+            let key = desc
+                .node_id
+                .unwrap_or_else(|| accessibility::id(("component", id)));
             let parent = frame.parent.replace(key);
             if let Some((group, first)) = &desc.menu {
                 if !frame.children.contains_key(&group.id) {
@@ -824,7 +868,9 @@ impl Element for SemanticElement {
                 frame.actions.insert(
                     key,
                     Rc::new(move |req: &ActionRequest, w, cx| {
-                        if req.action == Action::Focus && let Some(focus) = &focus {
+                        if req.action == Action::Focus
+                            && let Some(focus) = &focus
+                        {
                             focus.focus(w);
                             w.refresh();
                         } else if let Some(callback) = &callback {

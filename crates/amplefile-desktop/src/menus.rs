@@ -226,7 +226,12 @@ impl Dropdowns {
     }
 
     pub(crate) fn dismiss(&self, cx: &mut App) -> bool {
-        let state = self.0.borrow_mut().active.take().and_then(|state| state.upgrade());
+        let state = self
+            .0
+            .borrow_mut()
+            .active
+            .take()
+            .and_then(|state| state.upgrade());
         let Some(popup) = state.and_then(|state| state.read(cx).popup.clone()) else {
             return false;
         };

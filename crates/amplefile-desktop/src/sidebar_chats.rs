@@ -471,9 +471,12 @@ impl FileManager {
                 let content = if branch.interactive {
                     Description::new(key, Role::Button, label)
                         .properties(|node| node.set_selected(selected))
-                        .press(content, cx.listener(move |v, _, w, cx| {
-                            v.visit_chat(folder.clone(), id.clone(), w, cx)
-                        }))
+                        .press(
+                            content,
+                            cx.listener(move |v, _, w, cx| {
+                                v.visit_chat(folder.clone(), id.clone(), w, cx)
+                            }),
+                        )
                         .into_any_element()
                 } else {
                     content.into_any_element()
