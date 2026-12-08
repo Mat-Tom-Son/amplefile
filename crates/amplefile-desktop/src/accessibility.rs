@@ -1218,19 +1218,7 @@ fn act(
         Target::ModelMenu => v.show_models(false, w, cx),
         Target::ShowContext => {v.chat.models.context_open=!v.chat.models.context_open;v.chat.models.open=false;cx.notify();},
         Target::CompactChat => v.compact_current_chat(cx),
-        Target::ComposerSettings(providers) => {
-            v.chat.models.open=false;
-            let (page, scope) = if providers.is_some() {
-                (settings::Page::Providers, None)
-            } else {
-                (
-                    settings::Page::Models,
-                    v.folder.as_ref().map(|folder| folder.id.clone()),
-                )
-            };
-            settings::open_destination(v.state.clone(), v.folder.clone(), page, scope, cx);
-            cx.notify();
-        }
+        Target::ComposerSettings(providers) => v.open_composer_settings(providers.is_some(), w, cx),
         Target::ModelDefault => v.choose_model(None, cx),
         Target::Model(id, model, thinking) => v.choose_model(
             Some(amplefile_engine::ModelChoice {

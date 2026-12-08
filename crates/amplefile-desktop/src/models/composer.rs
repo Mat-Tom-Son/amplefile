@@ -124,32 +124,33 @@ fn heading(label: impl Into<SharedString>) -> Div {
         .child(label.into())
 }
 impl FileManager {
-    fn pick_composer_option(&mut self, action: Pick, cx: &mut Context<Self>) {
+    pub(crate) fn open_composer_settings(&mut self, providers: bool, w: &Window, cx: &mut Context<Self>) {
+        self.chat.models.open = false;
+        if providers && self.agent {
+            settings::connect_from_agent(w, cx);
+        } else {
+            let (page, scope) = if providers {
+                (settings::Page::Providers, None)
+            } else {
+                let scope = if self.agent {
+                    Some(crate::agent::SCOPE.into())
+                } else {
+                    self.folder.as_ref().map(|folder| folder.id.clone())
+                };
+                (settings::Page::Models, scope)
+            };
+            settings::open_from(Some(w.window_handle()), self.state.clone(), self.folder.clone(), page, scope, cx);
+        }
+        cx.notify();
+    }
+
+    fn pick_composer_option(&mut self, action: Pick, w: &Window, cx: &mut Context<Self>) {
         match action {
             Pick::Model(choice) => self.choose_model(choice, cx),
-            action => {
-                self.chat.models.open = false;
-                let page = if matches!(action, Pick::Providers) {
-                    settings::Page::Providers
-                } else {
-                    settings::Page::Models
-                };
-                let scope = if page == settings::Page::Models {
-                    self.folder.as_ref().map(|folder| folder.id.clone())
-                } else {
-                    None
-                };
-                settings::open_destination(
-                    self.state.clone(),
-                    self.folder.clone(),
-                    page,
-                    scope,
-                    cx,
-                );
-                cx.notify();
-            }
+            action => self.open_composer_settings(matches!(action, Pick::Providers), w, cx),
         }
     }
+
     pub(crate) fn model_picker(&self, cx: &Context<Self>) -> Div {
         let picker = &self.chat.models;
         let query = if picker.filterable() {
@@ -216,8 +217,8 @@ impl FileManager {
                                     .child(status),
                             )
                         })
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.pick_composer_option(action.clone(), cx)
+                        .on_click(cx.listener(move |this, _, w, cx| {
+                            this.pick_composer_option(action.clone(), w, cx)
                         })),
                 );
             }
@@ -252,8 +253,8 @@ impl FileManager {
                         .child(level_name(level))
                         .when(current == Some(level), |b| b.bg(crate::appearance::rgb(Color::SelectedSurface)))
                         .when(picker.cursor == Some(index), |b| b.bg(crate::appearance::rgb(Color::ButtonHover)))
-                        .on_click(cx.listener(move |v, _, _, cx| {
-                            v.pick_composer_option(action.clone(), cx)
+                        .on_click(cx.listener(move |v, _, w, cx| {
+                            v.pick_composer_option(action.clone(), w, cx)
                         })),
                 );
             }
@@ -281,7 +282,7 @@ impl FileManager {
                     .child("Model Settings")
                     .when(picker.cursor == Some(settings), |b| b.bg(crate::appearance::rgb(Color::ButtonHover)))
                     .on_click(
-                        cx.listener(|v, _, _, cx| v.pick_composer_option(Pick::Settings, cx)),
+                        cx.listener(|v, _, w, cx| v.pick_composer_option(Pick::Settings, w, cx)),
                     ),
             )
             .capture_key_down(cx.listener(move |v, event: &KeyDownEvent, w, cx| {
@@ -298,7 +299,7 @@ impl FileManager {
                     "enter" | "space" if !search || key == "enter" => {
                         if let Some(ix) = p.cursor.or((search && !query.is_empty()).then_some(0)) {
                             if !(search && ix >= scroll_rows.len()) {
-                                v.pick_composer_option(actions[ix].clone(), cx);
+                                v.pick_composer_option(actions[ix].clone(), w, cx);
                             }
                         }
                         None

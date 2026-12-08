@@ -572,6 +572,26 @@ pub(super) fn open_from(
     model_scope: Option<String>,
     cx: &mut App,
 ) {
+    with_file_window(active, cx, move |w, cx| {
+        open_in(state, folder, page, model_scope, w, cx);
+    });
+}
+
+pub(super) fn connect_from_agent(w: &Window, cx: &mut App) {
+    with_file_window(Some(w.window_handle()), cx, |w, cx| {
+        if let Ok(tabs) = Root::read(w, cx).view().clone().downcast::<crate::tabs::FileTabs>()
+            && let Some(view) = tabs.read(cx).front_view()
+        {
+            view.update(cx, |owner, cx| connect_your_ai(owner, w, cx));
+        }
+    });
+}
+
+fn with_file_window(
+    active: Option<gpui::AnyWindowHandle>,
+    cx: &mut App,
+    open: impl FnOnce(&mut Window, &mut App) + 'static,
+) {
     // Dispatch after the originating control finishes updating its view.
     cx.defer(move |cx| {
         let requesting_file_window = active.filter(|handle| {
@@ -587,7 +607,7 @@ pub(super) fn open_from(
             let opened = window.update(cx, |_, w, cx| {
                 if crate::dialog::can_show(w, cx) {
                     w.activate_window();
-                    open_in(state, folder, page, model_scope, w, cx);
+                    open(w, cx);
                     true
                 } else {
                     false

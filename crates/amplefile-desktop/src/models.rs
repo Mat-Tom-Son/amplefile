@@ -334,7 +334,7 @@ impl FileManager {
         }
         if !refresh && self.chat.models.needs_setup() {
             if self.agent {
-                settings::open_from(Some(w.window_handle()), self.state.clone(), None, settings::Page::Providers, None, cx);
+                settings::connect_from_agent(w, cx);
             } else {
                 settings::connect_your_ai(self, w, cx);
             }

@@ -425,6 +425,10 @@ impl FileTabs {
             v.update(cx, |v, cx| v.begin_tour(w, cx));
         }
     }
+    pub(super) fn front_view(&self) -> Option<Entity<FileManager>> {
+        self.tabs[self.active].view.clone()
+    }
+
     pub(super) fn front_focus(&self, cx: &App) -> Option<FocusHandle> {
         self.tabs[self.active]
             .view
