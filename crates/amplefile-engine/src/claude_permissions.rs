@@ -84,16 +84,16 @@ impl Restrictions {
         }
     }
 
-    pub(super) fn select(&self, wire: &mut Wire) -> io::Result<()> {
+    pub(super) fn select(&self, wire: &mut Wire) -> io::Result<&'static str> {
         if !self.bypass_disabled && select_if_available(wire, "bypassPermissions")? {
-            return Ok(());
+            return Ok("full-access");
         }
-        if !self.auto_disabled {
-            select_if_available(wire, "auto")?;
+        if !self.auto_disabled && select_if_available(wire, "auto")? {
+            return Ok("auto");
         }
         // Starting explicitly in default mode also covers a refusal of Auto
         // by Claude's current model or an enterprise policy.
-        Ok(())
+        Ok("default")
     }
 }
 

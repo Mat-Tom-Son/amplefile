@@ -941,7 +941,10 @@ pub(crate) fn run(
     let mut wire = Wire::launch_command(command, &args, &request.cwd, cancel.clone())?;
     wire.turn = Some((engine.clone(), request.id));
     if let Some(policy) = claude_policy {
-        policy.select(&mut wire)?;
+        let mode = policy.select(&mut wire)?;
+        if let Some(turn) = crate::lock(&engine.inner.state).active.get_mut(&request.id) {
+            turn.runtime_mode = mode;
+        }
     }
     let result = match request.harness {
         Harness::Codex => protocol::codex(&mut wire, &mut sink, record, &standing, &pictures),

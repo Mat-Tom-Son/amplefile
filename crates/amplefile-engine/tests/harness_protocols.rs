@@ -176,6 +176,8 @@ fn peer(mode: &str) {
                 assert_eq!(claude_mode, expected);
             }
             if prompt.contains("expect-mode ") {
+                fs::write("runtime-negotiated", []).unwrap();
+                background_fixture_gate("runtime-inspected");
                 let reply = human(
                     json!({"type":"control_request","request_id":"claude-permission",
                     "request":{"subtype":"can_use_tool","tool_name":"Read","input":{"file_path":"notes.txt"}}}),
@@ -1537,8 +1539,26 @@ fn runtime_permissions_private() {
         let req = request(&cwd, Harness::ClaudeCode, &format!("expect-mode {mode}"));
         let id = req.id;
         engine.start_worker(req, &pin).unwrap();
+        wait(&engine, id, |_| cwd.join("runtime-negotiated").is_file());
+        let reported = engine
+            .harness_tool(
+                id,
+                Uuid::new_v4(),
+                "orchestrator_capabilities".into(),
+                json!({}),
+            )
+            .unwrap();
+        let expected = if mode == "bypassPermissions" {
+            "full-access"
+        } else {
+            mode
+        };
+        assert_eq!(reported["structuredContent"]["runtimeMode"], expected);
+        fs::write(cwd.join("runtime-inspected"), []).unwrap();
         let r = wait(&engine, id, |r| r.status.is_terminal());
         assert_eq!(r.status, TurnStatus::Succeeded, "{r:?}");
+        fs::remove_file(cwd.join("runtime-negotiated")).unwrap();
+        fs::remove_file(cwd.join("runtime-inspected")).unwrap();
     }
     let req = request(&cwd, Harness::Codex, "consent form");
     let id = req.id;
