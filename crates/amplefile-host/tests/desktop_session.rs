@@ -2235,6 +2235,32 @@ done
     let recovery_id = removed["recovery"]["entryId"].as_str().unwrap().to_owned();
 
     let worker = start_worker()?;
+    let deletion = window
+        .window_action(WindowAction::Trash {
+            paths: vec![file.clone()],
+        })
+        .unwrap_err();
+    assert_eq!(deletion.kind(), io::ErrorKind::WouldBlock);
+    assert_eq!(
+        deletion.to_string(),
+        "Finish or stop this Connected Folder's outstanding work before deleting."
+    );
+    let plain = home.join("Plain Destination");
+    fs::create_dir(&plain)?;
+    let departure = window
+        .window_action(WindowAction::Paste {
+            sources: vec![file.clone()],
+            destination: plain.clone(),
+            cut: true,
+        })
+        .unwrap_err();
+    assert_eq!(departure.kind(), io::ErrorKind::WouldBlock);
+    assert_eq!(
+        departure.to_string(),
+        "Finish or stop Notes’s outstanding work before moving items out of it."
+    );
+    assert_eq!(fs::read(&file)?, b"Current text\n");
+    assert!(!plain.join(path).exists());
     assert_busy(restore().unwrap_err());
     assert_busy(act(&cli, folder_id, FolderAct::UnregisterFolder).unwrap_err());
     let checkpoints = amplefile_core::list_checkpoints(&state, &folder)?.len();

@@ -273,7 +273,7 @@ impl Server {
             }
             FolderAct::Delete { path } => {
                 let removed = self.automations.capture_removal(f, parent, &path);
-                let entry = self.with_settled(f, || {
+                let entry = self.with_settled_deletion(f, || {
                     amplefile_core::delete_entry(&self.root, f, &path, &id.to_string())
                 })?;
                 if entry.deleted

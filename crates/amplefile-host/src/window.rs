@@ -245,7 +245,21 @@ impl Server {
         let settled = amplefile_core::transfer_settled_folders(&self.root, review, &policy)?;
         self.automations.while_folders_idle(&settled, || {
             for id in &settled {
-                self.assert_settled(registry.select(id)?)?;
+                let folder = registry.select(id)?;
+                if review.cut
+                    && registry
+                        .context(&review.destination)
+                        .is_none_or(|target| target.id != *id)
+                    && review.sources.iter().any(|path| {
+                        registry
+                            .context(path)
+                            .is_some_and(|source| source.id == *id)
+                    })
+                {
+                    self.assert_settled_to_move_out(folder)?;
+                } else {
+                    self.assert_settled(folder)?;
+                }
             }
             self.execute_reviewed_transfer(receipt, review, &policy)
         })
@@ -496,7 +510,7 @@ impl Server {
                 let mut scopes = Vec::new();
                 for e in &entries {
                     if let Some(f) = self.window_scope(&reg, &e.path, true)? {
-                        self.assert_settled(f)?;
+                        self.assert_settled_to_delete(f)?;
                         scopes.push(f.id.clone());
                     }
                 }
