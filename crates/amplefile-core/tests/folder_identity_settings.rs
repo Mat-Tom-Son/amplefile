@@ -1,3 +1,4 @@
+use std::path::Path;
 use amplefile_core::{
     Registry, RoleFields, change_role, read_role, set_worker_instructions, worker_instructions,
 };
@@ -69,6 +70,18 @@ fn managed_removal_and_restore_keep_identity_chat_history_and_new_occupants() ->
     };
     let dir = tempfile::tempdir()?;
     let state = dir.path();
+    fn apply_appearance(state: &Path, id: &str) -> io::Result<()> {
+        amplefile_core::update_appearance(state, id, |_| {
+            Ok((serde_json::json!({"color":"#5f66e3"}), ()))
+        })
+    }
+    fn assert_appearance_retired(state: &Path, id: &str) -> io::Result<()> {
+        for file in ["appearance.json", "appearance.json.bak"] {
+            let raw: serde_json::Value = serde_json::from_slice(&fs::read(state.join(file))?)?;
+            assert!(raw["customizations"].get(id).is_none());
+        }
+        Ok(())
+    }
     let original = create_managed_folder(state, "Daily Notes")?;
     assert_eq!(original.root.file_name().unwrap(), "daily-notes");
     let f = rename_connected_folder(state, &original, "Daybook")?;
@@ -77,11 +90,17 @@ fn managed_removal_and_restore_keep_identity_chat_history_and_new_occupants() ->
     let child_path = f.root.join("nested");
     fs::create_dir(&child_path)?;
     let child = Registry::connect(state, &child_path)?;
+    apply_appearance(state, &f.id)?;
+    apply_appearance(state, &child.id)?;
     assert!(delete_managed_folder(state, &f, "test").is_err());
     unregister_folder(state, &child)?;
+    assert_appearance_retired(state, &child.id)?;
+    assert!(apply_appearance(state, &child.id).is_err());
+    assert!(!amplefile_core::read_appearance(state, &f.id)?.is_null());
     assert!(child_path.is_dir());
     let cp = save_checkpoint(state, &f, Some("Before removal"))?;
     let receipt = delete_managed_folder(state, &f, "test")?;
+    assert_appearance_retired(state, &f.id)?;
     let entry = receipt["recentlyDeleted"]["entryId"].as_str().unwrap();
     assert!(!f.root.exists());
     assert!(Registry::load(state)?.select(&f.id).is_err());

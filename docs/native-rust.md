@@ -24,7 +24,7 @@ target/debug/amplefile connected-folders register --path "$scratch/Test folder" 
 target/debug/amplefile connected-folders list --json
 ```
 
-The window starts the Engine for that profile. Closing the last window keeps the interactive app alive. If its process crashes, an idle Engine exits. A busy Engine finishes accepted work and persists its results. Reopening the app during a turn reattaches to the running Engine. [Engine lifetime and crash checks](../benchmarks/native/engine/lifetime/README.md) The CLI reads context even when the app is closed. Acts need a running interactive session. Each accepted act uses a request UUID and leaves a receipt. An installed AI coding harness owns its own sign-in and executes its vendor protocol in a separate process.
+The window starts the Engine for that profile. Closing the last file window on Linux releases the window process and keeps the Engine available. The first close that leaves no AmpleFile windows shows **AmpleFile is still running** through the desktop notification service, including on desktops without a visible tray. Opening AmpleFile again brings back a window and reattaches to that Engine. File → Quit ends the session. After a crash, the Engine finishes accepted work and then exits when idle. [Last-window notice checks](../benchmarks/native/product-parity/still-running/README.md) [Engine lifetime and crash checks](../benchmarks/native/engine/lifetime/README.md) The CLI reads context even when the app is closed. Acts need a running interactive session. Each accepted act uses a request UUID and leaves a receipt. An installed AI coding harness owns its own sign-in and executes its vendor protocol in a separate process.
 
 A Worker accepts files dropped onto its message box. Each file appears in the draft and can be removed before sending.
 
@@ -39,6 +39,10 @@ Open **Settings → AI Providers** to check the installed agent apps, finish sig
 Drag the sidebar or panel edge to resize it. Double-click restores its default width. A focused divider also takes Left, Right, Shift with either arrow, Home, End and Enter. The app remembers the widths on this computer.
 
 In the bottom path bar, click a segment to copy its absolute path. Double-click a folder to open it, or use its context menu to open it in a new tab or window. **Go to Folder** (Ctrl+Shift+G on Linux) accepts folder and file paths. Tab completes a suggested path. Enter opens a folder or reveals a file.
+
+Right-click the folder background to open a terminal, copy the folder path, show Info, create a folder, paste files, refresh, or connect the folder. **Paste Here** appears when the file clipboard holds a selection. An empty folder also offers **New Folder…** beside its empty-state message.
+
+On Linux, a file’s **Open With** menu lists its associated applications with the default first and uses the desktop’s icon theme. **Other Application…** opens the system file picker for a desktop entry or executable. AmpleFile opens the selected file with the chosen application.
 
 An open Worker Chat shows its title, conversation and Reply field. Back returns to the Info or History view it opened from. Its accepted Worker turn keeps running. The folder message box starts a separate Chat and keeps its own draft while a Chat is open. Choose the Chat title to switch to another Chat in the same Connected Folder.
 
@@ -150,6 +154,8 @@ Trash opens in the current file tab. Select an item to see its original location
 
 Connected Folder changes use targeted History or Recently Deleted. An ordinary file can be renamed or moved back to its original location. On Linux the host can take a new item to the system Trash and put the exact item back on Redo. A newer file occupying the original place stays in place. The window reports partial moves and retains a reverse action for the portion that succeeded. An item that Replace sent to the system Trash is recovered through Trash. A full History restore can be undone while the captured file set and contents still match the result of that restore.
 
+
+**Delete Connected Folder…** moves a managed folder and its machine-local History into Recently Deleted. Across filesystems, AmpleFile stages and verifies the whole folder before publishing it. If the original changes before publication, the transfer is refused. If the original changes after publication or release is interrupted, AmpleFile keeps and reports the remaining original material. Settings → Recently Deleted restores the folder and its History under its portable identity. Disconnecting or deleting a Connected Folder clears its machine-local appearance. [Managed folder recovery checks](../benchmarks/native/product-parity/folder-actions/README.md)
 
 ### Hardware scrolling and tab switching
 

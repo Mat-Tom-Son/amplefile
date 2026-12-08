@@ -205,7 +205,7 @@ fn recover(
                 .and_then(|p| p.file_name())
                 .unwrap_or_else(|| OsStr::new(src.name.to_str().unwrap()));
             let n = CString::new(fresh.as_bytes()).map_err(io::Error::other)?;
-            transfer::discard_duplicate(&stage, c"item", &src.dir, &n, check)?;
+            transfer::discard_duplicate(&stage, c"item", &src.dir, &n, check, |_| Ok(()))?;
         }
     }
     if let (Some(meta), Some(fd)) = (&r.source_stage, &hidden) {

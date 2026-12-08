@@ -283,6 +283,7 @@ impl FileTabs {
                     if m.front_tab != (i == index) {
                         m.front_tab = i == index;
                         if !m.front_tab {
+                            m.background_menu = Default::default();
                             m.extras.suggestion_read = None;
                         }
                         m.watch_folder(true, window, cx);
@@ -383,6 +384,31 @@ impl FileTabs {
         }
         self.save(cx);
         cx.notify();
+    }
+
+    pub fn registrations_changed(
+        &mut self,
+        folders: &[ConnectedFolder],
+        w: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        for manager in self.tabs.iter().filter_map(|tab| tab.view.as_ref()) {
+            manager.update(cx, |view, cx| {
+                let active = folders
+                    .iter()
+                    .filter(|f| view.path.starts_with(&f.root))
+                    .max_by_key(|f| f.root.components().count());
+                view.folders = folders.to_vec();
+                if view.special.is_none()
+                    && active.map(|f| &f.id) != view.folder.as_ref().map(|f| &f.id)
+                {
+                    view.load(w, cx);
+                } else {
+                    view.read_sidebar_chats(true, cx);
+                }
+                cx.notify();
+            });
+        }
     }
 
     pub fn refresh_panel(&mut self, cx: &mut Context<Self>) {

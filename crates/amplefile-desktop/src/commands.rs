@@ -1,4 +1,5 @@
 use super::*;
+use amplefile_core::EntryKind;
 use gpui::{ClipboardItem, WeakEntity};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use std::{
@@ -65,7 +66,7 @@ impl FileManager {
                 cx.spawn(async move |this, cx| {
                     if let Err(e) = run.await {
                         let _ = this.update(cx, |this, cx| {
-                            this.error = Some(e.to_string());
+                            this.operation_notice = Some(e.to_string());
                             cx.notify()
                         });
                     }
@@ -73,6 +74,14 @@ impl FileManager {
                 .detach();
             }
         }
+    }
+    pub(super) fn terminal_here(
+        &mut self,
+        path: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.place_action(PlaceAction::Terminal, path, window, cx);
     }
     pub fn bind_places(&self, ui: gpui::Div, cx: &Context<Self>) -> gpui::Div {
         if self.is_trash() {
@@ -127,23 +136,103 @@ pub fn place_menu(
         {
             continue;
         }
-        let view = view.clone();
-        let path = path.clone();
-        menu = menu.item(PopupMenuItem::new(label).on_click(move |_, w, cx| {
-            let _ = view.update(cx, |this, cx| {
-                this.place_action(action, path.clone(), w, cx)
-            });
-        }));
+        menu = menu.item(place_item(label, view.clone(), path.clone(), action));
     }
     menu
 }
+
+fn place_item(
+    label: &'static str,
+    view: WeakEntity<FileManager>,
+    path: PathBuf,
+    action: PlaceAction,
+) -> PopupMenuItem {
+    PopupMenuItem::new(label).on_click(move |_, w, cx| {
+        let _ = view.update(cx, |this, cx| {
+            this.place_action(action, path.clone(), w, cx)
+        });
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn file_open_label(path: &Path) -> &'static str {
+    let ext = path
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default();
+    match ext.to_ascii_lowercase().as_str() {
+        "docx" | "dotx" => "Open in Word",
+        "xlsx" | "csv" => "Open in Excel",
+        "pptx" | "potx" => "Open in PowerPoint",
+        _ => "Open",
+    }
+}
+
 pub fn entry_menu(
     menu: PopupMenu,
     view: WeakEntity<FileManager>,
     path: PathBuf,
-    folder: bool,
+    kind: EntryKind,
+    cx: &mut Context<PopupMenu>,
 ) -> PopupMenu {
-    let mut menu = place_menu(menu, view.clone(), path.clone(), folder).separator();
+    let Some(owner) = view.upgrade() else {
+        return menu;
+    };
+    let folder = kind == EntryKind::Folder;
+    let menu = menu.action_context(owner.read(cx).focus.clone());
+    #[cfg(not(target_os = "linux"))]
+    let menu = place_menu(menu, view.clone(), path.clone(), folder);
+    #[cfg(target_os = "linux")]
+    let menu = if folder {
+        place_menu(menu, view.clone(), path.clone(), true)
+    } else {
+        let link = kind == EntryKind::Symlink;
+        let selection = &owner.read(cx).selected;
+        let several = selection.contains(&path) && selection.len() > 1;
+        if several {
+            let targets: Vec<_> = selection.iter().cloned().collect();
+            menu.item(PopupMenuItem::new("Copy Paths").on_click(move |_, _, cx| {
+                let paths = targets
+                    .iter()
+                    .map(|path| path.to_string_lossy())
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                cx.write_to_clipboard(ClipboardItem::new_string(paths));
+            }))
+        } else {
+            let menu = menu.item(place_item(
+                file_open_label(&path),
+                view.clone(),
+                path.clone(),
+                PlaceAction::Open,
+            ));
+            let menu = if kind == EntryKind::File {
+                menu.item(super::open_with::item(view.clone(), path.clone()))
+            } else {
+                menu
+            };
+            menu.item(place_item(
+                if link {
+                    "Copy Link Path"
+                } else {
+                    "Copy File Path"
+                },
+                view.clone(),
+                path.clone(),
+                PlaceAction::CopyPath,
+            ))
+        }
+    };
+    let info = view.clone();
+    let info_path = path.clone();
+    let menu = menu.item(
+        PopupMenuItem::new("Get Info")
+            .action(Box::new(GetInfo))
+            .on_click(move |_, w, cx| {
+                let _ = info.update(cx, |this, cx| this.menu_info(Some(&info_path), w, cx));
+            }),
+    );
+    let mut menu = menu.separator();
     for (label, action) in [
         ("Copy", 0),
         ("Cut", 1),

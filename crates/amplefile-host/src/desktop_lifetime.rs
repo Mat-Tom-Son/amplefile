@@ -7,7 +7,7 @@ use std::{
     io,
     os::unix::{fs::OpenOptionsExt, net::UnixStream},
     path::{Path, PathBuf},
-    sync::{Arc, OnceLock, Weak, atomic::Ordering},
+    sync::{Arc, Condvar, Mutex, OnceLock, Weak, atomic::Ordering},
     thread,
     time::Duration,
 };
@@ -47,6 +47,18 @@ pub(super) fn monitor_lock(root: &Path) -> io::Result<Arc<File>> {
     open_lock(root, false).map(Arc::new)
 }
 
+#[derive(Default)]
+pub(super) struct Background {
+    retained: Mutex<bool>,
+    changed: Condvar,
+}
+impl Background {
+    pub(super) fn set(&self, retained: bool) {
+        *self.retained.lock().unwrap_or_else(|e| e.into_inner()) = retained;
+        self.changed.notify_all();
+    }
+}
+
 pub(super) fn watch(owner: Weak<Server>, lease: &File, socket: &Path) -> io::Result<()> {
     loop {
         match lease.try_lock() {
@@ -75,6 +87,23 @@ pub(super) fn watch(owner: Weak<Server>, lease: &File, socket: &Path) -> io::Res
                 suggestions.close_readers();
             }
         }
+        let background = Arc::clone(&server.desktop_background);
+        let retained = background
+            .retained
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if *retained {
+            lease.unlock()?;
+            drop(server);
+            // A later desktop takes the shared lease and wakes us. The
+            // background Engine itself needs no polling or extra process.
+            let _retained = background
+                .changed
+                .wait_while(retained, |v| *v)
+                .unwrap_or_else(|e| e.into_inner());
+            continue;
+        }
+        drop(retained);
         if server.engine.retire_if_idle() {
             server.quitting.store(true, Ordering::Release);
             // The serve loop holds this same open file through teardown.

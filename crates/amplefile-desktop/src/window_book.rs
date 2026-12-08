@@ -53,6 +53,8 @@ pub struct Book {
     active: HashMap<String, Active>,
     restoring: bool,
     pub quitting: bool,
+    #[cfg(target_os = "linux")]
+    backgrounded: bool,
 }
 impl Global for Book {}
 impl Book {
@@ -91,6 +93,8 @@ pub fn start(state: PathBuf, paths: Vec<PathBuf>, home: PathBuf, show_files: boo
         active: HashMap::new(),
         restoring: true,
         quitting: false,
+        #[cfg(target_os = "linux")]
+        backgrounded: false,
     });
     if !show_files {
         cx.global_mut::<Book>().restoring = false;
@@ -186,7 +190,15 @@ fn open(path: PathBuf, s: SavedWindow, explicit: bool, mark_ready: bool, cx: &mu
         cx.new(|cx| Root::new(view, w, cx))
     });
     match result {
-        Ok(_) => cx.global::<Book>().save(),
+        Ok(_) => {
+            let book = cx.global_mut::<Book>();
+            #[cfg(target_os = "linux")]
+            if book.backgrounded {
+                let _ = amplefile_host::HostClient::desktop_backgrounded(&book.state, false);
+                book.backgrounded = false;
+            }
+            book.save();
+        }
         Err(e) => eprintln!("Could not restore AmpleFile window {options_id}: {e}"),
     }
 }
@@ -196,6 +208,20 @@ pub fn folder_removed(removed: &ConnectedFolder, remaining: &[ConnectedFolder], 
     for (handle, tabs) in windows {
         let _ = handle.update(cx, |_, w, cx| {
             let _ = tabs.update(cx, |tabs, cx| tabs.folder_removed(removed, remaining, w, cx));
+        });
+    }
+}
+
+pub fn registrations_changed(folders: &[ConnectedFolder], cx: &mut App) {
+    let windows: Vec<_> = cx
+        .global::<Book>()
+        .active
+        .values()
+        .map(|window| (window.handle, window.tabs.clone()))
+        .collect();
+    for (handle, tabs) in windows {
+        let _ = handle.update(cx, |_, w, cx| {
+            let _ = tabs.update(cx, |tabs, cx| tabs.registrations_changed(folders, w, cx));
         });
     }
 }
@@ -225,12 +251,28 @@ pub fn closed(cx: &mut App) {
         }
     }
     book.save();
-    #[cfg(target_os = "macos")]
-    let keep = crate::status_item::active(cx);
-    #[cfg(not(target_os = "macos"))]
-    let keep = false;
-    if live.is_empty() && !keep {
-        cx.quit()
+    #[cfg(target_os = "linux")]
+    if had_file_windows
+        && book.active.is_empty()
+        && amplefile_host::HostClient::desktop_backgrounded(&book.state, true).is_ok()
+    {
+        book.backgrounded = true;
+    }
+    #[cfg(target_os = "linux")]
+    if book.backgrounded && live.is_empty() {
+        crate::still_running_notice::show_once(&book.state);
+    }
+    // GPUI's Linux backends stop their event loop when the final native
+    // window is dropped. Invoking quit inside a platform close can reenter it.
+    #[cfg(not(target_os = "linux"))]
+    {
+        #[cfg(target_os = "macos")]
+        let keep = crate::status_item::active(cx);
+        #[cfg(not(target_os = "macos"))]
+        let keep = false;
+        if live.is_empty() && !keep {
+            cx.quit()
+        }
     }
 }
 pub fn receive(paths: Vec<PathBuf>, cx: &mut App) {

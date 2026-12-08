@@ -4,6 +4,12 @@
 #[path = "window-smoke/folder_actions.rs"]
 mod folder_actions;
 #[cfg(target_os = "linux")]
+#[path = "window-smoke/open_with.rs"]
+mod open_with;
+#[cfg(target_os = "linux")]
+#[path = "window-smoke/background_menu.rs"]
+mod background_menu;
+#[cfg(target_os = "linux")]
 #[path = "window-smoke/rich_links.rs"]
 mod rich_links;
 #[cfg(target_os="linux")]
@@ -45,6 +51,9 @@ mod setup;
 #[cfg(target_os = "linux")]
 #[path = "window-smoke/tray.rs"]
 mod tray;
+#[cfg(target_os = "linux")]
+#[path = "window-smoke/still_running.rs"]
+mod still_running;
 #[cfg(target_os="linux")]
 #[path = "window-smoke/tour.rs"]
 mod tour;
@@ -210,6 +219,23 @@ fn capture(id: &str, dir: &Path, name: &str) -> Result<()> {
     cmd.arg("-window").arg(id).arg(dir.join(name));
     run(cmd)?;
     Ok(())
+}
+#[cfg(target_os = "linux")]
+fn window_words(id: &str, dir: &Path) -> Result<String> {
+    capture(id, dir, "menu-words.png")?;
+    let mut ocr = Command::new("tesseract");
+    ocr.arg(dir.join("menu-words.png"))
+        .args(["stdout", "--psm", "11", "tsv"]);
+    let output = String::from_utf8(run(ocr)?.stdout)?;
+    Ok(output
+        .lines()
+        .filter_map(|line| {
+            line.starts_with("5\t")
+                .then(|| line.rsplit('\t').next())
+                .flatten()
+        })
+        .collect::<Vec<_>>()
+        .join(" "))
 }
 /// Find a visible label in a screenshot. A wrapped profile path or a different
 /// interface font can change control positions even at the same window size.
@@ -1206,6 +1232,19 @@ fn main() -> Result<()> {
     let mut args = env::args_os().skip(1);
     let mode = args.next();
     #[cfg(target_os = "linux")]
+    if mode.as_deref() == Some(OsStr::new("--background-menu-display")) {
+        return background_menu::scenario(&PathBuf::from(
+            args.next()
+                .ok_or("Missing background menu evidence directory")?,
+        ));
+    }
+    #[cfg(target_os = "linux")]
+    if mode.as_deref() == Some(OsStr::new("--open-with-display")) {
+        return open_with::scenario(&PathBuf::from(
+            args.next().ok_or("Missing Open With evidence directory")?,
+        ));
+    }
+    #[cfg(target_os = "linux")]
     if mode.as_deref() == Some(OsStr::new("--folder-actions-display")) {
         return folder_actions::scenario(&PathBuf::from(args.next().ok_or("Missing folder action evidence directory")?));
     }
@@ -1225,6 +1264,12 @@ fn main() -> Result<()> {
     if mode.as_deref()==Some(OsStr::new("--child-chats-display")){return child_chats::scenario(&PathBuf::from(args.next().ok_or("Missing child Chat evidence")?));}
     #[cfg(target_os="linux")]
     if mode.as_deref()==Some(OsStr::new("--chat-focus-display")){return chat_focus::scenario(&PathBuf::from(args.next().ok_or("Missing shortcut evidence")?));}
+    #[cfg(target_os = "linux")]
+    if mode.as_deref() == Some(OsStr::new("--still-running-display")) {
+        return still_running::scenario(&PathBuf::from(
+            args.next().ok_or("Missing notice evidence directory")?,
+        ));
+    }
     #[cfg(target_os="linux")]
     if mode.as_deref() == Some(OsStr::new("--tray-display")) {
         return tray::scenario(&PathBuf::from(

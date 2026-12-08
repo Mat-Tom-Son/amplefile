@@ -3,6 +3,7 @@ mod agent;
 mod appearance;
 mod assets;
 mod attachments;
+mod background_menu;
 mod chat;
 mod chat_file_links;
 mod chat_lifecycle;
@@ -33,6 +34,8 @@ mod linux_integration;
 mod linux_picker;
 mod models;
 mod motion;
+#[cfg(target_os = "linux")]
+mod open_with;
 mod panes;
 mod path_entry;
 mod path_bar;
@@ -48,6 +51,8 @@ mod shortcuts;
 mod smart_search;
 #[cfg(target_os = "macos")]
 mod status_item;
+#[cfg(target_os = "linux")]
+mod still_running_notice;
 mod tabs;
 mod transcript;
 mod tour;
@@ -120,6 +125,7 @@ struct FileManager {
     entries: Vec<FileEntry>,
     drive_space: Option<String>,
     selected: BTreeSet<PathBuf>,
+    background_menu: background_menu::BackgroundMenu,
     reveal_on_load: Option<PathBuf>,
     cursor: Option<usize>,
     anchor: Option<usize>,
@@ -138,6 +144,7 @@ struct FileManager {
     focus: FocusHandle,
     revision: u64,
     loading: bool,
+    folder_unavailable: bool,
     error: Option<String>,
     operation_notice: Option<String>,
     front_tab: bool,
@@ -195,6 +202,7 @@ impl FileManager {
             entries: Vec::new(),
             drive_space: None,
             selected: BTreeSet::new(),
+            background_menu: Default::default(),
             reveal_on_load: None,
             cursor: None,
             anchor: None,
@@ -213,6 +221,7 @@ impl FileManager {
             focus,
             revision: 0,
             loading: true,
+            folder_unavailable: false,
             error: None,
             operation_notice: None,
             front_tab: !agent,
@@ -263,6 +272,7 @@ impl FileManager {
     }
 
     fn load(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self.background_menu = Default::default();
         self.watch_folder(false, window, cx);
         self.refresh_drives(false, cx);
         if self.is_trash() {
@@ -312,6 +322,7 @@ impl FileManager {
                     return;
                 }
                 this.loading = false;
+                this.folder_unavailable = result.is_err();
                 match result {
                     Ok(snapshot) => {
                         let previous = this.folder.as_ref().map(|f| &f.id);
@@ -701,6 +712,8 @@ fn main() {
         eprintln!("Could not own the AmpleFile desktop session: {error}");
         std::process::exit(1)
     });
+    #[cfg(target_os = "linux")]
+    let _ = amplefile_host::HostClient::desktop_backgrounded(&state, false);
     let home = env::var_os("HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| "/".into());
@@ -789,6 +802,7 @@ fn main() {
                 items: vec![
                     MenuItem::action("Settings…", settings::OpenSettings),
                     MenuItem::action("AmpleFile Agent", agent::OpenAgent),
+                    #[cfg(not(target_os = "linux"))]
                     MenuItem::action("Quit AmpleFile", Quit),
                 ],
             },
@@ -818,6 +832,10 @@ fn main() {
                     ),
                     MenuItem::action("Connect This Folder", ConnectFolder),
                     MenuItem::action("Save Checkpoint", file_actions::SaveCheckpoint),
+                    #[cfg(target_os = "linux")]
+                    MenuItem::separator(),
+                    #[cfg(target_os = "linux")]
+                    MenuItem::action("Quit", Quit),
                 ],
             },
             Menu {

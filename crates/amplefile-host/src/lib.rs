@@ -146,15 +146,23 @@ impl HostClient {
         })
     }
     fn attach(root: &Path, name: &str) -> io::Result<Self> {
+        let client = Self::client_for(root, name)?;
+        client.call::<()>(Command::Ping)?;
+        Ok(client)
+    }
+    fn client_for(root: &Path, name: &str) -> io::Result<Self> {
         let endpoint = Endpoint::for_root(root)?;
         let token = endpoint.token(name)?;
-        let client = Self {
+        Ok(Self {
             socket: endpoint.socket,
             token,
             parent: None,
-        };
-        client.call::<()>(Command::Ping)?;
-        Ok(client)
+        })
+    }
+    /// File windows are disposable on Linux. The Engine keeps an explicitly
+    /// closed desktop session alive until Quit or until a new desktop takes over.
+    pub fn desktop_backgrounded(root: &Path, backgrounded: bool) -> io::Result<()> {
+        Self::client_for(root, "session")?.call(Command::DesktopBackgrounded { backgrounded })
     }
     /// Called by a desktop session; command-line writes only use connect.
     pub fn launch(root: &Path) -> io::Result<Self> {
@@ -208,7 +216,12 @@ impl HostClient {
                 ..
             }
         ) {
-            stream.set_read_timeout(Some(Duration::from_secs(120)))?;
+            let timeout = if matches!(&command, Command::DesktopBackgrounded { .. }) {
+                Duration::from_millis(600)
+            } else {
+                Duration::from_secs(120)
+            };
+            stream.set_read_timeout(Some(timeout))?;
         }
         stream.set_write_timeout(Some(IO_TIMEOUT))?;
         wire::write(
@@ -531,6 +544,7 @@ struct Server {
     token: String,
     quitting: AtomicBool,
     desktop_detached: AtomicBool,
+    desktop_background: Arc<desktop_lifetime::Background>,
     peers: AtomicUsize,
 }
 impl Server {
@@ -635,6 +649,10 @@ impl Server {
             Command::FolderSuggestions{folder,path}=>Response::from_result(self.begin_suggestions(folder,path)),
             Command::PollFolderSuggestions{reader,leave}=>Response::from_result(self.poll_suggestions(reader,leave)),
             Command::Ping=>Response::from_result(Ok(())),
+            Command::DesktopBackgrounded { backgrounded } => {
+                self.desktop_background.set(backgrounded);
+                Response::from_result(Ok(()))
+            },
             Command::Get{id}=>Response::from_result(self.engine.get(id)),
             Command::List{chat_id}=>Response::from_result(self.engine.list(chat_id.as_deref())),
             Command::Stop{id,receipt_id,surface}=>self.perform(receipt_id,"chat.abort",surface,||self.engine.stop(id)),
@@ -650,6 +668,7 @@ impl Server {
             }),
             Command::Shutdown=>{
                 self.quitting.store(true,Ordering::Release);
+                self.desktop_background.set(false);
                 Response::from_result(Ok(()))
             }
         }
@@ -880,6 +899,7 @@ fn serve_with_owner(root: &Path, desktop_lease: Option<Arc<fs::File>>) -> io::Re
         token,
         quitting: AtomicBool::new(false),
         desktop_detached: AtomicBool::new(false),
+        desktop_background: Default::default(),
         peers: AtomicUsize::new(0),
     });
     let owner = Arc::clone(&server);
@@ -925,6 +945,7 @@ fn serve_with_owner(root: &Path, desktop_lease: Option<Arc<fs::File>>) -> io::Re
         }
     };
     server.quitting.store(true, Ordering::Release);
+    server.desktop_background.set(false);
     drop(listener);
     while server.peers.load(Ordering::Acquire) > 0 {
         thread::sleep(Duration::from_millis(10));

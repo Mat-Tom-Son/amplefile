@@ -44,7 +44,7 @@ pub(crate) fn locked(state: &Path) -> io::Result<OwnedFd> {
     let dir = root_dir_no_link(state)?;
     unix::flock(&dir, FlockOperation::LockExclusive)?;
     recover_rename(state, &dir)?;
-    crate::managed_recovery::recover(state, &dir)?;
+    crate::managed_recovery::recover(state, &dir);
     recover_unregistrations(state, &dir)?;
     Ok(dir)
 }
@@ -346,6 +346,7 @@ fn finish_unregistration(state: &Path, lease: &OwnedFd, intent: &Value) -> io::R
         return Err(invalid("Invalid pending disconnect."));
     }
     cleanup_cache(lease, &f.root, transaction)?;
+    crate::appearance::retire(lease, &f.id)?;
     registry["connectedFolders"]
         .as_array_mut()
         .unwrap()

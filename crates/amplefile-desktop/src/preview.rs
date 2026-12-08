@@ -160,26 +160,28 @@ fn picture(key: &Fingerprint, page: u32, side: u32) -> io::Result<Arc<Image>> {
             return Err(invalid("This image is too large to preview."));
         }
         if kind == "svg" {
-            let tree =
-                resvg::usvg::Tree::from_data(&source, &Default::default()).map_err(invalid)?;
-            let size = tree.size();
-            let zoom = (side as f32 / size.width().max(size.height())).min(1.);
-            let mut pixels = resvg::tiny_skia::Pixmap::new(
-                (size.width() * zoom).ceil() as u32,
-                (size.height() * zoom).ceil() as u32,
-            )
-            .ok_or_else(|| invalid("Invalid image size."))?;
-            resvg::render(
-                &tree,
-                resvg::tiny_skia::Transform::from_scale(zoom, zoom),
-                &mut pixels.as_mut(),
-            );
-            pixels.encode_png().map_err(invalid)?
+            svg_thumbnail(&source, side)?
         } else {
             return raster_thumbnail(source, side);
         }
     };
     Ok(Arc::new(Image::from_bytes(ImageFormat::Png, png)))
+}
+pub(super) fn svg_thumbnail(source: &[u8], side: u32) -> io::Result<Vec<u8>> {
+    let tree = resvg::usvg::Tree::from_data(source, &Default::default()).map_err(invalid)?;
+    let size = tree.size();
+    let zoom = (side as f32 / size.width().max(size.height())).min(1.);
+    let mut pixels = resvg::tiny_skia::Pixmap::new(
+        (size.width() * zoom).ceil() as u32,
+        (size.height() * zoom).ceil() as u32,
+    )
+    .ok_or_else(|| invalid("Invalid image size."))?;
+    resvg::render(
+        &tree,
+        resvg::tiny_skia::Transform::from_scale(zoom, zoom),
+        &mut pixels.as_mut(),
+    );
+    pixels.encode_png().map_err(invalid)
 }
 pub(super) fn raster_thumbnail(source: Vec<u8>, side: u32) -> io::Result<Arc<Image>> {
     let mut reader = image::ImageReader::new(Cursor::new(source)).with_guessed_format()?;

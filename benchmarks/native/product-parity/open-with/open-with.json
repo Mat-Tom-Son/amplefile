@@ -1,0 +1,15 @@
+{
+  "xdgAssociations": "disposable fixture",
+  "discoveryWaitedForActivation": true,
+  "cachedByMimeType": true,
+  "desktopEntryEditsInvalidateCache": true,
+  "singleFileMenuOrder": true,
+  "openWithAbsentForMultiSelection": true,
+  "menuOrder": [
+    "Default Viewer (Default)",
+    "Chosen Viewer",
+    "Other Application…"
+  ],
+  "chosenApplicationReceivedSelectedPdf": true,
+  "portalPickedDesktopEntryReceivedSelectedPdf": true
+}

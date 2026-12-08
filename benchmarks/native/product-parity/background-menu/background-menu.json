@@ -1,0 +1,11 @@
+{
+  "standardFolderMenu": true,
+  "ordinaryFolderMenu": true,
+  "connectedFolderMenu": true,
+  "nestedFolderConnectedFromItsBackground": true,
+  "entryGetInfo": true,
+  "emptyStateCreatesFolder": true,
+  "emptyStatePreservedOnPasteFailure": true,
+  "pasteHereCopiedTheFile": true,
+  "addFilesHereAbsent": true
+}

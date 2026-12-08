@@ -302,14 +302,24 @@ impl Settings {
         self.error = None;
         let search_changed = self.page == Page::Search;
         let model_changed = matches!(self.page, Page::Models | Page::Providers);
-        let work = cx
-            .background_executor()
-            .spawn(async move { operation(HostClient::launch(&state)?) });
+        let recovery_changed = self.page == Page::RecentlyDeleted;
+        let work = cx.background_executor().spawn(async move {
+            operation(HostClient::launch(&state)?)?;
+            Ok::<_, std::io::Error>(
+                recovery_changed
+                    .then(|| amplefile_core::Registry::load(&state).ok())
+                    .flatten(),
+            )
+        });
         cx.spawn(async move |this, cx| {
             let result = work.await;
             if model_changed && result.is_ok() { let _ = cx.update(crate::models::changed); }
             if search_changed && result.is_ok() {
                 let _ = cx.update(crate::smart_search::changed);
+            }
+            if let Ok(Some(registry)) = &result {
+                let _ = cx
+                    .update(|cx| crate::window_book::registrations_changed(registry.folders(), cx));
             }
             let _ = this.update(cx, |this, cx| {
                 if this.version != version {
@@ -318,7 +328,7 @@ impl Settings {
                 this.busy = false;
                 this.automation_stopping = None;
                 match result {
-                    Ok(()) => this.load(this.page, false, cx),
+                    Ok(_) => this.load(this.page, false, cx),
                     Err(e) => {
                         this.error = Some(e.to_string());
                         cx.notify()
