@@ -356,6 +356,19 @@ fn removing_either_connected_folder_waits_for_a_files_hop_to_publish() -> io::Re
             std::thread::sleep(Duration::from_millis(10));
         }
 
+        let blocked = service
+            .while_folder_idle(&b.id, || {
+                panic!("a live files hop must hold the destination");
+            })
+            .unwrap_err();
+        assert_eq!(blocked.kind(), io::ErrorKind::WouldBlock);
+        assert_eq!(
+            blocked.to_string(),
+            format!(
+                "Wait for the running automation run {run} (automation {id}) to finish before restoring: it declares a files hop into this Connected Folder."
+            )
+        );
+
         std::thread::scope(|scope| -> io::Result<()> {
             let (entered, removal) = std::sync::mpsc::channel();
             let (service, profile, destination) = (&service, &profile, &destination);

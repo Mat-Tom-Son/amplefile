@@ -165,16 +165,26 @@ impl Automations {
         folder_ids: &[String],
         effect: impl FnOnce() -> io::Result<T>,
     ) -> io::Result<T> {
-        self.with_idle_folders(
-            folder_ids,
-            |_, _| {
-                io::Error::new(
-                    io::ErrorKind::WouldBlock,
-                    "An Automation is using an affected Connected Folder.",
-                )
-            },
-            effect,
-        )
+        self.with_idle_check(folder_ids, |state, folder| {
+            let message = if state.removing.contains(folder) {
+                "Wait for the current capability change to finish.".to_owned()
+            } else if let Some((id, run)) = state.active.iter()
+                .filter(|(_, run)| run.folders.contains(folder))
+                .min_by_key(|(id, _)| *id)
+            {
+                let label = format!("automation run {id} (automation {})", run.automation);
+                match record(&state.file, &run.automation) {
+                    Ok(row) if row["declaration"]["steps"].as_array().is_some_and(|steps| {
+                        steps.iter().any(|step| step["kind"] == "files" && step["toConnectedFolder"] == folder)
+                    }) => format!("Wait for the running {label} to finish before restoring: it declares a files hop into this Connected Folder."),
+                    Ok(_) => format!("Wait for the running {label} to finish: it uses this Connected Folder."),
+                    Err(_) => format!("Wait for the running {label} to finish before restoring: its files-hop targets could not be verified."),
+                }
+            } else {
+                "Wait for the current capability change to finish.".to_owned()
+            };
+            io::Error::new(io::ErrorKind::WouldBlock, message)
+        }, effect)
     }
 
     /// Supply a refusal for the first folder reserved for removal or an Automation.
@@ -184,12 +194,25 @@ impl Automations {
         refusal: impl FnOnce(&str, bool) -> io::Error,
         effect: impl FnOnce() -> io::Result<T>,
     ) -> io::Result<T> {
+        self.with_idle_check(
+            folder_ids,
+            |state, folder| refusal(folder, state.removing.contains(folder)),
+            effect,
+        )
+    }
+
+    fn with_idle_check<T>(
+        &self,
+        folder_ids: &[String],
+        refusal: impl FnOnce(&State, &str) -> io::Error,
+        effect: impl FnOnce() -> io::Result<T>,
+    ) -> io::Result<T> {
         let state = lock(&self.inner.state);
         if let Some(folder) = folder_ids
             .iter()
             .find(|folder| Self::busy_folder(&state, folder))
         {
-            return Err(refusal(folder, state.removing.contains(folder)));
+            return Err(refusal(&state, folder));
         }
         let result = effect();
         drop(state);

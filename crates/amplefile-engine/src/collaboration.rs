@@ -201,6 +201,15 @@ impl Engine {
         self.unsettled_locked(&lock(&self.inner.state), folder_id)
     }
     pub(crate) fn unsettled_locked(&self, state: &crate::State, folder_id: &str) -> bool {
+        self.requests_unsettled_locked(state, folder_id) || self.inner.jobs.busy_folder(folder_id)
+    }
+    pub fn has_unsettled_requests(&self, folder_id: &str) -> bool {
+        self.requests_unsettled_locked(&lock(&self.inner.state), folder_id)
+    }
+    pub fn background_job_blocker(&self, folder_id: &str) -> Option<String> {
+        self.inner.jobs.writing_blocker(folder_id)
+    }
+    fn requests_unsettled_locked(&self, state: &crate::State, folder_id: &str) -> bool {
         state
             .active
             .values()
@@ -209,7 +218,6 @@ impl Engine {
                 .pending_handoffs
                 .keys()
                 .any(|(folder, _)| folder == folder_id)
-            || self.inner.jobs.busy_folder(folder_id)
             || lock(&self.inner.graph).unsettled(folder_id)
     }
     pub(crate) fn set_checklist(

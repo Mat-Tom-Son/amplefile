@@ -305,8 +305,11 @@ impl Server {
         folder: &ConnectedFolder,
         wording: impl FnOnce() -> String,
     ) -> io::Result<()> {
-        if self.engine.has_unsettled_work(&folder.id) {
+        if self.engine.has_unsettled_requests(&folder.id) {
             return Err(io::Error::new(io::ErrorKind::WouldBlock, wording()));
+        }
+        if let Some(blocker) = self.engine.background_job_blocker(&folder.id) {
+            return Err(io::Error::new(io::ErrorKind::WouldBlock, blocker));
         }
         Ok(())
     }
