@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 #[path = "automation_digest.rs"]
 mod canonical;
 pub(crate) use canonical::digest;
-use std::{collections::HashSet, io, path::Path};
+use std::{borrow::Cow, collections::HashSet, io};
 
 pub(crate) fn field<'a>(v: &'a Value, k: &str) -> io::Result<&'a str> {
     v[k].as_str()
@@ -41,21 +41,48 @@ fn validate_folder(v: &Value, key: &str) -> io::Result<()> {
     Ok(())
 }
 pub(crate) fn relative(s: &str, root: bool) -> io::Result<()> {
+    normalize_target_path(s, root).map(drop)
+}
+
+fn normalize_target_path(s: &str, root: bool) -> io::Result<Cow<'_, str>> {
     if root && s.is_empty() {
-        return Ok(());
+        return Ok(Cow::Borrowed(s));
     }
+    let trim = |c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}';
+    let path = if s.contains('\\') {
+        Cow::Owned(s.replace('\\', "/"))
+    } else {
+        Cow::Borrowed(s)
+    };
     if s.is_empty()
-        || s.len() > 4096
-        || Path::new(s).is_absolute()
-        || s.split('/').any(|p| {
-            p.is_empty() || p.ends_with(' ') || amplefile_core::check_entry_name(p).is_err()
+        || s != s.trim_matches(trim)
+        || s.encode_utf16().count() > 512
+        || s.bytes().any(|b| b < b' ' || b == 127)
+        || path.split('/').any(|part| {
+            let stem = part
+                .split('.')
+                .next()
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            part.is_empty()
+                || matches!(part, "." | "..")
+                || [".amplefile", ".pi"]
+                    .iter()
+                    .any(|name| part.eq_ignore_ascii_case(name))
+                || part.contains(':')
+                || part.ends_with(['.', ' '])
+                || matches!(stem.as_str(), "con" | "prn" | "aux" | "nul")
+                || matches!(
+                    stem.as_bytes(),
+                    [b'c', b'o', b'm', b'1'..=b'9'] | [b'l', b'p', b't', b'1'..=b'9']
+                )
         })
     {
         return Err(invalid(
             "Choose an ordinary relative path in a Connected Folder.",
         ));
     }
-    Ok(())
+    Ok(path)
 }
 fn number(v: &Value, k: &str, min: u64, max: u64) -> io::Result<u64> {
     v[k].as_u64()
@@ -117,6 +144,15 @@ pub(crate) fn placeholders(text: &str) -> io::Result<Vec<(&str, &str)>> {
 }
 pub(crate) fn normalize(mut v: Value) -> io::Result<Value> {
     fn clean_definition(def: &mut Value) -> io::Result<()> {
+        fn clean_path(value: &mut Value, root: bool) -> io::Result<()> {
+            if let Some(path) = value.as_str() {
+                let path = normalize_target_path(path, root)?;
+                if let Cow::Owned(path) = path {
+                    *value = json!(path);
+                }
+            }
+            Ok(())
+        }
         fn clean_extensions(selector: &mut Value) -> io::Result<()> {
             if let Some(ext) = selector.get_mut("extensions") {
                 let list = ext
@@ -144,7 +180,10 @@ pub(crate) fn normalize(mut v: Value) -> io::Result<Value> {
             def["title"] = title.trim().into();
         }
         if let Some(w) = def["trigger"].get_mut("watch") {
-            clean_extensions(w)?
+            clean_extensions(w)?;
+            if let Some(path) = w.get_mut("path") {
+                clean_path(path, true)?;
+            }
         }
         if let Some(steps) = def["steps"].as_array_mut() {
             for s in steps {
@@ -152,7 +191,18 @@ pub(crate) fn normalize(mut v: Value) -> io::Result<Value> {
                     s["id"] = id.trim().to_ascii_lowercase().into();
                 }
                 if let Some(from) = s.get_mut("from") {
-                    clean_extensions(from)?
+                    clean_extensions(from)?;
+                    if let Some(path) = from.get_mut("path") {
+                        clean_path(path, false)?;
+                    }
+                    if let Some(paths) = from.get_mut("paths").and_then(Value::as_array_mut) {
+                        for path in paths {
+                            clean_path(path, false)?;
+                        }
+                    }
+                }
+                if let Some(to) = s.get_mut("to") {
+                    clean_path(to, false)?;
                 }
             }
         }
@@ -407,8 +457,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn file_handoff_admission_refuses_names_the_copy_cannot_publish() {
-        let declaration = |from| {
+    fn declaration_paths_match_the_released_target_normalizer() {
+        let declaration = |from: &str| {
             serde_json::json!({
                 "kind": "amplefile.automation",
                 "version": 1,
@@ -427,14 +477,51 @@ mod tests {
                 }],
             })
         };
-        normalize(declaration("drafts/Notes 1.md")).unwrap();
-        for path in [
-            "drafts/bad:name.md",
-            "bad:folder/notes.md",
-            "aux.txt",
-            "Notes.",
-        ] {
-            assert!(normalize(declaration(path)).is_err(), "{path}");
+        // Generated by applying the tagged release's normalizeFolderTargetPath
+        // to each input in this table. A null result records a release refusal.
+        let cases: Vec<Value> = serde_json::from_str(include_str!(
+            "../tests/fixtures/linux-0.4.1-folder-target-paths.json"
+        ))
+        .unwrap();
+        for case in cases {
+            let path = case["input"].as_str().unwrap();
+            let expected = case["normalized"].as_str();
+            let draft = declaration(path);
+            let mut destination = declaration("ordinary.md");
+            destination["steps"][0]["to"] = json!(path);
+            let mut tree = declaration("ordinary.md");
+            tree["steps"][0]["from"] = json!({
+                "kind":"tree", "path":path, "extensions":[".md"], "recursive":false
+            });
+            let mut watch = declaration("ordinary.md");
+            watch["version"] = json!(6);
+            watch["trigger"] = json!({
+                "kind":"files-changed", "connectedFolder":"space-0000000000000001",
+                "debounceSeconds":1, "cooldownMinutes":0,
+                "watch":{"kind":"tree", "path":path, "extensions":[".md"], "recursive":false}
+            });
+            let loaded_watch = normalize(watch);
+            assert_eq!(
+                loaded_watch
+                    .as_ref()
+                    .ok()
+                    .and_then(|v| v["trigger"]["watch"]["path"].as_str()),
+                if path.is_empty() { Some("") } else { expected },
+                "watch: {path:?}"
+            );
+            for (draft, field) in [
+                (draft, "/steps/0/from/paths/0"),
+                (destination, "/steps/0/to"),
+                (tree, "/steps/0/from/path"),
+            ] {
+                let loaded = normalize(draft);
+                let actual = loaded
+                    .as_ref()
+                    .ok()
+                    .and_then(|v| v.pointer(field))
+                    .and_then(Value::as_str);
+                assert_eq!(actual, expected, "{field}: {path:?}");
+            }
         }
     }
 }
