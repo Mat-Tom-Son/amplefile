@@ -322,7 +322,7 @@ impl Render for Dialog {
             .flex_col()
             .gap_2()
             .p_3()
-            .bg(gpui::rgb(0x222326))
+            .bg(crate::appearance::rgb(Color::Window))
             .text_color(crate::appearance::rgb(Color::Text))
             .child(
                 div()

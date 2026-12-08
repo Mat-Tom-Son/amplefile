@@ -189,6 +189,12 @@ pub fn tour_backdrop(light: bool) -> Rgba {
     }
 }
 
+pub fn quick_look_backdrop() -> Rgba {
+    Rgba {
+        a: 112. / 255.,
+        ..rgb(0)
+    }
+}
 
 #[cfg(test)]
 mod tests {
