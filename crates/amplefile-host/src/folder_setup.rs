@@ -39,6 +39,7 @@ pub fn offered(state: &Path, folder: &str) -> io::Result<bool> {
     path(state, folder).try_exists()
 }
 
+#[allow(clippy::large_enum_variant, reason = "Outcome is a public type consumed by the desktop.")]
 pub enum Outcome {
     Dismissed,
     AlreadyAnswered,

@@ -1783,6 +1783,82 @@ fn compact_journal(path: &Path, records: &BTreeMap<String, Value>) -> io::Result
     Ok(size)
 }
 
+impl Graph {
+    fn resume_purge(&mut self, path: &Path) -> io::Result<usize> {
+        use crate::retention::{discard, remove};
+        use std::collections::BTreeSet;
+        let ids: BTreeSet<String> = serde_json::from_reader(File::open(path)?)?;
+        if ids.iter().any(|id| !safe_id(id, "req")) {
+            return Err(invalid("Invalid retained request identity."));
+        }
+        for suffix in [".1.jsonl", ".jsonl"] {
+            discard(
+                &self.base.join(format!("questions{suffix}")),
+                &ids,
+                "requestId",
+            )?;
+            discard(
+                &self.base.join(format!("requests{suffix}")),
+                &ids,
+                "requestId",
+            )?;
+        }
+        for id in &ids {
+            remove(&self.base.join("results").join(id), true)?;
+            remove(&self.owners.join(id), false)?;
+            self.records.remove(id);
+        }
+        self.tasks.retain(|_, rid| !ids.contains(rid));
+        self.questions
+            .retain(|_, q| q["requestId"].as_str().is_none_or(|id| !ids.contains(id)));
+        remove(path, false)?;
+        File::open(path.parent().unwrap())?.sync_all()?;
+        Ok(ids.len())
+    }
+    pub fn purge(&mut self, cutoff: u64) -> io::Result<usize> {
+        use crate::retention::time;
+        let path = self.pending.with_file_name("request-purge.json");
+        if path.try_exists()? {
+            return self.resume_purge(&path);
+        }
+        if self.pending.try_exists()? {
+            return Err(invalid("A request transaction needs recovery."));
+        }
+        let mut families = BTreeMap::<&str, Vec<&Value>>::new();
+        for r in self.records.values() {
+            if let Some(root) = r["rootId"].as_str() {
+                families.entry(root).or_default().push(r);
+            }
+        }
+        let eligible = |r: &&Value| {
+            matches!(
+                r["state"].as_str(),
+                Some("done" | "partial" | "failed" | "stopped" | "expired")
+            ) && time(&r["settledAt"]).is_some_and(|t| t <= cutoff)
+                && rows(r, "turns")
+                    .all(|t| !matches!(t["state"].as_str(), Some("accepted" | "running")))
+                && rows(r, "jobs").all(|j| {
+                    j["state"] != "running" && time(&j["settledAt"]).is_some_and(|t| t <= cutoff)
+                })
+                && rows(r, "questionIds").all(|id| {
+                    id.as_str()
+                        .and_then(|s| self.questions.get(s))
+                        .is_none_or(|q| q["state"] != "open")
+                })
+        };
+        let ids = families
+            .values()
+            .filter(|group| group.iter().all(eligible))
+            .flat_map(|group| group.iter().filter_map(|r| r["requestId"].as_str()))
+            .collect::<Vec<_>>();
+        if ids.is_empty() {
+            return Ok(0);
+        }
+        store::atomic(&path, &serde_json::to_vec(&ids)?)?;
+        self.resume_purge(&path)
+    }
+}
+
 #[cfg(test)]
 mod journal_tests {
     use super::*;
@@ -1917,81 +1993,5 @@ mod journal_tests {
         assert_eq!(reopened.records[updated]["content"], content);
         assert_eq!(reopened.questions[question]["answer"], content);
         Ok(())
-    }
-}
-
-impl Graph {
-    fn resume_purge(&mut self, path: &Path) -> io::Result<usize> {
-        use crate::retention::{discard, remove};
-        use std::collections::BTreeSet;
-        let ids: BTreeSet<String> = serde_json::from_reader(File::open(path)?)?;
-        if ids.iter().any(|id| !safe_id(id, "req")) {
-            return Err(invalid("Invalid retained request identity."));
-        }
-        for suffix in [".1.jsonl", ".jsonl"] {
-            discard(
-                &self.base.join(format!("questions{suffix}")),
-                &ids,
-                "requestId",
-            )?;
-            discard(
-                &self.base.join(format!("requests{suffix}")),
-                &ids,
-                "requestId",
-            )?;
-        }
-        for id in &ids {
-            remove(&self.base.join("results").join(id), true)?;
-            remove(&self.owners.join(id), false)?;
-            self.records.remove(id);
-        }
-        self.tasks.retain(|_, rid| !ids.contains(rid));
-        self.questions
-            .retain(|_, q| q["requestId"].as_str().is_none_or(|id| !ids.contains(id)));
-        remove(path, false)?;
-        File::open(path.parent().unwrap())?.sync_all()?;
-        Ok(ids.len())
-    }
-    pub fn purge(&mut self, cutoff: u64) -> io::Result<usize> {
-        use crate::retention::time;
-        let path = self.pending.with_file_name("request-purge.json");
-        if path.try_exists()? {
-            return self.resume_purge(&path);
-        }
-        if self.pending.try_exists()? {
-            return Err(invalid("A request transaction needs recovery."));
-        }
-        let mut families = BTreeMap::<&str, Vec<&Value>>::new();
-        for r in self.records.values() {
-            if let Some(root) = r["rootId"].as_str() {
-                families.entry(root).or_default().push(r);
-            }
-        }
-        let eligible = |r: &&Value| {
-            matches!(
-                r["state"].as_str(),
-                Some("done" | "partial" | "failed" | "stopped" | "expired")
-            ) && time(&r["settledAt"]).is_some_and(|t| t <= cutoff)
-                && rows(r, "turns")
-                    .all(|t| !matches!(t["state"].as_str(), Some("accepted" | "running")))
-                && rows(r, "jobs").all(|j| {
-                    j["state"] != "running" && time(&j["settledAt"]).is_some_and(|t| t <= cutoff)
-                })
-                && rows(r, "questionIds").all(|id| {
-                    id.as_str()
-                        .and_then(|s| self.questions.get(s))
-                        .is_none_or(|q| q["state"] != "open")
-                })
-        };
-        let ids = families
-            .values()
-            .filter(|group| group.iter().all(eligible))
-            .flat_map(|group| group.iter().filter_map(|r| r["requestId"].as_str()))
-            .collect::<Vec<_>>();
-        if ids.is_empty() {
-            return Ok(0);
-        }
-        store::atomic(&path, &serde_json::to_vec(&ids)?)?;
-        self.resume_purge(&path)
     }
 }

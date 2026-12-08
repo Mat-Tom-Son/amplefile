@@ -102,6 +102,7 @@ pub enum Command {
         action: crate::ComputerControlAction,
     },
     HarnessSetupStates,
+    #[allow(clippy::enum_variant_names, reason = "The existing name is a versioned host method.")]
     TerminalSetupCommand {
         harness: amplefile_engine::Harness,
         action: amplefile_engine::SetupAction,

@@ -220,18 +220,29 @@ fn remove_if_present(dir: &OwnedFd, name: &str, flags: AtFlags) -> io::Result<()
     }
 }
 
+struct TransferEndpoints<'a> {
+    from: &'a OwnedFd,
+    source: &'a str,
+    source_parent: &'a Path,
+    to: &'a OwnedFd,
+    dest: &'a str,
+}
+
 fn transfer_folder(
     locks: &TransferLocks<'_>,
-    from: &OwnedFd,
-    source: &str,
-    to: &OwnedFd,
-    dest: &str,
+    endpoints: TransferEndpoints<'_>,
     workspace: &OwnedFd,
     change: &Change,
-    source_parent: &Path,
     verify_release: impl FnOnce(&dyn Fn() -> io::Result<VerifiedPair>) -> io::Result<VerifiedPair>,
     recheck_scope: impl Fn() -> io::Result<()>,
 ) -> io::Result<Option<Retained>> {
+    let TransferEndpoints {
+        from,
+        source,
+        source_parent,
+        to,
+        dest,
+    } = endpoints;
     let Some(copy) = &change.cross else {
         transfer(from, source, to, dest, &change.root)?;
         return Ok(None);
@@ -615,13 +626,15 @@ fn finish(
     let workspace = incoming.as_ref().unwrap_or(to);
     let released = transfer_folder(
         locks,
-        from,
-        source,
-        to,
-        dest,
+        TransferEndpoints {
+            from,
+            source,
+            source_parent: &source_parent,
+            to,
+            dest,
+        },
         workspace,
         change,
-        &source_parent,
         |verify| {
             locks.without_application_locks(|| {
                 let verified = verify()?;

@@ -167,12 +167,11 @@ pub(crate) fn executable_from(root: &Path, h: Harness) -> Option<PathBuf> {
         }
         return bin(release.join("bin/codex"));
     }
-    if h == Harness::Antigravity {
-        if entry["driver"] == "antigravity"
-            && antigravity_install_dir(root).join("active.json").exists()
-        {
-            return antigravity_install(root);
-        }
+    if h == Harness::Antigravity
+        && entry["driver"] == "antigravity"
+        && antigravity_install_dir(root).join("active.json").exists()
+    {
+        return antigravity_install(root);
     }
     let candidates = match h {
         Harness::ClaudeCode => &["claude"][..],

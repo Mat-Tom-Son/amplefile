@@ -711,6 +711,14 @@ fn capability(message: impl Into<String>) -> ProtocolError {
     ProtocolError::new(message, ErrorCode::CapabilityDeferred)
 }
 
+pub(crate) fn visual_supported() -> bool {
+    x11::available()
+}
+
+pub(crate) fn error_value(e: &ProtocolError) -> Value {
+    json!(e)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -895,12 +903,4 @@ mod tests {
             json!({"x":10.0,"y":2.5,"w":20.0,"h":5.0})
         );
     }
-}
-
-pub(crate) fn visual_supported() -> bool {
-    x11::available()
-}
-
-pub(crate) fn error_value(e: &ProtocolError) -> Value {
-    json!(e)
 }

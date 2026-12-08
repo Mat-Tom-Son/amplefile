@@ -258,7 +258,7 @@ impl ComputerControl {
         self.revoke(session)();
     }
     /// Revoke immediately. Invoke the returned shutdown after releasing host locks.
-    #[must_use]
+    #[must_use = "Run the returned shutdown after releasing host locks."]
     pub fn revoke(&self, session: &str) -> impl FnOnce() + 'static {
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         return self.service.revoke(session);

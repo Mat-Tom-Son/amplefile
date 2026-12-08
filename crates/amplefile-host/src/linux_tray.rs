@@ -94,7 +94,7 @@ fn icon() -> Vec<ksni::Icon> {
             .into_rgba8();
         let (width, height) = image.dimensions();
         let mut data = image.into_raw();
-        for pixel in data.chunks_exact_mut(4) {
+        for pixel in data.as_chunks_mut::<4>().0 {
             pixel.rotate_right(1);
         }
         Some(ksni::Icon {
@@ -195,7 +195,7 @@ mod tests {
         assert!(
             item.icon
                 .iter()
-                .all(|icon| icon.data.chunks_exact(4).any(|pixel| pixel[0] > 0))
+                .all(|icon| icon.data.as_chunks::<4>().0.iter().any(|pixel| pixel[0] > 0))
         );
         let labels: Vec<_> = item
             .menu()

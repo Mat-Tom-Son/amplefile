@@ -568,7 +568,7 @@ fn related_files_use_source_content_and_only_live_unique_files_in_scope() -> io:
     )?;
     fs::write(root.join(".gitignore"), "Generated/\n")?;
     use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(root.join("unreadable.txt"), fs::Permissions::from_mode(0))?;
+    fs::set_permissions(root.join("unreadable.txt"), fs::Permissions::from_mode(0o000))?;
     let hits = amplefile_core::related_files(&state, &folder, Path::new("meeting.txt"), 5)?;
     assert!(hits.iter().all(|h| h.fresh && h.source == "file"));
     if std::env::var_os("AMPLEFILE_VERIFY_RELATED_VECTORS").is_some() {

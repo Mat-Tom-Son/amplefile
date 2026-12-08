@@ -1396,15 +1396,16 @@ fn turn_context_suite() {
             "main-window",
             None,
             &[],
-            &[nested.id.clone()],
+            std::slice::from_ref(&nested.id),
         )
         .unwrap();
     let finish = |id| {
         let done = wait(&engine, id, |r| r.status.is_terminal());
-        if done.status != TurnStatus::Succeeded && id == worker_id {
-            if let Ok(mismatch) = fs::read_to_string(work.join("context-mismatch.txt")) {
-                panic!("{mismatch}");
-            }
+        if done.status != TurnStatus::Succeeded
+            && id == worker_id
+            && let Ok(mismatch) = fs::read_to_string(work.join("context-mismatch.txt"))
+        {
+            panic!("{mismatch}");
         }
         assert_eq!(done.status, TurnStatus::Succeeded, "{done:?}");
     };
@@ -2948,7 +2949,7 @@ fn attachments_suite() {
         cwd.join("agent.txt").to_string_lossy()
     );
     assert_eq!(r.attachments[1].kind, "url");
-    assert_eq!(r.addressed_connected_folder_ids, [f.id.clone()]);
+    assert_eq!(r.addressed_connected_folder_ids, std::slice::from_ref(&f.id));
     let messages = amplefile_core::read_chat(&r.request.cwd, &r.request.chat_id).unwrap();
     let prompt = messages
         .iter()

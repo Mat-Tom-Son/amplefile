@@ -83,10 +83,12 @@ struct Work {
     readers: HashSet<Uuid>,
     used: Instant,
 }
+type SuggestionAnswers = VecDeque<([u8; 32], FolderSuggestions)>;
+
 #[derive(Default)]
 pub(crate) struct SuggestionsCache {
     work: HashMap<[u8; 32], Work>,
-    answers: Arc<Mutex<VecDeque<([u8; 32], FolderSuggestions)>>>,
+    answers: Arc<Mutex<SuggestionAnswers>>,
 }
 impl SuggestionsCache {
     pub(super) fn close_readers(&mut self) {

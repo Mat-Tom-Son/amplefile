@@ -362,10 +362,11 @@ fn server_time(
     conn.change_property8(PropMode::APPEND, window, property, AtomEnum::STRING, &[])?;
     conn.flush()?;
     loop {
-        if let Event::PropertyNotify(notify) = next_event(conn, limit)? {
-            if notify.window == window && notify.atom == property {
-                return Ok(notify.time);
-            }
+        if let Event::PropertyNotify(notify) = next_event(conn, limit)?
+            && notify.window == window
+            && notify.atom == property
+        {
+            return Ok(notify.time);
         }
     }
 }

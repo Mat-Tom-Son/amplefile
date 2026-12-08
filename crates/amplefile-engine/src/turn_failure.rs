@@ -65,105 +65,6 @@ pub(super) fn acp_prompt(reply: &Value, model: Option<&str>) -> io::Result<Value
     crate::process::result(reply)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn model_failures_follow_released_error_shapes_without_exposing_the_body() {
-        // Provider message cases from linux-0.4.1 tests/turn-failure-visibility.test.ts.
-        let cases = [
-            (
-                "402 {\"error\":{\"message\":\"needs credits\"}}",
-                "credit or billing limit (HTTP 402)",
-            ),
-            (
-                "400 {\"error\":{\"type\":\"invalid_request_error\",\"message\":\"Your credit balance is too low to access the API.\"}}",
-                "credit or billing limit (HTTP 400)",
-            ),
-            (
-                "Summarization failed: 401 Incorrect API key provided",
-                "rejected the harness’s sign-in (HTTP 401)",
-            ),
-            (
-                "404: {\"message\":\"The model `x` does not exist or you do not have access to it.\",\"code\":\"model_not_found\"}",
-                "says the model \"probe-model\" does not exist",
-            ),
-            (
-                "403 status code (no body)",
-                "refused this request for this account (HTTP 403)",
-            ),
-            (
-                "429 {\"error\":{\"message\":\"Rate limit reached\"}}",
-                "usage quota is used up (HTTP 429)",
-            ),
-            (
-                "400 {\"error\":{\"message\":\"Image input is not supported for this model\"}}",
-                "rejected an image in this request for the model \"probe-model\"",
-            ),
-            (
-                "400 {\"error\":{\"message\":\"Unrecognized request argument\"}}",
-                "rejected the request as invalid (HTTP 400)",
-            ),
-            (
-                "503 {\"error\":{\"message\":\"overloaded\"}}",
-                "failed or could not be reached (HTTP 503)",
-            ),
-            (
-                "Anthropic API error (400): prompt is too long: 250000 tokens > 200000 maximum",
-                "conversation is too long for this model's context window",
-            ),
-        ];
-        for (body, expected) in cases {
-            let message = format!("{body} acct_private_123");
-            let failure = describe(&message, Some("probe-model"), Some("provider_error"), None)
-                .unwrap()
-                .to_string();
-            assert!(failure.contains(expected), "{body}: {failure}");
-            assert!(!failure.contains("acct_private_123"));
-        }
-        let failure = acp_prompt(&json!({"error":{"code":-32603,"message":"Denied", "data":{"providerFailure":{"class":"usage_limit"}}}}), None).unwrap_err();
-        assert!(failure.to_string().contains("limiting requests"));
-        let failure = codex(
-            &json!({"message":"Connection lost", "codexErrorInfo":{"responseStreamDisconnected":{"httpStatusCode":503}}}),
-            None,
-            "Codex failed",
-        );
-        assert!(
-            failure
-                .to_string()
-                .contains("could not be reached (HTTP 503)")
-        );
-    }
-
-    #[test]
-    fn protocol_and_local_errors_keep_their_own_diagnostic() {
-        for (code, message) in [
-            (-32602, "Invalid params: {\"statusCode\":401}"),
-            (-32603, "Session restore failed: 503 database unavailable"),
-            (-32601, "404 status code: no ACP route"),
-        ] {
-            let reply = json!({"id":1,"error":{"code":code,"message":message}});
-            assert_eq!(
-                crate::process::result(&reply).unwrap_err().to_string(),
-                message
-            );
-            assert_eq!(acp_prompt(&reply, None).unwrap_err().to_string(), message);
-        }
-        let message = "Thread rollback failed: 500 journal unavailable";
-        assert_eq!(
-            codex(
-                &json!({"message":message,"codexErrorInfo":"threadRollbackFailed"}),
-                None,
-                "Codex failed"
-            )
-            .to_string(),
-            message
-        );
-    }
-}
-
 pub(super) fn claude_result(value: &Value, model: Option<&str>) -> io::Error {
     crate::claude_login::terminal_error(value)
         .or_else(|| describe(value.as_str()?, model, None, None))
@@ -284,4 +185,103 @@ fn describe(
         return None;
     };
     Some(io::Error::other(text))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn model_failures_follow_released_error_shapes_without_exposing_the_body() {
+        // Provider message cases from linux-0.4.1 tests/turn-failure-visibility.test.ts.
+        let cases = [
+            (
+                "402 {\"error\":{\"message\":\"needs credits\"}}",
+                "credit or billing limit (HTTP 402)",
+            ),
+            (
+                "400 {\"error\":{\"type\":\"invalid_request_error\",\"message\":\"Your credit balance is too low to access the API.\"}}",
+                "credit or billing limit (HTTP 400)",
+            ),
+            (
+                "Summarization failed: 401 Incorrect API key provided",
+                "rejected the harness’s sign-in (HTTP 401)",
+            ),
+            (
+                "404: {\"message\":\"The model `x` does not exist or you do not have access to it.\",\"code\":\"model_not_found\"}",
+                "says the model \"probe-model\" does not exist",
+            ),
+            (
+                "403 status code (no body)",
+                "refused this request for this account (HTTP 403)",
+            ),
+            (
+                "429 {\"error\":{\"message\":\"Rate limit reached\"}}",
+                "usage quota is used up (HTTP 429)",
+            ),
+            (
+                "400 {\"error\":{\"message\":\"Image input is not supported for this model\"}}",
+                "rejected an image in this request for the model \"probe-model\"",
+            ),
+            (
+                "400 {\"error\":{\"message\":\"Unrecognized request argument\"}}",
+                "rejected the request as invalid (HTTP 400)",
+            ),
+            (
+                "503 {\"error\":{\"message\":\"overloaded\"}}",
+                "failed or could not be reached (HTTP 503)",
+            ),
+            (
+                "Anthropic API error (400): prompt is too long: 250000 tokens > 200000 maximum",
+                "conversation is too long for this model's context window",
+            ),
+        ];
+        for (body, expected) in cases {
+            let message = format!("{body} acct_private_123");
+            let failure = describe(&message, Some("probe-model"), Some("provider_error"), None)
+                .unwrap()
+                .to_string();
+            assert!(failure.contains(expected), "{body}: {failure}");
+            assert!(!failure.contains("acct_private_123"));
+        }
+        let failure = acp_prompt(&json!({"error":{"code":-32603,"message":"Denied", "data":{"providerFailure":{"class":"usage_limit"}}}}), None).unwrap_err();
+        assert!(failure.to_string().contains("limiting requests"));
+        let failure = codex(
+            &json!({"message":"Connection lost", "codexErrorInfo":{"responseStreamDisconnected":{"httpStatusCode":503}}}),
+            None,
+            "Codex failed",
+        );
+        assert!(
+            failure
+                .to_string()
+                .contains("could not be reached (HTTP 503)")
+        );
+    }
+
+    #[test]
+    fn protocol_and_local_errors_keep_their_own_diagnostic() {
+        for (code, message) in [
+            (-32602, "Invalid params: {\"statusCode\":401}"),
+            (-32603, "Session restore failed: 503 database unavailable"),
+            (-32601, "404 status code: no ACP route"),
+        ] {
+            let reply = json!({"id":1,"error":{"code":code,"message":message}});
+            assert_eq!(
+                crate::process::result(&reply).unwrap_err().to_string(),
+                message
+            );
+            assert_eq!(acp_prompt(&reply, None).unwrap_err().to_string(), message);
+        }
+        let message = "Thread rollback failed: 500 journal unavailable";
+        assert_eq!(
+            codex(
+                &json!({"message":message,"codexErrorInfo":"threadRollbackFailed"}),
+                None,
+                "Codex failed"
+            )
+            .to_string(),
+            message
+        );
+    }
 }

@@ -222,7 +222,7 @@ fn history_retention_loses_only_unreferenced_objects() -> io::Result<()> {
         let template = checkpoints.join(format!("{published}.json"));
         for manifest in [&unreadable, &expired_unreadable] {
             fs::copy(&template, manifest)?;
-            fs::set_permissions(manifest, fs::Permissions::from_mode(0))?;
+            fs::set_permissions(manifest, fs::Permissions::from_mode(0o000))?;
             if fs::File::open(manifest).is_ok() {
                 fs::remove_file(manifest)?;
                 symlink(&template, manifest)?;

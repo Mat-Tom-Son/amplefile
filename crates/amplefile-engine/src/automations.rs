@@ -1204,8 +1204,7 @@ impl Automations {
                             .as_array()
                             .into_iter()
                             .flatten()
-                            .filter(|report| report["taskId"] == latest["taskId"])
-                            .last()
+                            .rfind(|report| report["taskId"] == latest["taskId"])
                             .filter(|report| report["envelope"]["outcome"] == outcome)
                             .and_then(|report| report["envelope"]["summary"].as_str())
                             .map(receipt::scrub_detail);

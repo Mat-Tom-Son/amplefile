@@ -211,6 +211,27 @@ pub(crate) fn changes(
         .collect()
 }
 
+pub(crate) fn source_paths(
+    state: &Path,
+    folder: &ConnectedFolder,
+    source: &Value,
+) -> io::Result<Vec<PathBuf>> {
+    match field(source, "kind")? {
+        "tree" => Ok(snapshot(state, folder, source)?
+            .into_keys()
+            .map(Into::into)
+            .collect()),
+        "paths" => Ok(source["paths"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(Into::into)
+            .collect()),
+        _ => Err(invalid("Unsupported file selector.")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -268,25 +289,5 @@ mod tests {
                 "{case}"
             );
         }
-    }
-}
-pub(crate) fn source_paths(
-    state: &Path,
-    folder: &ConnectedFolder,
-    source: &Value,
-) -> io::Result<Vec<PathBuf>> {
-    match field(source, "kind")? {
-        "tree" => Ok(snapshot(state, folder, source)?
-            .into_keys()
-            .map(Into::into)
-            .collect()),
-        "paths" => Ok(source["paths"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .map(Into::into)
-            .collect()),
-        _ => Err(invalid("Unsupported file selector.")),
     }
 }

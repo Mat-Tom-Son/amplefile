@@ -190,7 +190,7 @@ pub(super) fn exercise_stop() {
             let next =
                 admitted.expect("status and admission must finish while the helper is stopping");
             engine.stop(next).unwrap();
-            wait(&engine, next, |r| r.status.is_terminal());
+            wait(engine, next, |r| r.status.is_terminal());
         });
         wait(&engine, owner, |r| r.status.is_terminal());
         fs::remove_file(dir.join("helper-stopping")).unwrap();

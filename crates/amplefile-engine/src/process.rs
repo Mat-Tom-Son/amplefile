@@ -987,10 +987,10 @@ pub(crate) fn run(
         Harness::Codex => protocol::codex(&mut wire, &mut sink, record, &standing, &pictures),
         Harness::ClaudeCode => {
             let outcome = protocol::claude(&mut wire, &mut sink, record, &pictures);
-            if !cancel.load(Ordering::Acquire) {
-                if let Err(e) = engine.observe_claude_result(claude_login.as_deref(), &outcome) {
-                    eprintln!("Could not save Claude Code sign-in status: {e}");
-                }
+            if !cancel.load(Ordering::Acquire)
+                && let Err(e) = engine.observe_claude_result(claude_login.as_deref(), &outcome)
+            {
+                eprintln!("Could not save Claude Code sign-in status: {e}");
             }
             outcome
         }

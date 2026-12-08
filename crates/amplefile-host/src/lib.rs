@@ -837,6 +837,15 @@ enum ChatAdmission {
     FollowUp,
 }
 
+struct ChatStart<'a> {
+    expected_folder: Option<&'a str>,
+    surface: Surface,
+    parent: Option<Uuid>,
+    attachments: &'a [String],
+    addressed_connected_folder_ids: &'a [String],
+    admission: ChatAdmission,
+}
+
 struct Server {
     chat_queues: Mutex<chat_queue::Queues>,
     file_undo: Mutex<window_undo::Tokens>,
@@ -1026,7 +1035,14 @@ impl Server {
             Command::Stop{id,receipt_id,surface}=>self.perform(receipt_id,"chat.abort",surface,||self.engine.stop(id)),
             Command::Start { request, surface, expected, attachments, addressed_connected_folder_ids } => {
                 self.perform(request.id, "chat.send", surface, || {
-                    self.start(request, expected.as_deref(), surface, None, &attachments, &addressed_connected_folder_ids, ChatAdmission::Send)
+                    self.start(request, ChatStart {
+                        expected_folder: expected.as_deref(),
+                        surface,
+                        parent: None,
+                        attachments: &attachments,
+                        addressed_connected_folder_ids: &addressed_connected_folder_ids,
+                        admission: ChatAdmission::Send,
+                    })
                 })
             },
             Command::Register{id,folder,surface,parent}=>self.perform_attributed(id,"connected-folders.register",surface,parent.as_deref(),|_|{
@@ -1109,13 +1125,16 @@ impl Server {
     fn start(
         &self,
         mut request: TurnRequest,
-        expected: Option<&str>,
-        surface: Surface,
-        parent: Option<Uuid>,
-        attachments: &[String],
-        addressed_connected_folder_ids: &[String],
-        admission: ChatAdmission,
+        start: ChatStart<'_>,
     ) -> io::Result<TurnRecord> {
+        let ChatStart {
+            expected_folder,
+            surface,
+            parent,
+            attachments,
+            addressed_connected_folder_ids,
+            admission,
+        } = start;
         let _admission = self
             .work_fence
             .read()
@@ -1132,7 +1151,7 @@ impl Server {
                     "Connect this folder before starting a Worker Chat",
                 )
             })?;
-        if expected.is_some_and(|id| id != folder.id) {
+        if expected_folder.is_some_and(|id| id != folder.id) {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 "The selected Connected Folder has changed.",

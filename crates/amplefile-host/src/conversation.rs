@@ -1,6 +1,6 @@
 //! Worker and AmpleFile Agent conversations share their lifecycle. The owner
 //! determines the transcript, model choice, and which tasks may be observed.
-use crate::{ActText, InputPath, Server, Surface, cli_input, folder_ref};
+use crate::{ActText, ChatAdmission, ChatStart, InputPath, Server, Surface, cli_input, folder_ref};
 use amplefile_core::{ChatMessage, ConnectedFolder, Registry};
 use amplefile_engine::{Harness, TurnRecord, TurnRequest, TurnStatus};
 use chrono::{DateTime, SecondsFormat};
@@ -586,12 +586,14 @@ impl Server {
                 } else {
                     self.start(
                         request,
-                        scope,
-                        surface,
-                        parent,
-                        &attachments,
-                        &[],
-                        crate::ChatAdmission::Send,
+                        ChatStart {
+                            expected_folder: scope,
+                            surface,
+                            parent,
+                            attachments: &attachments,
+                            addressed_connected_folder_ids: &[],
+                            admission: ChatAdmission::Send,
+                        },
                     )?
                 };
                 sent(&r)

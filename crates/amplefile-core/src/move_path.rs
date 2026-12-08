@@ -163,6 +163,7 @@ fn verified_entry_keeps_only_the_stat_fields_needed_at_removal() {
 }
 
 impl From<&fs::Stat> for EntryStamp {
+    #[allow(clippy::unnecessary_cast, reason = "Stat field widths vary between Unix targets.")]
     fn from(stat: &fs::Stat) -> Self {
         Self {
             device: crate::portable::device(stat),
@@ -366,7 +367,7 @@ pub(crate) fn prepare_verified_copy(
     Pair {
         src,
         s,
-        dst: dst,
+        dst,
         d,
     }
     .verify(0)?;
