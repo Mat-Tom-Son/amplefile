@@ -22,6 +22,30 @@ fn worker_change_dot(index: usize, selected: bool) -> Stateful<Div> {
         .tooltip(|w, cx| Tooltip::new("Changed by the Worker").build(w, cx))
 }
 impl FileManager {
+    fn first_row_frame(&mut self, window: &Window) {
+        let Some(marker) = self.ready_marker.take() else {
+            return;
+        };
+        let evidence = serde_json::json!({"folder":self.path,"count":self.entries.len(),"first":self.entries[0].name});
+        window.on_next_frame(move |_, _| {
+            match std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&marker)
+            {
+                Ok(file) => {
+                    let _ = serde_json::to_writer(file, &evidence);
+                }
+                Err(e) => eprintln!(
+                    "Could not create benchmark readiness file {}: {e}",
+                    marker.display()
+                ),
+            }
+        });
+    }
+}
+
+impl FileManager {
     pub fn columns(&self, window: &Window) -> usize {
         if self.mode == ViewMode::List {
             return 1;
@@ -356,9 +380,44 @@ impl FileManager {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, w, cx| {
                 let key = &event.keystroke;
-                if this.special.is_some()
-                    || (key.key != "menu" && !(key.key == "f10" && key.modifiers.shift))
+                if this.special.is_some() {
+                    return;
+                }
+                if !key.modifiers.modified()
+                    || key.modifiers.shift
+                        && !key.modifiers.control
+                        && !key.modifiers.alt
+                        && !key.modifiers.platform
                 {
+                    if this.mode == ViewMode::Icons && matches!(key.key.as_str(), "left" | "right")
+                    {
+                        let delta = if key.key == "left" { -1 } else { 1 };
+                        this.step_entries(delta, key.modifiers.shift, w, cx);
+                        cx.stop_propagation();
+                        w.prevent_default();
+                        return;
+                    }
+                    if let Some(text) = &key.key_char
+                        && let Some(typed) = text.chars().next()
+                        && text.chars().count() == 1
+                        && !typed.is_whitespace()
+                        && !typed.is_control()
+                    {
+                        let index = this.type_select.typed(
+                            typed,
+                            std::time::Instant::now(),
+                            this.cursor,
+                            this.entries.iter().map(|entry| entry.name.as_str()),
+                        );
+                        if let Some(index) = index {
+                            this.select(index, false, false, w, cx);
+                            cx.stop_propagation();
+                            w.prevent_default();
+                            return;
+                        }
+                    }
+                }
+                if key.key != "menu" && !(key.key == "f10" && key.modifiers.shift) {
                     return;
                 }
                 if let Some((index, entry)) = this
@@ -386,13 +445,18 @@ impl FileManager {
                 }),
             );
         }
+        let unavailable = self.special.is_none() && self.folder_unavailable;
         if self.entries.is_empty() {
-            let message = if self.loading {
-                "Loading…"
-            } else if self.folder_unavailable {
-                "Folder unavailable"
+            let message: SharedString = if self.loading {
+                "Loading…".into()
+            } else if unavailable {
+                self.error
+                    .clone()
+                    .map_or_else(|| "Couldn’t load this folder.".into(), Into::into)
+            } else if self.special == Some(SpecialPlace::Recents) {
+                "Nothing has changed in the last 30 days.".into()
             } else {
-                "This folder is empty."
+                "This folder is empty.".into()
             };
             list = list.child(
                 column()
@@ -400,8 +464,34 @@ impl FileManager {
                     .items_center()
                     .gap_2()
                     .child(caption(message))
+                    .when(unavailable && !self.loading, |body| {
+                        body.child(
+                            Description::new("retry-folder", Role::Button, "Try Again").press(
+                                text_button("retry-folder", "Try Again"),
+                                cx.listener(|this, _, w, cx| this.load(w, cx)),
+                            ),
+                        )
+                        .when_some(
+                            self.path.parent().map(Path::to_owned),
+                            |body, parent| {
+                                body.child(
+                                    Description::new(
+                                        "enclosing-folder",
+                                        Role::Button,
+                                        "Go to Enclosing Folder",
+                                    )
+                                    .press(
+                                        text_button("enclosing-folder", "Go to Enclosing Folder"),
+                                        cx.listener(move |this, _, w, cx| {
+                                            this.go(parent.clone(), w, cx)
+                                        }),
+                                    ),
+                                )
+                            },
+                        )
+                    })
                     .when(
-                        !self.loading && !self.folder_unavailable && self.special.is_none(),
+                        !self.loading && !unavailable && self.special.is_none(),
                         |empty| {
                             empty.child(
                                 Description::new("empty-new-folder", Role::Button, "New Folder…")
@@ -507,7 +597,7 @@ impl FileManager {
                 self.focus.clone(),
             )));
         area = area.child(listing);
-        if let Some(error) = &self.error {
+        if let Some(error) = self.error.as_ref().filter(|_| !unavailable) {
             area = area.child(
                 caption(error.clone())
                     .m(px(9.))
@@ -517,5 +607,99 @@ impl FileManager {
             area = area.child(caption(notice.clone()).m(px(9.)));
         }
         area.child(self.path_bar(window, cx))
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct TypeSelect {
+    prefix: String,
+    last: Option<std::time::Instant>,
+}
+
+impl TypeSelect {
+    fn typed<'a>(
+        &mut self,
+        key: char,
+        now: std::time::Instant,
+        cursor: Option<usize>,
+        names: impl Iterator<Item = &'a str> + Clone,
+    ) -> Option<usize> {
+        const INTERVAL: std::time::Duration = std::time::Duration::from_millis(900);
+        if self
+            .last
+            .is_none_or(|last| now.duration_since(last) >= INTERVAL)
+        {
+            self.prefix.clear();
+        }
+        self.last = Some(now);
+        self.prefix.extend(key.to_lowercase());
+        let matches_prefix = |name: &str, prefix: &str| {
+            if name.is_ascii() {
+                name.get(..prefix.len())
+                    .is_some_and(|part| part.eq_ignore_ascii_case(prefix))
+            } else {
+                name.to_lowercase().starts_with(prefix)
+            }
+        };
+        let find = |prefix: &str| {
+            let start = cursor
+                .filter(|_| prefix.chars().count() == 1)
+                .map_or(0, |index| index + 1);
+            names
+                .clone()
+                .enumerate()
+                .skip(start)
+                .find(|(_, name)| matches_prefix(name, prefix))
+                .or_else(|| {
+                    names
+                        .clone()
+                        .enumerate()
+                        .take(start)
+                        .find(|(_, name)| matches_prefix(name, prefix))
+                })
+                .map(|(index, _)| index)
+        };
+        let result = find(&self.prefix);
+        if result.is_none()
+            && self.prefix.chars().count() > 1
+            && self
+                .prefix
+                .chars()
+                .all(|letter| Some(letter) == key.to_lowercase().next())
+        {
+            self.prefix.clear();
+            self.prefix.extend(key.to_lowercase());
+            find(&self.prefix)
+        } else {
+            result
+        }
+    }
+}
+
+#[cfg(test)]
+mod type_select_tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn rapid_keys_choose_prefixes_and_repeat_cycles_with_wraparound() {
+        let mut typing = TypeSelect::default();
+        let names = ["Archive", "Apricot", "Book", "Blueprint", "Étude"];
+        let start = Instant::now();
+        let mut input = |key, milliseconds, current| {
+            typing.typed(
+                key,
+                start + Duration::from_millis(milliseconds),
+                current,
+                names.into_iter(),
+            )
+        };
+        assert_eq!(input('a', 0, None), Some(0));
+        assert_eq!(input('A', 100, Some(0)), Some(1));
+        assert_eq!(input('a', 200, Some(1)), Some(0));
+        assert_eq!(input('p', 300, Some(0)), Some(1));
+        assert_eq!(input('b', 1500, Some(1)), Some(2));
+        assert_eq!(input('l', 1600, Some(2)), Some(3));
+        assert_eq!(input('é', 3000, Some(3)), Some(4));
     }
 }

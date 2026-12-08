@@ -4,8 +4,8 @@ use crate::semantics::{Click, Description, MenuGroup};
 use accesskit::Role;
 use gpui::{
     Action, App, Context, Corner, DismissEvent, ElementId, Entity, FocusHandle, Focusable,
-    InteractiveElement, IntoElement, OwnedMenuItem, ParentElement, RenderOnce, SharedString,
-    Styled, Subscription, WeakEntity, Window, anchored, deferred, div, prelude::*, px,
+    InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Subscription,
+    WeakEntity, Window, anchored, deferred, div, prelude::*, px,
 };
 use gpui_component::{
     kbd::Kbd,
@@ -71,6 +71,7 @@ pub(crate) trait MenuItems {
         prefix: Option<impl IntoElement + Clone + 'static>,
     ) -> Self;
     fn command(self, label: impl Into<SharedString>, action: Box<dyn Action>) -> Self;
+    fn toggle(self, label: &'static str, action: Box<dyn Action>, checked: bool) -> Self;
 }
 
 impl MenuItems for PopupMenu {
@@ -83,7 +84,69 @@ impl MenuItems for PopupMenu {
         item: PopupMenuItem,
         prefix: Option<impl IntoElement + Clone + 'static>,
     ) -> Self {
-        let PopupMenuItem::Item {
+        describe_item(self, item, prefix, None)
+    }
+
+    fn command(self, label: impl Into<SharedString>, action: Box<dyn Action>) -> Self {
+        self.entry(PopupMenuItem::new(label).action(action))
+    }
+
+    fn toggle(self, label: &'static str, action: Box<dyn Action>, checked: bool) -> Self {
+        describe_item(
+            self,
+            PopupMenuItem::new(label).action(action).checked(checked),
+            Option::<SharedString>::None,
+            Some(checked),
+        )
+    }
+}
+
+fn describe_item(
+    popup: PopupMenu,
+    item: PopupMenuItem,
+    prefix: Option<impl IntoElement + Clone + 'static>,
+    toggled: Option<bool>,
+) -> PopupMenu {
+    let PopupMenuItem::Item {
+        icon,
+        label,
+        disabled,
+        checked,
+        is_link,
+        action,
+        handler,
+    } = item
+    else {
+        return popup.item(item);
+    };
+    let context = BUILD.with(|build| {
+        let mut build = build.borrow_mut();
+        let state = build.as_mut()?;
+        let result = state.clone();
+        state.next += 1;
+        state.has_first |= !disabled;
+        Some(result)
+    });
+    let Some(context) = context else {
+        if let Some(prefix) = prefix {
+            return popup.item(PopupMenuItem::ElementItem {
+                icon,
+                disabled,
+                checked,
+                action,
+                handler,
+                render: Box::new(move |_, _| {
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(prefix.clone())
+                        .child(label.clone())
+                        .into_any_element()
+                }),
+            });
+        }
+        return popup.item(PopupMenuItem::Item {
             icon,
             label,
             disabled,
@@ -91,133 +154,89 @@ impl MenuItems for PopupMenu {
             is_link,
             action,
             handler,
-        } = item
-        else {
-            return self.item(item);
-        };
-        let context = BUILD.with(|build| {
-            let mut build = build.borrow_mut();
-            let state = build.as_mut()?;
-            let result = state.clone();
-            state.next += 1;
-            state.has_first |= !disabled;
-            Some(result)
         });
-        let Some(context) = context else {
-            if let Some(prefix) = prefix {
-                return self.item(PopupMenuItem::ElementItem {
-                    icon,
-                    disabled,
-                    checked,
-                    action,
-                    handler,
-                    render: Box::new(move |_, _| {
+    };
+    let keyboard_action: Option<Rc<dyn Action>> =
+        action.as_ref().map(|action| Rc::from(action.boxed_clone()));
+    let keyboard_handler = handler.clone();
+    popup.item(PopupMenuItem::ElementItem {
+        icon,
+        disabled,
+        checked,
+        action,
+        handler,
+        render: Box::new(move |w, _| {
+            let action = keyboard_action.clone();
+            let handler = keyboard_handler.clone();
+            let context = context.clone();
+            let shortcut = action
+                .as_deref()
+                .and_then(|action| {
+                    context
+                        .action_focus
+                        .as_ref()
+                        .and_then(|focus| Kbd::binding_for_action_in(action, focus, w))
+                        .or_else(|| Kbd::binding_for_action(action, None, w))
+                })
+                .map(|key| key.p_0().border_0().bg(gpui::transparent_black()));
+            let group = context.group.clone();
+            let index = context.next;
+            let first = !disabled && !context.has_first;
+            let activate: Click = Rc::new(move |event, w, cx| {
+                if let Some(focus) = context
+                    .action_focus
+                    .as_ref()
+                    .or(context.return_focus.as_ref())
+                {
+                    focus.focus(w);
+                }
+                let _ = context.view.update(cx, |_, cx| cx.emit(DismissEvent));
+                if let Some(handler) = &handler {
+                    handler(event, w, cx);
+                } else if let Some(action) = &action {
+                    w.dispatch_action(action.boxed_clone(), cx);
+                }
+            });
+            Description::new(
+                ("menu-item", index),
+                if checked || toggled.is_some() {
+                    Role::MenuItemCheckBox
+                } else {
+                    Role::MenuItem
+                },
+                label.to_string(),
+            )
+            .properties(|node| {
+                if disabled {
+                    node.set_disabled();
+                }
+                if let Some(checked) = toggled.or(checked.then_some(true)) {
+                    node.set_toggled(checked.into());
+                }
+            })
+            .in_menu(group, first)
+            .click(activate)
+            .wrap(
+                div()
+                    .flex()
+                    .w_full()
+                    .min_h(px(24.))
+                    .gap_3()
+                    .items_center()
+                    .justify_between()
+                    .child(
                         div()
                             .flex()
                             .items_center()
                             .gap_2()
-                            .child(prefix.clone())
-                            .child(label.clone())
-                            .into_any_element()
-                    }),
-                });
-            }
-            return self.item(PopupMenuItem::Item {
-                icon,
-                label,
-                disabled,
-                checked,
-                is_link,
-                action,
-                handler,
-            });
-        };
-        let keyboard_action: Option<Rc<dyn Action>> =
-            action.as_ref().map(|action| Rc::from(action.boxed_clone()));
-        let keyboard_handler = handler.clone();
-        self.item(PopupMenuItem::ElementItem {
-            icon,
-            disabled,
-            checked,
-            action,
-            handler,
-            render: Box::new(move |w, _| {
-                let action = keyboard_action.clone();
-                let handler = keyboard_handler.clone();
-                let context = context.clone();
-                let shortcut = action
-                    .as_deref()
-                    .and_then(|action| {
-                        context
-                            .action_focus
-                            .as_ref()
-                            .and_then(|focus| Kbd::binding_for_action_in(action, focus, w))
-                            .or_else(|| Kbd::binding_for_action(action, None, w))
-                    })
-                    .map(|key| key.p_0().border_0().bg(gpui::transparent_black()));
-                let group = context.group.clone();
-                let index = context.next;
-                let first = !disabled && !context.has_first;
-                let activate: Click = Rc::new(move |event, w, cx| {
-                    if let Some(focus) = context
-                        .action_focus
-                        .as_ref()
-                        .or(context.return_focus.as_ref())
-                    {
-                        focus.focus(w);
-                    }
-                    let _ = context.view.update(cx, |_, cx| cx.emit(DismissEvent));
-                    if let Some(handler) = &handler {
-                        handler(event, w, cx);
-                    } else if let Some(action) = &action {
-                        w.dispatch_action(action.boxed_clone(), cx);
-                    }
-                });
-                Description::new(
-                    ("menu-item", index),
-                    if checked {
-                        Role::MenuItemCheckBox
-                    } else {
-                        Role::MenuItem
-                    },
-                    label.to_string(),
-                )
-                .properties(|node| {
-                    if disabled {
-                        node.set_disabled();
-                    }
-                    if checked {
-                        node.set_toggled(true.into());
-                    }
-                })
-                .in_menu(group, first)
-                .click(activate)
-                .wrap(
-                    div()
-                        .flex()
-                        .w_full()
-                        .min_h(px(24.))
-                        .gap_3()
-                        .items_center()
-                        .justify_between()
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .children(prefix.clone())
-                                .child(label.clone()),
-                        )
-                        .children(shortcut),
-                )
-                .into_any_element()
-            }),
-        })
-    }
-
-    fn command(self, label: impl Into<SharedString>, action: Box<dyn Action>) -> Self {
-        self.entry(PopupMenuItem::new(label).action(action))
-    }
+                            .children(prefix.clone())
+                            .child(label.clone()),
+                    )
+                    .children(shortcut),
+            )
+            .into_any_element()
+        }),
+    })
 }
 
 pub(crate) trait ContextMenuExt: ParentElement + Styled + Sized {
@@ -342,13 +361,17 @@ impl MenuButton {
         }
     }
 
-    fn application(menu: gpui::OwnedMenu, focus: FocusHandle) -> Self {
+    pub(crate) fn application(
+        label: &'static str,
+        focus: FocusHandle,
+        builder: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
+    ) -> Self {
         Self {
-            id: menu.name.clone().into(),
-            label: menu.name,
+            id: label.into(),
+            label: label.into(),
             role: Role::MenuItem,
             command_focus: focus,
-            builder: Rc::new(move |popup, _, _| populate(popup, &menu.items)),
+            builder: Rc::new(builder),
             caption: None,
             dropdowns: None,
         }
@@ -493,29 +516,4 @@ impl RenderOnce for MenuButton {
             });
         desc.wrap(button)
     }
-}
-
-fn populate(mut popup: PopupMenu, items: &[OwnedMenuItem]) -> PopupMenu {
-    for item in items {
-        popup = match item {
-            OwnedMenuItem::Separator => popup.separator(),
-            OwnedMenuItem::Action { name, action, .. } => {
-                popup.command(name.clone(), action.boxed_clone())
-            }
-            // The Linux file-window catalog only contains commands and separators.
-            _ => popup,
-        };
-    }
-    popup
-}
-
-pub(crate) fn application_bar(focus: FocusHandle, cx: &App) -> impl IntoElement {
-    Description::new("application-menu", Role::MenuBar, "Application Menu").wrap(
-        div().flex().items_center().gap_1().children(
-            cx.get_menus()
-                .unwrap_or_default()
-                .into_iter()
-                .map(|menu| MenuButton::application(menu, focus.clone())),
-        ),
-    )
 }

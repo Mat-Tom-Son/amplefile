@@ -4010,8 +4010,12 @@
       },
       "closeWhen": "The Connected Folders heading has a + offering both commands.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "8a8fdb00",
+        "note": "File window parity, third pass"
+      }
     },
     {
       "id": "FE-WIN-006",
@@ -4363,8 +4367,12 @@
       },
       "closeWhen": "Right arrow in icon view selects the next tile.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "8a8fdb00",
+        "note": "File window parity, third pass"
+      }
     },
     {
       "id": "FE-WIN-029",
@@ -4388,8 +4396,12 @@
       },
       "closeWhen": "Typing \"re\" in a folder selects the first item starting with re.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "8a8fdb00",
+        "note": "File window parity, third pass"
+      }
     },
     {
       "id": "FE-WIN-030",
@@ -4717,8 +4729,12 @@
       },
       "closeWhen": "Turning on Show Hidden Files survives a new tab and a relaunch.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "8a8fdb00",
+        "note": "File window parity, third pass"
+      }
     },
     {
       "id": "FE-WIN-058",
@@ -4741,8 +4757,12 @@
       },
       "closeWhen": "A permission-denied folder shows Try Again and Go to Enclosing Folder.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "8a8fdb00",
+        "note": "File window parity, third pass"
+      }
     },
     {
       "id": "FE-WIN-060",
@@ -4812,8 +4832,12 @@
       },
       "closeWhen": "Right-clicking a tab offers the three close commands.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "8a8fdb00",
+        "note": "File window parity, third pass"
+      }
     },
     {
       "id": "FE-WIN-068",
@@ -4836,8 +4860,12 @@
       },
       "closeWhen": "Dropping a file on a background tab moves it into that tab's folder.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "8a8fdb00",
+        "note": "File window parity, third pass"
+      }
     },
     {
       "id": "FE-WIN-073",
@@ -4973,8 +5001,12 @@
       },
       "closeWhen": "Down then Return from the search field opens the first result.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "8a8fdb00",
+        "note": "File window parity, third pass"
+      }
     },
     {
       "id": "FE-WIN-102",
@@ -4997,8 +5029,12 @@
       },
       "closeWhen": "Clicking a result selects it and Info shows it; opening needs Return or double-click.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "8a8fdb00",
+        "note": "File window parity, third pass"
+      }
     },
     {
       "id": "FE-WIN-103",
@@ -7527,8 +7563,13 @@
       },
       "closeWhen": "With GNOME button-layout 'close:minimize', the window shows close then minimize on the left.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "invalid",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "",
+        "status": "invalid",
+        "note": "The register expected both buttons on the left for close:minimize; 0.4.1 treats the colon as the boundary between sides, and the preview matches 0.4.1"
+      }
     },
     {
       "id": "FE-SET-103",
@@ -13960,8 +14001,12 @@
       },
       "closeWhen": "The sidebar lists Downloads before Pictures.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "8a8fdb00",
+        "note": "File window parity, third pass"
+      }
     },
     {
       "id": "FE-WIN-007",
@@ -14766,8 +14811,12 @@
       },
       "closeWhen": "Middle-clicking a tab closes it.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "8a8fdb00",
+        "note": "File window parity, third pass"
+      }
     },
     {
       "id": "FE-WIN-072",
@@ -15042,8 +15091,12 @@
       },
       "closeWhen": "Help → Shortcut Keys, or the wording change is accepted.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "8a8fdb00",
+        "note": "File window parity, third pass"
+      }
     },
     {
       "id": "FE-WIN-086",
@@ -15436,8 +15489,12 @@
       },
       "closeWhen": "Ctrl+F with search open focuses the field.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "8a8fdb00",
+        "note": "File window parity, third pass"
+      }
     },
     {
       "id": "FE-WIN-109",
@@ -15533,8 +15590,12 @@
       },
       "closeWhen": "Space on a .docx shows its icon, kind and size with Open.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "8a8fdb00",
+        "note": "File window parity, third pass"
+      }
     },
     {
       "id": "FE-WIN-116",
@@ -15557,8 +15618,12 @@
       },
       "closeWhen": "Accepted as intended or SVG tiles keep their icon.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "8a8fdb00",
+        "note": "File window parity, third pass"
+      }
     },
     {
       "id": "FE-WIN-117",

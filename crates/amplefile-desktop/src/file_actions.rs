@@ -386,6 +386,7 @@ impl FileManager {
             return;
         }
         let changes_trash = matches!(action, WindowAction::Trash { .. });
+        let group = matches!(action, WindowAction::NewFolderWithSelection { .. });
         let jobs = self.edits.jobs.clone();
         if let Some(j) = &jobs
             && !j.update(cx, |j, _| j.undo.begin())
@@ -471,6 +472,9 @@ impl FileManager {
                                 this.reveal_on_load = Some(target.clone());
                                 this.selected.clear();
                                 this.selected.insert(target.clone());
+                                if group && this.front_tab && outcome["partial"] != true {
+                                    this.name(NameAction::Rename(target), window, cx);
+                                }
                             }
                             if !crate::dialog::active(window, cx) {
                                 this.focus.focus(window);
@@ -614,7 +618,15 @@ impl FileManager {
         .on_action(cx.listener(|v, _: &UndoFile, w, cx| v.reverse_file_change(false, w, cx)))
         .on_action(cx.listener(|v, _: &RedoFile, w, cx| v.reverse_file_change(true, w, cx)))
         .on_action(cx.listener(|this, _: &NewFolder, w, cx| this.new_folder_here(w, cx)))
-        .on_action(cx.listener(|this, _: &RenameFile, w, cx| this.rename_selected(w, cx)))
+        .on_action(cx.listener(|this, _: &RenameFile, w, cx| {
+            if this.special == Some(SpecialPlace::Recents) {
+                if let Some(index) = this.cursor {
+                    this.open_entry(index, w, cx);
+                }
+            } else {
+                this.rename_selected(w, cx);
+            }
+        }))
         .on_action(cx.listener(|this, _: &CopyFiles, _, cx| {
             this.transfer(this.selected.iter().cloned().collect(), false, cx)
         }))

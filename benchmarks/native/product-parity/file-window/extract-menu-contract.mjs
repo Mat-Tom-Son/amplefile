@@ -51,6 +51,8 @@ const requests = [
   ["folder link", { kind: "folder-link", name: "Link to Project", connected: true }],
   ["broken link", { kind: "broken-link", name: "Unavailable", connected: true }],
   ["three selected files", { kind: "file", name: "Notes.txt", selection: { files: 3, folders: 0 }, connected: true }],
+  ["two files in an ordinary folder", { kind: "file", name: "Notes.txt", selection: { files: 2, folders: 0 } }],
+  ["folder and broken link in an ordinary folder", { kind: "folder", name: "Archive", selection: { files: 1, folders: 1 } }],
   ["two selected folders including a folder link", { kind: "folder-link", name: "Link to Project", selection: { files: 0, folders: 2 }, connected: true }],
   ["mixed selection", { kind: "folder", name: "New Project", selection: { files: 1, folders: 2 }, connected: true }],
   ["selection containing a nested Connected Folder", { kind: "folder", name: "External Project", selection: { files: 2, folders: 1 }, locked: true, connected: true }],
