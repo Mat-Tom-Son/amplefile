@@ -805,6 +805,13 @@ fn live_parent_attributes_collaboration_lifecycle_automations_and_jobs() -> io::
     )?;
     let child_task = field(&child, "taskId");
     profile.wait_for_gate("child.started")?;
+    // A Worker turn can also own an act, while stale turns get the release's exact refusal.
+    attributed(
+        &profile,
+        child_task,
+        &["files", "mkdir", "--connected-folder", first, "--path", "Worker output"],
+    )?;
+
     attributed(
         &profile,
         task,
