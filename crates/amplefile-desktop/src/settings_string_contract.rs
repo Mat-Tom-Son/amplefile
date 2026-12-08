@@ -44,6 +44,7 @@ fn modules(group: &str) -> &[&str] {
             "appearance/palettes.rs",
             "settings_shell.rs",
         ],
+        "folderAppearance" => &["customize.rs", "customize_accessibility.rs", "dialog.rs"],
         "providers" => &["settings.rs", "settings_images.rs", "harness_setup.rs"],
         "models" => &[
             "settings_models.rs",
@@ -65,6 +66,7 @@ fn modules(group: &str) -> &[&str] {
         "shortcutKeys" => &["shortcuts.rs", "settings_shell.rs", "settings.rs"],
         "connectAi" => &["settings_connect_ai.rs", "harness_setup.rs"],
         "fileNames" => &["file_actions.rs", "dialog.rs", "path_entry.rs"],
+        "versionHistory" => &["history_panel.rs", "dialog.rs"],
         "delete" => &["file_delete_dialog.rs", "dialog.rs"],
         "conflict" => &["transfer_conflict_dialog.rs", "transfers.rs", "places.rs"],
         "goToFolder" => &["path_sheet.rs", "path_entry.rs"],

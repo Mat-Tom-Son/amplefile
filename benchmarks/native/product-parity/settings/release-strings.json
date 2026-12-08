@@ -1515,6 +1515,62 @@
         ]
       }
     ],
+    "folderAppearance": [
+      {
+        "text": "aria-label",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/CustomizeTextField.tsx",
+            "line": 72
+          }
+        ]
+      },
+      {
+        "text": "Back",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/ConnectedFolderAppearanceModal.tsx",
+            "line": 61
+          }
+        ]
+      },
+      {
+        "text": "Close Customize Connected Folder",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/ConnectedFolderAppearanceModal.tsx",
+            "line": 63
+          }
+        ]
+      },
+      {
+        "text": "Customize Connected Folder",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/ConnectedFolderAppearanceModal.tsx",
+            "line": 62
+          }
+        ]
+      },
+      {
+        "text": "Saved",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/CustomizeTextField.tsx",
+            "line": 36
+          }
+        ]
+      },
+      {
+        "text": "Saving…",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/CustomizeTextField.tsx",
+            "line": 33
+          }
+        ]
+      }
+    ],
     "providers": [
       {
         "text": "Add Key",
@@ -6116,6 +6172,197 @@
           {
             "file": "web-local/src/components/modals/NewFolderModal.tsx",
             "line": 20
+          }
+        ]
+      }
+    ],
+    "versionHistory": [
+      {
+        "text": "Back to Versions",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/FileVersionHistoryModal.tsx",
+            "line": 176
+          }
+        ]
+      },
+      {
+        "text": "Close Version History",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/FileVersionHistoryModal.tsx",
+            "line": 120
+          }
+        ]
+      },
+      {
+        "text": "Compare",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/FileVersionHistoryModal.tsx",
+            "line": 149
+          }
+        ]
+      },
+      {
+        "text": "Compare version from {}",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/FileVersionHistoryModal.tsx",
+            "line": 150
+          }
+        ]
+      },
+      {
+        "text": "Compare With",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/FileVersionHistoryModal.tsx",
+            "line": 178
+          }
+        ]
+      },
+      {
+        "text": "Compared with the current file",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/FileVersionHistoryModal.tsx",
+            "line": 183
+          }
+        ]
+      },
+      {
+        "text": "Couldn’t load versions. {}",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/FileVersionHistoryModal.tsx",
+            "line": 125
+          }
+        ]
+      },
+      {
+        "text": "Current File",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/FileVersionHistoryModal.tsx",
+            "line": 180
+          }
+        ]
+      },
+      {
+        "text": "From a restore point",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/FileVersionHistoryModal.tsx",
+            "line": 14
+          }
+        ]
+      },
+      {
+        "text": "Loading versions",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/FileVersionHistoryModal.tsx",
+            "line": 139
+          }
+        ]
+      },
+      {
+        "text": "No saved versions.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/FileVersionHistoryModal.tsx",
+            "line": 170
+          }
+        ]
+      },
+      {
+        "text": "Restore",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/FileVersionHistoryModal.tsx",
+            "line": 75
+          }
+        ]
+      },
+      {
+        "text": "Restore \"{}\" to the version from {}? AmpleFile saves a restore point first, so you can undo this.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/FileVersionHistoryModal.tsx",
+            "line": 71
+          }
+        ]
+      },
+      {
+        "text": "Restore version from {}",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/FileVersionHistoryModal.tsx",
+            "line": 161
+          }
+        ]
+      },
+      {
+        "text": "Restore…",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/FileVersionHistoryModal.tsx",
+            "line": 165
+          }
+        ]
+      },
+      {
+        "text": "Restored \"{}\" to the version from {}.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/FileVersionHistoryModal.tsx",
+            "line": 84
+          }
+        ]
+      },
+      {
+        "text": "Saved during an edit",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/FileVersionHistoryModal.tsx",
+            "line": 14
+          }
+        ]
+      },
+      {
+        "text": "Undo",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/FileVersionHistoryModal.tsx",
+            "line": 132
+          }
+        ]
+      },
+      {
+        "text": "Undo complete — \"{}\" is back to how it was.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/FileVersionHistoryModal.tsx",
+            "line": 101
+          }
+        ]
+      },
+      {
+        "text": "Version from {}",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/FileVersionHistoryModal.tsx",
+            "line": 177
+          }
+        ]
+      },
+      {
+        "text": "Version History",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/FileVersionHistoryModal.tsx",
+            "line": 117
           }
         ]
       }

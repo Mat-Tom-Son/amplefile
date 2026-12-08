@@ -17,6 +17,7 @@ const fm = web + "components/file-manager/";
 const groups = {
   shell: [modals + "DesktopSettingsModal.tsx", modals + "AmpleFileLimitsPane.tsx", modals + "IconCredits.tsx"],
   appearance: [modals + "AppearanceSettingsPane.tsx"],
+  folderAppearance: [modals + "ConnectedFolderAppearanceModal.tsx", modals + "CustomizeTextField.tsx"],
   providers: [panes + "AiProvidersPane.tsx"],
   models: [panes + "ModelDefaultsPane.tsx"],
   computer: [panes + "ComputerControlSetup.tsx"],
@@ -28,6 +29,7 @@ const groups = {
   shortcutKeys: [modals + "KeyboardShortcutsPane.tsx"],
   connectAi: [modals + "ConnectAiDialog.tsx", web + "components/onboarding/ConnectAi.tsx"],
   fileNames: [modals + "NewFolderModal.tsx", modals + "CreateConnectedFolderModal.tsx", modals + "TextInputModal.tsx", fm + "FileManagerView.tsx"],
+  versionHistory: [modals + "FileVersionHistoryModal.tsx"],
   delete: [fm + "useFileChanges.ts"],
   conflict: [fm + "ConflictDialog.tsx"],
   goToFolder: [fm + "GoToFolderSheet.tsx"],
