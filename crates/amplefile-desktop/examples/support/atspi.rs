@@ -177,6 +177,15 @@ impl Item {
         Ok(state.first().is_some_and(|part| part & SELECTED != 0))
     }
 
+    pub(crate) fn is_focused(&self, bus: &Connection) -> Result<bool> {
+        // ATSPI_STATE_FOCUSED
+        const FOCUSED: u32 = 1 << 12;
+        let state: Vec<u32> = self
+            .proxy(bus, "org.a11y.atspi.Accessible")?
+            .call("GetState", &())?;
+        Ok(state.first().is_some_and(|part| part & FOCUSED != 0))
+    }
+
     pub(crate) fn screen_bounds(&self, bus: &Connection) -> Result<(i32, i32, i32, i32)> {
         let (bounds,): ((i32, i32, i32, i32),) = self
             .proxy(bus, "org.a11y.atspi.Component")?

@@ -169,6 +169,18 @@ pub fn scenario(ev: &Path) -> Result<()> {
     accessibility.find(atspi::Role::Button, "Delete Immediately")?;
     capture(&id, ev, "trash-confirm.png")?;
     xd(&["key", "Escape"])?;
+    wait_until(
+        || {
+            atspi::flat(&bus).is_ok_and(|tree| {
+                !tree.iter().any(|item| item.name == "Cancel")
+                    && tree.iter().any(|item| {
+                        matches!(item.name.as_str(), "Trash contents" | "Field notes.txt")
+                            && item.is_focused(&bus).unwrap_or(false)
+                    })
+            })
+        },
+        "Delete confirmation closed and keyboard focus returned to the Trash list",
+    )?;
     only_owned(&host, &[notes.clone(), budget.clone()])?;
     xd(&["key", "ctrl+a"])?;
     rows(&both, true)?;
