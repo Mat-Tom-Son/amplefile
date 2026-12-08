@@ -694,7 +694,10 @@ fn launch_paths(args: impl IntoIterator<Item = std::ffi::OsString>, cwd: &Path) 
             if arg.is_empty() {
                 return None;
             }
-            if let Some(uri) = arg.to_str().and_then(|arg| url::Url::parse(arg).ok()) {
+            if let Some(uri) = arg.to_str().filter(|arg| {
+                arg.get(..5).is_some_and(|scheme| scheme.eq_ignore_ascii_case("file:"))
+            }) {
+                let uri = url::Url::parse(uri).ok()?;
                 if uri.query().is_some() || uri.fragment().is_some() {
                     return None;
                 }
@@ -1000,6 +1003,18 @@ fn main() {
 #[cfg(test)]
 mod launch_tests {
     use super::*;
+
+    #[test]
+    fn launch_resolves_a_relative_filename_with_a_colon() -> std::io::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().canonicalize()?.join("Notes:draft.txt");
+        std::fs::write(&path, "draft")?;
+        let paths = launch_paths(["Notes:draft.txt".into()], folder.path());
+        let targets = instance::targets(paths);
+        assert_eq!(targets.len(), 1);
+        assert_eq!(targets[0].selected.as_ref(), Some(&path));
+        Ok(())
+    }
 
     #[test]
     fn launcher_filters_and_caps_resolved_targets() -> std::io::Result<()> {
