@@ -131,7 +131,7 @@ impl FileManager {
         .detach();
     }
 
-    fn remove_sidebar_folder(&mut self, path: &Path, w: &mut Window, cx: &mut Context<Self>) {
+    fn remove_sidebar_folder(&mut self, path: &Path, cx: &mut Context<Self>) {
         match AddedFolders::remove(&self.state, path) {
             Ok(next) => {
                 cx.set_global(next);
@@ -142,24 +142,12 @@ impl FileManager {
                     "{} was removed from the sidebar. The folder is still on your computer.",
                     places::folder_name(path),
                 );
-                w.defer(cx, move |w, cx| {
+                cx.defer(move |cx| {
                     crate::window_book::sidebar_folder_removed(&removed, &registrations, cx);
-                    if let Ok(tabs) = gpui_component::Root::read(w, cx)
-                        .view()
-                        .clone()
-                        .downcast::<tabs::FileTabs>()
-                        && let Some(front) = tabs.read(cx).front_view()
-                    {
-                        front.update(cx, |view, cx| {
-                            view.operation_notice = Some(notice);
-                            cx.notify();
-                        });
-                    } else {
-                        let _ = owner.update(cx, |view, cx| {
-                            view.operation_notice = Some(notice);
-                            cx.notify();
-                        });
-                    }
+                    let _ = owner.update(cx, |view, cx| {
+                        view.operation_notice = Some(notice);
+                        cx.notify();
+                    });
                 });
             }
             Err(error) => self.error = Some(error.to_string()),
@@ -598,8 +586,8 @@ fn standard_folder_menu(
             "Remove from Sidebar",
             view,
             path,
-            |this, path, w, cx| {
-                this.remove_sidebar_folder(&path, w, cx);
+            |this, path, _, cx| {
+                this.remove_sidebar_folder(&path, cx);
             },
         ))
     } else {
