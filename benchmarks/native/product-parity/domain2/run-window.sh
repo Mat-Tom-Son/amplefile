@@ -20,7 +20,9 @@ if [[ ${4:-} != private ]]; then
 fi
 ulimit -c 0
 if [[ $action == role || $action == templates ]]; then
-    /usr/libexec/at-spi-bus-launcher --launch-immediately --a11y=1 &
+    # The disposable worktree profile can exceed the Unix socket path limit.
+    a11y_runtime=$(mktemp -d /tmp/amplefile-domain-atspi.XXXXXX)
+    XDG_RUNTIME_DIR="$a11y_runtime" /usr/libexec/at-spi-bus-launcher --launch-immediately --a11y=1 &
     launcher=$!
     registry=
     cleanup() {
@@ -30,6 +32,7 @@ if [[ $action == role || $action == templates ]]; then
         fi
         kill "$launcher" 2>/dev/null || :
         wait "$launcher" 2>/dev/null || :
+        rmdir "$a11y_runtime"/at-spi "$a11y_runtime" 2>/dev/null || :
     }
     trap cleanup EXIT
     gdbus wait --session --timeout 5 org.a11y.Bus
