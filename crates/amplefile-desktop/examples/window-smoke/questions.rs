@@ -58,17 +58,11 @@ pub(super) fn private_manager(evidence: &Path) -> Result<Manager> {
     wait_until(managed, "the private window manager")?;
     Ok(wm)
 }
-fn option_ink(w: &str) -> usize {
+#[cfg(target_os = "linux")]
+fn option_ink((x, y, width, height): (i32, i32, i32, i32)) -> usize {
+    let crop = format!("{width}x{height}+{x}+{y}");
     Command::new("import")
-        .args([
-            "-window",
-            w,
-            "-crop",
-            "125x16+984+635",
-            "-depth",
-            "8",
-            "rgb:-",
-        ])
+        .args(["-window", "root", "-crop", &crop, "-depth", "8", "rgb:-"])
         .output()
         .ok()
         .filter(|o| o.status.success())
@@ -79,6 +73,7 @@ fn option_ink(w: &str) -> usize {
                 .count()
         })
 }
+#[cfg(target_os = "linux")]
 pub fn scenario(evidence: &Path, accessible: bool) -> Result<()> {
     let _manager = private_manager(evidence)?;
     let exe = env::current_exe()?;
@@ -122,8 +117,7 @@ pub fn scenario(evidence: &Path, accessible: bool) -> Result<()> {
     for name in ["tabs.json".into(), format!("tabs-{second_id}.json")] {
         fs::write(win.join(name), tab.to_string())?;
     }
-    #[cfg(target_os = "linux")]
-    let accessibility = accessible.then(atspi::Session::start).transpose()?;
+    let accessibility = atspi::Session::start()?;
     let child = Command::new(&desktop)
         .env("HOME", &home)
         .env("XDG_DATA_HOME", home.join(".local/share"))
@@ -184,23 +178,19 @@ pub fn scenario(evidence: &Path, accessible: bool) -> Result<()> {
         host.person_questions(Some(&folder.id), "other-chat")?
             .is_empty()
     );
-    thread::sleep(Duration::from_millis(550));
-    for (i, w) in wins.iter().enumerate() {
-        xd(&["windowactivate", "--sync", w])?;
+    let option = |name| accessibility.find(atspi::Role::Button, name);
+    let amber = option("Choose Amber")?.screen_bounds(&accessibility.bus)?;
+    let indigo = option("Choose Indigo")?.screen_bounds(&accessibility.bus)?;
+    for (i, window) in wins.iter().enumerate() {
+        xd(&["windowactivate", "--sync", window])?;
         wait_until(
-            || option_ink(w) > 160,
+            || option_ink(amber) > 160 && option_ink(indigo) > 160,
             "the same durable answer options visible in both windows",
         )
         .inspect_err(|_| {
-            eprintln!(
-                "Window {} {:?} option ink {}",
-                i + 1,
-                xd(&["getwindowgeometry", w]),
-                option_ink(w)
-            );
-            let _ = capture(w, evidence, &format!("failed-question-{}.png", i + 1));
+            let _ = capture(window, evidence, &format!("failed-question-{}.png", i + 1));
         })?;
-        capture(w, evidence, &format!("durable-question-{}.png", i + 1))?;
+        capture(window, evidence, &format!("durable-question-{}.png", i + 1))?;
     }
     let second = &wins[1];
     let answer = if accessible {
@@ -209,13 +199,9 @@ pub fn scenario(evidence: &Path, accessible: bool) -> Result<()> {
         "Choose Amber"
     };
     if accessible {
-        #[cfg(target_os = "linux")]
         {
             use zbus::blocking::Proxy;
-            let bus = &accessibility
-                .as_ref()
-                .ok_or("Missing accessibility session")?
-                .bus;
+            let bus = &accessibility.bus;
             let prompt = "Your answer to Choose a color for the fixture.";
             atspi::wait_for(bus, prompt)?;
             for name in ["Choose Amber", "Choose Indigo", "Send Answer"] {
@@ -243,10 +229,15 @@ pub fn scenario(evidence: &Path, accessible: bool) -> Result<()> {
             xd(&["type", "--clearmodifiers", answer])?;
             xd(&["key", "Return"])?;
         }
-        #[cfg(not(target_os = "linux"))]
-        return Err("AT-SPI requires Linux".into());
     } else {
-        xd(&["mousemove", "--window", second, "1040", "644", "click", "1"])?;
+        let (x, y, width, height) = amber;
+        xd(&[
+            "mousemove",
+            &(x + width / 2).to_string(),
+            &(y + height / 2).to_string(),
+            "click",
+            "1",
+        ])?;
     }
     wait_until(
         || {
@@ -271,7 +262,12 @@ pub fn scenario(evidence: &Path, accessible: bool) -> Result<()> {
     assert!(answered["continuationTaskId"].is_null());
     xd(&["windowactivate", "--sync", &wins[0]])?;
     wait_until(
-        || option_ink(&wins[0]) < 60,
+        || {
+            accessibility
+                .visible(atspi::Role::Button, "Choose Amber")
+                .is_ok_and(|visible| !visible)
+                && option_ink(amber) < 60
+        },
         "the answered question removed from the other window",
     )?;
     capture(&wins[0], evidence, "after-answer-other-window.png")?;
@@ -294,4 +290,9 @@ pub fn scenario(evidence: &Path, accessible: bool) -> Result<()> {
         json!({"evidence":evidence,"twoWindows":true,"otherScopesEmpty":true,"removedFromBothWindows":true,"queuedDuringActiveTurn":true,"userAnswer":answer,"atspiFocusedTextInput":accessible,"exactlyOneContinuation":true})
     );
     Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn scenario(_evidence: &Path, _accessible: bool) -> Result<()> {
+    Err("The two-window question journey requires Linux AT-SPI".into())
 }
