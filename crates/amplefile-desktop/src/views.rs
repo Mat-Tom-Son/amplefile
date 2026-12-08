@@ -72,7 +72,7 @@ fn tint(color: u32, target: u32, amount: u32) -> u32 {
 pub(super) fn glyph(folder: bool, connected: bool, n: f32) -> Div {
     styled_glyph(folder, connected, None, n)
 }
-fn styled_glyph(
+pub(super) fn styled_glyph(
     folder: bool,
     connected: bool,
     style: Option<&crate::folder_panel::FolderStyle>,
@@ -139,11 +139,14 @@ fn styled_glyph(
                 .border_t(px((n * 0.026).max(1.)))
                 .border_color(rgb(edge))
                 .when_some(style.and_then(|s| s.icon), |d, glyph| {
-                    d.flex().items_center().justify_center().child(icon(
-                        glyph,
-                        n * 0.31,
-                        style.map_or(0xb64161, |s| tint(s.color, 0x100016, 24)),
-                    ))
+                    d.flex().items_center().justify_center().child(
+                        crate::connected_folder_icons::glyph(
+                            glyph,
+                            true,
+                            n * 0.31,
+                            style.map_or(0xb64161, |s| tint(s.color, 0x100016, 24)),
+                        ),
+                    )
                 }),
         )
 }

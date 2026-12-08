@@ -13,6 +13,7 @@ mod chat_pictures;
 mod chat_updates;
 mod commands;
 mod controls;
+mod connected_folder_icons;
 mod customize;
 mod drives;
 mod file_actions;
@@ -39,6 +40,7 @@ mod motion;
 #[cfg(target_os = "linux")]
 mod open_with;
 mod panes;
+mod panel_search;
 mod path_entry;
 mod path_bar;
 mod path_sheet;
@@ -246,6 +248,7 @@ impl FileManager {
             chat_for_folder: HashMap::new(),
         };
         folder_setup::observe(cx);
+        customize::observe(window, cx);
         trash::observe(window, cx);
         smart_search::observe(cx);
         let host_state = view.state.clone();

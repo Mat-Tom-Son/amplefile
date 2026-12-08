@@ -1,23 +1,26 @@
-use crate::controls::Button;
 use super::*;
 use crate::appearance::rgb;
-use amplefile_core::{RoleFields, SmartSearchMode, SmartSearchStatus, smart_search_status};
+use crate::controls::Button;
+use amplefile_core::{
+    RoleFields, SmartSearchMode, SmartSearchStatus, read_appearance, smart_search_status,
+};
 use amplefile_host::{AppearanceAct, FolderAct, HostClient, Surface, WindowAction};
 use gpui::{FontWeight, div};
-use gpui_component::{
-    input::{Input, InputState},
-};
+use gpui_component::input::{Input, InputEvent, InputState};
+use serde_json::Value;
 
 #[path = "customize_accessibility.rs"]
 mod accessibility;
-const COLORS: [(&str, u32); 6] = [
-    ("Rose", 0xf06485),
-    ("Blue", 0x5babe2),
-    ("Teal", 0x6aafb3),
-    ("Green", 0x86b776),
-    ("Gold", 0xe2ac56),
-    ("Purple", 0xa98cda),
-];
+#[path = "customize_appearance.rs"]
+mod appearance_controls;
+#[path = "customize_icons.rs"]
+mod icons;
+#[path = "customize_search.rs"]
+mod search;
+#[path = "customize_worker.rs"]
+mod worker;
+use appearance_controls::COLORS;
+use gpui_component::color_picker::ColorPickerState;
 const INPUT_LABELS: [&str; 5] = [
     "Role Purpose",
     "Ask For",
@@ -36,138 +39,184 @@ struct Customize {
     loaded: bool,
     notice: Option<String>,
     search_first: bool,
+    scroll: gpui::ScrollHandle,
+    search_details: bool,
+    search_technical: bool,
     search: Option<SmartSearchStatus>,
     search_error: Option<String>,
     search_revision: u64,
     search_saving: bool,
+    appearance: Value,
+    icon_picker: icons::Picker,
+    name: Entity<InputState>,
+    name_error: Option<String>,
+    name_save: FieldSave,
+    color: Entity<ColorPickerState>,
+    can_undo: bool,
+    role_error: Option<String>,
+    instructions: String,
+    instructions_save: FieldSave,
+    instructions_error: Option<String>,
+    close_after_save: bool,
+    models: worker::Models,
 }
-impl Customize {
-    fn read_search(&mut self, cx: &mut Context<Self>) {
-        self.search_revision += 1;
-        let revision = self.search_revision;
-        let state = self.state.clone();
-        let folder = self.folder.clone();
-        let read = cx
-            .background_executor()
-            .spawn(async move { smart_search_status(&state, &folder) });
-        cx.spawn(async move |this, cx| {
-            let result = read.await;
-            let _ = this.update(cx, |s, cx| {
-                if revision == s.search_revision {
-                    s.search_error = result.as_ref().err().map(ToString::to_string);
-                    s.search = result.ok();
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
-    }
-    fn change_search(
-        &mut self,
-        mode: Option<SmartSearchMode>,
-        pictures: Option<bool>,
-        cx: &mut Context<Self>,
-    ) {
-        if self.search_saving {
+
+#[derive(Default, PartialEq, Eq)]
+enum FieldSave {
+    #[default]
+    Pristine,
+    Saving,
+    Saved,
+}
+
+struct FolderChanged {
+    state: PathBuf,
+    id: String,
+    name: Option<String>,
+    style: Option<crate::folder_panel::FolderStyle>,
+}
+impl gpui::Global for FolderChanged {}
+
+pub(super) fn observe(w: &Window, cx: &mut Context<FileManager>) {
+    cx.observe_global_in::<FolderChanged>(w, |manager, w, cx| {
+        let change = cx.global::<FolderChanged>();
+        if manager.state != change.state {
             return;
         }
-        self.search_saving = true;
+        if let Some(style) = &change.style {
+            manager
+                .extras
+                .styles
+                .insert(change.id.clone(), style.clone());
+        }
+        if let Some(name) = &change.name {
+            let id = &change.id;
+            for folder in manager
+                .folders
+                .iter_mut()
+                .chain(manager.folder.iter_mut())
+                .chain(manager.extras.chats.iter_mut().map(|row| &mut row.folder))
+            {
+                if &folder.id == id {
+                    folder.name.clone_from(name);
+                }
+            }
+            if manager.front_tab && !manager.agent {
+                w.set_window_title(&format!("{} — AmpleFile", manager.place_name()));
+            }
+        }
+        if cx.global::<FolderChanged>().name.is_some() {
+            manager.refresh_item_info(cx);
+        }
+        manager.read_sidebar_chats(true, cx);
+        cx.notify();
+    })
+    .detach();
+}
+
+impl Customize {
+    fn escape(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.name.read(cx).focus_handle(cx).is_focused(w) && self.name_save != FieldSave::Saving
+        {
+            self.name_error = None;
+            self.name.update(cx, |input, cx| {
+                input.set_value(self.folder.name.clone(), w, cx)
+            });
+            self.focus.focus(w);
+        } else if self.inputs[4].read(cx).focus_handle(cx).is_focused(w)
+            && self.instructions_save != FieldSave::Saving
+        {
+            self.instructions_error = None;
+            self.inputs[4].update(cx, |input, cx| {
+                input.set_value(self.instructions.clone(), w, cx)
+            });
+            self.focus.focus(w);
+        } else if self.request_close(w, cx) {
+            w.remove_window();
+        }
+    }
+
+    fn request_close(&mut self, w: &Window, cx: &mut Context<Self>) -> bool {
+        self.save_name(w, cx);
+        self.save_instructions(w, cx);
+        if self.busy || self.search_saving || self.models.saving {
+            return false;
+        }
+        if self.name_save == FieldSave::Saving || self.instructions_save == FieldSave::Saving {
+            self.close_after_save = true;
+            return false;
+        }
+        self.name_error.is_none() && self.instructions_error.is_none()
+    }
+
+    fn close_if_saved(&mut self, w: &mut Window) {
+        if self.close_after_save
+            && self.name_save != FieldSave::Saving
+            && self.instructions_save != FieldSave::Saving
+        {
+            self.close_after_save = false;
+            if self.name_error.is_none() && self.instructions_error.is_none() {
+                w.remove_window();
+            }
+        }
+    }
+
+    fn save_name(&mut self, w: &Window, cx: &mut Context<Self>) {
+        if self.name_save == FieldSave::Saving {
+            return;
+        }
+        let input = self.name.read(cx).value();
+        let name = input.split_whitespace().collect::<Vec<_>>().join(" ");
+        self.name_error = None;
+        if name == self.folder.name {
+            cx.notify();
+            return;
+        }
+        if name.is_empty() {
+            self.name_error = Some("Enter a Connected Folder name.".into());
+            cx.notify();
+            return;
+        }
         let state = self.state.clone();
-        let folder = self.folder.id.clone();
+        let id = self.folder.id.clone();
+        self.name_save = FieldSave::Saving;
         let work = cx.background_executor().spawn(async move {
-            HostClient::launch(&state)?.window_action(WindowAction::ConfigureSmartSearch {
-                folder,
-                mode,
-                pictures,
-            })
+            HostClient::connect(&state)?.act(
+                Uuid::new_v4(),
+                &id,
+                FolderAct::RenameFolder(name.clone()),
+                Surface::MainWindow,
+            )?;
+            Ok::<_, std::io::Error>(name)
         });
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(w, async move |view, cx| {
             let result = work.await;
-            let _ = this.update(cx, |s, cx| {
-                s.search_saving = false;
-                s.search_error = result.as_ref().err().map(ToString::to_string);
+            let _ = view.update_in(cx, |view, w, cx| {
+                view.name_save = FieldSave::Pristine;
+                match result {
+                    Ok(name) => {
+                        view.folder.name = name.clone();
+                        view.name
+                            .update(cx, |input, cx| input.set_value(name.clone(), w, cx));
+                        view.name_save = FieldSave::Saved;
+                        cx.set_global(FolderChanged {
+                            state: view.state.clone(),
+                            id: view.folder.id.clone(),
+                            name: Some(name),
+                            style: None,
+                        });
+                    }
+                    Err(error) => view.name_error = Some(error.to_string()),
+                }
+                view.close_if_saved(w);
                 cx.notify();
             });
-            if result.is_ok() {
-                let _ = cx.update(crate::smart_search::changed);
-            }
         })
         .detach();
         cx.notify();
     }
-    fn toggle_search(&mut self, pictures: bool, cx: &mut Context<Self>) {
-        let Some(status) = self.search.as_ref().filter(|s| s.master_enabled) else {
-            return;
-        };
-        if pictures {
-            if status.enabled {
-                self.change_search(None, Some(!status.pictures), cx);
-            }
-        } else {
-            self.change_search(
-                Some(if status.enabled {
-                    SmartSearchMode::Off
-                } else {
-                    SmartSearchMode::On
-                }),
-                None,
-                cx,
-            );
-        }
-    }
-    fn search_section(&self, cx: &Context<Self>) -> gpui::Div {
-        let mut section = div().flex().flex_col().gap(px(7.));
-        if let Some(status) = self.search.as_ref().filter(|s| s.master_enabled) {
-            let enabled = status.enabled;
-            let pictures = status.pictures;
-            section = section
-                .child(
-                    div()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child("Smart Search"),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .justify_between()
-                        .child("Smart Search for This Folder")
-                        .child(
-                            crate::controls::toggle_switch("folder-index",enabled,self.search_saving,
-                                    cx.listener(move |s, _, _, cx| s.toggle_search(false, cx)),
-                                ),
-                        ),
-                );
-            if enabled {
-                section = section
-                    .child(
-                        div()
-                            .flex()
-                            .justify_between()
-                            .child("Read Text in Pictures and Scans")
-                            .child(
-                                crate::controls::toggle_switch("folder-pictures",pictures,self.search_saving,
-                                        cx.listener(move |s, _, _, cx| s.toggle_search(true, cx)),
-                                    ),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .text_color(rgb(0xaaaab4))
-                            .child("Finds words in photos, screenshots, and scanned PDFs."),
-                    );
-            }
-        }
-        if let Some(error) = &self.search_error {
-            section = section.child(error.clone()).child(
-                Button::new("retry-folder-index")
-                    .compact()
-                    .label("Try Again")
-                    .on_click(cx.listener(|s, _, _, cx| s.read_search(cx))),
-            );
-        }
-        section
-    }
-    fn change_appearance(&mut self, act: AppearanceAct, cx: &mut Context<Self>) {
+
+    fn change_appearance(&mut self, act: AppearanceAct, w: &Window, cx: &mut Context<Self>) {
         if self.busy {
             return;
         }
@@ -180,16 +229,30 @@ impl Customize {
                 &id,
                 FolderAct::Appearance(act),
                 Surface::MainWindow,
-            )
+            )?;
+            read_appearance(&state, &id)
         });
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(w, async move |this, cx| {
             let result = save.await;
-            let _ = this.update(cx, |this, cx| {
+            let _ = this.update_in(cx, |this, w, cx| {
                 this.busy = false;
-                this.notice = Some(match result {
-                    Ok(_) => "Appearance updated".into(),
-                    Err(e) => e.to_string(),
-                });
+                match result {
+                    Ok(appearance) => {
+                        this.appearance = appearance;
+                        this.notice = None;
+                        this.can_undo = true;
+                        let color = this.folder_style().color;
+                        this.color
+                            .update(cx, |picker, cx| picker.set_value(gpui::rgb(color), w, cx));
+                        cx.set_global(FolderChanged {
+                            state: this.state.clone(),
+                            id: this.folder.id.clone(),
+                            name: None,
+                            style: Some(this.folder_style()),
+                        });
+                    }
+                    Err(e) => this.notice = Some(e.to_string()),
+                }
                 cx.notify()
             });
         })
@@ -203,26 +266,29 @@ impl Customize {
             multiple: false,
             prompt: Some("Import Appearance".into()),
         });
-        cx.spawn_in(w, async move |this, w| {
-            if let Ok(Ok(Some(paths))) = paths.await
-                && let Some(path) = paths.into_iter().next()
-            {
-                let _ = this.update(w, |this, cx| {
-                    this.change_appearance(
-                        AppearanceAct::Apply {
-                            proposal: Some(path),
-                            color: None,
-                            icon: None,
-                            banner_image: None,
-                        },
-                        cx,
-                    )
+        cx.spawn_in(w, async move |this, w| match paths.await {
+            Ok(Ok(Some(paths))) => {
+                if let Some(path) = paths.into_iter().next() {
+                    let _ = this.update_in(w, |view, w, cx| {
+                        view.change_appearance(AppearanceAct::Import(path), w, cx);
+                    });
+                }
+            }
+            Ok(Err(error)) => {
+                let _ = this.update_in(w, |view, _, cx| {
+                    view.notice = Some(format!("Couldn’t import appearance. {error}"));
+                    cx.notify();
                 });
             }
+            _ => {}
         })
-        .detach()
+        .detach();
     }
-    fn set_color(&mut self, color: u32, cx: &mut Context<Self>) {
+
+    fn set_color(&mut self, color: u32, w: &Window, cx: &mut Context<Self>) {
+        if self.folder_style().color == color {
+            return;
+        }
         self.change_appearance(
             AppearanceAct::Apply {
                 proposal: None,
@@ -230,82 +296,31 @@ impl Customize {
                 icon: None,
                 banner_image: None,
             },
+            w,
             cx,
         );
     }
-    fn appearance(&self, cx: &Context<Self>) -> gpui::Div {
-        let mut swatches = div().flex().gap(px(8.));
-        for (i, (label, color)) in COLORS.into_iter().enumerate() {
-            swatches = swatches.child(
-                Button::new(("color", i))
-                    .compact()
-                    .tooltip(label)
-                    .size(px(24.))
-                    .bg(rgb(color))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.set_color(color, cx);
-                    })),
-            );
-        }
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(8.))
-            .child("Appearance")
-            .child(swatches)
-            .child(
-                div()
-                    .flex()
-                    .gap(px(6.))
-                    .child(
-                        Button::new("import-appearance")
-                            .compact()
-                            .label("Import Appearance…")
-                            .on_click(cx.listener(|this, _, w, cx| this.import(w, cx))),
-                    )
-                    .child(
-                        Button::new("reset-appearance")
-                            .compact()
-                            .label("Reset")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.change_appearance(AppearanceAct::Reset, cx)
-                            })),
-                    )
-                    .child(
-                        Button::new("undo-appearance")
-                            .compact()
-                            .label("Undo")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.change_appearance(AppearanceAct::Undo, cx)
-                            })),
-                    ),
-            )
-    }
-
     fn read(&mut self, w: &Window, cx: &mut Context<Self>) {
         let folder = self.folder.clone();
         let state = self.state.clone();
         let read = cx.background_executor().spawn(async move {
-            let role = amplefile_core::read_role(&folder.root)
-                .map(|r| r.fields)
-                .unwrap_or_default();
+            let role = read_role_fields(&folder.root);
             let worker = amplefile_core::worker_instructions(&state, &folder.id)?;
-            Ok::<_, std::io::Error>([
-                role.purpose.unwrap_or_default(),
-                role.ask_for.unwrap_or_default().join("\n"),
-                role.produces.unwrap_or_default().join("\n"),
-                role.accepts.unwrap_or_default().join("\n"),
-                worker,
-            ])
+            let appearance = read_appearance(&state, &folder.id)?;
+            Ok::<_, std::io::Error>((role, worker, appearance))
         });
         cx.spawn_in(w, async move |this, w| {
             let result = read.await;
             let _ = this.update_in(w, |this, w, cx| {
                 match result {
-                    Ok(values) => {
-                        for (input, value) in this.inputs.iter().zip(values) {
-                            input.update(cx, |s, cx| s.set_value(value, w, cx));
-                        }
+                    Ok((role, worker, appearance)) => {
+                        this.appearance = appearance;
+                        let color = this.folder_style().color;
+                        this.color
+                            .update(cx, |picker, cx| picker.set_value(gpui::rgb(color), w, cx));
+                        this.instructions.clone_from(&worker);
+                        this.inputs[4].update(cx, |input, cx| input.set_value(worker, w, cx));
+                        this.show_role(role, w, cx);
                         this.loaded = true;
                     }
                     Err(e) => this.notice = Some(e.to_string()),
@@ -316,8 +331,42 @@ impl Customize {
         })
         .detach()
     }
-    fn save(&mut self, role: bool, cx: &mut Context<Self>) {
-        if self.busy || !self.loaded {
+    fn show_role(
+        &mut self,
+        result: std::io::Result<RoleFields>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.role_error = result.as_ref().err().map(ToString::to_string);
+        if let Ok(role) = result {
+            let values = [
+                role.purpose.unwrap_or_default(),
+                role.ask_for.unwrap_or_default().join("\n"),
+                role.produces.unwrap_or_default().join("\n"),
+                role.accepts.unwrap_or_default().join("\n"),
+            ];
+            for (input, value) in self.inputs.iter().zip(values) {
+                input.update(cx, |s, cx| s.set_value(value, w, cx));
+            }
+        }
+    }
+
+    fn retry_role(&mut self, w: &Window, cx: &mut Context<Self>) {
+        let root = self.folder.root.clone();
+        let work = cx
+            .background_executor()
+            .spawn(async move { read_role_fields(&root) });
+        cx.spawn_in(w, async move |view, cx| {
+            let result = work.await;
+            let _ = view.update_in(cx, |view, w, cx| {
+                view.show_role(result, w, cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+    fn save_role(&mut self, cx: &mut Context<Self>) {
+        if self.busy || !self.loaded || self.role_error.is_some() {
             return;
         }
         let text = |i: usize| self.inputs[i].read(cx).value().trim().to_string();
@@ -330,24 +379,21 @@ impl Customize {
                 .collect();
             (!v.is_empty()).then_some(v)
         };
-        let act = if role {
-            let purpose = text(0);
-            let fields = RoleFields {
-                purpose: (!purpose.is_empty()).then_some(purpose),
-                ask_for: lines(1),
-                produces: lines(2),
-                accepts: lines(3),
-            };
-            if fields == RoleFields::default() {
-                FolderAct::RoleClear
-            } else {
-                FolderAct::RoleSet(fields)
-            }
+        let purpose = text(0);
+        let fields = RoleFields {
+            purpose: Some(purpose),
+            ask_for: Some(lines(1).unwrap_or_default()),
+            produces: Some(lines(2).unwrap_or_default()),
+            accepts: Some(lines(3).unwrap_or_default()),
+        };
+        let act = if fields.purpose.as_deref() == Some("")
+            && fields.ask_for.as_ref().is_some_and(Vec::is_empty)
+            && fields.produces.as_ref().is_some_and(Vec::is_empty)
+            && fields.accepts.as_ref().is_some_and(Vec::is_empty)
+        {
+            FolderAct::RoleClear
         } else {
-            FolderAct::WorkerInstructions {
-                text: self.inputs[4].read(cx).value().to_string(),
-                append: false,
-            }
+            FolderAct::RoleSet(fields)
         };
         self.busy = true;
         self.notice = None;
@@ -361,15 +407,10 @@ impl Customize {
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
                 this.notice = Some(match result {
-                    Ok(_) => {
-                        if role {
-                            "Role saved".into()
-                        } else {
-                            "Worker instructions saved".into()
-                        }
-                    }
-                    Err(e) => e.to_string(),
-                });
+                    Ok(_) => None,
+                    Err(e) => Some(e.to_string()),
+                })
+                .flatten();
                 cx.notify()
             });
         })
@@ -380,12 +421,13 @@ impl Customize {
 impl Render for Customize {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.access.update(self, w, cx);
-        let mut body = div()
+        let frame = div()
             .id("customize")
+            .key_context("FileDialog")
             .track_focus(&self.focus)
-            .on_action(|_: &crate::tabs::CloseTab, w, _| w.remove_window())
+            .on_action(cx.listener(|view, _: &crate::tabs::CloseTab, w, cx| view.escape(w, cx)))
+            .on_action(cx.listener(|view, _: &crate::dialog::Dismiss, w, cx| view.escape(w, cx)))
             .size_full()
-            .overflow_y_scroll()
             .flex()
             .flex_col()
             .gap(px(7.))
@@ -397,39 +439,54 @@ impl Render for Customize {
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_size(px(17.))
-                    .child(self.folder.name.clone()),
-            );
+                    .child("Customize Connected Folder"),
+            )
+            .child(self.identity(cx));
         if !self.loaded {
-            return body.child(self.notice.clone().unwrap_or_else(|| "Loading…".into()));
+            return frame.child(self.notice.clone().unwrap_or_else(|| "Loading…".into()));
         }
-        if self.search_first {
-            body = body.child(self.search_section(cx));
+        let mut body = div()
+            .id("customize-sections")
+            .track_scroll(&self.scroll)
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .gap(px(14.))
+            .child(self.icon_picker.render(self, cx))
+            .child(self.color_section(cx));
+        if self.search_first && (self.search.is_some() || self.search_error.is_some()) {
+            self.search_first = false;
+            let scroll = self.scroll.clone();
+            w.on_next_frame(move |w, _| {
+                scroll.scroll_to_bottom();
+                w.refresh();
+            });
         }
-        body = body.child(self.appearance(cx));
-        if !self.search_first {
-            body = body.child(self.search_section(cx));
-        }
-        for (i, label) in INPUT_LABELS.into_iter().enumerate() {
-            if i == 4 {
-                body = body.child(
-                    Button::new("save-role")
-                        .label("Save Role")
-                        .on_click(cx.listener(|this, _, _, cx| this.save(true, cx))),
-                );
+        body = body
+            .child(self.worker_section(cx))
+            .child(div().font_weight(FontWeight::SEMIBOLD).child("Role"));
+        if let Some(error) = &self.role_error {
+            body = body.child(format!("Couldn’t load Role. {error}")).child(
+                Button::new("retry-role")
+                    .label("Try Again")
+                    .on_click(cx.listener(|view, _, w, cx| view.retry_role(w, cx))),
+            );
+        } else {
+            for (i, label) in INPUT_LABELS[..4].iter().enumerate() {
+                body = body
+                    .child(*label)
+                    .child(Input::new(&self.inputs[i]).w_full());
             }
-            body = body
-                .child(div().font_weight(FontWeight::SEMIBOLD).child(label))
-                .child(Input::new(&self.inputs[i]).w_full());
+            body = body.child(
+                Button::new("save-role")
+                    .label("Save Role")
+                    .on_click(cx.listener(|view, _, _, cx| view.save_role(cx))),
+            );
         }
-        body = body.child(
-            Button::new("save-instructions")
-                .label("Save Worker Instructions")
-                .on_click(cx.listener(|this, _, _, cx| this.save(false, cx))),
-        );
-        if let Some(note) = &self.notice {
-            body = body.child(note.clone());
-        }
-        body
+        let frame = frame.children(self.notice.clone());
+        frame.child(body.child(self.search_section(cx)))
     }
 }
 pub fn open(folder: ConnectedFolder, state: PathBuf, cx: &mut App) {
@@ -452,6 +509,29 @@ fn open_window(folder: ConnectedFolder, state: PathBuf, search_first: bool, cx: 
         let view = cx.new(|cx| {
             let focus = cx.focus_handle();
             focus.focus(w);
+            let initial_name = folder.name.clone();
+            let name = cx.new(|cx| {
+                InputState::new(w, cx)
+                    .default_value(initial_name)
+                    .validate(|text, _| text.encode_utf16().count() <= 80)
+            });
+            cx.subscribe_in(
+                &name,
+                w,
+                |s: &mut Customize, field, event, w, cx| match event {
+                    InputEvent::Blur | InputEvent::PressEnter { .. } => s.save_name(w, cx),
+                    InputEvent::Change
+                        if s.name_save != FieldSave::Saving
+                            && field.read(cx).value().as_str() != s.folder.name =>
+                    {
+                        s.name_save = FieldSave::Pristine;
+                        s.name_error = None;
+                        cx.notify();
+                    }
+                    _ => {}
+                },
+            )
+            .detach();
             let mut view = Customize {
                 access: accessibility::Tree::new(w, cx),
                 focus,
@@ -474,21 +554,64 @@ fn open_window(folder: ConnectedFolder, state: PathBuf, search_first: bool, cx: 
                 loaded: false,
                 notice: None,
                 search_first,
+                scroll: gpui::ScrollHandle::new(),
+                search_details: false,
+                search_technical: false,
                 search: None,
                 search_error: None,
                 search_revision: 0,
                 search_saving: false,
+                appearance: Value::Null,
+                icon_picker: icons::Picker::new(w, cx),
+                name,
+                name_error: None,
+                name_save: FieldSave::Pristine,
+                color: appearance_controls::color_picker(w, cx),
+                can_undo: false,
+                role_error: None,
+                instructions: String::new(),
+                instructions_save: FieldSave::Pristine,
+                instructions_error: None,
+                close_after_save: false,
+                models: worker::Models::new(w, cx),
             };
             cx.observe_global::<crate::smart_search::SearchPreferencesChanged>(
                 |s: &mut Customize, cx| s.read_search(cx),
             )
             .detach();
+            cx.subscribe_in(
+                &view.inputs[4],
+                w,
+                |view: &mut Customize, _, event, w, cx| match event {
+                    InputEvent::Blur => view.save_instructions(w, cx),
+                    InputEvent::Change if view.instructions_save != FieldSave::Saving => {
+                        view.instructions_save = FieldSave::Pristine;
+                        view.instructions_error = None;
+                        cx.notify();
+                    }
+                    _ => {}
+                },
+            )
+            .detach();
             view.read(w, cx);
+            view.read_models(cx);
             view.read_search(cx);
             view
+        });
+        let closing = view.downgrade();
+        w.on_window_should_close(cx, move |w, cx| {
+            closing
+                .update(cx, |view, cx| view.request_close(w, cx))
+                .unwrap_or(true)
         });
         cx.new(|cx| Root::new(view, w, cx))
     }) {
         eprintln!("Could not open Customize Connected Folder: {e}")
     }
+}
+
+fn read_role_fields(root: &Path) -> std::io::Result<RoleFields> {
+    Ok(amplefile_core::read_role_checked(root)?
+        .map(|role| role.fields)
+        .unwrap_or_default())
 }
