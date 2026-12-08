@@ -694,18 +694,21 @@ impl Engine {
         &self.inner.computer
     }
     pub fn stop(&self, id: Uuid) -> io::Result<TurnRecord> {
+        self.stop_tasks(id)?;
+        self.get(id)
+    }
+    fn stop_tasks(&self, id: Uuid) -> io::Result<Vec<Uuid>> {
         let mut state = lock(&self.inner.state);
         let tasks = lock(&self.inner.graph).stop(id)?;
         self.inner.jobs.cancel_tasks(&tasks, "request");
-        for task in tasks {
+        for task in &tasks {
             self.inner.computer.close(&task.to_string());
-            if let Some(active) = state.active.get_mut(&task) {
+            if let Some(active) = state.active.get_mut(task) {
                 active.asking = false;
                 active.cancelled.store(true, Ordering::Release);
             }
         }
-        drop(state);
-        self.get(id)
+        Ok(tasks)
     }
 
     pub fn shutdown(&self) {

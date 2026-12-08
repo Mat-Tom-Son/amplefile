@@ -101,6 +101,7 @@ struct Active {
     cancel: Arc<AtomicBool>,
     turn: Option<Uuid>,
     interrupted: bool,
+    stopped_tasks: BTreeSet<Uuid>,
 }
 struct ChatCheckpoints {
     folder: ConnectedFolder,
@@ -460,12 +461,9 @@ impl Automations {
         // The new durable grant revokes the old one. The run keeps its original
         // folder leases until its children and any in-progress hop have drained.
         if let Some(prior) = prior
-            && let Some(active) = state.active.get(&prior)
+            && let Some(active) = state.active.get_mut(&prior)
         {
-            active.cancel.store(true, Ordering::Release);
-            if let Some(task) = active.turn {
-                let _ = self.inner.engine.stop(task);
-            }
+            self.stop_active(active)?;
             state = self
                 .inner
                 .drained
@@ -490,16 +488,8 @@ impl Automations {
         self.save(&next)?;
         state.file = next;
         state.watch.remove(id);
-        let mut tasks = Vec::new();
-        for active in state.active.values().filter(|a| a.automation == id) {
-            active.cancel.store(true, Ordering::Release);
-            if let Some(task) = active.turn {
-                tasks.push(task);
-            }
-        }
-        drop(state);
-        for task in tasks {
-            self.inner.engine.stop(task)?;
+        for active in state.active.values_mut().filter(|a| a.automation == id) {
+            self.stop_active(active)?;
         }
         Ok(result)
     }
@@ -659,6 +649,7 @@ impl Automations {
                 cancel: cancel.clone(),
                 turn: None,
                 interrupted: false,
+                stopped_tasks: BTreeSet::new(),
             },
         );
         for w in state.watch.values_mut() {
@@ -717,6 +708,9 @@ impl Automations {
             self.exact(&current)?;
             self.append(hop.clone())?;
             let result = self.step(ctx, step, &mut created, cancel, &mut hop);
+            if let Some(active) = lock(&self.inner.state).active.get_mut(run) {
+                active.turn = None;
+            }
             match &result {
                 Ok(()) => {
                     hop["outcome"] = "succeeded".into();
@@ -871,9 +865,13 @@ impl Automations {
                 }
                 hop["taskId"] = json!(task);
                 hop["conversationId"] = json!(chat);
+                let run = field(ctx, "runId")?;
                 let checkpoints = loop {
-                    if cancel.load(Ordering::Acquire) {
-                        let _ = self.inner.engine.stop(task);
+                    if cancel.load(Ordering::Acquire)
+                        && let Some(active) = lock(&self.inner.state).active.get_mut(run)
+                        && active.stopped_tasks.is_empty()
+                    {
+                        let _ = self.stop_active(active);
                     }
                     let turn = self.inner.engine.get(task)?;
                     if turn.status.is_terminal() {
@@ -995,6 +993,12 @@ impl Automations {
             Ok(true) if r["outcome"] == "succeeded" => r["partial"] = true.into(),
             Ok(_) => {}
         }
+        if r["outcome"] == "stopped"
+            && let Some(active) = state.active.get(run)
+            && !active.stopped_tasks.is_empty()
+        {
+            r["stoppedHopTaskIds"] = json!(active.stopped_tasks);
+        }
         let id = r["automationId"].as_str().unwrap_or_default().to_owned();
         let _ = self.append(r);
         if let Ok(row) = record_mut(&mut state.file, &id)
@@ -1017,24 +1021,25 @@ impl Automations {
             .ok_or_else(not_found)
     }
     pub fn stop(&self, _receipt: Uuid, _surface: &str, run: &str) -> io::Result<Value> {
-        let state = lock(&self.inner.state);
-        if let Some(active) = state.active.get(run) {
-            active.cancel.store(true, Ordering::Release);
-            if let Some(task) = active.turn {
-                self.inner.engine.stop(task)?;
-            }
+        let mut state = lock(&self.inner.state);
+        if let Some(active) = state.active.get_mut(run) {
+            self.stop_active(active)?;
         }
         drop(state);
         self.run_status(run)
     }
+    fn stop_active(&self, active: &mut Active) -> io::Result<()> {
+        active.cancel.store(true, Ordering::Release);
+        if let Some(task) = active.turn {
+            active.stopped_tasks.extend(self.inner.engine.stop_tasks(task)?);
+        }
+        Ok(())
+    }
     pub fn shutdown(&self) {
         let mut state = lock(&self.inner.state);
         state.quitting = true;
-        for active in state.active.values() {
-            active.cancel.store(true, Ordering::Release);
-            if let Some(task) = active.turn {
-                let _ = self.inner.engine.stop(task);
-            }
+        for active in state.active.values_mut() {
+            let _ = self.stop_active(active);
         }
         drop(
             self.inner
@@ -1068,10 +1073,7 @@ impl Automations {
         let State { file, watch, active, .. } = st;
         for run in active.values_mut() {
             run.interrupted = true;
-            run.cancel.store(true, Ordering::Release);
-            if let Some(task) = run.turn {
-                let _ = self.inner.engine.stop(task);
-            }
+            let _ = self.stop_active(run);
         }
         for row in file["automations"].as_array().into_iter().flatten() {
             let declaration = &row["declaration"];
@@ -1337,13 +1339,10 @@ impl Automations {
     ) -> io::Result<T> {
         let mut st = lock(&self.inner.state);
         let outcome = effect()?;
-        let stopped = st.active.iter()
+        let stopped = st.active.iter_mut()
             .filter(|(_, active)| active.folders.contains(id))
             .map(|(run, active)| {
-                active.cancel.store(true, Ordering::Release);
-                if let Some(task) = active.turn {
-                    let _ = self.inner.engine.stop(task);
-                }
+                let _ = self.stop_active(active);
                 run.clone()
             })
             .collect::<Vec<_>>();

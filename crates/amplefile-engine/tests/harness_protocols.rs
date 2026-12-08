@@ -2580,8 +2580,20 @@ fn automation_suite() {
     assert!(!svc.has_unsettled_work(&a.id));
     let another = svc.run(Uuid::new_v4(), "cli", id).unwrap();
     let held = another["runId"].as_str().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let active_task = loop {
+        if let Some(turn) = e.list(None).unwrap().into_iter().find(|turn| {
+            turn.status == TurnStatus::Running && turn.request.prompt == "wait" && turn.reply == "Hel"
+        }) {
+            break turn.request.id;
+        }
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(15));
+    };
     svc.stop(Uuid::new_v4(), "cli", held).unwrap();
-    assert_eq!(settled(&svc, held)["outcome"], "stopped");
+    let stopped = settled(&svc, held);
+    assert_eq!(stopped["outcome"], "stopped");
+    assert_eq!(stopped["stoppedHopTaskIds"], json!([active_task]));
     let receipts = svc.receipts(Some(id)).unwrap();
     for step in ["deliver", "notify"] {
         let entries = receipts.iter().filter(|r| r["runId"] == held && r["scope"] == "hop" && r["hopId"] == step)
