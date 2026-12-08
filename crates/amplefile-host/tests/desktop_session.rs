@@ -23,7 +23,21 @@ fn start(
     home: &Path,
     data: &Path,
 ) -> io::Result<(Session, HostClient, HostClient)> {
-    let child = Command::new(env!("CARGO_BIN_EXE_amplefile-engine"))
+    spawn_engine(
+        Command::new(env!("CARGO_BIN_EXE_amplefile-engine")),
+        profile,
+        home,
+        data,
+    )
+}
+
+fn spawn_engine(
+    mut command: Command,
+    profile: &Path,
+    home: &Path,
+    data: &Path,
+) -> io::Result<(Session, HostClient, HostClient)> {
+    let child = command
         .arg("--state-root")
         .arg(profile)
         .env("HOME", home)
@@ -1229,5 +1243,149 @@ fn window_undo_redo_preserves_exact_plain_and_connected_items() -> io::Result<()
     assert!(f["id"].is_string());
     win.shutdown()?;
     assert!(child.child.wait()?.success());
+    Ok(())
+}
+
+#[test]
+fn file_version_restore_and_undo_wait_for_work_and_consume_tokens() -> io::Result<()> {
+    use amplefile_engine::{Harness, TurnRequest, TurnStatus};
+    use std::os::unix::fs::PermissionsExt;
+
+    let scratch = tempfile::tempdir()?;
+    let home = scratch.path().join("home");
+    let state = scratch.path().join("state");
+    let data = home.join("data");
+    let folder = home.join("Notes");
+    let bin = home.join("bin");
+    fs::create_dir_all(&folder)?;
+    fs::create_dir_all(&bin)?;
+    let harness = bin.join("claude");
+    // A local protocol peer holds the accepted turn until the Engine sends Stop.
+    fs::write(
+        &harness,
+        r#"#!/bin/sh
+case "${1:-}" in
+    auth) printf '{"loggedIn":true}\n'; exit ;;
+    --version) printf 'test\n'; exit ;;
+esac
+while IFS= read -r line; do
+    case "$line" in
+        *'"request_id":"amplefile-permission-bypassPermissions"'*)
+            printf '{"type":"control_response","response":{"request_id":"amplefile-permission-bypassPermissions","subtype":"success"}}\n' ;;
+        *'"type":"user"'*) : > "$HOME/worker-ready" ;;
+        *'amplefile-stop'*) exit ;;
+    esac
+done
+"#,
+    )?;
+    fs::set_permissions(&harness, fs::Permissions::from_mode(0o700))?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_amplefile-engine"));
+    command.env("CLAUDE_CONFIG_DIR", home.join(".claude")).env(
+        "PATH",
+        std::env::join_paths([bin.as_path(), Path::new("/usr/bin")]).unwrap(),
+    );
+    let (_engine, window, _) = spawn_engine(command, &state, &home, &data)?;
+    let registration = window.register(Uuid::new_v4(), &folder, Surface::MainWindow)?;
+    let folder_id = registration["id"].as_str().unwrap();
+    let path = Path::new("example.txt");
+    let file = folder.join(path);
+    fs::write(&file, "Saved text\n")?;
+    act(
+        &window,
+        folder_id,
+        FolderAct::History(HistoryAct::Save(Some("Saved version".into()))),
+    )?;
+    let versions = act(
+        &window,
+        folder_id,
+        FolderAct::History(HistoryAct::Versions {
+            path: path.to_owned(),
+            page: Page::default(),
+        }),
+    )?;
+    let saved = versions["versions"][0]["hashSha256"].as_str().unwrap();
+    fs::write(&file, "Current text\n")?;
+    let restore = || {
+        window.window_action(WindowAction::RestoreHistory {
+            folder: folder_id.to_owned(),
+            version: saved.to_owned(),
+            path: Some(path.to_owned()),
+        })
+    };
+    let reverse = |token| window.window_action(WindowAction::ReverseFileChange { token });
+    let token = |response: &Value| {
+        Uuid::parse_str(response["fileUndo"]["token"].as_str().unwrap()).unwrap()
+    };
+    let assert_busy = |error: io::Error| {
+        assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+        assert_eq!(
+            error.to_string(),
+            "This Connected Folder has unfinished work."
+        );
+    };
+    let start_worker = || -> io::Result<Uuid> {
+        let marker = home.join("worker-ready");
+        if marker.exists() {
+            fs::remove_file(&marker)?;
+        }
+        let id = Uuid::new_v4();
+        window.start_worker(
+            TurnRequest {
+                id,
+                chat_id: id.to_string(),
+                cwd: folder.clone(),
+                harness: Harness::ClaudeCode,
+                prompt: "Hold this turn for the restore test".into(),
+                model: Some("sonnet".into()),
+            },
+            folder_id,
+        )?;
+        wait_for_worker_state(|| {
+            let status = window.get(id)?;
+            assert_eq!(status.status, TurnStatus::Running, "{:?}", status.error);
+            Ok(marker.exists())
+        })?;
+        Ok(id)
+    };
+    let stop_worker = |id| -> io::Result<()> {
+        window.stop(id)?;
+        wait_for_worker_state(|| Ok(window.get(id)?.status == TurnStatus::Stopped))
+    };
+
+    let worker = start_worker()?;
+    assert_busy(restore().unwrap_err());
+    assert_eq!(fs::read_to_string(&file)?, "Current text\n");
+    stop_worker(worker)?;
+
+    let original = token(&restore()?);
+    assert_eq!(fs::read_to_string(&file)?, "Saved text\n");
+    let worker = start_worker()?;
+    let retry = reverse(original)?;
+    assert_eq!(retry["completed"], 0);
+    assert_eq!(retry["retry"], true);
+    assert_eq!(retry["error"], "This Connected Folder has unfinished work.");
+    let replacement = token(&retry);
+    assert_ne!(original, replacement);
+    assert!(reverse(original).is_err());
+    assert_eq!(fs::read_to_string(&file)?, "Saved text\n");
+    stop_worker(worker)?;
+
+    assert_eq!(reverse(replacement)?["completed"], 1);
+    assert!(reverse(replacement).is_err());
+    assert_eq!(fs::read_to_string(&file)?, "Current text\n");
+    Ok(())
+}
+
+fn wait_for_worker_state(mut ready: impl FnMut() -> io::Result<bool>) -> io::Result<()> {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !ready()? {
+        if Instant::now() >= deadline {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "Test Worker did not change state",
+            ));
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
     Ok(())
 }
