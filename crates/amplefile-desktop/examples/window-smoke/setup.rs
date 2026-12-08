@@ -69,8 +69,11 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     let second = &windows[1];
     xd(&["windowactivate", "--sync", first])?;
     #[cfg(target_os = "linux")]
-    let first_refresh =
-        accessibility.find_when(atspi::Role::Button, "Refresh", atspi::in_active_window)?;
+    let first_files = accessibility.find_when(
+        atspi::Role::ListBox,
+        "Setup Workshop contents",
+        atspi::in_active_window,
+    )?;
     #[cfg(target_os = "linux")]
     activate(atspi::Role::Button, "Connect This Folder")?;
     #[cfg(not(target_os = "linux"))]
@@ -95,12 +98,12 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     xd(&["windowactivate", "--sync", second])?;
     #[cfg(target_os = "linux")]
     {
-        accessibility
-            .find_when(atspi::Role::Button, "Refresh", |proxy| {
-                Ok(proxy.path().as_str() != first_refresh.path.as_str()
-                    && atspi::in_active_window(proxy)?)
-            })?
-            .activate(&accessibility.bus)?;
+        accessibility.find_when(atspi::Role::ListBox, "Setup Workshop contents", |proxy| {
+            Ok(proxy.path().as_str() != first_files.path.as_str()
+                && atspi::in_active_window(proxy)?)
+        })?;
+        activate(atspi::Role::MenuItem, "File")?;
+        activate(atspi::Role::MenuItem, "Refresh")?;
         activate(atspi::Role::Button, "Set Up for Me")?;
     }
     #[cfg(not(target_os = "linux"))]
@@ -130,8 +133,8 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     xd(&["windowactivate", "--sync", first])?;
     #[cfg(target_os = "linux")]
     {
-        accessibility.find_when(atspi::Role::Button, "Refresh", |proxy| {
-            Ok(proxy.path().as_str() == first_refresh.path.as_str()
+        accessibility.find_when(atspi::Role::ListBox, "Setup Workshop contents", |proxy| {
+            Ok(proxy.path().as_str() == first_files.path.as_str()
                 && atspi::in_active_window(proxy)?)
         })?;
         accessibility.find_when(
