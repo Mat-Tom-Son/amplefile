@@ -1,0 +1,43 @@
+#!/usr/bin/python3
+"""Minimal Pi RPC server for CLI tests. Each held prompt settles on a test marker."""
+import json
+import os
+from pathlib import Path
+import sys
+import threading
+
+gates = Path(os.environ["AMPLEFILE_TEST_PI_GATES"])
+output_lock = threading.Lock()
+stopped = threading.Event()
+
+
+def emit(value):
+    with output_lock:
+        print(json.dumps(value), flush=True)
+
+
+def complete(message):
+    for gate in ("parent", "child", "automation"):
+        if f"Hold {gate}." in message:
+            (gates / f"{gate}.started").touch()
+            while not (gates / f"{gate}.release").exists():
+                if stopped.wait(0.01):
+                    return
+    emit({"type": "agent_end", "messages": [
+        {"role": "assistant", "content": [{"type": "text", "text": "Fixture completed."}]}
+    ]})
+    emit({"type": "agent_settled"})
+
+
+for line in sys.stdin:
+    request = json.loads(line)
+    method = request["type"]
+    data = {}
+    if method == "get_available_models":
+        data = {"models": [{"id": "model", "provider": "test"}]}
+    emit({"type": "response", "id": request["id"], "success": True, "data": data})
+    if method == "prompt":
+        threading.Thread(target=complete, args=(request["message"],), daemon=True).start()
+    if method == "abort":
+        stopped.set()
+        emit({"type": "agent_settled", "aborted": True})

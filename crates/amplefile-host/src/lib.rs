@@ -21,7 +21,7 @@ pub use window::WindowAction;
 mod wire;
 pub use folder_act::{FolderAct, folder_ref};
 mod command_line;
-pub use command_line::SKILL as OUTSIDE_AGENT_SKILL;
+pub use command_line::outside_agent_skill;
 mod computer_control;
 pub mod folder_setup;
 mod pictures;
@@ -114,14 +114,19 @@ impl Endpoint {
 
 #[derive(Clone)]
 pub struct HostClient {
-    parent: Option<Uuid>,
+    parent: Option<String>,
+    receipt_warning: Option<fn()>,
     socket: PathBuf,
     token: String,
 }
 impl HostClient {
     /// Attribute subsequent CLI acts to the explicitly named turn.
-    pub fn with_parent(mut self, parent: Option<Uuid>) -> Self {
+    pub fn with_parent(mut self, parent: Option<String>) -> Self {
         self.parent = parent;
+        self
+    }
+    pub fn with_receipt_warning(mut self, handler: fn()) -> Self {
+        self.receipt_warning = Some(handler);
         self
     }
     /// Attach to a running interactive session. Read-only CLI commands need no session.
@@ -143,6 +148,7 @@ impl HostClient {
             socket: Endpoint::for_root(root)?.socket,
             token: token.to_owned(),
             parent: None,
+            receipt_warning: None,
         })
     }
     fn attach(root: &Path, name: &str) -> io::Result<Self> {
@@ -157,6 +163,7 @@ impl HostClient {
             socket: endpoint.socket,
             token,
             parent: None,
+            receipt_warning: None,
         })
     }
     /// File windows are disposable on Linux. The Engine keeps an explicitly
@@ -232,7 +239,13 @@ impl HostClient {
                 command,
             },
         )?;
-        wire::read::<Response>(&mut stream)?.into_result()
+        let response = wire::read::<Response>(&mut stream)?;
+        if matches!(response, Response::ValueWithReceiptWarning(_))
+            && let Some(handler) = self.receipt_warning
+        {
+            handler();
+        }
+        response.into_result()
     }
     pub fn harness_updates(
         &self,
@@ -367,7 +380,7 @@ impl HostClient {
         reader: Option<&str>,
     ) -> io::Result<serde_json::Value> {
         self.call(Command::Conversation {
-            parent: self.parent,
+            parent: self.parent.clone(),
             reader: reader.map(str::to_owned),
             id,
             selector: folder.map(str::to_owned),
@@ -382,7 +395,7 @@ impl HostClient {
         op: amplefile_engine::EngineOperation,
     ) -> io::Result<serde_json::Value> {
         self.call(Command::EngineOperation {
-            parent: self.parent,
+            parent: self.parent.clone(),
             id,
             selector: selector.map(str::to_owned),
             op,
@@ -408,7 +421,12 @@ impl HostClient {
         act: ManagementAct,
         surface: Surface,
     ) -> io::Result<serde_json::Value> {
-        self.call(Command::Management { id, act, surface, parent: self.parent })
+        self.call(Command::Management {
+            id,
+            act,
+            surface,
+            parent: self.parent.clone(),
+        })
     }
     pub fn request_read(
         &self,
@@ -440,7 +458,7 @@ impl HostClient {
         act: FolderAct,
         surface: Surface,
     ) -> io::Result<serde_json::Value> {
-        self.act_for(id, selector, act, surface, None)
+        self.call_folder_act(id, selector, act, surface, self.parent.clone())
     }
     pub fn act_for(
         &self,
@@ -449,6 +467,16 @@ impl HostClient {
         act: FolderAct,
         surface: Surface,
         parent: Option<Uuid>,
+    ) -> io::Result<serde_json::Value> {
+        self.call_folder_act(id, selector, act, surface, parent.map(|id| id.to_string()))
+    }
+    fn call_folder_act(
+        &self,
+        id: Uuid,
+        selector: &str,
+        act: FolderAct,
+        surface: Surface,
+        parent: Option<String>,
     ) -> io::Result<serde_json::Value> {
         self.call(Command::FolderAct {
             parent,
@@ -492,14 +520,17 @@ impl HostClient {
         surface: Surface,
     ) -> io::Result<serde_json::Value> {
         self.call(Command::Register {
-            parent: self.parent,
+            parent: self.parent.clone(),
             id,
             folder: folder.to_owned(),
             surface,
         })
     }
-    pub fn receipt(&self, id: Uuid, target: Uuid) -> io::Result<serde_json::Value> {
-        self.call(Command::Receipt { id, target })
+    pub fn receipt(&self, id: Uuid, target: impl ToString) -> io::Result<serde_json::Value> {
+        self.call(Command::Receipt {
+            id,
+            target: target.to_string(),
+        })
     }
     pub fn stop_from(
         &self,
@@ -581,7 +612,12 @@ impl Server {
             Command::AnswerInteraction{turn,interaction,answers}=>Response::from_result(self.engine.answer_interaction(turn,&interaction,answers)),
             Command::ChildChats{folders}=>Response::from_result(self.engine.child_chats(&folders)),
             Command::ListAgent=>Response::from_result(self.engine.list(None).map(|all|all.into_iter().filter(|r|r.is_agent).collect::<Vec<_>>())),
-            Command::Conversation{id,selector,act,surface,reader,parent}=>self.perform_attributed(id,act.name(selector.is_none()),surface,parent,||{
+            Command::Conversation{id,selector,mut act,surface,reader,parent}=>self.perform_attributed(id,act.name(selector.is_none()),surface,parent.as_deref().or(reader.as_deref()),|task|{
+                match &mut act {
+                    ConversationAct::Send { parent, .. } if task.is_some() => *parent = task,
+                    ConversationAct::Copy { agent_parent, .. } if task.is_some() => *agent_parent = task,
+                    _ => {}
+                }
                 let reg=amplefile_core::Registry::load(&self.root)?;
                 let folder=selector.as_deref().map(|s|reg.select(s)).transpose()?;
                 let child = match &act {
@@ -590,8 +626,8 @@ impl Server {
                     _ => None,
                 };
                 let data = self.conversation(id,folder,act,surface)?;
-                if let (Some(reader), Some((child, result))) = (reader, child) {
-                    self.engine.note_child_read(&reader, &child, result)?;
+                if let (Some(task), Some((child, result))) = (task, child) {
+                    self.engine.note_child_read(&task.to_string(), &child, result)?;
                 }
                 Ok(data)
             }),
@@ -601,7 +637,7 @@ impl Server {
                 }
                 self.perform_for(id, &format!("harness.{name}"), Surface::System, Some(task), ||self.engine.harness_tool(task,id,name,arguments))
             }
-            Command::Management{id,surface,act,parent}=>self.perform_attributed(id,act.name(),surface,parent,||self.management(id,surface,act)),
+            Command::Management{id,surface,act,parent}=>self.perform_attributed(id,act.name(),surface,parent.as_deref(),|_|self.management(id,surface,act)),
             Command::Requests{id,cwd,target}=>self.perform(id,if target.is_some(){"requests.show"}else{"requests.list"},Surface::Cli,||self.request_read(&cwd,target.as_deref())),
             Command::HarnessUpdates{refresh} => Response::from_result(Ok(self.engine.harness_updates(refresh))),
             Command::HarnessSetupStates => Response::from_result(Ok(amplefile_engine::Harness::ALL.into_iter().filter_map(|h| self.engine.setup_state(h).map(|s|(h,s))).collect::<Vec<_>>())),
@@ -638,13 +674,12 @@ impl Server {
             Command::SetModelReasoning{id,scope,chat,expected,level}=>self.perform(id,"connected-folders.worker.reasoning",Surface::MainWindow,||self.engine.set_reasoning(&scope,chat.as_deref(),Some(&expected),&level).map(|_| ())),
             Command::ActiveTasks { folder_id } => Response::from_result(self.active_tasks(&folder_id)),
             Command::Probe{harness}=>Response::from_result(Ok(self.engine.probe(harness))),
-            Command::FolderAct {id,selector,act,surface,parent} => self.perform_attributed(id,act.name(),surface,parent,|| {
-                if let Some(task)=parent { self.engine.require_agent_parent(task)?; }
-                self.folder_act(id,selector,act,parent)
+            Command::FolderAct {id,selector,act,surface,parent} => self.perform_attributed(id,act.name(),surface,parent.as_deref(),|task| {
+                self.folder_act(id,selector,act,task)
             }),
             Command::EngineOperation { id, selector, op, parent } => self.perform_attributed(
-                id, op.name(), Surface::Cli, parent,
-                || self.engine_operation(id, selector.as_deref(), op)
+                id, op.name(), Surface::Cli, parent.as_deref(),
+                |_| self.engine_operation(id, selector.as_deref(), op)
             ),
             Command::FolderSuggestions{folder,path}=>Response::from_result(self.begin_suggestions(folder,path)),
             Command::PollFolderSuggestions{reader,leave}=>Response::from_result(self.poll_suggestions(reader,leave)),
@@ -657,14 +692,14 @@ impl Server {
             Command::List{chat_id}=>Response::from_result(self.engine.list(chat_id.as_deref())),
             Command::Stop{id,receipt_id,surface}=>self.perform(receipt_id,"chat.abort",surface,||self.engine.stop(id)),
             Command::Start{request,surface,expected,attachments}=>self.perform(request.id,"chat.send",surface,||self.start(request,expected.as_deref(),surface,None,&attachments)),
-            Command::Register{id,folder,surface,parent}=>self.perform_attributed(id,"connected-folders.register",surface,parent,||{
+            Command::Register{id,folder,surface,parent}=>self.perform_attributed(id,"connected-folders.register",surface,parent.as_deref(),|_|{
                 let _fence=self.work_fence.write().map_err(|_|io::Error::other("Active work reservation unavailable"))?;
                 let (folder,new_identity)=amplefile_core::Registry::connect_with_identity(&self.root,&folder)?;
                 if new_identity && matches!(surface, Surface::MainWindow) {folder_setup::offer(&self.root,&folder.id)?;}
                 Ok(serde_json::json!({"id":folder.id,"name":folder.name,"connectedFolderRoot":folder.root}))
             }),
             Command::Receipt{id,target}=>self.perform(id,"receipts.show",Surface::Cli,||{
-                Ok(self.ledger.lock().map_err(|_|io::Error::other("Receipt journal unavailable"))?.lookup(target))
+                Ok(self.ledger.lock().map_err(|_|io::Error::other("Receipt journal unavailable"))?.lookup(&target))
             }),
             Command::Shutdown=>{
                 self.quitting.store(true,Ordering::Release);
@@ -728,31 +763,15 @@ impl Server {
         parent: Option<Uuid>,
         effect: impl FnOnce() -> io::Result<T>,
     ) -> Response {
-        let journal = || {
-            self.ledger
-                .lock()
-                .map_err(|_| io::Error::other("Receipt journal unavailable"))
-        };
-        let result = (|| {
-            journal()?.begin(id, name, surface.label(), parent)?;
-            let result =
-                effect().and_then(|data| serde_json::to_value(data).map_err(io::Error::other));
-            let error = result.as_ref().err().map(|e| match e.kind() {
-                io::ErrorKind::AlreadyExists | io::ErrorKind::WouldBlock => "conflict",
-                io::ErrorKind::NotFound => "notFound",
-                io::ErrorKind::InvalidInput => "usage",
-                _ => "unavailable",
-            });
-            journal()?.end(id, name, surface.label(), error, result.as_ref().ok())?;
-            result
-        })();
-        let mut response = Response::from_result(result);
-        if let Response::Error { receipt_id, .. } = &mut response
-            && self.ledger.lock().is_ok_and(|ledger| ledger.contains(id))
-        {
-            *receipt_id = Some(id);
-        }
-        response
+        ledger::perform(
+            &self.ledger,
+            id,
+            name,
+            surface,
+            parent.map(|id| id.to_string()).as_deref(),
+            |_| true,
+            |_| effect(),
+        )
     }
     fn start(
         &self,

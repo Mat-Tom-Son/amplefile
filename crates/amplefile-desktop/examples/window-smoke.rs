@@ -645,15 +645,26 @@ fn scenario(evidence: &Path) -> Result<()> {
     capture(&settings, evidence, "settings-command-line.png")?;
     click_label(&settings, evidence, &["Add", "to", "Terminal"], None)?;
     wait_until(
-        || host_home.join(".local/bin/amplefile").is_file(),
+        || host_home.join(".local/bin/amplefile-native").is_file(),
         "Install Command",
     )?;
     thread::sleep(Duration::from_millis(180));
+    fs::create_dir_all(host_home.join(".codex/skills/amplefile"))?;
+    let released_skill = host_home.join(".codex/skills/amplefile/SKILL.md");
+    fs::write(&released_skill, "---\nname: amplefile\n---\nReleased Skill")?;
     click_label(&settings, evidence, &["Codex"], Some(798))?;
     wait_until(
-        || host_home.join(".codex/skills/amplefile/SKILL.md").is_file(),
+        || {
+            host_home
+                .join(".codex/skills/amplefile-native/SKILL.md")
+                .is_file()
+        },
         "install outside-agent Codex Skill",
     )?;
+    assert_eq!(
+        fs::read_to_string(released_skill)?,
+        "---\nname: amplefile\n---\nReleased Skill"
+    );
     capture(&settings, evidence, "settings-installed.png")?;
     // Keyboard focus stays on the chosen page when a setup button is clicked.
     page_tab(&["Search"])?;

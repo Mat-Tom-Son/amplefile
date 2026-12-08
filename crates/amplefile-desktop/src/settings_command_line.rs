@@ -9,25 +9,26 @@ impl Settings {
             });
         }
         let installed = self.data["installed"] == true;
-        let path = self.data["commandPath"].as_str().unwrap_or("amplefile");
+        let command = self.data["command"].as_str().unwrap_or("amplefile-native");
+        let path = self.data["commandPath"].as_str().unwrap_or(command);
         let packaged = self.data["packagedCommand"].as_str();
-        let mut terminal = row().child(
-            div().flex_1().child(
-                packaged
-                    .and_then(|p| Path::new(p).file_name()?.to_str())
-                    .unwrap_or("amplefile")
-                    .to_owned(),
-            ),
-        );
-        if installed {
-            terminal = terminal.child(note("Added")).child(
-                settings_action("remove-command", "Remove")
-                    .disabled(self.busy)
-                    .on_click(cx.listener(|s, _, _, cx| {
-                        s.act(ManagementAct::RemoveCommandLine { target: None }, cx)
-                    })),
-            );
-        } else if packaged.is_none() {
+        let skill_text = self.data["skillText"].as_str().unwrap_or_default();
+        let mut terminal = row().child(div().flex_1().child(command.to_owned()));
+        if installed || self.data["legacyLink"].is_string() {
+            terminal = terminal
+                .child(note(if installed {
+                    "Added"
+                } else {
+                    "Old Terminal Link"
+                }))
+                .child(
+                    settings_action("remove-command", "Remove")
+                        .disabled(self.busy)
+                        .on_click(cx.listener(|s, _, _, cx| {
+                            s.act(ManagementAct::RemoveCommandLine { target: None }, cx)
+                        })),
+                );
+        } else if packaged.is_none() && self.data["binary"].is_string() {
             terminal = terminal.child(
                 settings_action("install-command", "Add to Terminal")
                     .disabled(self.busy)
@@ -47,9 +48,14 @@ impl Settings {
                 })),
         );
         if installed && self.data["onPath"] == false {
-            panel = panel.child(note(
-                "Add the command’s directory to your PATH to use amplefile in Terminal.",
-            ));
+            panel = panel.child(note(format!(
+                "Add the command’s directory to your PATH to use {command} in Terminal."
+            )));
+        }
+        for key in ["shadowWarning", "setupMessage"] {
+            if let Some(message) = self.data[key].as_str() {
+                panel = panel.child(note(message.to_owned()));
+            }
         }
         panel = panel.child(settings_heading("AI Agents"));
         let mut agents = settings_card().p_3().gap_2();
@@ -60,8 +66,8 @@ impl Settings {
             let skill = &self.data["skills"][id];
             let status = skill["installed"].as_str().unwrap_or("none");
             let mut line = row().child(div().flex_1().child(label));
-            if status == "current" {
-                line = line.child(note("Skill Added")).child(
+            if matches!(status, "current" | "outdated") {
+                line = line.child(
                     settings_action(("remove-skill", i), "Remove")
                         .disabled(self.busy)
                         .on_click(cx.listener(move |s, _, _, cx| {
@@ -73,9 +79,14 @@ impl Settings {
                             )
                         })),
                 );
+            }
+            if status == "current" {
+                line = line.child(note("Skill Added"));
             } else if status == "occupied" {
                 line = line.child(note("The Skill location is occupied."));
-            } else {
+            } else if skill["available"] == false {
+                line = line.child(note("Not Installed"));
+            } else if !skill_text.is_empty() {
                 line = line.child(
                     settings_action(
                         ("install-skill", i),
@@ -111,17 +122,22 @@ impl Settings {
                                 "Show Skill"
                             },
                         )
+                        .disabled(skill_text.is_empty())
                         .on_click(cx.listener(|s, _, _, cx| {
                             s.show_outside_skill = !s.show_outside_skill;
                             cx.notify()
                         })),
                     )
                     .child(
-                        settings_action("copy-outside-skill", "Copy Skill").on_click(|_, _, cx| {
-                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(
-                                amplefile_host::OUTSIDE_AGENT_SKILL.into(),
-                            ))
-                        }),
+                        settings_action("copy-outside-skill", "Copy Skill")
+                            .disabled(skill_text.is_empty())
+                            .on_click(cx.listener(|s, _, _, cx| {
+                                if let Some(text) = s.data["skillText"].as_str() {
+                                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+                                        text.to_owned(),
+                                    ));
+                                }
+                            })),
                     ),
             )
             .child(note(
@@ -129,7 +145,7 @@ impl Settings {
             ));
         panel = panel.child(agents);
         if self.show_outside_skill {
-            panel = panel.child(div().p_2().child(amplefile_host::OUTSIDE_AGENT_SKILL));
+            panel = panel.child(div().p_2().child(skill_text.to_owned()));
         }
         panel
     }

@@ -18,7 +18,8 @@ use uuid::Uuid;
 
 #[derive(Parser)]
 #[command(
-    name = "amplefile",
+    name = "amplefile-native",
+    bin_name = "amplefile-native",
     disable_help_subcommand = true,
     about = "Work with files, Connected Folders, and Worker Chats in AmpleFile."
 )]
@@ -101,7 +102,7 @@ struct OptionalScope {
 }
 #[derive(Args)]
 struct ReceiptId {
-    #[arg(long)]
+    #[arg(long, value_parser = request_id)]
     request_id: Option<Uuid>,
 }
 impl ReceiptId {
@@ -112,7 +113,7 @@ impl ReceiptId {
 #[derive(Args)]
 struct Scoped {
     #[arg(long)]
-    parent_task: Option<Uuid>,
+    parent_task: Option<String>,
     #[arg(long)]
     connected_folder: String,
     #[command(flatten)]
@@ -124,7 +125,7 @@ enum ConnectedFolders {
     Appearance(Appearance),
     Create {
         #[arg(long)]
-        parent_task: Option<Uuid>,
+        parent_task: Option<String>,
         #[arg(long)]
         name: String,
         #[command(flatten)]
@@ -145,7 +146,7 @@ enum ConnectedFolders {
     List(OptionalScope),
     Register {
         #[arg(long)]
-        parent_task: Option<Uuid>,
+        parent_task: Option<String>,
         #[arg(long)]
         path: PathBuf,
         #[command(flatten)]
@@ -343,12 +344,35 @@ enum Requests {
 #[derive(Subcommand)]
 enum Receipts {
     Show {
-        #[arg(long)]
-        id: Uuid,
+        #[arg(long, value_parser = receipt_lookup_id)]
+        id: String,
         #[command(flatten)]
         receipt: ReceiptId,
     },
 }
+
+fn request_id(value: &str) -> Result<Uuid, &'static str> {
+    value.trim().parse().map_err(|_| "Provide a UUID.")
+}
+
+fn receipt_lookup_id(value: &str) -> Result<String, &'static str> {
+    let value = value.trim();
+    if let Ok(id) = request_id(value) {
+        return Ok(id.to_string());
+    }
+    if value.len() <= 256
+        && !value.chars().any(char::is_control)
+        && let Some((prefix @ ("settings" | "work-ui"), suffix)) = value.split_once(':')
+        && !suffix.is_empty()
+    {
+        return Ok(match request_id(suffix) {
+            Ok(id) => format!("{prefix}:{id}"),
+            Err(_) => value.to_owned(),
+        });
+    }
+    Err("Provide a UUID or a Settings or Work UI receipt id of up to 256 bytes.")
+}
+
 #[derive(Subcommand)]
 enum HarnessAction {
     Probe {
@@ -365,13 +389,19 @@ fn profile() -> io::Result<PathBuf> {
         .map_or_else(amplefile_core::state_root, std::path::absolute)
 }
 fn client(root: &Path) -> io::Result<HostClient> {
-    HostClient::connect_cli(root).map_err(|e| match e.kind() {
-        io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused => io::Error::new(
-            io::ErrorKind::NotConnected,
-            "Open AmpleFile to use this command.",
-        ),
-        _ => e,
-    })
+    HostClient::connect_cli(root)
+        .map(|host| {
+            host.with_receipt_warning(|| {
+                eprintln!("AmpleFile: warning: the act outcome receipt could not be recorded.");
+            })
+        })
+        .map_err(|e| match e.kind() {
+            io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused => io::Error::new(
+                io::ErrorKind::NotConnected,
+                "Open AmpleFile to use this command.",
+            ),
+            _ => e,
+        })
 }
 struct Output {
     exit_code: ExitCode,
@@ -454,12 +484,29 @@ fn read(command: &'static str, root: &Path, scope: OptionalScope) -> io::Result<
 fn perform(root: &Path, scope: Scoped, act: FolderAct) -> io::Result<Output> {
     let id = scope.receipt.get();
     let name = act.name();
-    let data = client(root)?.act_for(
+    if scope.parent_task.is_some()
+        && matches!(
+            name,
+            "connected-folders.role.show"
+                | "connected-folders.worker.show"
+                | "chats.list"
+                | "history.list"
+                | "history.versions"
+                | "history.read"
+                | "history.diff"
+                | "search"
+        )
+    {
+        return Err(invalid(&format!(
+            "--parent-task cannot be used with '{}'.",
+            name.replace('.', " ")
+        )));
+    }
+    let data = client(root)?.with_parent(scope.parent_task).act(
         id,
         &scope.connected_folder,
         act,
         Surface::Cli,
-        scope.parent_task,
     )?;
     Ok(Output::act(name, id, data))
 }
@@ -479,6 +526,89 @@ fn read_prompt(path: PathBuf) -> io::Result<String> {
     }
     Ok(text)
 }
+fn collaboration_help(command: &clap::Command) -> io::Result<String> {
+    let mut text = String::from("Collaborate through AmpleFile\n\n");
+    for (group, verb, description) in [
+        (
+            "chat",
+            "report",
+            "Attach an outcome to your own task. A summary can contain up to 4 MiB and optional JSON data up to 16 MiB.",
+        ),
+        (
+            "chat",
+            "ask",
+            "Ask the person or your parent. The task waits for an answer. Use --asynchronous when independent work can continue.",
+        ),
+        (
+            "chat",
+            "answer",
+            "Give the owning Chat one answer and start one continuation when it is idle.",
+        ),
+        (
+            "chat",
+            "handoff",
+            "Send work to another Connected Folder. Named files are copied with a History restore point.",
+        ),
+        ("chat", "steer", "Redirect a running Chat."),
+        (
+            "chat",
+            "copy",
+            "Start a Chat from a copy of another Chat's settled history.",
+        ),
+        (
+            "chat",
+            "wait",
+            "Return on settlement or a pending question.",
+        ),
+        (
+            "agent",
+            "ask",
+            "Ask a question from an AmpleFile Agent turn.",
+        ),
+        (
+            "agent",
+            "answer",
+            "Answer a question the AmpleFile Agent owns.",
+        ),
+        (
+            "agent",
+            "wait",
+            "Wait for the AmpleFile Agent to settle or ask a question.",
+        ),
+        (
+            "requests",
+            "list",
+            "List durable requests above Connected Folders.",
+        ),
+        (
+            "requests",
+            "show",
+            "Read the linked work, questions and results for one request.",
+        ),
+    ] {
+        let verb = command
+            .find_subcommand(group)
+            .and_then(|group| group.find_subcommand(verb))
+            .ok_or_else(|| invalid("Unknown collaboration help topic."))?;
+        text.push_str(&verb.clone().render_usage().to_string());
+        text.push('\n');
+        text.push_str(description);
+        text.push_str("\n\n");
+    }
+    text.push_str("Example\nSend a Worker a task with 'amplefile-native chat send --connected-folder Projects --new --message \"Summarize the drafts\" --json'. Pass its task id to 'amplefile-native chat wait --connected-folder Projects --task <task-id> --json'. If it is waiting, send the answer with 'amplefile-native chat answer'. When it settles, read 'amplefile-native chat result'.\n");
+    Ok(text)
+}
+
+const RECEIPTS_HELP: &str =
+    "Choose an act's UUID before sending it, for example with id=$(uuidgen).
+Pass --request-id \"$id\" and keep it if your wait ends early.
+Use amplefile-native receipts show --id <request-id> --json to see what happened.
+An accepted receipt can still be running or awaiting a recorded outcome.
+An ok or error receipt says how it ended. A rejected receipt ran no effect.
+The journalSince field says how far back retained receipts reach.
+Retry with the same id to avoid repeating an accepted act. A replay returns
+exit code 5 and the earlier outcome. Use a new id for a new act.
+";
 fn execute(cli: Action) -> io::Result<Output> {
     let root = profile()?;
     match cli {
@@ -487,20 +617,40 @@ fn execute(cli: Action) -> io::Result<Output> {
         Action::Help { topic } => {
             let mut command = Cli::command();
             command.build();
-            let mut selected = &command;
-            for part in &topic {
-                selected = selected
-                    .find_subcommand(part)
-                    .ok_or_else(|| invalid("Unknown help topic."))?;
-            }
+            let help = if matches!(topic.as_slice(), [name] if matches!(name.as_str(), "collaborate" | "collaboration"))
+            {
+                collaboration_help(&command)?
+            } else if matches!(topic.as_slice(), [name] if name == "request-id") {
+                RECEIPTS_HELP.to_owned()
+            } else {
+                let mut selected = &command;
+                for part in &topic {
+                    selected = selected
+                        .find_subcommand(part)
+                        .ok_or_else(|| invalid("Unknown help topic."))?;
+                }
+                let mut help = selected.clone().render_long_help().to_string();
+                match topic.first().map(String::as_str) {
+                    Some("automations") => {
+                        help.push('\n');
+                        help.push_str(&management::automation_help());
+                    }
+                    Some("receipts") => {
+                        help.push('\n');
+                        help.push_str(RECEIPTS_HELP);
+                    }
+                    _ => {}
+                }
+                help
+            };
             Ok(Output::read(
                 "help",
-                json!({"product":"AmpleFile","protocolVersion":1,"topic":(!topic.is_empty()).then(||topic.join(" ")),"text":selected.clone().render_long_help().to_string()}),
+                json!({"product":"AmpleFile","protocolVersion":1,"topic":(!topic.is_empty()).then(||topic.join(" ")),"text":help}),
             ))
         }
         Action::Skill => Ok(Output::read(
             "skill",
-            json!({"text":include_str!("outside-agent.md")}),
+            json!({"text":amplefile_host::outside_agent_skill()?}),
         )),
         Action::Version => Ok(Output::read(
             "version",
@@ -849,5 +999,46 @@ fn main() -> ExitCode {
             }
         }
         Err(e) => fail(e, json_output),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn skill_examples_use_current_cli_verbs_and_flags() {
+        let mut command = Cli::command();
+        command.build();
+        for snippet in include_str!("outside-agent.md")
+            .split('`')
+            .skip(1)
+            .step_by(2)
+        {
+            let Some(recipe) = snippet.strip_prefix("{{command}} ") else {
+                continue;
+            };
+            let mut words = recipe.split_whitespace().peekable();
+            if words.next_if_eq(&"help").is_some()
+                && matches!(words.peek(), Some(&"<command>" | &"collaborate"))
+            {
+                continue;
+            }
+            let mut leaf = &command;
+            while let Some(next) = words.peek().and_then(|word| leaf.find_subcommand(word)) {
+                leaf = next;
+                words.next();
+            }
+            assert!(
+                leaf.get_name() != command.get_name(),
+                "Unknown command in {recipe}"
+            );
+            for flag in words.filter_map(|word| word.strip_prefix("--")) {
+                assert!(
+                    leaf.get_arguments().any(|arg| arg.get_long() == Some(flag)),
+                    "Unknown flag --{flag} in {recipe}"
+                );
+            }
+        }
     }
 }

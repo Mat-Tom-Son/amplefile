@@ -86,7 +86,7 @@ impl Engine {
             .model_catalog(false)
             .iter()
             .any(|h| h.status.harness == Harness::Codex && h.ready());
-        let _write = lock(&self.inner.image_settings_lock);
+        let _write = lock(&self.inner.image_keys);
         let state = &self.inner.store.base;
         let mut providers = Vec::new();
         let mut models = Vec::new();
@@ -134,7 +134,7 @@ impl Engine {
         {
             return Err(invalid("Choose an available image model."));
         }
-        let _write = lock(&self.inner.image_settings_lock);
+        let _write = lock(&self.inner.image_keys);
         let now = chrono::DateTime::<chrono::Utc>::from(std::time::SystemTime::now())
             .to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
         let mut doc = json!({"version":1,"updatedAt":now});
@@ -148,30 +148,51 @@ impl Engine {
     }
     pub fn migrate_image_provider_key(&self, provider: &str) -> io::Result<bool> {
         provider_name(provider)?;
-        let _write = lock(&self.inner.image_settings_lock);
+        let _write = lock(&self.inner.image_keys);
         let state = &self.inner.store.base;
         let path = marker(state, provider);
         if path.try_exists()? {
             return Ok(false);
         }
-        let migrated = crate::image_key_migration::restore(state, provider)?;
-        if migrated {
-            crate::store::atomic(&path, b"true")?
-        }
-        Ok(migrated)
+        let Some(key) = crate::image_key_migration::read(state, provider)? else {
+            return Ok(false);
+        };
+        save_migrated_key(state, provider, &key)?;
+        Ok(true)
     }
+
+    pub(super) fn key_for_picture(
+        &self,
+        provider: &str,
+    ) -> io::Result<Option<zeroize::Zeroizing<String>>> {
+        let mut fallback = lock(&self.inner.image_keys);
+        let state = &self.inner.store.base;
+        if let Some(key) = fallback.get(provider) {
+            return Ok(Some(key.clone()));
+        }
+        if marker(state, provider).try_exists()? {
+            return image_keyring::get(state, provider).map(|key| key.map(zeroize::Zeroizing::new));
+        }
+        let key = crate::image_key_migration::read(state, provider)?;
+        if let Some(key) = &key
+            && save_migrated_key(state, provider, key).is_err()
+        {
+            // A KWallet-only session can keep using the key without unlocking again.
+            fallback.insert(provider.to_owned(), key.clone());
+        }
+        Ok(key)
+    }
+
     pub fn set_image_provider_key(&self, provider: &str, key: Option<&str>) -> io::Result<()> {
         provider_name(provider)?;
         let key = key.map(str::trim);
         if key.is_some_and(|v| v.is_empty() || v.len() > 8192 || v.chars().any(char::is_control)) {
             return Err(invalid("Enter a valid API key."));
         }
-        let _write = lock(&self.inner.image_settings_lock);
+        let mut fallback = lock(&self.inner.image_keys);
         let base = &self.inner.store.base;
         image_keyring::set(base, provider, key)?;
-        if key.is_none() {
-            crate::image_key_migration::remove(base, provider)?;
-        }
+        fallback.remove(provider);
         crate::store::atomic(
             &marker(base, provider),
             if key.is_some() { b"true" } else { b"false" },
@@ -202,8 +223,8 @@ impl Engine {
         } else {
             "https://api.openai.com/v1/images/generations"
         };
-        self.migrate_image_provider_key(provider)?;
-        let key = image_keyring::get(&self.inner.store.base, provider)?
+        let key = self
+            .key_for_picture(provider)?
             .ok_or_else(|| invalid("Enter the provider key in Settings → AI Providers."))?;
         let cancelled = lock(&self.inner.state)
             .active
@@ -224,6 +245,11 @@ impl Engine {
         )
     }
 }
+fn save_migrated_key(state: &Path, provider: &str, key: &str) -> io::Result<()> {
+    image_keyring::set(state, provider, Some(key))?;
+    crate::store::atomic(&marker(state, provider), b"true")
+}
+
 fn generate(
     endpoint: &str,
     provider: &str,
@@ -351,6 +377,7 @@ mod tests {
         provider: &'static str,
         status: u16,
         response: Value,
+        expected_key: &'static str,
     ) -> (String, std::thread::JoinHandle<()>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let endpoint = format!("http://{}/image", listener.local_addr().unwrap());
@@ -375,10 +402,10 @@ mod tests {
             let body: Value = serde_json::from_slice(&bytes).unwrap();
             assert!(body.to_string().contains("synthetic drawing"));
             if provider == "openai" {
-                assert_eq!(headers["authorization"], "Bearer private-fixture");
+                assert_eq!(headers["authorization"], format!("Bearer {expected_key}"));
                 assert_eq!(body["size"], "2048x864");
             } else {
-                assert_eq!(headers["x-goog-api-key"], "private-fixture");
+                assert_eq!(headers["x-goog-api-key"], expected_key);
                 assert_eq!(body["response_format"]["aspect_ratio"], "16:9");
             }
             let content = serde_json::to_string(&response).unwrap();
@@ -406,7 +433,7 @@ mod tests {
                 json!({"output_image":{"data":STANDARD.encode(&raw)}}),
             ),
         ] {
-            let (url, server) = serve(p, 200, response);
+            let (url, server) = serve(p, 200, response, "private-fixture");
             let image = generate(
                 &url,
                 p,
@@ -423,7 +450,12 @@ mod tests {
             let image = crate::generated_image::save(temp.path(), &image, "test").unwrap();
             assert_eq!(image.width, Some(1));
         }
-        let (url, server) = serve("openai", 401, json!({"error":"private-fixture"}));
+        let (url, server) = serve(
+            "openai",
+            401,
+            json!({"error":"private-fixture"}),
+            "private-fixture",
+        );
         let error = generate(
             &url,
             "openai",
@@ -513,7 +545,7 @@ mod tests {
         )
         .unwrap();
         fs::write(state.join("image-model.json"),br#"{"version":1,"model":{"provider":"google","id":"gemini-3-pro-image"},"updatedAt":"2026-11-30T15:00:00Z"}"#).unwrap();
-        assert_eq!(configured(state, "google").unwrap(), (false, true));
+        assert_eq!(configured(state, "google").unwrap(), (false, false));
         assert_eq!(selected(state).unwrap().unwrap().id, "gemini-3-pro-image");
         assert_eq!(
             fs::read(secure.join("google.bin.bak")).unwrap(),
@@ -527,9 +559,16 @@ mod tests {
             std::env::var("AMPLEFILE_PRIVATE_KEYRING_TEST").as_deref(),
             Ok("disposable-test")
         );
-        let dir = tempfile::tempdir().unwrap();
-        let state = dir.path();
-        let engine = Engine::open_with_programs(state, std::collections::HashMap::new()).unwrap();
+        #[cfg(target_os = "linux")]
+        image_keyring::assert_private_test_bus();
+        #[cfg(target_os = "linux")]
+        if std::env::var("AMPLEFILE_TEST_RELEASED_KWALLET").as_deref() == Ok("kwallet6") {
+            image_keyring::seed_test_wallet().unwrap();
+        }
+        let home =
+            std::path::PathBuf::from(std::env::var_os("AMPLEFILE_KEYRING_TEST_DIR").unwrap());
+        let state = home.join("profile").canonicalize().unwrap();
+        let engine = Engine::open_with_programs(&state, std::collections::HashMap::new()).unwrap();
         let secure = state.join("secure-settings");
         fs::create_dir(&secure).unwrap();
         let fixture_path = std::env::var_os("AMPLEFILE_TEST_RELEASED_IMAGE_RECORD")
@@ -545,9 +584,30 @@ mod tests {
                 .as_deref(),
             Some("af-synthetic-release-key")
         );
+        let key = engine.key_for_picture("google").unwrap().unwrap();
+        let picture = STANDARD.decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=").unwrap();
+        let (endpoint, server) = serve(
+            "google",
+            200,
+            json!({"output_image":{"data":STANDARD.encode(&picture)}}),
+            "af-synthetic-release-key",
+        );
+        let produced = generate(
+            &endpoint,
+            "google",
+            "gemini-3.1-flash-image",
+            "synthetic drawing",
+            "wide",
+            &key,
+            None,
+        )
+        .unwrap();
+        server.join().unwrap();
+        assert_eq!(produced, picture);
         assert_eq!(fs::read(secure.join("google.bin.bak")).unwrap(), fixture);
         engine.set_image_provider_key("google", None).unwrap();
-        assert!(!secure.join("google.bin").exists() && !secure.join("google.bin.bak").exists());
+        assert_eq!(fs::read(secure.join("google.bin.bak")).unwrap(), fixture);
+        assert!(engine.key_for_picture("google").unwrap().is_none());
         let key = format!("af-synthetic-{}", crate::Uuid::new_v4());
         engine.set_image_provider_key("openai", Some(&key)).unwrap();
         assert_eq!(
@@ -576,7 +636,7 @@ mod tests {
         );
         assert_eq!(engine.image_settings().unwrap()["selectedAvailable"], false);
         assert!(
-            !fs::read_to_string(marker(state, "openai"))
+            !fs::read_to_string(marker(&state, "openai"))
                 .unwrap()
                 .contains(&key)
         );

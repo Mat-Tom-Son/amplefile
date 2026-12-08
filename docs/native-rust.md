@@ -24,15 +24,27 @@ target/debug/amplefile connected-folders register --path "$scratch/Test folder" 
 target/debug/amplefile connected-folders list --json
 ```
 
-The window starts the Engine for that profile. Closing the last file window on Linux releases the window process and keeps the Engine available. The first close that leaves no AmpleFile windows shows **AmpleFile is still running** through the desktop notification service, including on desktops without a visible tray. Opening AmpleFile again brings back a window and reattaches to that Engine. File → Quit ends the session. After a crash, the Engine finishes accepted work and then exits when idle. [Last-window notice checks](../benchmarks/native/product-parity/still-running/README.md) [Engine lifetime and crash checks](../benchmarks/native/engine/lifetime/README.md) The CLI reads context even when the app is closed. Acts need a running interactive session. Each accepted act uses a request UUID and leaves a receipt. An installed AI coding harness owns its own sign-in and executes its vendor protocol in a separate process.
+The window starts the Engine for that profile. Closing the last file window on Linux releases the window process and keeps the Engine available. The first close that leaves no AmpleFile windows shows **AmpleFile is still running** through the desktop notification service, including on desktops without a visible tray. Opening AmpleFile again brings back a window and reattaches to that Engine. File → Quit ends the session. After a crash, the Engine finishes accepted work and then exits when idle. [Last-window notice checks](../benchmarks/native/product-parity/still-running/README.md) [Engine lifetime and crash checks](../benchmarks/native/engine/lifetime/README.md) The CLI reads context even when the app is closed. Acts need a running interactive session. CLI acts use a request UUID and leave a receipt. `amplefile-native receipts show --id` looks up an act in the current preview profile. An installed AI coding harness owns its own sign-in and executes its vendor protocol in a separate process.
+
+An outside agent can pass `--parent-task` to attribute a supported command to a live turn. `chat send` links its new request to that turn. The parent and child records survive a restart, and `agent status` reports how recorded acts placed attached files. See the [CLI parent-task run](../benchmarks/native/product-parity/compat/parent-task.md).
 
 A Worker accepts files dropped onto its message box. Each file appears in the draft and can be removed before sending.
 
 Click a segment in the path bar to copy its absolute path. Double-click a folder to open it, or right-click to open it in another tab or window. **Go to Folder** (Ctrl+Shift+G on Linux) opens a path field. The arrow keys select a completion, Tab fills it in, and Return opens it. Opening a file path selects the file in its containing folder.
 
+### Command Line and outside agents
+
+**Settings → Command Line** recognizes the preview package’s `/usr/bin/amplefile-native`. The preview installs side by side with the release, with its own app id and **AmpleFile Rust Development** profile. For a development bundle or AppImage, **Add to Terminal** creates `~/.local/bin/amplefile-native`. Settings identifies an existing `~/.local/bin/amplefile` that can take precedence over the released `/usr/bin/amplefile`.
+
+The native Skill lives in `skills/amplefile-native/SKILL.md` under the selected agent's configuration directory. It gives the absolute path to this copy's command. Add an unpackaged bundle or AppImage to Terminal first so its Skill can use the preview alias. The installed release keeps its own `skills/amplefile/SKILL.md`. **Show Skill**, **Copy Skill**, and the native CLI's `skill` command render the same instructions. [Command Line checks](../benchmarks/native/product-parity/compat/command-line.md)
+
 ### AI Providers and AI Models
 
-Open **Settings → AI Providers** to check the installed agent apps, finish sign-in, or configure optional image-provider keys. The default development profile recognizes the completed Codex and Antigravity installations managed by the released app on this computer. Codex uses its regular CLI sign-in or the account signed in through native Settings. Antigravity can use the released app’s Google login. An explicitly selected development profile keeps its own provider setup. **Settings → AI Models** lists the models reported by each available account and lets you choose a default Worker Model or override it for a Connected Folder.
+Open **Settings → AI Providers** to check the installed agent apps, finish sign-in, or configure optional image-provider keys. The preview keeps its managed installations and provider setup in its own profile. Codex can use its regular CLI sign-in or the account signed in through native Settings. Antigravity uses the Google login configured in the preview. **Settings → AI Models** lists the models reported by each available account and lets you choose a default Worker Model or override it for a Connected Folder.
+
+An explicitly selected copy of a 0.4.1 profile can import image-provider keys
+using Secret Service or KWallet. Normal side-by-side use stores new keys in
+the preview’s own keyring service. [Private keyring checks](../benchmarks/native/product-parity/compat/image-keys.md)
 
 ### File window and Worker Chats
 
@@ -127,7 +139,7 @@ The separate `vendor_loopback` Engine example exercises real installed provider 
 
 ## Build a complete local Fedora bundle
 
-The three application binaries run independently of Electron, Chromium, Node and a local web server. The external harness runs in its vendor-provided runtime. The separate document reader and embedding worker link upstream native libraries. The desktop discovers both helpers and the pinned Granite model beside the Engine. System Tesseract and its English language data support offline OCR. Fedora package dependencies include the Vulkan loader and XDG desktop utilities.
+The three application binaries run independently of Electron, Chromium, Node and a local web server. The external harness runs in its vendor-provided runtime. The separate document reader and embedding worker link upstream native libraries. The desktop discovers both helpers and the pinned Granite model beside the Engine. System Tesseract and its English language data support offline OCR. The RPM and DEB declare libsecret for image-provider secure storage. Fedora package dependencies also include the Vulkan loader and XDG desktop utilities.
 
 ```sh
 cargo build --release --locked --workspace

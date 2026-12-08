@@ -248,6 +248,13 @@ the rest. Its product name, command, and folder come from
 `src/shared/product-identity.json`, and `tests/outside-agent-skill.test.ts`
 checks every command it cites against the help.
 
+The native Linux preview supports two explicit additions. `chat send` and
+`agent send` accept `--harness` and `--model` to choose which AI agent app
+and model run the turn. `automations restore --receipt <id>` restores a
+deleted Automation using the deletion receipt. See [native Command Line
+setup](native-rust.md#command-line-and-outside-agents) for coexistence with the
+released Linux app.
+
 ### The read lane
 
 ```sh

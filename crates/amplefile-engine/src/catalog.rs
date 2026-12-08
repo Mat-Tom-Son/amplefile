@@ -206,7 +206,7 @@ fn discover(
         Harness::Copilot => &["--acp", "--stdio"],
     };
     let args = if h == Harness::Antigravity {
-        crate::setup::auth::antigravity_args(&engine.antigravity_base(program), program)
+        crate::setup::auth::antigravity_args(&engine.inner.store.base, program)
     } else {
         args.iter().map(OsString::from).collect::<Vec<_>>()
     };

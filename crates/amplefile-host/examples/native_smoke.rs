@@ -80,7 +80,7 @@ fn handle_model(mut stream: TcpStream, nonce: &str) -> Result<()> {
                     .is_some_and(|t| t.iter().any(|v| v["function"]["name"] == "bash")),
                 "Real harness did not offer bash",
             )?;
-            let arguments = json!({"command":"amplefile context --json && amplefile files create --connected-folder 'Test Folder' --path worker-created.txt --json","timeout":10}).to_string();
+            let arguments = json!({"command":"amplefile-native context --json && amplefile-native files create --connected-folder 'Test Folder' --path worker-created.txt --json","timeout":10}).to_string();
             (
                 json!({"role":"assistant","tool_calls":[{"index":0,"id":"call_scope","type":"function","function":{"name":"bash","arguments":arguments}}]}),
                 "tool_calls",

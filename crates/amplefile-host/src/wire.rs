@@ -72,21 +72,21 @@ pub enum Command {
     },
     EngineOperation {
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        parent: Option<Uuid>,
+        parent: Option<String>,
         id: Uuid,
         selector: Option<String>,
         op: amplefile_engine::EngineOperation,
     },
     Management {
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        parent: Option<Uuid>,
+        parent: Option<String>,
         id: Uuid,
         surface: Surface,
         act: crate::ManagementAct,
     },
     Conversation {
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        parent: Option<Uuid>,
+        parent: Option<String>,
         id: Uuid,
         selector: Option<String>,
         act: crate::ConversationAct,
@@ -158,7 +158,7 @@ pub enum Command {
     },
     FolderAct {
         #[serde(default)]
-        parent: Option<Uuid>,
+        parent: Option<String>,
         id: Uuid,
         selector: String,
         act: crate::FolderAct,
@@ -173,14 +173,14 @@ pub enum Command {
     },
     Register {
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        parent: Option<Uuid>,
+        parent: Option<String>,
         id: Uuid,
         folder: PathBuf,
         surface: Surface,
     },
     Receipt {
         id: Uuid,
-        target: Uuid,
+        target: String,
     },
     Get {
         id: Uuid,
@@ -252,6 +252,7 @@ impl std::error::Error for ReceiptError {}
 #[derive(Serialize, Deserialize)]
 pub enum Response {
     Value(serde_json::Value),
+    ValueWithReceiptWarning(serde_json::Value),
     Error {
         code: String,
         message: String,
@@ -272,7 +273,9 @@ impl Response {
     }
     pub fn into_result<T: DeserializeOwned>(self) -> io::Result<T> {
         match self {
-            Self::Value(v) => serde_json::from_value(v).map_err(io::Error::other),
+            Self::Value(v) | Self::ValueWithReceiptWarning(v) => {
+                serde_json::from_value(v).map_err(io::Error::other)
+            }
             Self::Error {
                 code,
                 message,

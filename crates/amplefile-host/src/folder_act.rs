@@ -124,7 +124,11 @@ impl Server {
                 json!(amplefile_core::create_entry(&self.root, f, &path, kind)?)
             }
             FolderAct::Add { sources, to } => {
-                json!(amplefile_core::add_files(&self.root, f, &sources, &to)?)
+                let mut data = json!(amplefile_core::add_files(&self.root, f, &sources, &to)?);
+                if parent.is_some() {
+                    data["sources"] = json!(sources);
+                }
+                data
             }
             FolderAct::History(act) => self.history(f, act, parent)?,
             FolderAct::Move { path, to } => self.with_settled(f, || {

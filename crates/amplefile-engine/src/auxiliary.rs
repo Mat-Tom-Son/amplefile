@@ -114,8 +114,8 @@ impl Engine {
             args.drain(i..i + 2);
         }
         if choice.id == Harness::Antigravity {
-            let base = self.antigravity_base(&program);
-            let config = crate::setup::auth::antigravity_profile(&base).join("config");
+            let base = &self.inner.store.base;
+            let config = crate::setup::auth::antigravity_profile(base).join("config");
             for (name, key) in [("hooks.json", "hooks"), ("mcp_config.json", "mcpServers")] {
                 if !empty_config(&config.join(name), key)? {
                     return Err(invalid(
@@ -123,7 +123,7 @@ impl Engine {
                     ));
                 }
             }
-            args = crate::setup::auth::antigravity_args(&base, &program);
+            args = crate::setup::auth::antigravity_args(base, &program);
             if !args.is_empty() {
                 args.extend([
                     "--sandbox".into(),

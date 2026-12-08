@@ -9,6 +9,7 @@ License:        MIT AND Apache-2.0
 Source0:        native-payload.tar
 BuildArch:      x86_64
 Requires:       vulkan-loader
+Requires:       libsecret
 Requires:       tesseract-libs
 Requires:       tesseract-langpack-eng
 Requires:       xdg-utils

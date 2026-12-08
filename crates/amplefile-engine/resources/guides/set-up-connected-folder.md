@@ -5,7 +5,7 @@ Turn this folder into a Connected Folder that is easy to work in, then show the 
 exactly what changed. Do the work rather than asking permission: History took a
 restore point before this turn (check its coverage in your turn context; it
 names anything it skipped), every move, rename, and new folder goes through
-`amplefile files`, which takes its own restore point, and you never delete
+`amplefile-native files`, which takes its own restore point, and you never delete
 anything. Ask a question only when the folder is empty or you truly cannot tell
 what it is for.
 
@@ -50,15 +50,15 @@ what it is for.
   `download (3).pdf`, `Screenshot 2026-10-11 at 1.23.43 AM.png`) and its content
   makes a clearly better name obvious. Keep the extension, and keep the date as a
   `YYYY-MM-DD` prefix when the file has one.
-- Make every change with the `amplefile files` verbs, never raw `mkdir`, `mv`,
+- Make every change with the `amplefile-native files` verbs, never raw `mkdir`, `mv`,
   or `rm`; each one takes a restore point and returns a receipt. Pass this
   Connected Folder's id from your turn context and `--json`, one item per call (a
   short shell loop is fine on a big folder):
 
   ```bash
-  amplefile files mkdir --connected-folder <id> --path "Receipts" --json
-  amplefile files move --connected-folder <id> --path "scan 1.pdf" --to "Receipts" --json
-  amplefile files rename --connected-folder <id> --path "Receipts/IMG_2034.png" --name "2026-03-02 Hardware store receipt.png" --json
+  amplefile-native files mkdir --connected-folder <id> --path "Receipts" --json
+  amplefile-native files move --connected-folder <id> --path "scan 1.pdf" --to "Receipts" --json
+  amplefile-native files rename --connected-folder <id> --path "Receipts/IMG_2034.png" --name "2026-03-02 Hardware store receipt.png" --json
   ```
 
   `files mkdir` makes one folder inside one that already exists, so create a
@@ -76,7 +76,7 @@ Write this Connected Folder's Worker instructions so every later Chat knows how 
 folder works:
 
 ```bash
-amplefile connected-folders worker instructions --connected-folder <this connected-folder's id> --instructions-file <file> --json
+amplefile-native connected-folders worker instructions --connected-folder <this connected-folder's id> --instructions-file <file> --json
 ```
 
 Write the text to a temporary file outside the Connected Folder (for example in
@@ -91,7 +91,7 @@ the AmpleFile Agent can read to decide whether work belongs here. It lives in
 the folder's own `.amplefile/role.json` and travels with it.
 
 ```bash
-amplefile connected-folders role set --connected-folder <this connected-folder's id> --purpose "<one line>" --ask-for "<what to ask it>" --produces "<what it makes>" --accepts "<what belongs in it>" --json
+amplefile-native connected-folders role set --connected-folder <this connected-folder's id> --purpose "<one line>" --ask-for "<what to ask it>" --produces "<what it makes>" --accepts "<what belongs in it>" --json
 ```
 
 The purpose is one line of at most 280 characters, for example "Household
@@ -100,7 +100,7 @@ paperwork: receipts, insurance, and tax records." `--ask-for`, `--produces`, and
 most 140 characters each; give only the ones that are true. The Role describes
 the folder for others; how to work here (naming, where things go) belongs in the
 Worker instructions above. If the folder already has a Role
-(`amplefile connected-folders role show --connected-folder <id> --json`), keep
+(`amplefile-native connected-folders role show --connected-folder <id> --json`), keep
 what is still true and change only what the folder's contents show is out of date.
 
 ## 5. Give it a look
@@ -127,7 +127,7 @@ what is still true and change only what the folder's contents show is out of dat
 - Apply all three at once, using the file path `generate_image` returned:
 
   ```bash
-  amplefile connected-folders appearance apply --connected-folder <id> --banner-image "<absolute path>" --icon <name> --color <#rrggbb> --json
+  amplefile-native connected-folders appearance apply --connected-folder <id> --banner-image "<absolute path>" --icon <name> --color <#rrggbb> --json
   ```
 
 ## 6. Point at what could come next
@@ -159,13 +159,13 @@ and 5 and nothing else: read the folder to understand it, then set the banner,
 icon, and color. Never move, rename, create, or delete a file or folder, and do
 not write Worker instructions or a Role. Report in three or four lines: what the folder
 is, and the banner, icon, and color you set. Undo is
-`amplefile connected-folders appearance undo --connected-folder <id>`, or reset it in
+`amplefile-native connected-folders appearance undo --connected-folder <id>`, or reset it in
 Customize Connected Folder. If the folder is empty, go by its name and do not ask.
 
 ## An empty folder
 
 If there is nothing to look at, ask one question: what the folder will be for.
 Once you know, create a simple starting structure (three to six folders made
-with `amplefile files mkdir`, plus a short `Start here.md` saying what goes
+with `amplefile-native files mkdir`, plus a short `Start here.md` saying what goes
 where), write the Role and the Worker instructions,
 and give it a look, then report the same way.

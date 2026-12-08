@@ -20,7 +20,7 @@ pub struct AttributedAutomation {
     #[command(flatten)]
     target: AutomationId,
     #[arg(long)]
-    parent_task: Option<Uuid>,
+    parent_task: Option<String>,
 }
 #[derive(Subcommand)]
 pub enum Automations {
@@ -29,7 +29,7 @@ pub enum Automations {
     Show(AutomationId),
     Enable {
         #[arg(long)]
-        parent_task: Option<Uuid>,
+        parent_task: Option<String>,
         #[arg(long)]
         proposal: PathBuf,
         #[command(flatten)]
@@ -71,17 +71,82 @@ pub enum RecentlyDeleted {
     List(ReceiptId),
     Restore {
         #[arg(long)]
-        parent_task: Option<Uuid>,
+        parent_task: Option<String>,
         #[arg(long)]
         entry: String,
         #[command(flatten)]
         receipt: ReceiptId,
     },
 }
+const AUTOMATION_PROPOSAL: &str = r#"{
+  "kind": "amplefile.automation-proposal",
+  "version": 6,
+  "name": "intake-review",
+  "createdBy": "assistant",
+  "createdAt": "2026-01-01T00:00:00Z",
+  "automation": {
+    "title": "Review new intake",
+    "trigger": {
+      "kind": "files-changed", "connectedFolder": "space-0123456789abcdef",
+      "watch": {"kind": "tree", "path": "Incoming", "recursive": true, "extensions": [".txt"]},
+      "debounceSeconds": 5, "cooldownMinutes": 1, "ifMissed": "run"
+    },
+    "steps": [{
+      "kind": "chat", "id": "review", "connectedFolder": "space-0123456789abcdef",
+      "message": "Review {{trigger.changedFiles}}."
+    }, {
+      "kind": "agent", "id": "notify",
+      "message": "Intake review wrote {{steps.review.createdFiles}}."
+    }]
+  }
+}"#;
+
+pub(super) fn automation_help() -> String {
+    format!(
+        r#"Write a version 6 amplefile.automation-proposal in the AmpleFile Agent's working
+folder. Use a .amplefile-automation.json suffix and keep the title, trigger
+and steps inside the automation object. Replace the example Connected Folder ID
+with one from amplefile-native connected-folders list.
+
+{AUTOMATION_PROPOSAL}
+
+Other triggers use these shapes.
+  {{"kind":"manual"}}
+  {{"kind":"interval","intervalMinutes":60}}
+  {{"kind":"at","at":"2027-01-01T10:00:00Z","ifMissed":"skip"}}
+
+Folder-change debounce is 1–3600 seconds and cooldown is 0–10080 minutes.
+Use "ifMissed": "run" to catch up once after a missed occurrence.
+Steps run in order. A chat step talks to the Worker of one Connected Folder.
+A files step copies material between two Connected Folders with a History restore point.
+An agent step messages the AmpleFile Agent. A chat or agent step can pin
+"model": {{"provider":"codex","id":"<model id>"}} from amplefile-native automations models.
+Messages can use {{{{trigger.summary}}}}, {{{{trigger.changedFiles}}}} for folder changes,
+and {{{{steps.<id>.createdFiles}}}} for an earlier Chat step.
+The native Engine permits up to 64 concurrent runs.
+
+When the person asks to turn it on, run amplefile-native automations enable --proposal <path>.
+Read the run id from amplefile-native automations run and wait with amplefile-native automations wait --automation <id> --run <run-id>.
+"#
+    )
+}
+
+#[cfg(test)]
+#[test]
+fn automation_help_example_is_a_valid_proposal() -> io::Result<()> {
+    amplefile_engine::Automations::declaration(serde_json::from_str(AUTOMATION_PROPOSAL)?)?;
+    Ok(())
+}
+
 pub(super) fn perform(root: &Path, receipt: ReceiptId, act: ManagementAct) -> io::Result<Output> {
     perform_for(root, receipt, act, None)
 }
-fn perform_for(root: &Path, receipt: ReceiptId, act: ManagementAct, parent: Option<Uuid>) -> io::Result<Output> {
+fn perform_for(
+    root: &Path,
+    receipt: ReceiptId,
+    act: ManagementAct,
+    parent: Option<String>,
+) -> io::Result<Output> {
     let id = receipt.get();
     let name = act.name();
     Ok(Output::act(
@@ -91,7 +156,10 @@ fn perform_for(root: &Path, receipt: ReceiptId, act: ManagementAct, parent: Opti
     ))
 }
 pub fn recently_deleted(root: &Path, action: RecentlyDeleted) -> io::Result<Output> {
-    let parent = match &action { RecentlyDeleted::Restore { parent_task, .. } => *parent_task, _ => None };
+    let parent = match &action {
+        RecentlyDeleted::Restore { parent_task, .. } => parent_task.clone(),
+        _ => None,
+    };
     let (id, act) = match action {
         RecentlyDeleted::List(id) => (id, ManagementAct::ListRecentlyDeleted),
         RecentlyDeleted::Restore { entry, receipt, .. } => {
@@ -102,8 +170,11 @@ pub fn recently_deleted(root: &Path, action: RecentlyDeleted) -> io::Result<Outp
 }
 pub fn automations(root: &Path, action: Automations) -> io::Result<Output> {
     let parent = match &action {
-        Automations::Enable { parent_task, .. } => *parent_task,
-        Automations::Run(a) | Automations::Stop(a) | Automations::Disable(a) | Automations::Delete(a) => a.parent_task,
+        Automations::Enable { parent_task, .. } => parent_task.clone(),
+        Automations::Run(a)
+        | Automations::Stop(a)
+        | Automations::Disable(a)
+        | Automations::Delete(a) => a.parent_task.clone(),
         _ => None,
     };
     let (id, act) = match action {
