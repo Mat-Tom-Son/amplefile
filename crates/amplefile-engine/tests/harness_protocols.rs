@@ -2456,11 +2456,17 @@ fn automation_suite() {
         e.request(asking.request_id.as_deref().unwrap()).unwrap()["record"]["state"],
         "waiting"
     );
-    assert!(!svc.receipts(Some(waiting_id)).unwrap().iter().any(|r| {
-        r["scope"] == "hop" && r["hopId"] != "write" && r["outcome"] == "accepted"
-    }));
+    let receipts = svc.receipts(Some(waiting_id)).unwrap();
+    for step in ["deliver", "notify"] {
+        let entries = receipts.iter().filter(|r| r["scope"] == "hop" && r["hopId"] == step)
+            .collect::<Vec<_>>();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0]["outcome"], "skipped");
+        assert_eq!(entries[0]["failedHopId"], "write");
+        assert_eq!(entries[0]["detail"], "Hop \"write\" failed, so this hop did not run.");
+    }
     let mut wait = decl.clone();
-    wait["steps"] = json!([{"kind":"chat","id":"hold","connectedFolder":a.id,"message":"wait"}]);
+    wait["steps"][0]["message"] = "wait".into();
     let next = amplefile_engine::Automations::declaration(wait.clone()).unwrap();
     svc.enable(
         Uuid::new_v4(),
@@ -2496,6 +2502,14 @@ fn automation_suite() {
     let held = another["runId"].as_str().unwrap();
     svc.stop(Uuid::new_v4(), "cli", held).unwrap();
     assert_eq!(settled(&svc, held)["outcome"], "stopped");
+    let receipts = svc.receipts(Some(id)).unwrap();
+    for step in ["deliver", "notify"] {
+        let entries = receipts.iter().filter(|r| r["runId"] == held && r["scope"] == "hop" && r["hopId"] == step)
+            .collect::<Vec<_>>();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0]["outcome"], "skipped");
+        assert_eq!(entries[0]["detail"], "The run was stopped before this hop.");
+    }
     svc.disable(Uuid::new_v4(), "cli", id).unwrap();
     assert!(svc.run(Uuid::new_v4(), "cli", id).is_err());
     let deleted = Uuid::new_v4();

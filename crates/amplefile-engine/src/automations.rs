@@ -619,19 +619,31 @@ impl Automations {
         let run = field(ctx, "runId")?;
         let id = field(ctx, "automationId")?;
         let mut created = BTreeMap::<String, Vec<String>>::new();
+        let mut failure: Option<(String, io::Error)> = None;
         for step in row["declaration"]["steps"].as_array().unwrap() {
-            if cancel.load(Ordering::Acquire) {
-                return Err(io::Error::new(
-                    io::ErrorKind::Interrupted,
-                    "Automation stopped.",
-                ));
+            let mut hop = json!({"scope":"hop","outcome":"accepted","automationId":id,"runId":run,"hopId":step["id"],"hopKind":step["kind"],"digest":row["digest"]});
+            if cancel.load(Ordering::Acquire) || failure.is_some() {
+                hop["outcome"] = "skipped".into();
+                hop["detail"] = if cancel.load(Ordering::Acquire) {
+                    if lock(&self.inner.state).quitting {
+                        "The run was interrupted before this hop.".into()
+                    } else {
+                        "The run was stopped before this hop.".into()
+                    }
+                } else if let Some((failed_hop, _)) = &failure {
+                    hop["failedHopId"] = json!(failed_hop);
+                    format!("Hop \"{failed_hop}\" failed, so this hop did not run.").into()
+                } else {
+                    Value::Null
+                };
+                self.append(hop)?;
+                continue;
             }
             let mut current = self.show(id)?;
             if current["health"] == "completed" && current["atOccurrence"]["runId"] == run {
                 current["health"] = "enabled".into();
             }
             self.exact(&current)?;
-            let mut hop = json!({"scope":"hop","outcome":"accepted","automationId":id,"runId":run,"hopId":step["id"],"hopKind":step["kind"],"digest":row["digest"]});
             self.append(hop.clone())?;
             let result = self.step(ctx, step, &mut created, cancel, &mut hop);
             match &result {
@@ -647,9 +659,11 @@ impl Automations {
                 }
             }
             self.append(hop)?;
-            result?;
+            if let Err(error) = result {
+                failure = Some((field(step, "id")?.to_owned(), error));
+            }
         }
-        Ok(())
+        failure.map_or(Ok(()), |(_, error)| Err(error))
     }
     fn step(
         &self,
