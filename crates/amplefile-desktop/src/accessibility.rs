@@ -41,6 +41,8 @@ enum Target {
     TrashRetry,
     ShowPutBack,
     GoToPath,
+    ConnectFromInfo,
+    SetUpPanelAi,
     Crumb(PathBuf),
     PathField,
     CompletePath(PathBuf),
@@ -438,9 +440,9 @@ fn build(
         t.rows.push((ROOT, root));
         return TreeUpdate { nodes: t.rows, tree: Some(TreeInfo::new(ROOT)), tree_id: TreeId::ROOT, focus: t.focus };
     }
-    if let Some(step)=v.visible_tour() {
-        let (title,body)=v.tour_copy(step);
-        let mut tutorial=Node::new(Role::Dialog);
+    if let Some(step) = v.visible_tour() {
+        let (title, body) = v.tour_copy(step);
+        let mut tutorial = Node::new(Role::Dialog);
         tutorial.set_label(title);
         t.text(&mut tutorial,("tour-progress",step),v.tour.progress(step));
         t.text(&mut tutorial,("tour-copy",step),body);
@@ -541,11 +543,15 @@ fn build(
             t.button(&mut root, format!("Copy {}", segment.path.display()), Target::Crumb(segment.path));
         }
         t.button(&mut root, "Search", Target::Search);
-        t.button(
+        let (id, mut panel) = t.node(
             &mut root,
-            if v.panel { "Hide panel" } else { "Show panel" },
+            Role::Button,
+            if v.panel { "Hide Panel" } else { "Show Panel" },
             Target::Panel,
+            &[Action::Click],
         );
+        panel.set_toggled(v.panel.into());
+        t.rows.push((id, panel));
         if v.search.open {
             t.input(
                 &mut root,
@@ -673,11 +679,54 @@ fn build(
                 t.text(&mut root, "open-chat-title", chat.title.clone());
             }
         } else if !v.agent && v.folder.is_some() {
-            t.button(&mut root, "Info", Target::Info);
-            t.button(&mut root, "History", Target::History);
+            let tabs_id = id("inspector-tabs");
+            let mut tabs = Node::new(Role::TabList);
+            tabs.set_label("Panel");
+            for (label, target, active) in [
+                ("Info", Target::Info, v.chat.tab == chat::PanelTab::Info),
+                (
+                    "History",
+                    Target::History,
+                    v.chat.tab == chat::PanelTab::History,
+                ),
+            ] {
+                let (id, mut tab) = t.node(
+                    &mut tabs,
+                    Role::Tab,
+                    label,
+                    target,
+                    &[Action::Click, Action::Focus],
+                );
+                tab.set_selected(active);
+                if v.inspector_focus[usize::from(label == "History")].is_focused(w) {
+                    t.focus = id;
+                }
+                t.rows.push((id, tab));
+            }
+            root.push_child(tabs_id);
+            t.rows.push((tabs_id, tabs));
         }
         match v.chat.tab {
             chat::PanelTab::Info => {
+                if !v.agent && v.special.is_none() && v.folder.is_none() && !v.loading {
+                    if v.can_connect_here() {
+                        t.text(
+                            &mut root,
+                            "connect-info",
+                            "Connect this folder to add a Worker and History.",
+                        );
+                        t.button(&mut root, "Connect This Folder", Target::ConnectFromInfo);
+                    } else if v.setup_ai_needed() {
+                        t.text(
+                            &mut root,
+                            "connect-info",
+                            "Set up an AI agent app to message Workers.",
+                        );
+                    }
+                    if v.setup_ai_needed() {
+                        t.button(&mut root, "Set Up AI…", Target::SetUpPanelAi);
+                    }
+                }
                 if !v.agent && v.special.is_none() && v.folder.is_some() && !v.chat.has_message {
                     for label in v.suggested_requests() {
                         t.button(&mut root,label.clone(),Target::SuggestedRequest(v.path.clone(),label));
@@ -705,7 +754,11 @@ fn build(
                     && v.folder.as_ref().is_some_and(|f| f.root == v.path)
                     && let Some(index) = v.smart.status.as_ref().filter(|s| s.master_enabled)
                 {
-                    t.button(&mut root, if index.enabled { "Smart Search Settings" } else { "Turn On Smart Search for This Folder" }, Target::SmartSearch);
+                    let phase = crate::panel_search::Phase::for_status(
+                        Some(index),
+                        v.smart.error.is_some(),
+                    );
+                    t.button(&mut root, phase.tile(), Target::SmartSearch);
                 }
                 if v.extras.setup_offer && !v.agent && v.folder.is_some() {
                     t.button(&mut root, "Set Up for Me", Target::FolderSetup(true));
@@ -747,13 +800,33 @@ fn build(
                     let entry = v.selected.first().and_then(|path| v.entries.iter().find(|e| e.path==*path));
                     let label=entry.map_or_else(||v.place_name(),|e|e.name.clone());
                     t.text(&mut root, "inspector", label);
-                    for (k,value) in &v.item_info.rows {t.text(&mut root,("item-info",k), format!("{k}, {value}"));}
-                    if entry.is_none_or(|e|e.kind==amplefile_core::EntryKind::Folder) {
-                        let path=entry.map_or(&v.path, |e| &e.path);
-                        match v.measured.as_ref().filter(|(p,_)|p==path).map(|(_,m)|m) {
-                            Some(item_info::Measurement::Ready(size)) => t.text(&mut root,"folder-size",format!("{}, {}",places::bytes(size.bytes),places::item_count(size.items as usize))),
-                            Some(item_info::Measurement::Calculating) => t.text(&mut root,"folder-size","Calculating…"),
-                            other => t.button(&mut root, if other.is_some() {"Try Again"} else {"Calculate Size"}, Target::MeasureFolder(path.clone())),
+                    for (k, value) in &v.item_info.rows {
+                        t.text(&mut root, ("item-info", k), format!("{k}, {value}"));
+                    }
+                    if entry.is_none_or(|e| e.kind == amplefile_core::EntryKind::Folder) {
+                        let path = entry.map_or(&v.path, |e| &e.path);
+                        match v.measurement(path) {
+                            Some(item_info::Measurement::Ready(size)) => t.text(
+                                &mut root,
+                                "folder-size",
+                                format!(
+                                    "{}, {}",
+                                    places::bytes(size.bytes),
+                                    places::item_count(size.items as usize)
+                                ),
+                            ),
+                            Some(item_info::Measurement::Calculating) => {
+                                t.text(&mut root, "folder-size", "Calculating…")
+                            }
+                            other => t.button(
+                                &mut root,
+                                if other.is_some() {
+                                    "Try Again"
+                                } else {
+                                    "Calculate Size"
+                                },
+                                Target::MeasureFolder(path.clone()),
+                            ),
                         }
                     }
                 }
@@ -1098,12 +1171,17 @@ fn act(
             v.panel = !v.panel;
             cx.notify();
         }
-        Target::ChatBack => v.chat_back(w,cx),
-        Target::Child(chat)=>v.open_chat(chat,w,cx),
-        Target::Branch(folder,chat)=> v.toggle_branch(&folder,&chat,cx),
-        Target::ShowChats=>{v.extras.branches.show_all=!v.extras.branches.show_all;cx.notify();}
-        Target::Info => v.show_folder_panel(false, w, cx),
-        Target::History => v.show_history(cx),
+        Target::ChatBack => v.chat_back(w, cx),
+        Target::Child(chat) => v.open_chat(chat, w, cx),
+        Target::Branch(folder, chat) => v.toggle_branch(&folder, &chat, cx),
+        Target::ShowChats => {
+            v.extras.branches.show_all = !v.extras.branches.show_all;
+            cx.notify();
+        }
+        Target::Info => v.focus_inspector_tab(false, w, cx),
+        Target::History => v.focus_inspector_tab(true, w, cx),
+        Target::ConnectFromInfo => v.connect(w, cx),
+        Target::SetUpPanelAi => v.open_panel_ai_setup(cx),
         Target::Restore(action) | Target::UndoRestore(action) => v.restore_history(action, w, cx),
         Target::ReceiptFile(path) => {
             if v.chat.tab==chat::PanelTab::History && v.chat.worker_changes.as_ref().is_some_and(|r|r.files().take(4).any(|(p,verb)|p==path && verb!="Removed")) {

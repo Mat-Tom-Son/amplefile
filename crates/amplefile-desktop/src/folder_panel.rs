@@ -63,6 +63,7 @@ pub struct FolderPanel {
     template_scope: Option<String>,
     pub changing: bool,
     pub templates_collapsed: bool,
+    pub worker_configured: Option<bool>,
 }
 const AUTOMATIONS_COLLAPSED: &str = "native-window/automations-collapsed.json";
 
