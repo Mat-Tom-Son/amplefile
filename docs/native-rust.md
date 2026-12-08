@@ -424,6 +424,11 @@ If Recently Deleted is unavailable, Disconnect keeps the cache until
 recovery can finish. Older in-folder stages created across mounts predate
 the ownership record and stay in the Connected Folder.
 
+The preview creates managed folders and new portable metadata with owner-only
+permissions. The portable identity, Role and Chat directory stay private by
+default, even when a linked folder's ordinary files are shared through its
+filesystem permissions.
+
 The preview requires a Connected Folder root that can round-trip through the
 UTF-8 registry and CLI protocol. Connect also rejects roots in reserved
 `.amplefile`, `.pi` and `.work-fold` folders, including through an alias.

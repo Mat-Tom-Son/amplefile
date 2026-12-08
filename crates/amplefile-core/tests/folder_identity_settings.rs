@@ -68,6 +68,28 @@ fn newly_created_and_connected_folders_fill_the_starting_palette() -> io::Result
 }
 
 #[test]
+fn preview_keeps_new_managed_folders_and_portable_metadata_owner_only() -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let fixture = tempfile::tempdir()?;
+    let state = fixture.path().join("profile");
+    let folder = amplefile_core::create_managed_folder(&state, "Private Workshop")?;
+    change_role(&folder, Some(RoleFields {
+        purpose: Some("Prepare weekly reports".into()),
+        ..Default::default()
+    }))?;
+    for path in [
+        folder.root.clone(),
+        folder.root.join(".amplefile"),
+        folder.root.join(".amplefile/connected-folder.json"),
+        folder.root.join(".amplefile/role.json"),
+    ] {
+        assert_eq!(fs::symlink_metadata(path)?.permissions().mode() & 0o077, 0);
+    }
+    Ok(())
+}
+
+#[test]
 fn portable_role_merges_fields_and_preserves_unreadable_metadata() -> io::Result<()> {
     let t = tempfile::tempdir()?;
     let folder = t.path().join("folder");
