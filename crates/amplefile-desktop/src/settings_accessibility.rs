@@ -238,7 +238,10 @@ impl Control {
             Self::AutomationHistory(id) => s.expand_automation_run(&id, cx),
             Self::AutomationHistoryText(..) => (),
             Self::AutomationWatchText(..) => (),
-            Self::AutomationSelect(id) => s.select_automation(id, cx),
+            Self::AutomationSelect(id) => {
+                s.automation_list_focus.focus(w);
+                s.select_automation(id, cx);
+            }
             Self::AutomationToggle(id, enabled) => {
                 s.act(ManagementAct::SetAutomationEnabled { id, enabled }, cx)
             }

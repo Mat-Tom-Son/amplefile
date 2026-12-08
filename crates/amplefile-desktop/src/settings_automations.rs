@@ -95,8 +95,13 @@ impl Settings {
                 .child(settings_heading("Connected Folders"))
                 .child(chips);
         }
-        let mut choices = col().gap_1().flex_shrink_0().on_key_down(cx.listener(
-            |s, event: &gpui::KeyDownEvent, _, cx| {
+        let list_width = px(if width >= 490. { 172. } else { width });
+        let mut choices = col()
+            .w(list_width)
+            .gap_1()
+            .flex_shrink_0()
+            .track_focus(&self.automation_list_focus.clone().tab_stop(true))
+            .on_key_down(cx.listener(|s, event: &gpui::KeyDownEvent, _, cx| {
                 let key = event.keystroke.key.as_ref();
                 if !matches!(key, "up" | "down" | "home" | "end") {
                     return;
@@ -113,8 +118,7 @@ impl Settings {
                     s.select_automation(id, cx);
                 }
                 cx.stop_propagation();
-            },
-        ));
+            }));
         for (i, r) in self.visible_automations().enumerate() {
             if let Some(id) = r["automationId"].as_str() {
                 let id = id.to_owned();
@@ -147,25 +151,28 @@ impl Settings {
                     Button::new(("automation-choice", i))
                         .ghost()
                         .justify_start()
+                        .w_full()
                         .h(px(crate::appearance::text_size() * 4.5 + 8.))
                         .selected(selected == Some(id.as_str()))
                         .child(
                             col()
+                                .w(list_width - px(24.))
                                 .min_w_0()
                                 .gap_0()
                                 .child(
                                     row()
                                         .justify_between()
                                         .gap_2()
-                                        .child(div().min_w_0().truncate().child(title))
+                                        .child(div().min_w_0().flex_1().truncate().child(title))
                                         .child(note(status).flex_shrink_0()),
                                 )
                                 .child(note(progress::trigger(&r["trigger"])).truncate())
                                 .child(note(timing).truncate()),
                         )
-                        .on_click(
-                            cx.listener(move |s, _, _, cx| s.select_automation(id.clone(), cx)),
-                        ),
+                        .on_click(cx.listener(move |s, _, w, cx| {
+                            s.automation_list_focus.focus(w);
+                            s.select_automation(id.clone(), cx);
+                        })),
                 );
             }
         }
@@ -337,7 +344,7 @@ impl Settings {
             .items_start()
             .gap(px(14.))
             .when(width < 490., |view| view.flex_col())
-            .child(choices.when(width >= 490., |list| list.w(px(172.))))
+            .child(choices)
             .child(inspector);
         body.child(workbench).child(self.limits(cx))
     }
