@@ -1661,5 +1661,134 @@
     "merge": "",
     "status": "invalid",
     "note": "0.4.1 never shows this item: itemMenuCapabilities and selectionMenuCapabilities always return attach:false and upload:false (web-local/src/components/file-manager/file-manager-menus.ts)"
+  },
+  "FE-WIN-001": {
+    "merge": "a604dd1c",
+    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+  },
+  "FE-WIN-003": {
+    "merge": "a604dd1c",
+    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+  },
+  "FE-WIN-004": {
+    "merge": "a604dd1c",
+    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+  },
+  "FE-WIN-006": {
+    "merge": "a604dd1c",
+    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+  },
+  "FE-WIN-007": {
+    "merge": "a604dd1c",
+    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+  },
+  "FE-WIN-008": {
+    "merge": "a604dd1c",
+    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+  },
+  "FE-WIN-022": {
+    "merge": "a604dd1c",
+    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+  },
+  "FE-WIN-034": {
+    "merge": "a604dd1c",
+    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+  },
+  "FE-WIN-038": {
+    "merge": "a604dd1c",
+    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+  },
+  "FE-WIN-039": {
+    "merge": "a604dd1c",
+    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+  },
+  "FE-WIN-041": {
+    "merge": "a604dd1c",
+    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+  },
+  "FE-WIN-042": {
+    "merge": "a604dd1c",
+    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+  },
+  "FE-WIN-043": {
+    "merge": "a604dd1c",
+    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+  },
+  "FE-WIN-044": {
+    "merge": "a604dd1c",
+    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+  },
+  "FE-WIN-045": {
+    "merge": "a604dd1c",
+    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+  },
+  "FE-WIN-046": {
+    "merge": "a604dd1c",
+    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+  },
+  "FE-WIN-047": {
+    "merge": "a604dd1c",
+    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+  },
+  "FE-WIN-048": {
+    "merge": "a604dd1c",
+    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+  },
+  "FE-WIN-049": {
+    "merge": "a604dd1c",
+    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+  },
+  "FE-WIN-051": {
+    "merge": "a604dd1c",
+    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+  },
+  "FE-WIN-065": {
+    "merge": "a604dd1c",
+    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+  },
+  "FE-WIN-073": {
+    "merge": "a604dd1c",
+    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+  },
+  "FE-WIN-080": {
+    "merge": "a604dd1c",
+    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+  },
+  "FE-WIN-081": {
+    "merge": "a604dd1c",
+    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+  },
+  "FE-WIN-084": {
+    "merge": "a604dd1c",
+    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+  },
+  "FE-WIN-086": {
+    "merge": "a604dd1c",
+    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+  },
+  "FE-WIN-087": {
+    "merge": "a604dd1c",
+    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+  },
+  "FE-WIN-088": {
+    "merge": "a604dd1c",
+    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+  },
+  "FE-WIN-095": {
+    "merge": "a604dd1c",
+    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+  },
+  "FE-WIN-096": {
+    "merge": "a604dd1c",
+    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+  },
+  "FE-WIN-120": {
+    "merge": "a604dd1c",
+    "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+  },
+  "FE-WIN-026": {
+    "merge": "a604dd1c",
+    "status": "blocked",
+    "note": "Browser pane: declared scope cut"
   }
 }
