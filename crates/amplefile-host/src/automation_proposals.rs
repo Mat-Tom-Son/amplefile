@@ -7,7 +7,10 @@ use std::{
     ffi::OsStr,
     fs::File,
     io::{self, Read},
-    os::{fd::OwnedFd, unix::{ffi::OsStrExt, fs::MetadataExt}},
+    os::{
+        fd::OwnedFd,
+        unix::{ffi::OsStrExt, fs::MetadataExt},
+    },
     path::Path,
 };
 
@@ -45,11 +48,16 @@ pub(super) fn document(mut file: File) -> io::Result<Value> {
         return Err(oversized());
     }
     let current = file.metadata()?;
-    if bytes.len() as u64 != original.len() || current.len() != original.len()
-        || current.mtime() != original.mtime() || current.mtime_nsec() != original.mtime_nsec()
-        || current.ctime() != original.ctime() || current.ctime_nsec() != original.ctime_nsec()
+    if bytes.len() as u64 != original.len()
+        || current.len() != original.len()
+        || current.mtime() != original.mtime()
+        || current.mtime_nsec() != original.mtime_nsec()
+        || current.ctime() != original.ctime()
+        || current.ctime_nsec() != original.ctime_nsec()
     {
-        return Err(io::Error::other("Automation document changed while it was read."));
+        return Err(io::Error::other(
+            "Automation document changed while it was read.",
+        ));
     }
     Automations::declaration(serde_json::from_slice(&bytes)?)
 }
@@ -116,7 +124,9 @@ pub(super) fn scan(state: &Path, registered: &[Value]) -> io::Result<Value> {
                 ()
             }
             Ok(v) => match Automations::review_declaration(state, &v["declaration"]) {
-                Ok(()) => rows.push(json!({"fileName":name,"title":v["declaration"]["title"],"digest":v["digest"]})),
+                Ok(()) => rows.push(
+                    json!({"fileName":name,"title":v["declaration"]["title"],"digest":v["digest"]}),
+                ),
                 Err(e) => rows.push(json!({"fileName":name,"problem":e.to_string()})),
             },
             Err(e) => rows.push(json!({"fileName":name,"problem":e.to_string()})),
@@ -149,7 +159,8 @@ mod tests {
     }
 
     #[test]
-    fn proposals_report_missing_folders_and_expired_times_and_keep_large_messages() -> io::Result<()> {
+    fn proposals_report_missing_folders_and_expired_times_and_keep_large_messages() -> io::Result<()>
+    {
         let temp = tempfile::tempdir()?;
         let state = temp.path().join("state");
         let folder = temp.path().join("folder");
@@ -166,18 +177,28 @@ mod tests {
         let mut missing = base.clone();
         missing["automation"]["steps"][0]["connectedFolder"] = "space-0123456789abcdef".into();
         let mut expired = base.clone();
-        expired["automation"]["trigger"] = json!({"kind":"at","at":"2000-01-01T00:00:00.000Z","ifMissed":"skip"});
+        expired["automation"]["trigger"] =
+            json!({"kind":"at","at":"2000-01-01T00:00:00.000Z","ifMissed":"skip"});
         let mut large = base;
         large["automation"]["steps"][0]["message"] = "n".repeat(2 * 1024 * 1024).into();
         for (name, proposal) in [("missing", missing), ("expired", expired), ("large", large)] {
-            fs::write(state.join("management").join(format!("{name}{SUFFIX}")), serde_json::to_vec(&proposal)?)?;
+            fs::write(
+                state.join("management").join(format!("{name}{SUFFIX}")),
+                serde_json::to_vec(&proposal)?,
+            )?;
         }
         let projection = scan(&state, &[])?;
         let items = projection["items"].as_array().unwrap();
         assert_eq!(items.len(), 3);
-        assert_eq!(items[0]["problem"], "Automation one-time trigger must be in the future, and at most ten years ahead, when it is enabled.");
+        assert_eq!(
+            items[0]["problem"],
+            "Automation one-time trigger must be in the future, and at most ten years ahead, when it is enabled."
+        );
         assert!(items[1]["digest"].is_string());
-        assert_eq!(items[2]["problem"], "The Automation references a Connected Folder that is not registered on this machine (space-0123456789abcdef).");
+        assert_eq!(
+            items[2]["problem"],
+            "The Automation references a Connected Folder that is not registered on this machine (space-0123456789abcdef)."
+        );
         assert!(!state.join("automations/automations.json").exists());
         Ok(())
     }

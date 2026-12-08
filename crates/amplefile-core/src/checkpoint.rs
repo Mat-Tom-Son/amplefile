@@ -163,20 +163,21 @@ pub use restore::{
 mod recovery;
 pub use recovery::{
     DeletedEntry, MoveParents, RecentlyDeletedListing, RecoveryMove, RestoredEntry, RetentionPurge,
-    delete_agent_chat, delete_chat, delete_entry, list_recently_deleted, move_recovery_payload, purge_expired_recently_deleted, review_deleted_item,
-    recreate_move_parents, restore_deleted_file_checkpoint, restore_recently_deleted,
-    set_recently_deleted_retention, with_put_back_checkpoint,
+    delete_agent_chat, delete_chat, delete_entry, list_recently_deleted, move_recovery_payload,
+    purge_expired_recently_deleted, recreate_move_parents, restore_deleted_file_checkpoint,
+    restore_recently_deleted, review_deleted_item, set_recently_deleted_retention,
+    with_put_back_checkpoint,
 };
 
 #[path = "entries.rs"]
 mod entries;
-pub(crate) use entries::{Stage, discard_duplicate, fingerprint, prepare_verified_copy};
 pub(crate) use entries::clear_stage;
 pub use entries::safe_name as check_entry_name;
 pub use entries::{
-    AddedFiles, CreatedEntry, MovedPath, RenamedEntry, add_files, copy_from_checkpoint, copy_from_connected_folder,
-    copy_to_plain, create_entry, move_entry, move_path, rename_entry,
+    AddedFiles, CreatedEntry, MovedPath, RenamedEntry, add_files, copy_from_checkpoint,
+    copy_from_connected_folder, copy_to_plain, create_entry, move_entry, move_path, rename_entry,
 };
+pub(crate) use entries::{Stage, discard_duplicate, fingerprint, prepare_verified_copy};
 pub use entries::{entry_tree_stamp, move_back};
 
 struct Scope {
@@ -647,7 +648,8 @@ impl Walker<'_> {
                 let display = path.join(raw.to_string_lossy().as_ref());
                 let size = fs::statat(dir, raw, AtFlags::SYMLINK_NOFOLLOW)
                     .map_or(0, |info| info.st_size.max(0) as u64);
-                self.capture.skip(&display.to_string_lossy(), size, "unreadable");
+                self.capture
+                    .skip(&display.to_string_lossy(), size, "unreadable");
                 continue;
             };
             if matches!(name, "." | "..") {
@@ -1156,8 +1158,9 @@ fn checkpoint_file_delta(
 mod smart_search;
 pub use smart_search::{
     AcrossRecallResult, RecallGroup, RecallHit, RecallOptions, RecallResult, SmartSearchService,
-    SmartSearchStatus, folder_suggestion_context, refresh_smart_search, set_smart_search_enabled, smart_search,
-    related_files, smart_search_everywhere, smart_search_scoped, smart_search_status,
+    SmartSearchStatus, folder_suggestion_context, refresh_smart_search, related_files,
+    set_smart_search_enabled, smart_search, smart_search_everywhere, smart_search_scoped,
+    smart_search_status,
 };
 
 #[path = "recents.rs"]

@@ -12,18 +12,30 @@ impl PowerWatch {
     pub(crate) fn start(change: impl Fn(bool) + Send + 'static) -> io::Result<Self> {
         let connection = Connection::system().map_err(io::Error::other)?;
         let listener = connection.clone();
-        let thread = thread::Builder::new().name("amplefile-automation-power".into()).spawn(move || {
-            let Ok(manager) = Proxy::new(
-                &listener, "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager",
-            ) else { return };
-            let Ok(events) = manager.receive_signal("PrepareForSleep") else { return };
-            for signal in events {
-                if let Ok(sleeping) = signal.body().deserialize::<bool>() {
-                    change(sleeping);
+        let thread = thread::Builder::new()
+            .name("amplefile-automation-power".into())
+            .spawn(move || {
+                let Ok(manager) = Proxy::new(
+                    &listener,
+                    "org.freedesktop.login1",
+                    "/org/freedesktop/login1",
+                    "org.freedesktop.login1.Manager",
+                ) else {
+                    return;
+                };
+                let Ok(events) = manager.receive_signal("PrepareForSleep") else {
+                    return;
+                };
+                for signal in events {
+                    if let Ok(sleeping) = signal.body().deserialize::<bool>() {
+                        change(sleeping);
+                    }
                 }
-            }
-        })?;
-        Ok(Self { connection, thread: Some(thread) })
+            })?;
+        Ok(Self {
+            connection,
+            thread: Some(thread),
+        })
     }
 }
 

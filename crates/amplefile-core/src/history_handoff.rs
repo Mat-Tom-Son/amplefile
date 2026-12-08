@@ -10,7 +10,9 @@ pub struct CheckpointHandoff {
 
 impl CheckpointHandoff {
     pub fn files(&self) -> impl Iterator<Item = (&str, u64)> {
-        self.files.iter().map(|file| (file.path.as_str(), file.size_bytes))
+        self.files
+            .iter()
+            .map(|file| (file.path.as_str(), file.size_bytes))
     }
 }
 
@@ -22,18 +24,27 @@ pub fn checkpoint_handoff(
     matches: impl Fn(&str) -> bool,
 ) -> io::Result<CheckpointHandoff> {
     let scope = Scope::new(state, folder, false)?;
-    let missing = |id| invalid(&format!(
-        "Checkpoint {id} is missing from the source Connected Folder's History, so the created files cannot be resolved."
-    ));
+    let missing = |id| {
+        invalid(&format!(
+            "Checkpoint {id} is missing from the source Connected Folder's History, so the created files cannot be resolved."
+        ))
+    };
     let history = scope.history(false)?.ok_or_else(|| missing(before))?;
     let ledger = checkpoints(&history)?;
-    let get = |id| ledger.iter().find(|record| record.summary.checkpoint_id == id
-        && record.summary.scope == "full").ok_or_else(|| missing(id));
+    let get = |id| {
+        ledger
+            .iter()
+            .find(|record| record.summary.checkpoint_id == id && record.summary.scope == "full")
+            .ok_or_else(|| missing(id))
+    };
     let pre = get(before)?;
     let post = get(after)?;
     let accepts = |path: &str| !path_reserved(Path::new(path)) && matches(path);
     for (label, checkpoint) in [("pre-turn", pre), ("post-turn", post)] {
-        let mut skipped = checkpoint.skipped_files.iter().filter(|file| accepts(&file.path));
+        let mut skipped = checkpoint
+            .skipped_files
+            .iter()
+            .filter(|file| accepts(&file.path));
         if let Some(first) = skipped.next() {
             let count = skipped.count() + 1;
             return Err(invalid(&format!(
@@ -42,16 +53,31 @@ pub fn checkpoint_handoff(
             )));
         }
     }
-    let prior: std::collections::HashMap<_, _> = pre.files.iter()
-        .map(|file| (file.path.as_str(), &file.hash_sha256)).collect();
-    let mut files = post.files.iter().filter(|file| accepts(&file.path)
-        && prior.get(file.path.as_str()).is_none_or(|old| **old != file.hash_sha256))
-        .cloned().collect::<Vec<_>>();
+    let prior: std::collections::HashMap<_, _> = pre
+        .files
+        .iter()
+        .map(|file| (file.path.as_str(), &file.hash_sha256))
+        .collect();
+    let mut files = post
+        .files
+        .iter()
+        .filter(|file| {
+            accepts(&file.path)
+                && prior
+                    .get(file.path.as_str())
+                    .is_none_or(|old| **old != file.hash_sha256)
+        })
+        .cloned()
+        .collect::<Vec<_>>();
     for file in &files {
         let path = Path::new(&file.path);
         relative(path)?;
         scope.contains(path)?;
     }
     files.sort_by(|a, b| a.path.cmp(&b.path));
-    Ok(CheckpointHandoff { scope, history, files })
+    Ok(CheckpointHandoff {
+        scope,
+        history,
+        files,
+    })
 }

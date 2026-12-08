@@ -27,8 +27,9 @@ pub use checkpoint::{
 pub use size::{FolderSize, measure_folder_size};
 
 pub use checkpoint::{
-    AddedFiles, CheckpointHandoff, CreatedEntry, MovedPath, RenamedEntry, add_files, checkpoint_handoff, copy_from_checkpoint, copy_from_connected_folder,
-    copy_to_plain, create_entry, move_entry, move_path, rename_entry,
+    AddedFiles, CheckpointHandoff, CreatedEntry, MovedPath, RenamedEntry, add_files,
+    checkpoint_handoff, copy_from_checkpoint, copy_from_connected_folder, copy_to_plain,
+    create_entry, move_entry, move_path, rename_entry,
 };
 
 pub use checkpoint::{
@@ -46,9 +47,10 @@ pub use checkpoint::{
 };
 
 pub use checkpoint::{
-    DeletedEntry, RecentlyDeletedListing, RestoredEntry, RetentionPurge, delete_agent_chat, delete_chat, delete_entry,
-    list_recently_deleted, purge_expired_recently_deleted, review_deleted_item, restore_deleted_file_checkpoint,
-    restore_recently_deleted, set_recently_deleted_retention,
+    DeletedEntry, RecentlyDeletedListing, RestoredEntry, RetentionPurge, delete_agent_chat,
+    delete_chat, delete_entry, list_recently_deleted, purge_expired_recently_deleted,
+    restore_deleted_file_checkpoint, restore_recently_deleted, review_deleted_item,
+    set_recently_deleted_retention,
 };
 
 pub use checkpoint::{
@@ -58,8 +60,9 @@ pub use checkpoint::{
 
 pub use checkpoint::{
     AcrossRecallResult, RecallGroup, RecallHit, RecallOptions, RecallResult, SmartSearchService,
-    SmartSearchStatus, folder_suggestion_context, refresh_smart_search, set_smart_search_enabled, smart_search,
-    related_files, smart_search_everywhere, smart_search_scoped, smart_search_status,
+    SmartSearchStatus, folder_suggestion_context, refresh_smart_search, related_files,
+    set_smart_search_enabled, smart_search, smart_search_everywhere, smart_search_scoped,
+    smart_search_status,
 };
 
 mod instructions;

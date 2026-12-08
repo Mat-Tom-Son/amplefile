@@ -82,13 +82,19 @@ fn damaged_automation_authority_leaves_the_host_available() -> io::Result<()> {
         authority.display()
     );
     assert_eq!(
-        window.automation_settings(None, None, true).unwrap_err().to_string(),
+        window
+            .automation_settings(None, None, true)
+            .unwrap_err()
+            .to_string(),
         expected
     );
     act(
         &cli,
         &connected.id,
-        FolderAct::Create { path: "New Folder".into(), directory: true },
+        FolderAct::Create {
+            path: "New Folder".into(),
+            directory: true,
+        },
     )?;
     assert!(folder.join("New Folder").is_dir());
     assert_eq!(fs::read(&authority)?, b"{");
@@ -107,16 +113,32 @@ fn host_actions_repair_registered_manifest_and_keep_the_portable_id() -> io::Res
 
     fs::remove_file(&manifest)?;
     let cli_path = "cli-folder";
-    act(&cli, &connected.id, FolderAct::Create { path: cli_path.into(), directory: true })?;
+    act(
+        &cli,
+        &connected.id,
+        FolderAct::Create {
+            path: cli_path.into(),
+            directory: true,
+        },
+    )?;
     assert!(folder.join(cli_path).is_dir());
-    assert_eq!(amplefile_core::read_identity(&folder)?.unwrap().id, connected.id);
+    assert_eq!(
+        amplefile_core::read_identity(&folder)?.unwrap().id,
+        connected.id
+    );
 
     fs::write(&manifest, b"{")?;
     let original = folder.join("notes");
     fs::write(&original, b"original bytes")?;
-    window.window_action(WindowAction::Rename { path: original, name: "renamed".into() })?;
+    window.window_action(WindowAction::Rename {
+        path: original,
+        name: "renamed".into(),
+    })?;
     assert_eq!(fs::read(folder.join("renamed"))?, b"original bytes");
-    assert_eq!(amplefile_core::read_identity(&folder)?.unwrap().id, connected.id);
+    assert_eq!(
+        amplefile_core::read_identity(&folder)?.unwrap().id,
+        connected.id
+    );
     Ok(())
 }
 #[test]
@@ -191,19 +213,29 @@ fn agent_chat_delete_and_release_recovery_keep_the_exact_transcript() -> io::Res
     let entry = state.join("recently-deleted/entries").join(legacy_id);
     fs::create_dir_all(entry.join("payload"))?;
     fs::write(entry.join("payload").join(&name), text)?;
-    fs::write(entry.join("manifest.json"), serde_json::to_vec(&serde_json::json!({
-        "version":1,"id":legacy_id,"kind":"file","reason":"agent.chat.delete",
-        "connectedFolderId":"amplefile-agent","connectedFolderName":"AmpleFile Agent",
-        "originalPath":relative,"displayName":"Prepare notes","sizeBytes":text.len(),
-        "deletedAt":"2026-12-01T00:00:00.000Z","restoreBy":"2099-01-01T00:00:00.000Z",
-        "receiptId":null,"payload":{"kind":"tree","name":name},"complete":true
-    }))?)?;
+    fs::write(
+        entry.join("manifest.json"),
+        serde_json::to_vec(&serde_json::json!({
+            "version":1,"id":legacy_id,"kind":"file","reason":"agent.chat.delete",
+            "connectedFolderId":"amplefile-agent","connectedFolderName":"AmpleFile Agent",
+            "originalPath":relative,"displayName":"Prepare notes","sizeBytes":text.len(),
+            "deletedAt":"2026-12-01T00:00:00.000Z","restoreBy":"2099-01-01T00:00:00.000Z",
+            "receiptId":null,"payload":{"kind":"tree","name":name},"complete":true
+        }))?,
+    )?;
     fs::create_dir_all(&home)?;
     let (_session, window, cli) = start(&state, &home, &home.join("data"))?;
-    let restore = |id: &str| cli.management(
-        Uuid::new_v4(), ManagementAct::RestoreRecentlyDeleted { id: id.into() }, Surface::Cli,
+    let restore = |id: &str| {
+        cli.management(
+            Uuid::new_v4(),
+            ManagementAct::RestoreRecentlyDeleted { id: id.into() },
+            Surface::Cli,
+        )
+    };
+    assert_eq!(
+        amplefile_core::list_recently_deleted(&state)?.entries[0]["restorable"],
+        "in-place"
     );
-    assert_eq!(amplefile_core::list_recently_deleted(&state)?.entries[0]["restorable"], "in-place");
     fs::create_dir_all(transcript.parent().unwrap())?;
     fs::write(&transcript, b"newer Chat")?;
     assert!(restore(legacy_id).is_err());
@@ -215,7 +247,9 @@ fn agent_chat_delete_and_release_recovery_keep_the_exact_transcript() -> io::Res
     assert!(!entry.exists());
     let delete = || ManagementAct::DeleteAgentChat { chat: chat.into() };
     assert_eq!(
-        cli.management(Uuid::new_v4(), delete(), Surface::Cli).unwrap_err().kind(),
+        cli.management(Uuid::new_v4(), delete(), Surface::Cli)
+            .unwrap_err()
+            .kind(),
         io::ErrorKind::PermissionDenied
     );
     let deleted = window.management(Uuid::new_v4(), delete(), Surface::Popover)?;
@@ -226,7 +260,11 @@ fn agent_chat_delete_and_release_recovery_keep_the_exact_transcript() -> io::Res
     assert_eq!(rows[0]["id"], id);
     restore(id)?;
     assert_eq!(fs::read(&transcript)?, text);
-    assert!(amplefile_core::list_recently_deleted(&state)?.entries.is_empty());
+    assert!(
+        amplefile_core::list_recently_deleted(&state)?
+            .entries
+            .is_empty()
+    );
     Ok(())
 }
 #[test]
@@ -1521,33 +1559,55 @@ done
     assert_busy(restore().unwrap_err());
     assert_eq!(fs::read_to_string(&file)?, "Current text\n");
     fs::write(folder.join("name.txt"), b"rename me during this turn")?;
-    let renamed = act(&cli, folder_id, FolderAct::Rename {
-        path: "name.txt".into(),
-        name: "cli-name.txt".into(),
-    })?;
+    let renamed = act(
+        &cli,
+        folder_id,
+        FolderAct::Rename {
+            path: "name.txt".into(),
+            name: "cli-name.txt".into(),
+        },
+    )?;
     assert!(renamed["safetyCheckpointId"].is_string());
     let renamed = window.window_action(WindowAction::Rename {
         path: folder.join("cli-name.txt"),
         name: "window-name.txt".into(),
     })?;
     assert!(renamed["safetyCheckpointId"].is_string());
-    assert_eq!(fs::read(folder.join("window-name.txt"))?, b"rename me during this turn");
+    assert_eq!(
+        fs::read(folder.join("window-name.txt"))?,
+        b"rename me during this turn"
+    );
     let sub = folder.join("Inbox");
     fs::create_dir(&sub)?;
-    let moved = act(&cli, folder_id, FolderAct::Move {
-        path: "window-name.txt".into(),
-        to: "Inbox".into(),
-    })?;
+    let moved = act(
+        &cli,
+        folder_id,
+        FolderAct::Move {
+            path: "window-name.txt".into(),
+            to: "Inbox".into(),
+        },
+    )?;
     assert!(moved["safetyCheckpointId"].is_string());
     let placed = sub.join("window-name.txt");
     let moved = window.window_action(WindowAction::Paste {
-        sources: vec![placed.clone()], destination: folder.clone(), cut: true,
+        sources: vec![placed.clone()],
+        destination: folder.clone(),
+        cut: true,
     })?;
-    assert_eq!(moved["moved"], serde_json::json!([folder.join("window-name.txt")]));
+    assert_eq!(
+        moved["moved"],
+        serde_json::json!([folder.join("window-name.txt")])
+    );
     assert!(!placed.exists());
-    assert_busy(window.window_action(WindowAction::Paste {
-        sources: vec![folder.join("window-name.txt")], destination: home.clone(), cut: true,
-    }).unwrap_err());
+    assert_busy(
+        window
+            .window_action(WindowAction::Paste {
+                sources: vec![folder.join("window-name.txt")],
+                destination: home.clone(),
+                cut: true,
+            })
+            .unwrap_err(),
+    );
     assert!(folder.join("window-name.txt").is_file());
     assert!(!home.join("window-name.txt").exists());
     assert_eq!(window.get(worker)?.status, TurnStatus::Running);

@@ -28,17 +28,17 @@ mod computer_control;
 pub mod folder_setup;
 mod pictures;
 pub use computer_control::ComputerControlAction;
+mod automation_proposals;
+mod automation_settings;
 mod ledger;
 mod lineage;
 mod management;
-mod automation_proposals;
-mod automation_settings;
 mod receipt_journal;
-mod templates;
 mod suggestions;
-pub use suggestions::FolderSuggestions;
+mod templates;
 use ledger::Ledger;
 pub use management::ManagementAct;
+pub use suggestions::FolderSuggestions;
 pub use wire::{ReceiptError, Surface};
 
 use amplefile_engine::{Engine, TurnRecord, TurnRequest};
@@ -185,7 +185,11 @@ impl HostClient {
         let binary = std::env::current_exe()?.with_file_name("amplefile-engine");
         let profile = root.canonicalize()?;
         let mut child = Process::new(&binary)
-            .arg(if desktop_lifetime::owns(&profile) { "--desktop-state-root" } else { "--state-root" })
+            .arg(if desktop_lifetime::owns(&profile) {
+                "--desktop-state-root"
+            } else {
+                "--state-root"
+            })
             .arg(profile)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -324,8 +328,20 @@ impl HostClient {
         })
     }
 
-    pub fn set_model_reasoning(&self, scope: String, chat: Option<String>, expected: amplefile_engine::ModelChoice, level: String) -> io::Result<()> {
-        self.call(Command::SetModelReasoning { id: Uuid::new_v4(), scope, chat, expected, level })
+    pub fn set_model_reasoning(
+        &self,
+        scope: String,
+        chat: Option<String>,
+        expected: amplefile_engine::ModelChoice,
+        level: String,
+    ) -> io::Result<()> {
+        self.call(Command::SetModelReasoning {
+            id: Uuid::new_v4(),
+            scope,
+            chat,
+            expected,
+            level,
+        })
     }
     pub fn window_action(&self, action: WindowAction) -> io::Result<serde_json::Value> {
         self.window_action_with_id(Uuid::new_v4(), action)
@@ -369,8 +385,11 @@ impl HostClient {
             surface: Surface::Popover,
         })
     }
-    pub fn child_chats(&self, folders:Vec<String>)->io::Result<Vec<amplefile_engine::ChildChat>> {
-        self.call(Command::ChildChats{folders})
+    pub fn child_chats(
+        &self,
+        folders: Vec<String>,
+    ) -> io::Result<Vec<amplefile_engine::ChildChat>> {
+        self.call(Command::ChildChats { folders })
     }
     pub fn list_agent(&self) -> io::Result<Vec<TurnRecord>> {
         self.call(Command::ListAgent)
@@ -1010,11 +1029,14 @@ fn serve_with_owner(root: &Path, desktop_lease: Option<Arc<fs::File>>) -> io::Re
     #[cfg(target_os = "linux")]
     let power_watch = {
         let owner = Arc::downgrade(&server);
-        server.automations.power_watch(move || {
-            if let Some(owner) = owner.upgrade() {
-                owner.scheduler.wake();
-            }
-        }).ok()
+        server
+            .automations
+            .power_watch(move || {
+                if let Some(owner) = owner.upgrade() {
+                    owner.scheduler.wake();
+                }
+            })
+            .ok()
     };
     let owner = Arc::clone(&server);
     let scheduler = thread::Builder::new()
@@ -1027,11 +1049,13 @@ fn serve_with_owner(root: &Path, desktop_lease: Option<Arc<fs::File>>) -> io::Re
     if let Some(lease) = desktop_lease.clone() {
         let owner = Arc::downgrade(&server);
         let socket = endpoint.socket.clone();
-        thread::Builder::new().name("amplefile-desktop-lifetime".into()).spawn(move || {
-            if let Err(error) = desktop_lifetime::watch(owner, &lease, &socket) {
-                eprintln!("Could not observe the desktop session: {error}");
-            }
-        })?;
+        thread::Builder::new()
+            .name("amplefile-desktop-lifetime".into())
+            .spawn(move || {
+                if let Err(error) = desktop_lifetime::watch(owner, &lease, &socket) {
+                    eprintln!("Could not observe the desktop session: {error}");
+                }
+            })?;
     }
     // Blocking accept lets an idle Engine sleep without a polling timer.
     let accepted = loop {

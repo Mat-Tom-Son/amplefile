@@ -288,7 +288,12 @@ pub(crate) fn publish_identity(dir: &OwnedFd, folder: &ConnectedFolder) -> io::R
                 Some(Value::Object(fields)) => fields,
                 _ => Default::default(),
             };
-            fields.extend(serde_json::to_value(&identity)?.as_object().cloned().unwrap_or_default());
+            fields.extend(
+                serde_json::to_value(&identity)?
+                    .as_object()
+                    .cloned()
+                    .unwrap_or_default(),
+            );
             atomic_json(dir, MANIFEST, &fields, true)
         }
         result => result,

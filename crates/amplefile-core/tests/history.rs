@@ -20,7 +20,10 @@ fn turn_checkpoints_keep_ordinary_versions_when_names_cannot_be_restored() -> io
     let state = tmp.path().join("state");
     fs::create_dir(&root)?;
     let folder = Registry::connect(&state, &root)?;
-    let invalid = [OsStr::from_bytes(b"broken-\xff.txt"), OsStr::new("with\\backslash.txt")];
+    let invalid = [
+        OsStr::from_bytes(b"broken-\xff.txt"),
+        OsStr::new("with\\backslash.txt"),
+    ];
     for name in invalid {
         fs::write(root.join(name), b"keep these bytes")?;
     }
@@ -30,16 +33,26 @@ fn turn_checkpoints_keep_ordinary_versions_when_names_cannot_be_restored() -> io
     let changes = finish_turn_checkpoint(&state, &folder, &before)?;
     assert_eq!(changes.files.len(), 1);
     assert_eq!(changes.files[0].path, "notes.txt");
-    let dir = fs::read_dir(state.join("state/connected-folders"))?.next().unwrap()?.path();
-    for (id, reason) in [(&before, "pre_turn"), (&changes.after_checkpoint_id, "post_turn")] {
+    let dir = fs::read_dir(state.join("state/connected-folders"))?
+        .next()
+        .unwrap()?
+        .path();
+    for (id, reason) in [
+        (&before, "pre_turn"),
+        (&changes.after_checkpoint_id, "post_turn"),
+    ] {
         let manifest: serde_json::Value = serde_json::from_reader(fs::File::open(
             dir.join("history/checkpoints").join(format!("{id}.json")),
         )?)?;
         assert_eq!(manifest["reason"], reason);
         let skipped = manifest["skippedFiles"].as_array().unwrap();
         for name in invalid {
-            assert!(skipped.iter().any(|entry| entry["path"] == name.to_string_lossy().as_ref()
-                && entry["reason"] == "unreadable"));
+            assert!(
+                skipped
+                    .iter()
+                    .any(|entry| entry["path"] == name.to_string_lossy().as_ref()
+                        && entry["reason"] == "unreadable")
+            );
         }
     }
     restore_checkpoint(&state, &folder, &before)?;
@@ -61,10 +74,19 @@ fn history_retention_loses_only_unreferenced_objects() -> io::Result<()> {
         let folder = Registry::connect(&state, &root)?;
         fs::write(root.join("shared.txt"), b"shared by every checkpoint")?;
         fs::write(root.join("notes.txt"), b"first version")?;
-        let first = save_checkpoint(&state, &folder, None)?.checkpoint.checkpoint_id;
-        let first_hash = list_file_versions(&state, &folder, Path::new("notes.txt"))?.remove(0).hash_sha256;
-        let shared_hash = list_file_versions(&state, &folder, Path::new("shared.txt"))?.remove(0).hash_sha256;
-        let dir = fs::read_dir(state.join("state/connected-folders"))?.next().unwrap()?.path();
+        let first = save_checkpoint(&state, &folder, None)?
+            .checkpoint
+            .checkpoint_id;
+        let first_hash = list_file_versions(&state, &folder, Path::new("notes.txt"))?
+            .remove(0)
+            .hash_sha256;
+        let shared_hash = list_file_versions(&state, &folder, Path::new("shared.txt"))?
+            .remove(0)
+            .hash_sha256;
+        let dir = fs::read_dir(state.join("state/connected-folders"))?
+            .next()
+            .unwrap()?
+            .path();
         let history = dir.join("history");
         let object = |hash: &str| history.join("objects").join(&hash[..2]).join(&hash[2..]);
         assert!(object(&first_hash).is_file());
@@ -74,15 +96,27 @@ fn history_retention_loses_only_unreferenced_objects() -> io::Result<()> {
             assert!(save_checkpoint(&state, &folder, None)?.created);
         }
         assert_eq!(fs::read_dir(history.join("checkpoints"))?.count(), bound);
-        assert!(!history.join("checkpoints").join(format!("{first}.json")).exists());
+        assert!(
+            !history
+                .join("checkpoints")
+                .join(format!("{first}.json"))
+                .exists()
+        );
         assert!(!object(&first_hash).exists());
-        assert_eq!(fs::read(object(&shared_hash))?, b"shared by every checkpoint");
+        assert_eq!(
+            fs::read(object(&shared_hash))?,
+            b"shared by every checkpoint"
+        );
     } else {
         for (bound, value) in [(100, None), (2, Some("2.9"))] {
             let mut cmd = std::process::Command::new(std::env::current_exe()?);
-            cmd.args(["--exact", "history_retention_loses_only_unreferenced_objects", "--nocapture"])
-                .env("AMPLEFILE_RETENTION_TEST_EXPECTED", bound.to_string())
-                .env_remove("AMPLEFILE_HISTORY_MAX_CHECKPOINTS");
+            cmd.args([
+                "--exact",
+                "history_retention_loses_only_unreferenced_objects",
+                "--nocapture",
+            ])
+            .env("AMPLEFILE_RETENTION_TEST_EXPECTED", bound.to_string())
+            .env_remove("AMPLEFILE_HISTORY_MAX_CHECKPOINTS");
             if let Some(value) = value {
                 cmd.env("AMPLEFILE_HISTORY_MAX_CHECKPOINTS", value);
             }

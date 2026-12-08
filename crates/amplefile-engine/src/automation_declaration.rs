@@ -393,10 +393,12 @@ pub(crate) fn check_at_horizon(trigger: &Value, now: u64) -> io::Result<()> {
         return Ok(());
     }
     const MAX_ADVANCE: u64 = 10 * 366 * 24 * 60 * 60 * 1000;
-    let advance = super::automations::millis(&trigger["at"])
-        .and_then(|instant| instant.checked_sub(now));
+    let advance =
+        super::automations::millis(&trigger["at"]).and_then(|instant| instant.checked_sub(now));
     if advance.is_none_or(|ms| !(1_000..=MAX_ADVANCE).contains(&ms)) {
-        return Err(invalid("Automation one-time trigger must be in the future, and at most ten years ahead, when it is enabled."));
+        return Err(invalid(
+            "Automation one-time trigger must be in the future, and at most ten years ahead, when it is enabled.",
+        ));
     }
     Ok(())
 }

@@ -251,7 +251,11 @@ impl Automations {
         )
     }
     fn append(&self, mut r: Value) -> io::Result<Value> {
-        let _journal = self.inner.journal.write().unwrap_or_else(|error| error.into_inner());
+        let _journal = self
+            .inner
+            .journal
+            .write()
+            .unwrap_or_else(|error| error.into_inner());
         r["v"] = 1.into();
         r["at"] = stamp(now()).into();
         let path = self.inner.root.join("automations/receipts.jsonl");
@@ -275,7 +279,11 @@ impl Automations {
         Ok(r)
     }
     fn visit_receipts(&self, id: Option<&str>, mut visit: impl FnMut(Value)) -> io::Result<usize> {
-        let _journal = self.inner.journal.read().unwrap_or_else(|error| error.into_inner());
+        let _journal = self
+            .inner
+            .journal
+            .read()
+            .unwrap_or_else(|error| error.into_inner());
         let mut damaged = 0;
         for name in ["receipts.1.jsonl", "receipts.jsonl"] {
             let file = match File::open(self.inner.root.join("automations").join(name)) {
@@ -366,8 +374,12 @@ impl Automations {
         Ok(())
     }
     fn check_models(&self, declaration: &Value) -> io::Result<()> {
-        let mut pins = declaration["steps"].as_array().into_iter().flatten()
-            .filter_map(|step| step.get("model").map(|model| (step, model))).peekable();
+        let mut pins = declaration["steps"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|step| step.get("model").map(|model| (step, model)))
+            .peekable();
         if pins.peek().is_none() {
             return Ok(());
         }
@@ -376,15 +388,32 @@ impl Automations {
             let provider = field(model, "provider")?;
             let harness: Harness = provider.parse()?;
             let id = field(model, "id")?;
-            let problem = catalog.iter().find(|row| row.status.harness == harness)
-                .and_then(|row| row.models.iter().find(|model| model.id == id || model.aliases.iter().any(|alias| alias == id))
-                    .map(|model| (row, model)));
+            let problem = catalog
+                .iter()
+                .find(|row| row.status.harness == harness)
+                .and_then(|row| {
+                    row.models
+                        .iter()
+                        .find(|model| {
+                            model.id == id || model.aliases.iter().any(|alias| alias == id)
+                        })
+                        .map(|model| (row, model))
+                });
             let detail = match problem {
                 Some((row, _)) if row.ready() => continue,
-                Some((_, model)) => format!("{} needs {} ready in Settings → AI Providers first.", model.name, harness.label()),
-                None => format!("AmpleFile does not know the model {id} from {provider}. Choose one Settings → AI Models lists."),
+                Some((_, model)) => format!(
+                    "{} needs {} ready in Settings → AI Providers first.",
+                    model.name,
+                    harness.label()
+                ),
+                None => format!(
+                    "AmpleFile does not know the model {id} from {provider}. Choose one Settings → AI Models lists."
+                ),
             };
-            return Err(invalid(format!("Choose a Model. Step \"{}\": {detail}", field(step, "id")?)));
+            return Err(invalid(format!(
+                "Choose a Model. Step \"{}\": {detail}",
+                field(step, "id")?
+            )));
         }
         Ok(())
     }
@@ -421,10 +450,10 @@ impl Automations {
                 && prev["connectedFolder"] == v["trigger"]["connectedFolder"]
                 && prev["watch"] == v["trigger"]["watch"]
         };
-        let retain_watch = record(&state.file, id)
-            .is_ok_and(|old| old["health"] == "enabled" && same_watch(old));
-        let was_off = record(&state.file, id)
-            .is_ok_and(|old| old["health"] == "disabled" && same_watch(old));
+        let retain_watch =
+            record(&state.file, id).is_ok_and(|old| old["health"] == "enabled" && same_watch(old));
+        let was_off =
+            record(&state.file, id).is_ok_and(|old| old["health"] == "disabled" && same_watch(old));
         let prior = state
             .active
             .iter()
@@ -496,9 +525,21 @@ impl Automations {
     fn exact(&self, row: &Value) -> io::Result<()> {
         match row["health"].as_str() {
             Some("enabled") => {}
-            Some("suspended") => return Err(invalid("This automation is suspended because a referenced Connected Folder was removed; enable it again to resume.")),
-            Some("completed") => return Err(invalid("This one-time automation is completed; its scheduled occurrence has already been consumed.")),
-            _ => return Err(invalid("This automation is off; enable it again to run it.")),
+            Some("suspended") => {
+                return Err(invalid(
+                    "This automation is suspended because a referenced Connected Folder was removed; enable it again to resume.",
+                ));
+            }
+            Some("completed") => {
+                return Err(invalid(
+                    "This one-time automation is completed; its scheduled occurrence has already been consumed.",
+                ));
+            }
+            _ => {
+                return Err(invalid(
+                    "This automation is off; enable it again to run it.",
+                ));
+            }
         }
         let d = normalize(row["declaration"].clone())?;
         let sum = digest(&d)?;
@@ -580,7 +621,10 @@ impl Automations {
         let row = record(&state.file, id)?.clone();
         self.exact(&row)?;
         if state.suspended {
-            return Err(io::Error::new(io::ErrorKind::WouldBlock, "Automation scheduling is suspended."));
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "Automation scheduling is suspended.",
+            ));
         }
         self.check_models(&row["declaration"])?;
         let overlaps = state.active.values().any(|a| a.automation == id);
@@ -660,15 +704,18 @@ impl Automations {
         let service = self.clone();
         let run = run_id.clone();
         let ctx = accepted.clone();
-        if let Err(e) = self.inner.engine.spawn_work("amplefile-automation".into(), move || {
-            let success = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                service.execute(&ctx, &row, &cancel)
-            }))
-            .unwrap_or_else(|_| {
-                Err(io::Error::other("Automation executor exited unexpectedly."))
-            });
-            service.finish(&run, ctx, success);
-        })
+        if let Err(e) = self
+            .inner
+            .engine
+            .spawn_work("amplefile-automation".into(), move || {
+                let success = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    service.execute(&ctx, &row, &cancel)
+                }))
+                .unwrap_or_else(|_| {
+                    Err(io::Error::other("Automation executor exited unexpectedly."))
+                });
+                service.finish(&run, ctx, success);
+            })
         {
             self.finish(&run_id, accepted.clone(), Err(e));
             return self.run_status(&run_id);
@@ -687,7 +734,12 @@ impl Automations {
                 hop["outcome"] = "skipped".into();
                 hop["detail"] = if cancel.load(Ordering::Acquire) {
                     let state = lock(&self.inner.state);
-                    if state.quitting || state.active.get(run).is_some_and(|active| active.interrupted) {
+                    if state.quitting
+                        || state
+                            .active
+                            .get(run)
+                            .is_some_and(|active| active.interrupted)
+                    {
                         "The run was interrupted before this hop.".into()
                     } else {
                         "The run was stopped before this hop.".into()
@@ -748,32 +800,52 @@ impl Automations {
                 let selector = &s["from"];
                 let to = Path::new(s["to"].as_str().unwrap_or(""));
                 let added = if selector["kind"] == "step-created-files" {
-                    let handoff = self.handoff(created, field(selector, "step")?, &selector["extensions"])?;
+                    let handoff =
+                        self.handoff(created, field(selector, "step")?, &selector["extensions"])?;
                     let paths = handoff.files().map(|(path, _)| path).collect::<Vec<_>>();
-                    let bytes = handoff.files().fold(0u64, |total, (_, bytes)| total.saturating_add(bytes));
+                    let bytes = handoff
+                        .files()
+                        .fold(0u64, |total, (_, bytes)| total.saturating_add(bytes));
                     let max_files = selector["maxFiles"].as_u64().unwrap_or(0);
                     let max_bytes = selector["maxTotalBytes"].as_u64().unwrap_or(0);
                     if paths.len() as u64 > max_files {
-                        return Err(invalid(format!("The turn created or changed {} matching files, more than this handoff's bound of {max_files}.", paths.len())));
+                        return Err(invalid(format!(
+                            "The turn created or changed {} matching files, more than this handoff's bound of {max_files}.",
+                            paths.len()
+                        )));
                     }
                     if bytes > max_bytes {
-                        return Err(invalid(format!("The turn's matching files total {bytes} bytes, more than this handoff's bound of {max_bytes}.")));
+                        return Err(invalid(format!(
+                            "The turn's matching files total {bytes} bytes, more than this handoff's bound of {max_bytes}."
+                        )));
                     }
                     hop["sourcePaths"] = json!(paths);
                     if paths.is_empty() {
                         None
                     } else {
-                        Some(amplefile_core::copy_from_checkpoint(&self.inner.root, &handoff, &dest, to)?)
+                        Some(amplefile_core::copy_from_checkpoint(
+                            &self.inner.root,
+                            &handoff,
+                            &dest,
+                            to,
+                        )?)
                     }
                 } else {
-                    let paths = automation_watch::source_paths(&self.inner.root, &source, selector)?;
+                    let paths =
+                        automation_watch::source_paths(&self.inner.root, &source, selector)?;
                     if selector["kind"] != "tree" {
                         hop["sourcePaths"] = json!(paths);
                     }
                     if paths.is_empty() {
                         None
                     } else {
-                        Some(amplefile_core::copy_from_connected_folder(&self.inner.root, &source, &paths, &dest, to)?)
+                        Some(amplefile_core::copy_from_connected_folder(
+                            &self.inner.root,
+                            &source,
+                            &paths,
+                            &dest,
+                            to,
+                        )?)
                     }
                 };
                 let (copied, files, bytes) = if let Some(added) = added {
@@ -820,8 +892,13 @@ impl Automations {
                         &prompt,
                         declaration,
                         &ctx["cause"],
-                        |step| Ok(self.handoff(created, step, &Value::Null)?.files()
-                            .map(|(path, _)| path.to_owned()).collect()),
+                        |step| {
+                            Ok(self
+                                .handoff(created, step, &Value::Null)?
+                                .files()
+                                .map(|(path, _)| path.to_owned())
+                                .collect())
+                        },
                     )?;
                     if !values.is_empty() {
                         hop["messageBytes"] = json!(resolved.len());
@@ -886,9 +963,9 @@ impl Automations {
                             {
                                 None
                             } else {
-                                Some(graph.show(turn.request_id.as_deref().ok_or_else(|| {
-                                    io::Error::other("AmpleFile lost track of this request.")
-                                })?)?)
+                                Some(graph.show(turn.request_id.as_deref().ok_or_else(
+                                    || io::Error::other("AmpleFile lost track of this request."),
+                                )?)?)
                             }
                         };
                         let Some(state) = request else {
@@ -897,7 +974,9 @@ impl Automations {
                         };
                         match state["record"]["state"].as_str() {
                             Some("waiting") => {
-                                return Err(io::Error::other("The Worker request needs an answer in its Chat. This Automation ended here. Answering does not replay later steps."));
+                                return Err(io::Error::other(
+                                    "The Worker request needs an answer in its Chat. This Automation ended here. Answering does not replay later steps.",
+                                ));
                             }
                             Some("working" | "handed_off") => {
                                 std::thread::sleep(Duration::from_millis(80));
@@ -905,24 +984,35 @@ impl Automations {
                             }
                             _ => {}
                         }
-                        let latest = state["record"]["turns"].as_array()
+                        let latest = state["record"]["turns"]
+                            .as_array()
                             .and_then(|turns| turns.last())
-                            .ok_or_else(|| io::Error::other("AmpleFile lost track of this request."))?;
+                            .ok_or_else(|| {
+                                io::Error::other("AmpleFile lost track of this request.")
+                            })?;
                         let outcome = match state["record"]["state"].as_str() {
                             Some("done") => "succeeded",
                             Some("partial") => "partial",
                             _ => "failed",
                         };
-                        let summary = state["results"].as_array().into_iter().flatten()
-                            .filter(|report| report["taskId"] == latest["taskId"]).last()
+                        let summary = state["results"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter(|report| report["taskId"] == latest["taskId"])
+                            .last()
                             .filter(|report| report["envelope"]["outcome"] == outcome)
                             .and_then(|report| report["envelope"]["summary"].as_str())
                             .map(receipt::scrub_detail);
                         if outcome == "failed" {
-                            let detail = summary.or_else(|| latest["error"].as_str().map(str::to_owned));
-                            return Err(io::Error::other(detail.unwrap_or_else(|| format!(
-                                "The Worker request ended {}.", state["record"]["state"].as_str().unwrap_or("failed")
-                            ))));
+                            let detail =
+                                summary.or_else(|| latest["error"].as_str().map(str::to_owned));
+                            return Err(io::Error::other(detail.unwrap_or_else(|| {
+                                format!(
+                                    "The Worker request ended {}.",
+                                    state["record"]["state"].as_str().unwrap_or("failed")
+                                )
+                            })));
                         }
                         if let Some(summary) = summary {
                             hop["detail"] = summary.into();
@@ -931,7 +1021,8 @@ impl Automations {
                             hop["partial"] = true.into();
                         }
                         let first = turn.file_changes;
-                        let latest = latest["taskId"].as_str()
+                        let latest = latest["taskId"]
+                            .as_str()
                             .and_then(|task| task.parse::<Uuid>().ok())
                             .filter(|latest| *latest != task);
                         let last = if let Some(latest) = latest {
@@ -950,7 +1041,13 @@ impl Automations {
                     if let Some((before, after)) = &checkpoints {
                         hop["checkpointIds"] = json!([before, after]);
                     }
-                    created.insert(field(s, "id")?.into(), ChatCheckpoints { folder, pair: checkpoints });
+                    created.insert(
+                        field(s, "id")?.into(),
+                        ChatCheckpoints {
+                            folder,
+                            pair: checkpoints,
+                        },
+                    );
                 }
             }
         }
@@ -962,14 +1059,17 @@ impl Automations {
         step: &str,
         extensions: &Value,
     ) -> io::Result<amplefile_core::CheckpointHandoff> {
-        let chat = created.get(step).ok_or_else(|| invalid(format!(
-            "The created-files handoff needs chat hop \"{step}\" to have succeeded in this run."
-        )))?;
+        let chat = created.get(step).ok_or_else(|| {
+            invalid(format!(
+                "The created-files handoff needs chat hop \"{step}\" to have succeeded in this run."
+            ))
+        })?;
         let (before, after) = chat.pair.as_ref().ok_or_else(|| invalid(format!(
             "Chat hop \"{step}\" did not record its pre/post-turn checkpoint pair, so the created files cannot be resolved."
         )))?;
-        amplefile_core::checkpoint_handoff(&self.inner.root, &chat.folder, before, after,
-            |path| automation_watch::matches_ext(path, extensions))
+        amplefile_core::checkpoint_handoff(&self.inner.root, &chat.folder, before, after, |path| {
+            automation_watch::matches_ext(path, extensions)
+        })
     }
     fn finish(&self, run: &str, mut r: Value, result: io::Result<bool>) {
         let mut state = lock(&self.inner.state);
@@ -978,7 +1078,12 @@ impl Automations {
             .get(run)
             .is_some_and(|a| a.cancel.load(Ordering::Acquire));
         r["startedAt"] = r["at"].clone();
-        r["outcome"] = if state.quitting || state.active.get(run).is_some_and(|active| active.interrupted) {
+        r["outcome"] = if state.quitting
+            || state
+                .active
+                .get(run)
+                .is_some_and(|active| active.interrupted)
+        {
             "interrupted"
         } else if stop {
             "stopped"
@@ -1031,7 +1136,9 @@ impl Automations {
     fn stop_active(&self, active: &mut Active) -> io::Result<()> {
         active.cancel.store(true, Ordering::Release);
         if let Some(task) = active.turn {
-            active.stopped_tasks.extend(self.inner.engine.stop_tasks(task)?);
+            active
+                .stopped_tasks
+                .extend(self.inner.engine.stop_tasks(task)?);
         }
         Ok(())
     }
@@ -1070,7 +1177,12 @@ impl Automations {
         }
         st.suspended = true;
         st.watch_epoch = st.watch_epoch.wrapping_add(1);
-        let State { file, watch, active, .. } = st;
+        let State {
+            file,
+            watch,
+            active,
+            ..
+        } = st;
         for run in active.values_mut() {
             run.interrupted = true;
             let _ = self.stop_active(run);
@@ -1078,10 +1190,14 @@ impl Automations {
         for row in file["automations"].as_array().into_iter().flatten() {
             let declaration = &row["declaration"];
             let trigger = &declaration["trigger"];
-            if row["health"] == "enabled" && trigger["kind"] == "files-changed"
+            if row["health"] == "enabled"
+                && trigger["kind"] == "files-changed"
                 && let Some(id) = declaration["id"].as_str()
             {
-                watch.entry(id.to_owned()).or_default().begin_gap("asleep", trigger["ifMissed"] == "run");
+                watch
+                    .entry(id.to_owned())
+                    .or_default()
+                    .begin_gap("asleep", trigger["ifMissed"] == "run");
             }
         }
     }
@@ -1149,7 +1265,9 @@ impl Automations {
                     st.file = next;
                     st.watch.remove(id);
                     if trigger["kind"] == "files-changed"
-                        && trigger["connectedFolder"].as_str().is_some_and(|id| missing.contains(&id))
+                        && trigger["connectedFolder"]
+                            .as_str()
+                            .is_some_and(|id| missing.contains(&id))
                     {
                         saved_snapshot::Saved::new(&self.inner.root, id, trigger)?.remove()?;
                     }
@@ -1216,7 +1334,11 @@ impl Automations {
 
                     when
                 };
-                let kind = if slot <= state.missed_through { "resume" } else { "scheduled" };
+                let kind = if slot <= state.missed_through {
+                    "resume"
+                } else {
+                    "scheduled"
+                };
                 let slot = stamp(slot);
                 return self
                     .admit_locked(
@@ -1288,7 +1410,10 @@ impl Automations {
 #[cfg(target_os = "linux")]
 fn suspend_offset() -> Option<u64> {
     fn milliseconds(clock: libc::clockid_t) -> Option<u64> {
-        let mut time = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        let mut time = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
         // SAFETY: clock_gettime writes the supplied, initialized timespec.
         if unsafe { libc::clock_gettime(clock, &mut time) } != 0 {
             return None;
@@ -1339,7 +1464,9 @@ impl Automations {
     ) -> io::Result<T> {
         let mut st = lock(&self.inner.state);
         let outcome = effect()?;
-        let stopped = st.active.iter_mut()
+        let stopped = st
+            .active
+            .iter_mut()
             .filter(|(_, active)| active.folders.contains(id))
             .map(|(run, active)| {
                 let _ = self.stop_active(active);
@@ -1371,9 +1498,14 @@ impl Automations {
                 }
             }
         }
-        drop(self.inner.drained.wait_while(st, |state| {
-            stopped.iter().any(|run| state.active.contains_key(run))
-        }).unwrap_or_else(|error| error.into_inner()));
+        drop(
+            self.inner
+                .drained
+                .wait_while(st, |state| {
+                    stopped.iter().any(|run| state.active.contains_key(run))
+                })
+                .unwrap_or_else(|error| error.into_inner()),
+        );
         Ok(outcome)
     }
     pub fn while_folders_idle<T>(

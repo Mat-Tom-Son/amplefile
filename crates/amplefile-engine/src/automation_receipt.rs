@@ -2,7 +2,13 @@
 use super::{millis, stamp};
 use regex::Regex;
 use serde_json::{Value, json};
-use std::{collections::HashSet, fs::{self, File}, io::{self, BufRead, BufReader}, path::Path, sync::LazyLock};
+use std::{
+    collections::HashSet,
+    fs::{self, File},
+    io::{self, BufRead, BufReader},
+    path::Path,
+    sync::LazyLock,
+};
 
 const MAX_JOURNAL_BYTES: u64 = 16 * 1024 * 1024;
 
@@ -25,7 +31,9 @@ pub(super) fn rotate(live: &Path) -> io::Result<()> {
         let Ok(receipt) = serde_json::from_slice::<Value>(&line) else {
             return Ok(());
         };
-        if receipt["scope"] == "run" && let Some(id) = receipt["runId"].as_str() {
+        if receipt["scope"] == "run"
+            && let Some(id) = receipt["runId"].as_str()
+        {
             if receipt["outcome"] == "accepted" {
                 open.insert(id.to_owned());
             } else {
@@ -46,10 +54,14 @@ pub(super) fn rotate(live: &Path) -> io::Result<()> {
 static CONTROL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\p{Cc}\p{Cf}]").unwrap());
 pub(super) fn scrub_detail(value: &str) -> String {
     let mut units = 0;
-    CONTROL.replace_all(value, "�").chars().take_while(|c| {
-        units += c.len_utf16();
-        units <= 2000
-    }).collect()
+    CONTROL
+        .replace_all(value, "�")
+        .chars()
+        .take_while(|c| {
+            units += c.len_utf16();
+            units <= 2000
+        })
+        .collect()
 }
 pub(super) fn text(v: &Value) -> Option<&str> {
     v.as_str()
@@ -187,9 +199,11 @@ mod tests {
         let temp = tempfile::tempdir()?;
         let engine = crate::Engine::open_with_programs(temp.path(), Default::default())?;
         let service = super::super::Automations::open(temp.path(), engine)?;
-        let row = |outcome: &str| json!({
-            "scope":"run","outcome":outcome,"automationId":"automation-rotation","runId":"test-run"
-        });
+        let row = |outcome: &str| {
+            json!({
+                "scope":"run","outcome":outcome,"automationId":"automation-rotation","runId":"test-run"
+            })
+        };
         service.append(row("accepted"))?;
         let live = temp.path().join("automations/receipts.jsonl");
         let rotated = live.with_file_name("receipts.1.jsonl");
@@ -202,7 +216,9 @@ mod tests {
         file.sync_all()?;
         service.append(row("succeeded"))?;
         assert!(!rotated.exists());
-        service.append(json!({"scope":"automation","outcome":"enabled","automationId":"automation-next"}))?;
+        service.append(
+            json!({"scope":"automation","outcome":"enabled","automationId":"automation-next"}),
+        )?;
         assert!(rotated.metadata()?.len() > MAX_JOURNAL_BYTES);
         assert!(live.metadata()?.len() < 1024);
         let receipts = service.receipts(None)?;

@@ -1270,28 +1270,68 @@ fn request_latest_turn() {
         let folder = amplefile_core::Registry::connect(&state, &source).unwrap();
         let programs = HashMap::from([(Harness::Codex, env::current_exe().unwrap())]);
         let e = Engine::open_with_programs(&state, programs).unwrap();
-        let first = e.start_worker(request(
-            &source,
-            Harness::Codex,
-            if first_turn_fails { "fail on signal" } else { "finish on signal" },
-        ), &folder.id).unwrap();
+        let first = e
+            .start_worker(
+                request(
+                    &source,
+                    Harness::Codex,
+                    if first_turn_fails {
+                        "fail on signal"
+                    } else {
+                        "finish on signal"
+                    },
+                ),
+                &folder.id,
+            )
+            .unwrap();
         wait(&e, first.request.id, |r| r.reply == "Hel");
         let owner = Some(folder.id.as_str());
         if !first_turn_fails {
-            e.report(Uuid::new_v4(), owner, first.request.id, json!({
-                "summary":"The first attempt did not work.", "outcome":"failed"
-            })).unwrap();
+            e.report(
+                Uuid::new_v4(),
+                owner,
+                first.request.id,
+                json!({
+                    "summary":"The first attempt did not work.", "outcome":"failed"
+                }),
+            )
+            .unwrap();
         }
-        let question = e.ask_with_options(
-            Uuid::new_v4(), owner, first.request.id, amplefile_engine::QuestionInput {
-                text: "What should I use next?", options: &[], respondent: "person", asynchronous: true,
-            }
-        ).unwrap();
+        let question = e
+            .ask_with_options(
+                Uuid::new_v4(),
+                owner,
+                first.request.id,
+                amplefile_engine::QuestionInput {
+                    text: "What should I use next?",
+                    options: &[],
+                    respondent: "person",
+                    asynchronous: true,
+                },
+            )
+            .unwrap();
         fs::write(source.join("finish-turn"), b"ready").unwrap();
         let terminal = wait(&e, first.request.id, |r| r.status.is_terminal());
-        assert_eq!(terminal.status, if first_turn_fails { TurnStatus::Failed } else { TurnStatus::Succeeded });
-        let next = e.answer(Uuid::new_v4(), owner, question["questionId"].as_str().unwrap(), "Use the new file.").unwrap();
-        assert_eq!(wait(&e, next.request.id, |r| r.status.is_terminal()).status, TurnStatus::Succeeded);
+        assert_eq!(
+            terminal.status,
+            if first_turn_fails {
+                TurnStatus::Failed
+            } else {
+                TurnStatus::Succeeded
+            }
+        );
+        let next = e
+            .answer(
+                Uuid::new_v4(),
+                owner,
+                question["questionId"].as_str().unwrap(),
+                "Use the new file.",
+            )
+            .unwrap();
+        assert_eq!(
+            wait(&e, next.request.id, |r| r.status.is_terminal()).status,
+            TurnStatus::Succeeded
+        );
         let rid = first.request_id.as_deref().unwrap();
         assert_eq!(next.request_id.as_deref(), Some(rid));
         let result = e.request(rid).unwrap();
@@ -1304,24 +1344,38 @@ fn request_latest_turn() {
 fn free_text_answers() {
     let temp = tempfile::tempdir().unwrap();
     let state = temp.path().join("state");
-    let folders: Vec<_> = ["north", "south"].into_iter().map(|name| {
-        let path = temp.path().join(name);
-        fs::create_dir(&path).unwrap();
-        amplefile_core::Registry::connect(&state, &path).unwrap()
-    }).collect();
+    let folders: Vec<_> = ["north", "south"]
+        .into_iter()
+        .map(|name| {
+            let path = temp.path().join(name);
+            fs::create_dir(&path).unwrap();
+            amplefile_core::Registry::connect(&state, &path).unwrap()
+        })
+        .collect();
     let programs = HashMap::from([(Harness::Codex, env::current_exe().unwrap())]);
     let e = Engine::open_with_programs(&state, programs).unwrap();
     let chat = Uuid::new_v4().to_string();
-    let asks: Vec<_> = folders.iter().map(|folder| {
-        let mut ask = request(&folder.root, Harness::Codex, "wait");
-        ask.chat_id = chat.clone();
-        let turn = e.start_worker(ask, &folder.id).unwrap();
-        wait(&e, turn.request.id, |r| r.reply == "Hel");
-        let question = e.ask(Uuid::new_v4(), Some(&folder.id), turn.request.id,
-            "Which delivery format?", &[], "person").unwrap();
-        wait(&e, turn.request.id, |r| r.status.is_terminal());
-        (turn, question["questionId"].as_str().unwrap().to_owned())
-    }).collect();
+    let asks: Vec<_> = folders
+        .iter()
+        .map(|folder| {
+            let mut ask = request(&folder.root, Harness::Codex, "wait");
+            ask.chat_id = chat.clone();
+            let turn = e.start_worker(ask, &folder.id).unwrap();
+            wait(&e, turn.request.id, |r| r.reply == "Hel");
+            let question = e
+                .ask(
+                    Uuid::new_v4(),
+                    Some(&folder.id),
+                    turn.request.id,
+                    "Which delivery format?",
+                    &[],
+                    "person",
+                )
+                .unwrap();
+            wait(&e, turn.request.id, |r| r.status.is_terminal());
+            (turn, question["questionId"].as_str().unwrap().to_owned())
+        })
+        .collect();
     let mut reply = request(&folders[0].root, Harness::Codex, "Send it as a text file.");
     reply.chat_id = chat.clone();
     let continued = e.start_worker(reply.clone(), &folders[0].id).unwrap();
@@ -1331,13 +1385,19 @@ fn free_text_answers() {
     assert_eq!(r["questions"][0]["questionId"], asks[0].1);
     assert_eq!(r["questions"][0]["state"], "answered");
     assert_eq!(r["questions"][0]["answer"], reply.prompt);
-    assert_eq!(r["questions"][0]["continuationTaskId"], json!(continued.request.id));
+    assert_eq!(
+        r["questions"][0]["continuationTaskId"],
+        json!(continued.request.id)
+    );
     assert_eq!(r["record"]["turns"].as_array().unwrap().len(), 2);
     assert_eq!(e.requests(Some(&folders[0].id)).unwrap().len(), 1);
     let untouched = e.request(asks[1].0.request_id.as_deref().unwrap()).unwrap();
     assert_eq!(untouched["questions"][0]["state"], "open");
     assert_eq!(untouched["record"]["state"], "waiting");
-    assert_eq!(e.start_worker(reply, &folders[0].id).unwrap().request_id, continued.request_id);
+    assert_eq!(
+        e.start_worker(reply, &folders[0].id).unwrap().request_id,
+        continued.request_id
+    );
     assert_eq!(amplefile_core::read_chat(&folders[0].root, &chat).unwrap().iter()
         .filter(|message| message.role == "user" && message.content == "Send it as a text file.").count(), 1);
     e.shutdown();
@@ -2359,8 +2419,13 @@ fn automation_suite() {
         "createdAt":"2025-01-01T00:00:00.000Z","title":"Reminder",
         "trigger":{"kind":"interval","intervalMinutes":10},
         "steps":[{"kind":"agent","id":"notify","message":"Show {{trigger.changedFiles}}"}]});
-    let error = svc.enable(Uuid::new_v4(), "cli", invalid, "unused").unwrap_err();
-    assert_eq!(error.to_string(), "Automation step \"notify\" uses {{trigger.changedFiles}}, but the trigger is not a folder-change trigger.");
+    let error = svc
+        .enable(Uuid::new_v4(), "cli", invalid, "unused")
+        .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "Automation step \"notify\" uses {{trigger.changedFiles}}, but the trigger is not a folder-change trigger."
+    );
     assert!(svc.list().unwrap().is_empty());
     let id = "automation-12345678";
     let decl = json!({"kind":"amplefile.automation","version":6,"id":id,"createdBy":"human","createdAt":"2025-01-01T00:00:00.000Z","title":"Prepare meeting note","trigger":{"kind":"manual"},"steps":[
@@ -2378,14 +2443,31 @@ fn automation_suite() {
         {"kind":"agent","id":"notify","message":"Notify","model":{"provider":"codex","id":"fast"}}
     ]);
     let pinned = amplefile_engine::Automations::declaration(check_pins.clone()).unwrap();
-    svc.enable(Uuid::new_v4(), "cli", check_pins, pinned["digest"].as_str().unwrap()).unwrap();
+    svc.enable(
+        Uuid::new_v4(),
+        "cli",
+        check_pins,
+        pinned["digest"].as_str().unwrap(),
+    )
+    .unwrap();
     let account = state.join("native-engine-v1/codex-discovery-account.json");
     fs::write(&account, r#"{"account":null,"requiresOpenaiAuth":true}"#).unwrap();
     e.model_catalog(true);
     let err = svc.run(Uuid::new_v4(), "cli", check_id).unwrap_err();
-    assert!(err.to_string().starts_with("Choose a Model. Step \"notify\": "));
-    assert_eq!(svc.details(check_id).unwrap()["modelProblem"], err.to_string());
-    assert!(svc.receipts(Some(check_id)).unwrap().iter().all(|r| r["scope"] == "automation"));
+    assert!(
+        err.to_string()
+            .starts_with("Choose a Model. Step \"notify\": ")
+    );
+    assert_eq!(
+        svc.details(check_id).unwrap()["modelProblem"],
+        err.to_string()
+    );
+    assert!(
+        svc.receipts(Some(check_id))
+            .unwrap()
+            .iter()
+            .all(|r| r["scope"] == "automation")
+    );
     assert!(!two.join("Inbox/preflight.txt").exists());
     fs::remove_file(&account).unwrap();
     fs::remove_file(one.join("preflight.txt")).unwrap();
@@ -2422,7 +2504,10 @@ fn automation_suite() {
         fs::read(two.join("Inbox/meeting.txt")).unwrap(),
         b"fixture meeting note"
     );
-    assert_eq!(fs::read(one.join("meeting.txt")).unwrap(), b"edited after the source turn");
+    assert_eq!(
+        fs::read(one.join("meeting.txt")).unwrap(),
+        b"edited after the source turn"
+    );
     assert_eq!(svc.run(receipt, "cli", id).unwrap()["runId"], rid);
     let hops = svc
         .receipts(Some(id))
@@ -2431,11 +2516,17 @@ fn automation_suite() {
         .filter(|r| r["scope"] == "hop" && r["outcome"] == "succeeded")
         .collect::<Vec<_>>();
     assert_eq!(hops.len(), 4);
-    for hop in hops.iter().filter(|hop| matches!(hop["hopKind"].as_str(), Some("chat" | "agent"))) {
+    for hop in hops
+        .iter()
+        .filter(|hop| matches!(hop["hopKind"].as_str(), Some("chat" | "agent")))
+    {
         let request = e.request(hop["taskId"].as_str().unwrap()).unwrap();
         assert_eq!(request["record"]["kind"], "automation");
         assert_eq!(request["record"]["surface"], "system");
-        assert_eq!(request["record"]["owner"]["conversationId"], hop["conversationId"]);
+        assert_eq!(
+            request["record"]["owner"]["conversationId"],
+            hop["conversationId"]
+        );
     }
     let chat = hops[0]["conversationId"].as_str().unwrap();
     let checkpoints = amplefile_core::list_checkpoints(&state, &one).unwrap();
@@ -2443,7 +2534,11 @@ fn automation_suite() {
     assert_eq!(pair.len(), 2);
     assert_eq!(checkpoints.len(), 2);
     for (id, reason) in pair.iter().zip(["pre_turn", "post_turn"]) {
-        assert!(checkpoints.iter().any(|cp| id == &cp.checkpoint_id && cp.reason == reason));
+        assert!(
+            checkpoints
+                .iter()
+                .any(|cp| id == &cp.checkpoint_id && cp.reason == reason)
+        );
     }
     let messages = amplefile_core::read_chat(&one, chat).unwrap();
     assert_eq!(
@@ -2455,11 +2550,19 @@ fn automation_suite() {
     gap["id"] = gap_id.into();
     std::os::unix::fs::symlink("meeting.txt", one.join("unrecorded.txt")).unwrap();
     let pinned = amplefile_engine::Automations::declaration(gap.clone()).unwrap();
-    svc.enable(Uuid::new_v4(), "cli", gap, pinned["digest"].as_str().unwrap()).unwrap();
+    svc.enable(
+        Uuid::new_v4(),
+        "cli",
+        gap,
+        pinned["digest"].as_str().unwrap(),
+    )
+    .unwrap();
     let run = svc.run(Uuid::new_v4(), "cli", gap_id).unwrap();
     let failure = settled(&svc, run["runId"].as_str().unwrap());
     assert_eq!(failure["outcome"], "failed");
-    assert!(failure["detail"].as_str().unwrap().contains("pre-turn checkpoint skipped 1 file(s) matching this handoff (first: unrecorded.txt)"));
+    assert!(failure["detail"].as_str().unwrap().contains(
+        "pre-turn checkpoint skipped 1 file(s) matching this handoff (first: unrecorded.txt)"
+    ));
     assert_eq!(fs::read_dir(two.join("Inbox")).unwrap().count(), 1);
     fs::remove_file(one.join("unrecorded.txt")).unwrap();
     let partial_id = "automation-partial01";
@@ -2467,20 +2570,35 @@ fn automation_suite() {
     partial["id"] = partial_id.into();
     partial["steps"] = json!([{"kind":"chat","id":"write","connectedFolder":a.id,"message":"finish on signal partial"}]);
     let pinned = amplefile_engine::Automations::declaration(partial.clone()).unwrap();
-    svc.enable(Uuid::new_v4(), "cli", partial, pinned["digest"].as_str().unwrap()).unwrap();
+    svc.enable(
+        Uuid::new_v4(),
+        "cli",
+        partial,
+        pinned["digest"].as_str().unwrap(),
+    )
+    .unwrap();
     let active = svc.run(Uuid::new_v4(), "cli", partial_id).unwrap();
     let until = Instant::now() + Duration::from_secs(5);
-    let turn = loop {
-        if let Some(turn) = e.list(None).unwrap().into_iter().find(|turn| {
-            turn.request.prompt == "finish on signal partial" && turn.reply == "Hel"
-        }) { break turn }
-        assert!(Instant::now() < until);
-        std::thread::sleep(Duration::from_millis(15));
-    };
+    let turn =
+        loop {
+            if let Some(turn) = e.list(None).unwrap().into_iter().find(|turn| {
+                turn.request.prompt == "finish on signal partial" && turn.reply == "Hel"
+            }) {
+                break turn;
+            }
+            assert!(Instant::now() < until);
+            std::thread::sleep(Duration::from_millis(15));
+        };
     let summary = "Saved the draft. The reference file was unavailable.";
-    e.report(Uuid::new_v4(), Some(&a.id), turn.request.id, json!({
-        "outcome":"partial","summary":summary
-    })).unwrap();
+    e.report(
+        Uuid::new_v4(),
+        Some(&a.id),
+        turn.request.id,
+        json!({
+            "outcome":"partial","summary":summary
+        }),
+    )
+    .unwrap();
     let signal = one.join("finish-turn");
     fs::write(&signal, "settle this turn").unwrap();
     let run = settled(&svc, active["runId"].as_str().unwrap());
@@ -2505,9 +2623,12 @@ fn automation_suite() {
     let run = svc.run(Uuid::new_v4(), "cli", waiting_id).unwrap();
     let start = Instant::now();
     let asking = loop {
-        if let Some(turn) = e.list(None).unwrap().into_iter().find(|turn| {
-            turn.request.prompt == "wait" && turn.status == TurnStatus::Running
-        }) {
+        if let Some(turn) = e
+            .list(None)
+            .unwrap()
+            .into_iter()
+            .find(|turn| turn.request.prompt == "wait" && turn.status == TurnStatus::Running)
+        {
             break turn;
         }
         assert!(start.elapsed() < Duration::from_secs(5));
@@ -2524,19 +2645,27 @@ fn automation_suite() {
     .unwrap();
     let failed = settled(&svc, run["runId"].as_str().unwrap());
     assert_eq!(failed["outcome"], "failed");
-    assert_eq!(failed["detail"], "The Worker request needs an answer in its Chat. This Automation ended here. Answering does not replay later steps.");
+    assert_eq!(
+        failed["detail"],
+        "The Worker request needs an answer in its Chat. This Automation ended here. Answering does not replay later steps."
+    );
     assert_eq!(
         e.request(asking.request_id.as_deref().unwrap()).unwrap()["record"]["state"],
         "waiting"
     );
     let receipts = svc.receipts(Some(waiting_id)).unwrap();
     for step in ["deliver", "notify"] {
-        let entries = receipts.iter().filter(|r| r["scope"] == "hop" && r["hopId"] == step)
+        let entries = receipts
+            .iter()
+            .filter(|r| r["scope"] == "hop" && r["hopId"] == step)
             .collect::<Vec<_>>();
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0]["outcome"], "skipped");
         assert_eq!(entries[0]["failedHopId"], "write");
-        assert_eq!(entries[0]["detail"], "Hop \"write\" failed, so this hop did not run.");
+        assert_eq!(
+            entries[0]["detail"],
+            "Hop \"write\" failed, so this hop did not run."
+        );
     }
     let mut wait = decl.clone();
     wait["steps"][0]["message"] = "wait".into();
@@ -2553,7 +2682,10 @@ fn automation_suite() {
     let repeating = Uuid::new_v4();
     let skipped = svc.run(repeating, "cli", id).unwrap();
     assert_eq!(skipped["outcome"], "skipped");
-    assert_eq!(skipped["detail"], "Another run of this automation is already pending or active.");
+    assert_eq!(
+        skipped["detail"],
+        "Another run of this automation is already pending or active."
+    );
     assert_ne!(skipped["runId"], held);
     assert_eq!(svc.run(repeating, "cli", id).unwrap(), skipped);
     assert_eq!(svc.run_status(held).unwrap()["outcome"], "accepted");
@@ -2583,7 +2715,9 @@ fn automation_suite() {
     let deadline = Instant::now() + Duration::from_secs(5);
     let active_task = loop {
         if let Some(turn) = e.list(None).unwrap().into_iter().find(|turn| {
-            turn.status == TurnStatus::Running && turn.request.prompt == "wait" && turn.reply == "Hel"
+            turn.status == TurnStatus::Running
+                && turn.request.prompt == "wait"
+                && turn.reply == "Hel"
         }) {
             break turn.request.id;
         }
@@ -2596,15 +2730,19 @@ fn automation_suite() {
     assert_eq!(stopped["stoppedHopTaskIds"], json!([active_task]));
     let receipts = svc.receipts(Some(id)).unwrap();
     for step in ["deliver", "notify"] {
-        let entries = receipts.iter().filter(|r| r["runId"] == held && r["scope"] == "hop" && r["hopId"] == step)
+        let entries = receipts
+            .iter()
+            .filter(|r| r["runId"] == held && r["scope"] == "hop" && r["hopId"] == step)
             .collect::<Vec<_>>();
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0]["outcome"], "skipped");
         assert_eq!(entries[0]["detail"], "The run was stopped before this hop.");
     }
     svc.disable(Uuid::new_v4(), "cli", id).unwrap();
-    assert_eq!(svc.run(Uuid::new_v4(), "cli", id).unwrap_err().to_string(),
-        "This automation is off; enable it again to run it.");
+    assert_eq!(
+        svc.run(Uuid::new_v4(), "cli", id).unwrap_err().to_string(),
+        "This automation is off; enable it again to run it."
+    );
     let deleted = Uuid::new_v4();
     let d = svc.delete(deleted, "cli", id).unwrap();
     assert_eq!(d["deleted"], true);
@@ -2708,9 +2846,11 @@ fn automation_suite() {
     let saved: Value = serde_json::from_slice(&fs::read(&snapshot).unwrap()).unwrap();
     assert!(saved["owed"].is_null());
     assert!(saved["snapshot"]["entries"]["interrupted-output.md"].is_string());
-    svc.disable(Uuid::new_v4(), "cli", "automation-watch123").unwrap();
+    svc.disable(Uuid::new_v4(), "cli", "automation-watch123")
+        .unwrap();
     assert!(snapshot.is_file());
-    svc.delete(Uuid::new_v4(), "cli", "automation-watch123").unwrap();
+    svc.delete(Uuid::new_v4(), "cli", "automation-watch123")
+        .unwrap();
     assert!(!snapshot.exists());
     assert!(!snapshot.with_extension("running").exists());
     println!(
@@ -2768,8 +2908,17 @@ fn automation_suite() {
         let at = chrono::Utc::now() + chrono::Duration::days(days);
         once["trigger"] = json!({"kind":"at","at":at.to_rfc3339(),"ifMissed":"run"});
         let sum = amplefile_engine::Automations::declaration(once.clone()).unwrap();
-        assert_eq!(svc.enable(Uuid::new_v4(), "cli", once.clone(), sum["digest"].as_str().unwrap())
-            .unwrap_err().to_string(), "Automation one-time trigger must be in the future, and at most ten years ahead, when it is enabled.");
+        assert_eq!(
+            svc.enable(
+                Uuid::new_v4(),
+                "cli",
+                once.clone(),
+                sum["digest"].as_str().unwrap()
+            )
+            .unwrap_err()
+            .to_string(),
+            "Automation one-time trigger must be in the future, and at most ten years ahead, when it is enabled."
+        );
     }
     let scheduled = chrono::Utc::now() + chrono::Duration::seconds(2);
     once["trigger"] = json!({"kind":"at","at":scheduled.to_rfc3339(),"ifMissed":"run"});
@@ -2785,8 +2934,12 @@ fn automation_suite() {
         .unwrap()
         .to_owned();
     assert_eq!(settled(&svc, &claim)["outcome"], "succeeded");
-    assert_eq!(svc.run(Uuid::new_v4(), "cli", "automation-onetime1").unwrap_err().to_string(),
-        "This one-time automation is completed; its scheduled occurrence has already been consumed.");
+    assert_eq!(
+        svc.run(Uuid::new_v4(), "cli", "automation-onetime1")
+            .unwrap_err()
+            .to_string(),
+        "This one-time automation is completed; its scheduled occurrence has already been consumed."
+    );
     svc.tick().unwrap();
     assert_eq!(
         svc.receipts(Some("automation-onetime1"))
@@ -2847,27 +3000,50 @@ fn automation_suite() {
     uses_b["id"] = removal.into();
     uses_b["steps"][0]["message"] = "wait".into();
     let sum = amplefile_engine::Automations::declaration(uses_b.clone()).unwrap();
-    s.enable(Uuid::new_v4(), "cli", uses_b, sum["digest"].as_str().unwrap()).unwrap();
+    s.enable(
+        Uuid::new_v4(),
+        "cli",
+        uses_b,
+        sum["digest"].as_str().unwrap(),
+    )
+    .unwrap();
     let running = s.run(Uuid::new_v4(), "cli", removal).unwrap();
     let run_id = running["runId"].as_str().unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         let waiting = e.list(None).unwrap().into_iter().any(|turn| {
-            turn.status == TurnStatus::Running && turn.request.prompt == "wait" && turn.reply == "Hel"
+            turn.status == TurnStatus::Running
+                && turn.request.prompt == "wait"
+                && turn.reply == "Hel"
         });
-        if waiting { break }
+        if waiting {
+            break;
+        }
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(15));
     }
     assert!(!e.has_unsettled_work(&b.id));
-    s.with_folder_removal(&b.id, || amplefile_core::unregister_folder(&state, &b)).unwrap();
+    s.with_folder_removal(&b.id, || amplefile_core::unregister_folder(&state, &b))
+        .unwrap();
     assert_eq!(s.run_status(run_id).unwrap()["outcome"], "stopped");
     let suspended = s.show(removal).unwrap();
     assert_eq!(suspended["health"], "suspended");
-    assert_eq!(s.run(Uuid::new_v4(), "cli", removal).unwrap_err().to_string(),
-        "This automation is suspended because a referenced Connected Folder was removed; enable it again to resume.");
-    assert_eq!(suspended["suspension"]["missingConnectedFolderIds"], json!([b.id]));
-    assert!(amplefile_core::Registry::load(&state).unwrap().select(&b.id).is_err());
+    assert_eq!(
+        s.run(Uuid::new_v4(), "cli", removal)
+            .unwrap_err()
+            .to_string(),
+        "This automation is suspended because a referenced Connected Folder was removed; enable it again to resume."
+    );
+    assert_eq!(
+        suspended["suspension"]["missingConnectedFolderIds"],
+        json!([b.id])
+    );
+    assert!(
+        amplefile_core::Registry::load(&state)
+            .unwrap()
+            .select(&b.id)
+            .is_err()
+    );
     assert!(two.join("Inbox/meeting.txt").is_file());
     s.shutdown();
     e.shutdown();

@@ -13,11 +13,16 @@ impl Settings {
             .map(Vec::as_slice)
             .unwrap_or_default();
         if !proposals.is_empty() {
-            body = body.child(settings_heading(if proposals.iter().any(|proposal| proposal["digest"].is_string()) {
-                "Ready to Turn On"
-            } else {
-                "Automation Files"
-            }));
+            body = body.child(settings_heading(
+                if proposals
+                    .iter()
+                    .any(|proposal| proposal["digest"].is_string())
+                {
+                    "Ready to Turn On"
+                } else {
+                    "Automation Files"
+                },
+            ));
             let mut card = settings_card().p_3().gap_2();
             for (i, proposal) in proposals.iter().enumerate() {
                 let Some(file) = proposal["fileName"].as_str() else {
@@ -136,11 +141,16 @@ impl Settings {
                     Some("error") => "Can't watch this folder",
                     _ => "Not watching",
                 };
-                let message = watch["detail"].as_str().map_or_else(|| label.to_owned(), |error| format!("{label} · {error}"));
+                let message = watch["detail"]
+                    .as_str()
+                    .map_or_else(|| label.to_owned(), |error| format!("{label} · {error}"));
                 panel = panel.child(note(message));
             }
             if details["nextScheduledAt"].is_string() {
-                panel = panel.child(note(format!("Next · {}", progress::date(&details["nextScheduledAt"]))));
+                panel = panel.child(note(format!(
+                    "Next · {}",
+                    progress::date(&details["nextScheduledAt"])
+                )));
             }
             if let Some(steps) = details["steps"].as_array() {
                 for (i, step) in steps.iter().enumerate() {

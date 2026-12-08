@@ -92,13 +92,27 @@ impl Engine {
         }
         Ok(serde_json::json!({"taskId":task,"requestId":r["record"]["requestId"],"stopped":true}))
     }
-    pub fn while_chat_settled<T>(&self, folder: Option<&str>, chat: &str, action: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
-        let state=lock(&self.inner.state);
-        if state.active.values().any(|a| a.record.connected_folder_id.as_deref() == folder
-                && (folder.is_some() || a.record.is_agent) && a.record.request.chat_id == chat)
-            || folder.is_some_and(|id| state.pending_handoffs.contains_key(&(id.to_owned(),chat.to_owned())))
-            || lock(&self.inner.graph).unsettled_chat(folder,Some(chat)) {
-            return Err(io::Error::new(io::ErrorKind::WouldBlock,"Finish or stop this Chat’s outstanding work before deleting it."));
+    pub fn while_chat_settled<T>(
+        &self,
+        folder: Option<&str>,
+        chat: &str,
+        action: impl FnOnce() -> io::Result<T>,
+    ) -> io::Result<T> {
+        let state = lock(&self.inner.state);
+        if state.active.values().any(|a| {
+            a.record.connected_folder_id.as_deref() == folder
+                && (folder.is_some() || a.record.is_agent)
+                && a.record.request.chat_id == chat
+        }) || folder.is_some_and(|id| {
+            state
+                .pending_handoffs
+                .contains_key(&(id.to_owned(), chat.to_owned()))
+        }) || lock(&self.inner.graph).unsettled_chat(folder, Some(chat))
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "Finish or stop this Chat’s outstanding work before deleting it.",
+            ));
         }
         action()
     }

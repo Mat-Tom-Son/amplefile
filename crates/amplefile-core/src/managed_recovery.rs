@@ -385,11 +385,23 @@ fn finish(state: &Path, lease: &OwnedFd, entries: &OwnedFd, change: &mut Change)
             "Disconnect nested Connected Folders before removing or restoring this folder.",
         ));
     }
-    let transaction = change.released_claim.as_deref().map(released::transaction).transpose()?;
-    if raw["pendingRemovals"].as_array().into_iter().flatten().any(|intent| {
-        intent["connectedFolderId"] == f.id
-            && (change.restore || transaction.as_ref().is_none_or(|id| intent["transactionId"] != *id))
-    }) {
+    let transaction = change
+        .released_claim
+        .as_deref()
+        .map(released::transaction)
+        .transpose()?;
+    if raw["pendingRemovals"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|intent| {
+            intent["connectedFolderId"] == f.id
+                && (change.restore
+                    || transaction
+                        .as_ref()
+                        .is_none_or(|id| intent["transactionId"] != *id))
+        })
+    {
         return Err(invalid(
             "A previous release has a pending removal for this folder.",
         ));

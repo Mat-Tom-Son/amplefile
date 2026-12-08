@@ -141,12 +141,17 @@ fn projection(row: &Value, state: &State) -> Value {
     match trigger["kind"].as_str() {
         Some("at") => view["nextScheduledAt"] = trigger["at"].clone(),
         Some("interval") => {
-            if let (Some(last), Some(minutes)) = (millis(&row["lastScheduledAt"]), trigger["intervalMinutes"].as_u64()) {
+            if let (Some(last), Some(minutes)) = (
+                millis(&row["lastScheduledAt"]),
+                trigger["intervalMinutes"].as_u64(),
+            ) {
                 view["nextScheduledAt"] = stamp(last + minutes * 60_000).into();
             }
         }
         Some("files-changed") => {
-            let w = row["declaration"]["id"].as_str().and_then(|id| state.watch.get(id));
+            let w = row["declaration"]["id"]
+                .as_str()
+                .and_then(|id| state.watch.get(id));
             let status = if !state.active.is_empty() {
                 "paused"
             } else if w.is_some_and(|w| w.error.is_some()) {
@@ -158,14 +163,24 @@ fn projection(row: &Value, state: &State) -> Value {
             };
             let mut watch = json!({"state":status});
             if let Some(w) = w {
-                if let Some(error) = &w.error { watch["detail"] = json!(error); }
-                if let Some(at) = w.last_observed { watch["lastObservedAt"] = stamp(at).into(); }
-                if w.last_run != 0 { watch["lastTriggeredAt"] = stamp(w.last_run).into(); }
-                if let Some(at) = w.last_catch_up { watch["lastCatchUpAt"] = stamp(at).into(); }
+                if let Some(error) = &w.error {
+                    watch["detail"] = json!(error);
+                }
+                if let Some(at) = w.last_observed {
+                    watch["lastObservedAt"] = stamp(at).into();
+                }
+                if w.last_run != 0 {
+                    watch["lastTriggeredAt"] = stamp(w.last_run).into();
+                }
+                if let Some(at) = w.last_catch_up {
+                    watch["lastCatchUpAt"] = stamp(at).into();
+                }
                 if let Some(reason) = &w.owed_catchup {
                     watch["catchingUp"] = json!({"reason":reason,"count":w.pending.len()});
                 }
-                if w.owed_followup { watch["followingUp"] = json!({"count":w.pending.len()}); }
+                if w.owed_followup {
+                    watch["followingUp"] = json!({"count":w.pending.len()});
+                }
             }
             view["fileWatch"] = watch;
         }

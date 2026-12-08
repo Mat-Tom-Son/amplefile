@@ -2,10 +2,7 @@
 //! delivered to the destination Worker in the hop receipt.
 use crate::{automation_declaration::placeholders, invalid, limits};
 use serde_json::{Value, json};
-use std::{
-    collections::HashMap,
-    io,
-};
+use std::{collections::HashMap, io};
 
 fn changed_summary(cause: &Value, watch: &str) -> String {
     let count = cause["changedCount"].as_u64().unwrap_or(0);

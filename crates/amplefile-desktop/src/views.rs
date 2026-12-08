@@ -1280,12 +1280,13 @@ impl FileManager {
                         if let Some(chat) = selected.clone() {
                             let view = view.clone();
                             menu = menu.separator().item(
-                                gpui_component::menu::PopupMenuItem::new("Delete Chat")
-                                    .on_click(move |_, w, cx| {
+                                gpui_component::menu::PopupMenuItem::new("Delete Chat").on_click(
+                                    move |_, w, cx| {
                                         let _ = view.update(cx, |this, cx| {
                                             this.confirm_agent_chat_delete(&chat, w, cx);
                                         });
-                                    }),
+                                    },
+                                ),
                             );
                         }
                         menu

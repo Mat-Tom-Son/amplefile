@@ -610,7 +610,10 @@ pub fn copy_from_checkpoint(
 
 #[derive(Clone, Copy)]
 enum CopySources<'a> {
-    Paths { paths: &'a [PathBuf], owner: Option<&'a Scope> },
+    Paths {
+        paths: &'a [PathBuf],
+        owner: Option<&'a Scope>,
+    },
     History(&'a CheckpointHandoff),
 }
 impl<'a> CopySources<'a> {
@@ -756,67 +759,77 @@ fn copy_batch<T>(
     let mut counts = CopyCounts::default();
     let mut reserved = HashSet::new();
     let mut plans = Vec::new();
-    let mut add_staged = |dest: String, entry: CopyCounts, reserved: &mut HashSet<String>| -> io::Result<()> {
-        let name = CString::new(dest.as_str())?;
-        counts.add(entry);
-        plans.push((name.clone(), fingerprint(&stage.dir, &name)?));
-        reserved.insert(dest.clone());
-        copied.push(dest);
-        Ok(())
-    };
+    let mut add_staged =
+        |dest: String, entry: CopyCounts, reserved: &mut HashSet<String>| -> io::Result<()> {
+            let name = CString::new(dest.as_str())?;
+            counts.add(entry);
+            plans.push((name.clone(), fingerprint(&stage.dir, &name)?));
+            reserved.insert(dest.clone());
+            copied.push(dest);
+            Ok(())
+        };
     if let CopySources::History(source) = sources {
         for version in &source.files {
-            let name = Path::new(&version.path).file_name().and_then(OsStr::to_str)
+            let name = Path::new(&version.path)
+                .file_name()
+                .and_then(OsStr::to_str)
                 .ok_or_else(|| invalid("Invalid source filename."))?;
             safe_name(name)?;
             let dest = fresh_name(parent, &reserved, name)?;
             super::restore::prepare_file(&source.history, &stage.dir, &dest, version, 0o644)?;
-            add_staged(dest, CopyCounts { files: 1, bytes: version.size_bytes }, &mut reserved)?;
+            add_staged(
+                dest,
+                CopyCounts {
+                    files: 1,
+                    bytes: version.size_bytes,
+                },
+                &mut reserved,
+            )?;
         }
     }
     if let CopySources::Paths { paths, owner } = sources {
-    for source in paths {
-        let (physical, source_dir) = if let Some(owner) = owner {
-            let (dir, _) = owner.parent(source)?;
-            if owner.nested.iter().any(|nested| nested.starts_with(source)) {
-                return Err(invalid("This selection contains another Connected Folder."));
+        for source in paths {
+            let (physical, source_dir) = if let Some(owner) = owner {
+                let (dir, _) = owner.parent(source)?;
+                if owner.nested.iter().any(|nested| nested.starts_with(source)) {
+                    return Err(invalid("This selection contains another Connected Folder."));
+                }
+                (owner.path.join(source), dir)
+            } else {
+                let source = std::path::absolute(source)?;
+                let base = source
+                    .file_name()
+                    .ok_or_else(|| invalid("Invalid source filename."))?;
+                let base_dir = std::fs::canonicalize(source.parent().unwrap())?;
+                (base_dir.join(base), root_dir(&base_dir)?)
+            };
+            if path_reserved(source) || path_reserved(&physical) || target.starts_with(&physical) {
+                return Err(invalid(
+                    "Select material outside the destination folder's ancestors and metadata.",
+                ));
             }
-            (owner.path.join(source), dir)
-        } else {
-            let source = std::path::absolute(source)?;
-            let base = source
+            allow(&physical)?;
+            let name = physical
                 .file_name()
+                .and_then(OsStr::to_str)
                 .ok_or_else(|| invalid("Invalid source filename."))?;
-            let base_dir = std::fs::canonicalize(source.parent().unwrap())?;
-            (base_dir.join(base), root_dir(&base_dir)?)
-        };
-        if path_reserved(source) || path_reserved(&physical) || target.starts_with(&physical) {
-            return Err(invalid(
-                "Select material outside the destination folder's ancestors and metadata.",
-            ));
-        }
-        allow(&physical)?;
-        let name = physical
-            .file_name()
-            .and_then(OsStr::to_str)
-            .ok_or_else(|| invalid("Invalid source filename."))?;
-        if !plain {
-            safe_name(name)?;
-        }
-        let dest = fresh_name(parent, &reserved, name)?;
-        let source_name = CString::new(name).unwrap();
-        let dest_name = CString::new(dest.as_str()).unwrap();
+            if !plain {
+                safe_name(name)?;
+            }
+            let dest = fresh_name(parent, &reserved, name)?;
+            let source_name = CString::new(name).unwrap();
+            let dest_name = CString::new(dest.as_str()).unwrap();
 
-        let entry = copy_tree(
-            &policy,
-            &source_dir,
-            &source_name,
-            &stage.dir,
-            &dest_name,
-            0,
-        )?;
-        add_staged(dest, entry, &mut reserved)?;
-    }
+            let entry = copy_tree(
+                &policy,
+                &source_dir,
+                &source_name,
+                &stage.dir,
+                &dest_name,
+                0,
+            )?;
+            add_staged(dest, entry, &mut reserved)?;
+        }
     }
     let mut published = 0;
     let result = (|| -> io::Result<T> {
@@ -1025,8 +1038,8 @@ fn relocate(
 #[path = "move_path.rs"]
 mod transfer;
 pub(super) use transfer::move_checked;
-pub(crate) use transfer::{discard_duplicate, prepare_verified_copy};
 pub use transfer::{MovedPath, move_path};
+pub(crate) use transfer::{discard_duplicate, prepare_verified_copy};
 
 #[path = "conflicts.rs"]
 mod conflicts;

@@ -503,7 +503,8 @@ impl Graph {
             let mut request = pending.clone();
             let owner = record.connected_folder_id.as_deref();
             let answer = crate::limits::answer_projection(&record.request.prompt);
-            for mut question in self.waiting_questions(&request)
+            for mut question in self
+                .waiting_questions(&request)
                 .filter(|q| q["state"] == "open" && q["respondent"] == "person")
                 .cloned()
             {
@@ -514,8 +515,15 @@ impl Graph {
                 self.check_budget(&request)?;
                 let rid = string(&request, "requestId")?;
                 append_continuation(&mut request, turn, &at)?;
-                request["content"] = crate::limits::request_projection(&record.request.prompt).into();
-                request["attachments"] = json!(record.attachments.iter().map(|file| file.reference()).collect::<Vec<_>>());
+                request["content"] =
+                    crate::limits::request_projection(&record.request.prompt).into();
+                request["attachments"] = json!(
+                    record
+                        .attachments
+                        .iter()
+                        .map(|file| file.reference())
+                        .collect::<Vec<_>>()
+                );
                 c.records.push(request);
                 self.commit(c)?;
                 return Ok(rid);
@@ -523,7 +531,12 @@ impl Graph {
         }
         let rid = match admission {
             Admission::Compact => return Err(invalid("Compaction has a separate kernel task.")),
-            Admission::Root { parent, surface, automation_title, .. } => {
+            Admission::Root {
+                parent,
+                surface,
+                automation_title,
+                ..
+            } => {
                 if !matches!(
                     *surface,
                     "cli" | "popover" | "main-window" | "renderer" | "system"
@@ -638,10 +651,13 @@ impl Graph {
         Ok(rid)
     }
     fn person_reply_request(&self, record: &TurnRecord) -> Option<&Value> {
-        self.records.values()
-            .filter(|r| r["owner"]["connectedFolderId"].as_str() == record.connected_folder_id.as_deref()
-                && r["owner"]["conversationId"] == record.request.chat_id
-                && r["engineChild"].is_null())
+        self.records
+            .values()
+            .filter(|r| {
+                r["owner"]["connectedFolderId"].as_str() == record.connected_folder_id.as_deref()
+                    && r["owner"]["conversationId"] == record.request.chat_id
+                    && r["engineChild"].is_null()
+            })
             .max_by_key(|r| (r["createdAt"].as_str(), r["requestId"].as_str()))
             .filter(|r| r["state"] == "waiting" && r["stopRequestedAt"].is_null())
     }
@@ -1137,11 +1153,16 @@ impl Graph {
             template,
         }))
     }
-    pub fn unsettled(&self, folder_id: &str) -> bool {self.unsettled_chat(Some(folder_id), None)}
-    pub fn unsettled_chat(&self, folder_id: Option<&str>, chat:Option<&str>)->bool {
+    pub fn unsettled(&self, folder_id: &str) -> bool {
+        self.unsettled_chat(Some(folder_id), None)
+    }
+    pub fn unsettled_chat(&self, folder_id: Option<&str>, chat: Option<&str>) -> bool {
         self.records.values().any(|r| {
             r["owner"]["connectedFolderId"].as_str() == folder_id
-                && chat.is_none_or(|id| r["owner"]["conversationId"] == id || rows(r,"turns").any(|t|t["conversationId"]==id))
+                && chat.is_none_or(|id| {
+                    r["owner"]["conversationId"] == id
+                        || rows(r, "turns").any(|t| t["conversationId"] == id)
+                })
                 && (matches!(
                     r["state"].as_str(),
                     Some("waiting" | "working" | "handed_off")

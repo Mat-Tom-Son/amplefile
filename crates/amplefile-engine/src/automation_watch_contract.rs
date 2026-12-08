@@ -34,12 +34,7 @@ fn skip_watch_rebaselines_after_sleep_and_a_failed_scan() -> io::Result<()> {
         },"toConnectedFolder":b.id,"to":"Inbox"}]
     });
     let pinned = Automations::declaration(doc.clone())?;
-    let row = service.enable(
-        Uuid::new_v4(),
-        "cli",
-        doc,
-        field(&pinned, "digest")?,
-    )?;
+    let row = service.enable(Uuid::new_v4(), "cli", doc, field(&pinned, "digest")?)?;
     let ms = now();
     assert_eq!(service.details(id)?["fileWatch"]["state"], "watching");
     let mark = lock(&service.inner.state).suspended_ms.unwrap_or(0);
@@ -48,17 +43,30 @@ fn skip_watch_rebaselines_after_sleep_and_a_failed_scan() -> io::Result<()> {
     service.observe_resume(Some(mark + 3_600_000));
     service.tick_one(&row, ms + 1000)?;
     service.tick_one(&row, ms + 3000)?;
-    assert!(service.receipts(Some(id))?.iter().all(|r| r["scope"] != "run"));
+    assert!(
+        service
+            .receipts(Some(id))?
+            .iter()
+            .all(|r| r["scope"] != "run")
+    );
 
     fs::rename(source.join("Incoming"), source.join("Offline"))?;
     assert!(service.tick_one(&row, ms + 4000).is_err());
     assert_eq!(service.details(id)?["fileWatch"]["state"], "error");
     assert!(service.details(id)?["fileWatch"]["detail"].is_string());
-    fs::write(source.join("Offline/unavailable.txt"), b"arrived during the gap")?;
+    fs::write(
+        source.join("Offline/unavailable.txt"),
+        b"arrived during the gap",
+    )?;
     fs::rename(source.join("Offline"), source.join("Incoming"))?;
     service.tick_one(&row, ms + 6000)?;
     service.tick_one(&row, ms + 8000)?;
-    assert!(service.receipts(Some(id))?.iter().all(|r| r["scope"] != "run"));
+    assert!(
+        service
+            .receipts(Some(id))?
+            .iter()
+            .all(|r| r["scope"] != "run")
+    );
 
     fs::write(source.join("Incoming/live.txt"), b"arrived while watching")?;
     service.tick_one(&row, ms + 9000)?;
@@ -68,10 +76,16 @@ fn skip_watch_rebaselines_after_sleep_and_a_failed_scan() -> io::Result<()> {
         .iter()
         .find(|r| r["scope"] == "run" && r["outcome"] == "accepted")
         .expect("the observer accepts a run after a live change");
-    assert_eq!(accepted["cause"]["changedPaths"], json!(["Incoming/live.txt"]));
+    assert_eq!(
+        accepted["cause"]["changedPaths"],
+        json!(["Incoming/live.txt"])
+    );
     let run = field(accepted, "runId")?;
     wait_for_run(&service, run)?;
-    assert_eq!(fs::read(destination.join("Inbox/live.txt"))?, b"arrived while watching");
+    assert_eq!(
+        fs::read(destination.join("Inbox/live.txt"))?,
+        b"arrived while watching"
+    );
     service.disable(Uuid::new_v4(), "cli", id)?;
 
     let catch_id = "automation-catchgap01";
@@ -80,16 +94,27 @@ fn skip_watch_rebaselines_after_sleep_and_a_failed_scan() -> io::Result<()> {
     doc["trigger"]["ifMissed"] = "run".into();
     let pinned = Automations::declaration(doc.clone())?;
     let catch_row = service.enable(Uuid::new_v4(), "cli", doc, field(&pinned, "digest")?)?;
-    fs::write(source.join("Incoming/catch-up.txt"), b"arrived during a second sleep")?;
+    fs::write(
+        source.join("Incoming/catch-up.txt"),
+        b"arrived during a second sleep",
+    )?;
     let mark = lock(&service.inner.state).suspended_ms.unwrap_or(0);
     service.observe_resume(Some(mark + 3_600_000));
     service.tick_one(&catch_row, ms + 12000)?;
     service.tick_one(&catch_row, ms + 14000)?;
     let receipts = service.receipts(Some(catch_id))?;
-    let accepted = receipts.iter().find(|r| r["scope"] == "run" && r["outcome"] == "accepted")
+    let accepted = receipts
+        .iter()
+        .find(|r| r["scope"] == "run" && r["outcome"] == "accepted")
         .expect("the opted-in watch catches up after sleep");
-    assert_eq!(accepted["cause"]["changedPaths"], json!(["Incoming/catch-up.txt"]));
-    assert_eq!(accepted["cause"]["catchUp"], json!({"reason":"asleep","count":1}));
+    assert_eq!(
+        accepted["cause"]["changedPaths"],
+        json!(["Incoming/catch-up.txt"])
+    );
+    assert_eq!(
+        accepted["cause"]["catchUp"],
+        json!({"reason":"asleep","count":1})
+    );
     service.shutdown();
     engine.shutdown();
     Ok(())
@@ -130,11 +155,17 @@ fn interval_run_takes_an_owed_folder_baseline_before_copying() -> io::Result<()>
     };
     let interval = enable(interval)?;
     let last = millis(&interval["lastScheduledAt"]).unwrap();
-    assert_eq!(service.details("automation-firstslot")?["nextScheduledAt"], stamp(last + 60_000));
+    assert_eq!(
+        service.details("automation-firstslot")?["nextScheduledAt"],
+        stamp(last + 60_000)
+    );
     let watch = enable(watch)?;
     service.shutdown();
     drop(service);
-    fs::write(destination.join("Inbox/while-closed.md"), b"arrived while closed")?;
+    fs::write(
+        destination.join("Inbox/while-closed.md"),
+        b"arrived while closed",
+    )?;
 
     let service = Automations::open(&profile, engine.clone())?;
     let ms = now();
@@ -145,10 +176,19 @@ fn interval_run_takes_an_owed_folder_baseline_before_copying() -> io::Result<()>
     service.tick_one(&watch, ms + 62000)?;
     let runs = service.receipts(Some("automation-owedwatch"))?;
     let run = runs.iter().find(|r| r["outcome"] == "accepted").unwrap();
-    assert_eq!(run["cause"]["catchUp"], json!({"reason":"closed","count":1}));
-    assert_eq!(run["cause"]["changedPaths"], json!(["Inbox/while-closed.md"]));
+    assert_eq!(
+        run["cause"]["catchUp"],
+        json!({"reason":"closed","count":1})
+    );
+    assert_eq!(
+        run["cause"]["changedPaths"],
+        json!(["Inbox/while-closed.md"])
+    );
     wait_for_run(&service, field(run, "runId")?)?;
-    assert_eq!(fs::read(source.join("Caught Up/while-closed.md"))?, b"arrived while closed");
+    assert_eq!(
+        fs::read(source.join("Caught Up/while-closed.md"))?,
+        b"arrived while closed"
+    );
     service.shutdown();
     engine.shutdown();
     Ok(())
@@ -179,7 +219,13 @@ fn suspension_interrupts_active_runs_and_resumes_each_due_slot_once() -> io::Res
     let id = "automation-powerslot";
     amplefile_core::save_checkpoint(&profile, &b, None)?;
     let dest_state = fs::read_dir(profile.join("state/connected-folders"))?
-        .find_map(|row| row.ok().filter(|row| row.file_name().to_string_lossy().starts_with("destination-")))
+        .find_map(|row| {
+            row.ok().filter(|row| {
+                row.file_name()
+                    .to_string_lossy()
+                    .starts_with("destination-")
+            })
+        })
         .unwrap();
     let lock_file = File::open(dest_state.path().join("history"))?;
     lock_file.lock()?;
@@ -196,17 +242,31 @@ fn suspension_interrupts_active_runs_and_resumes_each_due_slot_once() -> io::Res
     let wake = millis(&row["lastScheduledAt"]).unwrap() + 61_000;
     service.tick_one(&row, wake)?;
     assert!(service.run(Uuid::new_v4(), "cli", id).is_err());
-    assert_eq!(service.receipts(Some(id))?.iter().filter(|r| r["scope"] == "run").count(), 2);
+    assert_eq!(
+        service
+            .receipts(Some(id))?
+            .iter()
+            .filter(|r| r["scope"] == "run")
+            .count(),
+        2
+    );
     service.resume_locked(&mut lock(&service.inner.state), wake);
     service.tick_one(&row, wake)?;
     let receipts = service.receipts(Some(id))?;
-    let catchup = receipts.iter().find(|r| r["outcome"] == "accepted" && r["cause"]["kind"] == "resume")
+    let catchup = receipts
+        .iter()
+        .find(|r| r["outcome"] == "accepted" && r["cause"]["kind"] == "resume")
         .expect("the missed slot starts as a resume run");
     wait_for_run(&service, field(catchup, "runId")?)?;
     service.tick_one(&row, wake + 1)?;
-    assert_eq!(service.receipts(Some(id))?.iter().filter(|r| {
-        r["outcome"] == "accepted" && r["cause"]["kind"] == "resume"
-    }).count(), 1);
+    assert_eq!(
+        service
+            .receipts(Some(id))?
+            .iter()
+            .filter(|r| { r["outcome"] == "accepted" && r["cause"]["kind"] == "resume" })
+            .count(),
+        1
+    );
     service.shutdown();
     engine.shutdown();
     Ok(())

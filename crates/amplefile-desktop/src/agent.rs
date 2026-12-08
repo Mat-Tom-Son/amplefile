@@ -176,7 +176,7 @@ impl FileManager {
         }
     }
     pub fn load_agent(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        self.read_sidebar_chats(true,cx);
+        self.read_sidebar_chats(true, cx);
         self.overview.loading_chat = true;
         self.chat.tab = chat::PanelTab::Chat;
         self.chat.busy = true;
@@ -231,10 +231,14 @@ impl FileManager {
         let id = chat.id.clone();
         let view = cx.weak_entity();
         crate::dialog::FileDialog::new(title, || "Move this Chat to Recently Deleted")
-            .confirm("Delete", gpui_component::button::ButtonVariant::Danger, move |w, cx| {
-                let _ = view.update(cx, |view, cx| view.delete_agent_chat(id.clone(), w, cx));
-                true
-            })
+            .confirm(
+                "Delete",
+                gpui_component::button::ButtonVariant::Danger,
+                move |w, cx| {
+                    let _ = view.update(cx, |view, cx| view.delete_agent_chat(id.clone(), w, cx));
+                    true
+                },
+            )
             .show(w, cx);
     }
 
@@ -255,18 +259,25 @@ impl FileManager {
                     Ok(result) if result["recentlyDeleted"]["sourceRemoval"].is_null() => {
                         this.chat.chats.retain(|row| row.id != chat);
                         if this.chat.id == chat {
-                            let next = this.chat.chats.first().map(|row| row.id.clone())
+                            let next = this
+                                .chat
+                                .chats
+                                .first()
+                                .map(|row| row.id.clone())
                                 .unwrap_or_else(|| format!("conversation-{}", Uuid::new_v4()));
                             this.open_chat(next, w, cx);
                         }
                     }
                     Ok(result) => {
-                        this.chat.error = result["recentlyDeleted"]["note"].as_str().map(str::to_owned);
+                        this.chat.error = result["recentlyDeleted"]["note"]
+                            .as_str()
+                            .map(str::to_owned);
                     }
                     Err(e) => this.chat.error = Some(e.to_string()),
                 }
                 cx.notify();
             });
-        }).detach();
+        })
+        .detach();
     }
 }
