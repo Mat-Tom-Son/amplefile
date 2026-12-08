@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 #[derive(Serialize, Deserialize)]
 pub enum ManagementAct {
+    DeleteAgentChat { chat: String },
     CommandLineStatus,
     ReviewDeletedItem { id: String },
     DeleteReviewedItem { id: String, review: String },
@@ -95,6 +96,7 @@ impl ManagementAct {
         matches!(
             self,
             Self::EnableListedAutomation{..} | Self::SettingsAutomations{..} | Self::ReviewDeletedItem{..} | Self::DeleteReviewedItem{..} | Self::RemoveCommandLine{..} | Self::InstallCommandLine { .. }
+                | Self::DeleteAgentChat { .. }
                 | Self::CommandLineStatus
                 | Self::SetContinuations { .. }
                 | Self::SetRetention { .. }
@@ -106,6 +108,7 @@ impl ManagementAct {
     }
     pub fn name(&self) -> &'static str {
         match self {
+            Self::DeleteAgentChat { .. } => "agent.chat.delete",
             Self::SetContinuations { .. } => "requests.continuations",
             Self::SetRetention { .. } => "recently-deleted.retention",
             Self::AgentOverview => "agent.overview",
@@ -218,6 +221,11 @@ impl Server {
         let s = surface.label();
         let service = &self.automations;
         match act {
+            ManagementAct::DeleteAgentChat { chat } => {
+                self.engine.while_chat_settled(None, &chat, || {
+                    amplefile_core::delete_agent_chat(&self.root, &chat, &receipt.to_string())
+                })
+            }
             ManagementAct::SetContinuations { enabled } => self.engine.set_continuations(enabled),
             ManagementAct::SetRetention { days } => {
                 amplefile_core::set_recently_deleted_retention(&self.root, days)?;
@@ -313,6 +321,16 @@ impl Server {
                     .ok_or_else(|| {
                         io::Error::new(io::ErrorKind::NotFound, "Recently Deleted entry not found.")
                     })?;
+                if entry["reason"] == "agent.chat.delete" {
+                    let chat = entry["originalPath"].as_str()
+                        .and_then(|path| path.strip_prefix(".amplefile/conversations/"))
+                        .and_then(|name| name.strip_suffix(".jsonl"))
+                        .filter(|id| amplefile_core::valid_chat_id(id))
+                        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Invalid deleted Chat."))?;
+                    return self.engine.while_chat_settled(None, chat, || {
+                        Ok(json!(amplefile_core::restore_recently_deleted(&self.root, &id)?))
+                    });
+                }
                 let folder = entry["connectedFolderId"]
                     .as_str()
                     .or_else(|| entry["sourceConnectedFolderId"].as_str())

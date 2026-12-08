@@ -177,6 +177,59 @@ fn startup_recovers_a_released_managed_folder_claim() -> io::Result<()> {
     Ok(())
 }
 #[test]
+fn agent_chat_delete_and_release_recovery_keep_the_exact_transcript() -> io::Result<()> {
+    use amplefile_host::ManagementAct;
+    let scratch = tempfile::tempdir()?;
+    let state = scratch.path().join("profile");
+    let home = scratch.path().join("home");
+    let chat = "conversation-handoff";
+    let name = format!("{chat}.jsonl");
+    let relative = format!(".amplefile/conversations/{name}");
+    let transcript = state.join("management").join(&relative);
+    let text = b"{\"id\":\"user-1\",\"role\":\"user\",\"content\":\"Prepare notes\",\"createdAt\":\"2026-12-01T00:00:00.000Z\"}\n";
+    let legacy_id = "trash-20261201000000-aabbccdd";
+    let entry = state.join("recently-deleted/entries").join(legacy_id);
+    fs::create_dir_all(entry.join("payload"))?;
+    fs::write(entry.join("payload").join(&name), text)?;
+    fs::write(entry.join("manifest.json"), serde_json::to_vec(&serde_json::json!({
+        "version":1,"id":legacy_id,"kind":"file","reason":"agent.chat.delete",
+        "connectedFolderId":"amplefile-agent","connectedFolderName":"AmpleFile Agent",
+        "originalPath":relative,"displayName":"Prepare notes","sizeBytes":text.len(),
+        "deletedAt":"2026-12-01T00:00:00.000Z","restoreBy":"2099-01-01T00:00:00.000Z",
+        "receiptId":null,"payload":{"kind":"tree","name":name},"complete":true
+    }))?)?;
+    fs::create_dir_all(&home)?;
+    let (_session, window, cli) = start(&state, &home, &home.join("data"))?;
+    let restore = |id: &str| cli.management(
+        Uuid::new_v4(), ManagementAct::RestoreRecentlyDeleted { id: id.into() }, Surface::Cli,
+    );
+    assert_eq!(amplefile_core::list_recently_deleted(&state)?.entries[0]["restorable"], "in-place");
+    fs::create_dir_all(transcript.parent().unwrap())?;
+    fs::write(&transcript, b"newer Chat")?;
+    assert!(restore(legacy_id).is_err());
+    assert_eq!(fs::read(&transcript)?, b"newer Chat");
+    fs::remove_file(&transcript)?;
+    let restored = restore(legacy_id)?;
+    assert_eq!(restored["restored"]["path"], relative);
+    assert_eq!(fs::read(&transcript)?, text);
+    assert!(!entry.exists());
+    let delete = || ManagementAct::DeleteAgentChat { chat: chat.into() };
+    assert_eq!(
+        cli.management(Uuid::new_v4(), delete(), Surface::Cli).unwrap_err().kind(),
+        io::ErrorKind::PermissionDenied
+    );
+    let deleted = window.management(Uuid::new_v4(), delete(), Surface::Popover)?;
+    let id = deleted["recentlyDeleted"]["entryId"].as_str().unwrap();
+    assert!(!transcript.exists());
+    let rows = amplefile_core::list_recently_deleted(&state)?.entries;
+    assert_eq!(rows[0]["reason"], "agent.chat.delete");
+    assert_eq!(rows[0]["id"], id);
+    restore(id)?;
+    assert_eq!(fs::read(&transcript)?, text);
+    assert!(amplefile_core::list_recently_deleted(&state)?.entries.is_empty());
+    Ok(())
+}
+#[test]
 fn new_session_keeps_receipts_and_reversible_file_effects() -> io::Result<()> {
     let scratch = tempfile::tempdir()?;
     let state = scratch.path().join("state");

@@ -85,7 +85,7 @@ impl Server {
                 ));
             }
             if matches!(edit, ChatEdit::Delete(_)) {
-                return self.engine.while_chat_settled(&folder.id, &chat, || {
+                return self.engine.while_chat_settled(Some(&folder.id), &chat, || {
                     let result =
                         amplefile_core::delete_chat(&self.root, folder, &chat, &id.to_string())?;
                     if result["recentlyDeleted"]["sourceRemoval"].is_null()

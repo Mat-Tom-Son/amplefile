@@ -1234,6 +1234,7 @@ impl FileManager {
     }
     fn agent_header(&self, cx: &Context<Self>) -> Div {
         let chats = self.chat.chats.clone();
+        let selected = chats.iter().find(|chat| chat.id == self.chat.id).cloned();
         let view = cx.weak_entity();
         row()
             .w_full()
@@ -1272,6 +1273,17 @@ impl FileManager {
                                     .on_click(move |_, w, cx| {
                                         let _ = view.update(cx, |this, cx| {
                                             this.open_chat(id.clone(), w, cx)
+                                        });
+                                    }),
+                            );
+                        }
+                        if let Some(chat) = selected.clone() {
+                            let view = view.clone();
+                            menu = menu.separator().item(
+                                gpui_component::menu::PopupMenuItem::new("Delete Chat")
+                                    .on_click(move |_, w, cx| {
+                                        let _ = view.update(cx, |this, cx| {
+                                            this.confirm_agent_chat_delete(&chat, w, cx);
                                         });
                                     }),
                             );

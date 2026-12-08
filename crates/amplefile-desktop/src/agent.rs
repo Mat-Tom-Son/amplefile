@@ -192,6 +192,7 @@ impl FileManager {
                 crate::preferences::read::<String>(&state.join("native-window/agent-chat.json"))?;
             let latest = records
                 .iter()
+                .filter(|r| chats.iter().any(|chat| chat.id == r.request.chat_id))
                 .max_by_key(|r| r.started_at_ms)
                 .map(|r| r.request.chat_id.clone());
             let id = saved
@@ -218,5 +219,54 @@ impl FileManager {
             });
         })
         .detach()
+    }
+
+    pub(super) fn confirm_agent_chat_delete(
+        &self,
+        chat: &amplefile_core::ChatSummary,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let title = format!("Delete “{}”?", chat.title);
+        let id = chat.id.clone();
+        let view = cx.weak_entity();
+        crate::dialog::FileDialog::new(title, || "Move this Chat to Recently Deleted")
+            .confirm("Delete", gpui_component::button::ButtonVariant::Danger, move |w, cx| {
+                let _ = view.update(cx, |view, cx| view.delete_agent_chat(id.clone(), w, cx));
+                true
+            })
+            .show(w, cx);
+    }
+
+    fn delete_agent_chat(&mut self, chat: String, w: &mut Window, cx: &mut Context<Self>) {
+        let state = self.state.clone();
+        let id = chat.clone();
+        let work = cx.background_executor().spawn(async move {
+            HostClient::launch(&state)?.management(
+                Uuid::new_v4(),
+                amplefile_host::ManagementAct::DeleteAgentChat { chat: id },
+                amplefile_host::Surface::Popover,
+            )
+        });
+        cx.spawn_in(w, async move |this, w| {
+            let result = work.await;
+            let _ = this.update_in(w, |this, w, cx| {
+                match result {
+                    Ok(result) if result["recentlyDeleted"]["sourceRemoval"].is_null() => {
+                        this.chat.chats.retain(|row| row.id != chat);
+                        if this.chat.id == chat {
+                            let next = this.chat.chats.first().map(|row| row.id.clone())
+                                .unwrap_or_else(|| format!("conversation-{}", Uuid::new_v4()));
+                            this.open_chat(next, w, cx);
+                        }
+                    }
+                    Ok(result) => {
+                        this.chat.error = result["recentlyDeleted"]["note"].as_str().map(str::to_owned);
+                    }
+                    Err(e) => this.chat.error = Some(e.to_string()),
+                }
+                cx.notify();
+            });
+        }).detach();
     }
 }

@@ -1133,10 +1133,10 @@ impl Graph {
             template,
         }))
     }
-    pub fn unsettled(&self, folder_id: &str) -> bool {self.unsettled_chat(folder_id, None)}
-    pub fn unsettled_chat(&self, folder_id:&str, chat:Option<&str>)->bool {
+    pub fn unsettled(&self, folder_id: &str) -> bool {self.unsettled_chat(Some(folder_id), None)}
+    pub fn unsettled_chat(&self, folder_id: Option<&str>, chat:Option<&str>)->bool {
         self.records.values().any(|r| {
-            r["owner"]["connectedFolderId"] == folder_id
+            r["owner"]["connectedFolderId"].as_str() == folder_id
                 && chat.is_none_or(|id| r["owner"]["conversationId"] == id || rows(r,"turns").any(|t|t["conversationId"]==id))
                 && (matches!(
                     r["state"].as_str(),
