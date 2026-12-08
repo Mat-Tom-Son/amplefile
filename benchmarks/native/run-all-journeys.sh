@@ -42,9 +42,10 @@ fixture() (
     local dir=$1
     shift
     umask 077
-    mkdir -p "$dir"/{home,config,data,cache,runtime,state}
+    mkdir -p "$dir"/{home,config,data,cache,runtime,state,xdg-state}
     export HOME="$dir/home" XDG_CONFIG_HOME="$dir/config" XDG_DATA_HOME="$dir/data"
     export XDG_CACHE_HOME="$dir/cache" XDG_RUNTIME_DIR="$dir/runtime"
+    export XDG_STATE_HOME="$dir/xdg-state"
     # Chromium appends its singleton socket name to TMPDIR. Keep this path
     # short and on disk, even when the journey stores evidence several levels deep.
     export TMPDIR
