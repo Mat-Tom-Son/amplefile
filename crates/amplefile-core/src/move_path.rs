@@ -217,7 +217,10 @@ impl Pair<'_> {
         Ok(ty)
     }
     fn remove_checked(
-        &self, removed: &mut usize, depth: usize, after_unlink: &impl Fn(usize) -> io::Result<()>,
+        &self,
+        removed: &mut usize,
+        depth: usize,
+        after_unlink: &impl Fn(usize) -> io::Result<()>,
     ) -> io::Result<()> {
         let st = fs::statat(self.src, self.s, AtFlags::SYMLINK_NOFOLLOW)?;
         let ty = DiskType::from_raw_mode(st.st_mode);

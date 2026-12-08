@@ -142,16 +142,24 @@ pub fn place_menu(
 }
 
 fn place_item(
-    label: &'static str, view: WeakEntity<FileManager>, path: PathBuf, action: PlaceAction,
+    label: &'static str,
+    view: WeakEntity<FileManager>,
+    path: PathBuf,
+    action: PlaceAction,
 ) -> PopupMenuItem {
     PopupMenuItem::new(label).on_click(move |_, w, cx| {
-        let _ = view.update(cx, |this, cx| this.place_action(action, path.clone(), w, cx));
+        let _ = view.update(cx, |this, cx| {
+            this.place_action(action, path.clone(), w, cx)
+        });
     })
 }
 
 #[cfg(target_os = "linux")]
 fn file_open_label(path: &Path) -> &'static str {
-    let ext = path.extension().and_then(|s| s.to_str()).unwrap_or_default();
+    let ext = path
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default();
     match ext.to_ascii_lowercase().as_str() {
         "docx" | "dotx" => "Open in Word",
         "xlsx" | "csv" => "Open in Excel",
@@ -184,17 +192,35 @@ pub fn entry_menu(
         if several {
             let targets: Vec<_> = selection.iter().cloned().collect();
             menu.item(PopupMenuItem::new("Copy Paths").on_click(move |_, _, cx| {
-                let paths = targets.iter().map(|path| path.to_string_lossy()).collect::<Vec<_>>().join("\n");
+                let paths = targets
+                    .iter()
+                    .map(|path| path.to_string_lossy())
+                    .collect::<Vec<_>>()
+                    .join("\n");
                 cx.write_to_clipboard(ClipboardItem::new_string(paths));
             }))
         } else {
-            let menu = menu.item(place_item(file_open_label(&path), view.clone(), path.clone(), PlaceAction::Open));
+            let menu = menu.item(place_item(
+                file_open_label(&path),
+                view.clone(),
+                path.clone(),
+                PlaceAction::Open,
+            ));
             let menu = if kind == EntryKind::File {
                 menu.item(super::open_with::item(view.clone(), path.clone()))
             } else {
                 menu
             };
-            menu.item(place_item(if link { "Copy Link Path" } else { "Copy File Path" }, view.clone(), path.clone(), PlaceAction::CopyPath))
+            menu.item(place_item(
+                if link {
+                    "Copy Link Path"
+                } else {
+                    "Copy File Path"
+                },
+                view.clone(),
+                path.clone(),
+                PlaceAction::CopyPath,
+            ))
         }
     };
     let info = view.clone();

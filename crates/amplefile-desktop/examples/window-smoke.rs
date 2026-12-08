@@ -224,11 +224,18 @@ fn capture(id: &str, dir: &Path, name: &str) -> Result<()> {
 fn window_words(id: &str, dir: &Path) -> Result<String> {
     capture(id, dir, "menu-words.png")?;
     let mut ocr = Command::new("tesseract");
-    ocr.arg(dir.join("menu-words.png")).args(["stdout", "--psm", "11", "tsv"]);
+    ocr.arg(dir.join("menu-words.png"))
+        .args(["stdout", "--psm", "11", "tsv"]);
     let output = String::from_utf8(run(ocr)?.stdout)?;
-    Ok(output.lines().filter_map(|line| {
-        line.starts_with("5\t").then(|| line.rsplit('\t').next()).flatten()
-    }).collect::<Vec<_>>().join(" "))
+    Ok(output
+        .lines()
+        .filter_map(|line| {
+            line.starts_with("5\t")
+                .then(|| line.rsplit('\t').next())
+                .flatten()
+        })
+        .collect::<Vec<_>>()
+        .join(" "))
 }
 /// Find a visible label in a screenshot. A wrapped profile path or a different
 /// interface font can change control positions even at the same window size.
