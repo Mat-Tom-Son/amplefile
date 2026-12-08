@@ -19,6 +19,7 @@ impl Watch {
             Ok(current) => current,
             Err(error) => {
                 self.begin_gap("unavailable", keep);
+                self.error = Some(error.to_string());
                 return Err(error);
             }
         };
@@ -54,6 +55,8 @@ impl Watch {
         self.followup = false;
         self.suppressed.clear();
         self.baseline = Some(current);
+        self.error = None;
+        self.last_observed = Some(ms);
         if keep
             && (first || changed_baseline || before_pending != self.pending.len() || saved.dirty())
         {

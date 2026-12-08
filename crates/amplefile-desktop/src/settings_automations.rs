@@ -123,6 +123,21 @@ impl Settings {
                     },
                     progress::trigger(&details["trigger"])
                 )));
+            if details["trigger"]["kind"] == "files-changed" {
+                let watch = &details["fileWatch"];
+                let label = match watch["state"].as_str() {
+                    Some("watching") => "Watching for changes",
+                    Some("starting") => "Starting to watch",
+                    Some("paused") => "Paused while an Automation runs",
+                    Some("error") => "Can't watch this folder",
+                    _ => "Not watching",
+                };
+                let message = watch["detail"].as_str().map_or_else(|| label.to_owned(), |error| format!("{label} · {error}"));
+                panel = panel.child(note(message));
+            }
+            if details["nextScheduledAt"].is_string() {
+                panel = panel.child(note(format!("Next · {}", progress::date(&details["nextScheduledAt"]))));
+            }
             if let Some(steps) = details["steps"].as_array() {
                 for (i, step) in steps.iter().enumerate() {
                     let kind = step["kind"].as_str().unwrap_or("step");

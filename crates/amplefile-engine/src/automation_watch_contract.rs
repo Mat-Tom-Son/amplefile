@@ -41,6 +41,7 @@ fn skip_watch_rebaselines_after_sleep_and_a_failed_scan() -> io::Result<()> {
         field(&pinned, "digest")?,
     )?;
     let ms = now();
+    assert_eq!(service.details(id)?["fileWatch"]["state"], "watching");
     let mark = lock(&service.inner.state).suspended_ms.unwrap_or(0);
     service.observe_resume(Some(mark));
     fs::write(source.join("Incoming/asleep.txt"), b"arrived while asleep")?;
@@ -51,6 +52,8 @@ fn skip_watch_rebaselines_after_sleep_and_a_failed_scan() -> io::Result<()> {
 
     fs::rename(source.join("Incoming"), source.join("Offline"))?;
     assert!(service.tick_one(&row, ms + 4000).is_err());
+    assert_eq!(service.details(id)?["fileWatch"]["state"], "error");
+    assert!(service.details(id)?["fileWatch"]["detail"].is_string());
     fs::write(source.join("Offline/unavailable.txt"), b"arrived during the gap")?;
     fs::rename(source.join("Offline"), source.join("Incoming"))?;
     service.tick_one(&row, ms + 6000)?;
@@ -126,6 +129,8 @@ fn interval_run_takes_an_owed_folder_baseline_before_copying() -> io::Result<()>
         service.enable(Uuid::new_v4(), "cli", doc, field(&pinned, "digest")?)
     };
     let interval = enable(interval)?;
+    let last = millis(&interval["lastScheduledAt"]).unwrap();
+    assert_eq!(service.details("automation-firstslot")?["nextScheduledAt"], stamp(last + 60_000));
     let watch = enable(watch)?;
     service.shutdown();
     drop(service);

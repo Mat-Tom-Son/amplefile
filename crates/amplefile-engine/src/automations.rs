@@ -116,6 +116,9 @@ struct Watch {
     owed_followup: bool,
     owed_catchup: Option<String>,
     gap: Option<&'static str>,
+    last_observed: Option<u64>,
+    last_catch_up: Option<u64>,
+    error: Option<String>,
     suppressed: HashSet<provenance::FileId>,
 }
 impl Watch {
@@ -607,6 +610,9 @@ impl Automations {
         if cause["kind"] == "files-changed"
             && let Some(w) = state.watch.get_mut(id)
         {
+            if !cause["catchUp"].is_null() {
+                w.last_catch_up = Some(now());
+            }
             w.pending.clear();
             w.owed_catchup = None;
             w.owed_followup = false;

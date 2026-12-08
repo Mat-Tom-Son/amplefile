@@ -1,7 +1,7 @@
 //! The same text describes a run visually and to accessibility clients.
 use chrono::{DateTime, Local};
 use serde_json::Value;
-fn date(v: &Value) -> String {
+pub(super) fn date(v: &Value) -> String {
     let text = v.as_str().unwrap_or_default();
     DateTime::parse_from_rfc3339(text)
         .map(|t| {
