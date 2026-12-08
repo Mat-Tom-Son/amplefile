@@ -29,14 +29,19 @@
     "folderTabArchiveAndRestore": true,
     "noChatHeaderContextMenu": true,
     "copyFromFolderTab": true,
+    "sidebarDeleteShowsRenamedTitle": true,
     "sidebarRenameAndDeleteDraft": true
   },
   "complete": true,
-  "binarySha256": "26918c7f092139a84000ac51a49392b041ff7e4cbc5583fcfb4193618214846d",
+  "binarySha256": "af8f28fc422f9b5f6b047f8d831d5a86bbf32e3257b2bc7df2d2753c535c18ff",
   "screenshots": [
     {
       "name": "native-archived.png",
-      "sha256": "e8f32972d7ad208a2e9a45a792f01469272b19cf62f588a5eb404677bdfb08d8"
+      "sha256": "fdd48965542c3d1680801a52cf475da32a32759b4b257e79bfaed5a9aa79d745"
+    },
+    {
+      "name": "native-sidebar-chat-delete.png",
+      "sha256": "3b8347e9626c676411ef683cf43637746319b5a50e6653ad33881f68a6531002"
     }
   ]
 }
