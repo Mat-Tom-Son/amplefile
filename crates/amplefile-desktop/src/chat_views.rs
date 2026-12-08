@@ -348,7 +348,7 @@ impl FileManager {
             }
             Line::Reply(i) => {
                 let t = &self.chat.turns[i];
-                if t.tools.is_empty() {
+                if t.tools.iter().all(|tool| tool.image.is_some()) {
                     child_links = self.child_links(Some(t.request.id), cx);
                 }
                 (
@@ -388,8 +388,9 @@ impl FileManager {
                     )
                     .into_any_element();
             }
-            Line::Working(_) => {
+            Line::Working(i) => {
                 return wrap
+                    .children(self.child_links(Some(self.chat.turns[i].request.id), cx))
                     .child(semantics::text(
                         "chat-working",
                         "Working…",

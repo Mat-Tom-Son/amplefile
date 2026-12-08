@@ -871,6 +871,17 @@ pub(super) fn peer(mode: &str) {
                         "turn/started",
                         json!({"threadId":"reviewer","turn":{"id":"child-turn"}}),
                     );
+                    for item in [
+                        json!({"type":"commandExecution","id":"child-command","command":"printf 'Check the figures'"}),
+                        json!({"type":"fileChange","id":"child-edit","changes":[
+                            {"path":"figures.txt","diff":"- draft figures\n+ verified figures"}
+                        ]}),
+                    ] {
+                        note(
+                            "item/completed",
+                            json!({"threadId":"reviewer","turnId":"child-turn","item":item}),
+                        );
+                    }
                     let answer = human(json!({
                         "jsonrpc": "2.0",
                         "id": 701,

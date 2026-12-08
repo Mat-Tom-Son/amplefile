@@ -95,6 +95,15 @@ fn child_protocol_suite() {
         if h == Harness::Codex {
             assert_eq!(children.len(), 2);
             assert_eq!(children[1].parent.as_deref(), Some("reader"));
+            let steps = &children[1].steps;
+            assert!(
+                steps
+                    .iter()
+                    .any(|s| { s.title == "Command" && s.text == "printf 'Check the figures'" })
+            );
+            assert!(steps.iter().any(|s| {
+                s.title == "File Change" && s.text == "- draft figures\n+ verified figures"
+            }));
         } else {
             assert_eq!(children.len(), 1);
             assert_eq!(children[0].title, "Reviewer");
