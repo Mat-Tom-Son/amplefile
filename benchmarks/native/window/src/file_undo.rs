@@ -1,22 +1,9 @@
 // Real keyboard routing and disk results. No product test hooks are involved.
 use super::*;
 fn edit_name(s: &str) -> Result<()> {
-    sleep(Duration::from_millis(185));
     xd(&["key", "ctrl+a"])?;
     xd(&["type", s])?;
     xd(&["key", "Return"])
-}
-fn click(id: u32, x: i16, y: i16) -> Result<()> {
-    xd(&[
-        "mousemove",
-        "--sync",
-        "--window",
-        &id.to_string(),
-        &x.to_string(),
-        &y.to_string(),
-        "click",
-        "1",
-    ])
 }
 fn key(k: &str) -> Result<()> {
     sleep(Duration::from_millis(220));
@@ -27,10 +14,14 @@ pub fn measure(exe: &Path, out: &Path, burst: bool) -> Result<()> {
     let wm = d.manager()?.ok_or("Use a private window manager.")?;
     let t = TempDir::new()?;
     let folder = fixture(t.path())?;
+    // Leave an empty part of the list for the folder's background menu.
+    for n in 5..=1000 {
+        fs::remove_file(folder.join(format!("Item-{n:04}.txt")))?;
+    }
     profile(t.path(), &folder)?;
     let run = launch(exe, false, t.path(), &folder, "file-undo")?;
-    let id = super::appearance::window(run.child.id(), "Window Trial", None)?;
-    wait(|| d.painted(id), "first frame")?;
+    let id = super::appearance::window(run.child.id(), "Window Trial", &[])?;
+    d.first_frame(id, "first frame")?;
     d.prepare(id)?;
     xd(&["windowmove", "--sync", &id.to_string(), "8", "8"])?;
     xd(&["windowactivate", "--sync", &id.to_string()])?;
@@ -39,9 +30,18 @@ pub fn measure(exe: &Path, out: &Path, burst: bool) -> Result<()> {
         .args(["-window", &id.to_string()])
         .arg(out.join("before.png"))
         .status()?;
-    click(id, 350, 128)?;
-    click(id, 143, 17)?;
-    sleep(Duration::from_millis(280));
+    activate("list item", "Item-0001.txt")?;
+    let (x, y, width, height) = d.control_bounds(id, "list box", "Window Trial contents")?;
+    xd(&[
+        "mousemove",
+        "--window",
+        &id.to_string(),
+        &(x + width / 2).to_string(),
+        &(y + height - 24).to_string(),
+        "click",
+        "3",
+    ])?;
+    control("--wait", "menu item", "New Folder Here…")?;
     if !Command::new("import")
         .args(["-window", &id.to_string()])
         .arg(out.join("file-menu.png"))
@@ -50,14 +50,15 @@ pub fn measure(exe: &Path, out: &Path, burst: bool) -> Result<()> {
     {
         return Err("Could not capture the File menu.".into());
     }
-    click(id, 218, 275)?;
+    activate("menu item", "New Folder Here…")?;
+    control("--wait", "entry", "Folder Name")?;
     edit_name("First Folder")?;
     let created = folder.join("First Folder");
     let renamed = folder.join("Renamed Folder");
     wait(|| Ok(created.is_dir()), "create folder")?;
-    sleep(Duration::from_millis(300));
-    click(id, 345, 129)?;
+    activate("list item", "First Folder")?;
     key("F2")?;
+    control("--wait", "entry", "Name")?;
     edit_name("Renamed Folder")?;
     wait(
         || Ok(renamed.is_dir() && !created.exists()),
@@ -97,8 +98,7 @@ pub fn measure(exe: &Path, out: &Path, burst: bool) -> Result<()> {
         "Undo Rename again",
     )?;
     key("ctrl+t")?;
-    sleep(Duration::from_millis(250));
-    click(id, 350, 161)?;
+    activate("list item", "Item-0001.txt")?;
     key("ctrl+z")?;
     wait(
         || Ok(!created.exists() && !renamed.exists()),
@@ -106,9 +106,14 @@ pub fn measure(exe: &Path, out: &Path, burst: bool) -> Result<()> {
     )?;
     key("ctrl+shift+z")?;
     wait(|| Ok(created.is_dir()), "Redo Create from sibling tab")?;
+    control("--wait", "status", "Redid Create First Folder")?;
     fs::write(created.join("kept-note.txt"), b"personal edit")?;
     key("ctrl+z")?;
-    sleep(Duration::from_millis(320));
+    control(
+        "--wait",
+        "notification",
+        "The items changed after this operation. They were left in place.",
+    )?;
     if fs::read(created.join("kept-note.txt"))? != b"personal edit" {
         return Err("Newer file contents changed".into());
     }

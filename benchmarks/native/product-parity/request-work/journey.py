@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Drive a delegated request through its real X11 window and Engine."""
 import argparse
+from contextlib import contextmanager
 import ctypes
 import hashlib
 import io
@@ -13,6 +14,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import time
 import uuid
 
 from PIL import Image
@@ -88,6 +90,31 @@ class PaintedText:
         finally:
             self.delete_iter(iterator)
         return [(" ".join(word for word, _, _ in words), words) for words in lines]
+
+
+@contextmanager
+def request_work_engine(binary, state, env, output):
+    log_path = output / "engine.log"
+    with log_path.open("w") as log:
+        engine = subprocess.Popen([binary, "--state-root", state], env=env,
+                                  stdout=log, stderr=subprocess.STDOUT)
+        try:
+            deadline = time.monotonic() + 45
+            while not (state / "native-host/cli-session").is_file():
+                if (code := engine.poll()) is not None:
+                    raise RuntimeError(f"The request fixture Engine exited with {code}. See {log_path}")
+                if time.monotonic() >= deadline:
+                    raise RuntimeError(f"The request fixture Engine did not publish its session. See {log_path}")
+                time.sleep(.05)
+            yield
+        finally:
+            if engine.poll() is None:
+                engine.terminate()
+                try:
+                    engine.wait(timeout=8)
+                except subprocess.TimeoutExpired:
+                    engine.kill()
+                    engine.wait()
 
 
 def main(activate_work_control=None):
@@ -257,7 +284,8 @@ def main(activate_work_control=None):
     def gate(folder, phase):
         return home / "peer" / f"{folder.name}-{phase}"
 
-    with (output / "desktop.log").open("w") as log:
+    with request_work_engine(build / "amplefile-engine", state, env, output), \
+            (output / "desktop.log").open("w") as log:
         launch_folder = parent
         if options.folder_size:
             launch_folder = output / "Plain"
@@ -266,19 +294,19 @@ def main(activate_work_control=None):
         app = subprocess.Popen([desktop, launch_folder], env=env, stdout=log, stderr=log,
                                start_new_session=True)
         try:
-            until((state / "native-host/cli-session").exists, "interactive Engine")
             first_window = until(lambda: display.client(launch_folder.name), "1280×800 window")
             display.focus(first_window)
             if options.first_tour:
                 center = (250, 140, 770, 570)
-                click("Start Tour", center)
+                visible("first-tour-opening", ["AmpleFile is a file manager"], center)
+                display.key("Return")
                 visible(None, ["Connect Any Folder"], center)
-                display.click(773, 495)
+                display.key("Return")
                 make_card = (235, 49, 330, 410)
                 visible(None, ["Try a Folder"], make_card)
                 fixture = home / "Documents/AmpleFile"
                 fixture.write_text("An existing file")
-                display.click(319, 189)
+                display.key("Return")
                 visible("create-refused", ["AmpleFile couldn't make the folder"], make_card)
                 assert fixture.read_text() == "An existing file"
                 click("Choose Another Folder", make_card)

@@ -2,6 +2,10 @@
 //! Run under a dedicated Xvfb display. The probe owns a private session bus,
 //! profile, filesystem and activation settings.
 #[cfg(target_os = "linux")]
+#[allow(
+    dead_code,
+    reason = "window-smoke shares this transport and drives additional roles"
+)]
 #[path = "support/atspi.rs"]
 mod atspi;
 #[cfg(target_os = "linux")]
@@ -10,8 +14,8 @@ mod clipboard;
 #[cfg(target_os = "linux")]
 #[path = "support/picture_fixture.rs"]
 mod picture_fixture;
-#[cfg(target_os="linux")]
-#[path="support/provider_settings.rs"]
+#[cfg(target_os = "linux")]
+#[path = "support/provider_settings.rs"]
 mod provider_settings;
 #[cfg(target_os = "linux")]
 #[path = "support/standard_folders.rs"]
@@ -27,7 +31,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         thread::sleep,
         time::{Duration, Instant},
     };
-    use zbus::blocking::{Connection, Proxy, connection::Builder};
+    use zbus::blocking::{Connection, Proxy};
     type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
     struct ChildGuard(Child, PathBuf);
     impl Drop for ChildGuard {
@@ -172,7 +176,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ("XDG_CONFIG_HOME", "config"),
             ("XDG_DATA_HOME", "data"),
             ("XDG_CACHE_HOME", "cache"),
-            ("XDG_RUNTIME_DIR", "run"),
             ("AMPLEFILE_DESKTOP_STATE_DIR", "state"),
         ] {
             let path = base.path().join(name);
@@ -180,10 +183,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
             cmd.env(key, path);
         }
+        cmd.env("XDG_RUNTIME_DIR", base.path());
         if env::var_os("AMPLEFILE_A11Y_PROVIDER_TEST").is_some() {
             let fixture_bin = base.path().join("home/.local/bin");
             let path = env::var_os("PATH").unwrap_or_default();
-            cmd.env("PATH", env::join_paths(std::iter::once(fixture_bin).chain(env::split_paths(&path)))?);
+            cmd.env(
+                "PATH",
+                env::join_paths(std::iter::once(fixture_bin).chain(env::split_paths(&path)))?,
+            );
         }
         let exit = cmd
             .env("GSETTINGS_BACKEND", "memory")
@@ -207,8 +214,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(case) = &standard_case {
         standard_folders::prepare(&base, case)?;
     }
-    let provider_test=env::var_os("AMPLEFILE_A11Y_PROVIDER_TEST").is_some();
-    if provider_test {provider_settings::unlock(&base)?; provider_settings::install_agent_fixture(&base)?;}
+    let provider_test = env::var_os("AMPLEFILE_A11Y_PROVIDER_TEST").is_some();
+    if provider_test {
+        provider_settings::unlock(&base)?;
+        provider_settings::install_agent_fixture(&base)?;
+    }
     let folder = base.join("Accessibility folder");
     fs::create_dir(&folder)?;
     let selected_path = folder.join("Selected note.txt");
@@ -223,22 +233,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     amplefile_core::save_checkpoint(&state, &registered, Some("Current saved version"))?;
     fs::write(folder.join("Other note.txt"), b"before")?;
     let picture_bytes = picture_fixture::seed(&state, &folder)?;
-    let session = Connection::session()?;
-    let status = Proxy::new(&session, "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Status")?;
-    status.set_property("IsEnabled", true)?;
-    let addr: String = Proxy::new(&session, "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Bus")?
-        .call("GetAddress", &())?;
-    let bus = Builder::address(addr.as_str())?.build()?;
-    // This private session has no desktop environment to start the registry.
-    // Its lifetime is bounded by the private accessibility bus.
-    let mut registry = Command::new("/usr/libexec/at-spi2-registryd")
-        .env("AT_SPI_BUS_ADDRESS", &addr)
-        .spawn()?;
-    if let Some(status) = registry.try_wait()? {
-        return Err(format!("Accessibility registry exited {status}").into());
-    }
+    let accessibility = atspi::Session::start()?;
+    let bus = accessibility.bus.clone();
 
-    let _child = ChildGuard(Command::new(&exe).arg(&folder).spawn()?, exe.clone());
+    let child = ChildGuard(Command::new(&exe).arg(&folder).spawn()?, exe.clone());
+    let pid = child.0.id().to_string();
     // Xvfb alone has no focus policy. Focus the mapped window as a normal
     // window manager does, then perform all product interaction through AT-SPI.
     let deadline = Instant::now() + Duration::from_secs(12);
@@ -246,9 +245,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if Command::new("xdotool")
             .args([
                 "search",
+                "--all",
                 "--onlyvisible",
+                "--pid",
+                &pid,
                 "--name",
-                "AmpleFile",
+                "^Accessibility folder",
                 "windowfocus",
             ])
             .stdout(Stdio::null())
@@ -299,14 +301,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if !selected {
         return Err("File row refused accessibility focus".into());
     }
-    wait_for(&bus, "Selected note.txt, 4.2 KB")?;
+    let selected = |node: &Proxy<'_>| -> Result<bool> {
+        let state: Vec<u32> = node.call("GetState", &())?;
+        Ok(state.first().is_some_and(|bits| bits & (1 << 23) != 0))
+    };
+    accessibility.find_when(atspi::Role::ListItem, "Selected note.txt", selected)?;
+    wait_for(&bus, "Size, 4.2 KB")?;
     activate(&bus, "History")?;
     activate(&bus, "Restore First saved version")?;
     expect_bytes(&selected_path, b"Original accessible note\n")?;
     activate(&bus, "Undo Restore")?;
     expect_bytes(&selected_path, &latest)?;
     activate(&bus, "Search")?;
-    focus_input(&bus, "Search files")?;
+    focus_input(&bus, "Search Accessibility folder")?;
     if !Command::new("xdotool")
         .args(["type", "--clearmodifiers", "Other note"])
         .status()?
@@ -315,7 +322,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("Search typing failed".into());
     }
     assert_input_value("Other note")?;
-    focus_input(&bus, "Work in Accessibility folder")?;
+    focus_input(&bus, "Work on this file")?;
     if !Command::new("xdotool")
         .args(["type", "--clearmodifiers", "A draft from the screen reader"])
         .status()?
@@ -324,13 +331,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("Worker draft typing failed".into());
     }
     assert_input_value("A draft from the screen reader")?;
-    focus_input(&bus, "Search files")?;
+    focus_input(&bus, "Search Accessibility folder")?;
     assert_input_value("Other note")?;
-    focus_input(&bus, "Work in Accessibility folder")?;
+    focus_input(&bus, "Work on this file")?;
     assert_input_value("A draft from the screen reader")?;
-    wait_for(&bus, "Send")?;
+    wait_for(&bus, "Send Message")?;
     activate(&bus, "Search")?;
-    activate(&bus, picture_fixture::TITLE)?;
+    activate(
+        &bus,
+        &format!("{} — Accessibility folder", picture_fixture::TITLE),
+    )?;
     wait_for(&bus, "Open Verified fixture.png")?;
     let picture_name = "Verified fixture.png";
     let picture_file = folder.join(picture_name);
@@ -340,17 +350,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     activate(&bus, "Add to Folder, Verified fixture.png")?;
     expect_bytes(&picture_file, &picture_bytes)?;
     activate(&bus, "Show in Files, Verified fixture.png")?;
+    activate(&bus, "Back to History")?;
     activate(&bus, "Info")?;
-    wait_for(&bus, &format!("{picture_name}, {} B", picture_bytes.len()))?;
+    accessibility.find_when(atspi::Role::ListItem, picture_name, selected)?;
+    wait_for(&bus, &format!("Size, {} B", picture_bytes.len()))?;
     activate(&bus, "Settings")?;
     wait_for(&bus, "Close Settings")?;
-    // Bare Xvfb has no window manager to focus a newly opened settings window.
-    if !Command::new("xdotool")
-        .args(["search", "--onlyvisible", "--name", "^Settings", "windowfocus", "--sync"])
-        .status()?.success() {
-        return Err("Could not give the Settings window keyboard focus".into());
-    }
-    activate(&bus, "Text Size, Comfortable")?;
+    accessibility.select_menu_option("Text Size", "Comfortable · 16 px")?;
     let appearance_file = state.join("native-window/appearance.json");
     let check_preference = |key: &str, value: &str| -> Result<()> {
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -375,7 +381,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     check_preference("textSize", "comfortable")?;
     activate(&bus, "AI Models")?;
     wait_for(&bus, "Worker Model")?;
-    let ready=amplefile_host::HostClient::connect(&state)?.model_catalog(false)?.iter().any(|h|h.ready());
+    let ready = amplefile_host::HostClient::connect(&state)?
+        .model_catalog(false)?
+        .iter()
+        .any(|h| h.ready());
     if ready {
         activate(&bus, "Worker Model")?;
         wait_for(&bus, "Search Models")?;
@@ -383,7 +392,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         activate(&bus, "Open AI Providers")?;
         wait_for(&bus, "AI Providers")?;
     }
-    if provider_test {provider_settings::verify(&bus,&base,activate)?;}
+    if provider_test {
+        provider_settings::verify(&bus, &base, activate)?;
+    }
     let mut hasher = <sha2::Sha256 as sha2::Digest>::new();
     std::io::copy(&mut fs::File::open(&exe)?, &mut hasher)?;
     let digest = format!("{:x}", sha2::Digest::finalize(hasher));

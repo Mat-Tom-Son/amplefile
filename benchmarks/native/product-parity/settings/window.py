@@ -94,6 +94,13 @@ def command(*args):
     return json.loads(result.stdout)
 
 
+def accessible_control(operation, role, name):
+    subprocess.run(
+        [sys.executable, REPO / "benchmarks/native/window/activate-control.py", operation, role, name],
+        check=True,
+    )
+
+
 def prepare_standard_window():
     preferences = STATE / "native-window"
     preferences.mkdir()
@@ -206,15 +213,24 @@ def transfer_journey(win, scratch):
         "copy 0", "copy 1", "copy 2", "existing 0", "existing 1", "existing 2",
     ]
     # Return focus to the file list after the completed transfer's notice.
-    click(310, 135)
+    accessible_control("--focus", "list box", "z-destination contents")
     keys("Control_L+v")
-    time.sleep(0.6)
-    capture(win, "native-conflict-batch")
-    click(414, 440)
-    click(724, 479)
-    capture(win, "native-conflict-batch-answer")
+    checkbox = "Apply to all 3 items with the same name"
+    try:
+        accessible_control("--wait", "check box", checkbox)
+        capture(win, "native-conflict-batch")
+        accessible_control("--activate", "check box", checkbox)
+        accessible_control("--activate", "push button", "Keep Both")
+        capture(win, "native-conflict-batch-answer")
+    except subprocess.CalledProcessError:
+        capture(win, "native-conflict-apply-to-all-failure")
+        raise
     settle(lambda: published(9), "Apply to all did not copy all three files")
     assert [(destination / f"{index}.txt").read_text() for index in range(3)] == [
+        "existing 0", "existing 1", "existing 2",
+    ]
+    assert sorted(path.read_text() for path in destination.iterdir()) == [
+        "copy 0", "copy 0", "copy 1", "copy 1", "copy 2", "copy 2",
         "existing 0", "existing 1", "existing 2",
     ]
     print("Stop, sequential Keep Both and Apply to all preserved originals", flush=True)
@@ -381,6 +397,7 @@ def exercise_native():
         assert not inbox.exists()
         print("Rename selected and replaced the existing name", flush=True)
         renamed.rename(inbox)
+        accessible_control("--wait", "list item", "Inbox")
 
         def open_settings():
             if center_pixels() != file_view:
@@ -392,11 +409,20 @@ def exercise_native():
         assert len(windows()) == 1, "Settings created an extra window"
         time.sleep(0.5)
         capture(win, "native-modal-first")
+
+        def tab_state():
+            saved = json.loads((prefs / "tabs.json").read_text())
+            return saved["active"], saved["show_bar"], [tab["location"] for tab in saved["tabs"]]
+
+        before = tab_state()
+        assert len(before[2]) == 1, before
         keys("Control_L+t")
         time.sleep(0.5)
         capture(win, "native-modal-after-tab")
         keys("Control_L+comma")
         assert len(windows()) == 1, "A repeated Settings request created a window"
+        assert tab_state() == before, "The tab shortcut changed the saved file tabs behind Settings"
+
         def window_pixels(name):
             return subprocess.check_output([
                 "magick", WORK / f"{name}.png", "-depth", "8", "rgb:-"

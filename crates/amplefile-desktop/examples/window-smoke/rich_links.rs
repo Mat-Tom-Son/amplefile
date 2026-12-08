@@ -4,7 +4,8 @@ use clipboard::Clipboard;
 
 pub(super) fn scenario(evidence: &Path) -> Result<()> {
     let _wm = questions::private_manager(evidence)?;
-    let (bus, mut registry) = tour::accessibility_bus()?;
+    let accessibility = atspi::Session::start()?;
+    let bus = accessibility.bus.clone();
     let state = evidence.join("state");
     let home = evidence.join("home");
     let folder = evidence.join("Link Workshop");
@@ -51,7 +52,7 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         .and_then(Path::parent)
         .ok_or("Missing desktop binary")?
         .join("amplefile-desktop");
-    let _app = WindowProcess(
+    let app = WindowProcess(
         Command::new(bin)
             .env_remove("WAYLAND_DISPLAY")
             .env_remove("WAYLAND_SOCKET")
@@ -68,15 +69,44 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
             .spawn()?,
         state.clone(),
     );
-    tour::press_control(&bus, title)?;
-    let w = xd(&["search", "--onlyvisible", "--name", "AmpleFile$"])?;
-    let w = w.lines().last().ok_or("Missing file window")?;
-    xd(&["windowsize", w, "1280", "800", "windowfocus", w])?;
+    let window = app.file_window("^Link Workshop")?;
+    let w = window.as_str();
+    xd(&[
+        "windowsize",
+        w,
+        "1280",
+        "800",
+        "windowactivate",
+        "--sync",
+        w,
+    ])?;
+    tour::press_control(&bus, "Project Ledger — Link Workshop")?;
     let panel = Some((960, 120, 1277, 691));
     let locate = |word: &str| label_position(w, evidence, &[word], panel);
     let click = |label: &str| click_label_in(w, evidence, &[label], None, panel, "1");
     let selected = |file: &str| -> Result<()> {
-        atspi::wait_for(&bus, &format!("Copy {}", folder.join(file).display()))?;
+        let expected = folder.join(file);
+        let name = expected
+            .file_name()
+            .and_then(OsStr::to_str)
+            .ok_or("Invalid fixture filename")?;
+        let parent = expected.parent().ok_or("Missing fixture parent")?;
+        let item = accessibility.find(atspi::Role::ListItem, name)?;
+        wait_until(
+            || {
+                let location = fs::read(state.join("native-window/tabs.json"))
+                    .ok()
+                    .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+                    .and_then(|tabs| {
+                        let active = tabs["active"].as_u64()? as usize;
+                        serde_json::from_value::<Vec<u8>>(tabs["tabs"][active]["location"].clone())
+                            .ok()
+                    });
+                location.as_deref() == Some(parent.as_os_str().as_encoded_bytes())
+                    && item.is_selected(&bus).unwrap_or(false)
+            },
+            &format!("selected file {file} in its containing folder"),
+        )?;
         atspi::wait_for(&bus, "Message Worker")?;
         Ok(())
     };
@@ -223,8 +253,6 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     selected("reports/appendix.md")?;
     locate("Journal")?;
     capture(w, evidence, "table-scrolled.png")?;
-    let _ = registry.kill();
-    let _ = registry.wait();
     let record = json!({"tableReference":"reports/Plan Notes.md","tableInlineCode":"reports/budget.csv","quoteLink":"minutes.txt","fencedFilenameInert":true,"missingAndAmbiguousInert":true,"staleTargetRechecked":true,"selection":selection,"multilineFencedSelection":"minutes.txt\n  retain  ","copiedCode":"minutes.txt\n  retain  \n","languageLabel":"Plain Text","narrowScrolledRightAlignedLink":"reports/appendix.md","copiedOriginalMarkdown":true,"narrowPaneClick":true,"chatStayedOpen":true});
     fs::write(
         evidence.join("rich-links.json"),

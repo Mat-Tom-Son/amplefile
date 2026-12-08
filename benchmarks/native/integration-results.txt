@@ -1,0 +1,145 @@
+Round 3 results and evidence are in product-parity/integration/round-3-results.md
+and product-parity/integration/round-3-evidence.txt.
+
+AmpleFile Linux integration (round 2)
+Merged base aa6931bc  |  Integration merge ec09859f  |  95 journeys
+93 passed, 0 failed, 2 blocked, 0 pending.
+Latest verified result for each row across the merged sweep and serial reruns.
+Private Xvfb and D-Bus sessions used disposable profiles. Evidence paths are local to this worktree.
+Run benchmarks/native/run-all-journeys.sh --list for the case commands.
+Managed X11 journeys used the local EWMH fixture manager because Openbox is unavailable.
+
+Journey                                     Result     Evidence log                                                  Change or blocking reason
+window-smoke                                PASS       target/j.n2U3Kt/window-smoke.log                              Waits for the focused path combobox and exact text, then returns from Rename before invoking Search (11376f60, 7491ca59, 9927dfb1, 49cb6cf8).
+window-folder-actions                       PASS       target/j.n2U3Kt/window-folder-actions.log
+window-file-navigation                      PASS       target/j.n2U3Kt/window-file-navigation.log
+window-background-menu                      PASS       target/j.n2U3Kt/window-background-menu.log
+window-open-with                            PASS       target/j.n2U3Kt/window-open-with.log                          Uses real accessible menu items and verifies order and both applications launched (b4d78951).
+window-engine-crash                         PASS       target/j.n2U3Kt/window-engine-crash.log
+window-trash                                PASS       target/j.sQbczr/window-trash.log                              Waits for the Delete confirmation to close and keyboard focus to return to the Trash before checking exact multi-selection (dea12a7d).
+window-child-chats                          PASS       target/j.n2U3Kt/window-child-chats.log                        Uses the file window PID and a real nested AskUserQuestion. Checks the exact answer and child result (ea8522e8, 782b2284).
+window-chat-focus                           PASS       target/j.n2U3Kt/window-chat-focus.log
+window-still-running                        PASS       target/j.n2U3Kt/window-still-running.log
+window-tray                                 PASS       target/j.n2U3Kt/window-tray.log
+window-archives                             PASS       target/j.n2U3Kt/window-archives.log
+window-watch                                PASS       target/j.n2U3Kt/window-watch.log
+window-rich-links                           PASS       target/j.n2U3Kt/window-rich-links.log                         Finds the exact selected file in its destination folder (ea8522e8, 1867a286).
+window-long-chat                            PASS       target/j.n2U3Kt/window-long-chat.log
+window-tour                                 PASS       target/j.n2U3Kt/window-tour.log                               Reads the opening copy and activates Connect by role and name (4f09c4b5).
+window-setup                                PASS       target/j.krJJmL/window-setup.log                              Runs setup actions in the active frame and confirms the other window shows Weekly Tidy-Up after the offer is consumed (81e77e81).
+window-pictures                             PASS       target/j.n2U3Kt/window-pictures.log
+window-attach                               PASS       target/j.n2U3Kt/window-attach.log
+window-questions                            PASS       target/j.n2U3Kt/window-questions.log
+window-questions-accessible                 PASS       target/j.n2U3Kt/window-questions-accessible.log
+window-reference                            PASS       target/j.n2U3Kt/window-reference.log
+engine-lifetime                             PASS       target/j.n2U3Kt/engine-lifetime.log
+window-recorder                             PASS       target/j.LFQnvM/window-recorder.log                           Private display and D-Bus, stable path and rename focus, Setup action from the sidebar, and separate question screenshot hashes (43123608, 9927dfb1, 49cb6cf8, 81e77e81, e21d6892).
+window-recorder-setup                       PASS       target/j.KycRhQ/window-recorder-setup.log                     Opens Organize from the named sidebar folder and checks independently scoped Chats (2e2e1a33, 81e77e81).
+window-recorder-questions                   PASS       target/j.n2U3Kt/window-recorder-questions.log                 Keeps the question screenshot and related receipt hash under its own name (e21d6892).
+window-recorder-accessible-question         PASS       target/j.n2U3Kt/window-recorder-accessible-question.log       Keeps the accessible question screenshot and receipt hash under its own name (e21d6892).
+window-recorder-pictures                    PASS       target/j.n2U3Kt/window-recorder-pictures.log
+window-dialog-motion                        PASS       target/j.n2U3Kt/window-dialog-motion.log                      Samples the sheet edge, uses named Chat menus, verifies the focus trap and Cancel, and waits for focused dialog fields (b86b01c3, 79397191, 31fe3a50, 1fac3e90).
+window-panel-motion                         PASS       target/j.n2U3Kt/window-panel-motion.log                       Foreground paint is requested on the actual client. Checks named Info and History bounds and exact thumb travel (30b2c499, 558f6a85, f0b15f39).
+window-pointer-feedback                     PASS       target/j.n2U3Kt/window-pointer-feedback.log                   Foregrounds the actual window before first-paint assertions with the local EWMH manager (30b2c499, 558f6a85).
+window-file-undo                            PASS       target/j.n2U3Kt/window-file-undo.log                          Selects the real file row and Action menu. Waits for confirmed Redo before creating a later edit and verifies Undo refusal (f7de72dd, 01aab545, daf7fc0c).
+window-file-undo-burst                      PASS       target/j.n2U3Kt/window-file-undo-burst.log                    Uses the same actual Action menu and serial completion checks for burst coverage (f7de72dd, 01aab545, daf7fc0c).
+window-appearance                           PASS       target/j.n2U3Kt/window-appearance.log                         Drives Settings through real controls in a third window; compares both original windows and samples the exact row spacing (0b68904d, 46be8646, 46c68fa5).
+accessibility-smoke                         PASS       target/j.n2U3Kt/accessibility-smoke.log
+accessibility-window                        PASS       target/j.n2U3Kt/accessibility-window.log
+accessibility-dialogs                       PASS       target/j.n2U3Kt/accessibility-dialogs.log
+accessibility-chooser                       PASS       target/j.n2U3Kt/accessibility-chooser.log
+accessibility-chooser-keys                  PASS       target/j.n2U3Kt/accessibility-chooser-keys.log
+accessibility-request-work                  PASS       target/j.n2U3Kt/accessibility-request-work.log
+accessibility-domain-controls               PASS       target/j.n2U3Kt/accessibility-domain-controls.log             Merged domain AT-SPI walk added to inventory (20ba1331).
+accessibility-caret-idle                    PASS       target/j.n2U3Kt/accessibility-caret-idle.log
+accessibility-caret-idle-chooser            PASS       target/j.n2U3Kt/accessibility-caret-idle-chooser.log
+panel-history                               PASS       target/j.n2U3Kt/panel-history.log
+panel-customize                             PASS       target/j.n2U3Kt/panel-customize.log
+panel-inspector                             PASS       target/j.n2U3Kt/panel-inspector.log
+panel-worker                                PASS       target/j.n2U3Kt/panel-worker.log
+request-work                                PASS       target/j.n2U3Kt/request-work.log
+request-work-no-ai                          PASS       target/j.n2U3Kt/request-work-no-ai.log
+request-work-question-card                  PASS       target/j.n2U3Kt/request-work-question-card.log
+request-work-single-choice                  PASS       target/j.n2U3Kt/request-work-single-choice.log
+request-work-panel-history                  PASS       target/j.n2U3Kt/request-work-panel-history.log
+request-work-folder-size                    PASS       target/j.n2U3Kt/request-work-folder-size.log
+request-work-tour                           PASS       target/j.n2U3Kt/request-work-tour.log
+request-work-customize-model                PASS       target/j.n2U3Kt/request-work-customize-model.log
+request-work-transcript-navigation          PASS       target/j.n2U3Kt/request-work-transcript-navigation.log
+request-work-steps                          PASS       target/j.n2U3Kt/request-work-steps.log
+request-work-interrupted-reply              PASS       target/j.n2U3Kt/request-work-interrupted-reply.log
+request-work-compaction                     PASS       target/j.n2U3Kt/request-work-compaction.log
+settings-controls                           PASS       target/j.n2U3Kt/settings-controls.log                         Matches released index actions, verifies the selected tab remains visible at narrow sizes and follows the current handler switch (832b3a84, 0c77d612, 59bd83a8).
+automation-settings                         PASS       target/j.n2U3Kt/automation-settings.log                       Waits for the folder filter to include its matching row and exclude the other row (bf87b4c4).
+agent-native                                PASS       target/j.n2U3Kt/agent-native.log
+worker-chat-native                          PASS       target/j.uBzLZ2/worker-chat-native.log                        Exercises the supported file drop, exact persisted attachment, queue and 401 recovery through AI Providers (1d0102f8, cb53ba96, 25402979, 996c17dd).
+settings-native                             PASS       target/j.n2U3Kt/settings-native.log
+agent-release                               PASS       target/j.n2U3Kt/agent-release.log
+worker-chat-release                         PASS       target/j.n2U3Kt/worker-chat-release.log                       Observed linux-0.4.1 rejects --attach for chat send (exit 2). The release side runs its supported Worker workflow.
+settings-release                            PASS       target/j.n2U3Kt/settings-release.log
+settings-native-index                       PASS       target/j.n2U3Kt/settings-native-index.log                     Settings2 index lifecycle included in the inventory (94fe0d5c).
+settings-native-connect                     PASS       target/j.n2U3Kt/settings-native-connect.log                   Settings2 AI setup included in the inventory (94fe0d5c).
+settings-native-device                      PASS       target/j.n2U3Kt/settings-native-device.log                    Settings2 device flow included in the inventory (94fe0d5c).
+domain2-rename                              PASS       target/j.n2U3Kt/domain2-rename.log                            Merged Domain2 driver included in the inventory (94fe0d5c).
+domain2-move                                PASS       target/j.n2U3Kt/domain2-move.log                              Merged Domain2 driver included in the inventory (94fe0d5c).
+domain2-answer                              PASS       target/j.n2U3Kt/domain2-answer.log                            Merged Domain2 driver included in the inventory (94fe0d5c).
+domain2-identity                            PASS       target/j.n2U3Kt/domain2-identity.log                          Merged Domain2 driver included in the inventory (94fe0d5c).
+domain2-disconnect                          PASS       target/j.n2U3Kt/domain2-disconnect.log                        Merged Domain2 driver included in the inventory (94fe0d5c).
+domain2-role                                PASS       target/j.n2U3Kt/domain2-role.log                              Merged Domain2 driver included in the inventory (94fe0d5c).
+domain2-recovery                            PASS       target/j.n2U3Kt/domain2-recovery.log                          Separate fixtures for History-eligible files and Recently Deleted folder recovery, with explicit ordinary file modes (27234c9a).
+domain2-templates                           PASS       target/j.n2U3Kt/domain2-templates.log                         Merged Domain2 driver included in the inventory (94fe0d5c).
+launch-paths-native                         PASS       target/j.n2U3Kt/launch-paths-native.log
+launch-paths-release                        PASS       target/j.n2U3Kt/launch-paths-release.log
+terminal-window                             PASS       target/j.n2U3Kt/terminal-window.log                           Merged terminal environment driver added to inventory (94fe0d5c).
+appimage-activation                         BLOCKED    target/j.n2U3Kt/appimage-activation.log                       Needs a built preview AppImage supplied as AMPLEFILE_JOURNEY_APPIMAGE.
+clipboard-x11                               PASS       target/j.8ivjH1/clipboard-x11.log                             Uses the local EWMH manager and waits for a new Nautilus ownership event with the exact clipboard payload (c5d75734, f15125c1).
+clipboard-wayland                           BLOCKED    target/j.n2U3Kt/clipboard-wayland.log                         Needs wtype to type into the private Wayland client.
+cli-contract                                PASS       target/j.n2U3Kt/cli-contract.log                              Exact match on 25 paired reads including request and Recently Deleted JSON fields (1f61419f).
+cli-mutate                                  PASS       target/j.n2U3Kt/cli-mutate.log                                Exact match on 26 paired mutations; the ordinary file fixture selects History, with the metadata-sensitive preview exception covered separately (952ce701, 27234c9a).
+cli-chats                                   PASS       target/j.n2U3Kt/cli-chats.log                                 Exact match on 15 paired Chat cases.
+cli-cli-flags                               PASS       target/j.n2U3Kt/cli-cli-flags.log                             Exact match on 58 paired flag and help cases including help-text digests (merged CLI2).
+profile-upgrade                             PASS       target/j.iVsIhi/profile-upgrade.log
+native-installed-smoke                      PASS       target/j.HE9ghl/native-installed-smoke.log
+pi-native-tools                             PASS       target/j.ToGBaN/pi-native-tools.log                           The provider fixture echoes the admitted amplefileCall identifier from the advertised schema (fb9d472b).
+computer-control-x11                        PASS       target/j.EJWnGP/computer-control-x11.log                      Starts and verifies the local EWMH manager before checking the fixture screenshot and focus (3e03a63a).
+worker-permissions                          PASS       target/j.wAP1si/worker-permissions.log                        Managed Claude work completes without a permission interaction and the managed write stays absent (9c4fc8af).
+linux-wayland                               PASS       target/j.FO7zhO/linux-wayland.log
+harness_protocols                           PASS       target/j.5wNW1f/harness_protocols.log
+
+Qualification notes
+
+The fresh serial sweep reached profile upgrade before an in-place runner edit interrupted
+its command stream. Profile upgrade and the six cases after it ran separately.
+This table uses those results and the final reruns of repaired cases. The runner was used
+with the lane's cached Linux tools and the installed linux-0.4.1 RPM in disposable sessions.
+
+Closed for this run
+- Released Search Settings actions and the native focus checks cover FE-SET-024,
+  FE-SET-140, FE-SET-141 and FE-SET-161. Open With uses real menu items (FE-WIN-033).
+- The paired CLI matched 25 reads, 26 mutations, 15 Chat cases and 58 flag/help cases.
+  Relevant entries are BE-PLAT-039, BE-PLAT-143, BE-DOM-039 and BE-DOM-040.
+  See the comparison.json files in target/j.n2U3Kt/{85,86,87,88}/evidence/.
+- The release rejected Worker chat send --attach with exit 2. The native driver uses
+  the documented preview file drop and verifies the attachment stored in the Chat
+  (FE-PANEL-082). The recovery card reports the exact 401 error and opens AI Providers
+  (BE-ENG-049). The released CLI response is in target/r2-targeted-2.log.
+- The Claude qualification records successful work without any permission interaction
+  (BE-ENG-022 and BE-ENG-023). See the worker-permissions evidence.
+- The combined recorder produced a receipt for nine journeys and nine independently verified PNG
+  hashes in target/j.LFQnvM/01/evidence/receipt.json.
+- The X11 clipboard round trip and Computer Control assertions cover BE-PLAT-220
+  and BE-ENG-075 for the local display. The Wayland clipboard case remains blocked.
+
+Blocked
+- Wayland clipboard (BE-PLAT-220) requires wtype to type into the disposable compositor.
+- Cold AppImage activation (BE-PLAT-089, BE-PLAT-090, BE-PLAT-219) needs a built preview
+  image. AMPLEFILE_JOURNEY_APPIMAGE points to that artifact when available.
+
+Final checks
+PASS  cargo fmt --all
+PASS  cargo check --workspace --all-targets --locked --offline -j 3
+PASS  cargo test --locked --offline -j 3 --no-fail-fast -p amplefile-desktop -p amplefile-host -p amplefile-cli -p amplefile-engine -p amplefile-core -p amplefile-computer -p amplefile-platform
+PASS  cargo test --manifest-path benchmarks/native/window/Cargo.toml --target-dir target --locked --offline -j 3 --no-fail-fast
+PASS  cargo test --manifest-path native/linux-wayland/Cargo.toml --target-dir target --locked --offline -j 3
+PASS  cargo test --locked --offline -j 3 -p amplefile-engine --test harness_protocols
+PASS  git diff --check e07b6bbf..HEAD

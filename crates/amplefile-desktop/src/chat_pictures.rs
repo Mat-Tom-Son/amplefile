@@ -293,14 +293,15 @@ impl FileManager {
                 if self.folder.is_some() && !self.agent {
                     let reveal = *placed;
                     let busy = state.working.contains(&key);
+                    let action = if reveal {
+                        "Show in Files"
+                    } else {
+                        "Add to Folder"
+                    };
                     actions = actions.child(
                         Button::new(SharedString::from(format!("place-picture-{row}-{key}")))
-                            .label(if reveal {
-                                "Show in Files"
-                            } else {
-                                "Add to Folder"
-                            })
-                            .accessible()
+                            .label(action)
+                            .accessible_as(accesskit::Role::Button, format!("{action}, {label}"))
                             .small()
                             .disabled(busy)
                             .on_click(cx.listener(move |v, _, w, cx| {

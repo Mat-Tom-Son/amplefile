@@ -14,7 +14,7 @@ The file manager, Agent, archives, folder watch and long Chat passed on one froz
 | External file changes | Two open windows followed external create, edit and rename events and a new folder created in the other window. The selected image retained its selection and showed its new preview. |
 | 2,000-message Chat | Drag-selected and copied the exact last message text, went to the first message and copied it, then returned to the last message and copied it again. [Latest messages](journeys/long-chat-latest.png) |
 
-To collect the same evidence on Linux, build the three program binaries and the smoke example into one directory. Keep those binaries fixed until the collector finishes. Its hashes are checked before and after all five runs. The recorder needs Xvfb, xdotool, ImageMagick, Mesa lavapipe, Openbox and a D-Bus session launcher.
+To collect the same evidence on Linux, build the three program binaries and the smoke example into one directory. Keep those binaries fixed until the collector finishes. Its hashes are checked before and after collection. The recorder needs Xvfb, xdotool, ImageMagick, Mesa lavapipe, a private X11 window manager and a D-Bus session launcher. On machines without Openbox, the [serial journey runner](../run-all-journeys.sh) builds its local fixture window manager when the libX11 development files are available.
 
 ```sh
 cargo build --locked -p amplefile-desktop -p amplefile-host -p amplefile-cli --bins --example window-smoke
@@ -24,7 +24,7 @@ cargo run --locked --release --manifest-path benchmarks/native/window/Cargo.toml
 
 ## File transfers with GNOME Files
 
-The Linux clipboard checks launch the native package and Nautilus on an isolated display. Use a new evidence directory for each command. The Wayland driver starts a private niri compositor inside Xvfb. It requires niri, wtype, wl-paste, xdotool, Nautilus, jq, Xvfb, ImageMagick and a session D-Bus. It exchanges a directory and a filename containing spaces, Unicode, a percent sign and a hash. It checks the sources and destinations against untouched copies, then confirms Keep Both with a cut from Nautilus. The X11 driver uses Xvfb, Openbox, GTK 3, PyGObject, ImageMagick, xdotool, Nautilus and a session D-Bus.
+The Linux clipboard checks launch the native package and Nautilus on an isolated display. Use a new evidence directory for each command. The Wayland driver starts a private niri compositor inside Xvfb. It requires niri, wtype, wl-paste, xdotool, Nautilus, jq, Xvfb, ImageMagick and a session D-Bus. It exchanges a directory and a filename containing spaces, Unicode, a percent sign and a hash. It checks the sources and destinations against untouched copies, then confirms Keep Both with a cut from Nautilus. The X11 driver uses Xvfb, GTK 3, PyGObject, ImageMagick, xdotool, Nautilus and a session D-Bus. Run it through `run-all-journeys.sh clipboard-x11` to select the local EWMH window manager when Openbox is unavailable.
 
 ```sh
 benchmarks/native/window/qualify-wayland-clipboard.sh "$bundle" "$evidence/wayland"

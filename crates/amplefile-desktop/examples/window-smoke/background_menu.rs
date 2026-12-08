@@ -3,6 +3,7 @@
 use super::*;
 
 pub fn scenario(evidence: &Path) -> Result<()> {
+    let accessibility = atspi::Session::start()?;
     let home = evidence.join("home");
     let docs = home.join("Documents");
     let ordinary = docs.join("Ordinary Folder");
@@ -43,25 +44,32 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     )?;
     xd(&["windowfocus", &id])?;
     let click = |words: &[&str]| click_label(&id, evidence, words, None);
-    let open_background = || xd(&["mousemove", "--window", &id, "370", "430", "click", "3"]);
-    let menu = Some((366, 426, 720, 740));
-    let menu_position = |words| label_position(&id, evidence, words, menu);
-    open_background()?;
-    let labels: &[&[&str]] = &[
-        &["Open", "in", "New", "Tab"],
-        &["Open", "in", "New", "Window"],
-        &["Open", "Terminal", "Here"],
-        &["Copy", "Folder", "Path"],
-        &["Get", "Info"],
-        &["New", "Folder", "Here"],
-        &["Refresh"],
-        &["Connect", "This", "Folder"],
+    let open_background =
+        |folder: &str| open_file_list_background(&accessibility, &format!("{folder} contents"));
+    let menu_position = |label| -> Result<i32> {
+        let item = accessibility.find(atspi::Role::MenuItem, label)?;
+        let (_, y, _, _) = item.screen_bounds(&accessibility.bus)?;
+        Ok(y)
+    };
+    open_background("Documents")?;
+    let labels = [
+        "Open in New Tab",
+        "Open in New Window",
+        "Open Terminal Here",
+        "Copy Folder Path",
+        "Get Info",
+        "New Folder Here…",
+        "Refresh",
+        "Connect This Folder",
     ];
-    let mut previous = 0;
+    let mut previous = None;
     for label in labels {
-        let (_, y) = menu_position(label)?;
-        assert!(y > previous);
-        previous = y;
+        let y = menu_position(label)?;
+        assert!(
+            previous.is_none_or(|prior| prior < y),
+            "{label} appeared out of order"
+        );
+        previous = Some(y);
     }
     capture(&id, evidence, "empty-clipboard.png")?;
     xd(&["key", "Escape"])?;
@@ -104,8 +112,13 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         "ordinary folder",
     )?;
     label_position(&id, evidence, &["This", "folder", "is", "empty"], None)?;
-    click(&["New", "Folder"])?;
-    label_position(&id, evidence, &["Name"], Some((390, 300, 610, 420)))?;
+    accessibility.activate(atspi::Role::Button, "New Folder…")?;
+    accessibility.find(atspi::Role::Dialog, "New Folder")?;
+    accessibility.find_when(atspi::Role::Entry, "Name", |entry| {
+        // ATSPI_STATE_FOCUSED
+        let state: Vec<u32> = entry.call("GetState", &())?;
+        Ok(state.first().is_some_and(|bits| bits & (1 << 12) != 0))
+    })?;
     xd(&["key", "ctrl+a"])?;
     xd(&["type", "Created"])?;
     xd(&["key", "Return"])?;
@@ -113,29 +126,31 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         || ordinary.join("Created").is_dir(),
         "new folder from the empty state",
     )?;
-    label_position(&id, evidence, &["Created"], Some((975, 48, 1248, 110)))?;
-    open_background()?;
-    let (_, new_y) = menu_position(&["New", "Folder", "Here"])?;
-    let (_, paste_y) = menu_position(&["Paste", "Here"])?;
-    let (_, refresh_y) = menu_position(&["Refresh"])?;
+    wait_until(
+        || {
+            accessibility
+                .visible(atspi::Role::Dialog, "New Folder")
+                .is_ok_and(|open| !open)
+        },
+        "New Folder dismissed",
+    )?;
+    open_background("Ordinary Folder")?;
+    let new_y = menu_position("New Folder Here…")?;
+    let paste_y = menu_position("Paste Here")?;
+    let refresh_y = menu_position("Refresh")?;
     assert!(new_y < paste_y && paste_y < refresh_y);
+    assert!(!accessibility.visible(atspi::Role::MenuItem, "Add Files Here…")?);
     let menu_text = crate::window_words(&id, evidence)?;
     assert!(!menu_text.contains("Add Files Here"));
     capture(&id, evidence, "file-clipboard.png")?;
-    click(&["Paste", "Here"])?;
+    accessibility.activate(atspi::Role::MenuItem, "Paste Here")?;
     wait_until(
         || fs::read(ordinary.join("Source.txt")).is_ok_and(|b| b == b"clipboard bytes\n"),
         "Paste Here copied the file",
     )?;
-    open_background()?;
-    click_label_in(
-        &id,
-        evidence,
-        &["Connect", "This", "Folder"],
-        None,
-        menu,
-        "1",
-    )?;
+    accessibility.find(atspi::Role::ListItem, "Source.txt")?;
+    open_background("Ordinary Folder")?;
+    accessibility.activate(atspi::Role::MenuItem, "Connect This Folder")?;
     wait_until(
         || {
             amplefile_core::Registry::load(&profile)
@@ -143,8 +158,9 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         },
         "Connect This Folder",
     )?;
-    open_background()?;
-    menu_position(&["New", "Folder", "Here"])?;
+    accessibility.find(atspi::Role::Button, "Customize")?;
+    open_background("Ordinary Folder")?;
+    menu_position("New Folder Here…")?;
     capture(&id, evidence, "connected.png")?;
     xd(&["key", "Escape"])?;
     click_label_in(
@@ -160,15 +176,8 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         || xd(&["getwindowname", &id]).is_ok_and(|s| s == "Created — AmpleFile"),
         "subfolder inside a Connected Folder",
     )?;
-    open_background()?;
-    click_label_in(
-        &id,
-        evidence,
-        &["Connect", "This", "Folder"],
-        None,
-        menu,
-        "1",
-    )?;
+    open_background("Created")?;
+    accessibility.activate(atspi::Role::MenuItem, "Connect This Folder")?;
     let nested = ordinary.join("Created");
     wait_until(
         || {

@@ -145,6 +145,50 @@ The Linux Settings comparison records the preview and release at the same
 window size, including the modal file dialogs and live watched-folder state.
 [Settings screenshots and checks](../benchmarks/native/product-parity/settings/README.md)
 
+### Linux integration journeys
+
+Run the [serial journey inventory](../benchmarks/native/run-all-journeys.sh) on
+the merged preview. It records each command's output under `target/`, prints
+the result table and exits with `1` for failures or `77` when a dependency
+blocks a journey and every executed check passes. Each case uses
+a private Xvfb display, D-Bus session and disposable profile. The Wayland
+clipboard journey starts its own nested compositor.
+
+```sh
+cargo build --locked --offline -j 3 -p amplefile-desktop -p amplefile-host -p amplefile-cli \
+  --bins --example window-smoke --example accessibility_smoke
+cargo build --locked --offline -j 3 -p amplefile-host -p amplefile-computer \
+  --example native_smoke --example private_display
+cargo build --locked --offline -j 3 --manifest-path benchmarks/native/window/Cargo.toml \
+  --target-dir target --bin profile_journey --bin record_journeys --bin amplefile-window-pilot
+cargo build --locked --offline -j 3 --manifest-path benchmarks/native/Cargo.toml \
+  --target-dir target --bin compare_contracts
+benchmarks/native/run-all-journeys.sh --list
+benchmarks/native/run-all-journeys.sh window-smoke
+benchmarks/native/run-all-journeys.sh 'accessibility-*'
+benchmarks/native/run-all-journeys.sh
+```
+
+Use the Linux dependencies in the linked driver READMEs, including Xvfb, AT-SPI,
+xdotool, ImageMagick, Tesseract with English training data, GTK 3 Python
+bindings, and Mesa lavapipe. Managed X11 journeys use Openbox, or build their
+local fixture manager with a C compiler and the libX11 development files.
+`AMPLEFILE_PILOT_OPENBOX` can supply a different private window manager. The
+clipboard drivers also need Nautilus and the
+Wayland tools listed in the [window pilot instructions](../benchmarks/native/window/README.md).
+The paired runs use the installed 0.4.1 RPM. For the CLI reads, mutations and
+Chat checks and the profile-upgrade journey, set
+`AMPLEFILE_JOURNEY_RELEASE_SCRIPTS` to the directory containing the
+`linux-0.4.1` versions of `linux-installed-smoke.mjs` and
+`linux-smoke-pi.mjs`. Set `AMPLEFILE_JOURNEY_NPM_CACHE` to a disposable copy
+of a primed npm cache to seed the real Pi fixture offline.
+Set `AMPLEFILE_JOURNEY_PI` to the independently provisioned Pi executable for
+the installed-bundle and Pi native-tool drivers. The Worker permissions driver
+needs Codex, Claude Code and bubblewrap as described in its
+[qualification instructions](../benchmarks/native/engine/worker-permissions/README.md).
+Set `AMPLEFILE_JOURNEY_APPIMAGE` to the built preview AppImage for the cold
+activation journey.
+
 ### File window and Worker Chats
 
 Drag the sidebar or panel edge to resize it. Double-click restores its default width. A focused divider also takes Left, Right, Shift with either arrow, Home, End and Enter. The app remembers the widths on this computer. The window keeps the selected Info or History view when changing Connected Folders and when restoring its tabs.

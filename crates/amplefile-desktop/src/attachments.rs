@@ -283,9 +283,10 @@ impl FileManager {
                         .child(crate::views::glyph(kind == "folder", false, 14.))
                         .child(div().truncate().child(name.to_owned()));
                     if !self.agent {
-                        chip.on_click(cx.listener(move |v, _, w, cx| {
-                            v.reveal_sent_attachment(target.clone(), w, cx)
-                        }))
+                        chip.accessible_as(accesskit::Role::Button, name.to_owned())
+                            .on_click(cx.listener(move |v, _, w, cx| {
+                                v.reveal_sent_attachment(target.clone(), w, cx)
+                            }))
                     } else {
                         chip
                     }

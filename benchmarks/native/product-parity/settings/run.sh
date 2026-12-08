@@ -15,4 +15,34 @@ env -u WAYLAND_DISPLAY -u AT_SPI_BUS_ADDRESS -u DBUS_SESSION_BUS_ADDRESS \
   XDG_SESSION_TYPE=x11 GSETTINGS_BACKEND=memory PYTHONDONTWRITEBYTECODE=1 \
   VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json \
   dbus-run-session -- xvfb-run -a -s '-noreset -screen 0 1280x800x24' \
-  python3 "$repo/benchmarks/native/product-parity/settings/window.py" "$profile" "$mode" "$repo"
+  bash -eu -c '
+    dbus-update-activation-environment DISPLAY XAUTHORITY
+    if [[ $3 != native ]]; then
+        exec python3 "$@"
+    fi
+    # Run the registry directly on a private bus so the headless session
+    # does not depend on the user-service broker returning an address.
+    coproc A11Y { exec dbus-daemon --session --nofork --print-address=1; }
+    bus=$A11Y_PID
+    registry=
+    launcher=
+    cleanup() {
+        for pid in "$launcher" "$registry" "$bus"; do
+            if [[ -n $pid ]]; then
+                kill "$pid" 2>/dev/null || :
+                wait "$pid" 2>/dev/null || :
+            fi
+        done
+    }
+    trap cleanup EXIT
+    IFS= read -r -t 5 -u "${A11Y[0]}" AT_SPI_BUS_ADDRESS
+    export AT_SPI_BUS_ADDRESS
+    /usr/libexec/at-spi2-registryd &
+    registry=$!
+    /usr/libexec/at-spi-bus-launcher --a11y=1 &
+    launcher=$!
+    gdbus wait --session --timeout 5 org.a11y.Bus
+    gdbus wait --address "$AT_SPI_BUS_ADDRESS" --timeout 5 org.a11y.atspi.Registry
+    python3 "$@"
+  ' bash \
+  "$repo/benchmarks/native/product-parity/settings/window.py" "$profile" "$mode" "$repo"

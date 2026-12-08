@@ -1,0 +1,184 @@
+Round 3 Linux integration evidence
+
+Complete unfiltered serial invocation: benchmarks/native/run-all-journeys.sh
+Commit: 9f35aad0960ff756e5b987896be945aed15fe517
+Started: 2026-12-08T16:46:04-05:00
+Finished: 2026-12-08T17:32:56-05:00
+Runner exit: 1
+Source: target/r3-sweep-clean.log
+Raw per-case logs: target/j.ND4O2x/
+The wrapper verified an unchanged commit and a clean working tree before recording the final status.
+
+Runner footer
+
+Journey                          Result
+window-smoke                     FAIL (1)
+window-folder-actions            PASS
+window-file-navigation           PASS
+window-background-menu           FAIL (1)
+window-open-with                 PASS
+window-engine-crash              PASS
+window-trash                     PASS
+window-child-chats               PASS
+window-chat-focus                PASS
+window-still-running             PASS
+window-tray                      PASS
+window-archives                  PASS
+window-watch                     PASS
+window-rich-links                PASS
+window-long-chat                 PASS
+window-tour                      PASS
+window-setup                     PASS
+window-pictures                  PASS
+window-attach                    PASS
+window-questions                 PASS
+window-questions-accessible      PASS
+window-reference                 PASS
+engine-lifetime                  PASS
+window-recorder                  PASS
+window-recorder-setup            PASS
+window-recorder-questions        PASS
+window-recorder-accessible-question FAIL (1)
+window-recorder-pictures         PASS
+window-dialog-motion             FAIL (1)
+window-panel-motion              PASS
+window-pointer-feedback          PASS
+window-file-undo                 PASS
+window-file-undo-burst           PASS
+window-appearance                PASS
+accessibility-smoke              PASS
+accessibility-window             PASS
+accessibility-dialogs            PASS
+accessibility-chooser            PASS
+accessibility-chooser-keys       PASS
+accessibility-drives             PASS
+accessibility-settings-controls  PASS
+accessibility-request-work       PASS
+accessibility-domain-controls    PASS
+accessibility-caret-idle         PASS
+accessibility-caret-idle-chooser PASS
+panel-history                    PASS
+panel-customize                  PASS
+panel-inspector                  PASS
+panel-worker                     FAIL (1)
+panel-search                     PASS
+panel-announcements              PASS
+panel-pictures                   PASS
+request-work                     PASS
+request-work-no-ai               PASS
+request-work-question-card       FAIL (1)
+request-work-single-choice       PASS
+request-work-panel-history       PASS
+request-work-folder-size         PASS
+request-work-tour                PASS
+request-work-first-tour          PASS
+request-work-customize-model     PASS
+request-work-transcript-navigation PASS
+request-work-steps               PASS
+request-work-interrupted-reply   PASS
+request-work-landing             PASS
+request-work-compaction          PASS
+settings-controls                PASS
+automation-settings              PASS
+agent-native                     PASS
+worker-chat-native               PASS
+settings-native                  PASS
+agent-release                    PASS
+worker-chat-release              PASS
+settings-release                 PASS
+settings-native-index            PASS
+settings-native-connect          PASS
+settings-native-device           PASS
+domain2-rename                   PASS
+domain2-move                     PASS
+domain2-answer                   PASS
+domain2-identity                 PASS
+domain2-disconnect               PASS
+domain2-role                     PASS
+domain2-recovery                 PASS
+domain2-templates                PASS
+domain3-release                  PASS
+domain3-preview                  PASS
+launch-paths-native              PASS
+launch-paths-release             PASS
+terminal-window                  PASS
+appimage-activation              BLOCKED (needs a built AppImage (set AMPLEFILE_JOURNEY_APPIMAGE))
+clipboard-x11                    PASS
+clipboard-wayland                BLOCKED (needs wtype for the Wayland clipboard journey)
+cli-contract                     FAIL (1)
+cli-mutate                       PASS
+cli-chats                        PASS
+cli-cli-flags                    PASS
+profile-upgrade                  PASS
+native-installed-smoke           PASS
+pi-native-tools                  PASS
+computer-control-x11             PASS
+worker-permissions               PASS
+engine4-tool-contract            PASS
+linux-wayland                    PASS
+harness_protocols                PASS
+
+96 passed, 7 failed, 2 blocked.
+
+Failure and block excerpts from the per-case logs
+
+window-smoke: Error: "Timed out waiting for the private Agent reply"
+window-background-menu: Error: "Missing \"New Folder Here…\" in the real accessibility tree
+window-recorder-accessible-question: Timed out waiting for the exact saved answer while its turn remains active
+window-dialog-motion: Error: "Dialog Motion (dark, reduced=true): Chat confirmations (dark, reduced=true): Timeout at saved exact replacement chat title"
+panel-worker: FileNotFoundError: [Errno 2] No such file or directory: '<fixture>/.amplefile/connected-folder.json
+request-work-question-card: AssertionError: Timed out waiting for interactive Engine
+appimage-activation: blocked: needs a built AppImage (set AMPLEFILE_JOURNEY_APPIMAGE)
+clipboard-wayland: blocked: needs wtype for the Wayland clipboard journey
+cli-contract: Error: "context failed: {\"code\":\"timeout\",\"message\":\"AmpleFile did not answer CLI request <request id> within 10000 ms. Open AmpleFile and check for a dialog, then try again.
+
+Selected passing assertions from the same sweep
+
+cli-mutate: 26 matched, 0 differed
+cli-chats: 15 matched, 0 differed
+cli-cli-flags: 58 matched, 0 differed
+engine4-tool-contract: PASS preference append, job_start MCP preflight, anchored output, and service-independent completion.
+settings-controls: PASS Light mode and Large text persisted to native appearance preferences
+settings-controls: PASS Shortcut Keys exposes both bindings for each tab navigation command
+automation-settings: PASS Run Now copied real bytes; Settings tracked the Worker as step 2, remained scoped during filter switching, and showed both successful step receipts without a manual refresh.
+linux-wayland: test result: ok. 29 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 4.09s
+linux-wayland: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+harness_protocols: PASS machine-local Agent Chat, request lineage, folder-scoped handoff, report file digest, exactly-once answer, stopped questions, and restart.
+harness_protocols: PASS all five vendor wire formats for explicitly attached images, portable Worker paths, machine-local Agent references, symlink refusal and replay identity.
+harness_protocols: PASS digest-pinned Automation, ordered Worker/file/Agent steps, additive History-pinned handoff, dedup, stop and interrupted restart.
+
+Later focused passes on the repaired drivers
+
+window-smoke: PASS (focused, r3-smoke-agent-ready-3.log)
+window-background-menu: PASS (focused, r3-background-menu-connect-3.log)
+window-recorder-accessible-question: PASS (focused, r3-answer-focus-window-recorder-accessible-question.log)
+window-dialog-motion: PASS (focused, r3-last-preflight-window-dialog-motion.log)
+panel-worker: PASS (focused, r3-last-preflight-panel-worker.log)
+request-work-question-card: PASS (focused, r3-last-preflight-request-work-question-card.log)
+cli-contract: PASS (focused, r3-last-preflight-cli-contract.log)
+cli-contract: 25 matched, 0 differed (focused comparator)
+
+Interrupted follow-up
+
+Commit: 4c233a8a2e72eaa028d94284832d103ec7a08473
+Started: 2026-12-08T17:47:07-05:00
+Source: target/r3-sweep-accepted.log
+Last recorded start: settings-controls (67 of 105). The runner footer and final exit record are absent.
+window-file-navigation: Error: "Timed out waiting for New Folder Here created inside the clicked folder"
+window-file-navigation fixture: Drop Zone/Plain.txt held the copied bytes. Drop Zone/created was absent.
+accessibility-dialogs (parity.py:905): assert all(node.name != "Settings" for node in tree())
+accessibility-dialogs (parity.py:69): gi.repository.GLib.GError: atspi_error: Unknown object '<retired accessible>' (1)
+
+Handoff checks on code revision 975538b47e8af384a138e87f83c15b5f1ac2a03b
+
+cargo check --workspace --all-targets --locked --offline -j 3: exit 0
+cargo fmt --all -- --check: exit 1
+  crates/amplefile-desktop/src/automation_progress.rs
+  crates/amplefile-desktop/src/chat_prose/layout.rs
+  crates/amplefile-desktop/src/folder_panel.rs
+  crates/amplefile-desktop/src/settings_images.rs
+  crates/amplefile-desktop/src/shortcuts.rs
+rustfmt --edition 2024 --config skip_children=true --check crates/amplefile-desktop/examples/window-smoke/file_navigation.rs: exit 0
+git diff --check 6132c33d..HEAD: exit 0
+bash -n benchmarks/native/run-all-journeys.sh benchmarks/native/product-parity/panel/window.sh: exit 0
+shellcheck -S warning benchmarks/native/run-all-journeys.sh: exit 0

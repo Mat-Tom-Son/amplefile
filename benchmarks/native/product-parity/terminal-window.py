@@ -8,7 +8,6 @@ import subprocess
 import sys
 
 AT = runpy.run_path(str(Path(__file__).resolve().parents[1] / "accessibility/parity.py"))
-Gio, GLib = AT["Gio"], AT["GLib"]
 process, eventually = AT["process"], AT["eventually"]
 activate, named = AT["activate"], AT["named"]
 
@@ -41,41 +40,34 @@ def main():
                       XDG_CURRENT_DESKTOP="PreviewLaunch", ORIGINAL_XDG_CURRENT_DESKTOP="FixtureDesktop",
                       CHROME_DESKTOP="fixture.desktop", AMPLEFILE_DISABLE_LOGIN_SHELL_ENV="1")
 
-    with process("dbus-daemon", "--session", "--nofork", "--print-address=1",
-                 stdout=subprocess.PIPE, text=True) as a11y:
-        os.environ["AT_SPI_BUS_ADDRESS"] = a11y.stdout.readline().strip()
-        with process("/usr/libexec/at-spi2-registryd"), process(
-            "/usr/libexec/at-spi-bus-launcher", "--a11y=1", "--screen-reader=1",
-        ):
-            bus = Gio.bus_get_sync(Gio.BusType.SESSION)
-            eventually("private accessibility bus", lambda: bus.call_sync(
-                "org.a11y.Bus", "/org/a11y/bus", "org.freedesktop.DBus.Properties",
-                "Get", GLib.Variant("(ss)", ("org.a11y.Status", "IsEnabled")),
-                None, Gio.DBusCallFlags.NO_AUTO_START, 1000, None,
-            ).unpack()[0])
-            with process(desktop, folder) as window:
-                try:
-                    AT["focus_window"]("Terminal Folder", (1100, 740))
-                    def open_terminal():
-                        activate(named("File", "menu item"))
-                        activate(named("Open Terminal Here", "menu item", named("File", "menu")))
+    with AT["private_accessibility_bus"]():
+        with process(desktop, folder) as window:
+            try:
+                AT["focus_window"]("Terminal Folder", (1100, 740))
+                def open_terminal():
+                    activate(named("File", "menu item"))
+                    activate(named("Open Terminal Here", "menu item", named("File", "menu")))
 
-                    open_terminal()
-                    launched = folder / "launched"
-                    eventually("the terminal received its arguments", launched.is_file)
-                    assert launched.read_text().splitlines() == [
-                        str(folder), "FixtureDesktop", "unset", "start", "--class", "Fixture Class",
-                    ]
-                    terminal.write_text("#!/nonexistent-terminal-interpreter\n")
-                    open_terminal()
-                    eventually("the plain spawn error is visible", lambda: any(
-                        node.name == "AmpleFile couldn’t open a terminal." for node in AT["tree"]()
-                    ))
-                    print("Open Terminal Here passed the folder and quoted arguments and displayed the released failure text.")
-                finally:
-                    subprocess.run([desktop, "--quit"], check=True, timeout=20)
-                    assert window.wait(timeout=20) == 0
+                open_terminal()
+                launched = folder / "launched"
+                eventually("the terminal received its arguments", launched.is_file)
+                assert launched.read_text().splitlines() == [
+                    str(folder), "FixtureDesktop", "unset", "start", "--class", "Fixture Class",
+                ]
+                terminal.write_text("#!/nonexistent-terminal-interpreter\n")
+                open_terminal()
+                eventually("the plain spawn error is visible", lambda: any(
+                    node.name == "AmpleFile couldn’t open a terminal." for node in AT["tree"]()
+                ))
+                print("Open Terminal Here passed the folder and quoted arguments and displayed the released failure text.")
+            finally:
+                subprocess.run([desktop, "--quit"], check=True, timeout=20)
+                assert window.wait(timeout=20) == 0
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except AT["InitialTreeUnavailable"] as error:
+        print(error, file=sys.stderr)
+        sys.exit(75)

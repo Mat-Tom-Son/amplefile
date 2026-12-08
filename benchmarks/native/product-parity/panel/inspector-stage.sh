@@ -14,9 +14,9 @@ check_tree History
 input key Left
 capture inspector-info
 check_tree Info
-input click 79 351
+python3 "$PANEL_SCRIPT_DIR/atspi.py" open-place 'File System'
 capture inspector-root
 check_tree root
-input click 74 170
+python3 "$PANEL_SCRIPT_DIR/atspi.py" open-place Documents
 capture inspector-unconnected
 check_tree unconnected

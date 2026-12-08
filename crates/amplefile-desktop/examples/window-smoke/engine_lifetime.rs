@@ -367,15 +367,32 @@ pub fn scenario(binary: &Path, root: &Path) -> Result<()> {
     fs::write(root.join("home/release-turn"), "")?;
     retired(&mut next, &state)?;
     let (mut standalone, headless) = host(binary, &root, false)?;
-    let status = headless.management(
+    let prior_session = headless.management(
         Uuid::new_v4(),
         ManagementAct::AutomationStatus {
             id: automation.into(),
-            run: Some(run_id),
+            run: Some(run_id.clone()),
+        },
+        Surface::Cli,
+    );
+    assert!(matches!(prior_session, Err(error) if error.kind() == io::ErrorKind::NotFound));
+    let journal = headless.management(
+        Uuid::new_v4(),
+        ManagementAct::AutomationReceipts {
+            id: Some(automation.into()),
         },
         Surface::Cli,
     )?;
-    assert_eq!(status["run"]["outcome"], "success", "{status}");
+    let records = journal["receipts"]
+        .as_array()
+        .ok_or("Missing Automation receipts")?;
+    let matching: Vec<_> = records
+        .iter()
+        .filter(|row| row["scope"] == "run" && row["runId"] == run_id)
+        .collect();
+    assert_eq!(matching.len(), 2, "{journal}");
+    assert_eq!(matching[0]["outcome"], "accepted");
+    assert_eq!(matching[1]["outcome"], "succeeded");
     let fourth = owner(&state, &root.join("owner-fourth"))?;
     drop(fourth);
     thread::sleep(Duration::from_millis(400));
@@ -409,7 +426,7 @@ pub fn scenario(binary: &Path, root: &Path) -> Result<()> {
     fs::write(gate, b"ready")?;
     recover_storage(binary, &root, &state, &folder, &reference.id)?;
     race_reopen(binary, &root, &state)?;
-    let result = json!({"recoveredStorageWithoutReattachment":{"requestState":"done","terminalRecords":1,"assistantMessages":1},"schedulerPausedWhileDetachedAndResumed":true,"reopenRacingRetirement":5,"twoOwners":true,"reattachedDuringJob":true,"jobExitCode":0,"jobHistory":"captured","parentAndContinuation":turns.len(),"automationOutcome":status["run"]["outcome"],"standaloneQuit":true,"explicitQuitDuringWorker":"stopped","sessionRemovedAtEveryExit":true});
+    let result = json!({"recoveredStorageWithoutReattachment":{"requestState":"done","terminalRecords":1,"assistantMessages":1},"schedulerPausedWhileDetachedAndResumed":true,"reopenRacingRetirement":5,"twoOwners":true,"reattachedDuringJob":true,"jobExitCode":0,"jobHistory":"captured","parentAndContinuation":turns.len(),"automationOutcome":matching[1]["outcome"],"standaloneQuit":true,"explicitQuitDuringWorker":"stopped","sessionRemovedAtEveryExit":true});
     fs::write(
         root.join("engine-lifetime.json"),
         serde_json::to_vec_pretty(&result)?,

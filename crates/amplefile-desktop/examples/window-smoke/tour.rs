@@ -5,24 +5,6 @@ pub(super) fn set_accessibility_enabled(enabled: bool) -> Result<()> {
         .set_property("IsEnabled", enabled)?;
     Ok(())
 }
-pub(super) fn accessibility_bus() -> Result<(zbus::blocking::Connection, Child)> {
-    use zbus::blocking::{Connection, Proxy, connection::Builder};
-    let address = match env::var("AT_SPI_BUS_ADDRESS") {
-        Ok(address) if !address.is_empty() => address,
-        _ => {
-            let session = Connection::session()?;
-            set_accessibility_enabled(true)?;
-            Proxy::new(&session, "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Bus")?
-                .call("GetAddress", &())?
-        }
-    };
-    let bus = Builder::address(address.as_str())?.build()?;
-    let registry = Command::new("/usr/libexec/at-spi2-registryd")
-        .env("AT_SPI_BUS_ADDRESS", &address)
-        .env("DBUS_SESSION_BUS_ADDRESS", &address)
-        .spawn()?;
-    Ok((bus, registry))
-}
 pub(super) fn press_control(bus: &zbus::blocking::Connection, label: &str) -> Result<()> {
     let item = atspi::wait_for(bus, label)?;
     press_item(bus, &item)
@@ -38,6 +20,64 @@ pub(super) fn press_item(bus: &zbus::blocking::Connection, item: &atspi::Item) -
     assert!(success, "action {}", item.name);
     Ok(())
 }
+
+fn click_highlight(window: &str, evidence: &Path, count: &str) -> Result<()> {
+    let mut center = None;
+    let mut previous = None;
+    wait_until(
+        || {
+            let capture_name = "tour-highlight.png";
+            if capture(window, evidence, capture_name).is_err() {
+                return false;
+            }
+            let Ok(frame) = image::open(evidence.join(capture_name)).map(|img| img.to_rgb8())
+            else {
+                return false;
+            };
+            // Peek through the dimmed tour backdrop for the default accent's
+            // focus ring. The short progress dots don't make a horizontal edge.
+            let mut edges = frame.enumerate_rows().filter_map(|(y, row)| {
+                let mut matches = row.filter(|(_, _, pixel)| pixel.0 == [30, 160, 255]);
+                let left = matches.next()?.0;
+                let right = matches.last()?.0;
+                (right - left >= 80).then_some((y, left, right))
+            });
+            if let Some(top) = edges.next()
+                && let Some(bottom) = edges.last()
+                && bottom.0 - top.0 >= 12
+            {
+                let position = ((top.1 + top.2) / 2, (top.0 + bottom.0) / 2);
+                // The Info summary can move Connect as the folder loads.
+                match previous {
+                    Some((prior, since)) if prior == position => {
+                        if Instant::now().duration_since(since) >= Duration::from_millis(250) {
+                            center = Some(position);
+                        }
+                    }
+                    _ => previous = Some((position, Instant::now())),
+                }
+            } else {
+                previous = None;
+            }
+            center.is_some()
+        },
+        "the tour's highlighted control",
+    )?;
+    let (x, y) = center.ok_or("Missing tour highlight")?;
+    xd(&[
+        "mousemove",
+        "--window",
+        window,
+        &x.to_string(),
+        &y.to_string(),
+        "click",
+        "--repeat",
+        count,
+        "1",
+    ])?;
+    Ok(())
+}
+
 fn painted(
     window: &str,
     evidence: &Path,
@@ -85,7 +125,8 @@ fn painted(
 }
 pub fn scenario(evidence: &Path) -> Result<()> {
     let _manager = questions::private_manager(evidence)?;
-    let (bus, mut registry) = accessibility_bus()?;
+    let accessibility = atspi::Session::start()?;
+    let bus = accessibility.bus.clone();
     let expect = |label: &str| -> Result<()> {
         atspi::wait_for(&bus, label)?;
         Ok(())
@@ -154,7 +195,9 @@ cat "$2" >"$HOME/reviewed-install-command"
     let first = visible("AmpleFile")?;
     xd(&["windowactivate", "--sync", &first])?;
     expect("Start Tour")?;
-    label_position(&first, evidence, &["already", "have"], None)?;
+    expect(
+        "AmpleFile is a file manager that works with the AI agent apps on this computer, such as Claude Code and Codex, through the accounts you already have.",
+    )?;
     capture(&first, evidence, "tour-opening.png")?;
     let marker = state.join("native-window/tour-done.json");
     assert!(!marker.exists());
@@ -172,14 +215,14 @@ cat "$2" >"$HOME/reviewed-install-command"
     let _app = launch()?;
     let win = visible("AmpleFile")?;
     xd(&["windowactivate", "--sync", &win])?;
-    label_position(&win, evidence, &["Connect", "This", "Folder"], None)?;
+    accessibility.find(atspi::Role::Button, "Connect This Folder")?;
     capture(&win, evidence, "tour-completed-restart.png")?;
     let replay = |id: &str| -> Result<()> {
         xd(&["windowactivate", "--sync", id, "key", "ctrl+comma"])?;
-        let settings = visible("^Settings")?;
-        press("About")?;
+        expect("Close Settings")?;
+        accessibility.activate(atspi::Role::PageTab, "About")?;
         expect("Take the Tour")?;
-        capture(&settings, evidence, "about.png")?;
+        capture(id, evidence, "about.png")?;
         press("Take the Tour")?;
         expect("Start Tour")?;
         Ok(())
@@ -194,10 +237,10 @@ cat "$2" >"$HOME/reviewed-install-command"
         || docs.join("AmpleFile").is_dir(),
         "real folder was created",
     )?;
-    expect("Open Folder")?;
-    xd(&["key", "Return"])?;
-    expect("Connect This Folder")?;
-    xd(&["key", "Return"])?;
+    expect("Double-click AmpleFile to open it.")?;
+    click_highlight(&win, evidence, "2")?;
+    expect("Click Connect This Folder in Info to give this folder a Worker.")?;
+    click_highlight(&win, evidence, "1")?;
     let folder = docs.join("AmpleFile");
     wait_until(
         || {
@@ -263,12 +306,14 @@ cat "$2" >"$HOME/reviewed-install-command"
         evidence.join("fixture-models.json"),
         serde_json::to_vec_pretty(models)?,
     )?;
-    press("Worker Model")?;
+    accessibility.activate(atspi::Role::Button, "Worker Model, Fixture Model")?;
     expect("Search Models")?;
     xd(&["type", "Fixture"])?;
-    expect("Claude Code, Fixture Model").inspect_err(|_| {
-        let _ = capture(&win, evidence, "failed-filter.png");
-    })?;
+    accessibility
+        .find(atspi::Role::ListItem, "Fixture Model")
+        .inspect_err(|_| {
+            let _ = capture(&win, evidence, "failed-filter.png");
+        })?;
     painted(
         &win,
         evidence,
@@ -340,7 +385,5 @@ cat "$2" >"$HOME/reviewed-install-command"
         serde_json::to_vec_pretty(&summary)?,
     )?;
     println!("{summary}");
-    let _ = registry.kill();
-    let _ = registry.wait();
     Ok(())
 }
