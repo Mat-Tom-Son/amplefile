@@ -101,7 +101,8 @@ fn window_copy_keeps_bytes_mode_and_mtime_without_copying_extended_attributes() 
     fs::write(&source, b"notes")?;
     fs::set_permissions(&source, fs::Permissions::from_mode(0o640))?;
     xattr::set(&source, "user.amplefile-test", b"attribute")?;
-    let review = amplefile_core::review_transfer(&state, &[source.clone()], &to, false)?;
+    let review =
+        amplefile_core::review_transfer(&state, std::slice::from_ref(&source), &to, false)?;
     let answer = amplefile_core::execute_transfer(
         &state,
         &review,
@@ -664,8 +665,12 @@ fn filesystem_without_noreplace_keeps_occupants_and_moves_files_and_folders() ->
     let folder = mount.path().join("folder");
     fs::create_dir(&folder)?;
     fs::write(folder.join("child"), b"child")?;
-    let review =
-        amplefile_core::review_transfer(profile.path(), &[folder.clone()], &destination, true)?;
+    let review = amplefile_core::review_transfer(
+        profile.path(),
+        std::slice::from_ref(&folder),
+        &destination,
+        true,
+    )?;
     let moved = amplefile_core::execute_transfer(
         profile.path(),
         &review,
@@ -677,8 +682,12 @@ fn filesystem_without_noreplace_keeps_occupants_and_moves_files_and_folders() ->
     assert!(!folder.exists());
     assert_eq!(fs::read(destination.join("folder/child"))?, b"child");
 
-    let review =
-        amplefile_core::review_transfer(profile.path(), &[free.clone()], &destination, false)?;
+    let review = amplefile_core::review_transfer(
+        profile.path(),
+        std::slice::from_ref(&free),
+        &destination,
+        false,
+    )?;
     let copied = amplefile_core::execute_transfer(
         profile.path(),
         &review,
