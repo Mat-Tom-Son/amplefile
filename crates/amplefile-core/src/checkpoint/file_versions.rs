@@ -123,14 +123,23 @@ pub fn restore_file_version(
     path: &Path,
     hash: &str,
 ) -> io::Result<RestoredFile> {
+    let unavailable = || io::Error::new(
+        io::ErrorKind::NotFound,
+        "This version is unavailable for the selected file. Refresh Version History and choose a listed version.",
+    );
     let scope = Scope::new(state, folder, false)?;
-    let history = scope
-        .history(false)?
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "No History."))?;
+    let history = scope.history(false)?.ok_or_else(unavailable)?;
     fs::flock(&history, FlockOperation::LockExclusive)?;
     let text = relative(path)?;
     let (parent, name) = scope.parent(path)?;
-    let (mut source, from_deletion) = verified(&history, text, hash)?;
+    let (mut source, from_deletion) = verified(&history, text, hash).map_err(|error| {
+        if error.kind() == io::ErrorKind::NotFound { unavailable() } else { error }
+    })?;
+    if fs::statat(&parent, name.as_str(), AtFlags::SYMLINK_NOFOLLOW)
+        .is_ok_and(|stat| DiskType::from_raw_mode(stat.st_mode) == DiskType::Directory)
+    {
+        return Err(invalid(&format!("Cannot restore file over folder: {text}")));
+    }
     let current = optional(file_at(&parent, &name))?;
     let mut capture = Capture::default();
     let (before, previous, roots, delete) = if current.is_some() {
