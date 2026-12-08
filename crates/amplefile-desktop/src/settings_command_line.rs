@@ -1,5 +1,13 @@
 use super::*;
 impl Settings {
+    pub(super) fn copy_skill(&mut self, cx: &mut Context<Self>) {
+        if let Some(text) = self.data["skillText"].as_str() {
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.to_owned()));
+            self.notice = Some("Skill copied".into());
+            cx.notify();
+        }
+    }
+
     pub(super) fn command_line(&self, cx: &Context<Self>) -> Div {
         if !self.data.is_object() {
             return col().child(if self.busy {
@@ -41,8 +49,8 @@ impl Settings {
             settings_card()
                 .p_3()
                 .child(terminal)
-                .child(note(if let Some(p) = packaged {
-                    format!("This Linux package installs {p} for Terminal.")
+                .child(note(if packaged.is_some() {
+                    format!("Linux packages add {command} to Terminal automatically. AppImage users can use the bundled command. Worker shells already have it on PATH.")
                 } else {
                     path.to_owned()
                 })),
@@ -131,13 +139,7 @@ impl Settings {
                     .child(
                         settings_action("copy-outside-skill", "Copy Skill")
                             .disabled(skill_text.is_empty())
-                            .on_click(cx.listener(|s, _, _, cx| {
-                                if let Some(text) = s.data["skillText"].as_str() {
-                                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(
-                                        text.to_owned(),
-                                    ));
-                                }
-                            })),
+                            .on_click(cx.listener(|s, _, _, cx| s.copy_skill(cx))),
                     ),
             )
             .child(note(

@@ -29,11 +29,11 @@ fn details(e: &Value) -> Vec<String> {
     let mut line = format!("{kind} from {origin}");
     if let Some(bytes) = e["sizeBytes"].as_u64() {
         let (v, unit) = if bytes >= 1 << 30 {
-            (bytes as f64 / (1u64 << 30) as f64, "GiB")
+            (bytes as f64 / (1u64 << 30) as f64, "GB")
         } else if bytes >= 1 << 20 {
-            (bytes as f64 / (1u64 << 20) as f64, "MiB")
+            (bytes as f64 / (1u64 << 20) as f64, "MB")
         } else if bytes >= 1024 {
-            (bytes as f64 / 1024., "KiB")
+            (bytes as f64 / 1024., "KB")
         } else {
             (bytes as f64, "bytes")
         };
@@ -69,7 +69,7 @@ fn details(e: &Value) -> Vec<String> {
         lines.push(n.to_owned())
     }
     if !e["held"].is_null() {
-        lines.push("Held for recovery. This item cannot be deleted now.".into())
+        lines.push("Held: AmpleFile could not read all of it. Cannot be deleted here.".into())
     }
     lines
 }
@@ -92,7 +92,7 @@ impl Settings {
         let mut body = settings_card().p(px(14.)).gap(px(9.)).child(
             row()
                 .flex_wrap()
-                .child("Keep Deleted Items")
+                .child("Keep Deleted Items For")
                 .child(
                     div()
                         .relative()
@@ -123,7 +123,7 @@ impl Settings {
             .map(Vec::as_slice)
             .unwrap_or_default();
         if entries.is_empty() {
-            return body.child(note("No recently deleted items."));
+            return body.child(note("Nothing here."));
         }
         for (i, e) in entries.iter().enumerate() {
             let Some(id) = e["id"].as_str().map(str::to_owned) else {
@@ -169,7 +169,7 @@ impl Settings {
         match draft {
             Ok(days @ 1..=365) => self.act(ManagementAct::SetRetention { days }, cx),
             _ => {
-                self.error = Some("Enter a whole number from 1 to 365.".into());
+                self.error = Some("Choose between 1 and 365 days.".into());
                 cx.notify()
             }
         }
@@ -196,8 +196,8 @@ impl Settings {
                 s.busy=false;cx.notify();
                 let item=match outcome{Ok(item)=>item,Err(e)=>{s.error=Some(e.to_string());return None}};
                 let id=item["id"].as_str()?.to_owned();let review=item["review"].as_str()?.to_owned();
-                let question=format!("Delete “{}” now?",item["name"].as_str()?);
-                let result=w.prompt(gpui::PromptLevel::Critical,&question,Some("This permanently deletes the item from Recently Deleted. This cannot be undone."),&["Cancel","Delete Now"],cx);
+                let question=format!("Delete “{}” for Good?",item["name"].as_str()?);
+                let result=w.prompt(gpui::PromptLevel::Critical,&question,Some("This permanently removes the item from Recently Deleted. This cannot be undone."),&["Cancel","Delete Now"],cx);
                 Some((id,review,result))
             });
             if let Ok(Some((id,review,answer)))=choice && answer.await==Ok(1){

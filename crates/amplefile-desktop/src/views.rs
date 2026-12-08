@@ -477,7 +477,7 @@ impl FileManager {
                         crate::settings::open(
                             this.state.clone(),
                             this.folder.clone(),
-                            crate::settings::Page::Models,
+                            crate::settings::Page::Appearance,
                             cx,
                         )
                     })),

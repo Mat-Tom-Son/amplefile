@@ -254,19 +254,9 @@ impl Control {
                 s.show_outside_skill = !s.show_outside_skill;
                 cx.notify()
             }
-            Self::CopySkill => {
-                if let Some(text) = s.data["skillText"].as_str() {
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.to_owned()));
-                }
-            }
+            Self::CopySkill => s.copy_skill(cx),
             #[cfg(target_os = "linux")]
-            Self::FileManagerSetting(i, enabled) => {
-                if let Some(row) = crate::linux_integration::ROWS.get(i) {
-                    let setting = row.setting;
-                    let manager = crate::linux_integration::service(cx);
-                    s.change(move |_| manager?.set(setting, enabled).map(|_| ()), cx)
-                }
-            }
+            Self::FileManagerSetting(i, enabled) => crate::linux_integration::change(s, i, enabled, cx),
             Self::RetryRead => s.load(s.page, true, cx),
             Self::SearchFolder(_, action) => action.apply(s, w, cx),
             Self::SearchMaster(enabled) => s.change(
@@ -352,6 +342,12 @@ impl SettingsTree {
                     if let Control::FileManagerSetting(i, _) = &act
                         && let Some(detail) = crate::linux_integration::ROWS.get(*i).and_then(|row| row.detail(&s.data)) {
                         node.set_description(detail);
+                    }
+                    #[cfg(target_os = "linux")]
+                    if let Control::FileManagerSetting(i, _) = &act
+                        && crate::linux_integration::ROWS.get(*i).is_some_and(|row| row.disabled(&s.data))
+                    {
+                        node.set_disabled();
                     }
                     if let Some(v) = selected {
                         if matches!(role, Role::Switch | Role::RadioButton | Role::CheckBox) {
@@ -1087,11 +1083,28 @@ impl SettingsTree {
                         window.push_child(key);
                     }
                 }
+                #[cfg(target_os = "linux")]
+                if let Some((index, message)) = &s.file_manager_feedback.error && s.page == Page::FileManager {
+                    let key = platform::id(&("file-manager-error", index));
+                    let mut error = Node::new(Role::Alert);
+                    error.set_label(message.clone());
+                    error.set_live(accesskit::Live::Assertive);
+                    nodes.push((key, error));
+                    window.push_child(key);
+                }
+                if let Some(message) = &s.notice {
+                    let key = NodeId(3);
+                    let mut status = Node::new(Role::Status);
+                    status.set_label(message.clone());
+                    status.set_live(accesskit::Live::Polite);
+                    nodes.push((key, status));
+                    window.push_child(key);
+                }
                 if let Some(message) = &s.error {
                     let key = NodeId(2);
-                    let mut error = Node::new(Role::Status);
+                    let mut error = Node::new(Role::Alert);
                     error.set_label(message.clone());
-                    error.set_live(accesskit::Live::Polite);
+                    error.set_live(accesskit::Live::Assertive);
                     nodes.push((key, error));
                     window.push_child(key);
                 }

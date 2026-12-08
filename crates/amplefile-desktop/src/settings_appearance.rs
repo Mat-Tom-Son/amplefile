@@ -164,6 +164,7 @@ impl Settings {
             .child(
                 Button::new("appearance-undo")
                     .small()
+                    .h(px(34.))
                     .label("Undo")
                     .disabled(!self.can_undo_appearance())
                     .on_click(cx.listener(|s, _, _, cx| s.undo_appearance(cx))),
@@ -171,6 +172,7 @@ impl Settings {
             .child(
                 Button::new("appearance-reset")
                     .small()
+                    .h(px(34.))
                     .label("Reset")
                     .disabled(p == Appearance::default())
                     .on_click(
@@ -219,7 +221,7 @@ impl Settings {
                 );
             let button = Button::new(("appearance-preset", i))
                 .w_full()
-                .h(px(70.))
+                .h(px(75.))
                 .p_2()
                 .bg(gpui::rgb(ground.canvas))
                 .child(sample)
@@ -232,13 +234,14 @@ impl Settings {
                     .items_center()
                     .gap_1()
                     .child(button)
-                    .child(label),
+                    .child(note(label).text_size(px(11.))),
             );
         }
         let mut body = col().gap_3().child(
             settings_card()
-                .p_3()
-                .gap_2()
+                .px(px(14.))
+                .py(px(15.))
+                .gap(px(10.))
                 .child(preview_heading)
                 .child(preview())
                 .child(settings_heading("Presets"))
@@ -247,7 +250,8 @@ impl Settings {
         let mut last = "";
         let mut section = settings_card();
         for (index, choice) in app::CHOICES.iter().enumerate() {
-            if last != choice.section {
+            let first = last != choice.section;
+            if first {
                 if !last.is_empty() {
                     body = body.child(section);
                 }
@@ -265,7 +269,11 @@ impl Settings {
             let view = cx.weak_entity();
             let control = Button::new(("appearance-choice", index))
                 .small()
-                .w(px(190.))
+                .w(px(206.))
+                .h(px(28.))
+                .rounded(crate::appearance::theme::CONTROL_RADIUS)
+                .border_1()
+                .border_color(rgb(0x37373c))
                 .max_w_full()
                 .justify_between()
                 .label(format!("{}  ▾", choice_text(choice.key, &current, label)))
@@ -289,8 +297,9 @@ impl Settings {
                 });
             section = section.child(
                 row()
-                    .px_3()
-                    .py_2()
+                    .px(px(14.))
+                    .py(px(6.))
+                    .when(!first, |row| row.border_t_1().border_color(rgb(0x37373c)))
                     .justify_between()
                     .child(choice.label)
                     .child(control),
@@ -300,7 +309,11 @@ impl Settings {
                 let custom = matches!(p.accent, app::Accent::Hex(_));
                 let source = Button::new("accent-source")
                     .small()
-                    .w(px(190.))
+                    .w(px(206.))
+                    .h(px(28.))
+                    .rounded(crate::appearance::theme::CONTROL_RADIUS)
+                    .border_1()
+                    .border_color(rgb(0x37373c))
                     .justify_between()
                     .label(if custom {
                         "Custom Color  ▾"
@@ -339,8 +352,10 @@ impl Settings {
                     });
                 section = section.child(
                     row()
-                        .px_3()
-                        .py_2()
+                        .px(px(14.))
+                        .py(px(6.))
+                        .border_t_1()
+                        .border_color(rgb(0x37373c))
                         .justify_between()
                         .child("Accent")
                         .child(source),
@@ -541,7 +556,7 @@ fn preview() -> Div {
                     .w_full()
                     .p_1()
                     .rounded_md()
-                    .bg(rgb(0x365b82))
+                    .bg(app::chat_bubble())
                     .child("Plan a workshop for 12 people."),
             )
             .child(

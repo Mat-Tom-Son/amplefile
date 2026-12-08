@@ -40,7 +40,7 @@ The native Skill lives in `skills/amplefile-native/SKILL.md` under the selected 
 
 ### AI Providers and AI Models
 
-Open **Settings → AI Providers** to check the installed agent apps, finish sign-in, or configure optional image-provider keys. The preview keeps its managed installations and provider setup in its own profile. Codex can use its regular CLI sign-in or the account signed in through native Settings. Antigravity uses the Google login configured in the preview. **Settings → AI Models** lists the models reported by each available account and lets you choose a default Worker Model or override it for a Connected Folder.
+Settings opens over its file window. **Set Up AI…** opens **Connect Your AI** there and can save the shared Worker Model using the first model reported by a ready AI agent app. Open **Settings → AI Providers** to check the installed agent apps, finish sign-in, or configure optional image-provider keys. The preview keeps its managed installations and provider setup in its own profile. Codex can use its regular CLI sign-in or the account signed in through native Settings. Antigravity uses the Google login configured in the preview. **Settings → AI Models** lists the models reported by each available account and lets you choose a default Worker Model or override it for a Connected Folder.
 
 An explicitly selected copy of a 0.4.1 profile can import image-provider keys
 using Secret Service or KWallet. Normal side-by-side use stores new keys in
@@ -52,7 +52,7 @@ Drag the sidebar or panel edge to resize it. Double-click restores its default w
 
 In the bottom path bar, click a segment to copy its absolute path. Double-click a folder to open it, or use its context menu to open it in a new tab or window. **Go to Folder** (Ctrl+Shift+G on Linux) accepts folder and file paths. Tab completes a suggested path. Enter opens a folder or reveals a file.
 
-Deleting a selection that includes a folder inside a Connected Folder asks for confirmation and explains History and Recently Deleted. Right-click the folder background to open a terminal, copy the folder path, show Info, create a folder, paste files, refresh, or connect the folder. **Paste Here** appears when the file clipboard holds a selection. An empty folder also offers **New Folder…** beside its empty-state message.
+Rename and New Connected Folder open in the file window with the Name field focused. In a Connected Folder, New Folder creates an untitled folder and opens Rename. Deleting a selection that includes a folder inside a Connected Folder asks for confirmation and explains History and Recently Deleted. Transfers ask about one name conflict at a time before writing, with a choice that applies to the remaining conflicts. Right-click the folder background to open a terminal, copy the folder path, show Info, create a folder, paste files, refresh, or connect the folder. **Paste Here** appears when the file clipboard holds a selection. An empty folder also offers **New Folder…** beside its empty-state message.
 
 On Linux, a file’s **Open With** menu lists its associated applications with the default first and uses the desktop’s icon theme. **Other Application…** opens the system file picker for a desktop entry or executable. AmpleFile opens the selected file with the chosen application.
 
@@ -72,9 +72,9 @@ The [Linux file window and Chat parity inventory](../benchmarks/native/product-p
 
 The first file window offers a tour. **Settings → About → Take the Tour** reopens it over the file manager. The tour walks through making or connecting a folder. Its AI Agent Apps step shows provider readiness, offers the same setup actions as Settings, and lets the person search and save the Worker Model without leaving the tour.
 
-In **Settings → Automations**, select a Connected Folder to filter its Automations. Folder-change Automations show the watched path, file extensions, current watch state, and any pending follow-up. Open a run to see its steps and their results. **Edit with AmpleFile Agent** prepares a draft you can review before sending.
+In **Settings → Automations**, select a Connected Folder to filter its Automations. Folder-change Automations show the watched path, extensions, watch state, pending follow-up, and catch-up found in recent runs. Open a run to see its steps and their results. **Edit with AmpleFile Agent** prepares a draft you can review before sending.
 
-Choose **Smart Search** in a Connected Folder’s Info panel to start indexing. Once enabled, the same button opens the folder’s Smart Search controls in Customize, including **Read Text in Pictures and Scans**. **Settings → Search** shows the status of each enabled folder and controls indexing across this computer. On Linux, **Settings → File Manager** names the current default folder handler and the previous app AmpleFile can restore.
+Choose **Smart Search** in a Connected Folder’s Info panel to start indexing. Once enabled, the same button opens the folder’s Smart Search controls in Customize, including **Read Text in Pictures and Scans**. **Settings → Search** shows the status of each enabled folder and controls indexing across this computer. Details can list the files needing attention and reveal one in the file window. On Linux, **Settings → File Manager** names the current default folder handler and the previous app AmpleFile can restore.
 
 For an indexed file, **Related** in Info shows matching files from that Connected Folder. Selecting a result opens its folder and selects the file. **History** shows checkpoints for the folder and versions for a selected file. After a Worker changes files, its receipt can reveal them. **Done** clears the receipt and the markers on affected files and folders. [Inspector checks](../benchmarks/native/product-parity/inspector/checks.json)
 

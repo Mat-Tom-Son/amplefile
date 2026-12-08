@@ -32,10 +32,8 @@ pub(super) use connect_ai::open as connect_your_ai;
 #[path = "settings_computer.rs"]
 mod computer;
 use gpui::{Div, FontWeight, div};
+use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::{Disableable, Sizable};
-use gpui_component::{
-    input::{Input, InputEvent, InputState},
-};
 use serde_json::Value;
 actions!(settings, [OpenSettings, ShowShortcuts, AboutAmpleFile]);
 #[derive(Copy, Clone, Eq, PartialEq, Hash)]
@@ -104,6 +102,8 @@ pub(crate) struct Settings {
     style: appearance_page::Controls,
     focus: FocusHandle,
     pub(super) state: PathBuf,
+    #[cfg(target_os = "linux")]
+    pub(super) file_manager_feedback: crate::linux_integration::Feedback,
     folder: Option<ConnectedFolder>,
     pub(super) page: Page,
     model_row: Option<usize>,
@@ -117,6 +117,7 @@ pub(crate) struct Settings {
     pub(super) busy: bool,
     pub(super) version: u64,
     pub(super) error: Option<String>,
+    pub(super) notice: Option<String>,
     pub(super) read_failed: bool,
     pub(super) search_details: std::collections::BTreeSet<String>,
     search_attention: std::collections::HashMap<String, search_page::Attention>,
@@ -195,6 +196,7 @@ impl Settings {
             self.model_destination = None;
         }
         if self.page != page {
+            self.notice = None;
             self.navigation.body.set_offset(gpui::Point::default());
             self.search_details.clear();
             self.search_attention.clear();
@@ -299,7 +301,7 @@ impl Settings {
                     }
                     Err(e) => {
                         this.read_failed = true;
-                        this.error = Some(e.to_string());
+                        this.error = Some(format!("Couldn’t read {} settings. {e}", page.label()));
                     }
                 }
                 this.refresh_returned_accounts(cx);
@@ -313,6 +315,15 @@ impl Settings {
         operation: impl FnOnce(HostClient) -> std::io::Result<()> + Send + 'static,
         cx: &mut Context<Self>,
     ) {
+        self.change_with_notice(operation, None, cx);
+    }
+
+    pub(super) fn change_with_notice(
+        &mut self,
+        operation: impl FnOnce(HostClient) -> std::io::Result<()> + Send + 'static,
+        notice: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
         if self.busy {
             return;
         }
@@ -320,6 +331,7 @@ impl Settings {
         let state = self.state.clone();
         self.busy = true;
         self.error = None;
+        self.notice = None;
         let search_changed = self.page == Page::Search;
         let model_changed = matches!(self.page, Page::Models | Page::Providers);
         let recovery_changed = self.page == Page::RecentlyDeleted;
@@ -350,8 +362,12 @@ impl Settings {
                 this.sharing_action = None;
                 this.busy = false;
                 this.automation_stopping = None;
+                this.automation_change = None;
                 match result {
-                    Ok(_) => this.load(this.page, false, cx),
+                    Ok(_) => {
+                        this.notice = notice;
+                        this.load(this.page, false, cx);
+                    }
                     Err(e) => {
                         this.error = Some(e.to_string());
                         cx.notify()
@@ -363,13 +379,49 @@ impl Settings {
         cx.notify()
     }
     fn act(&mut self, act: ManagementAct, cx: &mut Context<Self>) {
-        self.change(
+        if self.busy {
+            return;
+        }
+        self.automation_change = match &act {
+            ManagementAct::EnableListedAutomation { .. }
+            | ManagementAct::SetAutomationEnabled { enabled: true, .. } => {
+                Some(AutomationChange::Enable)
+            }
+            ManagementAct::SetAutomationEnabled { enabled: false, .. } => {
+                Some(AutomationChange::Disable)
+            }
+            ManagementAct::DeleteAutomation { .. } => Some(AutomationChange::Delete),
+            _ => None,
+        };
+        let notice = match &act {
+            ManagementAct::EnableListedAutomation { .. }
+            | ManagementAct::SetAutomationEnabled { enabled: true, .. } => {
+                Some("Automation turned on".to_owned())
+            }
+            ManagementAct::SetAutomationEnabled { enabled: false, .. } => {
+                Some("Automation turned off".to_owned())
+            }
+            ManagementAct::SetRetention { .. } | ManagementAct::SetContinuations { .. } => {
+                Some("Saved".to_owned())
+            }
+            ManagementAct::InstallCommandLine { targets } => targets.first().map(|id| {
+                let name = if id == "claude" {
+                    "Claude Code"
+                } else {
+                    "Codex"
+                };
+                format!("{name} can use AmpleFile now.")
+            }),
+            _ => None,
+        };
+        self.change_with_notice(
             move |h| {
                 h.management(Uuid::new_v4(), act, Surface::MainWindow)
                     .map(|_| ())
             },
+            notice,
             cx,
-        )
+        );
     }
     fn providers(&self, cx: &Context<Self>) -> Div {
         let mut section = col().gap(px(8.)).child(
@@ -576,6 +628,8 @@ fn open_in(
             model_destination_focused: false,
             model_destination_focus: cx.focus_handle(),
             model_rows: vec![],
+            #[cfg(target_os = "linux")]
+            file_manager_feedback: Default::default(),
             folder,
             page,
             filter: input,
@@ -584,6 +638,7 @@ fn open_in(
             busy: false,
             version: 0,
             error: None,
+            notice: None,
             read_failed: false,
             search_details: Default::default(),
             search_attention: Default::default(),

@@ -1,5 +1,5 @@
-use crate::controls::ControlFeedback;
 use super::*;
+use crate::controls::ControlFeedback;
 use gpui::ScrollHandle;
 
 pub(super) struct Navigation {
@@ -126,7 +126,13 @@ impl Settings {
                     .text_size(px(font))
                     .border_1()
                     .border_color(gpui::transparent_black())
-                    .map(|d| if selected { d.filled_feedback(rgb(0x46464c)) } else { d.control_feedback() })
+                    .map(|d| {
+                        if selected {
+                            d.filled_feedback(rgb(0x46464c))
+                        } else {
+                            d.control_feedback()
+                        }
+                    })
                     .focus(|s| s.border_color(rgb(0x55adff)))
                     .child(
                         gpui::svg()
@@ -176,10 +182,14 @@ impl Settings {
             .min_h_0()
             .overflow_y_scroll()
             .track_scroll(&self.navigation.body)
-            .px(px(24.))
+            .pl(px(24.))
+            .pr(px(34.))
             .pt(px(6.))
             .pb(px(28.))
             .child(inner);
+        if let Some(notice) = &self.notice {
+            body = body.child(note(notice.clone()));
+        }
         if let Some(e) = &self.error {
             body = body.child(note(e.clone()));
             if self.read_failed {
@@ -211,7 +221,16 @@ impl Settings {
                     )
                     .when(!narrow, |r| r.child(close())),
             )
-            .child(body)
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .child(body)
+                    .child(crate::controls::scrollbar(&self.navigation.body)),
+            )
     }
     pub(super) fn shortcuts(&self, cx: &App) -> Div {
         let mut groups = Vec::<(&str, Vec<(&'static str, String)>)>::new();
@@ -219,7 +238,9 @@ impl Settings {
             if groups.last().is_none_or(|g| g.0 != group) {
                 groups.push((group, Vec::new()));
             }
-            groups.last_mut().unwrap().1.push((label, keys));
+            if let Some((_, rows)) = groups.last_mut() {
+                rows.push((label, keys));
+            }
         }
         let render_group = |(name, bindings): (&str, Vec<(&'static str, String)>)| {
             let mut card = settings_card();
@@ -334,10 +355,12 @@ impl Settings {
                 col()
                     .items_start()
                     .gap(px(12.))
-                    .child(row().w_full().justify_center().child(
-                        settings_action("take-tour","Take the Tour")
-                            .on_click(cx.listener(|s, _, w, cx| s.take_tour(w, cx))),
-                    ))
+                    .child(
+                        row().w_full().justify_center().child(
+                            settings_action("take-tour", "Take the Tour")
+                                .on_click(cx.listener(|s, _, w, cx| s.take_tour(w, cx))),
+                        ),
+                    )
                     .child(
                         Button::new("icon-credits")
                             .ghost()
@@ -354,9 +377,18 @@ impl Settings {
                             })),
                     )
                     .when(self.icon_credits, |d| {
-                        d.child(note(
-                            "Fluent UI System Icons by Microsoft Corporation, licensed under MIT.",
-                        ))
+                        d.child(
+                            col().gap_2()
+                                .child(note("File type and folder icons come from vscode-icons by Roberto Huertas and contributors (MIT), adapted for inline rendering with simplified paths."))
+                                .child(row().gap_2()
+                                    .child(Button::new("vscode-icon-project").compact().ghost().label("vscode-icons")
+                                        .on_click(|_, _, cx| cx.open_url("https://github.com/vscode-icons/vscode-icons")))
+                                    .child(Button::new("vscode-icon-license").compact().ghost().label("MIT")
+                                        .on_click(|_, _, cx| cx.open_url("https://github.com/vscode-icons/vscode-icons/blob/master/LICENSE"))))
+                                .child(note("Connected Folder symbols come from Fluent UI System Icons by Microsoft (MIT)."))
+                                .child(note("Brand names and marks belong to their respective owners. Their use does not imply endorsement."))
+                                .child(note("The artwork licenses are separate from the MIT license for AmpleFile’s code. The icons come without warranties under their respective licenses.")),
+                        )
                     }),
             )
     }

@@ -46,7 +46,7 @@ pub(super) const ROWS: [Row; 3] = [
         setting: Setting::ShowFiles,
         label: "Show Files from Other Apps",
         key: "showFiles",
-        description: "When another app asks to show a file, open its folder in AmpleFile with the file selected.",
+        description: "When an app, such as your browser's downloads list, asks to show a file in its folder, AmpleFile opens the folder with the file selected, starting if it isn't running.",
     },
     Row {
         setting: Setting::OpenFolders,
@@ -63,44 +63,110 @@ pub(super) const ROWS: [Row; 3] = [
 ];
 
 impl Row {
+    pub fn disabled(&self, data: &serde_json::Value) -> bool {
+        matches!(self.setting, Setting::OpenFolders) && data["openFoldersAvailable"] == false
+    }
+
+    fn warning(&self, data: &serde_json::Value) -> bool {
+        self.disabled(data)
+            || (matches!(self.setting, Setting::ShowFiles)
+                && data["showFilesState"]
+                    .as_str()
+                    .is_some_and(|state| state == "Elsewhere" || state.starts_with("Unavailable")))
+    }
+
     pub fn detail(&self, data: &serde_json::Value) -> Option<String> {
         match self.setting {
             Setting::ShowFiles => {
-                data["showFilesState"]
-                    .as_str()
-                    .filter(|s| *s != "Off")
-                    .map(|s| {
-                        if s == "Ready" {
-                            "AmpleFile is answering.".into()
-                        } else {
-                            s.into()
-                        }
-                    })
+                let other = data["showFilesOther"].as_str();
+                let state = data["showFilesState"].as_str()?;
+                Some(match state {
+                    "Ready" => other.map_or_else(
+                        || "AmpleFile is answering.".into(),
+                        |name| format!("AmpleFile is answering. Turning this off gives them back to {name}."),
+                    ),
+                    "Waiting for the current file manager to close" => "Another file manager is answering for now. AmpleFile takes over when it closes.".into(),
+                    "Elsewhere" => "Set up for another copy of AmpleFile. Turn this on to use this copy.".into(),
+                    "Off" => other.map_or_else(|| "Off.".into(), |name| format!("Off: {name} shows them.")),
+                    _ => "AmpleFile can't answer right now.".into(),
+                })
+            }
+            Setting::OpenFolders if self.disabled(data) => {
+                Some("This desktop doesn't let AmpleFile change how folders open.".into())
             }
             Setting::OpenFolders if data[self.key] == true => {
                 let previous = data["previousFolderHandlerName"]
                     .as_str()
-                    .unwrap_or("your desktop’s default");
+                    .unwrap_or("your desktop's default");
                 Some(format!(
                     "Turning this off gives folders back to {previous}."
                 ))
             }
-            Setting::OpenFolders => Some(
-                data["folderHandlerName"]
-                    .as_str()
-                    .map(|name| format!("Folders open with {name} now."))
-                    .unwrap_or_else(|| {
-                        if data["folderHandler"].is_string() {
-                            "The desktop’s folder handler could not be identified.".into()
-                        } else {
-                            "No app is set to open folders now.".into()
-                        }
-                    }),
-            ),
-            Setting::FilePicker => Some("Changes take effect at your next sign-in.".into()),
+            Setting::OpenFolders => Some(data["folderHandlerName"].as_str().map_or_else(
+                || "No app is set to open folders now.".into(),
+                |name| format!("Folders open with {name} now."),
+            )),
+            Setting::FilePicker => None,
         }
     }
 }
+#[derive(Default)]
+pub(super) struct Feedback {
+    pub error: Option<(usize, String)>,
+    picker_changed: bool,
+}
+
+pub(super) fn change(
+    settings: &mut crate::settings::Settings,
+    index: usize,
+    enabled: bool,
+    cx: &mut Context<crate::settings::Settings>,
+) {
+    let Some(row) = ROWS.get(index) else { return };
+    if settings.busy || row.disabled(&settings.data) {
+        return;
+    }
+    let version = settings.version;
+    let setting = row.setting;
+    let manager = service(cx);
+    let work = cx.background_executor().spawn(async move {
+        let manager = match manager {
+            Ok(manager) => manager,
+            Err(error) => return (None, Some(error.to_string())),
+        };
+        match manager.set(setting, enabled) {
+            Ok(status) => (Some(status), None),
+            Err(error) => (manager.status().ok(), Some(error.to_string())),
+        }
+    });
+    settings.busy = true;
+    settings.notice = None;
+    settings.file_manager_feedback.error = None;
+    cx.spawn(async move |view, cx| {
+        let (status, error) = work.await;
+        let _ = view.update(cx, |s, cx| {
+            if s.version != version {
+                return;
+            }
+            s.busy = false;
+            if let Some(status) = status.and_then(|status| serde_json::to_value(status).ok()) {
+                s.data = status;
+            }
+            if let Some(error) = error {
+                s.file_manager_feedback.error = Some((index, error));
+            } else if matches!(setting, Setting::FilePicker) {
+                s.file_manager_feedback.picker_changed = true;
+            } else {
+                let state = if enabled { "on" } else { "off" };
+                s.notice = Some(format!("{}: {state}", ROWS[index].label));
+            }
+            cx.notify();
+        });
+    })
+    .detach();
+    cx.notify();
+}
+
 pub fn render(
     settings: &crate::settings::Settings,
     cx: &Context<crate::settings::Settings>,
@@ -120,10 +186,13 @@ pub fn render(
     let mut card = crate::settings::settings_card();
     for (index, row) in ROWS.iter().enumerate() {
         let label = row.label;
-        let setting = row.setting;
         let description = row.description;
         let enabled = settings.data[row.key] == true;
-        let detail = row.detail(&settings.data);
+        let detail = row.detail(&settings.data).or_else(|| {
+            (matches!(row.setting, Setting::FilePicker)
+                && settings.file_manager_feedback.picker_changed)
+                .then(|| "Your choice takes effect at your next sign-in.".into())
+        });
         let mut text = div()
             .flex()
             .flex_col()
@@ -134,7 +203,17 @@ pub fn render(
             .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(label))
             .child(crate::settings::note(description));
         if let Some(d) = detail {
-            text = text.child(crate::settings::note(d));
+            let warning = row.warning(&settings.data);
+            text = text.child(crate::settings::note(d).when(warning, |line| {
+                line.text_color(crate::appearance::rgb(0xffa39f))
+            }));
+        }
+        if let Some((failed, error)) = &settings.file_manager_feedback.error
+            && *failed == index
+        {
+            text = text.child(
+                crate::settings::note(error.clone()).text_color(crate::appearance::rgb(0xffa39f)),
+            );
         }
         card = card.child(
             div()
@@ -151,11 +230,8 @@ pub fn render(
                     )
                     .w(px(120.))
                     .flex_shrink_0()
-                    .disabled(settings.busy)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let manager = service(cx);
-                        this.change(move |_| manager?.set(setting, !enabled).map(|_| ()), cx)
-                    })),
+                    .disabled(settings.busy || row.disabled(&settings.data))
+                    .on_click(cx.listener(move |this, _, _, cx| change(this, index, !enabled, cx))),
                 ),
         );
     }

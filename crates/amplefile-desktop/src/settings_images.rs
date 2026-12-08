@@ -207,9 +207,19 @@ impl Settings {
             if editing {
                 let changed = saved != self.images.configured_on_edit;
                 if changed {
+                    let provider = id.clone();
                     provider_row = provider_row.child(
-                        note("This key changed in another window.")
-                            .text_size(px(crate::appearance::text_size() - 1.)),
+                        row()
+                            .child(note("Image keys changed in another window."))
+                            .child(
+                                Button::new(("reload-image-key", i))
+                                    .compact()
+                                    .label("Reload")
+                                    .on_click(cx.listener(move |s, _, w, cx| {
+                                        s.edit_image_key(Some(provider.clone()), w, cx);
+                                        s.load(Page::Providers, true, cx);
+                                    })),
+                            ),
                     );
                 }
                 provider_row = provider_row
@@ -269,7 +279,9 @@ impl Settings {
                                 .primary()
                                 .label("Save Key")
                                 .disabled(
-                                    disabled || self.images.key.read(cx).value().trim().is_empty(),
+                                    disabled
+                                        || changed
+                                        || self.images.key.read(cx).value().trim().is_empty(),
                                 )
                                 .on_click(cx.listener(move |s, _, w, cx| {
                                     s.save_image_key(save.clone(), false, w, cx)

@@ -30,7 +30,9 @@ pub enum Setting {
 pub struct Status {
     pub show_files: bool,
     pub show_files_state: String,
+    pub show_files_other: Option<String>,
     pub open_folders: bool,
+    pub open_folders_available: bool,
     pub folder_handler: Option<String>,
     pub folder_handler_name: Option<String>,
     pub previous_folder_handler_name: Option<String>,
@@ -110,6 +112,18 @@ impl LinuxFileManager {
     }
     pub fn status(&self) -> io::Result<Status> {
         let on = self.show_on()?;
+        let activation = config::read(&self.activation(), 128 * 1024)?
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
+        let owned = activation.as_deref().is_some_and(|body| body.starts_with(MARK));
+        let other = activation.as_deref().and_then(|body| {
+            if owned {
+                let encoded = body.lines().find_map(|line| line.strip_prefix("# amplefile-replaced: "))?;
+                let bytes = STANDARD.decode(encoded.trim()).ok()?;
+                service_program(&String::from_utf8_lossy(&bytes))
+            } else {
+                service_program(body)
+            }
+        }).or_else(|| self.0.paths.system_file_manager());
         let show_files_state = if on {
             match self.connect() {
                 Err(e) => format!("Unavailable: {e}"),
@@ -122,6 +136,8 @@ impl LinuxFileManager {
                     }
                 }
             }
+        } else if owned {
+            "Elsewhere".into()
         } else {
             "Off".into()
         };
@@ -142,7 +158,9 @@ impl LinuxFileManager {
         Ok(Status {
             show_files: on,
             show_files_state,
+            show_files_other: other,
             open_folders,
+            open_folders_available: open_folders || self.0.paths.can_open_folders(),
             folder_handler_name,
             previous_folder_handler_name,
             folder_handler: handler,
@@ -193,4 +211,22 @@ impl LinuxFileManager {
         }
         self.status()
     }
+}
+
+fn service_program(body: &str) -> Option<String> {
+    let exec = config::setting(body, "D-BUS Service", "Exec")?;
+    let program = match exec.chars().next() {
+        Some(quote @ ('\'' | '"')) => exec[1..].split_once(quote)?.0,
+        _ => exec.split_ascii_whitespace().next()?,
+    };
+    let name = Path::new(program).file_name()?.to_str()?;
+    Some(match name {
+        "nautilus" => "Files",
+        "dolphin" => "Dolphin",
+        "thunar" => "Thunar",
+        "nemo" => "Nemo",
+        "pcmanfm" => "PCManFM",
+        "caja" => "Caja",
+        name => name,
+    }.to_owned())
 }
