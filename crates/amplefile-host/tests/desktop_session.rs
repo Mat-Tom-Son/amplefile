@@ -2868,3 +2868,40 @@ fn plain_copy_and_system_trash_actions_leave_the_act_journals_untouched() -> io:
     assert_eq!(journals(), initial);
     Ok(())
 }
+
+#[test]
+fn a_three_row_delete_has_one_restore_point_for_all_three_originals() -> io::Result<()> {
+    let scratch = tempfile::tempdir()?;
+    let state = scratch.path().join("profile");
+    let home = scratch.path().join("home");
+    let project = home.join("Project");
+    fs::create_dir_all(&project)?;
+    let folder = amplefile_core::Registry::connect(&state, &project)?;
+    let paths = ["one", "two", "three"].map(|name| project.join(name));
+    for path in &paths {
+        fs::write(path, path.file_name().unwrap().as_encoded_bytes())?;
+    }
+    let (_session, window, _) = start(&state, &home, &home.join("data"))?;
+    let deleted = window.window_action(WindowAction::Trash {
+        paths: paths.to_vec(),
+    })?;
+    assert!(paths.iter().all(|path| !path.exists()));
+    let checkpoints = amplefile_core::list_checkpoints(&state, &project)?;
+    assert_eq!(checkpoints.len(), 1);
+    let id = &checkpoints[0].checkpoint_id;
+    let rows = deleted["recoveries"].as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    assert!(rows.iter().all(|row| row["safetyCheckpointId"] == *id));
+    window.window_action(WindowAction::RestoreHistory {
+        folder: folder.id,
+        version: id.clone(),
+        path: None,
+    })?;
+    for path in &paths {
+        assert_eq!(
+            fs::read(path)?,
+            path.file_name().unwrap().as_encoded_bytes()
+        );
+    }
+    Ok(())
+}

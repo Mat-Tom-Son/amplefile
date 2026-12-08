@@ -222,18 +222,15 @@ impl Server {
         &self,
         folder: &ConnectedFolder,
         entry: &Entry,
+        delete: &mut dyn FnMut(&str) -> io::Result<amplefile_core::DeletedEntry>,
     ) -> io::Result<Value> {
         let receipt = uuid::Uuid::new_v4();
-        self.perform(receipt, "files.delete", crate::Surface::MainWindow, || {
+        self.perform(receipt, "files.delete", Surface::MainWindow, || {
             entry.check()?;
-            let result = amplefile_core::delete_entry(
-                &self.root,
-                folder,
-                relative(folder, &entry.path)?,
-                &receipt.to_string(),
-            )?;
+            let result = delete(&receipt.to_string())?;
             Ok(json!({
                 "connectedFolderId": folder.id,
+                "deleted": result.deleted,
                 "recovery": result.recovery,
                 "safetyCheckpointId": result.safety_checkpoint_id,
                 "path": result.path,
@@ -241,6 +238,92 @@ impl Server {
             }))
         })
         .into_result()
+    }
+
+    fn trash_selection(&self, registry: &Registry, paths: &[PathBuf]) -> io::Result<Value> {
+        let entries = selection(paths)?;
+        let mut groups: Vec<(Option<&ConnectedFolder>, Vec<Entry>)> = Vec::new();
+        let mut scopes = Vec::new();
+        for (written, entry) in paths.iter().zip(entries) {
+            self.check_written_path(registry, written, &entry.path, true)?;
+            entry.check()?;
+            let owner = self.window_scope(registry, &entry.path, true)?;
+            if let Some(folder) = owner {
+                if let Some((_, group)) = groups
+                    .iter_mut()
+                    .find(|(f, _)| f.is_some_and(|f| f.id == folder.id))
+                {
+                    group.push(entry);
+                    continue;
+                }
+                self.assert_settled_to_delete(folder)?;
+                scopes.push(folder.id.clone());
+            }
+            groups.push((owner, vec![entry]));
+        }
+        self.automations.while_folders_idle(&scopes, || {
+            let mut trashed = Vec::new();
+            let mut recoveries = Vec::new();
+            for (owner, entries) in groups {
+                let paths = entries.iter().map(|entry| entry.path.as_path());
+                let effect = if let Some(folder) = owner {
+                    let relatives = paths
+                        .map(|path| folder.relative_path(path).map(Path::to_owned))
+                        .collect::<io::Result<Vec<_>>>()?;
+                    let mut next = entries.iter();
+                    let result = amplefile_core::delete_selection(
+                        &self.root,
+                        folder,
+                        &relatives,
+                        |_, delete| {
+                            let entry = next
+                                .next()
+                                .ok_or_else(|| invalid("Missing selected item."))?;
+                            self.delete_connected_folder_row(folder, entry, delete)
+                        },
+                    );
+                    match result {
+                        Ok(result) => {
+                            for (entry, row) in entries.iter().zip(result.rows) {
+                                if row["deleted"] == true {
+                                    trashed.push(entry.path.clone());
+                                }
+                                recoveries.push(row);
+                            }
+                            result
+                                .failure
+                                .map(|(path, error)| (folder.root.join(path), error))
+                        }
+                        Err(error) => Some((entries[0].path.clone(), error)),
+                    }
+                } else {
+                    let entry = &entries[0];
+                    #[cfg(target_os = "linux")]
+                    let result = system_trash::put_with_id(entry)
+                        .map(|id| Some(json!({"trashId":id,"path":entry.path})));
+                    #[cfg(target_os = "macos")]
+                    let result = system_trash::put(entry).map(|_| None);
+                    match result {
+                        Ok(record) => {
+                            trashed.push(entry.path.clone());
+                            recoveries.extend(record);
+                            None
+                        }
+                        Err(error) => Some((entry.path.clone(), error)),
+                    }
+                };
+                if let Some((path, error)) = effect {
+                    if trashed.is_empty() && recoveries.is_empty() {
+                        return Err(error);
+                    }
+                    return Ok(json!({
+                        "trashed": trashed, "recoveries": recoveries, "partial": true,
+                        "failedPath": path, "error": error.to_string(),
+                    }));
+                }
+            }
+            Ok(json!({"trashed":trashed,"recoveries":recoveries,"partial":false}))
+        })
     }
 
     pub(super) fn window_scope<'a>(
@@ -595,57 +678,7 @@ impl Server {
                     amplefile_core::review_transfer(&self.root, &sources, &destination, cut)?;
                 self.apply_transfer(receipt, &reg, &review, Default::default())
             }
-            WindowAction::Trash { paths } => {
-                let entries = selection(&paths)?;
-                for (written, entry) in paths.iter().zip(&entries) {
-                    self.check_written_path(&reg, written, &entry.path, true)?;
-                }
-                let mut scopes = Vec::new();
-                for e in &entries {
-                    if let Some(f) = self.window_scope(&reg, &e.path, true)? {
-                        self.assert_settled_to_delete(f)?;
-                        scopes.push(f.id.clone());
-                    }
-                }
-                self.automations.while_folders_idle(&scopes, || {
-                    let mut trashed = Vec::new();
-                    let mut recovery = Vec::new();
-                    for entry in entries {
-                        let effect = if let Some(f) = self.window_scope(&reg, &entry.path, true)? {
-                            self.delete_connected_folder_row(f, &entry).map(Some)
-                        } else {
-                            #[cfg(target_os = "linux")]
-                            {
-                                system_trash::put_with_id(&entry)
-                                    .map(|id| Some(json!({"trashId":id,"path":entry.path})))
-                            }
-                            #[cfg(target_os = "macos")]
-                            {
-                                system_trash::put(&entry).map(|_| None)
-                            }
-                        };
-                        match effect {
-                            Ok(undo) => {
-                                trashed.push(entry.path);
-                                if let Some(record) = undo {
-                                    recovery.push(record);
-                                }
-                            }
-                            Err(error) if !trashed.is_empty() => {
-                                return Ok(json!({
-                                    "trashed": trashed,
-                                    "recoveries": recovery,
-                                    "partial": true,
-                                    "failedPath": entry.path,
-                                    "error": error.to_string()
-                                }));
-                            }
-                            Err(error) => return Err(error),
-                        }
-                    }
-                    Ok(json!({"trashed":trashed,"recoveries":recovery,"partial":false}))
-                })
-            }
+            WindowAction::Trash { paths } => self.trash_selection(&reg, &paths),
             WindowAction::EmptyTrash { .. } => {
                 self.purge_trash(receipt, system_trash::PurgeSelection::Empty)
             }

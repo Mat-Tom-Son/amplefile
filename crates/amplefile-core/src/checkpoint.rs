@@ -212,11 +212,11 @@ pub use restore::{
 #[path = "recovery.rs"]
 mod recovery;
 pub use recovery::{
-    DeletedEntry, MoveParents, RecentlyDeletedListing, RecoveryMove, RestoredEntry, RetentionPurge,
-    delete_agent_chat, delete_chat, delete_entry, delete_recently_deleted, list_recently_deleted,
-    move_recovery_payload, purge_expired_recently_deleted, recreate_move_parents,
-    restore_deleted_file_checkpoint, restore_recently_deleted, set_recently_deleted_retention,
-    with_put_back_checkpoint,
+    DeletedEntry, DeletedSelection, MoveParents, RecentlyDeletedListing, RecoveryMove,
+    RestoredEntry, RetentionPurge, delete_agent_chat, delete_chat, delete_entry,
+    delete_recently_deleted, delete_selection, list_recently_deleted, move_recovery_payload,
+    purge_expired_recently_deleted, recreate_move_parents, restore_deleted_file_checkpoint,
+    restore_recently_deleted, set_recently_deleted_retention, with_put_back_checkpoint,
 };
 
 #[cfg(target_os = "linux")]

@@ -130,7 +130,7 @@ deletes. The Host suite passed its row-receipt, delete and restore checks.
 | BE-DOM-041 | Per-item receipts | The Host Cut fixture checks three separate departures including an error for the original the filesystem refused to release. |
 | BE-DOM-050 | Partial | Window dispatch still admits a batch act for plain copies and Trash reads. |
 | BE-DOM-044 | Closed for window rename and transfer | [The fuse2fs fixture](noreplace-mount.sh) first checks that renameat2 rejects RENAME_NOREPLACE, then exercises a file rename, an occupied name, a folder move, and staged copy publication on that mount. |
-| BE-DOM-049 | Partial | Per-row receipts exist. A shared pre-delete restore point for the selection remains. |
+| BE-DOM-049 | Shared restore point | The Host IPC fixture deletes three rows, verifies that they point to one restore point, and restores their original bytes in one action. |
 | BE-DOM-055 | Partial | `db781993`, `d94d59f0`. The Host suite checks operation-specific refusals during a Worker turn. Job and Automation refusals still need the kernel's individual blocker text. |
 | BE-DOM-061 | Partial | Ordinary copy still transfers supported extended attributes. Cross-volume release continues to verify the landed copy. |
 | BE-DOM-084 | Partial | History restore has an effectful safety plan. The read-only preview projection remains. |
