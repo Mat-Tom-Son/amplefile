@@ -156,8 +156,11 @@ def window_deletions(cli, work, profile, folder, scope, start_worker):
     notes = folder / "notes.txt"
     large, link = folder / "z-large.txt", folder / "z-link"
     large_size = 101 * 1024 * 1024
+    inbox.chmod(0o755)
     notes.chmod(0o644)
-    (inbox / "outline.md").write_text("Recover this outline.\n")
+    outline = inbox / "outline.md"
+    outline.write_text("Recover this outline.\n")
+    outline.chmod(0o644)
     with large.open("wb") as file:
         file.write(b"Keep these bytes.\n")
         file.truncate(large_size)
