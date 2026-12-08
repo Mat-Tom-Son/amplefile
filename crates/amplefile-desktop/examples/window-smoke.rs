@@ -944,6 +944,16 @@ fn scenario(evidence: &Path) -> Result<()> {
         || sample.join("Renamed Folder").is_dir() && !sample.join("Test Folder").exists(),
         "Rename",
     )?;
+    // The host commits the rename before the window closes its sheet and
+    // restores the file-list focus. Wait for that UI transition before Ctrl+F.
+    #[cfg(target_os = "linux")]
+    {
+        let renamed = accessibility.find(atspi::Role::ListItem, "Renamed Folder")?;
+        wait_until(
+            || renamed.is_selected(&accessibility.bus).unwrap_or(false),
+            "the renamed folder selected after its sheet closes",
+        )?;
+    }
     xd(&["key", "ctrl+f"])?;
     #[cfg(target_os = "linux")]
     accessibility.find(atspi::Role::Entry, "Search ThinkPad-Desktop")?;
