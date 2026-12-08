@@ -43,6 +43,16 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new(&format!("{cmd}-backspace"), TrashFiles, Some("Files")),
         KeyBinding::new("delete", crate::trash::DeleteFromTrash, Some("Trash")),
         KeyBinding::new(
+            "enter",
+            gpui_component::input::Enter { secondary: false },
+            Some("InlineRename > Input"),
+        ),
+        KeyBinding::new(
+            "escape",
+            gpui_component::input::Escape,
+            Some("InlineRename > Input"),
+        ),
+        KeyBinding::new(
             &format!("{cmd}-backspace"),
             crate::trash::DeleteFromTrash,
             Some("Trash"),
@@ -283,6 +293,7 @@ impl FileManager {
         Some(
             div()
                 .id("inline-rename")
+                .key_context("InlineRename")
                 .min_w_0()
                 .flex_1()
                 .child(form.clone())
@@ -306,6 +317,13 @@ impl FileManager {
                 ))
                 .into_any_element(),
         )
+    }
+
+    pub(super) fn inline_name_focused(&self, window: &Window, cx: &App) -> bool {
+        self.edits.form.as_ref().is_some_and(|form| {
+            let form = form.read(cx);
+            form.inline && form.input.read(cx).focus_handle(cx).is_focused(window)
+        })
     }
 
     fn submit_name(&mut self, w: &mut Window, cx: &mut Context<Self>) {

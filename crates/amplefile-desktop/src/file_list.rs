@@ -487,7 +487,7 @@ impl FileManager {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, w, cx| {
                 let key = &event.keystroke;
-                if this.special.is_some() {
+                if this.special.is_some() || this.inline_name_focused(w, cx) {
                     return;
                 }
                 if !key.modifiers.modified()
