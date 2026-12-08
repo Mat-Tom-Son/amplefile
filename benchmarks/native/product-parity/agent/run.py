@@ -128,6 +128,8 @@ def main():
                 while todo and visited < 1000:
                     node = todo.pop()
                     visited += 1
+                    if node.get_role() == Atspi.Role.APPLICATION:
+                        node.clear_cache()
                     if node.get_name() == label and (not actionable or node.get_action_iface() is not None):
                         return node
                     todo.extend(child for i in range(node.get_child_count())
@@ -347,7 +349,11 @@ def main():
             activate("Rename")
             time.sleep(.15)
             x11.key("Control_L+a", "BackSpace")
-            until(lambda: not find_accessible("Save"), "Save disabled with an empty title")
+            def save_disabled():
+                save = find_accessible("Save")
+                return save is None or not save.get_state_set().contains(Atspi.StateType.SENSITIVE)
+
+            until(save_disabled, "Save disabled with an empty title")
             x11.key("Return")
             assert text_value("Chat Title") == ""
             assert popover_receipt("agent.chat.rename", "conversation-shopping") is None
@@ -413,9 +419,12 @@ def main():
             # Start the source before focusing the Agent so it cannot dismiss it.
             reference = folder / "Attachment fixture.txt"
             reference.write_text("This file remains in its original folder.\n")
+            reference_folder = folder / "Attachment folder"
+            reference_folder.mkdir()
             with (scratch / "drag-source.log").open("w") as log:
                 drag_source = subprocess.Popen([
-                    sys.executable, str(Path(__file__).with_name("drag-source.py")), str(reference),
+                    sys.executable, str(Path(__file__).with_name("drag-source.py")),
+                    str(reference), str(reference_folder),
                 ], env=env, stdout=log, stderr=log)
             source = until(lambda: x11.client("Agent Drop Fixture", (100, 40)), "the Xdnd source")
             if not agent_window():
@@ -438,6 +447,8 @@ def main():
             x11.move(frame.x + 130, frame.y + 245)
             time.sleep(.35)
             capture(window, "drop-overlay")
+            assert accessible("Drop to Add. Files, folders, or links").get_role_name() == "status bar"
+            checks["accessibleDropOverlay"] = True
             if options.ocr:
                 words = " ".join(word[0] for word in ocr("drop-overlay"))
                 assert "Drop to Add" in words and "Files, folders, or links" in words, words
@@ -445,8 +456,11 @@ def main():
             x11.mouse(x11.display, 1, 0, 0)
             x11.sync(x11.display, 0)
             activate("Remove Attachment fixture.txt")
+            activate("Remove Attachment folder")
+            assert reference_folder.is_dir()
             assert reference.read_text() == "This file remains in its original folder.\n"
             checks["fileDroppedAsReference"] = True
+            checks["folderDroppedAsReference"] = True
             x11.type("@res")
             time.sleep(.35)
             capture(window, "worker-mention")
