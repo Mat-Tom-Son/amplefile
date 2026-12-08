@@ -19,7 +19,9 @@ results and one-time delivery follow the [collaboration contract](collaboration-
 The Rust preview includes the starting `amplefileCall` UUID in the turn.
 Increase its final six digits for each new call. Retry the same tool and
 arguments with the same UUID to recover its original result, including after
-reconnecting to the tool server.
+reconnecting to the tool server. For large read results and screenshot reads,
+use a new call number to get a fresh result. Actions retain their original
+result for replay.
 
 After compaction, `chat_children` (CLI `chat children --connected-folder <id>
 --task <own-task-id> --json`) recovers the caller's delegated task handles so

@@ -69,7 +69,8 @@ for line in sys.stdin:
             replay = mcp(700, params)
             assert not replay["isError"], replay
             assert replay["structuredContent"]["taskId"] == call, replay
-            assert replay == mcp(701, params)
+            reordered = dict(reversed(tuple(params["arguments"].items())))
+            assert replay == mcp(701, {"name": "chat_handoff", "arguments": reordered})
             params["arguments"]["message"] = "Attempt another handoff with the same call"
             conflict = mcp(702, params)
             assert conflict["isError"], conflict
