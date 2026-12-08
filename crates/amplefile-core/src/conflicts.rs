@@ -600,10 +600,9 @@ impl Staged {
         } else if cut {
             stage.preserve = true;
             match transfer::move_witnessed(
-                &src.dir,
-                &src.name,
-                &stage.dir,
-                c"item",
+                state,
+                (&src.dir, &src.name),
+                (&stage.dir, c"item"),
                 check,
                 || {
                     src.check()?;
@@ -691,10 +690,18 @@ impl Staged {
                 }
                 Ok(())
             };
-            let back = move_checked(&self.stage.dir, c"item", &src.dir, &src.name, check, || {
-                src.check()?;
-                dest.check()
-            })?;
+            let back = move_checked(
+                state,
+                &self.stage.dir,
+                c"item",
+                &src.dir,
+                &src.name,
+                check,
+                || {
+                    src.check()?;
+                    dest.check()
+                },
+            )?;
             if !back.original_removed {
                 return Err(invalid("The staged copy is still needed."));
             }
@@ -1216,7 +1223,7 @@ fn execute(
                     to.check()?;
                     u.source_pin.same_entry(&source.dir, &source.name)?;
                     let name = CString::new(available.as_str())?;
-                    match rename_exclusive(&source.dir, &source.name, &to.dir, &name, || {
+                    match rename_exclusive(state, &source.dir, &source.name, &to.dir, &name, || {
                         source.check()?;
                         to.check()?;
                         u.source_pin.same_entry(&source.dir, &source.name)

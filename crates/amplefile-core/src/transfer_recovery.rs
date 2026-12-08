@@ -194,7 +194,7 @@ fn recover(
             }
             Ok(())
         };
-        let restored = move_checked(parent, item, &src.dir, &free_c, before, check)?;
+        let restored = move_checked(state, parent, item, &src.dir, &free_c, before, check)?;
         if !restored.original_removed {
             return Err(invalid(
                 "The complete staged material was retained for recovery.",

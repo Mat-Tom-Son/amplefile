@@ -1014,6 +1014,7 @@ fn relocate(
         check_parent(&scope, &destination, to, &folder.id)
     };
     let action = move_checked(
+        state,
         &dir,
         &old,
         &destination,

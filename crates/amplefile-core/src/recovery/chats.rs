@@ -99,6 +99,7 @@ fn delete_chat_at(
 }
 
 pub(super) fn restore_chat_payload(
+    state: &Path,
     entries: &OwnedFd,
     id: &str,
     initial: &Value,
@@ -129,7 +130,7 @@ pub(super) fn restore_chat_payload(
         Ok(())
     };
     verify()?;
-    let transfer = move_checked(&payload, &name, &parent, &name, verify, || Ok(()))?;
+    let transfer = move_checked(state, &payload, &name, &parent, &name, verify, || Ok(()))?;
     if transfer.original_removed {
         fs::fsync(&parent)?;
         fs::unlinkat(&dir, "payload", AtFlags::REMOVEDIR)?;

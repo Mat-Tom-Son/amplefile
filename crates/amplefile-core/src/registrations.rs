@@ -124,6 +124,9 @@ fn recover_rename(state: &Path, lease: &OwnedFd) -> io::Result<()> {
 }
 pub fn recover_folder_edits(state: &Path) -> io::Result<()> {
     let lease = locked(state)?;
+    if let Err(error) = crate::checkpoint::exclusive_rename::recover(state) {
+        eprintln!("AmpleFile could not recover rename placeholders: {error}");
+    }
     for folder in registry_data(state)?.1.connected_folders {
         if let Err(error) = crate::checkpoint::restore_recovery::recover(state, &lease, &folder) {
             eprintln!("AmpleFile could not recover an interrupted History restore: {error}");

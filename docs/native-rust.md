@@ -396,6 +396,17 @@ Deleting a file or folder from a Connected Folder uses History when it captured 
 
 Renaming or moving a file within its Connected Folder works while a Worker turn is running. The rename and the command-line move leave a restore point. A move that takes an item out of the Connected Folder waits for its work to settle.
 
+Linux uses atomic no-replace rename where available. If the Linux NFS
+client rejects that operation on a single mount, AmpleFile claims an
+empty destination, records its identity, and checks the claim before
+plain rename. Another process can still substitute the name between the
+last check and the rename. For a folder, another process can also race
+the creation and the first identity read. Other filesystems must support
+the atomic operation. A crash can leave the empty placeholder behind.
+Startup checks the saved parent and placeholder identities and removes an
+unchanged empty claim. A crash before the identity record is durable
+leaves an unrecorded placeholder for the person to inspect.
+
 Full History restores stage in machine-local History when it shares the
 Connected Folder’s mount. When History lives on another mount, the preview
 uses a private stage inside the Connected Folder so rollback can rename the

@@ -279,7 +279,7 @@ fn safety(scope: &Scope, history: &OwnedFd, cp: &Checkpoint) -> io::Result<Affec
     })
 }
 
-fn scoped_move(scope: &Scope, from: &str, to: &str) -> io::Result<Option<Vec<u8>>> {
+fn scoped_move(state: &Path, scope: &Scope, from: &str, to: &str) -> io::Result<Option<Vec<u8>>> {
     let (a, old) = scope.parent(Path::new(from))?;
     let (b, new) = scope.parent(Path::new(to))?;
     let locations = || {
@@ -290,6 +290,7 @@ fn scoped_move(scope: &Scope, from: &str, to: &str) -> io::Result<Option<Vec<u8>
     let old = CString::new(old).map_err(io::Error::other)?;
     let new = CString::new(new).map_err(io::Error::other)?;
     let result = entries::move_checked(
+        state,
         &a,
         &old,
         &b,
@@ -333,6 +334,7 @@ enum Effect {
     },
 }
 struct Changes<'a> {
+    state: &'a Path,
     scope: &'a Scope,
     stage: Stage,
     effects: Vec<Effect>,
@@ -443,7 +445,8 @@ impl Changes<'_> {
                 .parent()
                 .ok_or_else(|| invalid("Invalid restore destination."))?,
         )?;
-        let expected = scoped_move(self.scope, from, to)?.unwrap_or_else(|| stamp.to_vec());
+        let expected =
+            scoped_move(self.state, self.scope, from, to)?.unwrap_or_else(|| stamp.to_vec());
         self.effects.push(Effect::Moved {
             from: from.into(),
             to: to.into(),
@@ -466,7 +469,7 @@ impl Changes<'_> {
                     if current_stamp(self.scope, to)? != *stamp {
                         return Err(invalid("A moved item changed during rollback."));
                     }
-                    scoped_move(self.scope, to, from)?;
+                    scoped_move(self.state, self.scope, to, from)?;
                 }
                 Effect::Withdrawn { path, slot, .. } => {
                     let (dir, name) = self.scope.parent(Path::new(path))?;
@@ -895,6 +898,7 @@ fn apply_checkpoint(
     };
     super::restore_recovery::mark(&stage, &scope.id)?;
     let mut changes = Changes {
+        state,
         scope,
         stage,
         effects: vec![],

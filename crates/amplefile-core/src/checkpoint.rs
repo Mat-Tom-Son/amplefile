@@ -174,7 +174,7 @@ mod ignore_rules;
 use ignore_rules::{IgnoreRules, read_patterns};
 pub use ignore_rules::{IgnoreUpdate, set_ignored};
 
-mod exclusive_rename;
+pub(crate) mod exclusive_rename;
 use exclusive_rename::rename_exclusive;
 
 mod file_versions;

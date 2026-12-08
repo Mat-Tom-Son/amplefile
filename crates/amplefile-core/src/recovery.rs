@@ -433,6 +433,7 @@ fn keep_in_recently_deleted(
     let transfer = (|| {
         atomic_json(&dir, "manifest.json", &manifest, false)?;
         move_checked(
+            state,
             src.parent,
             &name,
             &payload,
@@ -847,8 +848,9 @@ pub fn restore_recently_deleted(state: &Path, id: &str) -> io::Result<RestoredEn
     let registry = Registry::load(state)?;
     if restoring_chat && agent_chat_entry(&initial) {
         fs::flock(&store, FlockOperation::LockExclusive)?;
-        let retained =
-            restore_chat_payload(&entries, id, &initial, || agent_chat_directory(state, true))?;
+        let retained = restore_chat_payload(state, &entries, id, &initial, || {
+            agent_chat_directory(state, true)
+        })?;
         return Ok(RestoredEntry {
             entry: view(&initial, &registry),
             restored: json!({
@@ -862,7 +864,8 @@ pub fn restore_recently_deleted(state: &Path, id: &str) -> io::Result<RestoredEn
     fs::flock(&history, FlockOperation::LockExclusive)?;
     fs::flock(&store, FlockOperation::LockExclusive)?;
     if restoring_chat {
-        let retained = restore_chat_payload(&entries, id, &initial, || chat_directory(&scope))?;
+        let retained =
+            restore_chat_payload(state, &entries, id, &initial, || chat_directory(&scope))?;
         return Ok(RestoredEntry {
             entry: view(&initial, &registry),
             restored: json!({
@@ -947,6 +950,7 @@ pub fn restore_recently_deleted(state: &Path, id: &str) -> io::Result<RestoredEn
         Ok(())
     };
     let transfer = move_checked(
+        state,
         &payload,
         &leaf,
         &parent,
@@ -1084,6 +1088,7 @@ pub struct RecoveryMove {
     pub note: Option<String>,
 }
 pub fn move_recovery_payload(
+    state: &Path,
     src: &OwnedFd,
     name: &std::ffi::CStr,
     dst: &OwnedFd,
@@ -1091,7 +1096,7 @@ pub fn move_recovery_payload(
     check: &dyn Fn() -> io::Result<()>,
     locations: &dyn Fn() -> io::Result<()>,
 ) -> io::Result<RecoveryMove> {
-    let moved = move_checked(src, name, dst, target, check, locations)?;
+    let moved = move_checked(state, src, name, dst, target, check, locations)?;
     Ok(RecoveryMove {
         original_removed: moved.original_removed,
         partly_removed: moved.partly_removed,

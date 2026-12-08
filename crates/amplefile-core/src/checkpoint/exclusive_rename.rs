@@ -3,9 +3,22 @@
 use rustix::fs::{self, RenameFlags};
 #[cfg(target_os = "linux")]
 use rustix::fs::{AtFlags, FileType, Mode, OFlags};
-use std::{ffi::CStr, io, os::fd::OwnedFd};
+use std::{ffi::CStr, io, os::fd::OwnedFd, path::Path};
+
+#[cfg(target_os = "linux")]
+#[path = "exclusive_rename/claims.rs"]
+mod claims;
+
+pub(crate) fn recover(state: &Path) -> io::Result<()> {
+    #[cfg(target_os = "linux")]
+    claims::recover(state)?;
+    #[cfg(not(target_os = "linux"))]
+    let _ = state;
+    Ok(())
+}
 
 pub(super) fn rename_exclusive(
+    state: &Path,
     src: &OwnedFd,
     source: &CStr,
     dst: &OwnedFd,
@@ -13,13 +26,14 @@ pub(super) fn rename_exclusive(
     recheck: impl FnOnce() -> io::Result<()>,
 ) -> io::Result<()> {
     #[cfg(not(target_os = "linux"))]
-    let _ = recheck;
+    let _ = (state, recheck);
     match fs::renameat_with(src, source, dst, dest, RenameFlags::NOREPLACE) {
         #[cfg(target_os = "linux")]
-        Err(rustix::io::Errno::INVAL | rustix::io::Errno::OPNOTSUPP | rustix::io::Errno::NOSYS)
-            if crate::portable::same_mount(src, dst)? =>
+        Err(rustix::io::Errno::INVAL | rustix::io::Errno::OPNOTSUPP)
+            if fs::fstatfs(dst)?.f_type == fs::NFS_SUPER_MAGIC
+                && crate::portable::same_mount(src, dst)? =>
         {
-            rename_with_claim(src, source, dst, dest, recheck)
+            rename_with_claim(state, src, source, dst, dest, recheck)
         }
         result => result.map_err(Into::into),
     }
@@ -27,6 +41,7 @@ pub(super) fn rename_exclusive(
 
 #[cfg(target_os = "linux")]
 fn rename_with_claim(
+    state: &Path,
     src: &OwnedFd,
     source: &CStr,
     dst: &OwnedFd,
@@ -35,9 +50,10 @@ fn rename_with_claim(
 ) -> io::Result<()> {
     let before = fs::statat(src, source, AtFlags::SYMLINK_NOFOLLOW)?;
     let folder = FileType::from_raw_mode(before.st_mode) == FileType::Directory;
-    let claim = if folder {
+    let log = claims::Log::open(state, dst)?;
+    let proof = if folder {
         fs::mkdirat(dst, dest, Mode::from_raw_mode(0o700))?;
-        fs::statat(dst, dest, AtFlags::SYMLINK_NOFOLLOW)?
+        claims::Proof::read(dst, dest, AtFlags::SYMLINK_NOFOLLOW)?
     } else {
         let file = fs::openat(
             dst,
@@ -45,35 +61,31 @@ fn rename_with_claim(
             OFlags::CREATE | OFlags::EXCL | OFlags::WRONLY | OFlags::CLOEXEC,
             Mode::from_raw_mode(0o600),
         )?;
-        fs::fstat(&file)?
-    };
-    let same = |dir, name, expected: &fs::Stat| {
-        fs::statat(dir, name, AtFlags::SYMLINK_NOFOLLOW)
-            .is_ok_and(|stat| stat.st_dev == expected.st_dev && stat.st_ino == expected.st_ino)
+        claims::Proof::read(&file, c"", AtFlags::EMPTY_PATH)?
     };
     let result = (|| {
+        log.record(dst, dest, &proof)?;
         recheck()?;
-        if !same(src, source, &before) {
+        if !fs::statat(src, source, AtFlags::SYMLINK_NOFOLLOW)
+            .is_ok_and(|current| (current.st_dev, current.st_ino) == (before.st_dev, before.st_ino))
+        {
             return Err(io::Error::other(
                 "The item changed while it was moving. Check both locations before trying again.",
             ));
         }
-        if !same(dst, dest, &claim) {
+        if !proof.matches(dst, dest)? {
             return Err(io::Error::new(
                 io::ErrorKind::AlreadyExists,
                 "The destination changed. Choose a new name and try again.",
             ));
         }
+        // Linux NFS has no atomic no-replace rename. A process that swaps
+        // the name after this check can still race the plain rename below.
         fs::renameat(src, source, dst, dest)?;
         Ok(())
     })();
-    if result.is_err() && same(dst, dest, &claim) {
-        let flags = if folder {
-            AtFlags::REMOVEDIR
-        } else {
-            AtFlags::empty()
-        };
-        let _ = fs::unlinkat(dst, dest, flags);
+    if result.is_ok() || proof.remove_if_empty(dst, dest).is_ok() {
+        let _ = log.finish(dst);
     }
     result
 }
@@ -81,6 +93,9 @@ fn rename_with_claim(
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
+    use std::{env, path::PathBuf, process::Command};
+
+    const FIXTURE: &str = "AMPLEFILE_RENAME_CLAIM_FIXTURE";
 
     #[test]
     fn fallback_claims_the_name_and_preserves_another_writers_entry() -> io::Result<()> {
@@ -92,23 +107,86 @@ mod tests {
         std::fs::write(root.join("file"), b"original")?;
         std::fs::write(root.join("existing"), b"existing")?;
 
-        let collision = rename_with_claim(&fd, c"file", &fd, c"existing", || Ok(()));
+        let collision = rename_with_claim(root, &fd, c"file", &fd, c"existing", || Ok(()));
         assert_eq!(collision.unwrap_err().kind(), io::ErrorKind::AlreadyExists);
         assert_eq!(std::fs::read(root.join("existing"))?, b"existing");
 
-        let race = rename_with_claim(&fd, c"file", &fd, c"target", || {
+        let race = rename_with_claim(root, &fd, c"file", &fd, c"target", || {
             std::fs::rename(root.join("target"), root.join("displaced"))?;
             std::fs::write(root.join("target"), b"new occupant")
         });
         assert_eq!(race.unwrap_err().kind(), io::ErrorKind::AlreadyExists);
         assert_eq!(std::fs::read(root.join("target"))?, b"new occupant");
 
-        rename_with_claim(&fd, c"file", &fd, c"renamed", || Ok(()))?;
-        rename_with_claim(&fd, c"folder", &fd, c"moved", || Ok(()))?;
+        rename_with_claim(root, &fd, c"file", &fd, c"renamed", || Ok(()))?;
+        rename_with_claim(root, &fd, c"folder", &fd, c"moved", || Ok(()))?;
         assert_eq!(std::fs::read(root.join("renamed"))?, b"original");
         assert_eq!(std::fs::read(root.join("moved/inside"))?, b"nested");
         assert!(!root.join("file").exists());
         assert!(!root.join("folder").exists());
         Ok(())
+    }
+
+    #[test]
+    fn startup_removes_only_unchanged_empty_claims() -> io::Result<()> {
+        let scratch = tempfile::tempdir()?;
+        let root = scratch.path();
+        let profile = root.join("profile");
+        std::fs::create_dir(&profile)?;
+        std::fs::write(root.join("source"), b"original file")?;
+        std::fs::create_dir(root.join("folder"))?;
+        std::fs::write(root.join("folder/a"), b"original child")?;
+        for (target, directory) in [
+            ("file-claim", false),
+            ("folder-claim", true),
+            ("edited", false),
+            ("replaced", false),
+            ("filled", true),
+        ] {
+            let exit = Command::new(env::current_exe()?)
+                .args([
+                    "--exact",
+                    "checkpoint::exclusive_rename::tests::crash_after_claim",
+                ])
+                .env(FIXTURE, root)
+                .env("AMPLEFILE_RENAME_CLAIM_TARGET", target)
+                .env(
+                    "AMPLEFILE_RENAME_CLAIM_SOURCE",
+                    if directory { "folder" } else { "source" },
+                )
+                .status()?;
+            assert_eq!(exit.code(), Some(94));
+            assert!(root.join(target).exists());
+        }
+        std::fs::write(root.join("edited"), b"new data")?;
+        std::fs::rename(root.join("replaced"), root.join("displaced"))?;
+        std::fs::write(root.join("replaced"), b"")?;
+        std::fs::write(root.join("filled/kept"), b"keep")?;
+        std::fs::write(root.join("unrecorded"), b"")?;
+
+        crate::recover_folder_edits(&profile)?;
+        assert!(!root.join("file-claim").exists());
+        assert!(!root.join("folder-claim").exists());
+        assert_eq!(std::fs::read(root.join("edited"))?, b"new data");
+        assert_eq!(std::fs::read(root.join("replaced"))?, b"");
+        assert_eq!(std::fs::read(root.join("filled/kept"))?, b"keep");
+        assert_eq!(std::fs::read(root.join("unrecorded"))?, b"");
+        assert_eq!(std::fs::read(root.join("source"))?, b"original file");
+        assert_eq!(std::fs::read(root.join("folder/a"))?, b"original child");
+        Ok(())
+    }
+
+    #[test]
+    fn crash_after_claim() -> io::Result<()> {
+        let Some(root) = env::var_os(FIXTURE).map(PathBuf::from) else {
+            return Ok(());
+        };
+        let fd = crate::portable::root_dir(&root)?;
+        let src = std::ffi::CString::new(env::var("AMPLEFILE_RENAME_CLAIM_SOURCE").unwrap())?;
+        let dst = std::ffi::CString::new(env::var("AMPLEFILE_RENAME_CLAIM_TARGET").unwrap())?;
+        rename_with_claim(&root.join("profile"), &fd, &src, &fd, &dst, || {
+            std::process::exit(94);
+        })?;
+        panic!("The rename did not reach the claim fault.");
     }
 }
