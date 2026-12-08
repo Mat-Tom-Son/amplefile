@@ -100,7 +100,7 @@ fn details(e: &Value) -> Vec<String> {
                 "AmpleFile is keeping this item until the transfer is resolved."
             }
             Some("original-retained") => "AmpleFile is keeping the remaining original material.",
-            Some("unreadable") => "AmpleFile could not verify the entire item for deletion.",
+            Some("unreadable") => "Held: AmpleFile could not read all of it. Cannot be deleted here.",
             _ => "This item is held in Recently Deleted.",
         };
         lines.push(explanation.into());
