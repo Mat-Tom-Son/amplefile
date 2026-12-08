@@ -157,10 +157,94 @@ pub fn new(path: PathBuf, cx: &mut App) {
 fn new_target(target: OpenTarget, cx: &mut App) {
     let saved = SavedWindow {
         id: Uuid::new_v4().to_string(),
-        ..Default::default()
+        bounds: cascade_from_front(cx),
+        maximized: false,
     };
     open(target, saved, true, false, cx);
 }
+fn cascade_from_front(cx: &mut App) -> Option<[f32; 4]> {
+    let book = cx.global::<Book>();
+    let bounds = |saved: &SavedWindow| saved.bounds(cx).get_bounds();
+    let source = book
+        .saved
+        .windows
+        .iter()
+        .find(|saved| saved.id == book.saved.front)?;
+    if !book.active.contains_key(&source.id) {
+        return None;
+    }
+    let source = bounds(source);
+    let taken = book
+        .saved
+        .windows
+        .iter()
+        .filter(|saved| book.active.contains_key(&saved.id))
+        .map(|saved| bounds(saved).origin)
+        .collect::<Vec<_>>();
+    let display = cx
+        .displays()
+        .into_iter()
+        .find(|display| display.bounds().intersects(&source))?;
+    let cascade = cascade_bounds(source, display.bounds(), &taken);
+    Some([
+        cascade.origin.x.into(),
+        cascade.origin.y.into(),
+        cascade.size.width.into(),
+        cascade.size.height.into(),
+    ])
+}
+
+fn cascade_bounds(
+    mut bounds: Bounds<gpui::Pixels>,
+    display: Bounds<gpui::Pixels>,
+    taken: &[gpui::Point<gpui::Pixels>],
+) -> Bounds<gpui::Pixels> {
+    let step = px(28.);
+    bounds.size.width = bounds.size.width.min(display.size.width);
+    bounds.size.height = bounds.size.height.min(display.size.height);
+    let max_x = display.right() - bounds.size.width;
+    let max_y = display.bottom() - bounds.size.height;
+    let advance = |value: gpui::Pixels, start: gpui::Pixels, end: gpui::Pixels| {
+        if value + step <= end {
+            value + step
+        } else {
+            (start + step).min(end)
+        }
+    };
+    let source = bounds.origin;
+    for _ in 0..=taken.len() {
+        bounds.origin.x = advance(bounds.origin.x.max(display.left()), display.left(), max_x);
+        bounds.origin.y = advance(bounds.origin.y.max(display.top()), display.top(), max_y);
+        if !taken.iter().any(|other| {
+            (other.x - bounds.origin.x).abs() < step * 0.5
+                && (other.y - bounds.origin.y).abs() < step * 0.5
+        }) {
+            return bounds;
+        }
+    }
+    bounds.origin = source;
+    let mut y = display.top();
+    loop {
+        let mut x = display.left();
+        loop {
+            let point = point(x, y);
+            if !taken.contains(&point) {
+                bounds.origin = point;
+                return bounds;
+            }
+            if x == max_x {
+                break;
+            }
+            x = (x + step).min(max_x);
+        }
+        if y == max_y {
+            break;
+        }
+        y = (y + step).min(max_y);
+    }
+    bounds
+}
+
 fn open(target: OpenTarget, s: SavedWindow, explicit: bool, mark_ready: bool, cx: &mut App) {
     let state = cx.global::<Book>().state.clone();
     let options = WindowOptions {
@@ -433,6 +517,17 @@ pub(super) fn ensure_front_window(cx: &mut App) -> Option<AnyWindowHandle> {
 #[cfg(test)]
 mod restoration_tests {
     use super::*;
+
+    #[test]
+    fn cascade_moves_past_taken_positions_and_stays_on_the_display() {
+        let display = Bounds::new(point(px(0.), px(0.)), size(px(1440.), px(900.)));
+        let front = Bounds::new(point(px(80.), px(50.)), size(px(1280.), px(800.)));
+        let first = cascade_bounds(front, display, &[front.origin]);
+        assert_eq!(first.origin, point(px(108.), px(78.)));
+        let next = cascade_bounds(front, display, &[front.origin, first.origin]);
+        assert_eq!(next.origin, point(px(136.), px(28.)));
+        assert_eq!(next.size, front.size);
+    }
 
     #[test]
     fn restores_saved_file_window_identities_and_raises_the_last_front() {
