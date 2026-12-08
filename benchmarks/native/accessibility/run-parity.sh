@@ -8,7 +8,9 @@ mode=${2:-all}
 [[ -x "$desktop" ]] || { echo "Build the desktop and Engine first." >&2; exit 2; }
 
 private_session() {
-    dbus-run-session -- xvfb-run -a -s '-screen 0 1440x900x24' \
+    local size=1440x900
+    if [[ "$1" == request-work ]]; then size=1280x800; fi
+    dbus-run-session -- xvfb-run -a -s "-screen 0 ${size}x24" \
         /usr/bin/python3 benchmarks/native/accessibility/parity.py "$1" "$desktop"
 }
 
@@ -33,6 +35,6 @@ case "$mode" in
             walk "$journey"
         done
         ;;
-    window|dialogs|chooser|chooser-keys|caret-idle|caret-idle-chooser) walk "$mode" ;;
+    window|dialogs|chooser|chooser-keys|request-work|caret-idle|caret-idle-chooser) walk "$mode" ;;
     *) echo "Unknown accessibility journey: $mode" >&2; exit 2 ;;
 esac

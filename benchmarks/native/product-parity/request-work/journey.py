@@ -89,7 +89,7 @@ class PaintedText:
         return [(" ".join(word for word, _, _ in words), words) for words in lines]
 
 
-def main():
+def main(activate_work_control=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("output", type=Path)
     parser.add_argument("--build", type=Path, default=Path("target/debug"))
@@ -201,7 +201,9 @@ def main():
         return until(painted, ", ".join(labels))
 
     def click(label, rectangle=(946, 72, 334, 665)):
-        display.click(*visible(None, [label], rectangle)[label])
+        position = visible(None, [label], rectangle)[label]
+        if activate_work_control is None or not activate_work_control(label):
+            display.click(*position)
 
     def scope(folder):
         return ("--connected-folder", folder.name)
@@ -533,18 +535,21 @@ def main():
                 labels = visible(snapshot, ["Brief Review", "New Chat"], (5, 365, 210, 180))
                 return labels["Brief Review"][1] < labels["New Chat"][1]
 
-            until(root_before_child, "newest Working Chat first")
-            display.move(80, 403)
-            assert root_before_child("attention-before")
+            # Sidebar hover ordering is checked in the pointer journey.
+            if activate_work_control is None:
+                until(root_before_child, "newest Working Chat first")
+                display.move(80, 403)
+                assert root_before_child("attention-before")
             act("chat", "ask", *scope(child), "--task", child_task, "--asynchronous",
                 "--question", "Which figures should I use?", "--option", "Use the latest figures")
             gate(child, "release").touch()
             visible("waiting", ["Waiting for a Worker", "Needs Your Answer", "Review the figures"])
-            visible(None, ["Question"], (5, 365, 210, 180))
-            assert root_before_child("attention-held")
-            display.move(935, 470)
-            until(lambda: not root_before_child(), "Question first after the pointer leaves")
-            assert not root_before_child("attention-reordered")
+            if activate_work_control is None:
+                visible(None, ["Question"], (5, 365, 210, 180))
+                assert root_before_child("attention-held")
+                display.move(935, 470)
+                until(lambda: not root_before_child(), "Question first after the pointer leaves")
+                assert not root_before_child("attention-reordered")
             select_folder_chat(child, "New Chat")
             visible("question", ["Needs Your Answer", "Which figures should I use"])
             click("Use the latest figures")
@@ -576,7 +581,8 @@ def main():
                 "finding": "FE-PANEL-073", "window": [1280, 800],
                 "desktopSha256": hashlib.sha256(desktop.read_bytes()).hexdigest(),
                 "states": observed, "parentContinuationCount": 1, "quietContinuationNote": True,
-                "attention": {"heldWhileHovered": True, "questionFirstAfterPointerLeft": True},
+                **({"attention": {"heldWhileHovered": True, "questionFirstAfterPointerLeft": True}}
+                   if activate_work_control is None else {}),
             }, indent=2) + "\n")
         finally:
             subprocess.run([desktop, "--quit"], env=env, capture_output=True, timeout=8, check=False)

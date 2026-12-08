@@ -44,6 +44,15 @@ select a different file. The keyboard walk waits for a visible caret blink,
 then clicks at the accessible row bounds to verify that the painted file
 grid still responds.
 
+The optional `request-work` journey uses the panel parity fixture at
+1280 × 800. It finds the Work Progress section, reads its checklist and
+result file, and uses AT-SPI to expand delegated work, choose the answer, and
+continue with saved results. Build the CLI alongside the desktop and Engine.
+
+```sh
+benchmarks/native/accessibility/run-parity.sh target/debug/amplefile-desktop request-work
+```
+
 ### Idle CPU with accessibility enabled
 
 The `caret-idle` journey verifies a focused input and observes its caret

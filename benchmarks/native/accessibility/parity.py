@@ -4,6 +4,7 @@
 import ctypes as c
 import json
 import os
+import runpy
 import signal
 import subprocess
 import sys
@@ -460,11 +461,12 @@ def file_window(exe, folder, scratch):
             assert component.scrollTo(at.SCROLL_TOP_EDGE)
 
             def scrolled():
-                assert [node.name for node in tree(files) if selected(node)] == ["Scroll 12.txt"]
+                selection = [node.name for node in tree(files) if selected(node)]
+                assert selection == ["Scroll 12.txt"], selection
                 return component.getExtents(at.DESKTOP_COORDS)[1] < y_before
 
             eventually("AT-SPI moved the file viewport without changing selection", scrolled)
-            print("Window menu, title-bar buttons, tabs, New Folder, and Search passed")
+            print("Window menu, title-bar buttons, tabs, New Folder, Search, and selection-preserving scroll passed")
 
             activate(named(folder.name, "button"))
             source_folder = named("Conflict source", "list item")
@@ -927,7 +929,7 @@ def chooser(exe, folder, scratch):
         assert not any(empty.iterdir())
         assert backend.wait(timeout=8) == 0
 
-    print("Portal chooser sidebar, sort, MIME filters, choices, Save confirmation, and idle exit passed")
+    print("Portal chooser first-map identity, sidebar, filters, choices, Save Escape, Replace confirmation, and idle exit passed")
 
 
 def chooser_keys(exe, folder, scratch):
@@ -1035,6 +1037,34 @@ def chooser_keys(exe, folder, scratch):
         assert backend.wait(timeout=8) == 0
 
     print("Chooser list, filter, path, folder shortcuts and virtualized scrolling passed")
+
+
+def request_work(exe, scratch):
+    script = ROOT / "benchmarks/native/product-parity/request-work/journey.py"
+    journey = runpy.run_path(str(script))
+    controls = {"Work Across Another Worker", "Use the latest figures", "Continue with Saved Results"}
+    activated = set()
+
+    def activate_work_control(label):
+        if label not in controls:
+            return False
+        work = named("Work Progress", "panel")
+        if label == "Work Across Another Worker":
+            named("Review the figures, In Progress", "label", work)
+        elif label == "Continue with Saved Results":
+            named("figures.txt", "button", work)
+        activate(named(label, "button", work))
+        activated.add(label)
+        return True
+
+    original_args = sys.argv
+    try:
+        sys.argv = [str(script), str(scratch / "request-work"), "--build", str(Path(exe).parent)]
+        journey["main"](activate_work_control)
+    finally:
+        sys.argv = original_args
+    assert activated == controls, activated
+    print("Work checklist, delegated question and saved continuation passed through AT-SPI")
 
 
 def wait_for_caret(phase, entry, frame):
@@ -1155,12 +1185,14 @@ def isolated(mode, exe):
                         dialogs(exe, folder, scratch)
                     elif mode == "chooser-keys":
                         chooser_keys(exe, folder, scratch)
+                    elif mode == "request-work":
+                        request_work(exe, scratch)
                     elif mode in ("caret-idle", "caret-idle-chooser"):
                         caret_idle(exe, folder, scratch, chooser_only=mode == "caret-idle-chooser")
                     else:
                         raise ValueError(mode)
                 except Exception:
-                    for log in ("desktop.log", "picker.log"):
+                    for log in ("desktop.log", "picker.log", "request-work/desktop.log", "request-work/latest.txt"):
                         file = scratch / log
                         if file.exists():
                             print(file.read_text(), file=sys.stderr)
