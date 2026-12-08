@@ -193,6 +193,8 @@ Renaming or moving a file within its Connected Folder works while a Worker turn 
 
 **Delete Connected Folder…** moves a managed folder and its machine-local History into Recently Deleted. Across filesystems, AmpleFile stages and verifies the whole folder before publishing it. If the original changes before publication, the transfer is refused. If the original changes after publication or release is interrupted, AmpleFile keeps and reports the remaining original material. Settings → Recently Deleted restores the folder and its History under its portable identity. Disconnecting or deleting a Connected Folder clears its machine-local appearance. [Managed folder recovery checks](../benchmarks/native/product-parity/folder-actions/README.md)
 
+On an explicitly selected profile copy, startup can finish a pending 0.4.1 managed deletion when the claimed folder still matches its durable identity and is inside the managed base.
+
 ### Hardware scrolling and tab switching
 
 A private Sway/Xwayland session rendered on the Radeon 740M. Two runs per app sent 2,400 wheel inputs in total and verified 80 tab switches against the selected filename and its Info pixels. The released and native median intervals between visible filename changes were 16.64 and 16.65 ms. Their p95 intervals were 21.48 and 19.06 ms. Median tab switching took 238.98 and 18.24 ms. Native used more GPU graphics-engine time during scrolling. Xvfb software rendering showed a separate native wheel-latency regression. [Hardware evidence](../benchmarks/native/window/frames/hardware/summary.json) · [Wheel measurements](../benchmarks/native/window/wheel)

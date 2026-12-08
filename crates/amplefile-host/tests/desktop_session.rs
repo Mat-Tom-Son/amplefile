@@ -120,6 +120,63 @@ fn host_actions_repair_registered_manifest_and_keep_the_portable_id() -> io::Res
     Ok(())
 }
 #[test]
+fn startup_recovers_a_released_managed_folder_claim() -> io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    let scratch = tempfile::tempdir()?;
+    let state = scratch.path().join("profile");
+    let home = scratch.path().join("home");
+    fs::create_dir_all(&state)?;
+    fs::create_dir_all(&home)?;
+    let folder = amplefile_core::create_managed_folder(&state, "Recovered notes")?;
+    fs::write(folder.root.join("notes"), b"release data")?;
+    let before = amplefile_core::save_checkpoint(&state, &folder, Some("Before deletion"))?;
+    let original = fs::metadata(&folder.root)?;
+    let base = state.join("spaces");
+    let transaction = Uuid::new_v4();
+    let claim = base.join(format!(".space-removal-{transaction}"));
+    fs::rename(&folder.root, &claim)?;
+    fs::create_dir(&folder.root)?;
+    fs::write(folder.root.join("unrelated"), b"new occupant")?;
+    let registry = state.join("connected-folder-registry.json");
+    let mut record: Value = serde_json::from_slice(&fs::read(&registry)?)?;
+    record["pendingRemovals"] = serde_json::json!([{
+        "transactionId":format!("space-removal_{transaction}"),
+        "connectedFolderId":folder.id, "connectedFolderRoot":folder.root,
+        "storage":"managed", "managedBase":base,
+        "managedRootIdentity":{"realPath":folder.root, "managedBaseRealPath":base,
+            "device":original.dev().to_string(), "inode":original.ino().to_string()},
+        "managedRootClaimed":true, "phase":"requested", "requestedAt":"2026-12-01T00:00:00.000Z"
+    }]);
+    fs::write(&registry, serde_json::to_vec(&record)?)?;
+
+    let (_session, _window, cli) = start(&state, &home, &home.join("data"))?;
+    let entries = amplefile_core::list_recently_deleted(&state)?;
+    assert!(entries.damaged.is_empty());
+    assert_eq!(entries.entries.len(), 1);
+    assert_eq!(entries.entries[0]["restorable"], "in-place");
+    assert_eq!(entries.entries[0]["connectedFolderId"], folder.id);
+    assert!(!claim.exists());
+    assert_eq!(fs::read(folder.root.join("unrelated"))?, b"new occupant");
+    let record: Value = serde_json::from_slice(&fs::read(&registry)?)?;
+    assert_eq!(record["pendingRemovals"], serde_json::json!([]));
+    assert_eq!(record["connectedFolders"], serde_json::json!([]));
+    let id = entries.entries[0]["id"].as_str().unwrap();
+    cli.management(
+        Uuid::new_v4(),
+        amplefile_host::ManagementAct::RestoreRecentlyDeleted { id: id.into() },
+        Surface::Cli,
+    )?;
+    let registry = amplefile_core::Registry::load(&state)?;
+    let restored = registry.select(&folder.id)?;
+    assert_eq!(fs::read(restored.root.join("notes"))?, b"release data");
+    assert_eq!(
+        amplefile_core::list_checkpoints(&state, &restored.root)?[0].checkpoint_id,
+        before.checkpoint.checkpoint_id
+    );
+    assert_eq!(fs::read(folder.root.join("unrelated"))?, b"new occupant");
+    Ok(())
+}
+#[test]
 fn new_session_keeps_receipts_and_reversible_file_effects() -> io::Result<()> {
     let scratch = tempfile::tempdir()?;
     let state = scratch.path().join("state");

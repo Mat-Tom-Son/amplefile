@@ -47,7 +47,11 @@ struct Change {
     retained: Option<Retained>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     manifest: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    released_claim: Option<String>,
 }
+
+mod released;
 
 #[derive(Serialize, Deserialize)]
 struct CrossCopy {
@@ -381,11 +385,11 @@ fn finish(state: &Path, lease: &OwnedFd, entries: &OwnedFd, change: &mut Change)
             "Disconnect nested Connected Folders before removing or restoring this folder.",
         ));
     }
-    if data
-        .pending_removals
-        .iter()
-        .any(|r| r.connected_folder_id == f.id)
-    {
+    let transaction = change.released_claim.as_deref().map(released::transaction).transpose()?;
+    if raw["pendingRemovals"].as_array().into_iter().flatten().any(|intent| {
+        intent["connectedFolderId"] == f.id
+            && (change.restore || transaction.as_ref().is_none_or(|id| intent["transactionId"] != *id))
+    }) {
         return Err(invalid(
             "A previous release has a pending removal for this folder.",
         ));
@@ -437,7 +441,7 @@ fn finish(state: &Path, lease: &OwnedFd, entries: &OwnedFd, change: &mut Change)
     } else {
         (
             &parent,
-            physical,
+            change.released_claim.as_deref().unwrap_or(physical),
             &payload,
             change.leaf.as_str(),
             base.clone(),
@@ -546,6 +550,11 @@ fn finish(state: &Path, lease: &OwnedFd, entries: &OwnedFd, change: &mut Change)
                 .as_array_mut()
                 .ok_or_else(|| invalid("Invalid Connected Folder registry."))?
                 .retain(|r| r["id"] != f.id);
+            if let Some(transaction) = transaction
+                && let Some(removals) = raw["pendingRemovals"].as_array_mut()
+            {
+                removals.retain(|intent| intent["transactionId"] != transaction);
+            }
             atomic_json(lease, REGISTRY, &raw, true)?;
         }
     }
@@ -591,6 +600,9 @@ pub(crate) fn recover(state: &Path, lease: &OwnedFd) {
         }
     }
     staging::collect(state, lease);
+    if let Err(error) = released::resume(state, lease) {
+        eprintln!("AmpleFile kept a pending Connected Folder removal: {error}");
+    }
 }
 fn validate_entry_id(id: &str) -> io::Result<()> {
     let parts = id.split('-').collect::<Vec<_>>();
@@ -706,6 +718,7 @@ pub fn delete_managed_folder(
         cross: None,
         retained: None,
         manifest: Some(m),
+        released_claim: None,
     };
     let mut change = record(&lease, change, prepared)?;
     finish(state, &lease, &entries, &mut change)?;
@@ -819,6 +832,7 @@ pub fn restore_managed_folder(state: &Path, id: &str) -> io::Result<Value> {
         cross: None,
         retained: None,
         manifest: None,
+        released_claim: None,
     };
     let expected_entry = pin(&dir)?;
     let restored = if same_mount(&parent, &archive)? {
