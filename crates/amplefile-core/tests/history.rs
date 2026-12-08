@@ -64,6 +64,67 @@ fn turn_checkpoints_keep_ordinary_versions_when_names_cannot_be_restored() -> io
 }
 
 #[test]
+fn filtered_handoff_refuses_an_unreadable_subtree_that_might_match() -> io::Result<()> {
+    use amplefile_core::{checkpoint_handoff, finish_turn_checkpoint, start_turn_checkpoint};
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+
+    let tmp = tempdir()?;
+    let state = tmp.path().join("state");
+    let root = tmp.path().join("Contents");
+    fs::create_dir(&root)?;
+    let folder = Registry::connect(&state, &root)?;
+    let matches = |path: &str| path.ends_with(".txt");
+    let before = start_turn_checkpoint(&state, &folder)?;
+    fs::write(
+        root.join(OsStr::from_bytes(b"file-\xff.md")),
+        b"not selected",
+    )?;
+    fs::write(root.join("notes.txt"), b"selected notes")?;
+    let first = finish_turn_checkpoint(&state, &folder, &before)?;
+    let handoff = checkpoint_handoff(
+        &state,
+        &folder,
+        &before,
+        &first.after_checkpoint_id,
+        matches,
+    )?;
+    assert_eq!(
+        handoff.files().map(|(path, _)| path).collect::<Vec<_>>(),
+        ["notes.txt"]
+    );
+    drop(handoff);
+
+    let skipped = root.join(OsStr::from_bytes(b"folder-\xff"));
+    fs::create_dir(&skipped)?;
+    fs::write(skipped.join("inside.txt"), b"also matches the handoff")?;
+    let after = finish_turn_checkpoint(&state, &folder, &before)?;
+    let error = checkpoint_handoff(
+        &state,
+        &folder,
+        &before,
+        &after.after_checkpoint_id,
+        matches,
+    )
+    .err()
+    .expect("the handoff must refuse an incomplete capture");
+    assert!(
+        error
+            .to_string()
+            .contains("post-turn checkpoint skipped 1 file(s) matching this handoff")
+    );
+    assert!(
+        error
+            .to_string()
+            .contains(&skipped.file_name().unwrap().to_string_lossy().into_owned())
+    );
+    assert_eq!(
+        fs::read(skipped.join("inside.txt"))?,
+        b"also matches the handoff"
+    );
+    Ok(())
+}
+
+#[test]
 fn history_retention_loses_only_unreferenced_objects() -> io::Result<()> {
     if let Ok(bound) = std::env::var("AMPLEFILE_RETENTION_TEST_EXPECTED") {
         let bound: usize = bound.parse().unwrap();

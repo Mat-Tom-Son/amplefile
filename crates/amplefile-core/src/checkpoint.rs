@@ -100,6 +100,8 @@ struct Skipped {
     path: String,
     size_bytes: u64,
     reason: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    descendants_omitted: Option<bool>,
 }
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -602,6 +604,15 @@ impl Capture {
             path: path.into(),
             size_bytes: size,
             reason: reason.into(),
+            descendants_omitted: (reason == "unreadable").then_some(false),
+        });
+    }
+    fn skip_unreadable_subtree(&mut self, path: &str) {
+        self.skipped.push(Skipped {
+            path: path.into(),
+            size_bytes: 0,
+            reason: "unreadable".into(),
+            descendants_omitted: Some(true),
         });
     }
     fn sort(&mut self) {
@@ -683,10 +694,14 @@ impl Walker<'_> {
             let raw = entry.file_name();
             let Some(name) = raw.to_str().ok().filter(|name| !name.contains('\\')) else {
                 let display = path.join(raw.to_string_lossy().as_ref());
-                let size = fs::statat(dir, raw, AtFlags::SYMLINK_NOFOLLOW)
-                    .map_or(0, |info| info.st_size.max(0) as u64);
-                self.capture
-                    .skip(&display.to_string_lossy(), size, "unreadable");
+                let display = display.to_string_lossy();
+                match fs::statat(dir, raw, AtFlags::SYMLINK_NOFOLLOW) {
+                    Ok(info) if DiskType::from_raw_mode(info.st_mode) != DiskType::Directory => {
+                        self.capture
+                            .skip(&display, info.st_size.max(0) as u64, "unreadable");
+                    }
+                    _ => self.capture.skip_unreadable_subtree(&display),
+                }
                 continue;
             };
             if matches!(name, "." | "..") {
@@ -702,7 +717,7 @@ impl Walker<'_> {
                 Ok(info) => info,
                 Err(rustix::io::Errno::NOENT) => continue,
                 Err(_) => {
-                    self.capture.skip(text, 0, "unreadable");
+                    self.capture.skip_unreadable_subtree(text);
                     continue;
                 }
             };
@@ -727,7 +742,7 @@ impl Walker<'_> {
                         continue;
                     }
                     let Ok(child) = child_dir(dir, name) else {
-                        self.capture.skip(text, 0, "unreadable");
+                        self.capture.skip_unreadable_subtree(text);
                         continue;
                     };
                     if self.scope.assert_own_dir(&child).is_err() {
