@@ -611,7 +611,11 @@ impl FileManager {
             .accessible_as(Role::Button, "Context")
             .accessible_properties(move |node| {
                 node.set_description(description);
+                node.set_has_popup(accesskit::HasPopup::Dialog);
                 node.set_expanded(expanded);
+                if expanded {
+                    node.set_controls(vec![crate::accessibility::id("context-details")]);
+                }
             })
             .on_click(cx.listener(|v, event: &gpui::ClickEvent, w, cx| {
                 if matches!(event, gpui::ClickEvent::Keyboard(_)) {
@@ -691,7 +695,9 @@ impl FileManager {
             .trigger(button)
             .on_open_change(cx.listener(|v, open, w, cx| v.set_context_open(*open, w, cx)))
             .child(
-                Description::new("context-details", Role::Group, "Context Details").wrap(details),
+                Description::new("context-details", Role::Dialog, "Context Details")
+                    .identified_by(crate::accessibility::id("context-details"))
+                    .wrap(details),
             )
     }
 
