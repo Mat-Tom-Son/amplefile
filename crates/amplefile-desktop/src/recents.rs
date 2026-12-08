@@ -94,6 +94,8 @@ impl FileManager {
                 match result {
                     Ok((mut entries, folders)) => {
                         this.sort.apply(&mut entries, this.descending);
+                        let search_changed =
+                            this.search.open && !same_recent_rows(&this.entries, &entries);
                         this.entry_icons.clear();
                         this.entries = entries;
                         this.replace_folders(folders, cx);
@@ -103,13 +105,17 @@ impl FileManager {
                             .entries
                             .iter()
                             .position(|e| this.selected.contains(&e.path));
-                        if this.search.open {
+                        if search_changed {
                             this.search_files(false, cx);
                         }
                     }
                     Err(e) => {
+                        let search_changed = this.search.open && !this.entries.is_empty();
                         this.entries.clear();
-                        this.error = Some(e.to_string())
+                        this.error = Some(e.to_string());
+                        if search_changed {
+                            this.search_files(false, cx);
+                        }
                     }
                 }
                 this.restore_tab(w, cx);
@@ -119,4 +125,13 @@ impl FileManager {
         .detach();
         cx.notify()
     }
+}
+
+fn same_recent_rows(before: &[FileEntry], after: &[FileEntry]) -> bool {
+    // Recents search displays name and containing folder in listing order.
+    before.len() == after.len()
+        && before
+            .iter()
+            .zip(after)
+            .all(|(a, b)| a.path == b.path && a.name == b.name)
 }
