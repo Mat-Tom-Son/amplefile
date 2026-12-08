@@ -518,22 +518,28 @@ def main():
             until(lambda: act("chat", "status", *task)["waitState"] == "waiting", "a durable question")
             time.sleep(.65)
             capture("waiting-for-answer")
-            display.click(50, 416)
+            heading = native_button("Hide Chats")
+            expanded_box = native_box(heading)
+            chat_box = native_box(native_button("Workshop Plan — Workshop", chat_status=True))
+            assert heading.get_action_iface().do_action(0)
+            waiting = native_button("Show Chats, 1 needing attention")
+            folded_box = native_box(waiting)
+            badge = (expanded_box[2], folded_box[1], folded_box[2], folded_box[3])
             capture("folded-with-attention")
-            badge = (80, 407, 95, 424)
             assert ink("folded-with-attention", badge) > 5, "The folded heading lost its attention count"
-            assert ink("folded-with-attention", (46, 441, 140, 477)) == 0
-            display.click(50, 416)
+            assert ink("folded-with-attention", chat_box) == 0
+            assert waiting.get_action_iface().do_action(0)
             display.click(1050, 730)
             display.key("Control_L+period")
             ended = until(lambda: (status := act("chat", "status", *task))["waitState"] == "settled" and status,
                           "a stopped request")
             assert ended["request"]["state"] == "stopped"
             checks["stopWaitingRequest"] = True
-            display.click(50, 416)
+            assert native_button("Hide Chats").get_action_iface().do_action(0)
+            settled = native_button("Show Chats")
             capture("folded-without-attention")
             assert ink("folded-without-attention", badge) == 0, "The settled question still counts as attention"
-            display.click(50, 416)
+            assert settled.get_action_iface().do_action(0)
             checks["foldedAttentionCount"] = True
 
             material = workshop / "Material"
