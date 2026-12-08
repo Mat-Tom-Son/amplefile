@@ -89,6 +89,13 @@ pub fn path_reserved(path: &Path) -> bool {
         .any(reserved)
 }
 
+pub fn validate_picture_git_path(path: &Path) -> io::Result<()> {
+    if path.components().any(|part| part.as_os_str().eq_ignore_ascii_case(".git")) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "Choose an image path outside hidden Git folders."));
+    }
+    Ok(())
+}
+
 fn natural(mut left: &[u8], mut right: &[u8]) -> Ordering {
     while let (Some(&a), Some(&b)) = (left.first(), right.first()) {
         if a.is_ascii_digit() && b.is_ascii_digit() {

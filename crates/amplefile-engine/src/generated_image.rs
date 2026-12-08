@@ -413,12 +413,7 @@ impl crate::Engine {
         let requested = args["path"].as_str();
         if let Some(path) = requested {
             crate::automation_declaration::relative(path, false)?;
-            if path
-                .split('/')
-                .any(|part| part.eq_ignore_ascii_case(".git"))
-            {
-                return Err(invalid("Choose an image path outside hidden Git folders."));
-            }
+            amplefile_core::validate_picture_git_path(Path::new(path))?;
         }
         let base = &self.inner.store.base;
         let registry = amplefile_core::Registry::load(base)?;
