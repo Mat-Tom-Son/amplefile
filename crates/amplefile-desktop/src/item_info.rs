@@ -449,6 +449,7 @@ impl FileManager {
         self.panel = !self.panel;
         if self.panel && self.chat.tab == crate::chat::PanelTab::Info {
             self.refresh_item_info(cx);
+            self.read_smart_search(cx);
         } else {
             self.cancel_size_walk();
         }

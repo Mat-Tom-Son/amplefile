@@ -63,6 +63,7 @@ pub struct ChatPanel {
     pub restoring: bool,
     pub history_undo: Option<crate::history_panel::Restore>,
     pub history_undo_token: Option<Uuid>,
+    pub(super) history_toast: Option<(Uuid, String)>,
     pub worker_changes: Option<crate::history_panel::WorkerReceipt>,
     pub receipt_scope: Option<String>,
     pub other_workers: BTreeSet<Uuid>,
@@ -186,6 +187,7 @@ impl ChatPanel {
             restoring: false,
             history_undo: None,
             history_undo_token: None,
+            history_toast: None,
             worker_changes: Default::default(),
             receipt_scope: None,
             other_workers: BTreeSet::new(),
@@ -208,6 +210,7 @@ impl ChatPanel {
         self.restoring = false;
         self.history_undo = None;
         self.history_undo_token = None;
+        self.history_toast = None;
         self.worker_changes = Default::default();
         self.receipt_scope = None;
         self.other_workers.clear();
@@ -368,6 +371,7 @@ impl FileManager {
         }
         if self.chat.tab == PanelTab::Info {
             self.refresh_item_info(cx);
+            self.read_smart_search(cx);
         }
         cx.notify();
     }

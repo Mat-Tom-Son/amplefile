@@ -104,6 +104,35 @@ fn value(label: &'static str, text: String, width: f32, cx: &App) -> Stateful<Di
 }
 
 impl FileManager {
+    pub(super) fn automation_read_notice(&self, cx: &Context<Self>) -> Option<gpui::AnyElement> {
+        if self.extras.templates_loading {
+            return Some(
+                Description::new("automation-load", Role::Status, "Loading Automations…")
+                    .wrap(caption("Loading Automations…"))
+                    .into_any_element(),
+            );
+        }
+        let error = self.extras.templates_error.as_ref()?;
+        let error = format!("Couldn’t load Automations. {error}");
+        Some(
+            column()
+                .w_full()
+                .gap(px(5.))
+                .child(
+                    Description::new("automation-load-error", Role::Alert, error.clone())
+                        .wrap(caption(error)),
+                )
+                .child(
+                    Button::new("retry-automations")
+                        .compact()
+                        .label("Try Again")
+                        .accessible()
+                        .on_click(cx.listener(|v, _, _, cx| v.read_templates(true, cx))),
+                )
+                .into_any_element(),
+        )
+    }
+
     pub(super) fn trash_info(&self, width: f32, cx: &App) -> Div {
         let count = self.trash.saved.selected.len();
         let item = self.trash.chosen().next().filter(|_| count == 1);
@@ -151,6 +180,16 @@ impl FileManager {
                 false,
             ))
             .child(details)
+            .children(if item.original_path.is_none() || !self.trash.can_restore() {
+                let note = if cfg!(target_os = "macos") {
+                    "Put this back from the Trash in Finder. AmpleFile can’t read where macOS recorded it came from."
+                } else {
+                    "Its Trash record can’t be read."
+                };
+                Some(caption(note))
+            } else {
+                None
+            })
     }
 
     pub(super) fn recents_info(&self) -> Div {
@@ -417,18 +456,21 @@ impl FileManager {
                             "receipt-summary",
                             receipt.summary(),
                             caption(receipt.summary()).w_full().truncate(),
-                        )),
+                        ))
+                        .child(caption(receipt.time_label())),
                 ),
             );
             for (i, (file, verb)) in receipt.files().take(4).enumerate() {
                 let name = places::folder_name(file);
+                let missing = verb == "Removed";
+                let label = if missing { "Changed" } else { verb };
                 let line = card_row(true)
                     .child(div().flex_1().min_w_0().truncate().child(name.clone()))
-                    .child(caption(verb).flex_shrink_0());
-                if verb == "Removed" {
+                    .child(caption(label).flex_shrink_0());
+                if missing {
                     receipt_card = receipt_card.child(semantics::text(
                         ("removed", i),
-                        format!("{verb} {name}"),
+                        format!("{label} {name}"),
                         line,
                     ));
                 } else {
@@ -456,7 +498,7 @@ impl FileManager {
                 }
             }
             if count > 4 {
-                let more = format!("and {} more", count - 4);
+                let more = format!("and {} more, marked in the list", count - 4);
                 receipt_card = receipt_card.child(semantics::text(
                     "receipt-more",
                     more.clone(),
@@ -497,15 +539,6 @@ impl FileManager {
                 receipt_card,
                 receipt.after_checkpoint_id.clone(),
             ));
-        }
-        if let Some(restore) = self.chat.history_undo.clone() {
-            list = list.child(
-                text_button("undo-history-restore", "Undo Restore")
-                    .mb(px(8.))
-                    .on_click(
-                        cx.listener(move |v, _, w, cx| v.restore_history(restore.clone(), w, cx)),
-                    ),
-            );
         }
         if self.chat.history_loading {
             return list.child(caption("Loading History…"));
@@ -716,6 +749,14 @@ impl FileManager {
             .h(px(52.))
             .compact()
             .tooltip(phase.tile())
+            .accessible_as(
+                Role::Button,
+                if matches!(phase, crate::panel_search::Phase::Off) {
+                    phase.tile().to_owned()
+                } else {
+                    format!("Smart Search: {}", phase.label())
+                },
+            )
             .child(
                 column()
                     .items_center()

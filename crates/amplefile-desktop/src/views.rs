@@ -292,6 +292,7 @@ impl FileManager {
                 .status
                 .as_ref()
                 .is_some_and(|status| status.master_enabled)
+                || self.smart.error.is_some()
             {
                 controls = controls.child(self.smart_search_tile(cx));
             }
@@ -314,6 +315,7 @@ impl FileManager {
                 ),
             );
             content = content.child(controls);
+            content = content.children(self.automation_read_notice(cx));
             let templates = self.suggested_automations();
             if !templates.is_empty() {
                 let automations = column().w_full().mt(px(10.)).child(
@@ -344,6 +346,14 @@ impl FileManager {
                             .rounded(px(7.))
                             .filled_feedback(rgb(CONTROL))
                             .justify_between()
+                            .when_some(
+                                t["description"].as_str().map(str::to_owned),
+                                |row, description| {
+                                    row.tooltip(move |w, cx| {
+                                        Tooltip::new(description.clone()).build(w, cx)
+                                    })
+                                },
+                            )
                             .child(title)
                             .child(
                                 row()
@@ -748,6 +758,7 @@ impl Render for FileManager {
                     .flatten(),
             )
             .children(self.drag_surface(cx))
+            .children(self.history_toast(cx))
             .children(preview)
             .children(tour)
     }
