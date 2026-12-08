@@ -187,6 +187,9 @@ fn open_db(scope: &Scope, state: &Path, write: bool) -> io::Result<Option<Connec
         let tx = db.unchecked_transaction().map_err(sql)?;
         tx.execute_batch(SCHEMA).map_err(sql)?;
         tx.commit().map_err(sql)?;
+    } else if version == 0 && refresh_in_progress(scope)? {
+        // The writer creates the SQLite file before it commits the first schema.
+        return Ok(None);
     } else if version != 16 {
         return Err(invalid(
             "This version of the Smart Search index is not supported.",
