@@ -38,6 +38,26 @@ fn sharing_lines(session: &Value, state: &str, niri: bool) -> Vec<&'static str> 
     lines
 }
 
+fn computer_action_enabled(
+    other_settings_busy: bool,
+    pending: Option<ComputerControlAction>,
+    session: &Value,
+    action: ComputerControlAction,
+) -> bool {
+    if other_settings_busy {
+        return false;
+    }
+    match pending {
+        None => true,
+        Some(ComputerControlAction::StartSharing)
+            if matches!(action, ComputerControlAction::StopSharing) =>
+        {
+            matches!(session["state"].as_str(), Some("requesting" | "active"))
+        }
+        _ => false,
+    }
+}
+
 impl Settings {
     pub(super) fn computer_title(&self) -> &'static str {
         match self.data["state"].as_str() {
@@ -116,21 +136,68 @@ impl Settings {
         action: ComputerControlAction,
         cx: &mut Context<Self>,
     ) {
-        if self.busy {
+        if !computer_action_enabled(
+            self.busy,
+            self.sharing_action,
+            &self.data["computerSession"],
+            action,
+        ) {
             return;
         }
-        self.sharing_action = Some(action);
+        if matches!(
+            action,
+            ComputerControlAction::StartSharing | ComputerControlAction::StopSharing
+        ) {
+            self.change_sharing(action, cx);
+            return;
+        }
         self.change(
             move |client| client.computer_control(action).map(|_| ()),
             cx,
         );
+    }
+    fn change_sharing(&mut self, action: ComputerControlAction, cx: &mut Context<Self>) {
+        self.sharing_action = Some(action);
+        self.error = None;
+        let version = self.version;
+        let state = self.state.clone();
+        let stopping = matches!(action, ComputerControlAction::StopSharing);
+        let work = cx
+            .background_executor()
+            .spawn(async move { HostClient::launch(&state)?.computer_control(action) });
+        cx.spawn(async move |view, cx| {
+            let result = work.await;
+            let _ = view.update(cx, |settings, cx| {
+                let current = matches!(
+                    (stopping, settings.sharing_action),
+                    (true, Some(ComputerControlAction::StopSharing))
+                        | (false, Some(ComputerControlAction::StartSharing))
+                );
+                if settings.version != version || !current {
+                    return;
+                }
+                settings.sharing_action = None;
+                match result {
+                    Ok(data) => settings.data = data,
+                    Err(error) => settings.error = Some(error.to_string()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
     }
     pub(super) fn computer(&self, cx: &Context<Self>) -> Div {
         let mut actions = row().flex_wrap().justify_end();
         for (index, (label, action)) in self.computer_actions().into_iter().enumerate() {
             actions = actions.child(
                 settings_action(("computer-control-action", index), label)
-                    .disabled(self.busy)
+                    .disabled(!computer_action_enabled(
+                        self.busy,
+                        self.sharing_action,
+                        &self.data["computerSession"],
+                        action,
+                    ))
                     .on_click(cx.listener(move |s, _, _, cx| s.computer_action(action, cx))),
             );
         }
@@ -192,6 +259,30 @@ impl Settings {
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stop_is_available_while_the_desktop_chooser_is_open() {
+        let stop = ComputerControlAction::StopSharing;
+        let opening = Some(ComputerControlAction::StartSharing);
+        assert!(computer_action_enabled(
+            false,
+            opening,
+            &serde_json::json!({"state":"requesting"}),
+            stop
+        ));
+        assert!(!computer_action_enabled(
+            false,
+            opening,
+            &serde_json::json!({"state":"idle"}),
+            stop
+        ));
+        assert!(!computer_action_enabled(
+            false,
+            Some(stop),
+            &serde_json::json!({"state":"requesting"}),
+            stop
+        ));
+    }
 
     #[test]
     fn screen_sharing_guidance_uses_the_actual_permissions_and_owner() {
