@@ -231,20 +231,21 @@ impl FileManager {
                 .flex_col()
                 .justify_center()
                 .gap(px(7.))
-                .child(
-                    div()
-                        .when_some(name_opacity, |icon, opacity| icon.opacity(opacity))
-                        .child(self.thumbnail(&file, cx).map_or_else(
-                            || self.list_entry_glyph(&file, 46.).into_any_element(),
-                            |pic| {
-                                gpui::img(pic)
-                                    .w(px(74.))
-                                    .h(px(48.))
-                                    .object_fit(gpui::ObjectFit::Contain)
-                                    .into_any_element()
-                            },
-                        )),
-                )
+                .child(self.thumbnail(&file, cx).map_or_else(
+                    || {
+                        self.list_entry_glyph(&file, 46.)
+                            .when_some(name_opacity, |icon, opacity| icon.opacity(opacity))
+                            .into_any_element()
+                    },
+                    |pic| {
+                        gpui::img(pic)
+                            .w(px(74.))
+                            .h(px(48.))
+                            .object_fit(gpui::ObjectFit::Contain)
+                            .when_some(name_opacity, |icon, opacity| icon.opacity(opacity))
+                            .into_any_element()
+                    },
+                ))
                 .child(if changed {
                     row()
                         .w(px(96.))
