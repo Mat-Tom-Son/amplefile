@@ -40,11 +40,14 @@ if [ "${PANEL_TEST_ATSPI:-}" = 1 ]; then
     sleep .25
 fi
 
-if [[ "$1" == */announce-stage.sh ]]; then
+if [[ "$1" == */announce-stage.sh || "$1" == */chat-controls-stage.sh || "$1" == */worker-receipt-stage.sh ]]; then
     mkdir -p "$base/bin"
     cp "$PANEL_SCRIPT_DIR/../worker-chat/pi-fixture.py" "$base/bin/pi"
     chmod 700 "$base/bin/pi"
-    export PATH="$base/bin:$PATH" AMPLEFILE_DISABLE_LOGIN_SHELL_ENV=1 AMPLEFILE_WORK_JOURNEY=1
+    export PATH="$base/bin:$PATH" AMPLEFILE_DISABLE_LOGIN_SHELL_ENV=1
+    if [[ "$1" == */announce-stage.sh ]]; then
+        export AMPLEFILE_WORK_JOURNEY=1
+    fi
 fi
 
 if [ "${PANEL_TEST_CHOOSER:-}" = 1 ]; then
@@ -60,6 +63,11 @@ fi
 prefix='Keep this line'
 if [[ "$1" == */history-stage.sh ]]; then
     prefix=$(seq -f 'Keep line %g' 1 44)
+fi
+if [[ "$1" == */recovery-stage.sh ]]; then
+    mkdir -p "$AMPLEFILE_DESKTOP_STATE_DIR/automations" "$XDG_DATA_HOME/Trash/"{files,info}
+    printf 'Invalid automation authority\n' > "$AMPLEFILE_DESKTOP_STATE_DIR/automations/automations.json"
+    printf 'Unpaired item\n' > "$XDG_DATA_HOME/Trash/files/Travel itinerary.txt"
 fi
 printf '%s\nFirst revision\n' "$prefix" > "$file"
 "$appid" "$folder" >"$base/log" 2>&1 &
