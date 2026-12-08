@@ -361,6 +361,24 @@ fn full_capture_respects_nested_generated_and_directory_ignore_but_keeps_ignored
 }
 
 #[test]
+fn full_history_keeps_capturing_beside_an_oversized_gitignore() -> io::Result<()> {
+    let scratch = tempdir()?;
+    let root = scratch.path().join("root");
+    let state = scratch.path().join("state");
+    fs::create_dir_all(root.join("reports"))?;
+    fs::write(root.join("reports/notes.txt"), "Current work")?;
+    fs::write(root.join(".gitignore"), "# Reports are important.\n".repeat(90_000))?;
+    let folder = Registry::connect(&state, &root)?;
+    let saved = save_checkpoint(&state, &folder, None)?;
+    assert_eq!(saved.checkpoint.file_count, 2);
+    assert_eq!(
+        list_file_versions(&state, &folder, Path::new("reports/notes.txt"))?.len(),
+        1
+    );
+    Ok(())
+}
+
+#[test]
 fn corruption_unrecorded_versions_and_new_path_owners_prevent_restore() -> io::Result<()> {
     let tmp = tempdir()?;
     let root = tmp.path().join("root");

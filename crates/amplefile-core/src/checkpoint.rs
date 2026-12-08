@@ -684,7 +684,9 @@ struct Walker<'a> {
 }
 impl Walker<'_> {
     fn visit(&mut self, dir: &OwnedFd, path: &Path) -> io::Result<()> {
-        let local = read_gitignore(dir, &self.scope.path.join(path))?;
+        // A local ignore file is optional policy for ordinary History. An
+        // unreadable or oversized one must leave this subtree capturable.
+        let local = read_gitignore(dir, &self.scope.path.join(path)).ok().flatten();
         let pushed = local.is_some();
         if let Some(rule) = local {
             self.git.push(rule)
