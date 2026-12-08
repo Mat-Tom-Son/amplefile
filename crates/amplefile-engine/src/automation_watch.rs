@@ -171,14 +171,49 @@ pub(crate) fn snapshot(
     Ok(out)
 }
 pub(crate) fn changes(old: &Snapshot, new: &Snapshot, only_new: bool) -> Vec<String> {
-    let old_ids = old.values().map(|v| (v.dev, v.ino)).collect::<HashSet<_>>();
+    if only_new {
+        let old_ids = old.values().map(Metadata::file_id).collect::<HashSet<_>>();
+        let new_ids = new.values().map(Metadata::file_id).collect::<HashSet<_>>();
+        return new.iter().filter(|(path, item)| {
+            !old_ids.contains(&item.file_id())
+                && old.get(*path).is_none_or(|prior| new_ids.contains(&prior.file_id()))
+        }).map(|(path, _)| path.clone()).collect();
+    }
+    let content = |value: &Metadata| (value.size, value.mtime);
+    let renamed_from = old.iter()
+        .filter(|(path, _)| !new.contains_key(*path))
+        .map(|(_, item)| (item.file_id(), content(item)))
+        .collect::<HashSet<_>>();
     new.iter()
         .filter(|(k, v)| match old.get(*k) {
-            Some(prev) => !only_new && (v.size != prev.size || v.mtime != prev.mtime),
-            None => !old_ids.contains(&(v.dev, v.ino)),
+            Some(prev) => content(v) != content(prev),
+            None => !renamed_from.contains(&(v.file_id(), content(v))),
         })
         .map(|(k, _)| k.clone())
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn changed_and_arrived_paths_distinguish_renames_edits_and_replacements() {
+        let entry = |ino, size| Metadata { dev: 1, ino, size, mtime: (7, 3), ctime: (17, 10) };
+        let snapshots = [
+            ("rename", vec![("original.md", entry(1, 8))], vec![("renamed.md", entry(1, 8))], vec![], vec![]),
+            ("rename and edit", vec![("original.md", entry(1, 8))], vec![("renamed.md", entry(1, 9))], vec!["renamed.md"], vec![]),
+            ("replacement at a moved file's name", vec![("original.md", entry(1, 8))],
+             vec![("original.md", entry(2, 8)), ("renamed.md", entry(1, 8))], vec!["renamed.md"], vec!["original.md"]),
+            ("save by replacement", vec![("original.md", entry(1, 8))], vec![("original.md", entry(2, 9))], vec!["original.md"], vec![]),
+        ];
+        let map = |rows: Vec<(&str, Metadata)>| rows.into_iter().map(|(path, info)| (path.to_owned(), info)).collect();
+        for (case, before, after, live, paused) in snapshots {
+            let before = map(before);
+            let after = map(after);
+            assert_eq!(changes(&before, &after, false), live, "{case}");
+            assert_eq!(changes(&before, &after, true), paused, "{case}");
+        }
+    }
 }
 pub(crate) fn source_paths(
     state: &Path,
