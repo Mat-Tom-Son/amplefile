@@ -950,24 +950,21 @@ The message box in Info keeps its draft and staged file references with the
 tab and folder where they were entered, until a Chat takes the message.
 A failed AI status check or closing **Connect Your AI** leaves the draft in Info.
 
-In the Rust preview, a Chat is **Active** or **Archived**. An archived Chat
-opens for reading with **Restore** in place of the composer. Older snooze
-records have no effect on the preview. The sidebar Chats filter switches
+A Chat is **Active** or **Archived**. An archived Chat opens for reading
+with **Restore** in place of the composer. Restore it before sending another
+message. The sidebar Chats filter switches
 between **All Chats** and Chats for the current Connected Folder. Archived
 Chats are hidden by default and available with **Show Archived**. Each file
 window remembers its filter.
 
-In the Electron release, a Chat is **Active**, **Snoozed** (deferred until a future local time, when it
-returns to Active), or **Archived** (kept as reference). Snoozing or archiving
-never deletes or rewrites the transcript; the state is an append-only
-lifecycle event in the Chat's portable `.amplefile/conversations/` log. A
-snoozed or archived Chat can be opened for reading and shows **Resume Now**
-or **Restore**; it must be resumed before another message can be sent.
-Lifecycle changes are unavailable while its turn or compaction is active. A
+Archive and Restore append lifecycle events to the Chat's portable
+`.amplefile/conversations/` log and preserve its transcript.
+Older transcripts may carry `snoozedUntil`, which is ignored.
+Lifecycle changes are unavailable while the Chat's turn or compaction is active. A
 deleted Chat's transcript moves to Recently Deleted and can be restored from
 there; the delete refuses while the Chat has a running turn or unfinished
 request work. A copy of a Chat starts a new Chat in the same Connected Folder
-with that Chat's history as of its last finished reply. When a copied or moved Chat has no local Engine session, its next turn includes the settled portable transcript. Snooze, archive, resume, rename, copy, and delete are act verbs
+with that Chat's history as of its last finished reply. When a copied or moved Chat has no local Engine session, its next turn includes the settled portable transcript. Archive, resume, rename, copy, and delete are act verbs
 ([the act ledger](act-ledger.md#chats)).
 
 When a Worker reply mentions a file, the Chat checks its path in the Connected Folder.
@@ -1429,8 +1426,8 @@ on the CLI, with the same receipts and the same named limits.
 - A request from the `amplefile` command coexists with the running app and
   never opens or steals focus from the window. Adding the command to
   Terminal is reversible and never edits shell profile files.
-- **Needs you** means an agent asked a question or a snooze came due, never
-  an action waiting for approval. Questions appear inside their owning Chats.
+- **Needs you** lists questions waiting for the person's answer. Questions
+  appear inside their owning Chats.
 
 ## Product rails
 

@@ -178,13 +178,12 @@ chrome, Settings, or any trust surface.
 | Verb | In the window | Target | Command shape | Receipt adds | Undo | Conflicts |
 |---|---|---|---|---|---|---|
 | Create Chat | Message box | direct verb | `chat create --connected-folder <id>` | conversation id | archive it | — |
-| Send message | Message box, **Reply** | direct verb | `chat send …` | task id | `chat abort` while running | sending into running work is refused; an archived or snoozed Chat must be resumed first |
+| Send message | Message box, **Reply** | direct verb | `chat send …` | task id | `chat abort` while running | sending into running work is refused; an archived Chat must be restored first |
 | Abort turn | **Stop** | direct verb | `chat abort …` | — | n/a | no active turn is an honest no-op |
 | Status, result, list | the Chat in the panel | direct verb (content-bearing act reads) | `chat status`, `chat result`, `chats list` | — | n/a | — |
 | Rename Chat | Sidebar Chat menu → Rename… | direct verb | `chat rename --connected-folder <id> --conversation <id> --title <t>` | prior title | rename back; a person-authored title always wins over a generated one | refused while that Chat's turn or compaction runs |
-| Snooze Chat (Electron release) | — | direct verb | `chat snooze --connected-folder <id> --conversation <id> --until <ISO>` | prior lifecycle state | `chat resume` | a future time is required; one lifecycle change per act; refused while a turn or compaction runs; never rewrites the transcript |
-| Archive Chat | — | direct verb | `chat archive --connected-folder <id> --conversation <id>` | prior lifecycle state | `chat resume` | one lifecycle change per act; refused while a turn or compaction runs; never rewrites the transcript |
-| Resume Chat | **Resume Now** or **Restore** on a snoozed or archived Chat | direct verb | `chat resume --connected-folder <id> --conversation <id>` | prior lifecycle state | archive or snooze again | refused while a turn or compaction runs |
+| Archive Chat | **Archive** in the Chat row or folder tab menu | direct verb | `chat archive --connected-folder <id> --conversation <id>` | prior lifecycle state | `chat resume` | one lifecycle change per act; refused while a turn or compaction runs; never rewrites the transcript |
+| Restore an archived Chat | **Restore** or **Restore to Active** | direct verb | `chat resume --connected-folder <id> --conversation <id>` | prior lifecycle state | archive again | refused while a turn or compaction runs |
 | Compact Chat | Context popover → **Compact Chat**, `/compact` | direct verb | `chat compact --connected-folder <id> --conversation <id>` | kernel task id | none; compaction summarizes and deletes nothing | refused while a turn runs; registers the same kernel `compaction` task and active-work reservation as the desktop |
 | Copy Chat | — | direct verb | `chat copy --connected-folder <id> --conversation <id> [--title <t>] [--task <own-task-id>] [--message <text>]` | copied-from Chat, message count, started task id | archive or delete the copy; the original is never written | a running turn is left out of the copy; refused while compacting; with `--task`, only the caller's own Chat or one it handed work to |
 | Steer a running Chat | **Reply** while a turn runs | direct verb | `chat steer --connected-folder <id> --target-task <running-task-id> [--task <own-task-id>] --message <text>` | running task id | n/a (delivered after the current step) | refused when no turn runs; with `--task`, only a Chat the caller's Chat handed work to |
@@ -193,9 +192,8 @@ chrome, Settings, or any trust surface.
 | Answer a question | The question's answer field, or a reply in the Chat | direct verb | `chat answer --connected-folder <id> --question <id> --answer <text>` or `agent answer --question <id> --answer <text>` | question id and continuation task id, never the answer | none; one accepted answer, one linked continuation turn | refuses a second answer, a stopped request, a Connected Folder that does not own the question, and a Chat whose turn or compaction is running (the question stays open); the turn store dedups the continuation under `answer-<question-id>` |
 | Hand work on | — | direct verb | `chat handoff --connected-folder <id> --task <own-task-id> --to-connected-folder <id-or-name> [--to-conversation <id>] (--message <text> \| --message-file <path>) [--file <path>]...` | destination Connected Folder, new Chat, task, restore point, copy count | the destination's restore point (copies are additive, exactly `files add`'s path) | concurrency is checked before any copy; files are copied before acceptance so a refused copy never leaves a started Chat; a handoff within the same Connected Folder takes no `--file` |
 
-Lifecycle events are append-only entries in the Chat's portable
-`.amplefile/conversations/` log; the act lane adds receipts, not a second
-lifecycle store. The Electron release takes an explicit `--until` for snooze.
+Archive and Restore append events to the Chat's portable
+`.amplefile/conversations/` log and write act receipts.
 
 `chat wait` and `agent wait` are polls in the CLI shim and settle on either a
 terminal turn or a task that is waiting on an answer, printing the status
@@ -489,14 +487,11 @@ would amount to one is refused at parse time.
 
 ## Conflict rules mirrored from the desktop
 
-The Rust preview supports archive and restore and ignores legacy snooze records.
-The Electron release additionally supports snooze.
-
-1. A Chat's rename, snooze, archive, resume, and compact are refused while
+1. A Chat's rename, archive, restore, and compact are refused while
    that Chat's agent turn or compaction is active. One lifecycle change per
    act.
-2. A send into an archived or future-snoozed Chat is refused until the Chat
-   is resumed; resuming is its own receipted act, never a side effect.
+2. A send into an archived Chat is refused until the Chat is restored.
+   Restoring is a separate receipted act.
 3. Computer Control setup that asks macOS or restarts the helper is blocked
    while accepted work is active; it never silently ends a background turn.
 4. Disconnecting a Connected Folder or deleting a managed one suspends the

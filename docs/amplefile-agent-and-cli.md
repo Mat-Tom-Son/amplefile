@@ -144,9 +144,9 @@ Terms used across these documents:
 - **Setup-only authority:** act-token machinery, provider credentials, and
   settings administration. These have no model or CLI verb and never become a
   mid-task wait.
-- **The overview:** a deterministic digest of running work, open questions
-  and due snoozes, and what changed since the person last looked, composed
-  by app code from recorded state with no model call
+- **The overview:** a deterministic digest of running work, open questions,
+  and changes since the person last looked, composed by app code from
+  recorded state with no model call
   ([the overview](amplefile-agent-overview.md)).
 
 The taught behavior lives in `src/local/amplefile-agent-instructions.ts`;

@@ -30,7 +30,7 @@ product keeps for its own sake. The overview never causes a record to exist.
 | Running task registry | `AmpleFileKernel` in `src/local/amplefile-kernel.ts` | In-memory, app run | Running `assistant_turn` and `compaction` tasks (stable v1) plus the experimental `automation_run` task, with Connected Folder id, actor, `startedAt` |
 | Settled turn outcomes | `SettledTurnRecord` in `src/local/api/state.ts` | In-memory, app run | Task-scoped `succeeded`/`failed`/`aborted` results with `endedAt` |
 | Requests and questions | The durable request store under the state root's `requests/` directory | Durable machine-local app state, reconciled against the turn journal after a restart, never replayed | Requests in `working`/`handed_off` (running) with the child task ids they started, open questions whose respondent is the person (needs you), and settled requests with their outcome |
-| Chat lifecycle and titles | `src/local/agent/chat-store.ts` | Durable — append-only portable transcripts with a rebuildable machine-local summary index | `conversation_lifecycle` events, title changes, `snoozedUntil` due times, and the newest assistant `landing.followUpPrompt` |
+| Chat lifecycle and titles | `src/local/agent/chat-store.ts` | Durable — append-only portable transcripts with a rebuildable machine-local summary index | `conversation_lifecycle` events, title changes, and the newest assistant `landing.followUpPrompt` |
 | History checkpoints | `listConnectedFolderCheckpoints` in `src/local/history.ts` | Durable machine-local app state | `checkpointId`, `createdAt`, `label`, `reason`, `scope` |
 | Act receipts | `AmpleFileCliActReceipts` journal (`src/local/cli/act-receipts.ts`) | Durable, rotation-bounded | Terminal `ok`/`error` records: command name, Connected Folder id, outcome, checkpoint id, parent task id |
 | Automation runs | `src/local/automations/automation-store.ts` | Durable | Running and settled automation runs with per-hop outcomes |
@@ -74,7 +74,6 @@ turn must not be hidden by churn.
 - `chat-question`: a Connected Folder Chat whose newest transcript message
   carries a recorded follow-up prompt, while Active and not running. It clears
   when the person replies, never merely because it was looked at.
-- `due-snooze` (Electron release).
 
 The headline stays a fixed template over typed fields: a question's own text
 is model output, so it is not in the digest. The item's `ref` carries the
@@ -82,7 +81,7 @@ question id and the asking Connected Folder, and a surface reads the text
 through `requests show`. Nothing here is an action waiting to be allowed;
 needs-you means a question. Ordered newest-first. Cap 256; overflow keeps the
 newest and states truncation. A needs-you item never disappears because it was
-seen; only answering, expiry, or resuming removes it.
+seen. It leaves when the question is answered or no longer open.
 
 **Since you last looked** — settled and recorded changes, newest first:
 `checkpoint-saved`, `turn-settled`, `request-settled` (a request reaching a
