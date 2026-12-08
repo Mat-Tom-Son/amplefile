@@ -3,7 +3,7 @@ use super::*;
 fn focus(id: u32) -> Result<()> {
     xd(&["windowactivate", "--sync", &id.to_string()])
 }
-pub(super) fn window(pid: u32, pattern: &str, exclude: Option<u32>) -> Result<u32> {
+pub(super) fn window(pid: u32, pattern: &str, exclude: &[u32]) -> Result<u32> {
     let mut found = None;
     wait(
         || {
@@ -21,7 +21,7 @@ pub(super) fn window(pid: u32, pattern: &str, exclude: Option<u32>) -> Result<u3
             found = String::from_utf8_lossy(&search.stdout)
                 .lines()
                 .filter_map(|l| l.parse::<u32>().ok())
-                .find(|id| Some(*id) != exclude);
+                .find(|id| !exclude.contains(id));
             Ok(found.is_some())
         },
         pattern,
@@ -74,16 +74,14 @@ fn row_pitch(d: &Display, id: u32, background: u32) -> Result<u16> {
     Ok(((starts[1] - starts[0]) / 2) as u16)
 }
 fn setting(
-    d: &Display,
     id: u32,
-    x: i16,
-    y: i16,
+    role: &str,
+    name: &str,
     state: &Path,
     check: impl Fn(&Value) -> bool,
 ) -> Result<()> {
     focus(id)?;
-    sleep(Duration::from_millis(180));
-    d.click(id, x, y)?;
+    activate(role, name)?;
     wait(
         || {
             Ok(fs::read(state.join("native-window/appearance.json"))
@@ -106,28 +104,37 @@ pub fn measure(binary: &Path, out: &Path) -> Result<()> {
     }
     profile(t.path(), &folder)?;
     let state = t.path().join("state");
+    fs::write(
+        state.join("native-window/appearance.json"),
+        br#"{"version":1,"mode":"dark"}"#,
+    )?;
     let run = launch(binary, false, t.path(), &folder, "appearance")?;
-    let first = window(run.child.id(), "Window Trial", None)?;
+    let first = window(run.child.id(), "Window Trial", &[])?;
     d.first_frame(first, "first native file window")?;
     d.prepare(first)?;
-    let mut frames = vec![observed(&d, first, [0x202024, 0x19191d], out, "original")?];
-    let standard_pitch = row_pitch(&d, first, 0x202024)?;
+    let original = [0x1e1e21, 0x19191c];
+    let mut frames = vec![observed(&d, first, original, out, "original")?];
+    let standard_pitch = row_pitch(&d, first, original[0])?;
     xd(&["key", "ctrl+n"])?;
     let second = window(
         run.child.id(),
         "^(AmpleFile|Window Trial|home)( .*)?$",
-        Some(first),
+        &[first],
     )?;
     d.first_frame(second, "second native file window")?;
     d.prepare(second)?;
+    // Keep the two comparison clients visible while the third owns the modal
+    // and its undo history.
+    xd(&["key", "ctrl+n"])?;
+    let settings = window(run.child.id(), "AmpleFile", &[first, second])?;
+    d.first_frame(settings, "Settings owner first frame")?;
     xd(&["key", "ctrl+comma"])?;
-    let settings = window(run.child.id(), "Settings", None)?;
-    wait(|| d.painted(settings), "native Appearance Settings")?;
-    sleep(Duration::from_millis(350));
-    d.click(settings, 65, 23)?;
+    activate("page tab", "Appearance")?;
     sleep(Duration::from_millis(350));
     frames.push(capture(settings, out, "settings-original")?);
-    setting(&d, settings, 280, 275, &state, |v| v["palette"] == "paper")?;
+    setting(settings, "push button", "Preset, Paper", &state, |v| {
+        v["palette"] == "paper"
+    })?;
     frames.push(observed(
         &d,
         first,
@@ -142,7 +149,9 @@ pub fn measure(binary: &Path, out: &Path) -> Result<()> {
         out,
         "paper-dark-second",
     )?);
-    setting(&d, settings, 320, 386, &state, |v| v["mode"] == "light")?;
+    setting(settings, "radio button", "Color Mode, Light", &state, |v| {
+        v["mode"] == "light"
+    })?;
     frames.push(observed(
         &d,
         first,
@@ -159,25 +168,15 @@ pub fn measure(binary: &Path, out: &Path) -> Result<()> {
     )?);
     focus(settings)?;
     frames.push(capture(settings, out, "settings-paper")?);
-    setting(&d, settings, 247, 72, &state, |v| v["mode"] == "dark")?;
-    setting(&d, settings, 247, 72, &state, |v| {
+    setting(settings, "push button", "Undo Appearance", &state, |v| {
+        v["mode"] == "dark"
+    })?;
+    setting(settings, "push button", "Undo Appearance", &state, |v| {
         v["palette"] == "original"
     })?;
-    frames.push(observed(
-        &d,
-        first,
-        [0x202024, 0x19191d],
-        out,
-        "undo-first",
-    )?);
-    frames.push(observed(
-        &d,
-        second,
-        [0x202024, 0x19191d],
-        out,
-        "undo-second",
-    )?);
-    setting(&d, settings, 352, 275, &state, |v| {
+    frames.push(observed(&d, first, original, out, "undo-first")?);
+    frames.push(observed(&d, second, original, out, "undo-second")?);
+    setting(settings, "push button", "Preset, Neutral", &state, |v| {
         v["palette"] == "neutral" && v["density"] == "compact"
     })?;
     frames.push(observed(

@@ -150,6 +150,17 @@ fn xd(args: &[&str]) -> Result<()> {
     }
     Ok(())
 }
+fn activate(role: &str, name: &str) -> Result<()> {
+    let driver = Path::new(env!("CARGO_MANIFEST_DIR")).join("activate-control.py");
+    let status = Command::new("/usr/bin/python3")
+        .arg(driver)
+        .args([role, name])
+        .status()?;
+    if !status.success() {
+        return Err(format!("Could not activate {role} {name:?}").into());
+    }
+    Ok(())
+}
 fn wait(mut f: impl FnMut() -> Result<bool>, name: &str) -> Result<()> {
     let deadline = Instant::now() + Duration::from_secs(25);
     while !f()? {

@@ -29,7 +29,7 @@ pub fn measure(exe: &Path, out: &Path, burst: bool) -> Result<()> {
     let folder = fixture(t.path())?;
     profile(t.path(), &folder)?;
     let run = launch(exe, false, t.path(), &folder, "file-undo")?;
-    let id = super::appearance::window(run.child.id(), "Window Trial", None)?;
+    let id = super::appearance::window(run.child.id(), "Window Trial", &[])?;
     d.first_frame(id, "first frame")?;
     d.prepare(id)?;
     xd(&["windowmove", "--sync", &id.to_string(), "8", "8"])?;
