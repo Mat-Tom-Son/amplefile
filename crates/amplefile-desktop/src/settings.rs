@@ -83,6 +83,23 @@ impl Page {
             Self::About => "About",
         }
     }
+
+    fn read_failure(self) -> &'static str {
+        match self {
+            Self::Appearance => "Couldn’t read Appearance settings.",
+            Self::Search => "Couldn’t read Search settings.",
+            Self::Models => "Couldn’t read AI Models.",
+            Self::ComputerControl => "Couldn’t read Computer Control status.",
+            Self::Providers => "Couldn’t read AI Agent Apps.",
+            Self::Automations => "Couldn’t load Automations.",
+            Self::CommandLine => "Couldn’t read Command Line status.",
+            #[cfg(target_os = "linux")]
+            Self::FileManager => "AmpleFile couldn't read the file manager settings.",
+            Self::RecentlyDeleted => "Couldn’t load Recently Deleted.",
+            Self::About => "Couldn’t read update status.",
+            Self::Shortcuts => "Couldn’t read Shortcut Keys.",
+        }
+    }
 }
 pub(crate) struct Settings {
     setup: harness_setup::Controls,
@@ -346,11 +363,17 @@ impl Settings {
             self.observe_automations(version, cx);
         }
         let read = cx.background_executor().spawn(async move {
+            if page == Page::Search {
+                return Ok((search_page::read(&state)?, vec![], vec![]));
+            }
+            #[cfg(target_os = "linux")]
+            if page == Page::FileManager {
+                return Ok((serde_json::to_value(linux?.status()?)?, vec![], vec![]));
+            }
             let client = HostClient::launch(&state)?;
             let mut catalog = vec![];
             let mut model_rows = vec![];
             let data = match page {
-                Page::Search => search_page::read(&state)?,
                 Page::ComputerControl => client.computer_control(ComputerControlAction::Status)?,
                 Page::Providers => {
                     catalog = client.model_catalog(refresh)?;
@@ -361,8 +384,6 @@ impl Settings {
                     model_rows = model_page::read_rows(&client, &state, &catalog)?;
                     images::read(&client)
                 }
-                #[cfg(target_os = "linux")]
-                Page::FileManager => serde_json::to_value(linux?.status()?)?,
                 Page::CommandLine => client.management(
                     Uuid::new_v4(),
                     ManagementAct::CommandLineStatus,
@@ -395,11 +416,13 @@ impl Settings {
                         if page == Page::Search {
                             search_page::retain_folder_rows(&this.data, &mut data);
                         }
-                        if page == Page::Providers
+                        if matches!(page, Page::Providers | Page::Models)
                             && data["error"].is_string()
-                            && this.data["providers"].is_array()
+                            && this.data.is_object()
                         {
-                            data["providers"] = this.data["providers"].clone();
+                            let error = std::mem::take(&mut data["error"]);
+                            data = this.data.clone();
+                            data["error"] = error;
                         }
                         this.data = data;
                         this.catalog = catalog;
@@ -410,15 +433,7 @@ impl Settings {
                     }
                     Err(e) => {
                         this.read_failed = true;
-                        this.error = Some(match page {
-                            Page::Search => format!("Couldn’t read Search settings. {e}"),
-                            #[cfg(target_os = "linux")]
-                            Page::FileManager => {
-                                let message = "AmpleFile couldn't read the file manager settings.";
-                                format!("{message} {e}")
-                            }
-                            _ => format!("Couldn’t read {} settings. {e}", page.label()),
-                        });
+                        this.error = Some(format!("{} {e}", page.read_failure()));
                     }
                 }
                 this.refresh_returned_accounts(cx);
@@ -584,7 +599,6 @@ impl Render for Settings {
         self.update_navigation_layout(w, cx);
         let nav = self.navigation(narrow, cx);
         let inner = match self.page {
-            _ if self.read_failed && self.data.is_null() => col(),
             Page::Models => self.model(width - if narrow { 48. } else { 244. }, cx),
             Page::Providers => self.providers(cx),
             Page::ComputerControl => self.computer(cx),

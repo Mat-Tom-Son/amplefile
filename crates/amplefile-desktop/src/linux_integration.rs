@@ -227,13 +227,7 @@ pub fn render(
 ) -> gpui::Div {
     use gpui::div;
     use gpui_component::Disableable;
-    if !settings.data.is_object() {
-        return div().child(if settings.busy {
-            "Checking File Manager settings…"
-        } else {
-            "File Manager settings are unavailable."
-        });
-    }
+    let known = settings.data.is_object();
     let mut block = div()
         .flex()
         .flex_col()
@@ -250,11 +244,14 @@ pub fn render(
         let label = row.label;
         let description = row.description;
         let enabled = settings.data[row.key] == true;
-        let detail = row.detail(&settings.data).or_else(|| {
-            (matches!(row.setting, Setting::FilePicker)
-                && settings.file_manager_feedback.picker_changed)
-                .then(|| "Your choice takes effect at your next sign-in.".into())
-        });
+        let detail = known
+            .then(|| row.detail(&settings.data))
+            .flatten()
+            .or_else(|| {
+                (matches!(row.setting, Setting::FilePicker)
+                    && settings.file_manager_feedback.picker_changed)
+                    .then(|| "Your choice takes effect at your next sign-in.".into())
+            });
         let mut text = div()
             .flex()
             .flex_col()
@@ -303,7 +300,15 @@ pub fn render(
                     .gap_3()
                     .items_center()
                     .child(text)
-                    .child(if enabled { "On" } else { "Off" })
+                    .child(if !known && settings.read_failed {
+                        "Unavailable"
+                    } else if !known {
+                        "Checking"
+                    } else if enabled {
+                        "On"
+                    } else {
+                        "Off"
+                    })
                     .child(
                         crate::settings::settings_action(
                             ("desktop-setting", index),
@@ -311,7 +316,7 @@ pub fn render(
                         )
                         .w(px(120.))
                         .flex_shrink_0()
-                        .disabled(settings.busy || row.disabled(&settings.data))
+                        .disabled(!known || settings.busy || row.disabled(&settings.data))
                         .accessible_as(accesskit::Role::Switch, label)
                         .accessible_properties(move |node| {
                             node.set_toggled(enabled.into());

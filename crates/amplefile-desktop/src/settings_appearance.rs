@@ -10,6 +10,7 @@ pub(super) struct Controls {
     revision: u64,
     pub(super) preset_revision: u64,
     pub presets: Vec<Preset>,
+    presets_error: Option<String>,
     pub notice: Option<String>,
 }
 impl Controls {
@@ -17,11 +18,7 @@ impl Controls {
         let name = cx.new(|cx| InputState::new(w, cx).placeholder("Name this look"));
         let accent = cx.new(|cx| InputState::new(w, cx).placeholder("#RRGGBB"));
         let presets = app::store::presets(state);
-        let notice = presets
-            .as_ref()
-            .err()
-            .map(|e| e.to_string())
-            .or_else(app::issue);
+        let presets_error = presets.as_ref().err().map(ToString::to_string);
         Self {
             name,
             accent,
@@ -29,7 +26,8 @@ impl Controls {
             revision: app::revision(),
             preset_revision: app::preset_revision(),
             presets: presets.unwrap_or_default(),
-            notice,
+            presets_error,
+            notice: None,
         }
     }
 }
@@ -122,8 +120,11 @@ impl Settings {
     pub(super) fn reload_presets(&mut self) {
         self.style.preset_revision = app::preset_revision();
         match app::store::presets(&self.state) {
-            Ok(v) => self.style.presets = v,
-            Err(e) => self.error = Some(e.to_string()),
+            Ok(v) => {
+                self.style.presets = v;
+                self.style.presets_error = None;
+            }
+            Err(e) => self.style.presets_error = Some(e.to_string()),
         }
     }
     pub(super) fn import_preset(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -281,6 +282,21 @@ impl Settings {
                 .child(settings_heading("Presets"))
                 .child(presets),
         );
+        if let Some(error) = app::issue() {
+            let text = format!("{} {error}", Page::Appearance.read_failure());
+            body = body.child(
+                Description::new("appearance-read-error", Role::Alert, text.clone())
+                    .properties(|node| node.set_live(accesskit::Live::Assertive))
+                    .wrap(col().gap_1().child(note(text)).child(row().child(
+                        settings_action("retry-appearance", "Try Again").on_click(cx.listener(
+                            |s, _, _, cx| {
+                                app::refresh_saved(&s.state, cx);
+                                cx.notify();
+                            },
+                        )),
+                    ))),
+            );
+        }
         let mut last = "";
         let mut section = settings_card();
         for (index, choice) in app::CHOICES.iter().enumerate() {
@@ -414,6 +430,21 @@ impl Settings {
         body = body
             .child(section)
             .child(settings_heading("Saved Presets"))
+            .when_some(self.style.presets_error.as_ref(), |body, error| {
+                let text = format!("Couldn’t read saved appearance presets. {error}");
+                body.child(
+                    Description::new("appearance-presets-error", Role::Alert, text.clone())
+                        .properties(|node| node.set_live(accesskit::Live::Assertive))
+                        .wrap(col().gap_1().child(note(text)).child(row().child(
+                            settings_action("retry-appearance-presets", "Try Again").on_click(
+                                cx.listener(|s, _, _, cx| {
+                                    s.reload_presets();
+                                    cx.notify();
+                                }),
+                            ),
+                        ))),
+                )
+            })
             .child(
                 row()
                     .flex_wrap()

@@ -204,8 +204,25 @@ impl Settings {
             .pl(px(24.))
             .pr(px(34.))
             .pt(px(6.))
-            .pb(px(28.))
-            .child(inner);
+            .pb(px(28.));
+        if self.read_failed
+            && let Some(error) = &self.error
+        {
+            body = body.child(
+                Description::new("settings-read-error", Role::Alert, error.clone())
+                    .properties(|node| node.set_live(accesskit::Live::Assertive))
+                    .wrap(
+                        col().gap_1().child(note(error.clone())).child(
+                            row().child(
+                                settings_action("retry-settings", "Try Again")
+                                    .disabled(self.busy)
+                                    .on_click(cx.listener(|s, _, _, cx| s.load(s.page, true, cx))),
+                            ),
+                        ),
+                    ),
+            );
+        }
+        body = body.child(inner);
         if let Some(notice) = &self.notice {
             body = body.child(
                 crate::semantics::Description::new(
@@ -217,7 +234,9 @@ impl Settings {
                 .wrap(note(notice.clone())),
             );
         }
-        if let Some(e) = &self.error {
+        if !self.read_failed
+            && let Some(e) = &self.error
+        {
             body = body.child(
                 crate::semantics::Description::new(
                     "settings-problem",
@@ -227,14 +246,6 @@ impl Settings {
                 .properties(|node| node.set_live(accesskit::Live::Assertive))
                 .wrap(note(e.clone())),
             );
-            if self.read_failed {
-                body = body.child(
-                    row().child(
-                        settings_action("retry-settings", "Try Again")
-                            .on_click(cx.listener(|s, _, _, cx| s.load(s.page, true, cx))),
-                    ),
-                );
-            }
         }
         let body = Description::new("settings-page-content", Role::TabPanel, self.page.label())
             .identified_by(page_panel_id())
