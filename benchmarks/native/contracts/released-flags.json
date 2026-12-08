@@ -313,6 +313,33 @@
       "ok": true,
       "stream": "stdout"
     },
+    "duplicate-scope": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "usage",
+      "errorMessage": "--connected-folder may be provided only once.\nRun 'amplefile help' for usage.",
+      "exitCode": 2,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
     "files-move-no-destination": {
       "command": null,
       "envelope": {
@@ -339,6 +366,365 @@
       },
       "ok": false,
       "stream": "stderr"
+    },
+    "global-scope": {
+      "command": "context",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.activeSurface": [
+          "null"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.active": [
+          "boolean"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ],
+        "data.cwd": [
+          "string"
+        ],
+        "data.selectedPath": [
+          "null"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "help-agent": {
+      "command": "help",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.product": [
+          "string"
+        ],
+        "data.protocolVersion": [
+          "number"
+        ],
+        "data.text": [
+          "string"
+        ],
+        "data.topic": [
+          "string"
+        ]
+      },
+      "helpText": "AmpleFile CLI\n\nUsage: amplefile agent send [--conversation <id> | --new] (--message <text> | --message-file <path>) [--attach <path-or-link> ...] [--json]\n       amplefile agent ask --task <own-task-id> (--question <text> | --question-file <path>) [--option <choice>]... [--asynchronous] [--json]\n       amplefile agent answer --question <id> (--answer <text> | --answer-file <path>) [--json]\n       amplefile agent status [--conversation <id> | --task <id> [--parent-task <own-task-id>]] [--json]\n       amplefile agent result [--conversation <id> [--messages <n>] | --task <id> [--parent-task <own-task-id>]] [--json]\n       amplefile agent wait --task <id> [--parent-task <own-task-id>] [--timeout <seconds>] [--json]\n       amplefile agent stop --task <id> [--json]\n       amplefile agent abort [--conversation <id>] [--json]\n       amplefile agent list [--json]\n       amplefile agent overview [--json]\n\nTalk to the AmpleFile Agent that sits above all Connected Folders. It runs\non the same runtime as Worker Chats but belongs to no Connected Folder: its\ntranscript is machine-local application state, and it acts across\nConnected Folders through these same AmpleFile commands. Without a selector,\ncommands target the most recent active AmpleFile Agent chat, starting\none on first send. --attach adds reference attachments (file or folder\npaths, or http(s) links); nothing is copied until the AmpleFile Agent\nplaces material with a restore point. agent status --task reports the\nrequest's attachments, actions, delegated turns, and phase, and agent\nstop --task stops the request plus every recorded delegated turn still\nrunning. agent overview prints the deterministic digest of recorded\nstate — running work, needs-you items, and what changed —\ncomposed by app code, never by the model. Needs the AmpleFile app\nrunning.\n",
+      "helpTextSha256": "f87c9f3770c80fc0ce49de5ff62618eb6338f6d22095fbd57c431ebe9c895b84",
+      "helpTopic": "agent",
+      "ok": true,
+      "stream": "stdout"
+    },
+    "help-automations": {
+      "command": "help",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.product": [
+          "string"
+        ],
+        "data.protocolVersion": [
+          "number"
+        ],
+        "data.text": [
+          "string"
+        ],
+        "data.topic": [
+          "string"
+        ]
+      },
+      "helpText": "AmpleFile CLI\n\nUsage: amplefile automations enable --proposal <path> [--json]\n       amplefile automations list [--json]\n       amplefile automations show --automation <id> [--json]\n       amplefile automations models [--json]\n       amplefile automations run --automation <id> [--json]\n       amplefile automations status --automation <id> --run <run-id> [--json]\n       amplefile automations wait --automation <id> --run <run-id> [--timeout <seconds>] [--json]\n       amplefile automations stop --automation <id> [--json]\n       amplefile automations disable --automation <id> [--json]\n       amplefile automations delete --automation <id> [--json]\n       amplefile automations receipts [--automation <id>] [--json]\n\nAutomations are declared, machine-local cross-connected-folder glue: a trigger\nplus bounded deterministic steps executed by app code, never by an open\nconversation. They sit above Connected Folders, so none takes --connected-folder.\nenable reads an inert typed proposal, checks that every Connected Folder it\nnames is registered, and turns it on at once — the receipt pins the\nexact declaration, and enabling the same declaration again changes\nnothing. run starts one bounded run now and returns its run id without\nwaiting for it, so the run's own steps can use amplefile while it runs;\nwhen another run of it is still going, it says so and starts nothing.\nstatus reads one run by id: queued, running, or settled with its outcome.\nwait polls status until the run settles and prints it; a run that did\nnot succeed exits 1, and a wait that times out exits 7 while the run\ncarries on. stop, disable, and delete only narrow standing behavior and\nrun immediately. receipts lists per-run receipts. Needs the AmpleFile\napp running.\n\nWrite \"version\": 6, the newest. Each version adds to the one\nbefore it and accepts every shape an older one does:\n  1  manual and interval triggers; chat and files steps\n  2  the one-time at trigger\n  3  the files-changed trigger on a folder inside a Connected Folder\n  4  the agent step, and {{…}} placeholders in chat and agent messages\n  5  ifMissed on a files-changed trigger, for one catch-up run\n  6  a files-changed trigger on a Connected Folder's own top level\n\nTriggers, each with the version that first accepts it:\n  only when run by hand (version 1):\n    {\"kind\":\"manual\"}\n  every N minutes (version 1):\n    {\"kind\":\"interval\",\"intervalMinutes\":60}\n  once, at an exact time with its UTC offset; ifMissed (run or skip) is required (version 2):\n    {\"kind\":\"at\",\"at\":\"2030-01-01T09:00:00-05:00\",\"ifMissed\":\"run\"}\n  files change in a folder inside a Connected Folder (recursive: true includes its subfolders) (version 3):\n    {\"kind\":\"files-changed\",\"connectedFolder\":\"space-0000000000000001\",\"watch\":{\"kind\":\"tree\",\"path\":\"Incoming\",\"recursive\":true,\"extensions\":[\".md\",\".txt\"]},\"debounceSeconds\":5,\"cooldownMinutes\":1}\n  the same, plus one catch-up run for files that arrived while AmpleFile was closed, asleep, or off (version 5):\n    {\"kind\":\"files-changed\",\"connectedFolder\":\"space-0000000000000001\",\"watch\":{\"kind\":\"tree\",\"path\":\"Incoming\",\"recursive\":true,\"extensions\":[\".md\",\".txt\"]},\"debounceSeconds\":5,\"cooldownMinutes\":1,\"ifMissed\":\"run\"}\n  files change directly in a Connected Folder's own top level (path \"\"; never its subfolders, so recursive must be false) (version 6):\n    {\"kind\":\"files-changed\",\"connectedFolder\":\"space-0000000000000001\",\"watch\":{\"kind\":\"tree\",\"path\":\"\",\"recursive\":false,\"extensions\":[\".pdf\",\".png\"]},\"debounceSeconds\":5,\"cooldownMinutes\":1}\n\nComplete proposal example (replace the sample Connected Folder ids,\npaths, messages, and timestamp with your own values):\n{\"kind\":\"amplefile.automation-proposal\",\"version\":6,\"name\":\"Brief handoff\",\"createdBy\":\"assistant\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"automation\":{\"title\":\"Brief handoff\",\"trigger\":{\"kind\":\"files-changed\",\"connectedFolder\":\"space-0000000000000001\",\"watch\":{\"kind\":\"tree\",\"path\":\"Ready\",\"recursive\":false,\"extensions\":[\".md\"]},\"debounceSeconds\":5,\"cooldownMinutes\":1,\"ifMissed\":\"run\"},\"steps\":[{\"id\":\"copy\",\"kind\":\"files\",\"fromConnectedFolder\":\"space-0000000000000001\",\"from\":{\"kind\":\"paths\",\"paths\":[\"Ready/brief.md\"]},\"toConnectedFolder\":\"space-0000000000000002\",\"to\":\"Incoming\"},{\"id\":\"adopt\",\"kind\":\"chat\",\"connectedFolder\":\"space-0000000000000002\",\"message\":\"Adopt the newest Incoming/brief*.md copy into reference/brief.md. Preserve the draft and other files. Changed files this run:\\n{{trigger.changedFiles}}\"},{\"id\":\"report\",\"kind\":\"agent\",\"message\":\"{{trigger.summary}} The brief handoff finished. Files the adopt step created:\\n{{steps.adopt.createdFiles}}\"}]}}\n\nKeep title, trigger, and steps inside the automation object. Copies are\nadditive and collision-renamed. Only a content change counts: a new file, size,\nor modification time, never metadata, a rename, or a removal. Observers pause\nduring automation runs; afterward, new files that arrived meanwhile start one\nfollow-up run. Edits and renames made during a run start nothing, and neither\ndo files a run places itself anywhere in a step's request: file edits the harness\nreports, generated images, a files step, and AmpleFile verbs in the\nfolders that work runs in. A file placed by anything AmpleFile does not\nrecord as the run's work, such as a raw shell command, an Extension's tool,\nor a browser download, can start one follow-up run of each watching\nautomation. Anything that arrives during a follow-up run starts nothing, and\na stopped run owes no follow-up of its own automation.\nWithout ifMissed, a folder trigger also starts fresh after a restart,\nwake, or Turn on. \"ifMissed\": \"run\" (as in the example) catches up\ninstead: files added or changed while AmpleFile was closed, the computer\nwas asleep, or the automation was off start one run, listed in\n{{trigger.changedFiles}} — never a backlog of missed events.\n\nMessages in chat and agent steps may use {{trigger.summary}},\n{{trigger.changedFiles}} (folder-change triggers), and\n{{steps.<id>.createdFiles}} (an earlier chat step). AmpleFile fills them\nin when the run starts, keeps each under\n1 MiB, and records what it filled in on the hop receipt; anything else\ninside {{ }} is refused when you enable. An agent step starts a new\nAmpleFile Agent chat.\n\nA chat or agent step may name its own model with\n\"model\": {\"provider\": \"<provider>\", \"id\": \"<model id>\"}; it applies only\nto the chat that step starts. models lists the connected models and\nwhether each can see images; a step that looks at screenshots, photos,\nor scans needs one that does. enable refuses a model whose provider is\nnot connected.\nDebounce: 1–3600 seconds. Cooldown: 0–10080 minutes. Up to 64 runs may\nexecute at once; declarations have no step-count quota.\n",
+      "helpTextSha256": "53e509f22fb63629b40d74895fd15213a34d6b16b168fb91aacc6712e095f055",
+      "helpTopic": "automations",
+      "ok": true,
+      "stream": "stdout"
+    },
+    "help-chat": {
+      "command": "help",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.product": [
+          "string"
+        ],
+        "data.protocolVersion": [
+          "number"
+        ],
+        "data.text": [
+          "string"
+        ],
+        "data.topic": [
+          "string"
+        ]
+      },
+      "helpText": "AmpleFile CLI\n\nUsage: amplefile chat create --connected-folder <id-or-name> [--json]\n       amplefile chat send --connected-folder <id-or-name> (--conversation <id> | --new) (--message <text> | --message-file <path>) [--json]\n       amplefile chat status --connected-folder <id-or-name> (--conversation <id> | --task <id> [--parent-task <own-task-id>]) [--json]\n       amplefile chat result --connected-folder <id-or-name> (--conversation <id> [--messages <n>] | --task <id> [--parent-task <own-task-id>]) [--json]\n       amplefile chat wait --connected-folder <id-or-name> --task <id> [--parent-task <own-task-id>] [--timeout <seconds>] [--json]\n       amplefile chat abort --connected-folder <id-or-name> --conversation <id> [--json]\n       amplefile chat rename --connected-folder <id-or-name> --conversation <id> --title <title> [--json]\n       amplefile chat snooze --connected-folder <id-or-name> --conversation <id> --until <ISO-time> [--json]\n       amplefile chat archive --connected-folder <id-or-name> --conversation <id> [--json]\n       amplefile chat resume --connected-folder <id-or-name> --conversation <id> [--json]\n       amplefile chat compact --connected-folder <id-or-name> --conversation <id> [--json]\n       amplefile chat children --connected-folder <id> --task <own-task-id> --json\n       amplefile chat steer --connected-folder <id-or-name> --target-task <running-task-id> [--task <own-task-id>] (--message <text> | --message-file <path>) [--json]\n       amplefile chat copy --connected-folder <id-or-name> --conversation <id> [--title <title>] [--message <text> | --message-file <path>] [--json]\n       amplefile chat copy --connected-folder <id-or-name> --conversation <id> --task <own-task-id> (--message <text> | --message-file <path>) [--title <title>] [--json]\n       amplefile chat report --connected-folder <id-or-name> --task <id> (--summary <text> | --summary-file <path>) [--data <json-or-@path>] [--file <connected-folder-path>]... [--outcome <succeeded|partial|failed>] [--json]\n       amplefile chat ask --connected-folder <id-or-name> --task <id> (--question <text> | --question-file <path>) [--option <choice>]... [--asynchronous] [--to <person|parent>] [--json]\n       amplefile chat answer --connected-folder <id-or-name> --question <id> (--answer <text> | --answer-file <path>) [--json]\n       amplefile chat handoff --connected-folder <id-or-name> --task <id> --to-connected-folder <id-or-name> [--to-conversation <id>] (--message <text> | --message-file <path>) [--file <connected-folder-path>]... [--json]\n\nStart, continue, await, inspect, curate, or abort a Worker Chat. These\nact commands need the AmpleFile app running and require an explicit\n--connected-folder. chat send returns a task id; wait and result take it to\nfollow exactly that turn's outcome instead of whatever message is newest.\nwait settles when that turn ends or when the task is waiting on an\nanswer, and says which; it never sits on a question.\nrename, snooze, archive, and resume are the receipted lifecycle verbs;\ncompact condenses an idle Chat's context and is refused while a turn is\nrunning. steer adds one message to a Chat's running turn, delivered\nafter its current step. copy makes a new Chat in the same Connected Folder\nwith this one's history as of its last finished reply, so a different\ndirection starts with the same context; --message starts work in it.\n\nreport, ask, answer, and handoff move results, questions, and work\nbetween Connected Folders without an AmpleFile Agent turn in the middle. Run\n'amplefile help collaborate' for what each one does and a worked example.\n",
+      "helpTextSha256": "bf157f8ad60d01aefcdfa850ed0db03eb88007a1afbf4cbc4a0f145a10c42fbc",
+      "helpTopic": "chat send",
+      "ok": true,
+      "stream": "stdout"
+    },
+    "help-chats": {
+      "command": "help",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.product": [
+          "string"
+        ],
+        "data.protocolVersion": [
+          "number"
+        ],
+        "data.text": [
+          "string"
+        ],
+        "data.topic": [
+          "string"
+        ]
+      },
+      "helpText": "AmpleFile CLI\n\nUsage: amplefile chats list --connected-folder <id-or-name> [--json]\n\nList a Connected Folder's Chats. Needs the AmpleFile app running.\n",
+      "helpTextSha256": "e1b0d0449d99a918490f0908bd30a7a01c8e1f5220b64457852d5ac8d014f3e3",
+      "helpTopic": "chats list",
+      "ok": true,
+      "stream": "stdout"
+    },
+    "help-collaborate": {
+      "command": "help",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.product": [
+          "string"
+        ],
+        "data.protocolVersion": [
+          "number"
+        ],
+        "data.text": [
+          "string"
+        ],
+        "data.topic": [
+          "string"
+        ]
+      },
+      "helpText": "AmpleFile CLI\n\nUsage: amplefile chat report --connected-folder <id-or-name> --task <own-task-id> (--summary <text> | --summary-file <path>) [--data <json-or-@path>] [--file <connected-folder-path>]... [--outcome <succeeded|partial|failed>] [--json]\n       amplefile chat ask --connected-folder <id-or-name> --task <own-task-id> (--question <text> | --question-file <path>) [--option <choice>]... [--asynchronous] [--to <person|parent>] [--json]\n       amplefile chat answer --connected-folder <id-or-name> --question <id> (--answer <text> | --answer-file <path>) [--json]\n       amplefile chat handoff --connected-folder <id-or-name> --task <own-task-id> --to-connected-folder <id-or-name> [--to-conversation <id>] (--message <text> | --message-file <path>) [--file <connected-folder-path>]... [--json]\n       amplefile chat wait --connected-folder <id-or-name> --task <id> [--parent-task <own-task-id>] [--timeout <seconds>] [--json]\n       amplefile chat steer --connected-folder <id-or-name> --target-task <running-task-id> --task <own-task-id> (--message <text> | --message-file <path>) [--json]\n       amplefile chat copy --connected-folder <id-or-name> --conversation <id> --task <own-task-id> (--message <text> | --message-file <path>) [--title <title>] [--json]\n       amplefile agent ask --task <own-task-id> (--question <text> | --question-file <path>) [--option <choice>]... [--asynchronous] [--json]\n       amplefile agent answer --question <id> (--answer <text> | --answer-file <path>) [--json]\n       amplefile agent wait --task <id> [--parent-task <own-task-id>] [--timeout <seconds>] [--json]\n       amplefile requests list [--json]\n       amplefile requests show --request <id> [--json]\n\nHow a Worker, the AmpleFile Agent, and an outside agent hand work\nto each other. Every verb here runs immediately and leaves a receipt.\nNothing waits on someone clicking something.\n\nreport attaches one result to a task you own: a summary of at most\n4 MiB, optional --data JSON of at most 16 MiB, any deliverables you\nname with --file, and an outcome of succeeded, partial, or failed.\n--data takes inline JSON or @<path> to a JSON file. --summary-file,\n--question-file, and --answer-file take the text from a file instead;\nevery file is read from the directory you ran in. A file is the\npractical form for anything long.\nWhen the request that gave you the task declared a shape for --data,\nAmpleFile checks it and names the property that does not fit.\n\nask records one question against your task and lets your turn end. The\ntask is then waiting; you are not blocked, and neither is whoever gave\nyou the work. --to person is the default; --to parent puts it to the\nrequest above you, and on a request with no parent it reaches the\nperson instead and says so. --asynchronous lets independent work continue;\nanswers queue until the Chat is idle. Each --option offers one suggested\nanswer the person can pick with one click; they can still write\ntheir own. Offer options when the likely answers are a short, known\nset, and leave them off for an open question.\n\nanswer delivers exactly one answer to one question and continues that\nChat once, in the Connected Folder that owns the question. If the asking\nturn is still finishing, answer returns queued: true and continuation: null.\nA second answer, an answer after Stop, and an answer from another\nConnected Folder are refused. A reply typed in the Chat answers it too.\n\nhandoff asks for a new Chat in another Connected Folder with your message and\ncopies of the files you name. Copies are additive and land with a\nHistory restore point, exactly as 'files add' does; the new Chat is\nrecorded under the same request as yours, so what it reports comes back\nto the same place. Handing off to your own Connected Folder is allowed and\njust means a fresh Chat there; the files are already in place, so --file\nis left off. --to-conversation follows up in a Chat yours already handed\nwork to, so that Worker keeps everything it learned; it is refused while\nthat Chat is still working.\n\nsteer redirects a Chat yours handed work to while it is still running:\nyour message reaches it after its current step, as if the person typed\nit. With --task, only such a Chat can be steered.\n\ncopy starts a new Chat with a Chat's history as of its last finished\nreply: your own Chat, to try a different direction with everything you\nknow so far, or one yours handed work to. With --task and --message, the\ncopy's work is recorded under your request and its report comes back\nto you like a handoff's.\n\nwait follows one task and comes back when that turn ends or when the\ntask is waiting on an answer, and tells you which happened. When it\ncomes back waiting, answer it if the answer is yours to give, or put\nthe question in your own final line and finish. Never loop on wait.\nName your own running turn with --parent-task when you wait on work you\nhanded out: what the wait shows you then counts as received, and no\nfollow-up turn repeats it. A read without it (a person in Terminal, say)\nleaves the follow-up turn to deliver it.\n\nrequests list and requests show read the record: what was handed out,\nwhat is still open, and what came back. Both sit above Connected Folders and\ntake no --connected-folder, and both are refused when they are run from inside\na registered Connected Folder, because the record carries every Connected Folder's\nresults.\n\nA worked example. The AmpleFile Agent hands a draft to a Worker, the\nWorker asks one question and stops, the answer continues it, and the\nfinished work comes back. The AmpleFile Agent runs every line but the\nreport, which the Worker runs during its own turn. When the continuation\nstarts immediately, chat answer returns its task id. If queued, read the\nquestion's continuationTaskId with requests show once it starts.\nUse the continuation's task id to wait on it and report from it.\nIds here are examples; use the ones each command returns.\n\n  $ amplefile chat send --connected-folder space-0000000000000002 --new --message \"Draft the Q3 note from Incoming/brief.md and report back.\" --parent-task task-root --json\n  $ amplefile chat wait --connected-folder space-0000000000000002 --task task-child --parent-task task-root --json\n  $ amplefile chat answer --connected-folder space-0000000000000002 --question q-20260911120000-a1b2c3d4 --answer \"Use the November figures.\" --json\n  $ amplefile chat report --connected-folder space-0000000000000002 --task task-continuation --summary \"Drafted drafts/q3-note.md from the brief.\" --file drafts/q3-note.md --outcome succeeded --json\n  $ amplefile chat wait --connected-folder space-0000000000000002 --task task-continuation --json\n  $ amplefile requests show --request req-20260911115900-0f1e2d3c --json\n\nRequests have no fixed lifetime, child-count, depth, or continuation-count\nquota. Concurrent child work and transport fields remain bounded, and\nevery refusal names the bound it hit. See Settings → Automations → Limits.\nStop ends a request explicitly.\n",
+      "helpTextSha256": "b7694e4b9aef9153a0d8bc0ba580dc5edd4cbcfff7987dab3661cb837792c0c6",
+      "helpTopic": "collaborate",
+      "ok": true,
+      "stream": "stdout"
+    },
+    "help-collaboration-alias": {
+      "command": "help",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.product": [
+          "string"
+        ],
+        "data.protocolVersion": [
+          "number"
+        ],
+        "data.text": [
+          "string"
+        ],
+        "data.topic": [
+          "string"
+        ]
+      },
+      "helpText": "AmpleFile CLI\n\nUsage: amplefile chat report --connected-folder <id-or-name> --task <own-task-id> (--summary <text> | --summary-file <path>) [--data <json-or-@path>] [--file <connected-folder-path>]... [--outcome <succeeded|partial|failed>] [--json]\n       amplefile chat ask --connected-folder <id-or-name> --task <own-task-id> (--question <text> | --question-file <path>) [--option <choice>]... [--asynchronous] [--to <person|parent>] [--json]\n       amplefile chat answer --connected-folder <id-or-name> --question <id> (--answer <text> | --answer-file <path>) [--json]\n       amplefile chat handoff --connected-folder <id-or-name> --task <own-task-id> --to-connected-folder <id-or-name> [--to-conversation <id>] (--message <text> | --message-file <path>) [--file <connected-folder-path>]... [--json]\n       amplefile chat wait --connected-folder <id-or-name> --task <id> [--parent-task <own-task-id>] [--timeout <seconds>] [--json]\n       amplefile chat steer --connected-folder <id-or-name> --target-task <running-task-id> --task <own-task-id> (--message <text> | --message-file <path>) [--json]\n       amplefile chat copy --connected-folder <id-or-name> --conversation <id> --task <own-task-id> (--message <text> | --message-file <path>) [--title <title>] [--json]\n       amplefile agent ask --task <own-task-id> (--question <text> | --question-file <path>) [--option <choice>]... [--asynchronous] [--json]\n       amplefile agent answer --question <id> (--answer <text> | --answer-file <path>) [--json]\n       amplefile agent wait --task <id> [--parent-task <own-task-id>] [--timeout <seconds>] [--json]\n       amplefile requests list [--json]\n       amplefile requests show --request <id> [--json]\n\nHow a Worker, the AmpleFile Agent, and an outside agent hand work\nto each other. Every verb here runs immediately and leaves a receipt.\nNothing waits on someone clicking something.\n\nreport attaches one result to a task you own: a summary of at most\n4 MiB, optional --data JSON of at most 16 MiB, any deliverables you\nname with --file, and an outcome of succeeded, partial, or failed.\n--data takes inline JSON or @<path> to a JSON file. --summary-file,\n--question-file, and --answer-file take the text from a file instead;\nevery file is read from the directory you ran in. A file is the\npractical form for anything long.\nWhen the request that gave you the task declared a shape for --data,\nAmpleFile checks it and names the property that does not fit.\n\nask records one question against your task and lets your turn end. The\ntask is then waiting; you are not blocked, and neither is whoever gave\nyou the work. --to person is the default; --to parent puts it to the\nrequest above you, and on a request with no parent it reaches the\nperson instead and says so. --asynchronous lets independent work continue;\nanswers queue until the Chat is idle. Each --option offers one suggested\nanswer the person can pick with one click; they can still write\ntheir own. Offer options when the likely answers are a short, known\nset, and leave them off for an open question.\n\nanswer delivers exactly one answer to one question and continues that\nChat once, in the Connected Folder that owns the question. If the asking\nturn is still finishing, answer returns queued: true and continuation: null.\nA second answer, an answer after Stop, and an answer from another\nConnected Folder are refused. A reply typed in the Chat answers it too.\n\nhandoff asks for a new Chat in another Connected Folder with your message and\ncopies of the files you name. Copies are additive and land with a\nHistory restore point, exactly as 'files add' does; the new Chat is\nrecorded under the same request as yours, so what it reports comes back\nto the same place. Handing off to your own Connected Folder is allowed and\njust means a fresh Chat there; the files are already in place, so --file\nis left off. --to-conversation follows up in a Chat yours already handed\nwork to, so that Worker keeps everything it learned; it is refused while\nthat Chat is still working.\n\nsteer redirects a Chat yours handed work to while it is still running:\nyour message reaches it after its current step, as if the person typed\nit. With --task, only such a Chat can be steered.\n\ncopy starts a new Chat with a Chat's history as of its last finished\nreply: your own Chat, to try a different direction with everything you\nknow so far, or one yours handed work to. With --task and --message, the\ncopy's work is recorded under your request and its report comes back\nto you like a handoff's.\n\nwait follows one task and comes back when that turn ends or when the\ntask is waiting on an answer, and tells you which happened. When it\ncomes back waiting, answer it if the answer is yours to give, or put\nthe question in your own final line and finish. Never loop on wait.\nName your own running turn with --parent-task when you wait on work you\nhanded out: what the wait shows you then counts as received, and no\nfollow-up turn repeats it. A read without it (a person in Terminal, say)\nleaves the follow-up turn to deliver it.\n\nrequests list and requests show read the record: what was handed out,\nwhat is still open, and what came back. Both sit above Connected Folders and\ntake no --connected-folder, and both are refused when they are run from inside\na registered Connected Folder, because the record carries every Connected Folder's\nresults.\n\nA worked example. The AmpleFile Agent hands a draft to a Worker, the\nWorker asks one question and stops, the answer continues it, and the\nfinished work comes back. The AmpleFile Agent runs every line but the\nreport, which the Worker runs during its own turn. When the continuation\nstarts immediately, chat answer returns its task id. If queued, read the\nquestion's continuationTaskId with requests show once it starts.\nUse the continuation's task id to wait on it and report from it.\nIds here are examples; use the ones each command returns.\n\n  $ amplefile chat send --connected-folder space-0000000000000002 --new --message \"Draft the Q3 note from Incoming/brief.md and report back.\" --parent-task task-root --json\n  $ amplefile chat wait --connected-folder space-0000000000000002 --task task-child --parent-task task-root --json\n  $ amplefile chat answer --connected-folder space-0000000000000002 --question q-20260911120000-a1b2c3d4 --answer \"Use the November figures.\" --json\n  $ amplefile chat report --connected-folder space-0000000000000002 --task task-continuation --summary \"Drafted drafts/q3-note.md from the brief.\" --file drafts/q3-note.md --outcome succeeded --json\n  $ amplefile chat wait --connected-folder space-0000000000000002 --task task-continuation --json\n  $ amplefile requests show --request req-20260911115900-0f1e2d3c --json\n\nRequests have no fixed lifetime, child-count, depth, or continuation-count\nquota. Concurrent child work and transport fields remain bounded, and\nevery refusal names the bound it hit. See Settings → Automations → Limits.\nStop ends a request explicitly.\n",
+      "helpTextSha256": "b7694e4b9aef9153a0d8bc0ba580dc5edd4cbcfff7987dab3661cb837792c0c6",
+      "helpTopic": "collaboration",
+      "ok": true,
+      "stream": "stdout"
+    },
+    "help-connected-folders": {
+      "command": "help",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.product": [
+          "string"
+        ],
+        "data.protocolVersion": [
+          "number"
+        ],
+        "data.text": [
+          "string"
+        ],
+        "data.topic": [
+          "string"
+        ]
+      },
+      "helpText": "AmpleFile CLI\n\nUsage: amplefile connected-folders list [--connected-folder <id-or-name>] [--json]\n       amplefile connected-folders create --name <connected-folder-name> [--json]\n       amplefile connected-folders register --path <absolute-folder-path> [--json]\n       amplefile connected-folders rename --connected-folder <id-or-name> --name <connected-folder-name> [--json]\n       amplefile connected-folders unregister --connected-folder <id-or-name> [--json]\n       amplefile connected-folders delete --connected-folder <id-or-name> [--json]\n       amplefile connected-folders appearance apply --connected-folder <id-or-name> --proposal <path> [--json]\n       amplefile connected-folders appearance apply --connected-folder <id-or-name> (--banner-image <path> | --icon <name> | --color <#rrggbb>)... [--json]\n       amplefile connected-folders appearance reset --connected-folder <id-or-name> [--json]\n       amplefile connected-folders appearance undo --connected-folder <id-or-name> [--json]\n       amplefile connected-folders role show --connected-folder <id-or-name> [--json]\n       amplefile connected-folders role set --connected-folder <id-or-name> (--purpose <text> | --ask-for <text> | --produces <text> | --accepts <text>)... [--json]\n       amplefile connected-folders role clear --connected-folder <id-or-name> [--json]\n       amplefile connected-folders worker show --connected-folder <id-or-name> [--json]\n       amplefile connected-folders worker model --connected-folder <id-or-name> --provider <id> --model <id> [--json]\n       amplefile connected-folders worker instructions --connected-folder <id-or-name> (--instructions <text> | --instructions-file <path> | --append <line> | --clear) [--json]\n\nconnected-folders list is a read that carries no file contents; every other Connected Folders\ncommand needs the AmpleFile app running. register never moves, copies,\nor renames the folder's files, and unregister removes only the\nregistration while the folder stays in place. connected-folders delete moves\na managed Connected Folder to Recently Deleted and records a receipt.\nappearance apply imports a typed proposal file, or changes just the\nbanner image, icon, or color you name; reset and undo step the\nappearance back. A Role says what a Connected Folder is for and lives in\nits own .amplefile/role.json: role set changes only the fields you give\n(an empty value clears one; --ask-for, --produces, and --accepts repeat),\nrole clear removes it, and the receipt keeps the previous Role. The\npurpose also appears in connected-folders list. worker show reports the\nconnected model choices and the Worker Instructions; worker model saves\nthe default for new Chats,\nwhile worker instructions affect subsequent turns; --append adds one\nline after the current instructions and skips an exact repeat.\nProvider connections\nand credentials stay in Settings → AI Providers.\n",
+      "helpTextSha256": "0865df333fab2f24ae1c115e69ed1236590e1bcb09f3056beec310ec7b780710",
+      "helpTopic": "connected-folders worker instructions",
+      "ok": true,
+      "stream": "stdout"
+    },
+    "help-context": {
+      "command": "help",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.product": [
+          "string"
+        ],
+        "data.protocolVersion": [
+          "number"
+        ],
+        "data.text": [
+          "string"
+        ],
+        "data.topic": [
+          "string"
+        ]
+      },
+      "helpText": "AmpleFile CLI\n\nUsage: amplefile context [--connected-folder <id-or-name>] [--json]\n\nShow the resolved Connected Folder and host context for this working directory.\nselectedPath and activeSurface are always null: no command reports what a\nperson is looking at in AmpleFile's windows.\n",
+      "helpTextSha256": "f0eaee1de67b8947502312fdec80d4330a44818da6984933fff75344fdb8d37b",
+      "helpTopic": "context",
+      "ok": true,
+      "stream": "stdout"
+    },
+    "help-files-unknown": {
+      "command": "help",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.product": [
+          "string"
+        ],
+        "data.protocolVersion": [
+          "number"
+        ],
+        "data.text": [
+          "string"
+        ],
+        "data.topic": [
+          "string"
+        ]
+      },
+      "helpText": "AmpleFile CLI\n\nUsage: amplefile files add --connected-folder <id-or-name> --from <path> [--from <path>...] [--to <folder-in-connected-folder>] [--json]\n       amplefile files move --connected-folder <id-or-name> --path <connected-folder-path> --to <folder-in-connected-folder> [--json]\n       amplefile files rename --connected-folder <id-or-name> --path <connected-folder-path> --name <new-name> [--json]\n       amplefile files delete --connected-folder <id-or-name> --path <connected-folder-path> [--json]\n       amplefile files mkdir --connected-folder <id-or-name> --path <folder-in-connected-folder> [--json]\n       amplefile files create --connected-folder <id-or-name> --path <connected-folder-path> [--json]\n\nWork with files inside one Connected Folder, one item per command.\nQuote paths and names with spaces. Spaces at either end are kept.\nadd\ncopies outside material in as the window's Copy does: links inside a\nfolder stay links, a folder's .amplefile/ is left behind, and a name\nalready taken gets \" copy\". move, rename, and delete take a History\nrestore point first so they stay undoable. delete is refused while the\nConnected Folder has unfinished work: a running turn (the caller's own\nincluded), a question waiting on an answer, a background job, or a turn\nstill draining after Stop. Once it goes through, whatever History cannot\nkeep a copy of moves to Recently Deleted instead\n(see 'amplefile help recently-deleted'). A folder outside every\nConnected Folder has no files commands. Needs the AmpleFile app running.\n",
+      "helpTextSha256": "240849fb74118242407790e82b234b360ace69b46a7d0e8abf2079f915566376",
+      "helpTopic": "files unknown",
+      "ok": true,
+      "stream": "stdout"
     },
     "help-flag": {
       "command": "help",
@@ -369,7 +755,44 @@
           "string"
         ]
       },
+      "helpText": "AmpleFile CLI\n\nUsage: amplefile files add --connected-folder <id-or-name> --from <path> [--from <path>...] [--to <folder-in-connected-folder>] [--json]\n       amplefile files move --connected-folder <id-or-name> --path <connected-folder-path> --to <folder-in-connected-folder> [--json]\n       amplefile files rename --connected-folder <id-or-name> --path <connected-folder-path> --name <new-name> [--json]\n       amplefile files delete --connected-folder <id-or-name> --path <connected-folder-path> [--json]\n       amplefile files mkdir --connected-folder <id-or-name> --path <folder-in-connected-folder> [--json]\n       amplefile files create --connected-folder <id-or-name> --path <connected-folder-path> [--json]\n\nWork with files inside one Connected Folder, one item per command.\nQuote paths and names with spaces. Spaces at either end are kept.\nadd\ncopies outside material in as the window's Copy does: links inside a\nfolder stay links, a folder's .amplefile/ is left behind, and a name\nalready taken gets \" copy\". move, rename, and delete take a History\nrestore point first so they stay undoable. delete is refused while the\nConnected Folder has unfinished work: a running turn (the caller's own\nincluded), a question waiting on an answer, a background job, or a turn\nstill draining after Stop. Once it goes through, whatever History cannot\nkeep a copy of moves to Recently Deleted instead\n(see 'amplefile help recently-deleted'). A folder outside every\nConnected Folder has no files commands. Needs the AmpleFile app running.\n",
       "helpTextSha256": "240849fb74118242407790e82b234b360ace69b46a7d0e8abf2079f915566376",
+      "helpTopic": "files",
+      "ok": true,
+      "stream": "stdout"
+    },
+    "help-history": {
+      "command": "help",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.product": [
+          "string"
+        ],
+        "data.protocolVersion": [
+          "number"
+        ],
+        "data.text": [
+          "string"
+        ],
+        "data.topic": [
+          "string"
+        ]
+      },
+      "helpText": "AmpleFile CLI\n\nUsage: amplefile history list --connected-folder <id-or-name> [--limit <n>] [--cursor <cursor>] [--json]\n       amplefile history save --connected-folder <id-or-name> [--label <label>] [--json]\n       amplefile history restore --connected-folder <id-or-name> --checkpoint <id> [--json]\n       amplefile history versions --connected-folder <id-or-name> --path <connected-folder-path> [--limit <n>] [--cursor <cursor>] [--json]\n       amplefile history read --connected-folder <id-or-name> --path <connected-folder-path> --checkpoint <id> [--offset-bytes <n>] [--length-bytes <n>] [--expected-sha256 <hash>] [--json]\n       amplefile history diff --connected-folder <id-or-name> --path <connected-folder-path> --from-checkpoint <id> [--to-checkpoint <id>] [--json]\n       amplefile history restore-file --connected-folder <id-or-name> --path <connected-folder-path> --version <sha256> [--json]\n\nQuote paths with spaces. Spaces at either end are kept.\nlist/versions return total and nextCursor. Keep the same selection and pass\n--cursor to continue; a changed ledger requires starting again.\nFor large saved text use read --offset-bytes 0 --length-bytes 65536.\nContinue with range.nextOffsetBytes and --expected-sha256 range.hashSha256\nuntil nextOffsetBytes is null. Every page verifies the whole saved blob.\nread returns bounded saved text and coverage; diff compares saved versions\nor the current file when --to-checkpoint is omitted. Neither restores or\nchanges files. Binary, oversized and uncaptured content is reported explicitly.\nThese content-bearing reads require the running app's authenticated act lane.\nList a Connected Folder's History checkpoints, save a restore point, restore the\nConnected Folder to a checkpoint, or restore one file to a captured version\n(restore-file takes the hash shown by history versions). Every restore\nrecords a safety checkpoint first. history restore is refused while\nthe Connected Folder has active work; finish or stop it first. Needs the\nAmpleFile app running.\n",
+      "helpTextSha256": "fed083334fd00aa3e4841ec90b82f2037aabeedc4cf83b087d102baec2e5de92",
+      "helpTopic": "history read",
       "ok": true,
       "stream": "stdout"
     },
@@ -402,7 +825,289 @@
           "null"
         ]
       },
+      "helpText": "AmpleFile CLI\n\nUsage: amplefile [--json] <command> [options]\n\nWith --json, successful replies go to stdout and errors go to stderr.\n\nRead commands:\n  context             Show the resolved Connected Folder and host context\n  connected-folders list\n                      List Connected Folders\n  tasks list          List active tasks in one Connected Folder\n  version             Show the installed AmpleFile version\n  skill               Print the skill file that teaches another AI agent this command\n  help [command]      Show command help\n\nAct commands (need the AmpleFile app running; Connected Folder commands take --connected-folder):\n  chat create|send|status|result|wait|abort|rename|snooze|archive|resume|compact\n                      Start, continue, follow, curate, or compact a Worker Chat\n  chat report|ask|answer|handoff|children|steer|copy\n                      Hand results, questions, answers, and work between Connected Folders\n  chats list          List a Connected Folder's Chats\n  agent send|ask|answer|status|result|wait|stop|abort|list|overview\n                      Talk to the AmpleFile Agent above all Connected Folders\n  history list|save|restore|versions|read|diff|restore-file\n                      Save and restore Connected Folder History\n  search              Search one Connected Folder's files and Chats (--query)\n  files add|move|rename|delete|mkdir|create\n                      Work with files inside a Connected Folder\n  connected-folders create|register|rename|unregister|delete\n  connected-folders appearance apply|reset|undo\n  connected-folders role show|set|clear\n  connected-folders worker show|model|instructions\n                      Create, manage, restyle, or configure Connected Folders and their Workers\n  automations enable|list|show|models|run|status|wait|stop|disable|delete|receipts\n                      Declared steps that run across Connected Folders on a trigger\n  recently-deleted list|restore\n                      Bring back what was deleted\n  requests list|show  Follow one piece of work across Connected Folders (see 'amplefile help collaborate')\n  jobs start|list|show|output|input|stop\n                      Run long commands in the background; their end wakes the Chat\n  worktrees manage    Create, archive, or restore managed Git working copies\n  receipts show       What became of an act command, by its request id (--id)\n\nEvery act verb runs immediately and leaves a receipt in the act\njournal, under the command's request id. Send a command under your own\nid with --request-id <uuid> to read its receipt later ('amplefile help receipts').\nAn act reply gives its receiptId in JSON or its Receipt in Terminal.\nAct tokens and provider\ncredentials are local setup: this CLI refuses them.\n\nOptions:\n  --connected-folder <value>\n                      Select a Connected Folder by id or exact name\n  --json              Emit stable JSON output\n  --request-id <uuid> Send an act command under your own request id\n  -h, --help          Show help\n  -v, --version       Show the version\n",
       "helpTextSha256": "dfbe4c2af1ca5a84e3c7d03a95ebe7c29801e345383fa995ab4463eadaaea1ce",
+      "helpTopic": null,
+      "ok": true,
+      "stream": "stdout"
+    },
+    "help-jobs": {
+      "command": "help",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.product": [
+          "string"
+        ],
+        "data.protocolVersion": [
+          "number"
+        ],
+        "data.text": [
+          "string"
+        ],
+        "data.topic": [
+          "string"
+        ]
+      },
+      "helpText": "AmpleFile CLI\n\nUsage: amplefile jobs start --connected-folder <id-or-name> --task <own-task-id> (--command <shell-command> | --command-file <path>) [--interactive] [--service] [--name <label>] [--cwd <folder>] [--timeout <seconds>] [--json]\n       amplefile jobs list --connected-folder <id-or-name> [--conversation <id>] [--running] [--json]\n       amplefile jobs show --connected-folder <id-or-name> --job <id> [--json]\n       amplefile jobs output --connected-folder <id-or-name> --job <id> [--offset <line>] [--limit <lines>] [--wait <seconds>] [--until <pattern>] [--task <own-task-id>] [--json]\n       amplefile jobs input --connected-folder <id> --task <own-task-id> --job <id> --text <text> [--eof] --json\n       amplefile jobs stop --connected-folder <id-or-name> --job <id> [--json]\n\nA background job is a shell command that keeps running after the turn\nthat started it ends. Use one for anything that may take more than a\ncouple of minutes, or whose partial output decides the next step;\ninside a Chat, the job_start, job_output, and job_stop tools do the\nsame thing without flags. When a job ends, AmpleFile brings its exit\nstatus, History coverage, and the end of its output back to the Chat\nthat started it, once: to that Chat's running turn if it reads the job,\nto its next turn, or in one follow-up turn. Never poll in a loop.\n\nstart runs the command for your own running turn (--task, the id in\nyour turn context) in the Connected Folder's folder, or --cwd relative to\nit; --command-file reads the command from a file in the directory you\nran in. A job has no time limit unless you give --timeout.\noutput prints the end of the output (at most 2,000 lines or 50 KB), or\na page from --offset; nextOffset reads on from there. --wait waits up\nto that many seconds (capped at 600; read again to keep waiting) for the\njob to end, and --until returns as soon as a line matches the pattern\n(a JavaScript regular expression).\nstop sends SIGTERM to the job's whole process group, then SIGKILL after\n5 seconds. Stopping the request a job belongs to stops it too, and\nquitting AmpleFile stops every job; a job is never re-run.\n\nOutput stays machine-local and is kept for 30 days after a job ends.\nWhile a job runs, its Chat and Connected Folder cannot be deleted or\nrestored from History. Needs the AmpleFile app running.\n",
+      "helpTextSha256": "705f564ad7fd1a9b5be85dc179e4c55f8bc1f10d69d3bf242b9b5be44b451253",
+      "helpTopic": "jobs output",
+      "ok": true,
+      "stream": "stdout"
+    },
+    "help-receipts": {
+      "command": "help",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.product": [
+          "string"
+        ],
+        "data.protocolVersion": [
+          "number"
+        ],
+        "data.text": [
+          "string"
+        ],
+        "data.topic": [
+          "string"
+        ]
+      },
+      "helpText": "AmpleFile CLI\n\nUsage: amplefile receipts show --id <request-id> [--json]\n       amplefile <any act command> --request-id <uuid>\n\nEvery act command has a request id, and AmpleFile journals a receipt\nunder that id: accepted before the command runs, then ok or error.\nGive a command your own id with --request-id (uuidgen makes one); any\nact command takes it, though chat wait, agent wait, and automations\nwait, which poll reads, refuse it. If your wait for a command ends\nearly — a shell timeout, a lost connection — it may still run, and\nreceipts show --id <that id> says what became of it:\n\n  queued     AmpleFile has it and has not started it. By decideBy it\n             will have run or been refused; read the receipt again then.\n  accepted   It started. running says whether it is still going; if it\n             is not, it was interrupted, so check what it changes before\n             running it again.\n  ok, error  It ran, and this is how it ended, with its receipt.\n  rejected   It was refused without running. Nothing changed.\n  not_found  No receipt and nothing waiting under that id: it never ran.\n\nEach try gets the answer AmpleFile decided for it. A try under an id\nthat never ran, such as a rejected one or a usage error, runs. A try\nunder an id that already ran, for that command or any other, is\nrefused (exit 5) and told what ran and how it ended, so sending a\ncommand again under its --request-id never runs it twice. That holds as\nfar back as the receipt journal still holds the id: at least five\nminutes, and in practice many thousands of later acts; journalSince\nsays how far. Use a new id for each new command. receipts show answers\nat once, even while other commands wait in line, and is itself a read.\nNeeds the AmpleFile app running.\n",
+      "helpTextSha256": "f11a509300df6757a814c58ea130ce46e0c0957a87790ae0af667be0cd61e6b4",
+      "helpTopic": "receipts show",
+      "ok": true,
+      "stream": "stdout"
+    },
+    "help-recently-deleted": {
+      "command": "help",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.product": [
+          "string"
+        ],
+        "data.protocolVersion": [
+          "number"
+        ],
+        "data.text": [
+          "string"
+        ],
+        "data.topic": [
+          "string"
+        ]
+      },
+      "helpText": "AmpleFile CLI\n\nUsage: amplefile recently-deleted list [--json]\n       amplefile recently-deleted restore --entry <id> [--json]\n\nRecently Deleted holds what a delete could not leave to History: files\nand folders History could not keep a copy of, deleted managed\nConnected Folders, and deleted Chats. list shows what is\nwaiting and when it will be removed (30 days by default; change that in\nSettings → Recently Deleted). restore puts an item back where it came\nfrom, renaming it if something else now has that name. An item that\ncannot be put back says why in list.\nNothing empties Recently Deleted early. Needs the AmpleFile app running.\n",
+      "helpTextSha256": "1834117faf1f08d465c07c72ed46f8c16a46599af75418ba8f8ca4e8ab42a25e",
+      "helpTopic": "recently-deleted",
+      "ok": true,
+      "stream": "stdout"
+    },
+    "help-request-id": {
+      "command": "help",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.product": [
+          "string"
+        ],
+        "data.protocolVersion": [
+          "number"
+        ],
+        "data.text": [
+          "string"
+        ],
+        "data.topic": [
+          "string"
+        ]
+      },
+      "helpText": "AmpleFile CLI\n\nUsage: amplefile receipts show --id <request-id> [--json]\n       amplefile <any act command> --request-id <uuid>\n\nEvery act command has a request id, and AmpleFile journals a receipt\nunder that id: accepted before the command runs, then ok or error.\nGive a command your own id with --request-id (uuidgen makes one); any\nact command takes it, though chat wait, agent wait, and automations\nwait, which poll reads, refuse it. If your wait for a command ends\nearly — a shell timeout, a lost connection — it may still run, and\nreceipts show --id <that id> says what became of it:\n\n  queued     AmpleFile has it and has not started it. By decideBy it\n             will have run or been refused; read the receipt again then.\n  accepted   It started. running says whether it is still going; if it\n             is not, it was interrupted, so check what it changes before\n             running it again.\n  ok, error  It ran, and this is how it ended, with its receipt.\n  rejected   It was refused without running. Nothing changed.\n  not_found  No receipt and nothing waiting under that id: it never ran.\n\nEach try gets the answer AmpleFile decided for it. A try under an id\nthat never ran, such as a rejected one or a usage error, runs. A try\nunder an id that already ran, for that command or any other, is\nrefused (exit 5) and told what ran and how it ended, so sending a\ncommand again under its --request-id never runs it twice. That holds as\nfar back as the receipt journal still holds the id: at least five\nminutes, and in practice many thousands of later acts; journalSince\nsays how far. Use a new id for each new command. receipts show answers\nat once, even while other commands wait in line, and is itself a read.\nNeeds the AmpleFile app running.\n",
+      "helpTextSha256": "f11a509300df6757a814c58ea130ce46e0c0957a87790ae0af667be0cd61e6b4",
+      "helpTopic": "request-id",
+      "ok": true,
+      "stream": "stdout"
+    },
+    "help-requests": {
+      "command": "help",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.product": [
+          "string"
+        ],
+        "data.protocolVersion": [
+          "number"
+        ],
+        "data.text": [
+          "string"
+        ],
+        "data.topic": [
+          "string"
+        ]
+      },
+      "helpText": "AmpleFile CLI\n\nUsage: amplefile requests list [--json]\n       amplefile requests show --request <id> [--json]\n\nA request is the machine-local record of one piece of work and\neverything handed out under it: the turns it started, the questions\nstill open, the results that came back, and what it spent. Requests sit\nabove Connected Folders, so neither verb takes --connected-folder; both are reads —\nnothing here starts or stops work — and both are refused when they run\nfrom inside a registered Connected Folder, because the record carries every\nConnected Folder's results. list shows recent roots, newest first; show\nprints one request with its children, its questions, and each result.\nWorker Chats stay portable and carry none of this.\nRun 'amplefile help collaborate' for the verbs that fill it in.\nNeeds the AmpleFile app running.\n",
+      "helpTextSha256": "2819fd4c92165f23c7aa1eb48e368832a94bec45eb6335f369f7876bc7c014da",
+      "helpTopic": "requests show",
+      "ok": true,
+      "stream": "stdout"
+    },
+    "help-search": {
+      "command": "help",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.product": [
+          "string"
+        ],
+        "data.protocolVersion": [
+          "number"
+        ],
+        "data.text": [
+          "string"
+        ],
+        "data.topic": [
+          "string"
+        ]
+      },
+      "helpText": "AmpleFile CLI\n\nUsage: amplefile search --connected-folder <id-or-name> --query <text> [--scope <files|chats|all>] [--path <file-or-folder>] [--limit <n>] [--cursor <cursor>] [--ranked] [--json]\n       amplefile search --everywhere --ranked --query <text> [--scope <files|chats|all>] [--limit <n>] [--json]\n\nFiles scope searches names and file text. Narrow it with --path.\nRepeat the same query/scope/path with --cursor nextCursor until it is null\nto find every match; the cursor carries names, text, and Chats on.\nEach page checks up to 20,000 entries for case-insensitive name matches,\nincluding links, and returns up to 500; later pages continue the walk.\nFile lines and Chat messages share a separate page budget of 200 matches\nby default (--limit), 5,000 entries or files, 8 MiB read, and 512 KiB of\nmatches. Ordinary text has no per-file size ceiling. A page can advance\nthrough a large file without a match. Items changed between pages are\nskipped and counted in coverage.changed; the search goes on. coverage.complete\nreports whether everything was searched. Cursors expire on restart, and\nbelong to one query, selection, and set of ignore rules; start again then.\nSearch one Connected Folder's files and Chats with the same in-app search the\ndesktop uses. The results carry content, so this rides the act lane\nand needs the AmpleFile app running.\n--ranked also asks the Connected Folder's index, kept on this computer, for\nits best matches by words and meaning (at most 50, --limit caps them):\nwhere to look, an excerpt, and whether the file changed since it was indexed.\nranked.coverage says what is not indexed yet. Read the original before\nrelying on a match.\n--everywhere --ranked asks every Connected Folder's index at once, with no\n--connected-folder: the best matches merged by rank and grouped by Connected\nFolder with each one's id, name, and Role purpose. Use it to find which\nWorker knows about something, then hand the work there. Managed working\ncopies are left out; a Connected Folder never indexed yet is listed under\nranked.notIndexed. Folders with Smart Search off appear in ranked.disabledFolders.\nIt takes no --path or --cursor, and\nits receipt names no Connected Folder.\n",
+      "helpTextSha256": "569d8185b1ebe247d1be3d5c1503f7bfba79b23f8ca60b43e295f7e39d079dc3",
+      "helpTopic": "search",
+      "ok": true,
+      "stream": "stdout"
+    },
+    "help-skill": {
+      "command": "help",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.product": [
+          "string"
+        ],
+        "data.protocolVersion": [
+          "number"
+        ],
+        "data.text": [
+          "string"
+        ],
+        "data.topic": [
+          "string"
+        ]
+      },
+      "helpText": "AmpleFile CLI\n\nUsage: amplefile skill [--json]\n",
+      "helpTextSha256": "8e85012f91f512c40c6c95eeb0033b7933d6d2992825702d38692bca6f5ed674",
+      "helpTopic": "skill",
+      "ok": true,
+      "stream": "stdout"
+    },
+    "help-tasks": {
+      "command": "help",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.product": [
+          "string"
+        ],
+        "data.protocolVersion": [
+          "number"
+        ],
+        "data.text": [
+          "string"
+        ],
+        "data.topic": [
+          "string"
+        ]
+      },
+      "helpText": "AmpleFile CLI\n\nUsage: amplefile tasks list [--connected-folder <id-or-name>] [--json]\n\nList active Worker turns and Chat compactions in the Connected Folder containing this directory. Outside every Connected Folder, pass --connected-folder <id-or-name>.\n",
+      "helpTextSha256": "e38fb52cb812a7ced36137edbdef1c8ba322daa06db673cf6d0a232800dcc1be",
+      "helpTopic": "tasks list",
       "ok": true,
       "stream": "stdout"
     },
@@ -435,9 +1140,132 @@
           "string"
         ]
       },
+      "helpText": "AmpleFile CLI\n\nUsage: amplefile [--json] <command> [options]\n\nWith --json, successful replies go to stdout and errors go to stderr.\n\nRead commands:\n  context             Show the resolved Connected Folder and host context\n  connected-folders list\n                      List Connected Folders\n  tasks list          List active tasks in one Connected Folder\n  version             Show the installed AmpleFile version\n  skill               Print the skill file that teaches another AI agent this command\n  help [command]      Show command help\n\nAct commands (need the AmpleFile app running; Connected Folder commands take --connected-folder):\n  chat create|send|status|result|wait|abort|rename|snooze|archive|resume|compact\n                      Start, continue, follow, curate, or compact a Worker Chat\n  chat report|ask|answer|handoff|children|steer|copy\n                      Hand results, questions, answers, and work between Connected Folders\n  chats list          List a Connected Folder's Chats\n  agent send|ask|answer|status|result|wait|stop|abort|list|overview\n                      Talk to the AmpleFile Agent above all Connected Folders\n  history list|save|restore|versions|read|diff|restore-file\n                      Save and restore Connected Folder History\n  search              Search one Connected Folder's files and Chats (--query)\n  files add|move|rename|delete|mkdir|create\n                      Work with files inside a Connected Folder\n  connected-folders create|register|rename|unregister|delete\n  connected-folders appearance apply|reset|undo\n  connected-folders role show|set|clear\n  connected-folders worker show|model|instructions\n                      Create, manage, restyle, or configure Connected Folders and their Workers\n  automations enable|list|show|models|run|status|wait|stop|disable|delete|receipts\n                      Declared steps that run across Connected Folders on a trigger\n  recently-deleted list|restore\n                      Bring back what was deleted\n  requests list|show  Follow one piece of work across Connected Folders (see 'amplefile help collaborate')\n  jobs start|list|show|output|input|stop\n                      Run long commands in the background; their end wakes the Chat\n  worktrees manage    Create, archive, or restore managed Git working copies\n  receipts show       What became of an act command, by its request id (--id)\n\nEvery act verb runs immediately and leaves a receipt in the act\njournal, under the command's request id. Send a command under your own\nid with --request-id <uuid> to read its receipt later ('amplefile help receipts').\nAn act reply gives its receiptId in JSON or its Receipt in Terminal.\nAct tokens and provider\ncredentials are local setup: this CLI refuses them.\n\nOptions:\n  --connected-folder <value>\n                      Select a Connected Folder by id or exact name\n  --json              Emit stable JSON output\n  --request-id <uuid> Send an act command under your own request id\n  -h, --help          Show help\n  -v, --version       Show the version\n",
       "helpTextSha256": "dfbe4c2af1ca5a84e3c7d03a95ebe7c29801e345383fa995ab4463eadaaea1ce",
+      "helpTopic": "unknown",
       "ok": true,
       "stream": "stdout"
+    },
+    "help-version": {
+      "command": "help",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.product": [
+          "string"
+        ],
+        "data.protocolVersion": [
+          "number"
+        ],
+        "data.text": [
+          "string"
+        ],
+        "data.topic": [
+          "string"
+        ]
+      },
+      "helpText": "AmpleFile CLI\n\nUsage: amplefile version [--json]\n",
+      "helpTextSha256": "a9e044ef28782f7a5a4a5040ada4aa77be9cf79a709acf0501866efa3336acb8",
+      "helpTopic": "version",
+      "ok": true,
+      "stream": "stdout"
+    },
+    "help-worktrees": {
+      "command": "help",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.product": [
+          "string"
+        ],
+        "data.protocolVersion": [
+          "number"
+        ],
+        "data.text": [
+          "string"
+        ],
+        "data.topic": [
+          "string"
+        ]
+      },
+      "helpText": "AmpleFile CLI\n\nUsage: amplefile worktrees manage --connected-folder <source-id> --task <own-task-id> --action create [--ref <committed-ref>] [--json]\n       amplefile worktrees manage --connected-folder <source-id> --task <own-task-id> --action list [--json]\n       amplefile worktrees manage --connected-folder <source-id> --task <own-task-id> --action archive --id <copy-id> [--json]\n       amplefile worktrees manage --connected-folder <source-id> --task <own-task-id> --action restore --id <copy-id> [--json]\n\nCreate a Connected Folder at a committed Git ref. List shows the working copy ids.\nArchive refuses active work. Restore reconnects the same copy. Changes are never automatically merged.",
+      "helpTextSha256": "77b13ae1029f26ac99a05c6b9ab4965c769fa8e3cd59af5e50b21500c6b8094b",
+      "helpTopic": "worktrees manage",
+      "ok": true,
+      "stream": "stdout"
+    },
+    "human-instructions": {
+      "envelope": {},
+      "exitCode": 0,
+      "fields": {},
+      "humanText": "Saved Worker Instructions for Linux test folder [<folder-id>].\nReceipt: 0b4c5c3a-8d22-42ed-97ad-d5dcddf13489\n",
+      "ok": true,
+      "stream": "stdout"
+    },
+    "human-mkdir": {
+      "envelope": {},
+      "exitCode": 0,
+      "fields": {},
+      "humanText": "Created folder Plain Output in Linux test folder [<folder-id>].\nReceipt: 06f1a0a8-54f7-427e-b92d-8c56c31cbdf9\n",
+      "ok": true,
+      "stream": "stdout"
+    },
+    "human-role": {
+      "envelope": {},
+      "exitCode": 0,
+      "fields": {},
+      "humanText": "Saved the Role of Linux test folder [<folder-id>] in .amplefile/role.json. The receipt keeps the previous Role.\nReceipt: 536b4ec4-b0a9-4dac-94e6-6658e0395de1\n",
+      "ok": true,
+      "stream": "stdout"
+    },
+    "invalid-search-scope": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "usage",
+      "errorMessage": "--scope must be files, chats, or all.\nRun 'amplefile help' for usage.",
+      "exitCode": 2,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
     },
     "jobs-start-empty-file": {
       "command": null,
@@ -457,6 +1285,141 @@
       },
       "errorCode": "usage",
       "errorMessage": "--command-file empty-command is empty.",
+      "exitCode": 2,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "missing-folder-name": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "notFound",
+      "errorMessage": "Connected Folder not found: Missing Folder. Use 'amplefile connected-folders list' to find its name or id.",
+      "exitCode": 3,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "missing-folder-path": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "notFound",
+      "errorMessage": "No Connected Folder is connected at /amplefile-contract-nonexistent. Name one by its id, its exact name, or its own folder's path.",
+      "exitCode": 3,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "missing-option-value": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "usage",
+      "errorMessage": "--path requires a value.\nRun 'amplefile help' for usage.",
+      "exitCode": 2,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "missing-request": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "usage",
+      "errorMessage": "Provide --request <request-id>.\nRun 'amplefile help' for usage.",
+      "exitCode": 2,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "missing-scope": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "usage",
+      "errorMessage": "Act commands require an explicit --connected-folder <id-or-name>.\nRun 'amplefile help' for usage.",
       "exitCode": 2,
       "fields": {
         "data": [
@@ -540,6 +1503,34 @@
           "null"
         ]
       },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "provider-set": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "usage",
+      "errorMessage": "Unknown command: provider set\nRun 'amplefile help' for usage.",
+      "exitCode": 2,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "humanText": "Unknown command: provider set\nRun 'amplefile help' for usage.\n",
       "ok": false,
       "stream": "stderr"
     },
@@ -734,6 +1725,87 @@
       "errorCode": "notFound",
       "errorMessage": "--summary-file missing.txt: the file could not be read. Supply a readable UTF-8 file by its absolute path or relative to the calling directory.",
       "exitCode": 3,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "unexpected-positional": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "usage",
+      "errorMessage": "Unknown command: files mkdir strange\nRun 'amplefile help' for usage.",
+      "exitCode": 2,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "unknown-command": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "usage",
+      "errorMessage": "Unknown command: nonsense argument\nRun 'amplefile help' for usage.",
+      "exitCode": 2,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "unknown-option": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "usage",
+      "errorMessage": "Unknown option: --strange\nRun 'amplefile help' for usage.",
+      "exitCode": 2,
       "fields": {
         "data": [
           "null"

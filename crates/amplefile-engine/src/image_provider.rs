@@ -83,8 +83,15 @@ impl Engine {
             models.push(json!({"provider":"codex","providerName":"Codex","id":"codex","name":"Codex · ChatGPT sign-in"}));
         }
         for provider in ["google", "openai"] {
+            let revision = image_keyring::revision(state, provider)?;
             let (ready, reentry) = configured(state, provider)?;
-            providers.push(json!({"id":provider,"name":provider_name(provider)?,"configured":ready,"requiresReentry":reentry}));
+            providers.push(json!({
+                "id": provider,
+                "name": provider_name(provider)?,
+                "configured": ready,
+                "requiresReentry": reentry,
+                "revision": revision,
+            }));
             if ready {
                 for &(p, id, name) in DIRECT.iter().filter(|(p, _, _)| *p == provider) {
                     models.push(
@@ -174,6 +181,16 @@ impl Engine {
     }
 
     pub fn set_image_provider_key(&self, provider: &str, key: Option<&str>) -> io::Result<()> {
+        self.change_image_provider_key(provider, key, None)
+            .map(|_| ())
+    }
+
+    pub fn change_image_provider_key(
+        &self,
+        provider: &str,
+        key: Option<&str>,
+        expected_revision: Option<&str>,
+    ) -> io::Result<bool> {
         provider_name(provider)?;
         let key = key.map(str::trim);
         if key.is_some_and(|v| v.is_empty() || v.len() > 8192 || v.chars().any(char::is_control)) {
@@ -181,9 +198,14 @@ impl Engine {
         }
         let _io = lock(&self.inner.image_key_io);
         let base = &self.inner.store.base;
+        if let Some(expected) = expected_revision
+            && image_keyring::revision(base, provider)? != expected
+        {
+            return Ok(false);
+        }
         image_keyring::set(base, provider, key)?;
         lock(&self.inner.image_keys).remove(provider);
-        Ok(())
+        Ok(true)
     }
     pub(super) fn picture_model(&self, requested: &Value) -> io::Result<Value> {
         let settings = self.image_settings()?;
@@ -384,7 +406,7 @@ async fn generate_http(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::{
         io::{BufRead, BufReader, Read, Write},
@@ -429,6 +451,28 @@ mod tests {
             write!(reader.get_mut(),"HTTP/1.1 {status} Fixture\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{content}",content.len()).unwrap();
         });
         (endpoint, handle)
+    }
+    #[cfg(target_os = "linux")]
+    pub(crate) fn picture_with_wallet_key(key: &str, expected_key: &'static str) {
+        let raw = STANDARD.decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=").unwrap();
+        let (endpoint, server) = serve(
+            "openai",
+            200,
+            json!({"data":[{"b64_json":STANDARD.encode(&raw)}]}),
+            expected_key,
+        );
+        let output = generate(
+            &endpoint,
+            "openai",
+            "gpt-image-2",
+            "synthetic drawing",
+            "wide",
+            key,
+            None,
+        )
+        .unwrap();
+        server.join().unwrap();
+        assert_eq!(output, raw);
     }
     #[test]
     fn provider_protocols_check_headers_shape_size_and_do_not_echo_key() {

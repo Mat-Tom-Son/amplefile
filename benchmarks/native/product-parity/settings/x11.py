@@ -95,7 +95,7 @@ def front(win, resize=False):
     focus(display, win, 1, 0)
     sync(display, 0)
     time.sleep(.35)
-def keys(*names):
+def keys(*names, delay=.12):
     for name in names:
         items = [code(display, sym(s.encode())) for s in name.split("+")]
         assert all(items), name
@@ -104,12 +104,33 @@ def keys(*names):
         for item in reversed(items):
             key_event(display, item, 0, 0)
         sync(display, 0)
-        time.sleep(.12)
+        time.sleep(delay)
 def click(x, y, which=1):
     motion(display, 0, x, y, 0)
     button(display, which, 1, 0)
     button(display, which, 0, 0)
     sync(display, 0)
     time.sleep(.2)
+def unfocus():
+    focus(display, root, 1, 0)
+    sync(display, 0)
+
+
+def move(x, y):
+    motion(display, 0, x, y, 0)
+    sync(display, 0)
+
+
+def drag(x1, y1, x2, y2):
+    move(x1, y1)
+    button(display, 1, 1, 0)
+    sync(display, 0)
+    for step in range(1, 13):
+        move(x1 + (x2 - x1) * step // 12, y1 + (y2 - y1) * step // 12)
+        time.sleep(.02)
+    button(display, 1, 0, 0)
+    sync(display, 0)
+
+
 def capture(_win, name):
     subprocess.run(["import", "-window", "root", sys.argv[1]+"/"+name+".png"], check=True)

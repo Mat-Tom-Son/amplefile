@@ -12,6 +12,10 @@ pub use desktop_lifetime::own_desktop_session;
 mod conversation;
 #[cfg(target_os = "linux")]
 mod linux_tray;
+#[cfg(target_os = "linux")]
+mod termination;
+#[cfg(target_os = "linux")]
+pub use termination::watch_termination;
 mod person_questions;
 pub use appearance::AppearanceAct;
 pub use chat_edit::{ChatEdit, desktop_chat_draft_path};
@@ -205,6 +209,32 @@ fn start_desktop_engine(
     result
 }
 
+/// Resolve the same trimmed scope for local CLI reads and admitted CLI acts.
+pub fn select_cli_folder<'a>(
+    registry: &'a amplefile_core::Registry,
+    selector: &str,
+) -> io::Result<&'a amplefile_core::ConnectedFolder> {
+    let selector = selector.trim();
+    registry.select(selector).map_err(|error| {
+        let label = if selector.is_empty() { "(empty)" } else { selector };
+        match error.kind() {
+            io::ErrorKind::InvalidData => io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                format!("Connected Folder name is ambiguous: {label}. Use an exact Connected Folder id."),
+            ),
+            io::ErrorKind::NotFound if Path::new(selector).is_absolute() => io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("No Connected Folder is connected at {label}. Name one by its id, its exact name, or its own folder's path."),
+            ),
+            io::ErrorKind::NotFound => io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("Connected Folder not found: {label}. Use 'amplefile-native connected-folders list' to find its name or id."),
+            ),
+            _ => error,
+        }
+    })
+}
+
 const IO_TIMEOUT: Duration = Duration::from_secs(15);
 
 #[derive(Debug)]
@@ -394,7 +424,7 @@ impl HostClient {
         let request_id = self
             .cli_timeout
             .map(|_| receipt.unwrap_or_else(Uuid::new_v4));
-        wire::write(
+        wire::write_request(
             &mut stream,
             &Request {
                 version: wire::VERSION,
@@ -403,7 +433,7 @@ impl HostClient {
                 command,
             },
         )?;
-        let response = wire::read::<Response>(&mut stream).map_err(|error| {
+        let response = wire::read_response(&stream).map_err(|error| {
             match self.cli_timeout.zip(request_id) {
                 Some((timeout, request_id)) => {
                     cli_transport_error(error, timeout, request_id, receipt)
@@ -826,6 +856,7 @@ struct Server {
     desktop_detached: AtomicBool,
     desktop_background: Arc<desktop_lifetime::Background>,
     peers: AtomicUsize,
+    request_budget: wire::RequestBudget,
 }
 impl Server {
     fn dispatch(self: &Arc<Self>, request: Request) -> Response {
@@ -882,7 +913,10 @@ impl Server {
                     _ => {}
                 }
                 let reg=amplefile_core::Registry::load(&self.root)?;
-                let folder=selector.as_deref().map(|s|reg.select(s)).transpose()?;
+                let folder=selector.as_deref().map(|s| match surface {
+                    Surface::Cli => select_cli_folder(&reg, s),
+                    _ => reg.select(s),
+                }).transpose()?;
                 if let Some(folder) = folder {
                     let _ = amplefile_core::Registry::repair_identity(&self.root, folder);
                 }
@@ -902,7 +936,17 @@ impl Server {
                 if name.is_empty() || name.len()>96 || !name.bytes().all(|b|b.is_ascii_lowercase() || b.is_ascii_digit() || b==b'_') {
                     return Response::from_result::<()>(Err(io::Error::new(io::ErrorKind::InvalidInput, "Unknown harness tool.")));
                 }
-                self.perform_for(id, &format!("harness.{name}"), Surface::System, Some(task), ||self.engine.harness_tool(task,id,name,arguments))
+                let execute = |tool: &str, args: &serde_json::Value| self.perform_for(
+                    id, &format!("harness.{tool}"), Surface::System, Some(task),
+                    || self.engine.harness_tool(task, id, tool.to_owned(), args.clone()),
+                );
+                if harness_session {
+                    Response::from_result(self.engine.execute_harness_tool(
+                        task, id, &name, arguments, |tool, args| execute(tool, args).into_result()
+                    ))
+                } else {
+                    execute(&name, &arguments)
+                }
             }
             Command::Management{id,surface,act,parent}=>self.perform_attributed(id,act.name(),surface,parent.as_deref(),|_|self.management(id,surface,act)),
             Command::Requests{id,cwd,target}=>self.perform(id,if target.is_some(){"requests.show"}else{"requests.list"},Surface::Cli,||self.request_read(&cwd,target.as_deref())),
@@ -922,6 +966,9 @@ impl Server {
             Command::ContinuationSettings=>Response::from_result(self.engine.continuation_settings()),
             Command::ImageSettings=>Response::from_result(self.engine.image_settings()),
             Command::SetImageProviderKey{provider,key}=>Response::from_result(self.engine.set_image_provider_key(&provider,key.as_deref())),
+            Command::ChangeImageProviderKey { provider, key, revision } => Response::from_result(
+                self.engine.change_image_provider_key(&provider, key.as_deref(), Some(&revision))
+            ),
             Command::SetImageModel{model}=>Response::from_result(self.engine.set_image_model(model)),
             Command::AddGeneratedImage{id,folder,picture}=>self.perform(id,"files.add-generated-image",Surface::MainWindow,||{
                 let _guard=self.work_fence.read().map_err(|_|io::Error::other("Connected Folder reservation unavailable"))?;
@@ -960,7 +1007,7 @@ impl Server {
             Command::ActiveTasks { folder_id } => Response::from_result(self.active_tasks(&folder_id)),
             Command::Probe{harness}=>Response::from_result(Ok(self.engine.probe(harness))),
             Command::FolderAct {id,selector,act,surface,parent} => self.perform_attributed(id,act.name(),surface,parent.as_deref(),|task| {
-                self.folder_act(id,selector,act,task)
+                self.folder_act(id,selector,act,task,surface)
             }),
             Command::EngineOperation { id, selector, op, parent } => self.perform_attributed(
                 id, op.name(), Surface::Cli, parent.as_deref(),
@@ -1020,7 +1067,7 @@ impl Server {
     ) -> io::Result<serde_json::Value> {
         let registry = amplefile_core::Registry::load(&self.root)?;
         let owner = selector
-            .map(|s| registry.select(s))
+            .map(|s| select_cli_folder(&registry, s))
             .transpose()?
             .map(|f| f.id.as_str());
         let Some(removed) = self.engine.removed_folder(owner, &op)? else {
@@ -1112,14 +1159,14 @@ impl Server {
             addressed_connected_folder_ids,
         )
     }
-    fn handle(self: &Arc<Self>, mut stream: UnixStream) -> io::Result<()> {
+    fn handle(self: &Arc<Self>, stream: UnixStream) -> io::Result<()> {
         stream.set_read_timeout(Some(IO_TIMEOUT))?;
         stream.set_write_timeout(Some(IO_TIMEOUT))?;
-        let reply = match wire::read(&mut stream) {
-            Ok(request) => self.dispatch(request),
+        let reply = match wire::read_request(&stream, &self.request_budget) {
+            Ok((request, _reservation)) => self.dispatch(request),
             Err(e) => Response::from_result::<()>(Err(e)),
         };
-        wire::write(stream, &reply)
+        wire::write_response(stream, &reply)
     }
 }
 
@@ -1139,14 +1186,27 @@ fn publish_token(directory: &Path, name: &str) -> io::Result<String> {
     Ok(token)
 }
 pub fn serve(root: &Path) -> io::Result<()> {
-    serve_with_owner(root, None)
+    serve_with_owner(root, None, false)
 }
 
 pub fn serve_desktop(root: &Path) -> io::Result<()> {
-    serve_with_owner(root, Some(desktop_lifetime::monitor_lock(root)?))
+    serve_with_owner(root, Some(desktop_lifetime::monitor_lock(root)?), false)
 }
 
-fn serve_with_owner(root: &Path, desktop_lease: Option<Arc<fs::File>>) -> io::Result<()> {
+/// Entry point for the separate Engine process. Library-owned test hosts
+/// retain the caller's signal disposition.
+pub fn serve_process(root: &Path, desktop: bool) -> io::Result<()> {
+    let lease = desktop
+        .then(|| desktop_lifetime::monitor_lock(root))
+        .transpose()?;
+    serve_with_owner(root, lease, true)
+}
+
+fn serve_with_owner(
+    root: &Path,
+    desktop_lease: Option<Arc<fs::File>>,
+    #[cfg_attr(not(target_os = "linux"), allow(unused_variables))] watch_signals: bool,
+) -> io::Result<()> {
     fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
@@ -1216,8 +1276,21 @@ fn serve_with_owner(root: &Path, desktop_lease: Option<Arc<fs::File>>) -> io::Re
         desktop_detached: AtomicBool::new(false),
         desktop_background: Default::default(),
         peers: AtomicUsize::new(0),
+        request_budget: wire::RequestBudget::default(),
     });
     server.queue_changed();
+    #[cfg(target_os = "linux")]
+    if watch_signals {
+        let owner = Arc::downgrade(&server);
+        let socket = endpoint.clone();
+        watch_termination(move || {
+            if let Some(server) = owner.upgrade() {
+                server.quitting.store(true, Ordering::Release);
+                server.desktop_background.set(false);
+                let _ = socket.connect();
+            }
+        })?;
+    }
     #[cfg(target_os = "linux")]
     let power_watch = {
         let owner = Arc::downgrade(&server);
@@ -1353,9 +1426,10 @@ mod transport_tests {
             }
         };
         stream.set_read_timeout(Some(Duration::from_secs(3)))?;
-        let request: Request = wire::read(&mut stream)?;
+        let budget = wire::RequestBudget::default();
+        let (request, _reservation) = wire::read_request(&stream, &budget)?;
         assert!(matches!(request.command, Command::Ping));
-        wire::write(&mut stream, &Response::from_result(Ok(())))?;
+        wire::write_response(&mut stream, &Response::from_result(Ok(())))?;
         waiter.join().expect("the startup waiter panicked")?;
         assert_eq!(
             listener.accept().err().unwrap().kind(),
@@ -1375,8 +1449,9 @@ mod transport_tests {
         publish_token(&state, "cli-session")?;
         let (release, hold) = std::sync::mpsc::channel::<()>();
         let request = thread::spawn(move || -> io::Result<Uuid> {
-            let (mut stream, _) = listener.accept()?;
-            let request: Request = wire::read(&mut stream)?;
+            let (stream, _) = listener.accept()?;
+            let budget = wire::RequestBudget::default();
+            let (request, _reservation) = wire::read_request(&stream, &budget)?;
             assert!(matches!(request.command, Command::Ping));
             let _ = hold.recv();
             request

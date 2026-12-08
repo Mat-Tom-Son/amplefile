@@ -1,6 +1,9 @@
 //! In-window setup and selection of the shared Worker Model.
 use super::*;
+use crate::appearance::theme::Color;
 use crate::dialog::{self, FileDialog};
+use crate::semantics::Description;
+use accesskit::Role;
 use amplefile_engine::Harness;
 
 struct ConnectAi {
@@ -11,7 +14,9 @@ struct ConnectAi {
     loading: bool,
     saving: bool,
     error: Option<String>,
-    connected: Option<String>,
+    connected: Option<(String, &'static str)>,
+    done_focus: FocusHandle,
+    focus_done: bool,
 }
 
 pub(crate) fn open(owner: &FileManager, w: &mut Window, cx: &mut Context<FileManager>) {
@@ -37,6 +42,8 @@ pub(crate) fn open(owner: &FileManager, w: &mut Window, cx: &mut Context<FileMan
             saving: false,
             error: None,
             connected: None,
+            done_focus: cx.focus_handle(),
+            focus_done: false,
         }
     });
     view.update(cx, |s, cx| {
@@ -125,10 +132,8 @@ impl ConnectAi {
                 s.saving = false;
                 match result {
                     Ok(_) => {
-                        s.connected = Some(format!(
-                            "Worker Model set to {model_name} via {}.",
-                            harness.label()
-                        ));
+                        s.connected = Some((model_name, harness.label()));
+                        s.focus_done = true;
                         crate::models::changed(cx);
                     }
                     Err(error) => s.error = Some(error.to_string()),
@@ -142,16 +147,56 @@ impl ConnectAi {
 }
 
 impl Render for ConnectAi {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if let Some(result) = &self.connected {
-            return col().child(result.clone()).child(
-                row().justify_end().child(
-                    Button::new("finish-ai-setup")
-                        .label("Done")
-                        .primary()
-                        .on_click(|_, w, cx| dialog::close(w, cx)),
-                ),
-            );
+    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some((model, app)) = &self.connected {
+            let result = format!("Worker Model set to {model} via {app}.");
+            let focus = self.done_focus.clone();
+            if std::mem::take(&mut self.focus_done) {
+                let view = cx.weak_entity();
+                w.on_next_frame(move |w, _| {
+                    if view.upgrade().is_some() {
+                        focus.focus(w);
+                    }
+                });
+            }
+            return col()
+                .child(
+                    Description::new("ai-connected", Role::Status, result.clone())
+                        .properties(|node| node.set_live(accesskit::Live::Polite))
+                        .wrap(
+                            row()
+                                .child(
+                                    gpui::svg()
+                                        .path("check")
+                                        .size(px(18.))
+                                        .text_color(rgb(Color::SuccessText)),
+                                )
+                                .child(result.clone()),
+                        ),
+                )
+                .child(
+                    row().justify_end().child(
+                        div()
+                            .id("finish-ai-focus")
+                            .track_focus(&self.done_focus)
+                            .rounded(theme::CONTROL_RADIUS)
+                            .focus(|style| style.border_1().border_color(rgb(Color::AccentText)))
+                            .on_key_down(|event: &gpui::KeyDownEvent, w, cx| {
+                                if matches!(event.keystroke.key.as_ref(), "enter" | "space") {
+                                    dialog::close(w, cx);
+                                    cx.stop_propagation();
+                                }
+                            })
+                            .child(
+                                Button::new("finish-ai-setup")
+                                    .label("Done")
+                                    .accessible()
+                                    .accessible_focus(self.done_focus.clone())
+                                    .primary()
+                                    .on_click(|_, w, cx| dialog::close(w, cx)),
+                            ),
+                    ),
+                );
         }
         let mut body = col();
         match &self.catalog {
@@ -182,7 +227,8 @@ impl Render for ConnectAi {
                 for app in catalog {
                     let harness = app.status.harness;
                     let first = app.models.first().filter(|_| app.ready());
-                    let expanded = first.is_none() && shown == Some(harness);
+                    let usable = first.is_some();
+                    let expanded = !usable && shown == Some(harness);
                     let title = first.map_or_else(
                         || harness.label().to_owned(),
                         |_| format!("Use {}", harness.label()),
@@ -196,8 +242,48 @@ impl Render for ConnectAi {
                             .ghost()
                             .h(px(54.))
                             .justify_start()
-                            .child(col().gap_1().child(title).child(note(subtitle)))
-                            .disabled(self.saving)
+                            .w_full()
+                            .accessible_as(Role::Button, title.clone())
+                            .accessible_properties(move |node| {
+                                if !usable {
+                                    node.set_expanded(expanded);
+                                }
+                            })
+                            .child(
+                                row()
+                                    .w_full()
+                                    .justify_between()
+                                    .child(
+                                        col()
+                                            .gap_1()
+                                            .items_start()
+                                            .child(
+                                                div()
+                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .child(title),
+                                            )
+                                            .child(
+                                                row()
+                                                    .when(first.is_some(), |line| {
+                                                        line.child(
+                                                            gpui::svg()
+                                                                .path("check")
+                                                                .size(px(14.))
+                                                                .text_color(rgb(
+                                                                    Color::SuccessText,
+                                                                )),
+                                                        )
+                                                    })
+                                                    .child(note(subtitle)),
+                                            ),
+                                    )
+                                    .when(first.is_none(), |line| {
+                                        line.child(crate::motion::disclosure_chevron(f32::from(
+                                            u8::from(expanded),
+                                        )))
+                                    }),
+                            )
+                            .disabled(first.is_some() && self.saving)
                             .on_click(cx.listener(move |s, _, _, cx| {
                                 if app_is_ready(s, harness) {
                                     s.choose(harness, cx);
@@ -211,16 +297,26 @@ impl Render for ConnectAi {
                         list = list.child(self.setup_controls(app, cx));
                     }
                 }
-                body = body.child(list);
+                body = body.child(
+                    Description::new("ai-app-list", Role::Group, "AI Agent Apps").wrap(list),
+                );
             }
             None => (),
         }
         if let Some(error) = &self.error {
-            body = body.child(note(error.clone())).child(
-                Button::new("retry-ai-setup")
-                    .label("Try Again")
-                    .on_click(cx.listener(|s, _, _, cx| s.refresh_providers(cx))),
+            body = body.child(
+                Description::new("ai-setup-error", Role::Alert, error.clone())
+                    .wrap(note(error.clone()).text_color(rgb(Color::DangerText))),
             );
+            if self.catalog.is_none() {
+                body = body.child(
+                    Button::new("retry-ai-setup")
+                        .label("Try Again")
+                        .accessible()
+                        .disabled(self.loading)
+                        .on_click(cx.listener(|s, _, _, cx| s.refresh_providers(cx))),
+                );
+            }
         }
         body
     }

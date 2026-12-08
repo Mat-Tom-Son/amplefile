@@ -3,6 +3,7 @@
 pub(crate) mod auth;
 mod codex_install;
 mod install;
+pub(crate) mod node_runtime;
 mod terminal;
 pub(crate) mod updates;
 use crate::{Engine, Harness, Uuid, invalid, lock};

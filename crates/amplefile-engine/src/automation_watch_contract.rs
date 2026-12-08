@@ -260,18 +260,16 @@ fn suspension_interrupts_active_runs_and_resumes_each_due_slot_once() -> io::Res
     service.observe_resume(Some(before_sleep));
     service.tick_one(&row, now())?;
     assert!(lock(&service.inner.state).suspended);
-    assert!(
-        service
-            .admit(Uuid::new_v4(), id, json!({"kind":"run-now"}))
-            .is_err()
-    );
+    let refused = service.run(Uuid::new_v4(), "cli", id)?;
+    assert_eq!(refused["outcome"], "skipped");
+    assert_eq!(refused["detail"], "Automation scheduling is suspended.");
     assert_eq!(
         service
             .receipts(Some(id))?
             .iter()
             .filter(|r| r["scope"] == "run")
             .count(),
-        2
+        3
     );
     // logind sent PrepareForSleep(true), and its wake signal never arrived.
     service.observe_resume(Some(before_sleep + 60_000));

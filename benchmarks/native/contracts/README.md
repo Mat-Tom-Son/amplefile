@@ -31,12 +31,19 @@ The report must reach the JSON parser and leave a rejected usage receipt.
 A bad summary file must fail before admission. The other cases test
 selection, wait bounds, an empty job command file, mkdir and receipt replay.
 
-The grader compares JSON field paths, exit status, output stream, exact
-error text and help-text digests. It normalizes the preview command name,
-fixture identifiers and the replay receipt's recorded time. The current
-run matched the shape, status, stream and error messages for all 23 cases.
-All three help bodies still differ. [Released](released-flags.json) ·
-[Native](native-flags.json) · [Comparison](flags.json)
+The grader compares JSON field paths and types, exit status, output stream,
+exact error messages, help topic, and full help text. A help case also runs
+without `--json` and requires the same body on stdout. The fixture normalizes
+the preview command name, generated folder and task identifiers, and the
+replay receipt's time. It checks three non-JSON mutations against the
+released Terminal output and looks up each printed receipt.
+
+All 58 cases matched the installed Linux 0.4.1 CLI. They cover every released
+help family and selected usage and host refusals. The help pages and errors refer to `amplefile-native` in
+the preview. The `provider set` case checks the unknown-command message on
+stderr and exit 2 in Terminal and JSON. Both shipped shims route this
+family through the same command selection as other unrecognized verbs.
+[Released](released-flags.json) · [Native](native-flags.json) · [Comparison](flags.json)
 
 Build the existing `profile_journey` and `compare_contracts` tools. For each
 side create a separate root under the current worktree's `target/` directory

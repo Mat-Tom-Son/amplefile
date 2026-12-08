@@ -535,7 +535,8 @@ fn related_files_use_source_content_and_only_live_unique_files_in_scope() -> io:
         root.join("unrelated.txt"),
         "Budget payroll mileage invoice.",
     )?;
-    for name in ["obsolete.txt", "ignored.txt", "unreadable.txt"] {
+    fs::create_dir(root.join("Generated"))?;
+    for name in ["obsolete.txt", "Generated/ignored.txt", "unreadable.txt"] {
         fs::write(
             root.join(name),
             format!("Tamarack watershed survey of riparian terraces. {name}"),
@@ -556,7 +557,7 @@ fn related_files_use_source_content_and_only_live_unique_files_in_scope() -> io:
         root.join("obsolete.txt"),
         "This file is now a grocery list.",
     )?;
-    fs::write(root.join(".gitignore"), "ignored.txt\n")?;
+    fs::write(root.join(".gitignore"), "Generated/\n")?;
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(root.join("unreadable.txt"), fs::Permissions::from_mode(0))?;
     let hits = amplefile_core::related_files(&state, &folder, Path::new("meeting.txt"), 5)?;
@@ -581,7 +582,7 @@ fn related_files_use_source_content_and_only_live_unique_files_in_scope() -> io:
         "meeting.txt",
         "identical.txt",
         "obsolete.txt",
-        "ignored.txt",
+        "Generated/ignored.txt",
         "link.txt",
         "Nested/private.txt",
     ] {
@@ -598,7 +599,7 @@ fn related_files_use_source_content_and_only_live_unique_files_in_scope() -> io:
     }
     for name in [
         "obsolete.txt",
-        "ignored.txt",
+        "Generated/ignored.txt",
         "link.txt",
         "Nested/private.txt",
     ] {
@@ -612,5 +613,72 @@ fn related_files_use_source_content_and_only_live_unique_files_in_scope() -> io:
     assert!(
         amplefile_core::related_files(&state, &folder, Path::new("meeting.txt"), 5)?.is_empty()
     );
+    Ok(())
+}
+
+#[test]
+fn oversized_and_linked_gitignore_hide_only_their_own_index_subtrees() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let state = temp.path().join("state");
+    let root = temp.path().join("workshop");
+    for dir in ["oversized", "linked", "visible"] {
+        fs::create_dir_all(root.join(dir))?;
+        fs::write(root.join(dir).join("note.txt"), format!("quasar {dir}"))?;
+    }
+    let folder = Registry::connect(&state, &root)?;
+    set_smart_search_enabled(&state, &folder, true)?;
+    refresh_smart_search(&state, &folder)?;
+    assert_eq!(smart_search(&state, &folder, "quasar", 10)?.hits.len(), 3);
+
+    let outside = temp.path().join("outside-ignore");
+    fs::write(&outside, "*.log\n")?;
+    symlink(&outside, root.join("linked/.gitignore"))?;
+    let big = root.join("oversized/.gitignore");
+    fs::write(&big, "# Invalid index policy.\n".repeat(90_000))?;
+    let before = smart_search(&state, &folder, "quasar", 10)?;
+    assert_eq!(before.hits[0].path.as_deref(), Some("visible/note.txt"));
+    assert_eq!(
+        before.hits.len(),
+        1,
+        "live recall kept an unverified subtree"
+    );
+
+    refresh_smart_search(&state, &folder)?;
+    let after = smart_search(&state, &folder, "quasar", 10)?;
+    assert_eq!(after.coverage["walk"]["complete"], false);
+    assert_eq!(after.hits.len(), 1);
+    assert_eq!(after.hits[0].path.as_deref(), Some("visible/note.txt"));
+
+    fs::remove_file(big)?;
+    fs::remove_file(root.join("linked/.gitignore"))?;
+    refresh_smart_search(&state, &folder)?;
+    let repaired = smart_search(&state, &folder, "quasar", 10)?;
+    assert_eq!(repaired.coverage["walk"]["complete"], true);
+    assert_eq!(repaired.hits.len(), 3);
+    Ok(())
+}
+
+#[test]
+fn smart_search_indexes_gitignored_files_but_skips_gitignored_directories() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let state = temp.path().join("state");
+    let root = temp.path().join("workshop");
+    fs::create_dir_all(root.join("generated"))?;
+    fs::write(root.join(".gitignore"), "*.txt\ngenerated/\n")?;
+    fs::write(root.join("personal.txt"), "Quasar calibration worksheet")?;
+    fs::write(
+        root.join("generated/generated.txt"),
+        "Quasar telescope firmware",
+    )?;
+    let folder = Registry::connect(&state, &root)?;
+    set_smart_search_enabled(&state, &folder, true)?;
+    refresh_smart_search(&state, &folder)?;
+    let report = smart_search(&state, &folder, "quasar", 10)?;
+    let paths: Vec<_> = report
+        .hits
+        .iter()
+        .filter_map(|hit| hit.path.as_deref())
+        .collect();
+    assert_eq!(paths, ["personal.txt"]);
     Ok(())
 }

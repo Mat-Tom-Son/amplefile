@@ -51,6 +51,28 @@ data-file failure on that report has a rejected receipt.
 The `--instructions-file` and `--command-file` flags take paths to files. A
 file named `-` can be passed as `./-`. These flags do not read standard input.
 
+Run `amplefile-native help <family>` for command-family examples from
+the released CLI. In Terminal, receipted commands print a readable response
+and `Receipt: <uuid>`. Scripts can keep using the versioned envelope with
+`--json`.
+
+These commands are preview-only. The shipped 0.4.1 CLI uses its original command set.
+
+- `requests checklist --task <id> --items <json>` updates the live task's
+  checklist. Each item has `text` and a `status` of `todo`, `doing`, or
+  `done`. Use the task's Connected Folder scope for a Worker.
+- `harness probe --harness <id>` asks the local coding harness about its
+  connection through the running Engine.
+- `chat list` is an alias for `chats list`. Both take the same Connected
+  Folder selection and return `chats.list` in JSON.
+- `automations restore --receipt <uuid>` restores the declaration removed
+  by an earlier delete receipt.
+
+The release shim's `AMPLEFILE_CLI_APP` setting selects an Electron app
+executable. The preview looks up its Engine socket under the selected
+profile. Set `AMPLEFILE_CLI_STATE_DIR` to select a different preview
+profile, and start that profile's desktop before running an act.
+
 [Native CLI build and installation](native-linux.md) · [Paired CLI checks](../benchmarks/native/contracts/README.md)
 
 ## What the AmpleFile Agent is

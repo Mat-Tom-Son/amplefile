@@ -6,23 +6,31 @@ pub(crate) fn scoped(worker: bool) -> Vec<Value> {
     let number = |max: u64| json!({"type":"integer","minimum":0,"maximum":max});
     let flag = json!({"type":"boolean"});
     let tool = |name: &str, description: &str, properties: Value, required: &[&str]| json!({"name":name,"description":description,"inputSchema":{"type":"object","properties":properties,"required":required,"additionalProperties":false}});
-    let mut recall = json!({"query":{"type":"string","minLength":1,"maxLength":1000},"kinds":{"type":"array","items":{"enum":["files","chats"]}},"limit":{"type":"integer","minimum":1,"maximum":20}});
+    let mut recall = json!({
+        "query":{"type":"string","minLength":1,"maxLength":1000,"description":"What to look for, in words or as a description of the meaning."},
+        "kinds":{"type":"array","items":{"type":"string","enum":["files","chats"]},"uniqueItems":true},
+        "limit":{"type":"integer","minimum":1,"maximum":20,"description":"How many hits; default 8, at most 20."}
+    });
+    let description;
     if worker {
-        recall["scope"] = json!({"enum":["folder","tree"]});
-        recall["exact"] = flag.clone();
-        recall["path"] = text.clone()
+        description = include_str!("../resources/instructions/recall-worker.md").trim_end();
+        recall["scope"] = json!({"type":"string","enum":["folder","tree"],"description":"folder (default): this Connected Folder. tree: also the Connected Folders nested inside it, grouped by owner."});
+        recall["exact"] = json!({"type":"boolean","description":"Find this literal word or phrase in the source text. Use for questions about files that mention particular words."});
+        recall["path"] = json!({"type":"string","description":"Only files at or under this path, relative to this Connected Folder."});
+        recall["kinds"]["description"] = json!(
+            "Use [\"files\"] for questions about files. Include \"chats\" only when the person asks about conversations or both sources. The default includes both."
+        );
     } else {
-        recall["scope"] = json!({"enum":["everywhere","connected-folder","my-chats"]});
-        recall["connectedFolder"] = text.clone();
-        recall["includeThisChat"] = flag.clone()
+        description = include_str!("../resources/instructions/recall-agent.md").trim_end();
+        recall["scope"] = json!({"type":"string","enum":["everywhere","connected-folder","my-chats"],"description":"everywhere (default): every Connected Folder, grouped by folder. connected-folder: one folder, named by connectedFolder. my-chats: your own earlier Chats."});
+        recall["connectedFolder"] = json!({"type":"string","description":"A Connected Folder's id or name, for scope connected-folder."});
+        recall["includeThisChat"] = json!({"type":"boolean","description":"For my-chats: also search this Chat (not the request in progress); default false."});
+        recall["kinds"]["description"] = json!(
+            "For everywhere and connected-folder: search files, a folder's Chats, or both (default). Not used with my-chats."
+        );
     }
     vec![
-        tool(
-            "recall",
-            "Search this owner's indexed material for bounded excerpts and coverage. Worker tree scope includes nested files. Agent my-chats searches earlier messages.",
-            recall,
-            &["query"],
-        ),
+        tool("recall", description, recall, &["query"]),
         tool(
             "chat_ask",
             "Ask the person or parent a durable question. Set asynchronous to keep doing independent work; the answer is delivered once, including when it arrives before this turn ends. Otherwise end your turn after asking.",
@@ -108,6 +116,12 @@ pub(crate) fn scoped(worker: bool) -> Vec<Value> {
             &["threadId"],
         ),
         tool(
+            crate::background_wait::NAME,
+            "Keep thread Working for a background shell/Monitor: pass `taskIds` once started (not subagents, delegates, dev servers). `waiting=false` clears.",
+            json!({"taskIds":{"type":"array","minItems":1,"maxItems":20,"items":text},"waiting":flag}),
+            &["taskIds"],
+        ),
+        tool(
             "amplefile_engine_pending_request",
             "List or read eligible live questions. Answer only a directly delegated child's question.",
             json!({"action":{"enum":["list","read","respond"]},"threadId":text,"requestId":text,"answers":{"type":"object"}}),
@@ -127,7 +141,11 @@ pub(crate) fn scoped(worker: bool) -> Vec<Value> {
         ),
         tool(
             "generate_image",
-            "Make a new picture from a description: illustrations, banners, backgrounds, and any other image the person asks for. It shows in the Chat, where the person can copy it or add it to the folder; give a path only to save it in the folder yourself.",
+            if worker {
+                "Make a new picture from a description: illustrations, banners, backgrounds, and any other image the person asks for. It shows in the Chat, where the person can copy it or add it to the folder; give a path only to save it in the folder yourself."
+            } else {
+                "Make a new picture from a description: illustrations, banners, backgrounds, and any other image the person asks for. The result gives the picture's file; give a path to save it in the folder instead."
+            },
             json!({
                 "prompt":{"type":"string","minLength":1,"maxLength":32000,"description":"A full description of the picture: subject, composition, style, mood, colors, and any text it must show."},
                 "path":{"type":"string","minLength":1,"maxLength":1024,"description":"Only to save it in this folder: a path relative to the folder, for example Images/garden.png. Leave it out to show the picture in the Chat without adding a file."},
@@ -169,9 +187,9 @@ pub(crate) fn validate(schema: &Value, value: &Value) -> std::io::Result<()> {
         }
         Some("array") => {
             let a = value.as_array().ok_or_else(fail)?;
-            if schema["maxItems"]
-                .as_u64()
-                .is_some_and(|n| a.len() as u64 > n)
+            let len = a.len() as u64;
+            if schema["minItems"].as_u64().is_some_and(|min| len < min)
+                || schema["maxItems"].as_u64().is_some_and(|max| len > max)
             {
                 return Err(fail());
             }

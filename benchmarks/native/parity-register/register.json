@@ -1907,8 +1907,12 @@
       },
       "closeWhen": "A Copilot or Antigravity Worker runs a shell command and edits a file in its Connected Folder without any permission card.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "e2ec5623",
+        "note": "Engine parity, third pass"
+      }
     },
     {
       "id": "BE-ENG-004",
@@ -2251,8 +2255,12 @@
       },
       "closeWhen": "A KDE desktop with only KWallet can add an image-provider key in Settings and make a picture.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "e2ec5623",
+        "note": "Engine parity, third pass"
+      }
     },
     {
       "id": "BE-ENG-016",
@@ -2570,8 +2578,12 @@
       },
       "closeWhen": "With a Worker turn running in a Connected Folder, renaming a file there from the window and with `amplefile files rename` succeeds with a restore point.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ce057a9b",
+        "note": "Domain parity, second pass"
+      }
     },
     {
       "id": "BE-DOM-035",
@@ -2596,8 +2608,12 @@
       },
       "closeWhen": "With a Worker turn running, dragging a file into a subfolder of the same Connected Folder and `amplefile files move` both succeed.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ce057a9b",
+        "note": "Domain parity, second pass"
+      }
     },
     {
       "id": "BE-DOM-036",
@@ -2743,8 +2759,12 @@
       },
       "closeWhen": "Sending an ordinary message into a Chat whose request is waiting on a person question continues that request (same requestId, question state answered, continuationTaskId set).",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ce057a9b",
+        "note": "Domain parity, second pass"
+      }
     },
     {
       "id": "BE-DOM-105",
@@ -3339,8 +3359,12 @@
       },
       "closeWhen": "amplefile files mkdir ... (no --json) prints a sentence and 'Receipt: <uuid>'.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dc6d694b",
+        "note": "CLI and platform parity, second pass"
+      }
     },
     {
       "id": "BE-PLAT-022",
@@ -3874,8 +3898,12 @@
       },
       "closeWhen": "`cargo test -p amplefile-cli` covers each verb family's parsing, envelope and error exit codes.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dc6d694b",
+        "note": "CLI and platform parity, second pass"
+      }
     },
     {
       "id": "BE-PLAT-090",
@@ -6968,11 +6996,15 @@
       },
       "closeWhen": "Set Up AI opens an in-place dialog that ends with the Worker Model set.",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
       "slice": "FE-SET",
       "relatedSlices": [
         "FE-PANEL"
-      ]
+      ],
+      "resolution": {
+        "merge": "bab6f4bb",
+        "note": "Settings and visuals parity, second pass"
+      }
     },
     {
       "id": "FE-SET-064",
@@ -7445,8 +7477,12 @@
       },
       "closeWhen": "Hovering a long folder listing shows a draggable scrollbar.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "bab6f4bb",
+        "note": "Settings and visuals parity, second pass"
+      }
     },
     {
       "id": "FE-SET-102",
@@ -8122,8 +8158,12 @@
       },
       "closeWhen": "Repeating a chat_handoff call after a lost reply returns the first receipt instead of starting a second handoff.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "e2ec5623",
+        "note": "Engine parity, third pass"
+      }
     },
     {
       "id": "BE-ENG-026",
@@ -8557,8 +8597,13 @@
       },
       "closeWhen": "A steering message sent to a running Copilot turn reaches it.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "invalid",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "",
+        "status": "invalid",
+        "note": "0.4.1's Copilot adapter disables interrupt/restart steering and refuses live steering, so the finding's acceptance check contradicts the release"
+      }
     },
     {
       "id": "BE-ENG-042",
@@ -8833,8 +8878,12 @@
       },
       "closeWhen": "The agent's generate_image matches 0.4.1 for description, storage and path saving.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "e2ec5623",
+        "note": "Engine parity, third pass"
+      }
     },
     {
       "id": "BE-ENG-052",
@@ -9062,8 +9111,12 @@
       },
       "closeWhen": "With the AT-SPI bus unavailable and sharing active, an unfiltered find_roots returns the shared_screen root.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "e2ec5623",
+        "note": "Engine parity, third pass"
+      }
     },
     {
       "id": "BE-ENG-060",
@@ -9089,8 +9142,12 @@
       },
       "closeWhen": "After act_ui, an unchanged element keeps its @e ref and the result names what changed.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "e2ec5623",
+        "note": "Engine parity, third pass"
+      }
     },
     {
       "id": "BE-ENG-061",
@@ -9142,8 +9199,12 @@
       },
       "closeWhen": "On X11, a window whose outline is mostly unlabeled buttons returns an image in fused mode and after act_ui.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "e2ec5623",
+        "note": "Engine parity, third pass"
+      }
     },
     {
       "id": "BE-ENG-063",
@@ -9168,8 +9229,12 @@
       },
       "closeWhen": "On Wayland, observe_ui mode=visual on an application root returns its outline.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "e2ec5623",
+        "note": "Engine parity, third pass"
+      }
     },
     {
       "id": "BE-ENG-064",
@@ -9196,8 +9261,12 @@
       },
       "closeWhen": "An act_ui whose expect was already true reports it as preexisting, and a setText the app reverted reports that it did not work.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "e2ec5623",
+        "note": "Engine parity, third pass"
+      }
     },
     {
       "id": "BE-ENG-065",
@@ -9223,8 +9292,12 @@
       },
       "closeWhen": "An act_ui that clicks a dialog's Close button returns a non-error result saying the action was delivered and the root closed.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "e2ec5623",
+        "note": "Engine parity, third pass"
+      }
     },
     {
       "id": "BE-ENG-066",
@@ -9341,8 +9414,12 @@
       },
       "closeWhen": "search_ui with a misspelled label finds the control and shows its path.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "e2ec5623",
+        "note": "Engine parity, third pass"
+      }
     },
     {
       "id": "BE-ENG-070",
@@ -9398,8 +9475,12 @@
       },
       "closeWhen": "An @r ref from one find_roots still observes after a narrower find_roots, and a typo in text still ranks the intended window.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "e2ec5623",
+        "note": "Engine parity, third pass"
+      }
     },
     {
       "id": "BE-ENG-072",
@@ -9423,8 +9504,12 @@
       },
       "closeWhen": "With accessibility off, find_roots tells the model to have the person enable it and check Settings → Computer Control.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "e2ec5623",
+        "note": "Engine parity, third pass"
+      }
     },
     {
       "id": "BE-ENG-073",
@@ -9478,8 +9563,12 @@
       },
       "closeWhen": "While the GNOME share chooser is open, Settings shows an enabled Stop Sharing that closes the chooser.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "e2ec5623",
+        "note": "Engine parity, third pass"
+      }
     },
     {
       "id": "BE-ENG-075",
@@ -9532,8 +9621,12 @@
       },
       "closeWhen": "Disconnect succeeds for a linked Connected Folder whose .amplefile/ was deleted.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ce057a9b",
+        "note": "Domain parity, second pass"
+      }
     },
     {
       "id": "BE-DOM-006",
@@ -9557,8 +9650,12 @@
       },
       "closeWhen": "Connecting a registered path whose manifest carries a different valid id returns the registered Connected Folder and rewrites the manifest.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ce057a9b",
+        "note": "Domain parity, second pass"
+      }
     },
     {
       "id": "BE-DOM-007",
@@ -9582,8 +9679,12 @@
       },
       "closeWhen": "A manifest with version 2 or createdAt '2024-05-01' is adopted on Connect, with its id preserved.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ce057a9b",
+        "note": "Domain parity, second pass"
+      }
     },
     {
       "id": "BE-DOM-008",
@@ -9608,8 +9709,12 @@
       },
       "closeWhen": "Renaming a Connected Folder whose manifest has an extra key 'x' leaves 'x' in the file.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ce057a9b",
+        "note": "Domain parity, second pass"
+      }
     },
     {
       "id": "BE-DOM-009",
@@ -9768,11 +9873,15 @@
       },
       "closeWhen": "Saving a Role field whose stored value changed after the editor opened is refused with a conflict that names the field.",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
       "slice": "BE-DOM",
       "relatedSlices": [
         "FE-PANEL"
-      ]
+      ],
+      "resolution": {
+        "merge": "ce057a9b",
+        "note": "Domain parity, second pass"
+      }
     },
     {
       "id": "BE-DOM-015",
@@ -9797,11 +9906,15 @@
       },
       "closeWhen": "Emptying 'Produces' and saving leaves role.json without 'produces' while the purpose stays.",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
       "slice": "BE-DOM",
       "relatedSlices": [
         "FE-PANEL"
-      ]
+      ],
+      "resolution": {
+        "merge": "ce057a9b",
+        "note": "Domain parity, second pass"
+      }
     },
     {
       "id": "BE-DOM-016",
@@ -9909,8 +10022,12 @@
       },
       "closeWhen": "Deleting a small folder of ordinary text files leaves no Recently Deleted entry and its restore point brings it back.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ce057a9b",
+        "note": "Domain parity, second pass"
+      }
     },
     {
       "id": "BE-DOM-040",
@@ -9933,8 +10050,12 @@
       },
       "closeWhen": "Deleting a 0600 or 0664 text file in a Connected Folder is covered by its History restore point, as in 0.4.1.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ce057a9b",
+        "note": "Domain parity, second pass"
+      }
     },
     {
       "id": "BE-DOM-041",
@@ -9985,8 +10106,12 @@
       },
       "closeWhen": "Deleting two files from the window leaves two files.delete receipts whose lookups name their restore point or Recently Deleted entry.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ce057a9b",
+        "note": "Domain parity, second pass"
+      }
     },
     {
       "id": "BE-DOM-043",
@@ -10143,8 +10268,12 @@
       },
       "closeWhen": "A folder with a 2 MiB .gitignore still produces full checkpoints.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ce057a9b",
+        "note": "Domain parity, second pass"
+      }
     },
     {
       "id": "BE-DOM-068",
@@ -10218,8 +10347,12 @@
       },
       "closeWhen": "A modified or pre-restart search cursor is refused with a conflict error.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ce057a9b",
+        "note": "Domain parity, second pass"
+      }
     },
     {
       "id": "BE-DOM-071",
@@ -10244,8 +10377,12 @@
       },
       "closeWhen": "Searching a Standard Folder that contains a Connected Folder returns that folder's id and path in the result.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ce057a9b",
+        "note": "Domain parity, second pass"
+      }
     },
     {
       "id": "BE-DOM-072",
@@ -10270,8 +10407,12 @@
       },
       "closeWhen": "A Standard Folder search skips contents of files over 8 MiB and of known binary extensions and counts them.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ce057a9b",
+        "note": "Domain parity, second pass"
+      }
     },
     {
       "id": "BE-DOM-073",
@@ -10295,8 +10436,12 @@
       },
       "closeWhen": "A file with three matching lines yields one Standard Folder text match carrying size and modified time.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ce057a9b",
+        "note": "Domain parity, second pass"
+      }
     },
     {
       "id": "BE-DOM-074",
@@ -10523,8 +10668,12 @@
       },
       "closeWhen": "A file matched by a file pattern in .gitignore appears in recall results.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ce057a9b",
+        "note": "Domain parity, second pass"
+      }
     },
     {
       "id": "BE-DOM-083",
@@ -10549,8 +10698,12 @@
       },
       "closeWhen": "A folder with one 2 MiB .gitignore still indexes everything outside that directory and reports incomplete coverage; a symlinked .gitignore excludes its subtree.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ce057a9b",
+        "note": "Domain parity, second pass"
+      }
     },
     {
       "id": "BE-DOM-110",
@@ -10633,8 +10786,12 @@
       },
       "closeWhen": "requests.jsonl stays near the live record set size after many updates (compaction at a bound).",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ce057a9b",
+        "note": "Domain parity, second pass"
+      }
     },
     {
       "id": "BE-DOM-113",
@@ -10659,8 +10816,12 @@
       },
       "closeWhen": "Opening a 0.4.1 profile with a request left working (no owner marker) settles it interrupted and the Chat can be deleted.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ce057a9b",
+        "note": "Domain parity, second pass"
+      }
     },
     {
       "id": "BE-DOM-114",
@@ -11461,8 +11622,12 @@
       },
       "closeWhen": "Killing the engine during an act makes the CLI exit 6 with the act id and the receipts hint.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dc6d694b",
+        "note": "CLI and platform parity, second pass"
+      }
     },
     {
       "id": "BE-PLAT-055",
@@ -11485,8 +11650,12 @@
       },
       "closeWhen": "A 20 MiB chat result is returned to the CLI.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dc6d694b",
+        "note": "CLI and platform parity, second pass"
+      }
     },
     {
       "id": "BE-PLAT-056",
@@ -11617,8 +11786,12 @@
       },
       "closeWhen": "Every verb and flag shows a description in amplefile help.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dc6d694b",
+        "note": "CLI and platform parity, second pass"
+      }
     },
     {
       "id": "BE-PLAT-061",
@@ -11640,8 +11813,12 @@
       },
       "closeWhen": "amplefile provider set exits 4 with the setup-only message.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dc6d694b",
+        "note": "CLI and platform parity, second pass"
+      }
     },
     {
       "id": "BE-PLAT-062",
@@ -11943,8 +12120,12 @@
       },
       "closeWhen": "An ambiguous name exits 5 with the conflict code.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dc6d694b",
+        "note": "CLI and platform parity, second pass"
+      }
     },
     {
       "id": "BE-PLAT-073",
@@ -12253,8 +12434,12 @@
       },
       "closeWhen": "`systemd-inhibit --list` shows an AmpleFile idle/sleep inhibitor while a turn runs and none afterwards.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dc6d694b",
+        "note": "CLI and platform parity, second pass"
+      }
     },
     {
       "id": "BE-PLAT-084",
@@ -12576,8 +12761,12 @@
       },
       "closeWhen": "On a system with only vulkan-loader and no ICD, installing the package pulls in a working driver, or the app starts with a stated fallback.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dc6d694b",
+        "note": "CLI and platform parity, second pass"
+      }
     },
     {
       "id": "BE-PLAT-097",
@@ -13406,8 +13595,12 @@
       },
       "closeWhen": "Rust tests cover each wait's outcomes and timeout.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dc6d694b",
+        "note": "CLI and platform parity, second pass"
+      }
     },
     {
       "id": "BE-PLAT-128",
@@ -17132,8 +17325,12 @@
       },
       "closeWhen": "Icon Credits names every third-party artwork the rebuild ships, with its license.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "bab6f4bb",
+        "note": "Settings and visuals parity, second pass"
+      }
     },
     {
       "id": "FE-SET-009",
@@ -17182,8 +17379,12 @@
       },
       "closeWhen": "Shortcut Keys lists the keys that move through and open search results.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "bab6f4bb",
+        "note": "Settings and visuals parity, second pass"
+      }
     },
     {
       "id": "FE-SET-011",
@@ -17316,8 +17517,12 @@
       },
       "closeWhen": "The wording and Reload action match.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "bab6f4bb",
+        "note": "Settings and visuals parity, second pass"
+      }
     },
     {
       "id": "FE-SET-018",
@@ -18034,8 +18239,12 @@
       },
       "closeWhen": "New Connected Folder asks in a dialog with Create Folder and refuses names over 80 characters.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "bab6f4bb",
+        "note": "Settings and visuals parity, second pass"
+      }
     },
     {
       "id": "FE-SET-063",
@@ -18578,8 +18787,12 @@
       },
       "closeWhen": "With GNOME's accent set to green and Accent: System, file-window selection stays #0a64d6.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "bab6f4bb",
+        "note": "Settings and visuals parity, second pass"
+      }
     },
     {
       "id": "FE-SET-100",
@@ -18605,8 +18818,12 @@
       },
       "closeWhen": "On a GNOME desktop with Adwaita Sans as the UI font, Default draws the window in Adwaita Sans.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "bab6f4bb",
+        "note": "Settings and visuals parity, second pass"
+      }
     },
     {
       "id": "FE-SET-104",
@@ -18802,8 +19019,12 @@
       },
       "closeWhen": "Turning on GNOME's High Contrast while AmpleFile is focused raises its contrast without refocusing.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "bab6f4bb",
+        "note": "Settings and visuals parity, second pass"
+      }
     },
     {
       "id": "FE-SET-111",
@@ -19847,8 +20068,12 @@
       },
       "closeWhen": "recall's availability and description match 0.4.1.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "e2ec5623",
+        "note": "Engine parity, third pass"
+      }
     },
     {
       "id": "BE-ENG-093",
@@ -20137,8 +20362,12 @@
       },
       "closeWhen": "After switching a Chat's model, Compact uses the new harness.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "e2ec5623",
+        "note": "Engine parity, third pass"
+      }
     },
     {
       "id": "BE-ENG-104",
@@ -20383,8 +20612,12 @@
       },
       "closeWhen": "The messages match 0.4.1.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "e2ec5623",
+        "note": "Engine parity, third pass"
+      }
     },
     {
       "id": "BE-ENG-113",
@@ -20672,8 +20905,12 @@
       },
       "closeWhen": "inspect_ui with the stateId from before an act_ui succeeds, as in 0.4.1.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "closed",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "e2ec5623",
+        "note": "Engine parity, third pass"
+      }
     },
     {
       "id": "BE-ENG-123",
@@ -21310,8 +21547,12 @@
       },
       "closeWhen": "`receipts show` for a failed act and for a window delete includes the detail text 0.4.1 records.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ce057a9b",
+        "note": "Domain parity, second pass"
+      }
     },
     {
       "id": "BE-DOM-048",
@@ -21334,8 +21575,12 @@
       },
       "closeWhen": "Deleting a folder holding one oversized file records that file's path with reason too_large in the entry's uncovered list.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ce057a9b",
+        "note": "Domain parity, second pass"
+      }
     },
     {
       "id": "BE-DOM-049",
@@ -21407,8 +21652,12 @@
       },
       "closeWhen": "Delete Now removes an entry in one journaled act.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ce057a9b",
+        "note": "Domain parity, second pass"
+      }
     },
     {
       "id": "BE-DOM-052",
@@ -21432,8 +21681,12 @@
       },
       "closeWhen": "An expired entry with more than 65,536 entries is marked held rather than purged.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ce057a9b",
+        "note": "Domain parity, second pass"
+      }
     },
     {
       "id": "BE-DOM-053",
@@ -21455,8 +21708,12 @@
       },
       "closeWhen": "Both mark sizeApproximate at the same entry budget.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ce057a9b",
+        "note": "Domain parity, second pass"
+      }
     },
     {
       "id": "BE-DOM-054",
@@ -21478,8 +21735,12 @@
       },
       "closeWhen": "Restoring a deleted file while a Worker turn runs in its Connected Folder succeeds.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "ce057a9b",
+        "note": "Domain parity, second pass"
+      }
     },
     {
       "id": "BE-DOM-055",
@@ -22439,11 +22700,15 @@
       },
       "closeWhen": "Info offers only the templates the folder's model picked, in its order, once it answers.",
       "confidence": "likely",
-      "status": "open",
+      "status": "closed",
       "slice": "BE-DOM",
       "relatedSlices": [
         "FE-PANEL"
-      ]
+      ],
+      "resolution": {
+        "merge": "ce057a9b",
+        "note": "Domain parity, second pass"
+      }
     },
     {
       "id": "BE-DOM-137",
@@ -22605,8 +22870,12 @@
       },
       "closeWhen": "AMPLEFILE_CLI_APP is honored or documented as removed.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dc6d694b",
+        "note": "CLI and platform parity, second pass"
+      }
     },
     {
       "id": "BE-PLAT-140",
@@ -22926,8 +23195,12 @@
       },
       "closeWhen": "Documented as intended or hidden from the installed CLI.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dc6d694b",
+        "note": "CLI and platform parity, second pass"
+      }
     },
     {
       "id": "BE-PLAT-152",
@@ -22949,8 +23222,12 @@
       },
       "closeWhen": "Documented as intended.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dc6d694b",
+        "note": "CLI and platform parity, second pass"
+      }
     },
     {
       "id": "BE-PLAT-153",
@@ -23030,8 +23307,12 @@
       },
       "closeWhen": "' Photos ' selects Photos and a missing path names itself in the message.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dc6d694b",
+        "note": "CLI and platform parity, second pass"
+      }
     },
     {
       "id": "BE-PLAT-156",
@@ -23056,8 +23337,12 @@
       },
       "closeWhen": "One verb lists Chats, or both are documented.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dc6d694b",
+        "note": "CLI and platform parity, second pass"
+      }
     },
     {
       "id": "BE-PLAT-157",
@@ -23613,8 +23898,12 @@
       },
       "closeWhen": "With TERMINAL='wezterm start', Open Terminal Here opens WezTerm in the folder.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dc6d694b",
+        "note": "CLI and platform parity, second pass"
+      }
     },
     {
       "id": "BE-PLAT-177",
@@ -23638,8 +23927,12 @@
       },
       "closeWhen": "Swapping the folder between check and launch is refused with the 0.4.1 message.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dc6d694b",
+        "note": "CLI and platform parity, second pass"
+      }
     },
     {
       "id": "BE-PLAT-178",
@@ -23662,8 +23955,12 @@
       },
       "closeWhen": "A terminal that fails to start shows the plain 0.4.1 sentence.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dc6d694b",
+        "note": "CLI and platform parity, second pass"
+      }
     },
     {
       "id": "BE-PLAT-179",
@@ -23981,8 +24278,12 @@
       },
       "closeWhen": "The package declares the portal dependency its features use.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dc6d694b",
+        "note": "CLI and platform parity, second pass"
+      }
     },
     {
       "id": "BE-PLAT-191",
@@ -24005,8 +24306,12 @@
       },
       "closeWhen": "The dependency set is a deliberate, documented choice: OCR is weak or optional, or this difference is accepted.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dc6d694b",
+        "note": "CLI and platform parity, second pass"
+      }
     },
     {
       "id": "BE-PLAT-192",
@@ -24087,8 +24392,12 @@
       },
       "closeWhen": "The packages carry the full hicolor PNG set and the scalable SVG.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dc6d694b",
+        "note": "CLI and platform parity, second pass"
+      }
     },
     {
       "id": "BE-PLAT-195",
@@ -24114,8 +24423,12 @@
       },
       "closeWhen": "Release package metadata names the product, project URL and maintainer.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dc6d694b",
+        "note": "CLI and platform parity, second pass"
+      }
     },
     {
       "id": "BE-PLAT-196",

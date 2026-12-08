@@ -8,7 +8,7 @@ impl Settings {
     pub(super) fn automations(&self, width: f32, cx: &Context<Self>) -> Div {
         let mut body = col();
         if self.busy && !self.data.is_object() {
-            return body.child("Reading Automations…");
+            return body.child("Loading Automations…");
         }
         if let Some(error) = self.data["authorityError"].as_str() {
             return body
@@ -17,8 +17,10 @@ impl Settings {
                         .p_3()
                         .gap_2()
                         .child(
-                            note(error.to_owned())
-                                .text_color(rgb(crate::appearance::theme::Color::DangerText)),
+                            note(format!(
+                                "{error} Nothing will run until they are recovered."
+                            ))
+                            .text_color(rgb(crate::appearance::theme::Color::DangerText)),
                         )
                         .child(
                             row().child(
@@ -53,7 +55,17 @@ impl Settings {
                     continue;
                 };
                 if let Some(reason) = proposal["problem"].as_str() {
-                    card = card.child(note(format!("{file} · {reason}")));
+                    let problem = if reason.trim().is_empty() {
+                        "Can’t Be Turned On"
+                    } else {
+                        reason
+                    };
+                    card = card.child(
+                        col()
+                            .gap_1()
+                            .child(settings_heading(file.to_owned()))
+                            .child(note(problem.to_owned())),
+                    );
                     continue;
                 }
                 if let Some(digest) = proposal["digest"].as_str() {
@@ -65,11 +77,10 @@ impl Settings {
                             Button::new(("enable-proposal", i))
                                 .small()
                                 .label(
-                                    if self.automation_change == Some(AutomationChange::Enable) {
-                                        "Turning On…"
-                                    } else {
-                                        "Turn On"
-                                    },
+                                    self.automation_change
+                                        .as_ref()
+                                        .and_then(|change| change.proposal_label(&file))
+                                        .unwrap_or("Turn On"),
                                 )
                                 .disabled(self.busy)
                                 .on_click(cx.listener(move |s, _, _, cx| {
@@ -84,7 +95,12 @@ impl Settings {
                         ),
                     );
                 } else {
-                    card = card.child(note(format!("{file} · Can’t Be Turned On")));
+                    card = card.child(
+                        col()
+                            .gap_1()
+                            .child(settings_heading(file.to_owned()))
+                            .child(note("Can’t Be Turned On")),
+                    );
                 }
             }
             if self.data["proposals"]["truncated"] == true {
@@ -291,12 +307,12 @@ impl Settings {
                 let id = id.to_owned();
                 actions = actions.child(
                     Button::new("enable-automation")
-                        .label(match self.automation_change {
-                            Some(AutomationChange::Enable) => "Turning On…",
-                            Some(AutomationChange::Disable) => "Turning Off…",
-                            _ if enabled => "Turn Off",
-                            _ => "Turn On",
-                        })
+                        .label(
+                            self.automation_change
+                                .as_ref()
+                                .and_then(|change| change.toggle_label(&id))
+                                .unwrap_or(if enabled { "Turn Off" } else { "Turn On" }),
+                        )
                         .disabled(self.busy)
                         .on_click(cx.listener(move |s, _, _, cx| {
                             s.act(
@@ -314,11 +330,10 @@ impl Settings {
                 actions = actions.child(
                     Button::new("delete-automation")
                         .label(
-                            if self.automation_change == Some(AutomationChange::Delete) {
-                                "Deleting…"
-                            } else {
-                                "Delete"
-                            },
+                            self.automation_change
+                                .as_ref()
+                                .and_then(|change| change.delete_label(&id))
+                                .unwrap_or("Delete"),
                         )
                         .disabled(self.busy)
                         .on_click(cx.listener(move |s, _, w, cx| {

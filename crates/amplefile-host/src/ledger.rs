@@ -276,10 +276,37 @@ impl Ledger {
         {
             fields.insert("parentTaskId".into(), parent.clone());
         }
-        if outcome == "rejected"
-            && let Some(detail) = output.and_then(|value| value.get("detail"))
+        if matches!(outcome, "error" | "rejected")
+            && let Some(detail) = output.and_then(|value| value["detail"].as_str())
         {
-            fields.insert("detail".into(), detail.clone());
+            let detail: String = detail.chars().take(2048).map(|c| {
+                if matches!(c, '\u{0}'..='\u{1f}' | '\u{7f}'..='\u{9f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}') {
+                    '\u{fffd}'
+                } else {
+                    c
+                }
+            }).collect();
+            fields.insert("detail".into(), detail.into());
+        }
+        if outcome == "ok"
+            && surface == "main-window"
+            && name == "files.delete"
+            && let Some(folder) = fields.get("connectedFolderId").and_then(Value::as_str)
+        {
+            let recovery = fields
+                .get("undoRef")
+                .and_then(|reference| reference["value"].as_str());
+            if let Some(id) = recovery {
+                let kind = if fields["undoRef"]["kind"] == "recently-deleted-entry" {
+                    "trash"
+                } else {
+                    "checkpoint"
+                };
+                fields.insert(
+                    "detail".into(),
+                    format!("Connected Folder {folder}; {kind} {id}").into(),
+                );
+            }
         }
         let e = Entry {
             v: 3,
@@ -469,9 +496,19 @@ pub(super) fn perform<T: Serialize>(
             io::ErrorKind::InvalidInput => "usage",
             _ => "unavailable",
         });
+        let failed = result
+            .as_ref()
+            .err()
+            .map(|error| json!({"detail":error.to_string()}));
         outcome_recorded = journal()
             .and_then(|mut ledger| {
-                ledger.end(id, name, surface.label(), error, result.as_ref().ok())
+                ledger.end(
+                    id,
+                    name,
+                    surface.label(),
+                    error,
+                    result.as_ref().ok().or(failed.as_ref()),
+                )
             })
             .is_ok();
         result

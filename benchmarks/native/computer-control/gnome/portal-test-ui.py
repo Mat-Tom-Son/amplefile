@@ -60,6 +60,34 @@ def candidates(name, roles):
     return result
 
 
+def settings_control(pid, label, activate=True):
+    deadline = time.monotonic() + 15
+    desktop = Atspi.get_desktop(0)
+    while time.monotonic() < deadline:
+        for index in range(desktop.get_child_count()):
+            app = desktop.get_child_at_index(index)
+            if read_node(app, "get_process_id") != pid:
+                continue
+            for node in walk(app):
+                if read_node(node, "get_name") != label:
+                    continue
+                node.clear_cache()
+                state = node.get_state_set()
+                if not state.contains(Atspi.StateType.SHOWING):
+                    continue
+                if not activate:
+                    print("AmpleFile Settings shows:", label, flush=True)
+                    return
+                if not state.contains(Atspi.StateType.SENSITIVE):
+                    continue
+                action = node.get_action_iface()
+                if action and action.get_n_actions() and action.do_action(0):
+                    print("Activated AmpleFile Settings control:", label, flush=True)
+                    return
+        time.sleep(0.1)
+    raise RuntimeError("AmpleFile Settings control unavailable: " + label)
+
+
 def folder_chooser_nodes():
     # Do not traverse Shell's entire application grid (or stale crash reporters)
     # to find one dialog. AT-SPI reads can block for each disconnected child.
@@ -159,6 +187,16 @@ elif sys.argv[1:] == ["closed"]:
         time.sleep(0.1)
     else:
         raise RuntimeError("Portal chooser remained after teardown")
+elif len(sys.argv) == 3 and sys.argv[1] in ("settings-start", "settings-stop"):
+    pid = int(sys.argv[2])
+    if sys.argv[1] == "settings-start":
+        settings_control(pid, "Settings")
+        settings_control(pid, "Computer Control")
+        settings_control(pid, "Share desktop")
+    else:
+        settings_control(pid, "Choose a screen in the Linux dialog.", activate=False)
+        settings_control(pid, "Stop sharing")
+        settings_control(pid, "Share desktop", activate=False)
 elif sys.argv[1:] == ["cancel-folder"]:
     # The application has just opened its native folder dialog on this private
     # seat. GTK and Nautilus portal versions use different application names.

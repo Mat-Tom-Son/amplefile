@@ -13,16 +13,20 @@ pub(super) struct Node {
     pub id: String,
     pub wire: String,
     pub role: String,
+    pub(super) subrole: String,
+    pub(super) identifier: String,
     pub name: String,
     pub value: String,
     pub text: String,
     pub rect: Value,
     pub capabilities: Vec<String>,
+    pub(super) value_readable: bool,
     depth: usize,
-    parent: Option<usize>,
-    end: usize,
-    focused: bool,
-    truncated: bool,
+    pub(super) parent: Option<usize>,
+    pub(super) end: usize,
+    pub(super) focused: bool,
+    pub(super) truncated: bool,
+    actionable: bool,
 }
 #[derive(Clone)]
 pub(super) struct Capture {
@@ -33,6 +37,42 @@ pub(super) struct Capture {
     pub time: Instant,
     pub nodes: Vec<Node>,
     pub image_size: Option<(u64, u64)>,
+    pub text_search_allowed: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ObservationMode {
+    Semantic,
+    Fused,
+    Visual,
+    SearchText,
+}
+
+impl ObservationMode {
+    pub(super) fn parse(mode: &str) -> Result<Self> {
+        match mode {
+            "semantic" => Ok(Self::Semantic),
+            "fused" => Ok(Self::Fused),
+            "visual" => Ok(Self::Visual),
+            _ => Err(bad("Unsupported observation mode.")),
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Semantic => "semantic",
+            Self::Fused => "fused",
+            Self::Visual | Self::SearchText => "visual",
+        }
+    }
+
+    fn read_text(self) -> &'static str {
+        match self {
+            Self::Semantic => "never",
+            Self::Fused => "auto",
+            Self::Visual | Self::SearchText => "always",
+        }
+    }
 }
 fn clipped(v: &Value, max: usize) -> String {
     v.as_str().unwrap_or("").chars().take(max).collect()
@@ -65,51 +105,70 @@ impl Data {
         }
         let list = platform::list_roots(backend, &json!({"pid":pid}))
             .await
-            .map_err(|error| {
-                #[cfg(target_os = "linux")]
-                if error.code == crate::ErrorCode::CapabilityDeferred {
-                    return bad("Application accessibility is unavailable. Ask the person to enable accessibility in their desktop session and check Settings → Computer Control.");
-                }
-                io::Error::other(error)
-            })?;
+            .map_err(native_error)?;
         let mut matches = Vec::new();
-        let mut roots = HashMap::new();
-        for r in list["roots"].as_array().into_iter().flatten() {
-            let title = clipped(&r["title"], 512);
-            let name = clipped(&r["appName"], 256);
-            let text = normalized(&format!("{name} {title}"));
-            if !text.contains(&filter)
-                || (!app.is_empty() && normalized(&name) != app)
-                || p.get("bundleId").is_some_and(|v| v != &r["bundleId"])
-                || p.get("kind").is_some_and(|v| v != &r["kind"])
+        for row in list["roots"].as_array().into_iter().flatten() {
+            let title = clipped(&row["title"], 512);
+            let name = clipped(&row["appName"], 256);
+            if (!app.is_empty() && normalized(&name) != app)
+                || p.get("bundleId").is_some_and(|v| {
+                    normalized(v.as_str().unwrap_or(""))
+                        != normalized(row["bundleId"].as_str().unwrap_or(""))
+                })
+                || p.get("kind").is_some_and(|v| v != &row["kind"])
             {
                 continue;
             }
-            let Some(wire) = r["rootRef"].as_str() else {
+            let text_rank = if filter.is_empty() {
+                1000
+            } else if let Some(rank) = ranking::ranked_match(&[&name, &title], &filter) {
+                rank.score
+            } else {
                 continue;
             };
-            let Some(pid) = r["pid"].as_u64().filter(|p| *p > 0) else {
+            let score = u16::from(row["isModal"] == true) * 180
+                + u16::from(row["isFocused"] == true) * 100
+                + u16::from(row["isMain"] == true) * 80
+                + u16::from(row["isMinimized"] != true) * 40
+                + u16::from(row["isOnscreen"] == true) * 20
+                + u16::from(row["windowId"].as_u64().is_some_and(|id| id > 0)) * 10
+                + u16::from(!title.trim().is_empty()) * 2;
+            matches.push((
+                std::cmp::Reverse(text_rank),
+                std::cmp::Reverse(row["isFocused"] == true),
+                row["zOrder"].as_u64().unwrap_or(u64::MAX),
+                std::cmp::Reverse(score),
+                name,
+                title,
+                row,
+            ));
+        }
+        matches.sort_by(|a, b| {
+            (&a.0, &a.1, &a.2, &a.3, &a.4, &a.5).cmp(&(&b.0, &b.1, &b.2, &b.3, &b.4, &b.5))
+        });
+        let count = matches.len();
+        let mut results = Vec::new();
+        for (_, _, _, _, name, title, row) in matches.into_iter().take(12) {
+            let Some(wire) = row["rootRef"].as_str() else {
                 continue;
             };
-            let id = self
+            let Some(pid) = row["pid"].as_u64().filter(|pid| *pid > 0) else {
+                continue;
+            };
+            let known = self
                 .roots
                 .values()
-                .find(|v| v.wire == wire)
-                .map(|v| v.id.clone())
-                .unwrap_or_else(|| format!("@r{}", Uuid::new_v4().simple()));
-            let summary = json!({"ref":id,"kind":r["kind"],"title":title,"app":name,"pid":pid,"bounds":r["bounds"],"focused":r["isFocused"]});
-            let rank = (
-                r["isModal"] == true,
-                r["isFocused"] == true,
-                r["isMain"] == true,
-                r["isMinimized"] != true,
-            );
-            matches.push((
-                std::cmp::Reverse(rank),
-                r["zOrder"].as_u64().unwrap_or(u64::MAX),
-                summary,
-            ));
-            roots.insert(
+                .find(|root| root.wire == wire && root.pid == pid);
+            let id = known.map(|root| root.id.clone()).unwrap_or_else(|| {
+                self.next_root += 1;
+                format!("@r{}", self.next_root)
+            });
+            results.push(json!({
+                "ref":id,"kind":row["kind"],"title":title,"app":name,"pid":pid,"bounds":row["bounds"],
+                "focused":row["isFocused"],"modal":row["isModal"],"main":row["isMain"],
+                "minimized":row["isMinimized"],"onscreen":row["isOnscreen"],
+            }));
+            self.roots.insert(
                 id.clone(),
                 Window {
                     id,
@@ -120,74 +179,52 @@ impl Data {
                 },
             );
         }
-        matches.sort_by_key(|v| (v.0, v.1));
-        let count = matches.len();
-        let matches = matches
-            .into_iter()
-            .take(20)
-            .map(|v| v.2)
-            .collect::<Vec<_>>();
-        self.roots = matches
-            .iter()
-            .filter_map(|r| {
-                let id = r["ref"].as_str()?;
-                Some((id.to_owned(), roots.remove(id)?))
-            })
-            .collect();
-        Ok(output(json!({"roots":matches,"totalMatches":count}), None))
+        Ok(output(json!({"roots":results,"totalMatches":count}), None))
     }
+
     pub(super) async fn observe(
         &mut self,
         backend: &Arc<Mutex<HelperState>>,
         root: &Window,
-        mode: &str,
+        mode: ObservationMode,
         epoch: u64,
     ) -> Result<Value> {
-        if !matches!(mode, "semantic" | "visual" | "fused") {
-            return Err(bad("Unsupported observation mode."));
-        }
         // Native Wayland screenshots require a granted portal session even if XWayland is present.
-        let visual = mode == "visual" && platform::visual_supported();
-        #[cfg(target_os = "linux")]
-        let wayland = crate::x11::SessionKind::detect() == crate::x11::SessionKind::Wayland;
-        #[cfg(not(target_os = "linux"))]
-        let wayland = false;
-        if mode == "visual" && !visual && !wayland {
-            return Err(bad("This window does not currently allow a native image."));
-        }
-        let capture = |visual: bool| json!({"rootRef":root.wire,"includeImage":visual,"maxDepth":20,"maxNodes":512,"maxDimension":if mode=="visual"{1600}else{900}});
-        let mut result = platform::look(backend, &capture(visual))
+        let include_image = mode != ObservationMode::Semantic && platform::visual_supported();
+        let capture = json!({
+            "rootRef":root.wire,
+            "includeImage":include_image,
+            "readText":mode.read_text(),
+            "maxDepth":20,
+            "maxNodes":512,
+            "maxDimension":if mode==ObservationMode::Visual{1600}else{900}
+        });
+        let mut result = platform::look(backend, &capture)
             .await
-            .map_err(io::Error::other)?;
+            .map_err(native_error)?;
         let mut nodes = Vec::new();
         flatten(&result["outline"], None, 0, &mut nodes);
-        if mode == "fused"
-            && nodes
-                .iter()
-                .all(|n| n.capabilities.is_empty() && n.value.is_empty())
-            && platform::visual_supported()
-        {
-            result = platform::look(backend, &capture(true))
-                .await
-                .map_err(io::Error::other)?;
-            nodes.clear();
-            flatten(&result["outline"], None, 0, &mut nodes);
+        let previous = self.captures.iter().rev().find(|c| c.root.id == root.id);
+        if let Some(previous) = previous {
+            super::observations::stabilize(&previous.nodes, &mut nodes);
         }
+        let reason = image_reason(mode.label(), &nodes);
         let look = field(&result, "lookId", 256)?.to_owned();
         let id = format!("state-{}", Uuid::new_v4().simple());
         let (outline, rendered, truncated) = folded_outline(&nodes);
         let dimensions = result["image"]["width"]
             .as_u64()
             .zip(result["image"]["height"].as_u64());
-        let image = result
-            .get_mut("image")
-            .and_then(|v| v.get_mut("jpegBase64"))
+        let mime = if cfg!(target_os = "linux") {
+            "image/png"
+        } else {
+            "image/jpeg"
+        };
+        let image = reason
+            .and_then(|_| result["image"].get_mut("jpegBase64"))
             .map(Value::take)
             .filter(|v| v.as_str().is_some_and(|s| s.len() <= 8 * 1024 * 1024))
-            .map(|data| json!({"type":"image","mimeType":"image/png","data":data}));
-        if mode == "visual" && image.is_none() && !wayland {
-            return Err(bad("This window could not provide a bounded screenshot."));
-        }
+            .map(|data| json!({"type":"image","mimeType":mime,"data":data}));
         let detail = json!({"stateId":id,"root":root.id,"title":root.title,"complete":result["complete"],
             "nodeCount":nodes.len(),"outline":outline});
         let render_limit = if truncated {
@@ -195,14 +232,25 @@ impl Data {
         } else {
             ""
         };
-        let text = format!("Observed {mode} {} {} — {}\n\nOutline ({} nodes, stateId {id}{render_limit}):\n{rendered}",
-            root.id, root.app, root.title, nodes.len());
+        let mut text = format!(
+            "Observed {} {} {} — {}\n\nOutline ({} nodes, stateId {id}{render_limit}):\n{rendered}",
+            mode.label(),
+            root.id,
+            root.app,
+            root.title,
+            nodes.len()
+        );
+        if let Some(reason) = reason.filter(|_| image.is_some() || mode == ObservationMode::Visual)
+        {
+            text.push_str("\n\n");
+            text.push_str(reason);
+        }
         let mut content = vec![json!({"type":"text","text":text})];
         let image_size = image.as_ref().and(dimensions);
         content.extend(image);
         let answer = json!({"content":content,"structuredContent":detail,"isError":false});
         self.captures
-            .retain(|c| c.time.elapsed() < Duration::from_secs(1800) && c.root.id != root.id);
+            .retain(|c| c.time.elapsed() < Duration::from_secs(1800));
         if self.captures.len() >= 8 {
             self.captures.remove(0);
         }
@@ -214,11 +262,36 @@ impl Data {
             time: Instant::now(),
             nodes,
             image_size,
+            text_search_allowed: mode != ObservationMode::Semantic
+                && result["readText"]["executed"] != true,
         });
         Ok(answer)
     }
 }
-fn flatten(v: &Value, parent: Option<usize>, depth: usize, into: &mut Vec<Node>) {
+fn image_reason(mode: &str, nodes: &[Node]) -> Option<&'static str> {
+    match mode {
+        "visual" => Some("An image was requested explicitly for visual verification."),
+        "fused" if nodes.len() < 3 => {
+            Some("Only a few outline nodes were found, so the look image is attached for context.")
+        }
+        "fused"
+            if nodes
+                .iter()
+                .filter(|node| {
+                    [&node.name, &node.text, &node.value]
+                        .iter()
+                        .any(|label| !label.trim().is_empty())
+                })
+                .count()
+                * 3
+                < nodes.len() =>
+        {
+            Some("Most outline nodes are unlabeled, so the look image is attached for context.")
+        }
+        _ => None,
+    }
+}
+pub(super) fn flatten(v: &Value, parent: Option<usize>, depth: usize, into: &mut Vec<Node>) {
     if depth > 24 || into.len() >= 512 {
         return;
     }
@@ -240,16 +313,25 @@ fn flatten(v: &Value, parent: Option<usize>, depth: usize, into: &mut Vec<Node>)
         id: format!("@e{}", index + 1),
         wire: wire.to_owned(),
         role: clipped(&v["role"], 128),
+        subrole: clipped(&v["subrole"], 128),
+        identifier: clipped(&v["identifier"], 512),
         name: clipped(&v["title"], 512),
         value: clipped(&v["value"], 512),
         text: clipped(&v["description"], 256),
         rect: v["rect"].clone(),
         capabilities: caps,
+        value_readable: v["valueReadable"] != false && v.get("value").is_some(),
         depth,
         parent,
         end: index + 1,
         focused: v["focused"] == true,
         truncated: v["truncated"] == true,
+        actionable: ["canPress", "canFocus", "canSetValue", "pictureOnly"]
+            .iter()
+            .any(|flag| v[*flag] == true)
+            || v["actions"]
+                .as_array()
+                .is_some_and(|actions| !actions.is_empty()),
     });
     for child in v["children"].as_array().into_iter().flatten() {
         flatten(child, Some(index), depth + 1, into);
@@ -344,6 +426,15 @@ impl Capture {
             .find(|n| n.id == id)
             .ok_or_else(|| bad("This element belongs to another observation."))
     }
+
+    pub(super) fn search_has_actionable_match(&self, result: &Value) -> bool {
+        result["structuredContent"]["result"]["matches"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|row| row["ref"].as_str())
+            .any(|reference| self.node(reference).is_ok_and(|node| node.actionable))
+    }
     pub(super) fn inspect(&self, name: &str, p: &Value) -> Result<Value> {
         let info = match name {
             "inspect_ui" => self.node(field(p, "ref", 128)?)?.summary(true),
@@ -368,38 +459,136 @@ impl Capture {
                 if query.is_empty() && role.is_empty() && cap.is_empty() {
                     return Err(bad("Supply text, role, or capability."));
                 }
+                let role_key = |s: &str| {
+                    let s = normalized(s);
+                    s.strip_prefix("ax")
+                        .unwrap_or(&s)
+                        .replace([' ', '_', '-'], "")
+                };
+                let role = role_key(&role);
                 let mut found = self
                     .nodes
                     .iter()
-                    .filter_map(|n| {
-                        if !role.is_empty() && normalized(&n.role) != role
+                    .filter_map(|node| {
+                        if !role.is_empty() && role_key(&node.role) != role
                             || !cap.is_empty()
-                                && !n.capabilities.iter().any(|c| normalized(c) == cap)
+                                && !node.capabilities.iter().any(|flag| {
+                                    normalized(flag) == cap
+                                        || flag == "setText"
+                                            && matches!(cap.as_str(), "setvalue" | "set_text")
+                                })
                         {
                             return None;
                         }
-                        let name = normalized(&n.name);
-                        let exact = name == query;
-                        let prefix = name.starts_with(&query);
-                        if !name.contains(&query)
-                            && !normalized(&format!("{} {} {}", n.value, n.role, n.text))
-                                .contains(&query)
-                        {
-                            return None;
-                        }
-                        Some((
-                            std::cmp::Reverse((exact, prefix, !n.capabilities.is_empty())),
-                            n,
-                        ))
+                        let ranked = if query.is_empty() {
+                            ranking::Match {
+                                score: 1000,
+                                reason: "filter",
+                            }
+                        } else {
+                            ranking::ranked_match(
+                                &[&node.name, &node.value, &node.text, &node.identifier],
+                                &query,
+                            )?
+                        };
+                        Some((ranked, node))
                     })
                     .collect::<Vec<_>>();
-                found.sort_by_key(|v| v.0);
+                found.sort_by_key(|(ranked, _)| {
+                    (ranked.reason == "fuzzy", std::cmp::Reverse(ranked.score))
+                });
+                if found
+                    .iter()
+                    .take(12)
+                    .all(|(ranked, _)| ranked.reason != "fuzzy")
+                    && found.len() >= 12
+                {
+                    found.retain(|(ranked, _)| ranked.reason != "fuzzy");
+                }
                 let count = found.len();
-                json!({"totalMatches":count,"matches":found.into_iter().take(12).map(|(_,n)|n.summary(false)).collect::<Vec<_>>()})
+                let matches = found
+                    .into_iter()
+                    .take(12)
+                    .map(|(ranked, node)| {
+                        let mut summary = node.summary(false);
+                        summary["label"] = json!(label(node));
+                        summary["path"] = json!(self.path(node));
+                        summary["matchReason"] = json!(ranked.reason);
+                        summary
+                    })
+                    .collect::<Vec<_>>();
+                let mut result = json!({"totalMatches":count,"matches":matches});
+                if count > 12 {
+                    result["detail"] = json!(format!(
+                        "Refine the query to inspect {} additional matches.",
+                        count - 12
+                    ));
+                }
+                result
             }
             _ => unreachable!(),
         };
-        Ok(output(json!({"stateId":self.id,"result":info}), None))
+        let structured = json!({"stateId":self.id,"result":info});
+        if name == "search_ui" {
+            let matches = info["matches"].as_array().into_iter().flatten();
+            let lines = matches
+                .map(|row| {
+                    format!(
+                        "{} {} ({})",
+                        row["ref"].as_str().unwrap_or(""),
+                        row["path"].as_str().unwrap_or(""),
+                        row["matchReason"].as_str().unwrap_or("")
+                    )
+                })
+                .collect::<Vec<_>>();
+            let mut text = if lines.is_empty() {
+                "No matching elements.".into()
+            } else {
+                format!(
+                    "Found {} matching elements. StateId {}.\n{}",
+                    info["totalMatches"],
+                    self.id,
+                    lines.join("\n")
+                )
+            };
+            if let Some(detail) = info["detail"].as_str() {
+                text.push('\n');
+                text.push_str(detail);
+            }
+            return Ok(
+                json!({"content":[{"type":"text","text":text}],"structuredContent":structured,"isError":false}),
+            );
+        }
+        Ok(output(structured, None))
+    }
+
+    fn path(&self, node: &Node) -> String {
+        let mut path = vec![node_path_segment(node)];
+        let mut parent = node.parent;
+        while let Some(index) = parent {
+            let ancestor = &self.nodes[index];
+            path.push(node_path_segment(ancestor));
+            parent = ancestor.parent;
+        }
+        path.reverse();
+        path.join(" > ")
+    }
+}
+
+fn label(node: &Node) -> &str {
+    [&node.name, &node.text, &node.value]
+        .into_iter()
+        .find(|value| !value.trim().is_empty())
+        .map(String::as_str)
+        .unwrap_or("")
+}
+
+fn node_path_segment(node: &Node) -> String {
+    let label = label(node);
+    if label.is_empty() {
+        node.role.clone()
+    } else {
+        format!("{} {}", node.role, json!(label))
     }
 }
 

@@ -31,6 +31,10 @@ fn schema(v: &Value, prefix: &str, out: &mut BTreeMap<String, BTreeSet<String>>)
 }
 pub(super) fn probe(app: &App, args: &[&str]) -> Result<(Value, Value)> {
     let out = app.command(&app.cli).args(args).arg("--json").output()?;
+    ensure(
+        out.stdout.is_empty() != out.stderr.is_empty(),
+        &format!("{} must use exactly one output stream", args.join(" ")),
+    )?;
     let raw = if out.stdout.is_empty() {
         &out.stderr
     } else {
@@ -357,6 +361,74 @@ pub(super) fn run_flags(app: &App, output: &Path) -> Result<()> {
         ("help-implicit", &[]),
         ("help-flag", &["files", "--help"]),
         ("help-unknown", &["help", "unknown"]),
+        ("help-context", &["help", "context"]),
+        ("help-skill", &["help", "skill"]),
+        ("help-version", &["help", "version"]),
+        ("help-tasks", &["help", "tasks", "list"]),
+        (
+            "help-connected-folders",
+            &["help", "connected-folders", "worker", "instructions"],
+        ),
+        ("help-chats", &["help", "chats", "list"]),
+        ("help-chat", &["chat", "send", "-h"]),
+        ("help-agent", &["help", "agent"]),
+        ("help-collaborate", &["help", "collaborate"]),
+        ("help-collaboration-alias", &["help", "collaboration"]),
+        ("help-history", &["help", "history", "read"]),
+        ("help-search", &["help", "search"]),
+        ("help-jobs", &["help", "jobs", "output"]),
+        ("help-worktrees", &["help", "worktrees", "manage"]),
+        ("help-automations", &["help", "automations"]),
+        ("help-recently-deleted", &["help", "recently-deleted"]),
+        ("help-requests", &["help", "requests", "show"]),
+        ("help-receipts", &["help", "receipts", "show"]),
+        ("help-request-id", &["help", "request-id"]),
+        ("help-files-unknown", &["help", "files", "unknown"]),
+        ("provider-set", &["provider", "set"]),
+        ("unknown-command", &["nonsense", "argument"]),
+        ("unknown-option", &["files", "mkdir", "--strange"]),
+        ("unexpected-positional", &["files", "mkdir", "strange"]),
+        ("missing-scope", &["files", "mkdir"]),
+        (
+            "missing-option-value",
+            &["files", "mkdir", "--connected-folder", id, "--path"],
+        ),
+        (
+            "duplicate-scope",
+            &[
+                "context",
+                "--connected-folder",
+                "First",
+                "--connected-folder",
+                "Second",
+            ],
+        ),
+        ("missing-request", &["requests", "show"]),
+        (
+            "missing-folder-name",
+            &["context", "--connected-folder", "Missing Folder"],
+        ),
+        (
+            "missing-folder-path",
+            &[
+                "context",
+                "--connected-folder",
+                "/amplefile-contract-nonexistent",
+            ],
+        ),
+        ("global-scope", &["--connected-folder", id, "context"]),
+        (
+            "invalid-search-scope",
+            &[
+                "search",
+                "--connected-folder",
+                id,
+                "--query",
+                "test",
+                "--scope",
+                "bogus",
+            ],
+        ),
         ("context", &["context", "--connected-folder", id]),
         (
             "context-whitespace",
@@ -536,6 +608,30 @@ pub(super) fn run_flags(app: &App, output: &Path) -> Result<()> {
         if record["command"] == "help" {
             let help = string(&reply["data"], "text")?.replace("amplefile-native", "amplefile");
             record["helpTextSha256"] = format!("{:x}", Sha256::digest(help.as_bytes())).into();
+            record["helpTopic"] = reply["data"]["topic"].clone();
+            let human = app.command(&app.cli).args(*args).output()?;
+            ensure(
+                human.status.success() && human.stderr.is_empty(),
+                "Human help must succeed on stdout.",
+            )?;
+            let terminal =
+                String::from_utf8(human.stdout)?.replace("amplefile-native", "amplefile");
+            ensure(
+                terminal == format!("{}\n", help.trim_end()),
+                &format!("{name} differs between the terminal and JSON help."),
+            )?;
+            // Keep the normalized text so the comparator can point to the first edit.
+            record["helpText"] = help.into();
+        }
+        if *name == "provider-set" {
+            let human = app.command(&app.cli).args(*args).output()?;
+            ensure(
+                human.status.code() == Some(2) && human.stdout.is_empty(),
+                "The unavailable setup command must exit 2 on stderr.",
+            )?;
+            record["humanText"] = String::from_utf8(human.stderr)?
+                .replace("amplefile-native", "amplefile")
+                .into();
         }
         if matches!(*name, "report-empty-file" | "report-missing-file") {
             ensure(
@@ -559,6 +655,63 @@ pub(super) fn run_flags(app: &App, output: &Path) -> Result<()> {
             )?;
         }
         checks.insert(name, record);
+    }
+    for (name, mut args) in [
+        (
+            "human-mkdir",
+            vec!["files", "mkdir", "--path", "Plain Output"],
+        ),
+        (
+            "human-role",
+            vec![
+                "connected-folders",
+                "role",
+                "set",
+                "--purpose",
+                "Review drafts.",
+            ],
+        ),
+        (
+            "human-instructions",
+            vec![
+                "connected-folders",
+                "worker",
+                "instructions",
+                "--instructions",
+                "Check the facts.",
+            ],
+        ),
+    ] {
+        let receipt = match name {
+            "human-mkdir" => "06f1a0a8-54f7-427e-b92d-8c56c31cbdf9",
+            "human-role" => "536b4ec4-b0a9-4dac-94e6-6658e0395de1",
+            _ => "0b4c5c3a-8d22-42ed-97ad-d5dcddf13489",
+        };
+        args.extend(["--connected-folder", id, "--request-id", receipt]);
+        let result = app.command(&app.cli).args(args).output()?;
+        let text = String::from_utf8(result.stdout)?;
+        ensure(
+            result.status.success()
+                && result.stderr.is_empty()
+                && text.ends_with(&format!("Receipt: {receipt}\n")),
+            &format!("{name} did not return a readable receipt."),
+        )?;
+        let (_, recorded) = probe(app, &["receipts", "show", "--id", receipt])?;
+        ensure(
+            recorded["data"]["receipt"]["outcome"] == "ok",
+            "The readable receipt was not recorded.",
+        )?;
+        checks.insert(
+            name,
+            json!({
+                "ok": true,
+                "exitCode": result.status.code(),
+                "stream": "stdout",
+                "fields": {},
+                "envelope": {},
+                "humanText": text.replace(id, "<folder-id>"),
+            }),
+        );
     }
     fs::write(app.root.join("child.release"), "")?;
     ensure(

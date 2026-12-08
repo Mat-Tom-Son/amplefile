@@ -13,6 +13,7 @@ mod automation_power;
 mod automation_watch;
 mod automations;
 mod auxiliary;
+mod background_wait;
 pub mod limits;
 mod titles;
 pub use attachments::{Attachment, agent_references, worker_file_references};
@@ -73,6 +74,7 @@ pub const DELEGATED_FOLLOW_UP_NOTE: &str =
     "Continuing with results or questions from delegated work.";
 mod store;
 mod tool_catalog;
+mod tool_search;
 mod tool_server;
 mod turn_context;
 mod turn_failure;
@@ -215,6 +217,8 @@ fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
 
 struct ActiveTurn {
     harness_token: String,
+    tool_calls: harness_tool::Calls,
+    background: background_wait::Work,
     record: TurnRecord,
     cancelled: Arc<AtomicBool>,
     asking: bool,
@@ -624,6 +628,8 @@ impl Engine {
             record.request.id,
             ActiveTurn {
                 harness_token: format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple()),
+                tool_calls: Default::default(),
+                background: Default::default(),
                 record: record.clone(),
                 asking: false,
                 steer: None,

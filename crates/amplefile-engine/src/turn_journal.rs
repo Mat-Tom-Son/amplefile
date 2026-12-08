@@ -195,6 +195,26 @@ impl Journal {
         }
         self.terminal(&record)
     }
+    pub(super) fn latest_for(
+        &self,
+        ids: &std::collections::HashSet<&str>,
+    ) -> io::Result<HashMap<String, Value>> {
+        let mut latest = HashMap::new();
+        if ids.is_empty() {
+            return Ok(latest);
+        }
+        let _reading = lock(&self.compact_after);
+        for line in BufReader::new(File::open(&self.path)?).lines() {
+            let line = line?;
+            if let Ok(record) = serde_json::from_str::<Value>(&line)
+                && record["schema"] == "amplefile.turn.v1"
+                && let Some(id) = record["turnId"].as_str().filter(|id| ids.contains(id))
+            {
+                latest.insert(id.to_owned(), record);
+            }
+        }
+        Ok(latest)
+    }
     fn compact(&self) -> io::Result<u64> {
         let mut latest = HashMap::new();
         for line in BufReader::new(File::open(&self.path)?).lines() {

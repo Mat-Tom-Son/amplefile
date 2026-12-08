@@ -220,6 +220,7 @@ fn explicit_mixed_kind_replace_uses_connected_recovery_preserving_old_bytes() ->
     fs::write(&src, "new")?;
     fs::create_dir(b.join("sample"))?;
     fs::write(b.join("sample/old"), "preserve")?;
+    std::os::unix::fs::symlink("old", b.join("sample/link"))?;
     let sources = std::slice::from_ref(&src);
     let review = review_transfer(&state, sources, &b, false)?;
     assert_eq!(review.affected_folders, std::slice::from_ref(&folder.id));
@@ -244,6 +245,7 @@ fn explicit_mixed_kind_replace_uses_connected_recovery_preserving_old_bytes() ->
     fs::rename(b.join("sample"), b.join("keep-new"))?;
     restore_recently_deleted(&state, entry)?;
     assert_eq!(fs::read(b.join("sample/old"))?, b"preserve");
+    assert_eq!(fs::read_link(b.join("sample/link"))?, Path::new("old"));
     Ok(())
 }
 

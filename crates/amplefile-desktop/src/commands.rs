@@ -2,12 +2,7 @@ use super::*;
 use crate::menus::MenuItems;
 use gpui::{ClipboardItem, WeakEntity};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
-use std::{
-    ffi::OsString,
-    io,
-    path::Path,
-    process::{Command, Stdio},
-};
+use std::path::Path;
 
 actions!(
     folder_actions,
@@ -62,7 +57,7 @@ impl FileManager {
             PlaceAction::Terminal => {
                 let run = cx
                     .background_executor()
-                    .spawn(async move { open_terminal(&path) });
+                    .spawn(async move { amplefile_platform::terminal::open(&path) });
                 cx.spawn(async move |this, cx| {
                     if let Err(e) = run.await {
                         let _ = this.update(cx, |this, cx| {
@@ -171,105 +166,4 @@ fn place_item(
             this.place_action(action, path.clone(), w, cx)
         });
     })
-}
-
-fn open_terminal(folder: &Path) -> io::Result<()> {
-    if !folder.is_absolute() || !folder.symlink_metadata()?.is_dir() {
-        return Err(io::Error::other("Choose a folder to open in a terminal."));
-    }
-    let mut command;
-    #[cfg(target_os = "macos")]
-    {
-        let mut directory = folder.as_os_str().to_owned();
-        directory.push("/");
-        command = Command::new("/usr/bin/open");
-        command.args(["-b", "com.apple.Terminal"]).arg(directory);
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let installed = |name: &std::ffi::OsStr| -> Option<PathBuf> {
-            use std::os::unix::fs::PermissionsExt;
-            let path = Path::new(name);
-            let candidates: Vec<_> = if path.is_absolute() {
-                vec![path.to_owned()]
-            } else {
-                env::split_paths(&env::var_os("PATH")?)
-                    .filter(|d| d.is_absolute())
-                    .map(|d| d.join(path))
-                    .collect()
-            };
-            candidates.into_iter().find(|p| {
-                p.metadata()
-                    .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-            })
-        };
-        let preferred = installed(OsString::from("xdg-terminal-exec").as_os_str()).filter(|exe| {
-            Command::new(exe)
-                .arg("--print-id")
-                .output()
-                .is_ok_and(|out| out.status.success() && !out.stdout.is_empty())
-        });
-        if let Some(exe) = preferred {
-            command = Command::new(exe);
-            let mut arg = OsString::from("--dir=");
-            arg.push(folder);
-            command.arg(arg);
-        } else {
-            let terminal = env::var_os("TERMINAL")
-                .into_iter()
-                .chain(
-                    [
-                        "ghostty",
-                        "foot",
-                        "kitty",
-                        "alacritty",
-                        "gnome-terminal",
-                        "kgx",
-                        "konsole",
-                        "xfce4-terminal",
-                        "mate-terminal",
-                        "xterm",
-                    ]
-                    .map(OsString::from),
-                )
-                .find_map(|program| installed(&program))
-                .ok_or_else(|| {
-                    io::Error::new(
-                        io::ErrorKind::NotFound,
-                        "AmpleFile couldn’t find an installed terminal.",
-                    )
-                })?;
-            command = Command::new(&terminal);
-            match terminal.file_name().and_then(|v| v.to_str()) {
-                Some("kitty") => {
-                    command.arg("--directory").arg(folder);
-                }
-                Some("konsole") => {
-                    command.arg("--workdir").arg(folder);
-                }
-                Some("alacritty") => {
-                    command.arg("--working-directory").arg(folder);
-                }
-                Some(
-                    "gnome-terminal" | "ghostty" | "foot" | "kgx" | "xfce4-terminal"
-                    | "mate-terminal",
-                ) => {
-                    let mut arg = OsString::from("--working-directory=");
-                    arg.push(folder);
-                    command.arg(arg);
-                }
-                _ => {}
-            }
-        }
-    }
-    let mut child = command
-        .current_dir(folder)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()?;
-    std::thread::spawn(move || {
-        let _ = child.wait();
-    });
-    Ok(())
 }

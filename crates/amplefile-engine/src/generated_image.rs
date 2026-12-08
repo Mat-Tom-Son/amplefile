@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File, OpenOptions},
     io::{self, Cursor, Read, Write},
-    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
+    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
 };
 const MAX_BYTES: u64 = 50 * 1024 * 1024;
@@ -150,12 +150,7 @@ pub fn generated_image_path(state: &Path, id: &str) -> io::Result<PathBuf> {
         .join("generated-images")
         .join(format!("{id}.{}", ext(&image.mime_type)?)))
 }
-pub(crate) fn save(state: &Path, bytes: &[u8], name: &str) -> io::Result<ChatToolImage> {
-    if bytes.len() as u64 > MAX_BYTES {
-        return Err(invalid("The generated picture exceeds 50 MiB."));
-    }
-    let (mime, w, h) = measure(bytes)?;
-    let id = Uuid::new_v4().simple().to_string();
+fn picture_name(name: &str, mime: &str) -> io::Result<String> {
     let leaf = name.rsplit(['/', '\\']).next().unwrap_or("Image");
     let path = Path::new(leaf);
     let matching_suffix = (image_extension(path) == Some(mime))
@@ -173,7 +168,7 @@ pub(crate) fn save(state: &Path, bytes: &[u8], name: &str) -> io::Result<ChatToo
         .filter(|c| !c.is_control() && !"<>:\"|?*".contains(*c))
         .take(120)
         .collect();
-    let name = format!(
+    Ok(format!(
         "{}.{}",
         if base.trim().is_empty() {
             "Image"
@@ -181,7 +176,12 @@ pub(crate) fn save(state: &Path, bytes: &[u8], name: &str) -> io::Result<ChatToo
             base.trim()
         },
         matching_suffix.unwrap_or(ext(mime)?)
-    );
+    ))
+}
+pub(crate) fn save(state: &Path, bytes: &[u8], name: &str) -> io::Result<ChatToolImage> {
+    let (mime, w, h) = picture_dimensions(bytes)?;
+    let id = Uuid::new_v4().simple().to_string();
+    let name = picture_name(name, mime)?;
     let dir = state.join("generated-images");
     fs::DirBuilder::new()
         .mode(0o700)
@@ -224,11 +224,10 @@ pub(crate) fn save(state: &Path, bytes: &[u8], name: &str) -> io::Result<ChatToo
         path: None,
     })
 }
-pub(crate) fn from_codex(state: &Path, item: &serde_json::Value) -> io::Result<ChatToolImage> {
+pub(crate) fn codex_bytes(state: &Path, item: &serde_json::Value) -> io::Result<Vec<u8>> {
     use base64::{Engine as _, engine::general_purpose::STANDARD};
     if let Some(s) = item["result"].as_str().filter(|s| !s.is_empty()) {
-        let bytes = STANDARD.decode(s).map_err(invalid_error)?;
-        return save(state, &bytes, "Picture");
+        return STANDARD.decode(s).map_err(invalid_error);
     }
     let path = Path::new(
         item["savedPath"]
@@ -246,8 +245,74 @@ pub(crate) fn from_codex(state: &Path, item: &serde_json::Value) -> io::Result<C
             "Codex returned a picture outside its generated images directory.",
         ));
     }
-    let bytes = read_file(crate::attachments::opened(path)?, MAX_BYTES)?;
-    save(state, &bytes, "Picture")
+    read_file(crate::attachments::opened(path)?, MAX_BYTES)
+}
+
+fn picture_dimensions(bytes: &[u8]) -> io::Result<(&'static str, u32, u32)> {
+    if bytes.len() as u64 > MAX_BYTES {
+        return Err(invalid("The generated picture exceeds 50 MiB."));
+    }
+    measure(bytes)
+}
+
+fn temporary_root() -> PathBuf {
+    std::env::temp_dir().join("amplefile-images")
+}
+
+pub(crate) fn temporary_picture(bytes: &[u8], name: &str) -> io::Result<ChatToolImage> {
+    let (mime, width, height) = picture_dimensions(bytes)?;
+    let name = picture_name(name, mime)?;
+    let root = temporary_root();
+    fs::DirBuilder::new()
+        .mode(0o700)
+        .recursive(true)
+        .create(&root)?;
+    let info = fs::symlink_metadata(&root)?;
+    if !info.is_dir() || info.uid() != rustix::process::geteuid().as_raw() {
+        return Err(invalid("The temporary picture folder is unavailable."));
+    }
+    let directory = tempfile::Builder::new().prefix("").tempdir_in(root)?;
+    fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o700))?;
+    let file = directory.path().join(&name);
+    let path = file
+        .to_str()
+        .ok_or_else(|| invalid("Invalid temporary picture path."))?;
+    OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .mode(0o600)
+        .open(&file)?
+        .write_all(bytes)?;
+    let _ = directory.keep();
+    Ok(ChatToolImage {
+        id: Uuid::new_v4().simple().to_string(),
+        name,
+        mime_type: mime.into(),
+        width: Some(width),
+        height: Some(height),
+        path: Some(path.to_owned()),
+    })
+}
+
+fn take_temporary_picture(image: &ChatToolImage) -> io::Result<Vec<u8>> {
+    let file = image
+        .path
+        .as_deref()
+        .map(Path::new)
+        .ok_or_else(|| invalid("Codex returned no picture."))?;
+    if let Some(folder) = file
+        .parent()
+        .filter(|dir| dir.parent() == Some(temporary_root().as_path()))
+    {
+        let result = read_file(crate::attachments::opened(file)?, MAX_BYTES);
+        let _ = fs::remove_file(file);
+        let _ = fs::remove_dir(folder);
+        result
+    } else {
+        Err(invalid(
+            "Codex returned a picture outside its temporary folder.",
+        ))
+    }
 }
 
 fn name_from_prompt(prompt: &str) -> String {
@@ -355,21 +420,20 @@ pub(super) fn describe_result(result: &serde_json::Value) -> String {
     let width = result["width"].as_u64().unwrap_or_default();
     let height = result["height"].as_u64().unwrap_or_default();
     let file = result["file"].as_str().unwrap_or_default();
+    let shown = result["imageId"].is_string();
     let where_ = if let Some(path) = result["path"].as_str() {
         format!("Saved it to {path} in this folder.")
     } else {
-        format!(
-            "It is not in this folder; the person can add it from the Chat. Its file is {file} (use that path with appearance apply --banner-image)."
-        )
+        let add = if shown { "; the person can add it from the Chat" } else { "" };
+        format!("It is not in this folder{add}. Its file is {file} (use that path with appearance apply --banner-image).")
     };
     let unused = if result["referencesUnused"] == true {
         format!(" {model} takes no reference pictures, so it worked from the description alone.")
     } else {
         String::new()
     };
-    format!(
-        "Made the image ({width}×{height}) with {model} ({provider}). It shows in the Chat. {where_}{unused}"
-    )
+    let shown = if shown { " It shows in the Chat." } else { "" };
+    format!("Made the image ({width}×{height}) with {model} ({provider}).{shown} {where_}{unused}")
 }
 
 fn codex_picture_instruction(prompt: &str, shape: &str, references: &[String]) -> String {
@@ -410,7 +474,9 @@ impl crate::Engine {
         if prompt.is_empty() {
             return Err(invalid("Describe the image to make."));
         }
-        let requested = args["path"].as_str();
+        let requested = args["path"].as_str().map(str::trim).filter(|path| !path.is_empty())
+            .map(|path| path.replace('\\', "/"));
+        let requested = requested.as_deref();
         if let Some(path) = requested {
             crate::automation_declaration::relative(path, false)?;
             amplefile_core::validate_picture_git_path(Path::new(path))?;
@@ -423,7 +489,8 @@ impl crate::Engine {
             .map(|id| registry.select(id))
             .transpose()?;
         let publish = requested.filter(|_| args["temporary"] != true);
-        if publish.is_some() && folder.is_none() {
+        #[cfg(not(target_os = "linux"))]
+        if publish.is_some() && r.is_agent {
             return Err(invalid(
                 "Save pictures into a Connected Folder through its Worker.",
             ));
@@ -438,15 +505,14 @@ impl crate::Engine {
         }
         #[cfg(target_os = "linux")]
         let publication = publish
-            .zip(folder)
-            .map(|(path, folder)| {
+            .map(|path| {
                 let path = Path::new(path);
-                amplefile_core::ImagePublication::prepare(
-                    base,
-                    folder,
-                    path,
-                    image_extension(path).is_some(),
-                )
+                let replace_named_image = image_extension(path).is_some();
+                if let Some(folder) = folder {
+                    amplefile_core::ImagePublication::prepare(base, folder, path, replace_named_image)
+                } else {
+                    amplefile_core::ImagePublication::prepare_agent(base, path, replace_named_image)
+                }
             })
             .transpose()?;
         let references = check_references(
@@ -557,7 +623,11 @@ impl crate::Engine {
                 }
                 std::thread::sleep(std::time::Duration::from_millis(100));
             };
-            let (_, bytes) = read_generated_image(base, &picture.id)?;
+            let bytes = if r.is_agent {
+                take_temporary_picture(&picture)?
+            } else {
+                read_generated_image(base, &picture.id)?.1
+            };
             (bytes, json!({"provider":"codex","id":model,"name":"Codex"}))
         };
         self.tool_owner(r.request.id)?;
@@ -566,6 +636,30 @@ impl crate::Engine {
             .and_then(|n| n.to_str())
             .map(str::to_string)
             .unwrap_or_else(|| name_from_prompt(prompt));
+        if r.is_agent {
+            let (mime, width, height) = picture_dimensions(&bytes)?;
+            let mut details = json!({
+                "mimeType":mime, "width":width, "height":height, "model":model_info,
+            });
+            #[cfg(target_os = "linux")]
+            if let Some((path, publication)) = publish.zip(publication) {
+                let path = image_file_path(Path::new(path), mime)?;
+                let cancelled = self.picture_cancellation(r.request.id)?;
+                publication.publish_agent(base, &path, &bytes, || picture_ready(&cancelled))?;
+                details["file"] = json!(r.request.cwd.join(&path));
+                details["name"] = json!(path.file_name());
+                details["path"] = json!(path);
+            }
+            if details.get("file").is_none() {
+                let picture = temporary_picture(&bytes, &name)?;
+                details["file"] = json!(picture.path);
+                details["name"] = json!(picture.name);
+            }
+            if direct && !references.is_empty() {
+                details["referencesUnused"] = json!(true);
+            }
+            return Ok(details);
+        }
         let mut image = save(base, &bytes, &name)?;
         self.tool_owner(r.request.id)?;
         let mut file = generated_image_path(base, &image.id)?;
@@ -575,20 +669,8 @@ impl crate::Engine {
             let copied = {
                 let publication =
                     publication.ok_or_else(|| invalid("The image destination changed."))?;
-                let active = crate::lock(&self.inner.state)
-                    .active
-                    .get(&r.request.id)
-                    .map(|turn| turn.cancelled.clone())
-                    .ok_or_else(crate::requests::missing)?;
-                publication.publish(base, folder, &path, &bytes, || {
-                    if active.load(std::sync::atomic::Ordering::Acquire) {
-                        return Err(io::Error::new(
-                            io::ErrorKind::Interrupted,
-                            "The turn was stopped.",
-                        ));
-                    }
-                    Ok(())
-                })?;
+                let cancelled = self.picture_cancellation(r.request.id)?;
+                publication.publish(base, folder, &path, &bytes, || picture_ready(&cancelled))?;
                 path.to_string_lossy().into_owned()
             };
             #[cfg(not(target_os = "linux"))]
@@ -643,6 +725,20 @@ impl crate::Engine {
         }
         Ok(result)
     }
+
+    #[cfg(target_os = "linux")]
+    fn picture_cancellation(&self, task: Uuid) -> io::Result<std::sync::Arc<std::sync::atomic::AtomicBool>> {
+        crate::lock(&self.inner.state).active.get(&task)
+            .map(|turn| turn.cancelled.clone()).ok_or_else(crate::requests::missing)
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn picture_ready(cancelled: &std::sync::atomic::AtomicBool) -> io::Result<()> {
+    if cancelled.load(std::sync::atomic::Ordering::Acquire) {
+        return Err(io::Error::new(io::ErrorKind::Interrupted, "The turn was stopped."));
+    }
+    Ok(())
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

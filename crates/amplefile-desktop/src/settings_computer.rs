@@ -17,16 +17,15 @@ fn sharing_lines(session: &Value, state: &str, niri: bool) -> Vec<&'static str> 
     } else {
         "Share your screen with a Chat."
     }];
-    match state {
-        "requesting" => lines.push("Choose a screen in the Linux dialog."),
-        "stopping" => lines.push("Stopping sharing…"),
-        "active" => {
-            if session["pointer"] != true || session["keyboard"] != true {
-                lines.push("Full control is off. Share again with Allow interaction.");
-            }
-        }
-        _ if niri => lines.push("Sharing lets AmpleFile see the selected display and control its mouse and keyboard. Locking the screen or Stop Sharing ends access."),
-        _ => lines.push("Choose Allow interaction to enable clicks and typing."),
+    if !matches!(state, "requesting" | "active" | "stopping") {
+        lines.push(if niri {
+            "Sharing lets AmpleFile see the selected display and control its mouse and keyboard. Locking the screen or Stop Sharing ends access."
+        } else {
+            "Choose Allow interaction to enable clicks and typing."
+        });
+    }
+    if active && (session["pointer"] != true || session["keyboard"] != true) {
+        lines.push("Full control is off. Share again with Allow interaction.");
     }
     if let Some(scope) = session["owner"]["scope"].as_str() {
         lines.push(if scope == "management" {
@@ -34,6 +33,11 @@ fn sharing_lines(session: &Value, state: &str, niri: bool) -> Vec<&'static str> 
         } else {
             "Worker is using your screen."
         });
+    }
+    match state {
+        "requesting" => lines.push("Choose a screen in the Linux dialog."),
+        "stopping" => lines.push("Stopping sharing…"),
+        _ => (),
     }
     lines
 }
@@ -44,7 +48,9 @@ fn computer_action_enabled(
     session: &Value,
     action: ComputerControlAction,
 ) -> bool {
-    if other_settings_busy {
+    if other_settings_busy
+        || (matches!(action, ComputerControlAction::StopSharing) && session["state"] == "stopping")
+    {
         return false;
     }
     match pending {
@@ -136,12 +142,7 @@ impl Settings {
         action: ComputerControlAction,
         cx: &mut Context<Self>,
     ) {
-        if !computer_action_enabled(
-            self.busy,
-            self.sharing_action,
-            &self.data["computerSession"],
-            action,
-        ) {
+        if self.computer_action_disabled(action) {
             return;
         }
         if matches!(
@@ -159,23 +160,23 @@ impl Settings {
     fn change_sharing(&mut self, action: ComputerControlAction, cx: &mut Context<Self>) {
         self.sharing_action = Some(action);
         self.error = None;
+        // A cancelled Start reply may arrive after another Start. Only the
+        // operation that owns the current page version can update it.
+        self.version += 1;
         let version = self.version;
+        self.observe_computer(version, cx);
         let state = self.state.clone();
-        let stopping = matches!(action, ComputerControlAction::StopSharing);
         let work = cx
             .background_executor()
             .spawn(async move { HostClient::launch(&state)?.computer_control(action) });
         cx.spawn(async move |view, cx| {
             let result = work.await;
             let _ = view.update(cx, |settings, cx| {
-                let current = matches!(
-                    (stopping, settings.sharing_action),
-                    (true, Some(ComputerControlAction::StopSharing))
-                        | (false, Some(ComputerControlAction::StartSharing))
-                );
-                if settings.version != version || !current {
+                if settings.version != version {
                     return;
                 }
+                settings.version += 1;
+                settings.observe_computer(settings.version, cx);
                 settings.sharing_action = None;
                 match result {
                     Ok(data) => settings.data = data,
@@ -187,32 +188,64 @@ impl Settings {
         .detach();
         cx.notify();
     }
+    pub(super) fn computer_action_disabled(&self, action: ComputerControlAction) -> bool {
+        !computer_action_enabled(
+            self.busy,
+            self.sharing_action,
+            &self.data["computerSession"],
+            action,
+        )
+    }
     pub(super) fn computer(&self, cx: &Context<Self>) -> Div {
         let mut actions = row().flex_wrap().justify_end();
+        let mut sharing_action = None;
         for (index, (label, action)) in self.computer_actions().into_iter().enumerate() {
-            actions = actions.child(
-                settings_action(("computer-control-action", index), label)
-                    .disabled(!computer_action_enabled(
-                        self.busy,
-                        self.sharing_action,
-                        &self.data["computerSession"],
-                        action,
-                    ))
-                    .on_click(cx.listener(move |s, _, _, cx| s.computer_action(action, cx))),
+            let sharing = matches!(
+                action,
+                ComputerControlAction::StartSharing | ComputerControlAction::StopSharing
             );
+            let button = settings_action(("computer-control-action", index), label)
+                .disabled(self.computer_action_disabled(action))
+                .on_click(cx.listener(move |s, _, _, cx| s.computer_action(action, cx)));
+            if sharing {
+                sharing_action = Some(button.when(
+                    matches!(action, ComputerControlAction::StartSharing),
+                    Button::primary,
+                ));
+            } else {
+                actions = actions.child(button);
+            }
         }
         let heading = row()
             .justify_between()
             .child(settings_heading(self.computer_title()))
             .child(actions);
-        let mut body = settings_card().p(px(14.)).gap(px(8.)).child(heading);
-        if self.computer_title() == "Not Checked" && cfg!(target_os = "linux") {
-            body = body.child(note("Check Linux accessibility in this desktop session."));
-        } else if let Some(detail) = self.data["detail"].as_str() {
+        let mut body = col().gap(px(10.)).child(heading);
+        if let Some(detail) = self.data["detail"].as_str() {
             body = body.child(note(detail.to_owned()));
         }
         for line in self.computer_sharing_lines() {
             body = body.child(note(line));
+        }
+        if let Some(button) = sharing_action {
+            body = body.child(row().child(button));
+        }
+        let session = &self.data["computerSession"];
+        if self.error.is_none()
+            && session["state"] == "error"
+            && let Some(detail) = session["detail"].as_str()
+        {
+            body = body.child(
+                crate::semantics::Description::new(
+                    "screen-sharing-error",
+                    accesskit::Role::Alert,
+                    detail,
+                )
+                .wrap(
+                    note(detail.to_owned())
+                        .text_color(rgb(crate::appearance::theme::Color::DangerText)),
+                ),
+            );
         }
         body
     }
@@ -220,9 +253,19 @@ impl Settings {
         let state = self.state.clone();
         cx.spawn(async move |this, cx| {
             loop {
-                cx.background_executor()
-                    .timer(std::time::Duration::from_secs(2))
-                    .await;
+                let Ok(delay) = this.read_with(cx, |settings, _| {
+                    if matches!(
+                        settings.sharing_action,
+                        Some(ComputerControlAction::StartSharing)
+                    ) {
+                        std::time::Duration::from_millis(500)
+                    } else {
+                        std::time::Duration::from_secs(2)
+                    }
+                }) else {
+                    break;
+                };
+                cx.background_executor().timer(delay).await;
                 if !this
                     .read_with(cx, |s, _| {
                         s.version == version && s.page == Page::ComputerControl

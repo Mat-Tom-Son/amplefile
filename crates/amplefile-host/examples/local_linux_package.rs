@@ -15,7 +15,7 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 fn deb(stage: &Path, work: &Path, artifact: &Path, id: &str) -> Result<()> {
     // Resolve linked library versions against the target distribution's own
     // package database. Tesseract and libsecret are loaded dynamically.
-    put(&work.join("debian/control"), b"Source: amplefile-native-local\nSection: utils\nPriority: optional\nMaintainer: AmpleFile <development@localhost>\nStandards-Version: 4.7.0\n\nPackage: amplefile-native-local\nArchitecture: amd64\nDescription: Local AmpleFile development build\n")?;
+    put(&work.join("debian/control"), b"Source: amplefile-native-local\nSection: utils\nPriority: optional\nMaintainer: Mat-Tom-Son <development@localhost>\nStandards-Version: 4.7.0\n\nPackage: amplefile-native-local\nArchitecture: amd64\nDescription: Local AmpleFile development build\n")?;
     let mut scan = Command::new("dpkg-shlibdeps");
     scan.current_dir(work).arg("-O");
     for name in [
@@ -42,11 +42,11 @@ fn deb(stage: &Path, work: &Path, artifact: &Path, id: &str) -> Result<()> {
         .collect();
     for name in [
         "libvulkan1",
+        "mesa-vulkan-drivers",
         "libfontconfig1",
-        "libtesseract5",
         "libsecret-1-0",
-        "tesseract-ocr-eng",
         "xdg-utils",
+        "xdg-desktop-portal",
     ] {
         if !depends
             .iter()
@@ -56,7 +56,7 @@ fn deb(stage: &Path, work: &Path, artifact: &Path, id: &str) -> Result<()> {
         }
     }
     let control = format!(
-        "Package: {NAME}\nVersion: {VERSION}-1+{id}\nArchitecture: amd64\nMaintainer: AmpleFile <development@localhost>\nSection: utils\nPriority: optional\nDepends: {}\nRecommends: poppler-utils, udisks2, xdg-desktop-portal\nDescription: AmpleFile native local development build\n A GPUI file manager and Rust Engine for Connected Folder Workers.\n",
+        "Package: {NAME}\nVersion: {VERSION}-1+{id}\nArchitecture: amd64\nMaintainer: Mat-Tom-Son <development@localhost>\nSection: utils\nPriority: optional\nDepends: {}\nRecommends: poppler-utils, udisks2, gnome-keyring, libtesseract5, tesseract-ocr-eng\nHomepage: https://amplefile.com\nDescription: AmpleFile Rust Development file manager\n A GPUI file manager and Rust Engine for Connected Folder Workers.\n",
         depends.join(", ")
     );
 
@@ -81,7 +81,7 @@ fn appimage(stage: &Path, work: &Path, artifact: &Path, runtime: &Path) -> Resul
     let original = stage.join("usr/share/applications").join(&desktop);
     let entry = fs::read_to_string(&original)?.replace(
         "Exec=/opt/amplefile-native-local/amplefile-desktop",
-        "Exec=AmpleFile",
+        "Exec=AppRun",
     );
     fs::write(&original, entry)?;
     symlink(

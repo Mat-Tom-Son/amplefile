@@ -38,7 +38,7 @@ pub use checkpoint::{
 };
 
 pub use checkpoint::{
-    ChatMatch, NameMatch, SearchCoverage, SearchOptions, SearchPage, TextMatch,
+    ChatMatch, EncounteredFolder, NameMatch, SearchCoverage, SearchOptions, SearchPage, TextMatch,
     search_connected_folder, search_files, search_standard_folder,
 };
 
@@ -53,8 +53,8 @@ pub use checkpoint::{
 
 pub use checkpoint::{
     DeletedEntry, RecentlyDeletedListing, RestoredEntry, RetentionPurge, delete_agent_chat,
-    delete_chat, delete_entry, list_recently_deleted, purge_expired_recently_deleted,
-    restore_deleted_file_checkpoint, restore_recently_deleted, review_deleted_item,
+    delete_chat, delete_entry, delete_recently_deleted, list_recently_deleted,
+    purge_expired_recently_deleted, restore_deleted_file_checkpoint, restore_recently_deleted,
     set_recently_deleted_retention,
 };
 
@@ -64,16 +64,17 @@ pub use checkpoint::{
 };
 
 pub use checkpoint::{
-    AcrossRecallResult, INDEX_ATTENTION_PAGE_SIZE, IndexAttention, RecallGroup, RecallHit,
-    RecallOptions, RecallResult, SmartSearchService, SmartSearchStatus, folder_suggestion_context,
-    refresh_smart_search, related_files, set_smart_search_enabled, smart_search,
-    smart_search_attention, smart_search_everywhere, smart_search_scoped, smart_search_status,
+    AcrossRecallResult, INDEX_ATTENTION_PAGE_SIZE, IndexAttention, IndexPhase, IndexProgress,
+    RecallGroup, RecallHit, RecallOptions, RecallResult, SmartSearchService, SmartSearchStatus,
+    folder_suggestion_context, refresh_smart_search, related_files, set_smart_search_enabled,
+    smart_search, smart_search_attention, smart_search_everywhere, smart_search_scoped,
+    smart_search_status,
 };
 
 mod instructions;
 mod role;
 pub use instructions::{set_worker_instructions, worker_instructions};
-pub use role::{Role, RoleFields, change_role, read_role, read_role_checked};
+pub use role::{Role, RoleFields, change_role, edit_role, read_role, read_role_checked};
 
 pub use checkpoint::{list_recents, resolve_chat_file_links};
 

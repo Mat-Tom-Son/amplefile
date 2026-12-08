@@ -338,8 +338,26 @@ pub(super) fn candidates(
     best.truncate(200);
     Ok(Some(best))
 }
-pub(super) fn index_pending(db: &Connection, cancelled: &dyn Fn() -> bool) -> io::Result<bool> {
-    let mut q=db.prepare("SELECT c.id,c.body FROM chunks c JOIN contents s ON s.sha256=c.sha256 WHERE c.ordinal<400 AND length(c.body)<=131072 AND s.kind IN ('text','markdown','docx','pptx','pdf','document','picture','chat') AND NOT EXISTS(SELECT 1 FROM vectors v WHERE v.chunk_id=c.id AND v.embedder=?) ORDER BY c.id LIMIT 400").map_err(sql)?;
+pub(super) fn index_pending(
+    db: &Connection,
+    cancelled: &dyn Fn() -> bool,
+    progress: &mut progress::Pass<'_>,
+) -> io::Result<bool> {
+    const CANDIDATES: &str = "FROM chunks c JOIN contents s ON s.sha256=c.sha256 WHERE c.ordinal<400 AND length(c.body)<=131072 AND s.kind IN ('text','markdown','docx','pptx','pdf','document','picture','chat') AND NOT EXISTS(SELECT 1 FROM vectors v WHERE v.chunk_id=c.id AND v.embedder=?)";
+    let total = db
+        .query_row(&format!("SELECT count(*) {CANDIDATES}"), [ID], |row| {
+            Ok(row.get::<_, u32>(0)? as usize)
+        })
+        .map_err(sql)?;
+    if total == 0 {
+        return Ok(false);
+    }
+    progress.phase(IndexPhase::Meaning, Some(total));
+    let mut q = db
+        .prepare(&format!(
+            "SELECT c.id,c.body {CANDIDATES} ORDER BY c.id LIMIT 400"
+        ))
+        .map_err(sql)?;
     let mut rows = q.query([ID]).map_err(sql)?;
     let mut updated = 0;
     while let Some(r) = rows.next().map_err(sql)? {
@@ -362,6 +380,7 @@ pub(super) fn index_pending(db: &Connection, cancelled: &dyn Fn() -> bool) -> io
         )
         .map_err(sql)?;
         updated += 1;
+        progress.advance(updated);
     }
     if updated > 0 {
         db.execute(
@@ -370,5 +389,5 @@ pub(super) fn index_pending(db: &Connection, cancelled: &dyn Fn() -> bool) -> io
         )
         .map_err(sql)?;
     }
-    Ok(updated == 400)
+    Ok(updated == 400 && updated < total)
 }

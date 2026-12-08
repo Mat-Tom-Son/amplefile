@@ -261,10 +261,7 @@ impl FileManager {
         if self.agent {
             "Message the AmpleFile Agent".into()
         } else if self.chat.tab == PanelTab::Chat {
-            if self.request_stop_task().is_some()
-                && !self.can_queue()
-                && self.chat.running().is_none()
-            {
+            if self.blocks_new_message() && self.chat.running().is_none() {
                 "Draft for Next Message".into()
             } else {
                 "Message Worker".into()
@@ -508,7 +505,7 @@ impl FileManager {
             self.send_during_turn(prompt, window, cx);
             return;
         }
-        if self.request_stop_task().is_none() {
+        if !self.blocks_new_message() {
             self.start_message(prompt, true, window, cx);
         }
     }

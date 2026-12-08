@@ -147,7 +147,7 @@ impl FileManager {
             .overflow_hidden()
             .map(|d| {
                 if selected {
-                    d.filled_feedback(gpui::rgb(crate::appearance::selection_color(focused)))
+                    d.bg(gpui::rgb(crate::appearance::selection_color(focused)))
                 } else if !grid && i % 2 == 1 {
                     d.filled_feedback(rgb(Color::Stripe))
                 } else {
@@ -501,10 +501,11 @@ impl FileManager {
                     }
                 })),
             )
-            .wrap(
-                list.relative()
-                    .child(crate::controls::scrollbar(&self.scroll)),
-            );
+            .wrap(list.relative().child(crate::controls::scrollbar(
+                "file-scrollbar",
+                &self.scroll,
+                self.focus.clone(),
+            )));
         area = area.child(listing);
         if let Some(error) = &self.error {
             area = area.child(

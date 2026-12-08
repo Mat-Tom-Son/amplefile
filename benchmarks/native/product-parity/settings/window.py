@@ -1,6 +1,7 @@
 """Drive Settings and its file window with XTest in a disposable X11 session."""
 import json
 import os
+import shutil
 from pathlib import Path
 import signal
 import subprocess
@@ -20,8 +21,9 @@ PAGES = (
 )
 
 
-def settle(check, context):
-    for _ in range(80):
+def settle(check, context, timeout=8):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
         if check():
             return
         time.sleep(0.1)
@@ -168,6 +170,8 @@ def transfer_journey(win, scratch):
         time.sleep(0.6)
 
     go("z-incoming/")
+    # Focus a painted file row before issuing file-window clipboard shortcuts.
+    click(310, 135)
     keys("Control_L+a", "Control_L+c")
     go("../z-destination/")
     keys("Control_L+v")
@@ -280,6 +284,7 @@ def exercise_native():
     app, win = launch(scratch)
     try:
         enter_path("z-standard/")
+        capture(win, "native-standard-path-entry")
         keys("Return")
         settle(lambda: "z-standard" in title(win), "Could not open an ordinary folder")
         click(596, 455)
@@ -360,6 +365,9 @@ def exercise_native():
             WORK / "native-modal-reopened.png"
         ).read_bytes(), "The tab shortcut changed the file window behind Settings"
         pages(win, "native")
+        click(465, 453)
+        time.sleep(.35)
+        capture(win, "native-icon-credits")
         click(286, 278)
         time.sleep(0.7)
         click(460, 230)
@@ -377,8 +385,8 @@ def exercise_native():
                 "magick", WORK / f"{name}.png", "-crop", "320x100+615+140", "+repage", "rgb:-"
             ])
         scheduled = inspector_pixels("native-automation-pointer")
-        assert scheduled == inspector_pixels("native-automation-next"), +            "Down did not reach the same Automation as pointer selection"
-        assert scheduled != inspector_pixels("native-watching"), +            "Up did not return to the previous Automation"
+        assert scheduled == inspector_pixels("native-automation-next"), "Down did not reach the same Automation as pointer selection"
+        assert scheduled != inspector_pixels("native-watching"), "Up did not return to the previous Automation"
         inbox.rename(renamed)
         time.sleep(2.5)
         capture(win, "native-watch-error")
@@ -413,6 +421,17 @@ def exercise_native():
         click(63, 242)
         time.sleep(0.5)
         transfer_journey(win, scratch)
+        keys("Control_L+Alt_L+n")
+        time.sleep(.35)
+        keys(*(["x"] * 81), delay=.012)
+        capture(win, "native-new-connected-folder-limit")
+        keys("Return")
+        settle(lambda: "x" * 80 in title(win), "The 80-character Connected Folder was not created")
+        folders = command("connected-folders", "list")["data"]["connectedFolders"]
+        assert any(item["name"] == "x" * 80 for item in folders), folders
+        keys("Alt_L+Left")
+        settle(lambda: "z-destination" in title(win), "Could not return to the transfer folder")
+        print("New Connected Folder capped typing at 80 characters", flush=True)
         agent_journey(app, win)
     finally:
         terminate(app, win)
@@ -427,5 +446,197 @@ def exercise_native():
         terminate(app, win)
 
 
+def exercise_index():
+    prepare_standard_window()
+    folder = WORK / "Search Fixtures"
+    folder.mkdir()
+    for i in range(12):
+        (folder / f"{i:02}.docx").write_text(f"Searchable fixture {i}")
+    app, win = launch(folder)
+    try:
+        folder_id = command("connected-folders", "register", "--path", str(folder),
+                            "--request-id", str(uuid.uuid4()))["data"]["connectedFolder"]["id"]
+    finally:
+        terminate(app, win)
+
+    # Scripted processes are used only at the native reader and embedding
+    # boundaries. The desktop, index lease, and SQLite writes are real.
+    reader = WORK / "reader"
+    reader.write_text("""#!/usr/bin/python3
+import json, sys, time
+text = sys.stdin.read()
+time.sleep(.65)
+print(json.dumps({"outcome": "read", "passages": [{"text": text, "location": {"kind": "paragraph", "paragraph": 1}}]}))
+""")
+    embedder = WORK / "embedder"
+    embedder.write_text("""#!/usr/bin/python3
+import json, sys, time
+for line in sys.stdin:
+    time.sleep(.65)
+    print(json.dumps({"vector": [1.0] + [0.0] * 383}), flush=True)
+""")
+    for executable in (reader, embedder):
+        executable.chmod(0o700)
+    (STATE / "smart-search.json").write_text(json.dumps({
+        "version": 2, "folders": {folder_id: {"mode": "on", "pictures": False}},
+    }))
+    os.environ.update(AMPLEFILE_DOCUMENT_READER=str(reader), AMPLEFILE_INDEX_WORKER=str(embedder),
+                      AMPLEFILE_INDEX_MODEL=str(WORK / "fixture.gguf"),
+                      AMPLEFILE_DISABLE_LOGIN_SHELL_ENV="1")
+
+    def work(phase, predicate):
+        for path in STATE.glob("state/connected-folders/*/index-progress.json"):
+            try:
+                snapshot = json.loads(path.read_text())
+            except FileNotFoundError:
+                continue
+            if snapshot["phase"] == phase and predicate(snapshot):
+                return True
+        return False
+
+    app, win = launch(folder)
+    try:
+        keys("Control_L+comma")
+        click(284, 132 + 29 * PAGES.index("search"))
+        settle(lambda: work("readingFiles", lambda s: 0 < s["done"] < s["total"] == 12),
+               "The file reader did not report intermediate progress")
+        time.sleep(1.3)
+        capture(win, "native-search-progress")
+        settle(lambda: work("meaning", lambda s: s["secondsLeft"] is not None),
+               "The embedder did not produce an estimate", timeout=20)
+        time.sleep(1.2)
+        capture(win, "native-search-eta")
+        settle(lambda: not list(STATE.glob("state/connected-folders/*/index-progress.json")),
+               "The finished pass left a progress record")
+        time.sleep(1.2)
+        capture(win, "native-search-finished")
+        print("Search read 12 files, reported an embedding estimate, and cleared live work", flush=True)
+    finally:
+        terminate(app, win)
+
+
+def exercise_device():
+    from x11 import drag, move
+
+    prefs = prepare_standard_window()
+    (prefs / "appearance.json").write_text('{"mode":"light"}')
+    os.environ.update(XDG_CURRENT_DESKTOP="GNOME", GSETTINGS_BACKEND="keyfile")
+    subprocess.run(["gsettings", "set", "org.gnome.desktop.wm.preferences",
+                    "button-layout", "close,minimize:"], check=True)
+    subprocess.run(["gsettings", "set", "org.gnome.desktop.interface",
+                    "font-name", "Adwaita Sans 11"], check=True)
+    folder = WORK / "Long List"
+    folder.mkdir()
+    for i in range(150):
+        (folder / f"{i:03}.txt").write_text(f"File {i}")
+    for name in ("Match A", "Match B"):
+        (folder / name).mkdir()
+    app, win = launch(folder)
+
+    def region(x, y, width, height):
+        return subprocess.check_output([
+            "magick", "import", "-window", "root", "-crop", f"{width}x{height}+{x}+{y}", "-depth", "8", "rgb:-",
+        ])
+
+    try:
+        # Close has a diagonal cross at the start of the rail. Minimize has
+        # a single horizontal lower stroke in the next 24×24 control.
+        capture(win, "native-gnome-buttons")
+        # The close cross occupies both halves. The minimize stroke sits
+        # below the center of the second control.
+        assert min(region(14, 13, 12, 6)) < 170, "Close is missing on the left"
+        assert min(region(14, 20, 12, 6)) < 170, "Close cross is incomplete"
+        assert min(region(46, 13, 12, 6)) > 170, "Minimize has unexpected upper ink"
+        assert min(region(46, 20, 12, 6)) < 170, "Minimize is missing after Close"
+
+        click(290, 134)
+        capture(win, "native-focused-selection")
+        ink = region(500, 134, 1, 1).hex()
+        assert ink == "0a64d6", f"Focused file selection was #{ink}"
+        move(957, 164)
+        time.sleep(.2)
+        first_rows = region(248, 122, 170, 175)
+        drag(957, 164, 957, 650)
+        settle(lambda: region(248, 122, 170, 175) != first_rows,
+               "Dragging the file scrollbar did not scroll the listing")
+        capture(win, "native-file-scrollbar")
+        subprocess.run(["gsettings", "set", "org.gnome.desktop.wm.preferences",
+                        "button-layout", "close:minimize"], check=True)
+        settle(lambda: min(region(1253, 20, 12, 6)) < 170,
+               "The colon did not move Minimize to the right")
+        capture(win, "native-gnome-split-buttons")
+
+        keys("Control_L+comma")
+        time.sleep(.4)
+        before = region(395, 145, 4, 460)
+        subprocess.run(["gsettings", "set", "org.gnome.desktop.a11y.interface",
+                        "high-contrast", "true"], check=True)
+        settle(lambda: region(395, 145, 4, 460) != before,
+               "GNOME High Contrast did not repaint the focused window")
+        assert focused_window() == win
+        capture(win, "native-live-high-contrast")
+
+        move(1075, 160)
+        time.sleep(.2)
+        original = region(436, 140, 480, 435)
+        drag(1075, 195, 1075, 655)
+        settle(lambda: region(436, 140, 480, 435) != original,
+               "Dragging the Settings scrollbar did not scroll the pane")
+        capture(win, "native-settings-scrollbar")
+        print("GNOME button order, live High Contrast and both scrollbar drags verified", flush=True)
+        keys("Escape", "Control_L+f", "m", "a", "t", "c", "h")
+        time.sleep(.6)
+        keys("Down", "Down")
+        capture(win, "native-search-keyboard")
+        keys("Return")
+        settle(lambda: "Match B" in title(win),
+               "Down twice and Return did not open the second search result")
+        print("Down and Return opened the second Search result", flush=True)
+    finally:
+        terminate(app, win)
+
+
+def exercise_connect():
+    prepare_standard_window()
+    programs = WORK / "bin"
+    programs.mkdir()
+    fixture = REPO / "benchmarks/native/product-parity/worker-chat/pi-fixture.py"
+    os.environ.update(PATH=f"{programs}:/usr/bin:/bin", AMPLEFILE_DISABLE_LOGIN_SHELL_ENV="1",
+                      PI_CODING_AGENT_DIR=str(WORK / "pi"))
+    folder = WORK / "Model Fixtures"
+    folder.mkdir()
+    app, win = launch(folder)
+    try:
+        keys("Control_L+j")
+        agent = wait_window("AmpleFile Agent")
+        front(agent)
+        frame = attributes(agent)
+        click(frame.x + 62, frame.y + frame.height - 17)
+        settle(lambda: focused_window() == win, "The setup dialog did not come forward")
+        from x11 import unfocus
+        time.sleep(.55)
+        shutil.copy(fixture, programs / "pi")
+        (programs / "pi").chmod(0o700)
+        unfocus()
+        time.sleep(.25)
+        front(win)
+        time.sleep(1)
+        capture(win, "native-ready-ai")
+        click(490, 532)
+        saved = STATE / "engine/harness-choices.json"
+        settle(saved.exists, "Connect Your AI did not save a Worker Model")
+        assert json.loads(saved.read_text())["default"] == {"id": "pi", "model": "fixture/chat-fixture"}
+        time.sleep(.45)
+        capture(win, "native-connect-ai-done")
+        keys("Return")
+        time.sleep(.35)
+        capture(win, "native-connect-ai-closed")
+        assert (WORK / "native-connect-ai-done.png").read_bytes() != (
+            WORK / "native-connect-ai-closed.png").read_bytes()
+        print("Connect Your AI saved the ready Pi model and Return accepted Done", flush=True)
+    finally:
+        terminate(app, win)
+
+
 if __name__ == "__main__":
-    (observe_release if sys.argv[2] == "release" else exercise_native)()
+    {"release": observe_release, "native": exercise_native, "native-index": exercise_index, "native-device": exercise_device, "native-connect": exercise_connect}[sys.argv[2]]()

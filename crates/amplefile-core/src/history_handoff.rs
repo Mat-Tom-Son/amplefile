@@ -39,14 +39,20 @@ pub fn checkpoint_handoff(
     };
     let pre = get(before)?;
     let post = get(after)?;
-    let accepts = |path: &str| !path_reserved(Path::new(path)) && matches(path);
+    let restored = restored_during(&ledger, pre, post);
+    let eligible = |path: &str| {
+        !path_reserved(Path::new(path))
+            && !restored
+                .iter()
+                .any(|root| Path::new(path).starts_with(root))
+    };
     for (label, checkpoint) in [("pre-turn", pre), ("post-turn", post)] {
         let mut skipped = checkpoint.skipped_files.iter().filter(|file| {
             // Older captures could record an unreadable directory as an
             // untyped skip, including a lossy spelling for its name.
             let legacy_subtree = file.reason == "unreadable"
                 && (file.size_bytes == 0 || file.path.contains(['\\', '\u{fffd}']));
-            !path_reserved(Path::new(&file.path))
+            eligible(&file.path)
                 && (file.descendants_omitted.unwrap_or(legacy_subtree) || matches(&file.path))
         });
         if let Some(first) = skipped.next() {
@@ -66,7 +72,8 @@ pub fn checkpoint_handoff(
         .files
         .iter()
         .filter(|file| {
-            accepts(&file.path)
+            eligible(&file.path)
+                && matches(&file.path)
                 && prior
                     .get(file.path.as_str())
                     .is_none_or(|old| **old != file.hash_sha256)

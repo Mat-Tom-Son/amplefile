@@ -26,9 +26,9 @@ fn main() -> ExitCode {
     };
     let root = PathBuf::from(root);
     let result = if flag == "--desktop-state-root" {
-        amplefile_host::serve_desktop(&root)
+        amplefile_host::serve_process(&root, true)
     } else if flag == "--state-root" {
-        amplefile_host::serve(&root)
+        amplefile_host::serve_process(&root, false)
     } else {
         return ExitCode::FAILURE;
     };

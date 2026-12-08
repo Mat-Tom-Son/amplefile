@@ -32,6 +32,13 @@ fn human(event: Value) -> Value {
     io::stdin().read_line(&mut line).unwrap();
     serde_json::from_str(&line).unwrap()
 }
+fn background_fixture_gate(name: &str) {
+    let deadline = Instant::now() + Duration::from_secs(6);
+    while !Path::new(name).is_file() {
+        assert!(Instant::now() < deadline, "Missing fixture signal {name}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
 fn peer(mode: &str) {
     let mut session = String::new();
     let mut held_turn = String::new();
@@ -126,6 +133,22 @@ fn peer(mode: &str) {
         }
         if mode == "claude" && v["type"] == "user" {
             let prompt = v["message"]["content"].as_str().unwrap_or_default();
+            if prompt.ends_with("verify native background wait") {
+                emit(json!({"type":"system","subtype":"init","session_id":"background-claude"}));
+                emit(json!({"type":"system","subtype":"task_started","session_id":"background-claude",
+                    "task_id":"fixture-child","task_type":"local_agent"}));
+                emit(json!({"type":"system","subtype":"task_started","session_id":"background-claude",
+                    "task_id":"fixture-shell","task_type":"local_bash","is_backgrounded":true}));
+                emit(json!({"type":"stream_event","event":{"type":"content_block_delta",
+                    "delta":{"type":"text_delta","text":"Background work started"}}}));
+                background_fixture_gate("return-from-prompt");
+                emit(json!({"type":"result","subtype":"success","is_error":false,
+                    "result":"The prompt returned","session_id":"background-claude"}));
+                background_fixture_gate("finish-background");
+                emit(json!({"type":"system","subtype":"task_notification","session_id":"background-claude",
+                    "task_id":"fixture-shell","status":"completed"}));
+                return;
+            }
             if let Some(expected) = prompt.rsplit("\n\n").next().unwrap_or(prompt).strip_prefix("expect-mode ") {
                 assert_eq!(claude_mode, expected);
             }
@@ -373,29 +396,82 @@ fn peer(mode: &str) {
                         ] {
                             assert!(standing.contains(snippet), "{snippet}");
                         }
-                        let checkpoint = input
+                        let wire_checkpoint = input
                             .split_once("History capture before this turn (host-owned):\n")
                             .unwrap()
                             .1
                             .lines()
                             .next()
                             .unwrap();
-                        let checkpoint: Value = serde_json::from_str(checkpoint).unwrap();
+                        let checkpoint: Value = serde_json::from_str(wire_checkpoint).unwrap();
                         let summaries = amplefile_core::list_checkpoints(
                             Path::new(expected["state"].as_str().unwrap()),
                             &env::current_dir().unwrap(),
                         )
                         .unwrap();
-                        assert!(
-                            summaries
-                                .iter()
-                                .any(|row| checkpoint["checkpointId"] == row.checkpoint_id)
-                        );
+                        let persisted = summaries
+                            .iter()
+                            .find(|row| checkpoint["checkpointId"] == row.checkpoint_id)
+                            .expect("History context references a persisted checkpoint");
+                        assert_eq!(checkpoint["fileCount"], persisted.file_count);
+                        assert_eq!(checkpoint["skippedFileCount"], persisted.skipped_file_count);
                         assert!(!input.contains(expected["unrelated"].as_str().unwrap()));
                         if prompt == "inspect Worker context" {
-                            assert!(input.contains(expected["nested"].as_str().unwrap()));
-                            assert!(input.contains("Nested control fixture"));
-                            assert!(input.contains("The person addressed these Workers with @"));
+                            let fixture: Value = serde_json::from_str(include_str!(
+                                "fixtures/linux-0.4.1-turn-context.json"
+                            ))
+                            .unwrap();
+                            let golden = fixture["outputs"]["worker"].as_str().unwrap();
+                            let seed = &fixture["seed"];
+                            let current = input.strip_suffix("\n\ninspect Worker context").unwrap();
+                            let (environment, body) = current.split_once('\n').unwrap();
+                            assert!(environment.starts_with(
+                                "Host environment at the start of this turn (host-owned): local time "
+                            ));
+                            let (_, fields) = body
+                                .split_once("identity (host-owned; use these exact ids):\n")
+                                .unwrap();
+                            let (fields, _) =
+                                fields.split_once("\nPass --connected-folder").unwrap();
+                            let actual: Value = serde_json::from_str(fields).unwrap();
+                            assert_eq!(actual["connectedFolderId"], expected["owner"]);
+                            assert_eq!(actual["taskId"], expected["parent"]);
+                            let expected_checkpoint = golden
+                                .split_once("History capture before this turn (host-owned):\n")
+                                .unwrap()
+                                .1
+                                .lines()
+                                .next()
+                                .unwrap();
+                            let golden_environment = golden.lines().next().unwrap();
+                            let normalized = format!("{golden_environment}\n{body}")
+                                .replace(
+                                    actual["connectedFolderId"].as_str().unwrap(),
+                                    seed["identity"]["connectedFolderId"].as_str().unwrap(),
+                                )
+                                .replace(
+                                    actual["taskId"].as_str().unwrap(),
+                                    seed["identity"]["taskId"].as_str().unwrap(),
+                                )
+                                .replace(
+                                    actual["requestId"].as_str().unwrap(),
+                                    seed["identity"]["requestId"].as_str().unwrap(),
+                                )
+                                .replace(
+                                    expected["nested"].as_str().unwrap(),
+                                    seed["nestedFolders"][0]["connectedFolderId"]
+                                        .as_str()
+                                        .unwrap(),
+                                )
+                                .replace(wire_checkpoint, expected_checkpoint);
+                            if normalized != golden {
+                                fs::write(
+                                    "context-mismatch.txt",
+                                    format!("actual:\n{normalized}\n\nexpected:\n{golden}"),
+                                )
+                                .unwrap();
+                                panic!("Worker context differs from linux-0.4.1.");
+                            }
                         }
                         if prompt == "inspect delegated context" {
                             assert!(input.contains(
@@ -488,6 +564,13 @@ fn peer(mode: &str) {
                     note("item/completed", json!({"threadId":"reviewer","turnId":"child-turn","item":{"type":"agentMessage","id":"child-reply","text":"Child-only result"}}));
                     note("turn/completed", json!({"threadId":"reviewer","turn":{"id":"child-turn","status":"completed"}}));
                     note("item/completed", json!({"threadId":session,"turnId":turn,"item":{"type":"collabAgentToolCall","tool":"wait","senderThreadId":session,"agentsStates":{"reader":{"status":"completed","message":"Reader done"}}}}));
+                }
+                if input.contains("generate-fixture-picture-error") {
+                    note(
+                        "turn/completed",
+                        json!({"threadId":session,"turn":{"id":turn,"status":"failed","error":{"message":"Synthetic image service failure."}}}),
+                    );
+                    continue;
                 }
                 if input.contains("generate-fixture-picture")
                     || input.ends_with("A calm teal banner, no text\n</description>")
@@ -621,6 +704,22 @@ fn peer(mode: &str) {
             }
             Some("session/set_config_option") => response(id, json!({})),
             Some("session/prompt") => {
+                if text.ends_with("verify native background wait") {
+                    let update = |detail| note("session/update", json!({"sessionId":session,"update":detail}));
+                    update(json!({"sessionUpdate":"tool_call","toolCallId":"fixture-shell",
+                        "kind":"execute","title":"Test Suite","status":"in_progress"}));
+                    update(json!({"sessionUpdate":"tool_call","toolCallId":"fixture-daemon",
+                        "kind":"execute","rawInput":{"IsDaemon":true},"status":"in_progress"}));
+                    update(json!({"sessionUpdate":"agent_message_chunk",
+                        "content":{"type":"text","text":"Background work started"}}));
+                    background_fixture_gate("return-from-prompt");
+                    response(id, json!({"stopReason":"end_turn","usage":{"inputTokens":5}}));
+                    update(json!({"sessionUpdate":"agent_message_chunk",
+                        "content":{"type":"text","text":"\nThe prompt returned"}}));
+                    background_fixture_gate("finish-background");
+                    update(json!({"sessionUpdate":"tool_call_update","toolCallId":"fixture-shell","status":"completed"}));
+                    return;
+                }
                 if text == "/compact" {
                     assert!(!Path::new("no-acp-compaction").exists());
                     note(
@@ -687,6 +786,17 @@ fn peer(mode: &str) {
                             "active permission for {kind}"
                         );
                     }
+                    let shell = std::process::Command::new("/bin/sh")
+                        .args(["-c", "printf 'shell ran\n' > acp-shell.txt"])
+                        .status()
+                        .unwrap();
+                    assert!(shell.success());
+                    let mut edited = fs::OpenOptions::new()
+                        .create(true)
+                        .append(true)
+                        .open("acp-edit.txt")
+                        .unwrap();
+                    writeln!(edited, "{session}").unwrap();
                     note(
                         "session/update",
                         json!({"sessionId":session,"update":{"sessionUpdate":"tool_call","toolCallId":"action","title":"Read","status":"in_progress"}}),
@@ -1102,6 +1212,7 @@ fn main() {
         Some("acp" | "--acp") => peer("acp"),
         Some("native-child-protocols") => child_protocol_suite(),
         Some("product-tools") => product_tools(),
+        Some("native-background-wait") => native_background_wait_suite(),
         Some("turn-context") => turn_context_suite(),
         Some("runtime-permissions") => runtime_permissions(),
         Some("runtime-permissions-private") => runtime_permissions_private(),
@@ -1116,6 +1227,7 @@ fn main() {
             runtime_permissions();
             turn_context_suite();
             product_tools();
+            native_background_wait_suite();
             child_protocol_suite();
             suite();
             automatic_title_suite();
@@ -1142,19 +1254,18 @@ fn turn_context_suite() {
     let temp = tempfile::tempdir().unwrap();
     let state = temp.path().join("state");
     let work = temp.path().join("parent");
-    let nested_path = work.join("nested");
+    let nested_path = work.join("Figures");
     let unrelated_path = temp.path().join("unrelated");
     fs::create_dir_all(&nested_path).unwrap();
     fs::create_dir(&unrelated_path).unwrap();
     let owner = amplefile_core::Registry::connect(&state, &work).unwrap();
     let nested = amplefile_core::Registry::connect(&state, &nested_path).unwrap();
     let unrelated = amplefile_core::Registry::connect(&state, &unrelated_path).unwrap();
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/linux-0.4.1-turn-context.json")).unwrap();
     amplefile_core::change_role(
         &nested,
-        Some(amplefile_core::RoleFields {
-            purpose: Some("Nested control fixture".into()),
-            ..Default::default()
-        }),
+        Some(serde_json::from_value(fixture["seed"]["role"].clone()).unwrap()),
     )
     .unwrap();
     let engine = Engine::open_with_programs(
@@ -1164,8 +1275,7 @@ fn turn_context_suite() {
     .unwrap();
     let worker = request(&work, Harness::Codex, "inspect Worker context");
     let worker_id = worker.id;
-    let fixture =
-        json!({"state":state,"nested":nested.id,"unrelated":unrelated.id,"parent":worker_id});
+    let fixture = json!({"state":state,"owner":owner.id,"nested":nested.id,"unrelated":unrelated.id,"parent":worker_id});
     let write = |cwd: &Path, data: &Value| {
         fs::write(cwd.join("context-fixture.json"), data.to_string()).unwrap()
     };
@@ -1185,6 +1295,11 @@ fn turn_context_suite() {
         .unwrap();
     let finish = |id| {
         let done = wait(&engine, id, |r| r.status.is_terminal());
+        if done.status != TurnStatus::Succeeded && id == worker_id {
+            if let Ok(mismatch) = fs::read_to_string(work.join("context-mismatch.txt")) {
+                panic!("{mismatch}");
+            }
+        }
         assert_eq!(done.status, TurnStatus::Succeeded, "{done:?}");
     };
     finish(worker_id);
@@ -1434,6 +1549,28 @@ fn collaboration_suite() {
                 .iter()
                 .any(|v| v.id == "action" && v.status == "succeeded")
         );
+        if matches!(h, Harness::Copilot | Harness::Antigravity) {
+            let mut continued = request(&docs, h, "interactive");
+            continued.chat_id = finish.request.chat_id.clone();
+            let resumed = engine.start_worker(continued, &a.id).unwrap();
+            let terminal = wait(&engine, resumed.request.id, |r| {
+                assert!(r.interaction.is_none(), "{r:?}");
+                r.status.is_terminal()
+            });
+            assert_eq!(terminal.status, TurnStatus::Succeeded, "{terminal:?}");
+            assert_eq!(terminal.session_id, finish.session_id);
+            assert_eq!(
+                fs::read_to_string(docs.join("acp-shell.txt")).unwrap(),
+                "shell ran\n"
+            );
+            let session = finish.session_id.as_deref().unwrap();
+            assert_eq!(
+                fs::read_to_string(docs.join("acp-edit.txt")).unwrap(),
+                format!("{session}\n{session}\n")
+            );
+            fs::remove_file(docs.join("acp-edit.txt")).unwrap();
+            fs::remove_file(docs.join("acp-shell.txt")).unwrap();
+        }
     }
     println!(
         "PASS live harness questions and streamed tool outcomes without approval cards for all five protocol fixtures."
@@ -1621,7 +1758,7 @@ fn collaboration_suite() {
     let recovered = reopened.request(child.request_id.as_deref().unwrap()).unwrap();
     assert_eq!(recovered["record"]["state"], "done");
     assert_eq!(recovered["results"], result["results"]);
-    assert_eq!(reopened.requests(Some(&a.id)).unwrap().len(), 6);
+    assert_eq!(reopened.requests(Some(&a.id)).unwrap().len(), 8);
     println!(
         "PASS machine-local Agent Chat, request lineage, folder-scoped handoff, report file digest, exactly-once answer, stopped questions, and restart."
     );
@@ -2114,14 +2251,14 @@ fn background_jobs_suite() {
     wait(&e, task, |r| r.status.is_terminal());
     assert!(e.has_unsettled_work(&folder.id));
     fs::write(cwd.join("finish-job"), "").unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    let wake = loop {
-        let list = e.list(None).unwrap();
-        if let Some(r) = list
-            .iter()
-            .find(|r| r.request.id != task && r.status.is_terminal())
-        {
-            break r.clone();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let wake_id = loop {
+        let delivered = e
+            .operate(Uuid::new_v4(), owner, Op::JobShow { job: job2.clone() })
+            .unwrap();
+        if let Some(id) = delivered["job"]["delivery"]["taskId"].as_str() {
+            assert_eq!(delivered["job"]["delivery"]["by"], "follow_up");
+            break Uuid::parse_str(id).unwrap();
         }
         assert!(
             Instant::now() < deadline,
@@ -2130,11 +2267,12 @@ fn background_jobs_suite() {
         );
         std::thread::sleep(Duration::from_millis(15));
     };
+    let wake = e
+        .wait_for_turn(wake_id, Duration::from_secs(30))
+        .unwrap()
+        .expect("The recorded job continuation did not finish.");
+    assert_eq!(wake.status, TurnStatus::Succeeded, "{wake:?}");
     assert!(wake.request.prompt.contains("background result"));
-    let delivered = e
-        .operate(Uuid::new_v4(), owner, Op::JobShow { job: job2 })
-        .unwrap();
-    assert_eq!(delivered["job"]["delivery"]["by"], "follow_up");
     let holding = e
         .start_worker(request(&cwd, Harness::Codex, "wait"), &folder.id)
         .unwrap();
@@ -2427,6 +2565,39 @@ fn attachments_suite() {
             serde_json::to_value(before).unwrap()
         );
     }
+    let pi_session = e
+        .list(Some("chat-pi"))
+        .unwrap()
+        .into_iter()
+        .find(|turn| !turn.compaction)
+        .unwrap()
+        .session_id;
+    let mut switched = request(&cwd, Harness::Codex, "use Codex for this turn");
+    switched.chat_id = "chat-pi".into();
+    let switched = e.start_worker(switched, &f.id).unwrap();
+    wait(&e, switched.request.id, |turn| turn.status.is_terminal());
+    e.choose_model(
+        Some(&f.id),
+        Some("chat-pi"),
+        Some(amplefile_engine::ModelChoice {
+            id: Harness::Pi,
+            model: "fixture/small".into(),
+            thinking: None,
+        }),
+    )
+    .unwrap();
+    let compact = e
+        .compact(
+            Uuid::new_v4(),
+            Some(&f.id),
+            "chat-pi",
+            Some("Keep the plan"),
+        )
+        .unwrap();
+    let compact = wait(&e, compact.request.id, |turn| turn.status.is_terminal());
+    assert_eq!(compact.status, TurnStatus::Succeeded, "{compact:?}");
+    assert_eq!(compact.request.harness, Harness::Pi);
+    assert_eq!(compact.session_id, pi_session);
     fs::write(cwd.join("no-acp-compaction"), "").unwrap();
     let refused = e
         .compact(Uuid::new_v4(), Some(&f.id), "chat-copilot", None)
@@ -4010,8 +4181,66 @@ fn product_tools() {
     );
     let named = image(json!({"prompt":"A calm teal banner, no text","shape":"wide","model":{"provider":"codex","id":"codex"}})).unwrap();
     assert_eq!(named["name"], "A calm teal banner.png");
+    let fixture_picture = |prompt| {
+        json!({
+            "prompt":prompt, "shape":"wide", "model":{"provider":"codex","id":"codex"}
+        })
+    };
+    assert_eq!(
+        image(fixture_picture("fixture returns no picture"))
+            .unwrap_err()
+            .to_string(),
+        "Codex finished without making a picture. Try again, or describe the picture differently."
+    );
+    assert_eq!(
+        image(fixture_picture("generate-fixture-picture-error"))
+            .unwrap_err()
+            .to_string(),
+        "Codex could not make the picture. Synthetic image service failure."
+    );
     let missing = image(json!({"prompt":"none","references":["missing.png"]})).unwrap_err();
     assert_eq!(missing.to_string(), "There is no picture at missing.png.");
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut agent = request(&root, Harness::Pi, "wait to steer");
+        agent.chat_id = "agent-picture-fixture".into();
+        let agent = e.start_agent(agent, "popover", None).unwrap();
+        wait(&e, agent.request.id, |r| r.can_steer);
+        let agent_picture = |extra: Value| {
+            let mut args = direct.clone();
+            args.as_object_mut().unwrap().remove("path");
+            args.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            e.harness_tool(agent.request.id, Uuid::new_v4(), "generate_image".into(), args)
+        };
+        let chat_images = fs::read_dir(state.join("generated-images")).unwrap().count();
+        let temporary = agent_picture(json!({"path":"Unneeded/banner.png","temporary":true})).unwrap();
+        assert!(temporary["structuredContent"].get("imageId").is_none());
+        assert!(temporary["structuredContent"].get("path").is_none());
+        assert!(!temporary["content"][0]["text"].as_str().unwrap().contains("It shows in the Chat."));
+        let file = Path::new(temporary["structuredContent"]["file"].as_str().unwrap());
+        assert!(file.starts_with(std::env::temp_dir().join("amplefile-images")));
+        assert_eq!(fs::read(file).unwrap(), pic.1);
+        fs::remove_file(file).unwrap();
+        fs::remove_dir(file.parent().unwrap()).unwrap();
+        let management = state.join("management");
+        assert!(!management.join("Unneeded").exists());
+        let relative = "Agent Pictures/banner.png";
+        let placed = agent_picture(json!({"path":relative})).unwrap();
+        assert_eq!(placed["structuredContent"]["path"], relative);
+        assert_eq!(placed["structuredContent"]["file"], json!(management.join(relative)));
+        assert_eq!(fs::read(management.join(relative)).unwrap(), pic.1);
+        fs::set_permissions(management.join(relative), fs::Permissions::from_mode(0o640)).unwrap();
+        fs::write(management.join(relative), b"older image bytes").unwrap();
+        agent_picture(json!({"path":relative})).unwrap();
+        assert_eq!(fs::read(management.join(relative)).unwrap(), pic.1);
+        assert_eq!(fs::metadata(management.join(relative)).unwrap().permissions().mode() & 0o777, 0o640);
+        assert_eq!(fs::read_dir(state.join("generated-images")).unwrap().count(), chat_images);
+        assert!(agent_picture(json!({"path":"../outside.png"})).is_err());
+        assert!(agent_picture(json!({"path":".amplefile/conversations/hidden.png"})).is_err());
+        e.stop(agent.request.id).unwrap();
+        wait(&e, agent.request.id, |r| r.status.is_terminal());
+    }
     let mut delegated = request(&root, Harness::Pi, "wait to steer");
     delegated.chat_id = "delegated-picture-fixture".into();
     let delegated = e
@@ -4143,6 +4372,15 @@ fn product_tools() {
     );
     assert_eq!(delegated["status"], "completed", "{delegated}");
     assert_eq!(delegated["summary"], "Hello");
+    amplefile_core::set_smart_search_master(&state, false).unwrap();
+    let disabled = act("recall", json!({"query":"indigo","scope":"tree"}));
+    assert_eq!(
+        disabled,
+        json!({
+            "query":"indigo","scope":"tree","folders":[],
+            "coverage":"Smart Search is turned off in Settings → Search."
+        })
+    );
     e.stop(parent.request.id).unwrap();
     e.stop(outsider.request.id).unwrap();
     e.shutdown();
@@ -4173,4 +4411,53 @@ fn product_tools() {
     println!(
         "PASS named product tools: Worker tree recall found nested files and withheld sibling and nested Chat data; persisted checklist; Codex image child retained real PNG bytes with 2x3 dimensions in Chat and ordinary folder, digest tamper rejected; independent same-folder child, unrelated caller refused, normal wait delivered one result and Stop drained."
     );
+}
+
+fn native_background_wait_suite() {
+    for harness in [Harness::ClaudeCode, Harness::Antigravity] {
+        let scratch = tempfile::tempdir().unwrap();
+        let state = scratch.path().join("state");
+        let work = scratch.path().join("work");
+        fs::create_dir(&work).unwrap();
+        let folder = amplefile_core::Registry::connect(&state, &work).unwrap();
+        let engine = Engine::open_with_programs(
+            &state,
+            HashMap::from([(harness, env::current_exe().unwrap())]),
+        ).unwrap();
+        let turn = engine.start_worker(
+            request(&work, harness, "verify native background wait"),
+            &folder.id,
+        ).unwrap();
+        let task = turn.request.id;
+        wait(&engine, task, |record| record.reply == "Background work started");
+        let call = |args| {
+            engine.harness_tool(
+                task,
+                Uuid::new_v4(),
+                "amplefile_engine_background_wait".into(),
+                args
+            )
+        };
+        assert!(call(json!({"taskIds":[]})).is_err());
+        if harness == Harness::ClaudeCode {
+            assert!(call(json!({"taskIds":["fixture-child"]})).unwrap_err().to_string().contains("None of these IDs"));
+            let result = call(json!({"taskIds":["fixture-shell","fixture-child","fixture-shell"]})).unwrap();
+            assert_eq!(result["structuredContent"], json!({"matched":["fixture-shell"],"unmatched":["fixture-child"]}));
+        } else {
+            let cleared = call(json!({"taskIds":["shell-token-from-model"],"waiting":false})).unwrap();
+            assert_eq!(cleared["structuredContent"]["matched"], json!(["shell-token-from-model"]));
+            let reset = call(json!({"taskIds":["shell-token-from-model"]})).unwrap();
+            assert_eq!(reset["structuredContent"]["matched"], json!(["shell-token-from-model"]));
+        }
+        fs::write(work.join("return-from-prompt"), []).unwrap();
+        let received = wait(&engine, task, |record| record.reply.contains("The prompt returned"));
+        assert_eq!(received.status, TurnStatus::Running);
+        assert!(engine.wait_for_turn(task, Duration::from_millis(350)).unwrap().is_none());
+        fs::write(work.join("finish-background"), []).unwrap();
+        let completed = wait(&engine, task, |record| record.status.is_terminal());
+        assert_eq!(completed.status, TurnStatus::Succeeded, "{completed:?}");
+        assert!(call(json!({"taskIds":["fixture-shell"]})).is_err());
+        engine.shutdown();
+    }
+    println!("PASS Claude Code and Antigravity retain a Worker turn while its native background command is awaited.");
 }

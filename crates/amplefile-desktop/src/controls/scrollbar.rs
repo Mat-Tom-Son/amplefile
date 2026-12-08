@@ -1,0 +1,184 @@
+//! The file list and Settings share a vertical overlay scrollbar. Its track
+//! handles pointer input while the scroll handle keeps ownership of scrolling.
+use crate::appearance::{self, theme};
+use gpui::prelude::*;
+use gpui::{
+    Bounds, FocusHandle, HitboxBehavior, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    Pixels, Point, ScrollWheelEvent, canvas, fill, point, px, size,
+};
+use gpui_component::scroll::ScrollbarHandle;
+use std::{
+    cell::Cell,
+    rc::Rc,
+    time::{Duration, Instant},
+};
+
+const ACTIVE: Duration = Duration::from_millis(900);
+
+#[derive(Clone, Copy, Default)]
+struct State {
+    drag: Option<Pixels>,
+    last_position: Pixels,
+    last_scroll: Option<Instant>,
+    hide_scheduled: bool,
+}
+
+pub(crate) fn scrollbar<H: ScrollbarHandle + Clone>(
+    id: &'static str,
+    handle: &H,
+    focus: FocusHandle,
+) -> impl IntoElement {
+    let handle = handle.clone();
+    canvas(
+        move |viewport, w, cx| {
+            let content_height = handle.content_size().height;
+            let travel = content_height - viewport.size.height;
+            if travel <= px(0.) || viewport.size.height <= theme::SCROLLBAR_MIN_THUMB {
+                return None;
+            }
+            let track = Bounds::new(
+                viewport.top_right() - point(theme::SCROLLBAR_WIDTH, px(0.)),
+                size(theme::SCROLLBAR_WIDTH, viewport.size.height),
+            );
+            let thumb_height = (track.size.height * (track.size.height / content_height))
+                .max(theme::SCROLLBAR_MIN_THUMB);
+            let thumb_travel = track.size.height - thumb_height;
+            let offset = handle.offset().y;
+            let thumb_top = track.top() + thumb_travel * (-offset / travel);
+            let thumb = Bounds::new(
+                point(track.left(), thumb_top),
+                size(track.size.width, thumb_height),
+            );
+            let hitbox = w.insert_hitbox(track, HitboxBehavior::Normal);
+            let state = w.use_keyed_state(id, cx, |_, _| Rc::new(Cell::new(State::default())));
+            let state = state.read(cx).clone();
+            if state.get().last_position != offset {
+                state.set(State {
+                    last_position: offset,
+                    last_scroll: Some(Instant::now()),
+                    ..state.get()
+                });
+            }
+            Some((handle, state, hitbox, thumb, thumb_travel, travel))
+        },
+        move |viewport, data, w, cx| {
+            let Some((handle, state, hitbox, thumb, thumb_travel, travel)) = data else {
+                return;
+            };
+            let near = move |position: Point<Pixels>| {
+                viewport.contains(&position)
+                    && position.x >= viewport.right() - theme::SCROLLBAR_NEAR
+            };
+            let pointer = w.mouse_position();
+            let hovered = hitbox.is_hovered(w) && near(pointer);
+            let near_viewport = near(pointer);
+            let strong = (hovered && thumb.contains(&pointer)) || state.get().drag.is_some();
+            let activity = state
+                .get()
+                .last_scroll
+                .map(|time| ACTIVE.saturating_sub(time.elapsed()))
+                .filter(|remaining| !remaining.is_zero());
+            let view = w.current_view();
+            if let Some(delay) = activity
+                && !state.get().hide_scheduled
+            {
+                state.set(State {
+                    hide_scheduled: true,
+                    ..state.get()
+                });
+                let state = state.clone();
+                w.spawn(cx, async move |cx| {
+                    gpui::Timer::after(delay).await;
+                    state.set(State {
+                        hide_scheduled: false,
+                        ..state.get()
+                    });
+                    let _ = cx.update(|_, cx| cx.notify(view));
+                })
+                .detach();
+            }
+            if near_viewport || strong || activity.is_some() || focus.contains_focused(w, cx) {
+                w.paint_quad(
+                    fill(
+                        thumb.inset(theme::SCROLLBAR_INSET),
+                        theme::scrollbar_thumb(appearance::is_light(), strong),
+                    )
+                    .corner_radii(px(99.)),
+                );
+            }
+            let track = hitbox.bounds;
+            let set_offset = move |handle: &H, pointer_y: Pixels, grab: Pixels| {
+                let fraction = ((pointer_y - track.top() - grab) / thumb_travel).clamp(0., 1.);
+                handle.set_offset(point(handle.offset().x, -travel * fraction));
+            };
+            w.on_mouse_event({
+                let state = state.clone();
+                let handle = handle.clone();
+                move |event: &MouseDownEvent, phase, w, cx| {
+                    if phase.bubble() && event.button == MouseButton::Left && hitbox.is_hovered(w) {
+                        let grab = if thumb.contains(&event.position) {
+                            event.position.y - thumb.top()
+                        } else {
+                            thumb.size.height / 2.
+                        };
+                        handle.start_drag();
+                        state.set(State {
+                            drag: Some(grab),
+                            ..state.get()
+                        });
+                        set_offset(&handle, event.position.y, grab);
+                        cx.stop_propagation();
+                        cx.notify(view);
+                    }
+                }
+            });
+            w.on_mouse_event({
+                let state = state.clone();
+                let handle = handle.clone();
+                move |event: &MouseMoveEvent, phase, _, cx| {
+                    if !phase.bubble() {
+                        return;
+                    }
+                    if let Some(grab) = state.get().drag
+                        && event.pressed_button == Some(MouseButton::Left)
+                    {
+                        set_offset(&handle, event.position.y, grab);
+                        cx.stop_propagation();
+                        cx.notify(view);
+                    } else if near(event.position) != near_viewport
+                        || thumb.contains(&event.position) != strong
+                    {
+                        cx.notify(view);
+                    }
+                }
+            });
+            w.on_mouse_event({
+                let state = state.clone();
+                move |event: &MouseUpEvent, phase, _, cx| {
+                    if phase.bubble()
+                        && event.button == MouseButton::Left
+                        && state.get().drag.is_some()
+                    {
+                        handle.end_drag();
+                        state.set(State {
+                            drag: None,
+                            ..state.get()
+                        });
+                        cx.notify(view);
+                    }
+                }
+            });
+            w.on_mouse_event(move |event: &ScrollWheelEvent, phase, _, cx| {
+                if phase.capture() && viewport.contains(&event.position) {
+                    state.set(State {
+                        last_scroll: Some(Instant::now()),
+                        ..state.get()
+                    });
+                    cx.notify(view);
+                }
+            });
+        },
+    )
+    .absolute()
+    .inset_0()
+}

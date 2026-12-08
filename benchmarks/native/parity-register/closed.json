@@ -2079,5 +2079,318 @@
     "merge": "a1b95bb4",
     "status": "blocked",
     "note": "Whole-window text scaling across fixed-pixel and rem layouts"
+  },
+  "BE-ENG-041": {
+    "merge": "",
+    "status": "invalid",
+    "note": "0.4.1's Copilot adapter disables interrupt/restart steering and refuses live steering, so the finding's acceptance check contradicts the release"
+  },
+  "BE-DOM-005": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-006": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-007": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-008": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-014": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-015": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-034": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-035": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-039": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-040": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-042": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-047": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-048": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-051": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-052": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-053": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-054": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-067": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-070": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-071": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-072": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-073": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-082": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-083": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-104": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-112": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-113": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-DOM-136": {
+    "merge": "ce057a9b",
+    "note": "Domain parity, second pass"
+  },
+  "BE-ENG-003": {
+    "merge": "e2ec5623",
+    "note": "Engine parity, third pass"
+  },
+  "BE-ENG-015": {
+    "merge": "e2ec5623",
+    "note": "Engine parity, third pass"
+  },
+  "BE-ENG-025": {
+    "merge": "e2ec5623",
+    "note": "Engine parity, third pass"
+  },
+  "BE-ENG-051": {
+    "merge": "e2ec5623",
+    "note": "Engine parity, third pass"
+  },
+  "BE-ENG-112": {
+    "merge": "e2ec5623",
+    "note": "Engine parity, third pass"
+  },
+  "BE-ENG-059": {
+    "merge": "e2ec5623",
+    "note": "Engine parity, third pass"
+  },
+  "BE-ENG-072": {
+    "merge": "e2ec5623",
+    "note": "Engine parity, third pass"
+  },
+  "BE-ENG-060": {
+    "merge": "e2ec5623",
+    "note": "Engine parity, third pass"
+  },
+  "BE-ENG-062": {
+    "merge": "e2ec5623",
+    "note": "Engine parity, third pass"
+  },
+  "BE-ENG-064": {
+    "merge": "e2ec5623",
+    "note": "Engine parity, third pass"
+  },
+  "BE-ENG-065": {
+    "merge": "e2ec5623",
+    "note": "Engine parity, third pass"
+  },
+  "BE-ENG-069": {
+    "merge": "e2ec5623",
+    "note": "Engine parity, third pass"
+  },
+  "BE-ENG-071": {
+    "merge": "e2ec5623",
+    "note": "Engine parity, third pass"
+  },
+  "BE-ENG-122": {
+    "merge": "e2ec5623",
+    "note": "Engine parity, third pass"
+  },
+  "BE-ENG-063": {
+    "merge": "e2ec5623",
+    "note": "Engine parity, third pass"
+  },
+  "BE-ENG-074": {
+    "merge": "e2ec5623",
+    "note": "Engine parity, third pass"
+  },
+  "BE-ENG-092": {
+    "merge": "e2ec5623",
+    "note": "Engine parity, third pass"
+  },
+  "BE-ENG-103": {
+    "merge": "e2ec5623",
+    "note": "Engine parity, third pass"
+  },
+  "BE-PLAT-021": {
+    "merge": "dc6d694b",
+    "note": "CLI and platform parity, second pass"
+  },
+  "BE-PLAT-039": {
+    "merge": "dc6d694b",
+    "note": "CLI and platform parity, second pass"
+  },
+  "BE-PLAT-054": {
+    "merge": "dc6d694b",
+    "note": "CLI and platform parity, second pass"
+  },
+  "BE-PLAT-055": {
+    "merge": "dc6d694b",
+    "note": "CLI and platform parity, second pass"
+  },
+  "BE-PLAT-060": {
+    "merge": "dc6d694b",
+    "note": "CLI and platform parity, second pass"
+  },
+  "BE-PLAT-061": {
+    "merge": "dc6d694b",
+    "note": "CLI and platform parity, second pass"
+  },
+  "BE-PLAT-072": {
+    "merge": "dc6d694b",
+    "note": "CLI and platform parity, second pass"
+  },
+  "BE-PLAT-083": {
+    "merge": "dc6d694b",
+    "note": "CLI and platform parity, second pass"
+  },
+  "BE-PLAT-096": {
+    "merge": "dc6d694b",
+    "note": "CLI and platform parity, second pass"
+  },
+  "BE-PLAT-127": {
+    "merge": "dc6d694b",
+    "note": "CLI and platform parity, second pass"
+  },
+  "BE-PLAT-139": {
+    "merge": "dc6d694b",
+    "note": "CLI and platform parity, second pass"
+  },
+  "BE-PLAT-151": {
+    "merge": "dc6d694b",
+    "note": "CLI and platform parity, second pass"
+  },
+  "BE-PLAT-152": {
+    "merge": "dc6d694b",
+    "note": "CLI and platform parity, second pass"
+  },
+  "BE-PLAT-155": {
+    "merge": "dc6d694b",
+    "note": "CLI and platform parity, second pass"
+  },
+  "BE-PLAT-156": {
+    "merge": "dc6d694b",
+    "note": "CLI and platform parity, second pass"
+  },
+  "BE-PLAT-176": {
+    "merge": "dc6d694b",
+    "note": "CLI and platform parity, second pass"
+  },
+  "BE-PLAT-177": {
+    "merge": "dc6d694b",
+    "note": "CLI and platform parity, second pass"
+  },
+  "BE-PLAT-178": {
+    "merge": "dc6d694b",
+    "note": "CLI and platform parity, second pass"
+  },
+  "BE-PLAT-190": {
+    "merge": "dc6d694b",
+    "note": "CLI and platform parity, second pass"
+  },
+  "BE-PLAT-191": {
+    "merge": "dc6d694b",
+    "note": "CLI and platform parity, second pass"
+  },
+  "BE-PLAT-194": {
+    "merge": "dc6d694b",
+    "note": "CLI and platform parity, second pass"
+  },
+  "BE-PLAT-195": {
+    "merge": "dc6d694b",
+    "note": "CLI and platform parity, second pass"
+  },
+  "FE-SET-008": {
+    "merge": "bab6f4bb",
+    "note": "Settings and visuals parity, second pass"
+  },
+  "FE-SET-010": {
+    "merge": "bab6f4bb",
+    "note": "Settings and visuals parity, second pass"
+  },
+  "FE-SET-016": {
+    "merge": "bab6f4bb",
+    "note": "Settings and visuals parity, second pass"
+  },
+  "FE-SET-059": {
+    "merge": "bab6f4bb",
+    "note": "Settings and visuals parity, second pass"
+  },
+  "FE-SET-061": {
+    "merge": "bab6f4bb",
+    "note": "Settings and visuals parity, second pass"
+  },
+  "FE-SET-099": {
+    "merge": "bab6f4bb",
+    "note": "Settings and visuals parity, second pass"
+  },
+  "FE-SET-100": {
+    "merge": "bab6f4bb",
+    "note": "Settings and visuals parity, second pass"
+  },
+  "FE-SET-101": {
+    "merge": "bab6f4bb",
+    "note": "Settings and visuals parity, second pass"
+  },
+  "FE-SET-110": {
+    "merge": "bab6f4bb",
+    "note": "Settings and visuals parity, second pass"
   }
 }

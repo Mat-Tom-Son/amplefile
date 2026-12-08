@@ -24,7 +24,7 @@ window and restoration of its saved folder when none is open. It also checks
 Ctrl+Page Up and Ctrl+Page Down, the Standard and Connected Folder New Folder
 forms, and clearing a path while the dialog stays open. It checks arrow navigation by comparing the selected Automation inspector with pointer selection. [Agent Settings](agent-settings.png)
 
-The release-derived [string fixture](release-strings.json) checks 417 exact
+The release-derived [string fixture](release-strings.json) checks exact
 production literals alongside [the documented exceptions](string-exceptions.json).
 Regenerate the fixture using the repository's TypeScript dependency and the
 release tag. The Rust contract test checks each group against its native
@@ -33,6 +33,68 @@ production modules and fails for missing copy or stale exceptions. The window jo
 ```sh
 node scripts/generate-settings-string-contract.mjs /home/mat/Documents/Dev/amplefile
 ```
+
+## Second pass
+
+The 1280×800 comparison shows the release on the left and the preview on the
+right. The upper pair is Dark and the lower pair is Light. The cards use the
+shared file-manager roles and the title bar uses the application palette.
+The released backdrop blurs the window behind Settings. The private preview
+run still shows a shaded backdrop. [Appearance comparison](settings2-appearance.jpg)
+
+The Search window uses a disposable reader that processes twelve files and
+an embedding worker that returns a vector for each. The Engine runs its real
+refresh transaction. The driver waits for a completed file count, then for a
+time estimate, and verifies that the finished pass clears its progress.
+[Reading files, preparation and completion](settings2-search.jpg)
+
+The Connect Your AI journey starts with an empty private tool path. It opens
+the dialog, installs the repository's Pi fixture into that path and refocuses
+the file window. Choosing **Use Pi** writes the expected default Worker Model.
+Return dismisses **Done**. There is no provider network or account access in
+the fixture.
+
+The full Settings driver also opens New Connected Folder, enters 81
+characters, and submits the resulting 80-character name. It checks the saved
+Connected Folder and returns to its previous location. Existing file
+operation, Automation watch, and Agent-to-Settings journeys also run.
+
+The tagged palette test compares all five palettes in both modes. Its
+expected values come from `src/shared/application-appearance.ts` and
+`web-local/src/components/file-manager/file-manager-tokens.css` as tagged
+`linux-0.4.1`. It also checks the default selection color with a green device
+accent. The mock KWallet suite exercises replacing an already configured
+key and rejects a subsequent removal from the stale editor.
+
+### Second-pass findings
+
+All IDs below have the `FE-SET-` prefix. There were no open or partial P1
+findings in the assigned areas after excluding accessibility. The string
+contract now has 260 exceptions, down from 288.
+
+| IDs | Status | Commit and evidence |
+| --- | --- | --- |
+| 003 | Partial | The existing scoped row route from `30851f1a` remains in place. The ready-provider journey covers the setup dialog. It leaves the deep link from a Worker Chat with multiple registered folders unverified. |
+| 017 | Partial | `f304eaac`. The guidance test covers idle, request, active and stop conditions. Xvfb had no PipeWire connection for a real Wayland share. |
+| 020 | Closed | `d32220ab`. The real-window index run observed file counts, a preparation estimate and the end of the pass. Core tests checked the live phase separately from committed counts. [Search](settings2-search.jpg) |
+| 021 | Partial | `d32220ab`. The indexer now reports checking, file reading, Chat reading, preparation and failure. Waiting on another folder or a reservation, watch failure and battery pause still need live state inputs. |
+| 037, 038 | Partial | `243c9a3f`. The pane refreshes the preview's own service state. Copy and behavior that assume ownership of the released FileManager1 service conflict with the side-by-side decision. |
+| 059 | Closed | `6842352a`. The window journey detected a newly available Pi fixture after refocus, wrote the exact model preference and activated the focused Done button with Return. |
+| 101 | Closed | `53f3df4d`. The window driver drags the scrollbar in a 150-item folder and in Settings and checks that each viewport moves. |
+| 102 | Partial | `63290437`. The window driver verified Close and Minimize on the left with `close,minimize:`, and Close on the left and Minimize on the right with `close:minimize`. The tagged release parser splits at the colon. The register describes both buttons on the left for the split value. |
+| 004, 040 | Partial | `243c9a3f`. Refresh failures retain the pane's last data. File Manager uses the release's read error, and row setter failures remain on their affected row. The isolated setter rollback tests passed. A painted setter failure and per-pane failure injection are still open. |
+| 005 | Partial | `82408d00` and `f62e45e4`. Image key and Automation feedback follow their released strings. Command Line and Recently Deleted still have feedback exceptions. |
+| 008 | Closed | `9b138feb`. About renders the release's provider-mark credit, the file and Fluent artwork notices and the GPUI Component Assets license. [Icon Credits](settings2-credits.jpg) |
+| 010 | Closed | The earlier Shortcut Keys changes list Down and Return. The native driver searches two real folder names, selects the second with Down twice and opens it with Return. |
+| 014 | Partial | The existing provider update message names the app. The released Sidebar's per-version **Hide** remains open. [Setup controls](../../../../crates/amplefile-desktop/src/harness_setup.rs) |
+| 016 | Closed | `82408d00`. The private KWallet fixture replaces a configured key and rejects removal using its stale revision. The editor offers Reload using the released warning. |
+| 031, 033 | Partial | `f62e45e4`. The inspector and proposals use release fallbacks and scope pending labels to their row. The Settings test checks independent proposal and inspector labels. The native window checks proposal-adjacent watch and selection states. Remaining schedule and run copy is documented in the string exceptions. A complete pointer replay of each pending mutation is still open. |
+| 061 | Closed | The native window submits an 81-character input and verifies the stored name has 80 characters. The product implementation first landed in `e284c4d8`. |
+| 097–098 | Partial | `53f3df4d`. The driver samples `#0a64d6` from a focused selected row and the palette contract covers both modes for all five palettes. Clicking an unfocusable blank region and comparing every visible token and shadow still need qualification. [Appearance comparison](settings2-appearance.jpg) |
+| 099 | Closed | `53f3df4d`. The palette test resolves the file selection with a green device accent in every palette and mode. The window samples the default blue fill. |
+| 100 | Closed | `0e1f0681`. The test covers extraction of the configured GNOME family and the private window ran with Adwaita Sans installed and selected. |
+| 104 | Partial | The previous native entry animation remains in place. A retained inert frame is needed for the release's exit fade. Backdrop blur needs the compositor to sample the content already painted beneath the dialog. [Dialog layer](../../../../crates/amplefile-desktop/src/dialog.rs) |
+| 110 | Closed | `63290437`. Turning on High Contrast in the private GNOME preferences changed Settings pixels while the window kept focus. |
 
 ## Finding disposition
 
@@ -99,9 +161,12 @@ D-Bus session and 1280×800 display under `target/` for each run.
 cargo fmt --all
 cargo check --workspace --all-targets --locked --offline -j 3
 cargo test --locked --offline -j 3 -p amplefile-desktop -p amplefile-core -p amplefile-engine -p amplefile-host -p amplefile-computer -p amplefile-platform
-cargo build --locked --offline -j 3 --bins -p amplefile-desktop -p amplefile-cli
+cargo build --locked --offline -j 3 --bins -p amplefile-desktop -p amplefile-cli -p amplefile-host
 bash benchmarks/native/product-parity/settings/run.sh release
 bash benchmarks/native/product-parity/settings/run.sh native
+bash benchmarks/native/product-parity/settings/run.sh native-index
+bash benchmarks/native/product-parity/settings/run.sh native-connect
+bash benchmarks/native/product-parity/settings/run.sh native-device
 git diff --check
 ```
 
