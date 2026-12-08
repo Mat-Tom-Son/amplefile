@@ -2006,7 +2006,11 @@ fn background_jobs_suite() {
     let fresh = Engine::open_with_programs(&state, programs).unwrap();
     let records = fresh.list(None).unwrap();
     assert_eq!(records.len(), 4);
-    assert!(records.iter().any(|record| record.request.id == observer.request.id));
+    assert!(
+        records
+            .iter()
+            .any(|record| record.request.id == observer.request.id)
+    );
     println!(
         "PASS real PTY input, bounded scoped job reads, immutable admission, History, request Stop and exactly one background-job wake."
     );
@@ -3082,6 +3086,17 @@ fn product_tools() {
     };
     let act =
         |name: &str, args: Value| call(parent.request.id, Uuid::new_v4(), name, args).unwrap();
+    let unknown_field = call(
+        parent.request.id,
+        Uuid::new_v4(),
+        "find_roots",
+        json!({"maxResults": 1}),
+    )
+    .unwrap_err();
+    assert_eq!(
+        unknown_field.to_string(),
+        "The tool arguments do not match its schema."
+    );
     let tree = act(
         "recall",
         json!({"query":"indigo","scope":"tree","exact":true}),

@@ -163,6 +163,10 @@ The person chooses the monitor in the desktop's Wayland chooser. Stop on a contr
 
 Application observations show a folded outline with up to 150 rendered nodes. On X11, explicit physical clicks and keypresses can activate their observed window. A coordinate action requires an image from that observation. Desktop setup status ages to Last Check Passed after five minutes.
 
+X11 pairs a native window and its accessibility root only when each is the other's unambiguous match in the same process. Ambiguous roots can still use accessibility controls. This protects screenshots and coordinate input from going to another window with the same title.
+
+Computer Control tools refuse fields outside their advertised schema so a misspelled target field cannot change how an action is interpreted. **Take Over** in Settings → Computer Control revokes the selected turn's control and makes that turn's previous references unusable. The rest of its Chat can continue.
+
 ## Build a complete local Fedora bundle
 
 The three application binaries run independently of Electron, Chromium, Node and a local web server. The external harness runs in its vendor-provided runtime. The separate document reader and embedding worker link upstream native libraries. The desktop discovers both helpers and the pinned Granite model beside the Engine. System Tesseract and its English language data support offline OCR. The RPM and DEB declare libsecret for image-provider secure storage. Fedora package dependencies also include the Vulkan loader and XDG desktop utilities.

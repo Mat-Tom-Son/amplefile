@@ -14,6 +14,15 @@ fn main() -> io::Result<()> {
     let c = ComputerControl::new();
     let status = c.recheck();
     assert_eq!(status["state"], "ready", "{status}");
+    assert!(c.status().get("computerSession").is_none());
+    let roots_tool = amplefile_computer::catalog()
+        .into_iter()
+        .find(|tool| tool["name"] == "find_roots")
+        .unwrap();
+    let root_kind = &roots_tool["inputSchema"]["properties"]["kind"];
+    let kinds = root_kind["enum"].as_array().unwrap();
+    assert!(!kinds.contains(&json!("shared_screen")));
+    assert_eq!(root_kind["description"], "Filter by root kind.");
     for session in ["first", "second"] {
         c.begin(session)?;
     }
@@ -125,7 +134,8 @@ fn main() -> io::Result<()> {
         .any(|v| v["type"] == "image"
             && v["mimeType"] == "image/png"
             && v["data"].as_str().unwrap_or("").len() > 100));
-    if std::env::var_os("AMPLEFILE_TEST_INACTIVE_X11").is_some() {
+    let inactive_x11 = std::env::var_os("AMPLEFILE_TEST_INACTIVE_X11").is_some();
+    if inactive_x11 {
         let before = call(
             "first",
             "find_roots",
@@ -176,11 +186,34 @@ fn main() -> io::Result<()> {
     assert!(c.call("first", "find_roots", json!({})).is_err());
     c.close("second");
     assert!(c.call("second", "find_roots", json!({})).is_err());
+    let mut checks = vec![
+        "exact GTK window owned by fixture PID",
+        "cross-turn references rejected",
+        "secure field unreadable",
+        "set actual text through AT-SPI",
+        "read bounded text page",
+        "button activation changed GTK label",
+        "scoped wait observed result",
+        "X11 PNG returned",
+        "X11 catalog omits the Shared Screen root kind",
+        "X11 Settings status has no desktop sharing note",
+        "takeover disallows further calls",
+        "closed turn cannot recreate session",
+    ];
+    if inactive_x11 {
+        checks.extend([
+            "coordinate click activated the inactive window and changed its GTK label",
+            "semantic observation refused a coordinate click",
+            "timeout returned the current observation and a readable headline",
+        ]);
+    }
     println!(
         "{}",
-        serde_json::to_string_pretty(
-            &json!({"backend":status["facts"],"toolCalls":["find_roots","observe_ui","search_ui","inspect_ui","expand_ui","act_ui","read_text","wait_for"],"checks":["exact GTK window owned by fixture PID","cross-turn references rejected","secure field unreadable","set actual text through AT-SPI","read bounded text page","button activation changed GTK label","scoped wait observed result","X11 PNG returned","takeover disallows further calls","closed turn cannot recreate session"]})
-        )?
+        serde_json::to_string_pretty(&json!({
+            "backend": status["facts"],
+            "toolCalls": ["find_roots", "observe_ui", "search_ui", "inspect_ui", "expand_ui", "act_ui", "read_text", "wait_for"],
+            "checks": checks
+        }))?
     );
     Ok(())
 }

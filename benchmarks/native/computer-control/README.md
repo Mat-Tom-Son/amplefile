@@ -14,3 +14,5 @@ For GNOME, build `cargo build --locked --release --manifest-path native/linux-wa
 
 
 The [Wayland parity receipt](wayland-parity.json) uses the same private GNOME fixture. Build the current native helper and `private_wayland` and run `gnome/qualify.sh` with `AMPLEFILE_WAYLAND_TEST_END` set to `stop`, `lock` or `sleep`. The lock check runs GNOME ScreenShield. The sleep check emits logind's sleep notification on the container's private system bus. It does not suspend the host computer. All three runs verify that a fresh turn can no longer find the shared screen. The real helper also receives image-relative input and scroll, and both validation and helper refusals leave sharing active.
+
+The [X11 parity receipt](x11-parity.json) uses `private-display.sh` with `AMPLEFILE_TEST_INACTIVE_X11=1`, GTK and AT-SPI under Xvfb, and a minimal EWMH window manager in an offline container. The inactive-window case starts with another window focused, then checks that a coordinate click activates the observed GTK window and increments its Save counter. It also checks the timeout successor and the X11 catalog and Settings status.
