@@ -10,6 +10,10 @@ Merge `d8f6743` integrates `codex/rust-rebuild` at `ee8830e7`. The conflict reso
 
 Conflicts also touched core exports and recovery, desktop Agent and file views, Engine collaboration, and the protocol fixture. Core exports include Search attention and History handoffs. The host preserves the Agent lane's separate settlement path and deduplicates the delete command. Protocol fixtures check the released context, durable occurrence claims, and the domain's exact one-time completion refusal.
 
+Merge `7274a01` integrates the CLI lane through `3baf025d`. The host conflict resolution keeps login-environment discovery, the private Engine endpoint, and scheduler continuity after the last window closes. Domain folder reservations and recovery remain on the shared host paths.
+
+The protocol fixture's unpinned Automation discovers local AI agent apps. A scripted Claude executable that waits eight seconds reproduced the five-second panic while the fixture's Codex peer was ready. The earlier upstream Stop fixture only ran direct Worker and Agent turns. Commit `5b72c08` enables only the scripted Codex provider in the disposable fixture profile, keeping normal unpinned model selection in the Automation journey. The same slow executable on `PATH` then passed the full protocol fixture.
+
 ## Closed
 
 All numeric IDs below have the prefix `BE-DOM-`.
@@ -20,7 +24,7 @@ All numeric IDs below have the prefix `BE-DOM-`.
 | 003 | `6871f760`, `8688df0` | `host_actions_repair_registered_manifest_and_keep_the_portable_id` repairs the registered id through repeated Window and CLI host actions. A private window launch on a registered folder with no manifest verifies the file is recreated with the same id and the folder bytes are preserved. |
 | 004 | `c93e8295` | `startup_recovers_a_released_managed_folder_claim` starts the host against a released pending claim, verifies intact recovery and checks that a newer occupant survives. |
 | 036 | `14c6e752`, `8b16499c`, `a795fbb` | The host restores a released-style Agent Chat with exact bytes, collision refusal and a path-free Chat result. Xvfb Settings restores that released payload and the Agent displays its message. The real Chats menu moves another disposable transcript into Recently Deleted with the exact bytes and `agent.chat.delete` reason. [Restore](native-agent-restore.png) · [Menu](native-agent-menu.png) · [After Delete](native-agent-deleted.png) |
-| 064 | `f4bb2207`, `fd1ceff`, `8ff1641` | `history_retention_loses_only_unreferenced_objects` captures distinct full versions, checks the default and configured bounds, and distinguishes shared objects from expired objects. Retained damaged manifests protect named blobs, unreadable manifests suspend collection, and a failed delete preserves older History. |
+| 064 | `f4bb2207`, `fd1ceff`, `8ff1641`, `a511f12` | `history_retention_loses_only_unreferenced_objects` captures distinct full versions, checks the default and configured bounds, and distinguishes shared objects from expired objects. History prunes beyond the retention window while a retained unreadable manifest suspends the object sweep. Collection resumes when that manifest ages out. Readable damaged manifests protect named hashes, and a failed delete preserves older History. |
 | 065 | `9788f068` | `turn_checkpoints_keep_ordinary_versions_when_names_cannot_be_restored` captures ordinary versions with unrepresentable neighbor names and checks that those names are skipped. |
 | 103 | `d822090c` | `harness_protocols` leaves the real Worker request waiting, settles the Automation with the needs-an-answer detail and skips subsequent steps. |
 | 105 | `34980cba`, `f7737cb`, `3723e44`, `d158035`, `0e85289` | The protocol journey settles a failed turn followed by a successful answer and keeps an earlier report readable before and after restart. The retention fixture also opens historical rows without turns. |
@@ -31,7 +35,7 @@ All numeric IDs below have the prefix `BE-DOM-`.
 | 114 | `a162ac20`, `1a2699a` | `suspension_interrupts_active_runs_and_resumes_each_due_slot_once` holds real work, simulates a missed logind wake notification, verifies blocked admission and admits one missed slot via the clock. Physical suspend was outside this run. |
 | 115 | `73b892b3` | The Engine checks the `asleep` receipt and the protocol journey checks `off` on disk after an opt-in watch is turned back on. |
 | 116 | `7117f274`, `e3ec06e` | `interval_run_takes_an_owed_folder_baseline_before_copying` reopens a profile and runs an overdue interval before the first watch scan. Only the arrival while closed is owed to the watch. A blocked real registry read leaves Settings responsive and a concurrent disable prevents the stale scan from reviving its watch. |
-| 117 | `eb078e5b`, `2304ae4` | The protocol peer edits the live source between steps. The destination receives the verified post-turn History bytes. A matching skipped file or a non-UTF-8 directory that could contain one fails before publication. |
+| 117 | `eb078e5b`, `2304ae4`, `64bb874` | The protocol peer edits the live source between steps. The destination receives the verified post-turn History bytes. A matching skipped file or a non-UTF-8 directory that could contain one fails before publication. The created-files declaration covers the entire Connected Folder and accepts extension filters. The same regression test confirms a separate explicit source path copies its bytes despite the checkpoint gap. |
 | 118 | `dcf0e42d` | The Automation protocol journey checks the before/after checkpoint ids, labels and count against the Worker's real History. |
 | 119 | `b1894a49` | The journey disconnects a pinned provider before Run Now. Its first Files step leaves the source and destination untouched. |
 | 120 | `301b5004` | The journey refuses a past and an eleven-year-ahead one-time declaration when turning them on. |
@@ -41,9 +45,9 @@ All numeric IDs below have the prefix `BE-DOM-`.
 | 124 | `1ae278d2`, `975dbb2`, `ed151f0`, `d93f954`, `9c5ef4ad`, `1170fbee` | Removal reserves the affected folder before stopping and waiting for its Automation. The real Files-hop test holds a copy in History, asks to remove either endpoint, and verifies admission refusal, byte preservation and suspension. Tick reconciliation shares the same reservation. The host also refuses a disconnect while a separate Worker request is running. |
 | 125 | `90081500` | Engine watch tests and the native Settings journey check live `fileWatch` and `nextScheduledAt` through the CLI and in the window. |
 | 126 | `27411ed2` | `proposals_report_missing_folders_and_expired_times_and_keep_large_messages` covers the bounds and exact refusal. The window renders the 2 MiB proposal under Ready to Turn On and the missing-folder reason beside the invalid proposal. |
-| 129 | `526af426`, `0efb8d5` | Move, rename and delete verbs record vacated identities for their run. The protocol journey moves a watched file outside its watch and verifies that the new occupant triggers one follow-up. An ordinary safe-save during that same run does not. |
+| 129 | `526af426`, `0efb8d5`, `d56d834` | Move, rename and delete verbs record vacated identities for their run. The protocol journey moves a watched file outside its watch and verifies that the new occupant triggers one follow-up. `admitting_another_run_does_not_forget_a_placement` admits a separate real Files run during attribution and checks that only the unrecorded arrival reaches the follow-up receipt. |
 | 130 | `9c31b0df` | The Automation contract refuses a changed-files placeholder when the trigger is an interval. |
-| 131 | `0e4739c5`, `c018798` | The Automation contract holds a real Chat turn and checks its id in the terminal Stop receipt. A real slow Computer Control helper leaves status and admission responsive while Stop drains. |
+| 131 | `0e4739c5`, `c018798`, `5b72c08` | The Automation contract holds a real Chat turn and checks its id in the terminal Stop receipt. A real slow Computer Control helper leaves status and admission responsive while Stop drains. The unpinned Automation Chat in the helper fixture uses a private provider catalog. |
 | 132 | `e4a28f9f` | A real Worker reports partial while held. The run settles partial, and its hop and Settings history retain the summary. |
 | 133 | `24771d7f`, `ed151f0` | The protocol journey verifies saved watch snapshots survive disable and are removed when a watch is retired. Both explicit removal and scheduler reconciliation settle suspension even when a snapshot cannot be deleted. |
 | 134 | `a162ac20`, `4bd70fa`, `3723e44`, `b6a39af`, `c09e144` | The restart test writes an actual past interval anchor, reopens the service and checks the exact missed slot with cause `resume`. Two overdue intervals launch in the release’s deterministic stagger order. The protocol test reopens an accepted one-time slot with no durable claim and verifies it settles interrupted with no hop receipts. |
@@ -108,3 +112,19 @@ git diff --check ee8830e7..HEAD
 ```
 
 The formatting commits are `8c5e205` and `3ac4d462`. Repository-wide formatting output outside the scoped changes was restored. The final window captures use the isolated driver with Xvfb, a private D-Bus session, lavapipe and AT-SPI. The release image is reduced to 960 pixels wide for this record.
+
+The follow-up review passed the workspace check and the complete Engine, core, desktop, host, CLI and platform test suites after the CLI-lane merge. The filtered protocol command reproduced the pre-fix panic with a slow probe on `PATH` and passed after the fixture isolated its provider catalog. The rebuilt preview also passed the damaged-store Settings and CLI journey in a private Xvfb and D-Bus session.
+
+```sh
+cargo fmt --all
+cargo check --workspace --all-targets --locked --offline -j 3
+cargo test --locked --offline -j 2 -p amplefile-engine --test harness_protocols
+cargo test --locked --offline -j 3 -p amplefile-core --test history
+cargo test --locked --offline -j 3 -p amplefile-engine --lib admitting_another_run_does_not_forget_a_placement
+cargo test --locked --offline -j 3 -p amplefile-engine
+cargo test --no-fail-fast --locked --offline -j 3 -p amplefile-core -p amplefile-desktop -p amplefile-host -p amplefile-cli -p amplefile-platform
+cargo build --locked --offline -j 3 -p amplefile-desktop -p amplefile-host -p amplefile-cli --bins
+git diff --check 3baf025d..HEAD
+```
+
+Commit `1aa47aa` formats the Agent adapter and the Automation turn-context signature and call. Unrelated workspace formatting remains outside the lane.
