@@ -88,6 +88,18 @@
       ]
     }
   ],
+  "folderAppearance": [
+    {
+      "reason": "The preview’s Customize Connected Folder editor composes or omits this release appearance-form copy.",
+      "strings": [
+        "aria-label",
+        "Back",
+        "Close Customize Connected Folder",
+        "Saved",
+        "Saving…"
+      ]
+    }
+  ],
   "providers": [
     {
       "reason": "Open pane parity. The native setup or credential workflow omits this release state or uses different copy.",
@@ -368,6 +380,32 @@
       "strings": [
         "Enter {}.",
         "Folder creation is disabled in the preview."
+      ]
+    }
+  ],
+  "versionHistory": [
+    {
+      "reason": "The native History panel and comparison surface organize these version controls differently.",
+      "strings": [
+        "Back to Versions",
+        "Close Version History",
+        "Compare",
+        "Compare version from {}",
+        "Compare With",
+        "Compared with the current file",
+        "Couldn’t load versions. {}",
+        "Current File",
+        "From a restore point",
+        "Loading versions",
+        "No saved versions.",
+        "Restore \"{}\" to the version from {}? AmpleFile saves a restore point first, so you can undo this.",
+        "Restore version from {}",
+        "Restore…",
+        "Restored \"{}\" to the version from {}.",
+        "Saved during an edit",
+        "Undo complete — \"{}\" is back to how it was.",
+        "Version from {}",
+        "Version History"
       ]
     }
   ],
