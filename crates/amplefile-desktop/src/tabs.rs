@@ -43,6 +43,8 @@ pub fn bind(cx: &mut App) {
         ),
     ]);
 }
+const TAB_LIMIT: usize = 64;
+
 pub enum TabEvent {
     Navigated,
     HiddenFiles(bool),
@@ -253,7 +255,7 @@ impl FileTabs {
         let mut tabs: Vec<_> = saved
             .tabs
             .into_iter()
-            .take(64)
+            .take(TAB_LIMIT)
             .filter(|t| t.path().is_absolute())
             .map(Tab::from)
             .collect();
@@ -634,7 +636,14 @@ impl FileTabs {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.tabs.len() >= 64 {
+        if self.tabs.len() >= TAB_LIMIT {
+            if let Some(view) = self.front_view() {
+                view.update(cx, |view, cx| {
+                    view.show_operation_notice(OperationNotice::Notice(
+                        "This window has as many tabs as it can hold. Close one to open another.".into(),
+                    ), None, cx);
+                });
+            }
             return;
         }
         let saved = match location {
