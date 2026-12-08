@@ -331,12 +331,15 @@ impl<'a> Policy<'a> {
             || office_lock(name)
             || self.scope.contains(path).is_err()
             || self.configured.matched(&full, is_dir).is_ignore()
-            || is_dir && git
+            || git
                 .iter()
                 .rev()
                 .map(|g| g.matched(&full, is_dir))
                 .find(|m| !m.is_none())
                 .is_some_and(|m| m.is_ignore())
+    }
+    fn index_excluded(&self, path: &Path, is_dir: bool, git: &[Gitignore]) -> bool {
+        self.excluded(path, is_dir, if is_dir { git } else { &[] })
     }
     fn child(&self, parent: &OwnedFd, name: &str) -> io::Result<OwnedFd> {
         let dir = child_dir(parent, name)?;
@@ -361,7 +364,7 @@ impl<'a> Policy<'a> {
             }
             rel.push(part.as_os_str());
             let name = part.as_os_str().to_str().unwrap();
-            if self.excluded(&rel, rel != path, &git) {
+            if self.index_excluded(&rel, rel != path, &git) {
                 break;
             }
             if rel == path {
