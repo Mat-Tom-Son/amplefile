@@ -4,6 +4,19 @@ use std::collections::BTreeSet;
 use std::os::unix::fs::PermissionsExt;
 
 pub(super) fn scenario(evidence: &Path) -> Result<()> {
+    let accessibility = atspi::Session::start()?;
+    let open_menu = |role, name| -> Result<()> {
+        let item = accessibility.find_when(role, name, atspi::in_active_window)?;
+        let (x, y, width, height) = item.screen_bounds(&accessibility.bus)?;
+        xd(&[
+            "mousemove",
+            &(x + width / 2).to_string(),
+            &(y + height / 2).to_string(),
+            "click",
+            "3",
+        ])?;
+        Ok(())
+    };
     let home = evidence.join("home");
     let config = evidence.join("config");
     let profile = evidence.join("profile");
@@ -437,23 +450,39 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     let drop_zone = docs.join("Drop Zone");
     fs::create_dir(&drop_zone)?;
     xd(&["key", "ctrl+r"])?;
-    let destination = label_position(&id, evidence, &["Drop", "Zone"], list)?;
-    let folder_menu = Some((
-        destination.0.saturating_sub(10),
-        destination.1,
-        destination.0 + 384,
-        780,
-    ));
-    at(destination, "3")?;
-    click_row(&["Paste", "Here"], folder_menu, "1")?;
+    open_menu(atspi::Role::ListItem, "Drop Zone")?;
+    accessibility.activate(atspi::Role::MenuItem, "Paste Here")?;
     wait_until(
         || fs::read(drop_zone.join("Plain.txt")).is_ok_and(|data| data == b"Plain content"),
         "Paste Here copied the selected file into the clicked folder",
     )?;
-    at(destination, "3")?;
-    click_row(&["New", "Folder", "Here"], folder_menu, "1")?;
+    wait_until(
+        || {
+            matches!(
+                accessibility.visible(atspi::Role::MenuItem, "Paste Here"),
+                Ok(false)
+            )
+        },
+        "the Paste Here menu closed",
+    )?;
+    open_menu(atspi::Role::ListItem, "Drop Zone")?;
+    accessibility.activate(atspi::Role::MenuItem, "New Folder Here…")?;
+    accessibility.find(atspi::Role::Dialog, "New Folder")?;
+    let input = accessibility.find_when(atspi::Role::Entry, "Name", |input| {
+        const FOCUSED: u32 = 1 << 12;
+        let state: Vec<u32> = input.call("GetState", &())?;
+        Ok(state.first().is_some_and(|bits| bits & FOCUSED != 0))
+    })?;
     xd(&["key", "ctrl+a"])?;
     xd(&["type", "created"])?;
+    wait_until(
+        || {
+            input
+                .text(&accessibility.bus)
+                .is_ok_and(|text| text == "created")
+        },
+        "the exact child folder name before submitting",
+    )?;
     xd(&["key", "Return"])?;
     wait_until(
         || drop_zone.join("created").is_dir(),
@@ -470,19 +499,21 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
             "Connect This Folder registered the clicked folder",
         )
     };
-    click_row(&["Documents"], sidebar, "3")?;
-    click_row(
-        &["Connect", "This", "Folder"],
-        Some((25, 200, 500, 540)),
-        "1",
+    wait_until(
+        || {
+            matches!(
+                accessibility.visible(atspi::Role::Dialog, "New Folder"),
+                Ok(false)
+            )
+        },
+        "the new-folder dialog closed",
     )?;
+    open_menu(atspi::Role::Button, "Documents")?;
+    accessibility.activate(atspi::Role::MenuItem, "Connect This Folder")?;
     registered(&docs)?;
-    click_row(&["Drop", "Zone"], list, "3")?;
-    click_row(
-        &["Connect", "This", "Folder"],
-        Some((230, 155, 780, 700)),
-        "1",
-    )?;
+    accessibility.find(atspi::Role::Button, "Customize")?;
+    open_menu(atspi::Role::ListItem, "Drop Zone")?;
+    accessibility.activate(atspi::Role::MenuItem, "Connect This Folder")?;
     registered(&drop_zone)?;
     title("Drop Zone")?;
     let registry = amplefile_core::Registry::load(prefs.parent().expect("fixture profile"))?;
