@@ -920,14 +920,22 @@ fn persist(
     let dir = ensure_dir_at(history, "checkpoints")?;
     let name = format!("{}.json", summary.checkpoint_id);
     atomic_json(&dir, &name, &cp, false)?;
-    if let Err(error) = retention::prune(history, &dir, &name) {
-        eprintln!("AmpleFile could not prune History: {error}");
+    if plan.reason != "pre_delete" {
+        prune_history(history, &summary.checkpoint_id);
     }
     Ok(SavedCheckpoint {
         checkpoint: summary,
         created: true,
         skipped_by_reason: skip_counts(&cp.skipped_files),
     })
+}
+
+fn prune_history(history: &OwnedFd, checkpoint: &str) {
+    let result = child_dir(history, "checkpoints")
+        .and_then(|dir| retention::prune(history, &dir, &format!("{checkpoint}.json")));
+    if let Err(error) = result {
+        eprintln!("AmpleFile could not prune History: {error}");
+    }
 }
 
 pub fn save_checkpoint(

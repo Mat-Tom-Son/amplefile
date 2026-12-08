@@ -627,7 +627,9 @@ pub(super) fn delete_pinned(
             }
         }
     } else {
-        let mut stage = Stage::new(&parent)?;
+        let mut stage = Stage::new(&parent).inspect_err(|_| {
+            let _ = discard_checkpoint(&history, &id);
+        })?;
         src.pin().inspect_err(|_| {
             let _ = discard_checkpoint(&history, &id);
         })?;
@@ -675,8 +677,14 @@ pub(super) fn delete_pinned(
         stage.preserve = false;
         json!({"kind":"history"})
     };
+    let deleted = recovery.get("sourceRemoval").is_none();
+    if deleted {
+        // The pre-delete checkpoint is durable before the effect, but it
+        // only consumes a retention slot once the original has been removed.
+        prune_history(&history, &id);
+    }
     Ok(DeletedEntry {
-        deleted: recovery.get("sourceRemoval").is_none(),
+        deleted,
         path: text.into(),
         kind: kind.into(),
         safety_checkpoint_id: id,

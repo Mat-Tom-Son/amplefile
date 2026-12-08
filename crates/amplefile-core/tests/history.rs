@@ -475,3 +475,72 @@ fn worker_undo_pins_both_ends_of_moves_and_keeps_later_edits() -> io::Result<()>
     assert!(!root.join("remove").exists());
     Ok(())
 }
+
+#[test]
+fn failed_delete_does_not_displace_an_older_checkpoint() -> io::Result<()> {
+    use amplefile_core::delete_entry;
+    use std::os::unix::fs::PermissionsExt;
+
+    if std::env::var_os("AMPLEFILE_TEST_DELETE_RETENTION").is_none() {
+        let result = std::process::Command::new(std::env::current_exe()?)
+            .args([
+                "--exact",
+                "failed_delete_does_not_displace_an_older_checkpoint",
+                "--nocapture",
+            ])
+            .env("AMPLEFILE_HISTORY_MAX_CHECKPOINTS", "2")
+            .env("AMPLEFILE_TEST_DELETE_RETENTION", "1")
+            .output()?;
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        return Ok(());
+    }
+
+    let tmp = tempdir()?;
+    let state = tmp.path().join("state");
+    let root = tmp.path().join("Contents");
+    let parent = root.join("Protected");
+    fs::create_dir_all(&parent)?;
+    let folder = Registry::connect(&state, &root)?;
+    let file = parent.join("notes.txt");
+    fs::write(&file, b"first version")?;
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o644))?;
+    let first = save_checkpoint(&state, &folder, None)?
+        .checkpoint
+        .checkpoint_id;
+    std::thread::sleep(std::time::Duration::from_millis(2));
+    fs::write(&file, b"second version")?;
+    let second = save_checkpoint(&state, &folder, None)?
+        .checkpoint
+        .checkpoint_id;
+    let relative = Path::new("Protected/notes.txt");
+    let set_mode = |mode| fs::set_permissions(&parent, fs::Permissions::from_mode(mode));
+    set_mode(0o500)?;
+    let probe = parent.join("write-probe");
+    if fs::write(&probe, []).is_ok() {
+        // A privileged user can write to this directory despite the mode.
+        set_mode(0o700)?;
+        fs::remove_file(&probe)?;
+        return Ok(());
+    }
+    let result = delete_entry(&state, &folder, relative, "blocked");
+    set_mode(0o700)?;
+    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+    assert_eq!(fs::read(&file)?, b"second version");
+    let versions: Vec<_> = list_checkpoints(&state, &root)?
+        .into_iter()
+        .map(|entry| entry.checkpoint_id)
+        .collect();
+    assert_eq!(versions, [second, first.clone()]);
+    assert!(delete_entry(&state, &folder, relative, "successful")?.deleted);
+    assert!(!file.exists());
+    assert!(
+        list_checkpoints(&state, &root)?
+            .iter()
+            .all(|entry| entry.checkpoint_id != first)
+    );
+    Ok(())
+}
