@@ -236,20 +236,23 @@ pub fn scenario(ev: &Path) -> Result<()> {
     })?;
     press("Trash")?;
     title(&id, "Trash")?;
-    atspi::wait_for(&bus, "1 item in Trash")?;
+    let restored_name = restored
+        .file_name()
+        .ok_or("Missing restored filename")?
+        .to_string_lossy();
+    rows(&[restored_name.as_ref()], false)?;
     only_owned(&host, std::slice::from_ref(&restored))?;
     press("Empty Trash…")?;
-    label_position(&id, ev, &["Cancel"], Some((400, 160, 870, 330)))?;
+    accessibility.find(atspi::Role::Button, "Cancel")?;
     xd(&["key", "Escape"])?;
     only_owned(&host, std::slice::from_ref(&restored))?;
     press("Empty Trash…")?;
-    label_position(&id, ev, &["Cancel"], Some((400, 160, 870, 330)))?;
-    xd(&["key", "Return"])?;
+    accessibility.activate(atspi::Role::Button, "Empty Trash")?;
     wait_until(
         || listing(&host).is_ok_and(|l| l.total_items == 0),
         "Empty completed",
     )?;
-    atspi::wait_for(&bus, "0 items in Trash")?;
+    rows(&[], false)?;
     capture(&id, ev, "trash-empty.png")?;
     // A broken private Trash metadata directory must be reported as a read
     // failure. Recover it in place and activate the offered retry.
@@ -273,20 +276,38 @@ pub fn scenario(ev: &Path) -> Result<()> {
     )?;
     only_owned(&host, &[])?;
     // A sidebar menu creates another Trash tab. Closing it returns to the first.
-    xd(&["mousemove", "--window", &id, "67", "93", "click", "3"])?;
-    click_label_in(
-        &id,
-        ev,
-        &["Open", "in", "New", "Tab"],
-        None,
-        Some((12, 87, 420, 270)),
-        "1",
-    )?;
-    atspi::wait_for(&bus, "0 items in Trash")?;
+    let trash = accessibility.find(atspi::Role::Button, "Trash")?;
+    let (x, y, width, height) = trash.screen_bounds(&bus)?;
+    xd(&[
+        "mousemove",
+        &(x + width / 2).to_string(),
+        &(y + height / 2).to_string(),
+        "click",
+        "3",
+    ])?;
+    accessibility.activate(atspi::Role::MenuItem, "Open in New Tab")?;
+    rows(&[], false)?;
     xd(&["key", "ctrl+w"])?;
     title(&id, "Trash")?;
     xd(&["key", "ctrl+n"])?;
-    let other = named("home")?;
+    let mut other = String::new();
+    wait_until(
+        || {
+            other = xd(&[
+                "search",
+                "--onlyvisible",
+                "--class",
+                "com.amplefile.desktop.rust-development",
+            ])
+            .unwrap_or_default()
+            .lines()
+            .find(|window| *window != id)
+            .unwrap_or_default()
+            .to_owned();
+            !other.is_empty()
+        },
+        "an independent second native file window",
+    )?;
     xd(&["windowactivate", "--sync", &other])?;
     // Keyboard commands are routed to the front window; Trash stays in place.
     title(&id, "Trash")?;
@@ -296,7 +317,7 @@ pub fn scenario(ev: &Path) -> Result<()> {
         "second window closed",
     )?;
     xd(&["windowactivate", "--sync", &id])?;
-    atspi::wait_for(&bus, "0 items in Trash")?;
+    rows(&[], false)?;
 
     xd(&["key", "ctrl+q"])?;
     wait_until(|| app.0.try_wait().is_ok_and(|s| s.is_some()), "Quit")?;
