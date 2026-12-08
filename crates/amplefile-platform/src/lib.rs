@@ -18,6 +18,7 @@ pub use user_directories::linux_user_directories;
 mod open_target;
 pub mod system_trash;
 pub mod terminal;
+pub mod unix_socket;
 pub use open_target::OpenTarget;
 
 pub fn checked_name(name: &OsStr) -> io::Result<()> {

@@ -107,7 +107,28 @@ impl Endpoint {
             state.join(PROFILE_SOCKET)
         };
         let endpoint = Self { path };
-        let listener = endpoint.at_address(|address| {
+        let listener = endpoint.bind()?;
+        Ok((endpoint, listener))
+    }
+
+    pub(super) fn window(&self) -> Self {
+        Self {
+            path: self.path.with_extension("window.sock"),
+        }
+    }
+
+    pub(super) fn prefer_window(self) -> io::Result<Self> {
+        let window = self.window();
+        match window.at_address(|address| fs::symlink_metadata(address)) {
+            Ok(_) => Ok(window),
+            // A preview Engine from the previous build can still be running.
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(self),
+            Err(error) => Err(error),
+        }
+    }
+
+    pub(super) fn bind(&self) -> io::Result<UnixListener> {
+        self.at_address(|address| {
             match fs::symlink_metadata(address) {
                 Ok(meta) if !meta.file_type().is_socket() => {
                     return Err(io::Error::other("Engine socket path is occupied"));
@@ -119,8 +140,7 @@ impl Endpoint {
             let listener = UnixListener::bind(address)?;
             fs::set_permissions(address, fs::Permissions::from_mode(0o600))?;
             Ok(listener)
-        })?;
-        Ok((endpoint, listener))
+        })
     }
 
     pub(super) fn publish(&self, state: &Path) -> io::Result<()> {
@@ -181,7 +201,7 @@ impl Endpoint {
 
     pub(super) fn connect(&self) -> io::Result<UnixStream> {
         self.at_address(|address| {
-            let stream = UnixStream::connect(address)?;
+            let stream = amplefile_platform::unix_socket::try_connect(address)?;
             verify_peer(&stream, uid())?;
             Ok(stream)
         })
@@ -189,6 +209,10 @@ impl Endpoint {
 
     pub(super) fn remove(&self, state: &Path) {
         let _ = fs::remove_file(state.join(LOCATION));
+        self.remove_socket();
+    }
+
+    pub(super) fn remove_socket(&self) {
         let _ = self.at_address(|address| fs::remove_file(address));
     }
 }

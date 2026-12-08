@@ -224,6 +224,11 @@ impl HostClient {
     pub(super) fn client_for(root: &Path, name: &str) -> io::Result<Self> {
         let state = state_directory(root)?;
         let endpoint = Endpoint::locate(&state)?;
+        let endpoint = if name == "session" {
+            endpoint.prefer_window()?
+        } else {
+            endpoint
+        };
         let token = fs::read_to_string(state.join(name))?;
         if token.len() != 64 {
             return Err(io::Error::new(
@@ -290,6 +295,25 @@ impl HostClient {
         }
     }
     pub(super) fn call<T: DeserializeOwned>(&self, command: Command) -> io::Result<T> {
+        self.call_with_deadline(command, None)
+    }
+
+    fn call_with_deadline<T: DeserializeOwned>(
+        &self,
+        command: Command,
+        deadline: Option<Instant>,
+    ) -> io::Result<T> {
+        let remaining = |deadline: Instant| {
+            let duration = deadline.saturating_duration_since(Instant::now());
+            if duration.is_zero() {
+                Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "AmpleFile Engine did not finish quitting.",
+                ))
+            } else {
+                Ok(duration)
+            }
+        };
         let mut stream = self.socket.connect()?;
         if !matches!(
             &command,
@@ -305,7 +329,9 @@ impl HostClient {
             };
             stream.set_read_timeout(Some(timeout))?;
         }
-        stream.set_write_timeout(Some(IO_TIMEOUT))?;
+        stream.set_write_timeout(Some(
+            deadline.map(remaining).transpose()?.unwrap_or(IO_TIMEOUT),
+        ))?;
         let receipt = command.cli_receipt_id();
         let request_id = self
             .cli_timeout
@@ -320,6 +346,9 @@ impl HostClient {
                 command,
             },
         )?;
+        if let Some(deadline) = deadline {
+            stream.set_read_timeout(Some(remaining(deadline)?))?;
+        }
         let response = wire::read_response(&stream).map_err(|error| {
             match self.cli_timeout.zip(request_id) {
                 Some((timeout, request_id)) => {
@@ -821,9 +850,9 @@ mod transport_tests {
     }
 
     #[test]
-    fn a_cli_connection_waits_for_a_busy_engine_to_free_a_peer_slot() -> io::Result<()> {
+    fn desktop_requests_pass_a_full_general_queue() -> io::Result<()> {
         let scratch = tempfile::tempdir()?;
-        with_engine(scratch.path(), |_, client| {
+        with_engine(scratch.path(), |desktop, client| {
             let mut held = (0..32)
                 .map(|_| client.socket.connect())
                 .collect::<io::Result<Vec<_>>>()?;
@@ -846,6 +875,20 @@ mod transport_tests {
                 wait.kind(),
                 io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
             ));
+            desktop.call_with_deadline::<()>(
+                Command::Ping,
+                Some(Instant::now() + Duration::from_secs(1)),
+            )?;
+            let mut general_token_on_window = client.clone();
+            general_token_on_window.socket = desktop.socket.clone();
+            let denied = general_token_on_window
+                .call_with_deadline::<()>(
+                    Command::Ping,
+                    Some(Instant::now() + Duration::from_secs(1)),
+                )
+                .unwrap_err();
+            assert_eq!(denied.kind(), io::ErrorKind::PermissionDenied);
+
             drop(held.pop());
             stream.set_read_timeout(Some(Duration::from_secs(5)))?;
             wire::read_response(&stream)?.into_result::<()>()?;
@@ -906,7 +949,8 @@ mod transport_tests {
         };
         stream.set_read_timeout(Some(Duration::from_secs(3)))?;
         let budget = wire::RequestBudget::default();
-        let (request, _reservation) = wire::read_request(&stream, &budget)?;
+        let (request, _reservation) =
+            wire::read_request(&stream, &budget, Instant::now() + Duration::from_secs(2))?;
         assert!(matches!(request.command, Command::Ping));
         wire::write_response(&mut stream, &Response::from_result(Ok(())))?;
         waiter.join().expect("the startup waiter panicked")?;
@@ -930,7 +974,8 @@ mod transport_tests {
         let request = thread::spawn(move || -> io::Result<Uuid> {
             let (stream, _) = listener.accept()?;
             let budget = wire::RequestBudget::default();
-            let (request, _reservation) = wire::read_request(&stream, &budget)?;
+            let (request, _reservation) =
+                wire::read_request(&stream, &budget, Instant::now() + Duration::from_secs(2))?;
             assert!(matches!(request.command, Command::Ping));
             let _ = hold.recv();
             request

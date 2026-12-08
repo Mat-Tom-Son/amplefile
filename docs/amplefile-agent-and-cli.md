@@ -37,8 +37,11 @@ CLI socket requests are fresh for five minutes, with up to one minute of
 clock skew into the future. The Engine checks freshness before dispatch
 and again before journal admission. A command that expires waiting for
 admission leaves a rejected receipt. An admitted command keeps its receipt
-and finishes even if the caller stops waiting. When all 32 socket handlers
-are busy, additional connections wait for capacity.
+and finishes even if the caller stops waiting. The Engine gives each accepted
+socket 15 seconds to receive its complete request frame. Up to 32 general
+requests run at once. Additional clients can wait in the Unix listener's
+backlog and receive a busy error when it fills. The desktop uses a separate
+listener with four reserved handlers.
 
 The preview's `connected-folders worker model --provider` names an AI agent
 app such as `pi` or `codex`. For Pi, pass its provider and model together
@@ -67,12 +70,12 @@ In long Automation journals, the preview's `automations receipts` prints
 the newest 50 rows in append order. The shipped 0.4.1 Terminal command
 selects the oldest 50 rows in its window.
 
-These commands are preview-only. The shipped 0.4.1 CLI uses its original command set.
-
-- `requests checklist --task <id> --items <json>` updates the live task's
 `jobs output --wait <seconds>` accepts fractional seconds and caps the wait
 at ten minutes.
 
+These commands are preview-only. The shipped 0.4.1 CLI uses its original command set.
+
+- `requests checklist --task <id> --items <json>` updates the live task's
   checklist. Each item has `text` and a `status` of `todo`, `doing`, or
   `done`. Use the task's Connected Folder scope for a Worker.
 - `harness probe --harness <id>` asks the local coding harness about its

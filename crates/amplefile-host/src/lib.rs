@@ -59,7 +59,7 @@ use std::{
     fs, io,
     os::unix::{
         fs::{DirBuilderExt, OpenOptionsExt},
-        net::UnixStream,
+        net::{UnixListener, UnixStream},
     },
     path::{Path, PathBuf},
     sync::{
@@ -67,7 +67,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use uuid::Uuid;
 use wire::{Command, Request, Response};
@@ -163,17 +163,35 @@ struct Server {
     quitting: AtomicBool,
     desktop_detached: AtomicBool,
     desktop_background: Arc<desktop_lifetime::Background>,
+    general: RequestLane,
+    window: RequestLane,
+}
+
+struct RequestLane {
+    endpoint: Endpoint,
     peers: Arc<wire::PeerSlots>,
-    request_budget: wire::RequestBudget,
+    budget: wire::RequestBudget,
+}
+
+impl RequestLane {
+    fn new(endpoint: Endpoint, budget: wire::RequestBudget) -> Self {
+        Self {
+            endpoint,
+            peers: Arc::default(),
+            budget,
+        }
+    }
 }
 
 impl Server {
-    fn dispatch(self: &Arc<Self>, request: Request) -> Response {
-        let cli_session = session_token_matches(&self.cli_token, &request.token)
+    fn dispatch(self: &Arc<Self>, request: Request, window_only: bool) -> Response {
+        let cli_session = !window_only
+            && session_token_matches(&self.cli_token, &request.token)
             && request.command.available_to_cli();
-        let harness_session = matches!(&request.command,
-            Command::HarnessTool { task, .. } if self.engine.authorize_harness_token(*task, &request.token)
-        );
+        let harness_session = !window_only
+            && matches!(&request.command,
+                Command::HarnessTool { task, .. } if self.engine.authorize_harness_token(*task, &request.token)
+            );
         if request.version != wire::VERSION
             || !(session_token_matches(&self.token, &request.token)
                 || cli_session
@@ -492,20 +510,60 @@ impl Server {
             addressed_connected_folder_ids,
         )
     }
-    fn handle(self: &Arc<Self>, stream: UnixStream) -> io::Result<()> {
-        stream.set_read_timeout(Some(IO_TIMEOUT))?;
+    fn handle(
+        self: &Arc<Self>,
+        stream: UnixStream,
+        deadline: Instant,
+        window_only: bool,
+    ) -> io::Result<()> {
         stream.set_write_timeout(Some(IO_TIMEOUT))?;
-        let reply = match wire::read_request(&stream, &self.request_budget) {
-            Ok((request, _reservation)) => self.dispatch(request),
+        let lane = if window_only {
+            &self.window
+        } else {
+            &self.general
+        };
+        let reply = match wire::read_request(&stream, &lane.budget, deadline) {
+            Ok((request, _reservation)) => self.dispatch(request, window_only),
             Err(e) => Response::from_result::<()>(Err(e)),
         };
         wire::write_response(stream, &reply)
     }
 
     fn request_quit(&self) {
-        self.quitting.store(true, Ordering::Release);
-        self.desktop_background.set(false);
-        self.peers.wake();
+        if !self.quitting.swap(true, Ordering::AcqRel) {
+            self.desktop_background.set(false);
+            for lane in [&self.general, &self.window] {
+                lane.peers.wake();
+                let _ = lane.endpoint.connect();
+            }
+        }
+    }
+
+    fn accept_peers(self: &Arc<Self>, listener: UnixListener, window_only: bool) -> io::Result<()> {
+        let (lane, capacity) = if window_only {
+            (&self.window, 4)
+        } else {
+            (&self.general, 32)
+        };
+        while lane.peers.wait_for_capacity(capacity, &self.quitting) {
+            match listener.accept() {
+                Ok((stream, _)) => {
+                    if self.quitting.load(Ordering::Acquire) {
+                        break;
+                    }
+                    let deadline = Instant::now() + IO_TIMEOUT;
+                    let slot = lane.peers.take();
+                    let server = Arc::clone(self);
+                    thread::Builder::new().spawn(move || {
+                        let _slot = slot;
+                        let _ = server.handle(stream, deadline, window_only);
+                    })?;
+                }
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
     }
 }
 
@@ -562,6 +620,8 @@ fn serve_with_owner(
         Err(fs::TryLockError::Error(e)) => return Err(e),
     }
     let (endpoint, listener) = Endpoint::listen(&state)?;
+    let window_endpoint = endpoint.window();
+    let window_listener = window_endpoint.bind()?;
     endpoint.publish(&state)?;
     amplefile_core::recover_folder_edits(root)?;
     amplefile_core::recover_archive_work(root)?;
@@ -616,18 +676,16 @@ fn serve_with_owner(
         quitting: AtomicBool::new(false),
         desktop_detached: AtomicBool::new(false),
         desktop_background: Default::default(),
-        peers: Arc::default(),
-        request_budget: wire::RequestBudget::default(),
+        general: RequestLane::new(endpoint, wire::RequestBudget::default()),
+        window: RequestLane::new(window_endpoint, wire::RequestBudget::window()),
     });
     server.queue_changed();
     #[cfg(target_os = "linux")]
     if watch_signals {
         let owner = Arc::downgrade(&server);
-        let socket = endpoint.clone();
         watch_termination(move || {
             if let Some(server) = owner.upgrade() {
                 server.request_quit();
-                let _ = socket.connect();
             }
         })?;
     }
@@ -653,45 +711,33 @@ fn serve_with_owner(
         .spawn(move || owner.scheduler.run_retention(&owner))?;
     if let Some(lease) = desktop_lease.clone() {
         let owner = Arc::downgrade(&server);
-        let socket = endpoint.clone();
         thread::Builder::new()
             .name("amplefile-desktop-lifetime".into())
             .spawn(move || {
-                if let Err(error) = desktop_lifetime::watch(owner, &lease, &socket) {
+                if let Err(error) = desktop_lifetime::watch(owner, &lease) {
                     eprintln!("Could not observe the desktop session: {error}");
                 }
             })?;
     }
-    // Blocking accept lets an idle Engine sleep without a polling timer.
-    let accepted = loop {
-        // Let the Unix listener queue waiters while all handlers are busy.
-        // Every accepted request receives the normal framed response.
-        if !server.peers.wait_for_capacity(&server.quitting) {
-            break Ok(());
-        }
-        match listener.accept() {
-            Ok((stream, _)) => {
-                if server.quitting.load(Ordering::Acquire) {
-                    break Ok(());
-                }
-                let slot = server.peers.take();
-                let owner = Arc::clone(&server);
-                let wake = endpoint.clone();
-                thread::spawn(move || {
-                    let _ = owner.handle(stream);
-                    drop(slot);
-                    if owner.quitting.load(Ordering::Acquire) {
-                        let _ = wake.connect();
-                    }
-                });
-            }
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-            Err(e) => break Err(e),
-        }
-    };
+    // Each listener has its own handler and frame budget, so general clients
+    // can wait in their backlog without also queueing desktop actions.
+    let owner = Arc::clone(&server);
+    let window = thread::Builder::new()
+        .name("amplefile-window-requests".into())
+        .spawn(move || {
+            let result = owner.accept_peers(window_listener, true);
+            owner.request_quit();
+            result
+        })?;
+    let accepted = server.accept_peers(listener, false);
     server.request_quit();
-    drop(listener);
-    server.peers.wait_until_idle();
+    let window = window.join().unwrap_or_else(|_| {
+        Err(io::Error::other(
+            "The Engine window listener stopped unexpectedly.",
+        ))
+    });
+    server.general.peers.wait_until_idle();
+    server.window.peers.wait_until_idle();
     server.scheduler.wake();
     let _ = scheduler.join();
     let _ = retention.join();
@@ -702,9 +748,10 @@ fn serve_with_owner(
     server.engine.shutdown();
     let _ = fs::remove_file(state.join("cli-session"));
     let _ = fs::remove_file(state.join("session"));
-    endpoint.remove(&state);
+    server.window.endpoint.remove_socket();
+    server.general.endpoint.remove(&state);
     drop(server);
     drop(lock);
     drop(desktop_lease);
-    accepted
+    accepted.and(window)
 }
