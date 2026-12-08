@@ -734,6 +734,8 @@ mod tests {
             bounds: None,
             is_secure: false,
             depth: 0,
+            focusable: false,
+            focused: false,
             native_id: String::new(),
             identity_readable: true,
             truncated: false,

@@ -20,6 +20,9 @@ pub(super) struct Node {
     pub text: String,
     pub rect: Value,
     pub capabilities: Vec<String>,
+    actions: Vec<String>,
+    offscreen: bool,
+    picture_only: bool,
     pub(super) value_readable: bool,
     depth: usize,
     pub(super) parent: Option<usize>,
@@ -376,14 +379,29 @@ pub(super) fn flatten(v: &Value, parent: Option<usize>, depth: usize, into: &mut
     let index = into.len();
     let caps = [
         ("press", "canPress"),
-        ("setText", "canSetValue"),
-        ("readText", "valueReadable"),
+        ("focus", "canFocus"),
+        ("setValue", "canSetValue"),
         ("scroll", "canScroll"),
+        ("increment", "canIncrement"),
+        ("decrement", "canDecrement"),
+        ("textInput", "isTextInput"),
     ]
     .iter()
     .filter(|(_, flag)| v[*flag] == true)
     .map(|(k, _)| (*k).into())
     .collect();
+    let actions = v["actions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .take(64)
+        .filter_map(Value::as_str)
+        .map(|s| s.chars().take(128).collect::<String>())
+        .collect::<Vec<_>>();
+    let actionable = ["canPress", "canFocus", "canSetValue", "pictureOnly"]
+        .iter()
+        .any(|flag| v[*flag] == true)
+        || !actions.is_empty();
     into.push(Node {
         id: format!("@e{}", index + 1),
         wire: wire.to_owned(),
@@ -395,6 +413,9 @@ pub(super) fn flatten(v: &Value, parent: Option<usize>, depth: usize, into: &mut
         text: clipped(&v["description"], 256),
         rect: v["rect"].clone(),
         capabilities: caps,
+        actions,
+        offscreen: v["offscreen"] == true,
+        picture_only: v["pictureOnly"] == true,
         value_readable: v["valueReadable"] != false && v.get("value").is_some(),
         depth,
         parent,
@@ -406,12 +427,7 @@ pub(super) fn flatten(v: &Value, parent: Option<usize>, depth: usize, into: &mut
             .zip(v["scrollExtent"]["total"].as_u64()),
         text_input: v["isTextInput"] == true,
         can_focus: v["canFocus"] == true,
-        actionable: ["canPress", "canFocus", "canSetValue", "pictureOnly"]
-            .iter()
-            .any(|flag| v[*flag] == true)
-            || v["actions"]
-                .as_array()
-                .is_some_and(|actions| !actions.is_empty()),
+        actionable,
     });
     for child in v["children"].as_array().into_iter().flatten() {
         flatten(child, Some(index), depth + 1, into);
@@ -613,7 +629,42 @@ impl Capture {
     }
     pub(super) fn inspect(&self, name: &str, p: &Value) -> Result<Value> {
         let info = match name {
-            "inspect_ui" => self.node(field(p, "ref", 128)?)?.summary(true),
+            "inspect_ui" => {
+                let node = self.node(field(p, "ref", 128)?)?;
+                let mut detail = node.summary(true);
+                let mut annotations = [
+                    (node.offscreen, "offscreen"),
+                    (node.picture_only, "pictureOnly"),
+                    (node.truncated, "truncated"),
+                ]
+                .into_iter()
+                .filter(|(present, _)| *present)
+                .map(|(_, label)| label.to_owned())
+                .collect::<Vec<_>>();
+                if let Some((seen, total)) = node.scroll_extent {
+                    annotations.push(format!("scrollable {seen}/{total}"));
+                }
+                let path = self.path(node);
+                let list = |items: &[String]| {
+                    if items.is_empty() {
+                        "none".to_owned()
+                    } else {
+                        items.join(",")
+                    }
+                };
+                let text = format!(
+                    "{} {} {}\npath: {path}\nrect: {}\nactions: {}\ncapabilities: {}\nannotations: {}",
+                    node.id, node.role, json!(label(node)), node.rect,
+                    list(&node.actions), list(&node.capabilities), list(&annotations),
+                );
+                detail["actions"] = json!(node.actions);
+                detail["annotations"] = json!(annotations);
+                detail["path"] = json!(path);
+                return Ok(json!({
+                    "content":[{"type":"text","text":text}],
+                    "structuredContent":{"stateId":self.id,"result":detail},"isError":false,
+                }));
+            }
             "search_ui" => {
                 let query = normalized(p["text"].as_str().unwrap_or(""));
                 let role = normalized(p["role"].as_str().unwrap_or(""));
@@ -636,8 +687,9 @@ impl Capture {
                             || !cap.is_empty()
                                 && !node.capabilities.iter().any(|flag| {
                                     normalized(flag) == cap
-                                        || flag == "setText"
-                                            && matches!(cap.as_str(), "setvalue" | "set_text")
+                                        || flag == "setValue"
+                                            && matches!(cap.as_str(), "settext" | "set_text")
+                                        || node.value_readable && cap == "readtext"
                                 })
                         {
                             return None;

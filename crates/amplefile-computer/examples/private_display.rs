@@ -168,7 +168,21 @@ fn main() -> io::Result<()> {
     assert!(details["result"]["capabilities"]
         .as_array()
         .unwrap()
-        .contains(&json!("setText")));
+        .contains(&json!("setValue")));
+    assert!(details["result"]["actions"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("setValue")));
+    assert!(details["result"]["path"]
+        .as_str()
+        .unwrap()
+        .contains("Document title"));
+    let editable = call(
+        "first",
+        "search_ui",
+        json!({"stateId":state,"capability":"textInput","text":"Document title"}),
+    )?;
+    assert_eq!(editable["result"]["matches"][0]["ref"], title);
     assert!(
         call(
             "first",
