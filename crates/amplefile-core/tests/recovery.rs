@@ -128,6 +128,35 @@ fn uncovered_move_keeps_inode_attributes_children_and_symlink_collision_recovers
 }
 
 #[test]
+fn a_partial_checkpoint_names_the_actual_uncovered_paths() -> io::Result<()> {
+    let scratch = tempdir()?;
+    let state = scratch.path().join("state");
+    let root = scratch.path().join("folder");
+    let selected = root.join("collection");
+    fs::create_dir_all(&selected)?;
+    let folder = Registry::connect(&state, &root)?;
+    fs::write(selected.join("notes.txt"), b"captured notes")?;
+    fs::File::create(selected.join("raw.dat"))?.set_len(128 * 1024 * 1024)?;
+    symlink("notes.txt", selected.join("latest"))?;
+    let row = delete_entry(&state, &folder, Path::new("collection"), "uncovered-files")?;
+    assert!(!selected.exists());
+    assert_eq!(row.recovery["kind"], "recently-deleted");
+    let uncovered = serde_json::json!([
+        {"path":"collection/latest","reason":"symbolic_link"},
+        {"path":"collection/raw.dat","reason":"too_large"}
+    ]);
+    assert_eq!(row.recovery["uncovered"], uncovered);
+    let id = row.recovery["entryId"].as_str().unwrap();
+    let deleted = list_recently_deleted(&state)?;
+    assert_eq!(deleted.entries[0]["uncovered"], uncovered);
+    restore_recently_deleted(&state, id)?;
+    assert_eq!(fs::read(selected.join("notes.txt"))?, b"captured notes");
+    assert_eq!(fs::metadata(selected.join("raw.dat"))?.len(), 128 * 1024 * 1024);
+    assert_eq!(fs::read_link(selected.join("latest"))?, Path::new("notes.txt"));
+    Ok(())
+}
+
+#[test]
 fn registration_and_store_errors_leave_original_intact() -> io::Result<()> {
     let temp = tempdir()?;
     let state = temp.path().join("state");

@@ -320,7 +320,7 @@ fn keep_in_recently_deleted(
     owner: RecoveryOwner<'_>,
     src: &DeleteSource,
     receipt: &str,
-    reason: &str,
+    uncovered: &[Value],
 ) -> io::Result<Value> {
     let store = ensure_dir_at(&root_dir(state)?, "recently-deleted")?;
     fs::flock(&store, FlockOperation::LockExclusive)?;
@@ -338,8 +338,7 @@ fn keep_in_recently_deleted(
     let payload = ensure_dir_at(&dir, "payload")?;
     let restore_by =
         (now + chrono::Duration::days(days as i64)).to_rfc3339_opts(SecondsFormat::Millis, true);
-    let uncovered = json!([{"path":src.path,"reason":reason}]);
-    let mut manifest = json!({"version":1,"id":id,"kind":src.kind,"reason":"files.delete","connectedFolderId":owner.id,"connectedFolderName":owner.name,"originalPath":src.path,"sizeBytes":0,"deletedAt":now.to_rfc3339_opts(SecondsFormat::Millis,true),"restoreBy":restore_by,"receiptId":receipt,"payload":{"kind":"tree","name":src.name},"complete":false,"uncovered":uncovered});
+    let mut manifest = json!({"version":1,"id":id,"kind":src.kind,"reason":"files.delete","connectedFolderId":owner.id,"connectedFolderName":owner.name,"originalPath":src.path,"sizeBytes":0,"deletedAt":now.to_rfc3339_opts(SecondsFormat::Millis,true),"restoreBy":restore_by,"receiptId":receipt,"payload":{"kind":"tree","name":src.name},"complete":false});
     if let Some(title) = src.chat_title {
         manifest["reason"] = json!(if owner.id == AGENT_SCOPE {
             "agent.chat.delete"
@@ -347,7 +346,8 @@ fn keep_in_recently_deleted(
             "chats.delete"
         });
         manifest["displayName"] = json!(title);
-        manifest.as_object_mut().unwrap().remove("uncovered");
+    } else {
+        manifest["uncovered"] = json!(uncovered);
     }
     let name = CString::new(src.name).map_err(io::Error::other)?;
     let transfer = (|| {
@@ -498,7 +498,7 @@ fn delete_chat_at(
         kind: "file",
         original,
     };
-    let recovery = keep_in_recently_deleted(state, owner, &source, receipt, "Chat transcript")?;
+    let recovery = keep_in_recently_deleted(state, owner, &source, receipt, &[])?;
     Ok(json!({"conversationId":chat,"recentlyDeleted":recovery}))
 }
 
@@ -558,8 +558,11 @@ pub(super) fn delete_pinned(
     let tree_before = (disk_type == DiskType::Directory).then(|| fingerprint(&parent, &leaf));
     let mut capture = Capture::default();
     restore::targeted(&scope, &history, text, &mut capture)?;
-    let reason = capture.skipped.first().map(|entry| entry.reason.clone());
-    let tree_pin = if reason.is_none() { tree_before.transpose()? } else { None };
+    capture.skipped.sort_by(|a, b| a.path.cmp(&b.path));
+    let uncovered: Vec<_> = capture.skipped.iter().map(|entry| {
+        json!({"path":entry.path,"reason":entry.reason})
+    }).collect();
+    let tree_pin = if uncovered.is_empty() { tree_before.transpose()? } else { None };
     let file_hash = capture.files.first()
         .filter(|record| record.path == text)
         .map(|record| record.hash_sha256.clone());
@@ -577,8 +580,8 @@ pub(super) fn delete_pinned(
         },
     )?;
     let id = saved.checkpoint.checkpoint_id;
-    let recovery = if let Some(reason) = reason {
-        match keep_in_recently_deleted(state, folder.into(), &src, receipt_id, &reason) {
+    let recovery = if !uncovered.is_empty() {
+        match keep_in_recently_deleted(state, folder.into(), &src, receipt_id, &uncovered) {
             Ok(r) => r,
             Err(e) => {
                 if fs::statat(&parent, name.as_str(), AtFlags::SYMLINK_NOFOLLOW)
