@@ -14,6 +14,7 @@ enum Control {
     TakeTour,
     Computer(ComputerControlAction),
     ComputerStatus,
+    ComputerSharing(usize),
     Status(Harness),
     StartProvider(Harness),
     CancelProvider(Harness, Uuid),
@@ -180,7 +181,7 @@ impl Control {
                     s.save_model_row(i, Some(choice), cx);
                 }
             }
-            Self::Status(_) | Self::ComputerStatus | Self::Code(_) | Self::ImageKey(_) => (),
+            Self::Status(_) | Self::ComputerStatus | Self::ComputerSharing(_) | Self::Code(_) | Self::ImageKey(_) => (),
             Self::EditImageKey(id) => s.edit_image_key(id, w, cx),
             Self::SaveImageKey(id, remove) => s.save_image_key(id, remove, w, cx),
             Self::ImageModel(model) => s.choose_image_model(model, cx),
@@ -525,6 +526,9 @@ impl SettingsTree {
                             Control::ComputerStatus,
                             None,
                         );
+                        for (index, line) in s.computer_sharing_lines().into_iter().enumerate() {
+                            add(line.into(), Role::Label, Control::ComputerSharing(index), None);
+                        }
                         for (label, action) in s.computer_actions() {
                             add(label, Role::Button, Control::Computer(action), None);
                         }

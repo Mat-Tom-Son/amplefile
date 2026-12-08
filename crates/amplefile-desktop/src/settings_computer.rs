@@ -1,5 +1,43 @@
 use super::*;
 
+#[cfg(target_os = "linux")]
+fn niri() -> bool {
+    std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|desktops| {
+        desktops
+            .split(':')
+            .any(|name| name.eq_ignore_ascii_case("niri"))
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn sharing_lines(session: &Value, state: &str, niri: bool) -> Vec<&'static str> {
+    let active = state == "active";
+    let mut lines = vec![if active {
+        "Shared with all Chats and the AmpleFile Agent."
+    } else {
+        "Share your screen with a Chat."
+    }];
+    match state {
+        "requesting" => lines.push("Choose a screen in the Linux dialog."),
+        "stopping" => lines.push("Stopping sharing…"),
+        "active" => {
+            if session["pointer"] != true || session["keyboard"] != true {
+                lines.push("Full control is off. Share again with Allow interaction.");
+            }
+        }
+        _ if niri => lines.push("Sharing lets AmpleFile see the selected display and control its mouse and keyboard. Locking the screen or Stop Sharing ends access."),
+        _ => lines.push("Choose Allow interaction to enable clicks and typing."),
+    }
+    if let Some(scope) = session["owner"]["scope"].as_str() {
+        lines.push(if scope == "management" {
+            "AmpleFile Agent is using your screen."
+        } else {
+            "Worker is using your screen."
+        });
+    }
+    lines
+}
+
 impl Settings {
     pub(super) fn computer_title(&self) -> &'static str {
         match self.data["state"].as_str() {
@@ -20,19 +58,21 @@ impl Settings {
             ));
         }
         #[cfg(target_os = "linux")]
-        if self.data["facts"]["sessionType"] == "wayland"
-            || std::env::var_os("WAYLAND_DISPLAY").is_some()
-        {
-            let session = &self.data["computerSession"];
-            if session["capture"] == true
-                || session["pointer"] == true
-                || session["keyboard"] == true
-                || session["state"] == "requesting"
-            {
-                actions.push(("Stop Sharing".into(), ComputerControlAction::StopSharing));
+        if self.wayland_sharing() {
+            let state = self.sharing_state();
+            actions.push(if matches!(state, "active" | "requesting" | "stopping") {
+                ("Stop sharing".into(), ComputerControlAction::StopSharing)
             } else {
-                actions.push(("Share Screen…".into(), ComputerControlAction::StartSharing));
-            }
+                (
+                    if niri() {
+                        "Share and Allow Control"
+                    } else {
+                        "Share desktop"
+                    }
+                    .into(),
+                    ComputerControlAction::StartSharing,
+                )
+            });
         }
         for turn in self.data["activeTurns"].as_array().into_iter().flatten() {
             if let (Some(key), Some(name)) = (turn["taskId"].as_str(), turn["name"].as_str())
@@ -46,11 +86,40 @@ impl Settings {
         }
         actions
     }
+    #[cfg(target_os = "linux")]
+    fn wayland_sharing(&self) -> bool {
+        self.data["facts"]["sessionType"] == "wayland"
+            || std::env::var_os("WAYLAND_DISPLAY").is_some()
+    }
+
+    #[cfg(target_os = "linux")]
+    fn sharing_state(&self) -> &str {
+        match self.sharing_action {
+            Some(ComputerControlAction::StartSharing) => "requesting",
+            Some(ComputerControlAction::StopSharing) => "stopping",
+            _ => self.data["computerSession"]["state"]
+                .as_str()
+                .unwrap_or("idle"),
+        }
+    }
+
+    pub(super) fn computer_sharing_lines(&self) -> Vec<&'static str> {
+        #[cfg(target_os = "linux")]
+        if self.wayland_sharing() {
+            return sharing_lines(&self.data["computerSession"], self.sharing_state(), niri());
+        }
+        Vec::new()
+    }
+
     pub(super) fn computer_action(
         &mut self,
         action: ComputerControlAction,
         cx: &mut Context<Self>,
     ) {
+        if self.busy {
+            return;
+        }
+        self.sharing_action = Some(action);
         self.change(
             move |client| client.computer_control(action).map(|_| ()),
             cx,
@@ -75,11 +144,8 @@ impl Settings {
         } else if let Some(detail) = self.data["detail"].as_str() {
             body = body.child(note(detail.to_owned()));
         }
-        if let Some(detail) = self.data["computerSession"]["detail"].as_str()
-            && (self.data["computerSession"]["state"] != "off"
-                || self.computer_title() != "Not Checked")
-        {
-            body = body.child(note(detail.to_owned()));
+        for line in self.computer_sharing_lines() {
+            body = body.child(note(line));
         }
         body
     }
@@ -120,5 +186,38 @@ impl Settings {
             }
         })
         .detach();
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn screen_sharing_guidance_uses_the_actual_permissions_and_owner() {
+        let session =
+            serde_json::json!({"pointer":true, "keyboard":false, "owner":{"scope":"management"}});
+        assert_eq!(
+            sharing_lines(&session, "active", false),
+            [
+                "Shared with all Chats and the AmpleFile Agent.",
+                "Full control is off. Share again with Allow interaction.",
+                "AmpleFile Agent is using your screen.",
+            ]
+        );
+        for (state, line) in [
+            ("requesting", "Choose a screen in the Linux dialog."),
+            ("stopping", "Stopping sharing…"),
+            (
+                "idle",
+                "Choose Allow interaction to enable clicks and typing.",
+            ),
+        ] {
+            assert_eq!(
+                sharing_lines(&Value::Null, state, false),
+                ["Share your screen with a Chat.", line]
+            );
+        }
+        assert!(sharing_lines(&Value::Null, "idle", true)[1].contains("Locking the screen"));
     }
 }

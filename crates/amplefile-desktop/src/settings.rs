@@ -91,6 +91,7 @@ pub(crate) struct Settings {
     navigation: shell::Navigation,
     icon_credits: bool,
     limits_open: bool,
+    sharing_action: Option<ComputerControlAction>,
     automation_selected: Option<String>,
     automation_folder: Option<String>,
     automation_stopping: Option<bool>,
@@ -179,6 +180,7 @@ impl Settings {
         if refresh || page != Page::Providers {
             self.setup.refresh_on_return = false;
         }
+        self.sharing_action = None;
         self.model_row = None;
         if page != Page::Models {
             self.model_destination = None;
@@ -336,6 +338,7 @@ impl Settings {
                 if this.version != version {
                     return;
                 }
+                this.sharing_action = None;
                 this.busy = false;
                 this.automation_stopping = None;
                 match result {
@@ -546,6 +549,7 @@ fn open_in(
             icon_credits: false,
             setup: harness_setup::Controls::new(w, cx),
             limits_open: false,
+            sharing_action: None,
             automation_selected: None,
             automation_folder: None,
             automation_stopping: None,

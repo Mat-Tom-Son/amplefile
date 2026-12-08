@@ -73,6 +73,11 @@ impl ComputerControl {
             Self::new()
         }
     }
+    #[cfg(target_os = "linux")]
+    pub fn sharing_owner(&self) -> Option<uuid::Uuid> {
+        self.service.sharing.owner()
+    }
+
     /// Reading Settings never requests permissions, enumerates windows or starts native I/O.
     pub fn status(&self) -> Value {
         let stored = self
