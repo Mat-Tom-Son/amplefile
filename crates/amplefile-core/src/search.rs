@@ -47,6 +47,10 @@ pub struct TextMatch {
     pub path: String,
     pub line: u64,
     pub preview: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size_bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
 }
 #[derive(Default, Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -581,7 +585,16 @@ fn scan(
                     path: pos.path.clone(),
                     line: pos.line,
                     preview,
+                    size_bytes: page.coverage.standard.then_some(full_size),
+                    updated_at: if page.coverage.standard {
+                        Some(date(file.metadata()?.modified()?))
+                    } else {
+                        None
+                    },
                 });
+                if page.coverage.standard {
+                    return Ok(true);
+                }
                 pos.matched = true;
             }
             if line.ends_with('\n') {
@@ -677,6 +690,12 @@ pub fn search_standard_folder(
     crate::assert_plain_path(state, root, false)?;
     let root = std::fs::canonicalize(root)?;
     let data = registry_data(state)?.1;
+    let owners = data.connected_folders.iter().filter(|folder| {
+        !data.pending_removals.iter().any(|removal| removal.connected_folder_id == folder.id)
+    }).filter_map(|folder| {
+        let metadata = std::fs::metadata(&folder.root).ok()?;
+        Some(((metadata.dev(), metadata.ino()), folder.id.clone()))
+    }).collect();
     let private = crate::connect::projected_path(state)?;
     let protected = std::iter::once(private)
         .chain(data.connected_folders.into_iter().map(|f| f.root))

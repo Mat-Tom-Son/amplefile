@@ -27,6 +27,27 @@ fn standard_search_skips_large_and_known_binary_contents_but_finds_their_names()
 }
 
 #[test]
+fn standard_search_returns_the_first_matching_line_with_file_metadata() -> io::Result<()> {
+    use amplefile_core::search_standard_folder;
+
+    let scratch = tempdir()?;
+    let state = scratch.path().join("state");
+    let root = scratch.path().join("folder");
+    fs::create_dir(&root)?;
+    let content = "heading\nquasar first\nquasar second\nquasar third\n";
+    fs::write(root.join("journal.txt"), content)?;
+    let result = search_standard_folder(&state, &root, "quasar", &SearchOptions::default())?;
+    assert!(result.next_cursor.is_none());
+    assert_eq!(result.files.len(), 1);
+    let hit = &result.files[0];
+    assert_eq!(hit.line, 2);
+    assert_eq!(hit.preview, "quasar first");
+    assert_eq!(hit.size_bytes, Some(content.len() as u64));
+    assert!(chrono::DateTime::parse_from_rfc3339(hit.updated_at.as_deref().unwrap()).is_ok());
+    Ok(())
+}
+
+#[test]
 fn bounded_pages_find_names_and_split_content_without_crossing_private_boundaries() -> io::Result<()>
 {
     let tmp = tempdir()?;
