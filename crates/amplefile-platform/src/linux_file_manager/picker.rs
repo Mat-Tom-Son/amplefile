@@ -5,10 +5,10 @@ use super::{PICKER_BUS, problem};
 use async_channel::{Receiver, Sender};
 use std::{
     collections::{HashMap, HashSet},
-    fs, io,
+    env, fs, io,
     os::unix::ffi::OsStringExt,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, OnceLock},
 };
 use zbus::{
     Connection, fdo,
@@ -20,7 +20,7 @@ pub type Choice = (String, String, Vec<(String, String)>, String);
 type Options = HashMap<String, OwnedValue>;
 type Reply = (u32, Options);
 const FRONT: &str = "org.freedesktop.portal.Desktop";
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     Open,
     Save,
@@ -32,6 +32,7 @@ pub struct Request {
     pub title: String,
     pub accept_label: String,
     pub parent_window: String,
+    pub modal: bool,
     pub mode: Mode,
     pub directory: bool,
     pub multiple: bool,
@@ -40,8 +41,8 @@ pub struct Request {
     pub filters: Vec<Filter>,
     pub filter: usize,
     pub choices: Vec<Choice>,
-    files: Vec<String>,
-    reply: Sender<Option<Selection>>,
+    pub files: Vec<String>,
+    reply: Sender<Outcome>,
 }
 pub struct Selection {
     pub folder: PathBuf,
@@ -49,6 +50,15 @@ pub struct Selection {
     pub save_name: String,
     pub filter: usize,
     pub choices: Vec<(String, String)>,
+}
+enum Outcome {
+    Selected {
+        paths: Vec<PathBuf>,
+        filter: usize,
+        choices: Vec<(String, String)>,
+    },
+    Cancelled,
+    Failed,
 }
 pub enum Event {
     Open(Arc<Request>),
@@ -74,9 +84,62 @@ fn leaf(s: &str) -> io::Result<&str> {
 fn owned<T: Into<Value<'static>>>(v: T) -> io::Result<OwnedValue> {
     OwnedValue::try_from(v.into()).map_err(problem)
 }
+fn mime_parents() -> &'static HashMap<String, Vec<String>> {
+    static PARENTS: OnceLock<HashMap<String, Vec<String>>> = OnceLock::new();
+    PARENTS.get_or_init(|| {
+        let mut roots: Vec<_> = env::split_paths(
+            &env::var_os("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".into()),
+        )
+        .collect();
+        let local = env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .or_else(|| Some(PathBuf::from(env::var_os("HOME")?).join(".local/share")));
+        roots.extend(local);
+        let mut parents = HashMap::<String, Vec<String>>::new();
+        for root in roots {
+            if let Ok(database) = fs::read_to_string(root.join("mime/subclasses")) {
+                for line in database.lines() {
+                    let mut words = line.split_whitespace();
+                    if let (Some(kind), Some(parent)) = (words.next(), words.next()) {
+                        parents.entry(kind.into()).or_default().push(parent.into());
+                    }
+                }
+            }
+        }
+        parents
+    })
+}
+
+fn matches_mime(kind: &str, pattern: &str) -> bool {
+    if kind == pattern {
+        return true;
+    }
+    if let Some(group) = pattern.strip_suffix("/*") {
+        return kind
+            .split_once('/')
+            .is_some_and(|(prefix, _)| group == prefix);
+    }
+    let mut pending = vec![kind];
+    let mut checked = HashSet::new();
+    while let Some(subtype) = pending.pop() {
+        if subtype == pattern {
+            return true;
+        }
+        if checked.insert(subtype)
+            && let Some(parents) = mime_parents().get(subtype)
+        {
+            pending.extend(parents.iter().map(String::as_str));
+        }
+    }
+    false
+}
+
 impl Request {
     pub fn cancel(&self) {
-        let _ = self.reply.try_send(None);
+        let _ = self.reply.try_send(Outcome::Cancelled);
+    }
+    pub fn fail(&self) {
+        let _ = self.reply.try_send(Outcome::Failed);
     }
     pub fn matches(&self, name: &str, filter: usize) -> bool {
         let Some((_, rules)) = self.filters.get(filter) else {
@@ -87,22 +150,29 @@ impl Request {
                 0 => glob::Pattern::new(p).is_ok_and(|r| r.matches(name)),
                 1 => {
                     let m = mime_guess::from_path(name).first_or_octet_stream();
-                    m.essence_str() == p || p.strip_suffix("/*") == Some(m.type_().as_str())
+                    matches_mime(m.essence_str(), p)
                 }
                 _ => false,
             })
     }
+    pub fn save_target(&self, folder: &Path, name: &str) -> io::Result<PathBuf> {
+        let target = folder.join(leaf(name)?);
+        if target.is_dir() {
+            return Err(problem("A folder already has that name."));
+        }
+        if fs::symlink_metadata(&target).is_ok() && !target.is_file() {
+            return Err(problem("Choose a regular file or a new name."));
+        }
+        Ok(target)
+    }
+
     fn paths(&self, s: &Selection) -> io::Result<Vec<PathBuf>> {
         let folder = &s.folder;
         if !folder.is_absolute() || !folder.is_dir() {
             return Err(problem("Choose an existing folder."));
         }
         if matches!(self.mode, Mode::Save) {
-            let target = folder.join(leaf(&s.save_name)?);
-            if target.is_dir() || (fs::symlink_metadata(&target).is_ok() && !target.is_file()) {
-                return Err(problem("Choose a file or a new filename."));
-            }
-            return Ok(vec![target]);
+            return Ok(vec![self.save_target(folder, &s.save_name)?]);
         }
         if (!self.multiple && s.names.len() > 1) || s.names.len() > 4096 {
             return Err(problem("Choose an allowed number of items."));
@@ -113,7 +183,7 @@ impl Request {
             if if self.directory {
                 !p.is_dir()
             } else {
-                !p.is_file() || !self.matches(n, s.filter)
+                !p.is_file()
             } {
                 return Err(problem("The selection changed. Choose an existing item."));
             }
@@ -152,9 +222,13 @@ impl Request {
         Ok(result)
     }
     pub fn accept(&self, s: Selection) -> io::Result<()> {
-        self.paths(&s)?;
+        let paths = self.paths(&s)?;
         self.reply
-            .try_send(Some(s))
+            .try_send(Outcome::Selected {
+                paths,
+                filter: s.filter,
+                choices: s.choices,
+            })
             .map_err(|_| problem("The file request has ended."))
     }
 }
@@ -163,7 +237,7 @@ struct Backend {
 }
 struct Pending {
     sender: String,
-    reply: Sender<Option<Selection>>,
+    reply: Sender<Outcome>,
 }
 #[zbus::interface(name = "org.freedesktop.impl.portal.Request")]
 impl Pending {
@@ -173,7 +247,7 @@ impl Pending {
                 "This request belongs to the desktop portal.".into(),
             ));
         }
-        let _ = self.reply.try_send(None);
+        let _ = self.reply.try_send(Outcome::Cancelled);
         Ok(())
     }
 }
@@ -223,7 +297,9 @@ impl Backend {
         {
             return Err(fdo::Error::InvalidArgs("Duplicate file request.".into()));
         }
-        let current = option::<Vec<u8>>(&options, "current_file").and_then(bytes_path);
+        let current = (mode == Mode::Save)
+            .then(|| option::<Vec<u8>>(&options, "current_file").and_then(bytes_path))
+            .flatten();
         let folder = current
             .as_ref()
             .and_then(|p| p.parent().map(Path::to_owned))
@@ -239,9 +315,16 @@ impl Backend {
             .unwrap_or_default();
         let mut filters = option::<Vec<Filter>>(&options, "filters").unwrap_or_default();
         filters.truncate(128);
-        let filter = option::<Filter>(&options, "current_filter")
-            .and_then(|f| filters.iter().position(|v| v == &f))
-            .unwrap_or(0);
+        let filter = option::<Filter>(&options, "current_filter").map_or(0, |current| {
+            filters
+                .iter()
+                .position(|filter| filter == &current)
+                .unwrap_or_else(|| {
+                    let index = filters.len();
+                    filters.push(current);
+                    index
+                })
+        });
         let mut choices = option::<Vec<Choice>>(&options, "choices").unwrap_or_default();
         choices.truncate(128);
         let files = option::<Vec<Vec<u8>>>(&options, "files")
@@ -250,24 +333,33 @@ impl Backend {
             .take(4096)
             .map(|b| String::from_utf8_lossy(b.strip_suffix(&[0]).unwrap_or(&b)).into_owned())
             .collect();
-        let directory =
-            matches!(mode, Mode::SaveFiles) || option(&options, "directory").unwrap_or(false);
+        let directory = mode == Mode::SaveFiles
+            || (mode == Mode::Open && option(&options, "directory").unwrap_or(false));
         let multiple = matches!(mode, Mode::Open) && option(&options, "multiple").unwrap_or(false);
         let accept_label = option::<String>(&options, "accept_label")
             .map(|s| s.replace('_', ""))
             .unwrap_or_else(|| {
-                if matches!(mode, Mode::Open) {
-                    "Open".into()
-                } else {
-                    "Save".into()
+                match mode {
+                    Mode::Open if directory => "Select Folder",
+                    Mode::Open => "Open",
+                    Mode::Save | Mode::SaveFiles => "Save",
                 }
+                .into()
             });
         let r = Request {
             id: id.to_string(),
-            title: title.chars().take(180).collect(),
+            title: if title.is_empty() {
+                "AmpleFile".into()
+            } else {
+                format!(
+                    "{} — AmpleFile",
+                    title.chars().take(180).collect::<String>()
+                )
+            },
             accept_label,
             parent_window: parent.chars().take(256).collect(),
             mode,
+            modal: option(&options, "modal").unwrap_or(true),
             directory,
             multiple,
             folder,
@@ -280,22 +372,28 @@ impl Backend {
         };
         let r = Arc::new(r);
         let result = if self.events.try_send(Event::Open(r.clone())).is_ok() {
-            futures_lite::future::race(async { rx.recv().await.ok().flatten() }, async {
-                let _ = owners.next().await;
-                None
-            })
+            futures_lite::future::race(
+                async { rx.recv().await.unwrap_or(Outcome::Failed) },
+                async {
+                    let _ = owners.next().await;
+                    Outcome::Cancelled
+                },
+            )
             .await
         } else {
-            None
+            Outcome::Failed
         };
         let _ = conn.object_server().remove::<Pending, _>(id.clone()).await;
         let _ = self.events.try_send(Event::Close(id.to_string()));
-        let Some(selection) = result else {
-            return Ok((1, Options::new()));
+        let (paths, filter, choices) = match result {
+            Outcome::Selected {
+                paths,
+                filter,
+                choices,
+            } => (paths, filter, choices),
+            Outcome::Cancelled => return Ok((1, Options::new())),
+            Outcome::Failed => return Ok((2, Options::new())),
         };
-        let paths = r
-            .paths(&selection)
-            .map_err(|e| fdo::Error::Failed(e.to_string()))?;
         let mut out = Options::new();
         let uris = paths
             .iter()
@@ -309,7 +407,7 @@ impl Backend {
             "uris".into(),
             owned(uris).map_err(|e| fdo::Error::Failed(e.to_string()))?,
         );
-        if let Some(f) = r.filters.get(selection.filter) {
+        if let Some(f) = r.filters.get(filter) {
             out.insert(
                 "current_filter".into(),
                 owned(f.clone()).map_err(|e| fdo::Error::Failed(e.to_string()))?,
@@ -318,7 +416,7 @@ impl Backend {
         if !r.choices.is_empty() {
             out.insert(
                 "choices".into(),
-                owned(selection.choices).map_err(|e| fdo::Error::Failed(e.to_string()))?,
+                owned(choices).map_err(|e| fdo::Error::Failed(e.to_string()))?,
             );
         }
         Ok((0, out))

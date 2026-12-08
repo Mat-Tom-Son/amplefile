@@ -95,7 +95,9 @@ impl Drop for WaylandParent {
         let _ = self.connection.flush();
     }
 }
-pub(super) fn x11(window: &mut Window, identifier: &str) {
+pub(super) const APP_ID: &str = "com.amplefile.desktop.rust-development";
+
+pub(super) fn x11(window: &mut Window, identifier: &str, modal: bool) {
     use x11rb::{
         connection::Connection,
         protocol::xproto::{AtomEnum, ConnectionExt as _, PropMode},
@@ -147,7 +149,7 @@ pub(super) fn x11(window: &mut Window, identifier: &str) {
             queue.extend(tree.children);
         }
     };
-    window.set_app_id("com.amplefile.desktop.rust-development");
+    window.set_app_id(APP_ID);
     let Some(child) = child.filter(|c| *c != parent) else {
         return;
     };
@@ -165,6 +167,27 @@ pub(super) fn x11(window: &mut Window, identifier: &str) {
         &[parent],
     ) {
         let _ = cookie.check();
-        let _ = connection.flush();
     }
+    if modal {
+        let atom = |name: &[u8]| {
+            connection
+                .intern_atom(false, name)
+                .ok()?
+                .reply()
+                .ok()
+                .map(|a| a.atom)
+        };
+        if let (Some(state), Some(modal)) = (atom(b"_NET_WM_STATE"), atom(b"_NET_WM_STATE_MODAL"))
+            && let Ok(cookie) = connection.change_property32(
+                PropMode::APPEND,
+                child,
+                state,
+                AtomEnum::ATOM,
+                &[modal],
+            )
+        {
+            let _ = cookie.check();
+        }
+    }
+    let _ = connection.flush();
 }

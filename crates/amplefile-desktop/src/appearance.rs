@@ -497,6 +497,22 @@ pub fn load(state: &Path, cx: &mut App) {
         }
     };
     apply(p, cx);
+    watch_device(cx);
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn load_system(cx: &mut App) {
+    apply(
+        Appearance {
+            mode: Mode::System,
+            ..Appearance::default()
+        },
+        cx,
+    );
+    watch_device(cx);
+}
+
+fn watch_device(cx: &mut App) {
     refresh_device(cx);
     #[cfg(target_os = "linux")]
     cx.spawn(async move |cx| {
