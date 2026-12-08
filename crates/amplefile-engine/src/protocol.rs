@@ -644,7 +644,23 @@ pub fn acp(
     let mut first = None;
     loop {
         let event = wire.next(None)?;
-        wire.handle_server_request(&event)?;
+        if event["method"] == "session/request_permission"
+            && event["params"]["sessionId"] == session
+            && let Some(request_id) = event.get("id")
+            && let Some(option) = event["params"]["options"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|option| option["kind"] == "allow_once")
+                .filter_map(|option| option["optionId"].as_str())
+                .find(|id| !id.trim().is_empty())
+        {
+            // The active Chat has full access. Select a per-call grant only.
+            wire.send(json!({"jsonrpc":"2.0","id":request_id,
+                "result":{"outcome":{"outcome":"selected","optionId":option}}}))?;
+        } else {
+            wire.handle_server_request(&event)?;
+        }
         if event.get("method").is_none()
             && let Some(reply_id) = event["id"].as_u64()
         {

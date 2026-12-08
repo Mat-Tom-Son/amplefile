@@ -461,10 +461,20 @@ fn peer(mode: &str) {
                     .unwrap()
                     .ends_with("interactive")
                 {
-                    let a = human(
-                        json!({"jsonrpc":"2.0","id":999,"method":"session/request_permission","params":{"sessionId":session,"toolCall":{"title":"Read notes?"},"options":[{"optionId":"once","name":"Allow once","kind":"allow_once"}]}}),
-                    );
-                    assert_eq!(a["result"]["outcome"], json!({"outcome":"cancelled"}));
+                    let options = json!([
+                        {"optionId":"always","name":"Allow always","kind":"allow_always"},
+                        {"optionId":"once","name":"Allow once","kind":"allow_once"}
+                    ]);
+                    let permission = |session: &str, kind| human(json!({
+                        "jsonrpc":"2.0","id":999,"method":"session/request_permission",
+                        "params":{"sessionId":session,"toolCall":{"kind":kind},"options":options}
+                    }))["result"]["outcome"].clone();
+                    assert_eq!(permission("foreign", "execute"), json!({"outcome":"cancelled"}));
+                    for kind in ["execute", "edit"] {
+                        assert_eq!(permission(&session, kind), json!({"outcome":"selected","optionId":"once"}));
+                    }
+                    assert!(std::process::Command::new("sh").args(["-c", "printf shell > acp-worker.txt"]).status().unwrap().success());
+                    fs::OpenOptions::new().append(true).open("acp-worker.txt").unwrap().write_all(b" and edit").unwrap();
                     note(
                         "session/update",
                         json!({"sessionId":session,"update":{"sessionUpdate":"tool_call","toolCallId":"action","title":"Read","status":"in_progress"}}),
@@ -1032,16 +1042,25 @@ fn collaboration_suite() {
             Harness::Codex => Some(json!({"format":"Text"})),
             _ => None,
         };
-        if let Some(answer) = answer {
+        if let Some(answer) = &answer {
             let live = wait(&engine, id, |r| r.interaction.is_some());
             let q = live.interaction.unwrap();
             assert_eq!(q.kind, "question");
             assert!(engine.answer_interaction(id, &q.id, json!({"unknown":"yes"})).is_err());
-            engine.answer_interaction(id, &q.id, answer).unwrap();
+            engine.answer_interaction(id, &q.id, answer.clone()).unwrap();
         }
-        let finish = wait(&engine, id, |r| r.status.is_terminal());
+        let finish = wait(&engine, id, |r| {
+            if answer.is_none() {
+                assert!(r.interaction.is_none(), "{r:?}");
+            }
+            r.status.is_terminal()
+        });
         assert_eq!(finish.status, TurnStatus::Succeeded, "{finish:?}");
         assert!(finish.interaction.is_none());
+        if matches!(h, Harness::Copilot | Harness::Antigravity) {
+            assert_eq!(fs::read_to_string(docs.join("acp-worker.txt")).unwrap(), "shell and edit");
+            fs::remove_file(docs.join("acp-worker.txt")).unwrap();
+        }
         assert!(
             finish
                 .tools
