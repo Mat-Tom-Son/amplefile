@@ -408,6 +408,10 @@ fn connect_refusals_name_the_released_filesystem_boundaries() -> io::Result<()> 
     let ordinary = mkdir(tmp.path(), "ordinary");
     let link = tmp.path().join("link");
     std::os::unix::fs::symlink(&ordinary, &link)?;
+    use std::os::unix::ffi::OsStrExt;
+    let reserved = mkdir(&ordinary, ".pi");
+    let unencodable = ordinary.join(std::ffi::OsStr::from_bytes(b"non-utf8-\xff"));
+    fs::create_dir(&unencodable)?;
     for (path, expected) in [
         (
             Path::new("/").to_path_buf(),
@@ -428,6 +432,14 @@ fn connect_refusals_name_the_released_filesystem_boundaries() -> io::Result<()> 
         (
             mkdir(&state, "inside"),
             "Linked folders cannot contain, or be contained by, AmpleFile application data. Choose a different folder.",
+        ),
+        (
+            reserved,
+            "Choose a content folder outside AmpleFile application data.",
+        ),
+        (
+            unencodable,
+            "Choose a content folder outside AmpleFile application data.",
         ),
     ] {
         assert_eq!(

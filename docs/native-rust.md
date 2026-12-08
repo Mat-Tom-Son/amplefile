@@ -424,6 +424,11 @@ If Recently Deleted is unavailable, Disconnect keeps the cache until
 recovery can finish. Older in-folder stages created across mounts predate
 the ownership record and stay in the Connected Folder.
 
+The preview requires a Connected Folder root that can round-trip through the
+UTF-8 registry and CLI protocol. Connect also rejects roots in reserved
+`.amplefile`, `.pi` and `.work-fold` folders, including through an alias.
+This keeps hidden application and harness data outside a Worker's content scope.
+
 Window and CLI content acts refresh the Connected Folder's portable and registry timestamps. Copies retain project configuration such as `.pi/` and `.work-fold/` and omit `.amplefile/` identity. Full History captures reuse verified source and blob identities on supported local volumes. Restore checks the stored bytes. [Domain parity pass 3](../benchmarks/native/product-parity/domain3/README.md)
 
 
