@@ -203,11 +203,12 @@
       },
       "closeWhen": "With no override set, the rebuild reads ~/.config/AmpleFile written by 0.4.1 and lists the same Connected Folders, Recently Deleted entries and receipts.",
       "confidence": "verified",
-      "status": "open",
+      "status": "duplicate",
       "slice": "BE-DOM",
       "relatedSlices": [
         "BE-PLAT"
-      ]
+      ],
+      "duplicateOf": "BE-PLAT-001"
     },
     {
       "id": "BE-DOM-033",
@@ -522,11 +523,12 @@
       },
       "closeWhen": "After closing the last window on Linux the interactive app stays running (CLI acts still work) until Quit.",
       "confidence": "likely",
-      "status": "open",
+      "status": "duplicate",
       "slice": "FE-WIN",
       "relatedSlices": [
         "BE-PLAT"
-      ]
+      ],
+      "duplicateOf": "BE-PLAT-029"
     },
     {
       "id": "FE-WIN-095",
@@ -998,8 +1000,9 @@
       },
       "closeWhen": "Sending in an archived Chat is impossible until Restore",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "duplicate",
+      "slice": "FE-PANEL",
+      "duplicateOf": "FE-PANEL-041"
     },
     {
       "id": "FE-PANEL-044",
@@ -1190,11 +1193,12 @@
       },
       "closeWhen": "After a dnf upgrade with the app open, About says an update is installed and offers Restart to Update.",
       "confidence": "verified",
-      "status": "open",
+      "status": "duplicate",
       "slice": "FE-SET",
       "relatedSlices": [
         "BE-PLAT"
-      ]
+      ],
+      "duplicateOf": "BE-PLAT-103"
     },
     {
       "id": "FE-SET-025",
@@ -1329,8 +1333,9 @@
       },
       "closeWhen": "After enabling Choose Files in Other Apps from the AppImage and quitting it, another app's Open dialog still shows AmpleFile's chooser.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "duplicate",
+      "slice": "FE-SET",
+      "duplicateOf": "BE-PLAT-090"
     },
     {
       "id": "FE-SET-115",
@@ -2558,12 +2563,13 @@
       },
       "closeWhen": "amplefile help automations prints the version table and a proposal example that the validator accepts.",
       "confidence": "likely",
-      "status": "open",
+      "status": "duplicate",
       "slice": "BE-DOM",
       "relatedSlices": [
         "BE-ENG",
         "BE-PLAT"
-      ]
+      ],
+      "duplicateOf": "BE-PLAT-023"
     },
     {
       "id": "BE-PLAT-006",
@@ -3181,8 +3187,9 @@
       },
       "closeWhen": "Right-clicking a PDF offers Open With listing the installed PDF apps, and choosing one opens the file in it.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "duplicate",
+      "slice": "BE-PLAT",
+      "duplicateOf": "FE-WIN-033"
     },
     {
       "id": "BE-PLAT-031",
@@ -3207,8 +3214,9 @@
       },
       "closeWhen": "On a Plasma profile whose 0.4.1 image keys live in KWallet, the rebuild restores them without re-entry.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "duplicate",
+      "slice": "BE-PLAT",
+      "duplicateOf": "BE-ENG-001"
     },
     {
       "id": "BE-PLAT-032",
@@ -3430,6 +3438,59 @@
       "confidence": "verified",
       "status": "open",
       "slice": "BE-PLAT"
+    },
+    {
+      "id": "BE-PLAT-090",
+      "title": "File picker portal service points into the AppImage mount",
+      "area": "Portal",
+      "severity": "P1",
+      "kind": "different",
+      "reference": {
+        "behavior": "Enabling the picker from an AppImage first copies the picker bundle to $XDG_DATA_HOME/amplefile/file-picker/<digest> so the service keeps working after the image exits.",
+        "evidence": [
+          "desktop/linux/file-picker/configure.py:74",
+          "desktop/linux/file-picker/configure.py:104"
+        ]
+      },
+      "rust": {
+        "state": "The portal service file's Exec is current_exe() --file-picker-portal; from an AppImage that is the temporary mount path, so other apps' Open dialogs fail once AmpleFile has quit.",
+        "evidence": [
+          "crates/amplefile-platform/src/linux_file_manager/config.rs:364",
+          "crates/amplefile-desktop/src/linux_integration.rs:9"
+        ]
+      },
+      "closeWhen": "With the AppImage closed, a portal-using app's Open dialog shows the AmpleFile picker.",
+      "confidence": "verified",
+      "status": "open",
+      "slice": "BE-PLAT",
+      "originalSeverity": "P2"
+    },
+    {
+      "id": "BE-PLAT-103",
+      "title": "About's Updates row is fixed text with no status, action or error",
+      "area": "About",
+      "severity": "P1",
+      "kind": "partial",
+      "reference": {
+        "behavior": "About shows the live update status message, any error with Retry, download progress, and an action button whose label follows the phase (Restart to Update for a system install). On Linux the status reads \"AmpleFile updates arrive with your system's software updates.\" for an enrolled RPM, and \"Updates are not available in this build.\" for a DEB, an AppImage, a repository with enabled=0 or a development run.",
+        "evidence": [
+          "web-local/src/components/modals/DesktopSettingsModal.tsx:276-293",
+          "desktop/src/system-package-updates.ts:21",
+          "desktop/src/system-package-updates.ts:63-86",
+          "desktop/src/main.ts:1760-1771"
+        ]
+      },
+      "rust": {
+        "state": "A constant string, chosen by whether current_exe starts with /opt/amplefile-native-local: \"Install a newer local package with your system package manager.\", otherwise \"Replace this local build with a newer version to update.\" It does not distinguish DEB, AppImage or repository opt-out, and has no button.",
+        "evidence": [
+          "crates/amplefile-desktop/src/settings_shell.rs:316-327"
+        ]
+      },
+      "closeWhen": "About shows the same status wording per install kind and the restart action once an update is installed.",
+      "confidence": "verified",
+      "status": "open",
+      "slice": "BE-PLAT",
+      "originalSeverity": "P2"
     },
     {
       "id": "FE-WIN-004",
@@ -3659,6 +3720,31 @@
       ]
     },
     {
+      "id": "FE-WIN-018",
+      "title": "Sidebar Chats section cannot be folded",
+      "area": "Sidebar",
+      "severity": "P2",
+      "kind": "missing",
+      "reference": {
+        "behavior": "Folding the Chats section shows the number with questions or unread replies; the disclosure is remembered.",
+        "evidence": [
+          "docs/product-model.md:104",
+          "web-local/src/components/file-manager/WorkerChats.tsx:171"
+        ]
+      },
+      "rust": {
+        "state": "The Chats heading has only a New Chat button; no disclosure.",
+        "evidence": [
+          "crates/amplefile-desktop/src/views.rs:358"
+        ]
+      },
+      "closeWhen": "The Chats heading folds, shows an attention count, and stays folded after relaunch.",
+      "confidence": "verified",
+      "status": "open",
+      "slice": "FE-WIN",
+      "originalSeverity": "P3"
+    },
+    {
       "id": "FE-WIN-020",
       "title": "No AI agent app update rows in the sidebar foot",
       "area": "Sidebar",
@@ -3705,11 +3791,12 @@
       },
       "closeWhen": "After the package is upgraded under a running app, a Restart to Update row appears above Settings.",
       "confidence": "likely",
-      "status": "open",
+      "status": "duplicate",
       "slice": "FE-WIN",
       "relatedSlices": [
         "BE-PLAT"
-      ]
+      ],
+      "duplicateOf": "BE-PLAT-100"
     },
     {
       "id": "FE-WIN-022",
@@ -3900,11 +3987,12 @@
       },
       "closeWhen": "A Connected Folder file's menu offers Version History and the panel shows its versions.",
       "confidence": "verified",
-      "status": "open",
+      "status": "duplicate",
       "slice": "FE-WIN",
       "relatedSlices": [
         "FE-PANEL"
-      ]
+      ],
+      "duplicateOf": "FE-PANEL-087"
     },
     {
       "id": "FE-WIN-037",
@@ -4268,11 +4356,12 @@
       },
       "closeWhen": "Ctrl+J toggles the AmpleFile Agent on Linux and View lists it.",
       "confidence": "verified",
-      "status": "open",
+      "status": "duplicate",
       "slice": "FE-WIN",
       "relatedSlices": [
         "FE-PANEL"
-      ]
+      ],
+      "duplicateOf": "FE-PANEL-004"
     },
     {
       "id": "FE-WIN-096",
@@ -4923,8 +5012,9 @@
       },
       "closeWhen": "A Chat that finished while not shown reads 'New Reply' until opened",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "duplicate",
+      "slice": "FE-PANEL",
+      "duplicateOf": "FE-WIN-017"
     },
     {
       "id": "FE-PANEL-046",
@@ -4946,8 +5036,9 @@
       },
       "closeWhen": "Clicking Chats folds the list, the fold survives restart, and the count of Chats needing attention shows when folded",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "duplicate",
+      "slice": "FE-PANEL",
+      "duplicateOf": "FE-WIN-018"
     },
     {
       "id": "FE-PANEL-047",
@@ -5412,8 +5503,9 @@
       },
       "closeWhen": "A ranked search shows a Best Matches section with excerpts and notes",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "duplicate",
+      "slice": "FE-PANEL",
+      "duplicateOf": "FE-WIN-096"
     },
     {
       "id": "FE-PANEL-110",
@@ -5436,8 +5528,9 @@
       },
       "closeWhen": "A folder given the 'briefcase' icon (e.g. through Import) shows it in the sidebar and Info",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "duplicate",
+      "slice": "FE-PANEL",
+      "duplicateOf": "FE-SET-096"
     },
     {
       "id": "FE-PANEL-111",
@@ -5579,8 +5672,9 @@
       },
       "closeWhen": "Change the Role from the CLI while Customize is open, then Save: the save is refused",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "duplicate",
+      "slice": "FE-PANEL",
+      "duplicateOf": "BE-DOM-014"
     },
     {
       "id": "FE-PANEL-122",
@@ -5729,11 +5823,12 @@
       },
       "closeWhen": "About shows a version that orders above 0.4.1 and matches the installed package.",
       "confidence": "verified",
-      "status": "open",
+      "status": "duplicate",
       "slice": "FE-SET",
       "relatedSlices": [
         "BE-PLAT"
-      ]
+      ],
+      "duplicateOf": "BE-PLAT-003"
     },
     {
       "id": "FE-SET-013",
@@ -6101,11 +6196,12 @@
       },
       "closeWhen": "A file's version can be compared with the current file before restoring, and restoring confirms first.",
       "confidence": "verified",
-      "status": "open",
+      "status": "duplicate",
       "slice": "FE-SET",
       "relatedSlices": [
         "FE-PANEL"
-      ]
+      ],
+      "duplicateOf": "FE-PANEL-087"
     },
     {
       "id": "FE-SET-059",
@@ -6600,8 +6696,9 @@
       },
       "closeWhen": "An installed rebuild's windows show the AmpleFile icon and group under its dock launcher on GNOME Wayland.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "duplicate",
+      "slice": "FE-SET",
+      "duplicateOf": "BE-PLAT-035"
     },
     {
       "id": "FE-SET-117",
@@ -8615,11 +8712,12 @@
       },
       "closeWhen": "With AMPLEFILE_CONTENT_DIR on another filesystem, deleting a managed Connected Folder lands it in Recently Deleted.",
       "confidence": "verified",
-      "status": "open",
+      "status": "duplicate",
       "slice": "BE-DOM",
       "relatedSlices": [
         "BE-DOM Recently Deleted"
-      ]
+      ],
+      "duplicateOf": "BE-DOM-045"
     },
     {
       "id": "BE-DOM-012",
@@ -10310,8 +10408,9 @@
       },
       "closeWhen": "A failed outcome-journal write still returns the act's data with a warning.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "duplicate",
+      "slice": "BE-PLAT",
+      "duplicateOf": "BE-DOM-038"
     },
     {
       "id": "BE-PLAT-057",
@@ -10993,8 +11092,9 @@
       },
       "closeWhen": "Suspending during an Automation run leaves an 'interrupted' receipt and no new run starts until resume.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "duplicate",
+      "slice": "BE-PLAT",
+      "duplicateOf": "BE-DOM-114"
     },
     {
       "id": "BE-PLAT-085",
@@ -11017,8 +11117,9 @@
       },
       "closeWhen": "A files-changed trigger with ifMissed 'run' produces one catch-up receipt naming 'while the computer was asleep' after a suspend/resume.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "duplicate",
+      "slice": "BE-PLAT",
+      "duplicateOf": "BE-DOM-114"
     },
     {
       "id": "BE-PLAT-086",
@@ -11042,8 +11143,9 @@
       },
       "closeWhen": "With power-saver active, Smart Search reports paused and resumes when it is turned off.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "duplicate",
+      "slice": "BE-PLAT",
+      "duplicateOf": "BE-DOM-076"
     },
     {
       "id": "BE-PLAT-087",
@@ -11114,31 +11216,6 @@
         ]
       },
       "closeWhen": "Turning on Show Files from Other Apps in the AppImage writes Exec= the stable image path and works after the app quits.",
-      "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
-    },
-    {
-      "id": "BE-PLAT-090",
-      "title": "File picker portal service points into the AppImage mount",
-      "area": "Portal",
-      "severity": "P2",
-      "kind": "different",
-      "reference": {
-        "behavior": "Enabling the picker from an AppImage first copies the picker bundle to $XDG_DATA_HOME/amplefile/file-picker/<digest> so the service keeps working after the image exits.",
-        "evidence": [
-          "desktop/linux/file-picker/configure.py:74",
-          "desktop/linux/file-picker/configure.py:104"
-        ]
-      },
-      "rust": {
-        "state": "The portal service file's Exec is current_exe() --file-picker-portal; from an AppImage that is the temporary mount path, so other apps' Open dialogs fail once AmpleFile has quit.",
-        "evidence": [
-          "crates/amplefile-platform/src/linux_file_manager/config.rs:364",
-          "crates/amplefile-desktop/src/linux_integration.rs:9"
-        ]
-      },
-      "closeWhen": "With the AppImage closed, a portal-using app's Open dialog shows the AmpleFile picker.",
       "confidence": "verified",
       "status": "open",
       "slice": "BE-PLAT"
@@ -11435,32 +11512,6 @@
       },
       "closeWhen": "A turn started after a package upgrade either uses binaries from one version or is refused with a restart prompt.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
-    },
-    {
-      "id": "BE-PLAT-103",
-      "title": "About's Updates row is fixed text with no status, action or error",
-      "area": "About",
-      "severity": "P2",
-      "kind": "partial",
-      "reference": {
-        "behavior": "About shows the live update status message, any error with Retry, download progress, and an action button whose label follows the phase (Restart to Update for a system install). On Linux the status reads \"AmpleFile updates arrive with your system's software updates.\" for an enrolled RPM, and \"Updates are not available in this build.\" for a DEB, an AppImage, a repository with enabled=0 or a development run.",
-        "evidence": [
-          "web-local/src/components/modals/DesktopSettingsModal.tsx:276-293",
-          "desktop/src/system-package-updates.ts:21",
-          "desktop/src/system-package-updates.ts:63-86",
-          "desktop/src/main.ts:1760-1771"
-        ]
-      },
-      "rust": {
-        "state": "A constant string, chosen by whether current_exe starts with /opt/amplefile-native-local: \"Install a newer local package with your system package manager.\", otherwise \"Replace this local build with a newer version to update.\" It does not distinguish DEB, AppImage or repository opt-out, and has no button.",
-        "evidence": [
-          "crates/amplefile-desktop/src/settings_shell.rs:316-327"
-        ]
-      },
-      "closeWhen": "About shows the same status wording per install kind and the restart action once an update is installed.",
-      "confidence": "verified",
       "status": "open",
       "slice": "BE-PLAT"
     },
@@ -12397,30 +12448,6 @@
       "slice": "FE-WIN"
     },
     {
-      "id": "FE-WIN-018",
-      "title": "Sidebar Chats section cannot be folded",
-      "area": "Sidebar",
-      "severity": "P3",
-      "kind": "missing",
-      "reference": {
-        "behavior": "Folding the Chats section shows the number with questions or unread replies; the disclosure is remembered.",
-        "evidence": [
-          "docs/product-model.md:104",
-          "web-local/src/components/file-manager/WorkerChats.tsx:171"
-        ]
-      },
-      "rust": {
-        "state": "The Chats heading has only a New Chat button; no disclosure.",
-        "evidence": [
-          "crates/amplefile-desktop/src/views.rs:358"
-        ]
-      },
-      "closeWhen": "The Chats heading folds, shows an attention count, and stays folded after relaunch.",
-      "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
-    },
-    {
       "id": "FE-WIN-019",
       "title": "Sidebar Chats heading shows before any Chat exists",
       "area": "Sidebar",
@@ -13169,8 +13196,9 @@
       },
       "closeWhen": "Handing 12 folders opens at most eight windows.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "duplicate",
+      "slice": "FE-WIN",
+      "duplicateOf": "BE-PLAT-162"
     },
     {
       "id": "FE-WIN-078",
@@ -13193,8 +13221,9 @@
       },
       "closeWhen": "File → Open Recent lists recently shown Connected Folders.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "duplicate",
+      "slice": "FE-WIN",
+      "duplicateOf": "BE-PLAT-184"
     },
     {
       "id": "FE-WIN-079",
@@ -13883,11 +13912,12 @@
       },
       "closeWhen": "With GNOME's button layout set to close,minimize:, the close button is drawn on the left.",
       "confidence": "likely",
-      "status": "open",
+      "status": "duplicate",
       "slice": "FE-WIN",
       "relatedSlices": [
         "FE-SET"
-      ]
+      ],
+      "duplicateOf": "FE-SET-102"
     },
     {
       "id": "FE-WIN-119",
@@ -13910,8 +13940,9 @@
       },
       "closeWhen": "Doc and behavior agree.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "duplicate",
+      "slice": "FE-WIN",
+      "duplicateOf": "BE-PLAT-078"
     },
     {
       "id": "FE-WIN-120",
@@ -14076,8 +14107,9 @@
       },
       "closeWhen": "The overview doc and the Agent window agree.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "duplicate",
+      "slice": "FE-PANEL",
+      "duplicateOf": "FE-PANEL-006"
     },
     {
       "id": "FE-PANEL-035",
@@ -14191,8 +14223,9 @@
       },
       "closeWhen": "With no Chats, the sidebar has no Chats section",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-PANEL"
+      "status": "duplicate",
+      "slice": "FE-PANEL",
+      "duplicateOf": "FE-WIN-019"
     },
     {
       "id": "FE-PANEL-051",
@@ -15791,8 +15824,9 @@
       },
       "closeWhen": "The addition is documented as intended or removed.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "duplicate",
+      "slice": "FE-SET",
+      "duplicateOf": "BE-ENG-129"
     },
     {
       "id": "FE-SET-023",
@@ -15978,8 +16012,9 @@
       },
       "closeWhen": "Documented as intended for development builds, or removed.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "duplicate",
+      "slice": "FE-SET",
+      "duplicateOf": "BE-PLAT-104"
     },
     {
       "id": "FE-SET-036",
@@ -16002,8 +16037,9 @@
       },
       "closeWhen": "An agent that is not installed shows Not Installed; an outdated skill can be removed.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "duplicate",
+      "slice": "FE-SET",
+      "duplicateOf": "BE-PLAT-199"
     },
     {
       "id": "FE-SET-038",
@@ -18783,8 +18819,9 @@
       },
       "closeWhen": "On Wayland, Settings → Computer Control shows the same guidance and states as 0.4.1, including a sharing-start failure.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "duplicate",
+      "slice": "BE-ENG",
+      "duplicateOf": "FE-SET-017"
     },
     {
       "id": "BE-ENG-124",
@@ -20491,8 +20528,9 @@
       },
       "closeWhen": "Either documented as intended rebuild behavior or removed.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "duplicate",
+      "slice": "BE-DOM",
+      "duplicateOf": "BE-PLAT-070"
     },
     {
       "id": "BE-DOM-138",
@@ -21788,8 +21826,9 @@
       },
       "closeWhen": "Changing the GNOME accent color recolors the focused AmpleFile window.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "duplicate",
+      "slice": "BE-PLAT",
+      "duplicateOf": "FE-SET-110"
     },
     {
       "id": "BE-PLAT-188",
@@ -21813,8 +21852,9 @@
       },
       "closeWhen": "With button-layout 'close,minimize,maximize:' the close button sits on the left.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "duplicate",
+      "slice": "BE-PLAT",
+      "duplicateOf": "FE-SET-102"
     },
     {
       "id": "BE-PLAT-189",
