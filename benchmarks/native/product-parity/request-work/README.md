@@ -51,3 +51,5 @@ After measuring two folders, the driver changes the first folder’s contents wh
 The Info journey also selects a search result and checks its size and the same-folder Versions view. [Search result receipt](search-result-info.json)
 
 Pass `--transcript-navigation` to open a Chat with 2,000 saved replies. Home and End move between the first and last replies without leaving transcript focus. [Keyboard receipt](transcript-keys.json)
+
+The same long-Chat run scrolls away from the reply with the wheel, clicks **Latest**, and verifies that the last reply is visible again. [Latest jump receipt](latest-jump.json)
