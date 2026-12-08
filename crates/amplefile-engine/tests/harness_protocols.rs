@@ -2228,14 +2228,14 @@ fn background_jobs_suite() {
     wait(&e, task, |r| r.status.is_terminal());
     assert!(e.has_unsettled_work(&folder.id));
     fs::write(cwd.join("finish-job"), "").unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    let wake = loop {
-        let list = e.list(None).unwrap();
-        if let Some(r) = list
-            .iter()
-            .find(|r| r.request.id != task && r.status.is_terminal())
-        {
-            break r.clone();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let wake_id = loop {
+        let delivered = e
+            .operate(Uuid::new_v4(), owner, Op::JobShow { job: job2.clone() })
+            .unwrap();
+        if let Some(id) = delivered["job"]["delivery"]["taskId"].as_str() {
+            assert_eq!(delivered["job"]["delivery"]["by"], "follow_up");
+            break Uuid::parse_str(id).unwrap();
         }
         assert!(
             Instant::now() < deadline,
@@ -2244,11 +2244,12 @@ fn background_jobs_suite() {
         );
         std::thread::sleep(Duration::from_millis(15));
     };
+    let wake = e
+        .wait_for_turn(wake_id, Duration::from_secs(30))
+        .unwrap()
+        .expect("The recorded job continuation did not finish.");
+    assert_eq!(wake.status, TurnStatus::Succeeded, "{wake:?}");
     assert!(wake.request.prompt.contains("background result"));
-    let delivered = e
-        .operate(Uuid::new_v4(), owner, Op::JobShow { job: job2 })
-        .unwrap();
-    assert_eq!(delivered["job"]["delivery"]["by"], "follow_up");
     let holding = e
         .start_worker(request(&cwd, Harness::Codex, "wait"), &folder.id)
         .unwrap();
