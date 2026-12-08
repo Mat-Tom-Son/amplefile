@@ -334,9 +334,11 @@ impl Engine {
             .recursive(true)
             .mode(0o700)
             .create(&guides)?;
-        let setup = include_bytes!("../resources/guides/set-up-connected-folder.md");
+        let setup = include_str!("../resources/guides/set-up-connected-folder.md")
+            .replace("{{preview_cli}}", amplefile_core::identity::CLI_COMMAND);
+        let setup = setup.as_bytes();
         let guide = guides.join("set-up-connected-folder.md");
-        if std::fs::read(&guide).ok().as_deref() != Some(setup.as_slice()) {
+        if std::fs::read(&guide).ok().as_deref() != Some(setup) {
             store::atomic(&guide, setup)?;
         }
         let mut graph = requests::Graph::open(&store, provider_budget_usd)?;

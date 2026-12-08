@@ -1,6 +1,6 @@
 ---
-name: amplefile-native
-description: Drive the AmpleFile native preview through its own amplefile-native command and AmpleFile Rust Development profile. Use when the person asks you to work with Connected Folders or Workers in the native preview.
+name: {{preview_cli}}
+description: Drive the AmpleFile native preview through its own {{preview_cli}} command and {{preview_profile}} profile. Use when the person asks you to work with Connected Folders or Workers in the native preview.
 ---
 
 # AmpleFile

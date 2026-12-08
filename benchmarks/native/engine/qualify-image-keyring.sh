@@ -12,6 +12,11 @@ if [[ "$source" != --v11-fixture && "$source" != --kwallet6-fixture ]]; then
 fi
 test_binary=$(realpath "${2:?Pass the compiled amplefile-engine Rust unit test executable.}")
 work=$(mktemp -d "${TMPDIR:-/tmp}/amplefile-image-keyring-XXXXXXXX")
+# Keep the D-Bus socket under the platform's sun_path limit.
+if (( ${#work} > 95 )); then
+  rm -rf "$work"
+  work=$(mktemp -d /tmp/amplefile-image-keyring-XXXXXXXX)
+fi
 trap 'rm -rf "$work"' EXIT
 mkdir -m 700 "$work"/{home,run,config,data,app,profile}
 cat > "$work/app/package.json" <<'JSON'
@@ -75,17 +80,25 @@ env -i "HOME=$work/home" "XDG_RUNTIME_DIR=$work/run" "XDG_CONFIG_HOME=$work/conf
         exit 1
       fi
       export KDE_SESSION_VERSION=6 AMPLEFILE_TEST_RELEASED_KWALLET=kwallet6
-    else
-      printf %s "$pass" | secret-tool store --label="AmpleFile Safe Storage" application AmpleFile xdg:schema chrome_libsecret_os_crypt_password_v2
     fi
     key=$(python3 -c 'import hashlib, sys; print(hashlib.pbkdf2_hmac("sha1", sys.argv[1].encode(), b"saltysalt", 1, 16).hex())' "$pass")
     {
       printf v11
       printf %s af-synthetic-release-key | openssl enc -aes-128-cbc -K "$key" -iv 20202020202020202020202020202020
     } > "$AMPLEFILE_TEST_RELEASED_IMAGE_RECORD"
+    if [[ "$1" == --v11-fixture ]]; then
+      timeout 15 "$3" --ignored --exact image_provider::tests::unseeded_release_key_stays_on_disk
+      printf %s "$pass" | secret-tool store --label="AmpleFile Safe Storage" application AmpleFile xdg:schema chrome_libsecret_os_crypt_password_v2
+      timeout 15 "$3" --ignored --exact image_keyring::reading_a_legacy_key_leaves_its_marker_unchanged
+    fi
     printf "%s\n" "Created a Chromium v11 record for the private $1 run."
   else
     "$1" --password-store=gnome-libsecret --disable-gpu "$2/app"
   fi
-  "$3" --ignored --exact image_provider::tests::private_keyring_and_selection
+  timeout 30 "$3" --ignored --exact image_provider::tests::private_keyring_and_selection
+  if [[ "$1" == --v11-fixture ]]; then
+    gdbus call --session --dest org.freedesktop.secrets --object-path /org/freedesktop/secrets       --method org.freedesktop.Secret.Service.Lock "['/org/freedesktop/secrets/collection/login']"
+    gdbus call --session --dest org.freedesktop.secrets       --object-path /org/freedesktop/secrets/collection/login       --method org.freedesktop.DBus.Properties.Get org.freedesktop.Secret.Collection Locked | grep -F '<true>'
+    timeout 15 "$3" --ignored --exact image_keyring::locked_secret_service_refuses_to_save
+  fi
 PROBE

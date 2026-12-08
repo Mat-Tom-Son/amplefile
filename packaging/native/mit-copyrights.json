@@ -1,0 +1,38 @@
+{
+  "blade-graphics@0.7.1": {
+    "copyright": "Copyright (c) 2022 Dzmitry Malyshau",
+    "source": "https://github.com/kvark/blade/blob/main/LICENSE"
+  },
+  "blade-macros@0.3.0": {
+    "copyright": "Copyright (c) 2022 Dzmitry Malyshau",
+    "source": "https://github.com/kvark/blade/blob/main/LICENSE"
+  },
+  "blade-util@0.3.0": {
+    "copyright": "Copyright (c) 2022 Dzmitry Malyshau",
+    "source": "https://github.com/kvark/blade/blob/main/LICENSE"
+  },
+  "rust-i18n-macro@3.1.5": {
+    "copyright": "Copyright (c) 2021 Longbridge",
+    "source": "https://github.com/longbridge/rust-i18n/blob/main/LICENSE"
+  },
+  "rust-i18n-support@3.1.5": {
+    "copyright": "Copyright (c) 2021 Longbridge",
+    "source": "https://github.com/longbridge/rust-i18n/blob/main/LICENSE"
+  },
+  "llama-cpp-2@0.1.161": {
+    "copyright": "Copyright (c) Dial AI",
+    "source": "https://github.com/utilityai/llama-cpp-rs/blob/main/LICENSE-MIT"
+  },
+  "llama-cpp-sys-2@0.1.161": {
+    "copyright": "Copyright (c) Dial AI",
+    "source": "https://github.com/utilityai/llama-cpp-rs/blob/main/LICENSE-MIT"
+  },
+  "find_cuda_helper@0.2.0": {
+    "copyright": "Copyright (c) 2021 Riccardo D'Ambrosio",
+    "source": "https://github.com/Rust-GPU/Rust-CUDA/blob/main/LICENSE-MIT"
+  },
+  "zune-inflate@0.2.54": {
+    "copyright": "Copyright (c) zune-image developers",
+    "source": "https://github.com/etemesi254/zune-image/blob/dev/LICENSE-MIT"
+  }
+}

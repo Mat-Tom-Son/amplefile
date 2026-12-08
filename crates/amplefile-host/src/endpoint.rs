@@ -92,7 +92,7 @@ impl Endpoint {
             .filter(|path| open_private(path).is_ok());
 
         let path = if let Some(runtime) = runtime {
-            let directory = runtime.join("amplefile-native");
+            let directory = runtime.join(amplefile_core::identity::CLI_COMMAND);
             private_directory(&directory)?;
             let profile = state
                 .parent()

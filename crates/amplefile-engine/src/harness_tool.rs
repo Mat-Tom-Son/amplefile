@@ -295,10 +295,16 @@ impl Engine {
                 interactive: arguments["interactive"] == true,
                 service: arguments["service"] == true,
             };
-            let accepted = self
-                .inner
-                .jobs
-                .start(self, id, scope, &start, JobSurface::Tool)?;
+            let fractional_timeout = arguments["timeout"]
+                .as_f64()
+                .filter(|_| !arguments["timeout"].is_u64());
+            let accepted = self.inner.jobs.start(
+                self,
+                id,
+                scope,
+                &start,
+                JobSurface::Tool { fractional_timeout },
+            )?;
             let job = crate::child_tools::field(&accepted["job"], "jobId")?.to_owned();
             let output = self.inner.jobs.operate(
                 self,

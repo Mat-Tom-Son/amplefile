@@ -1,6 +1,7 @@
 //! Build a local Fedora RPM from a verified native bundle.
 #[path = "package/linux.rs"]
 mod linux;
+use amplefile_core::identity::{APP_ID, CLI_COMMAND, PACKAGE, PROFILE};
 use linux::{Bundle, Result, checked, put};
 use std::{env, fs, io, path::PathBuf, process::Command};
 fn main() -> Result<()> {
@@ -32,9 +33,7 @@ fn main() -> Result<()> {
     let files = Bundle::read(&bundle, "linux-x86_64")?;
     let id = &files.id;
     fs::create_dir_all(out)?;
-    let result = out.join(format!(
-        "amplefile-native-local-{version}-{revision}.{id}.x86_64.rpm"
-    ));
+    let result = out.join(format!("{PACKAGE}-{version}-{revision}.{id}.x86_64.rpm"));
     if result.try_exists()? {
         return Err("This local RPM already exists.".into());
     }
@@ -73,6 +72,14 @@ fn main() -> Result<()> {
             .arg(format!("candidate_version {version}"))
             .arg("--define")
             .arg(format!("candidate_revision {revision}"))
+            .arg("--define")
+            .arg(format!("preview_package {PACKAGE}"))
+            .arg("--define")
+            .arg(format!("preview_app_id {APP_ID}"))
+            .arg("--define")
+            .arg(format!("preview_command {CLI_COMMAND}"))
+            .arg("--define")
+            .arg(format!("preview_profile {PROFILE}"))
             .arg(&spec),
     )?;
     let artifact = root.join("RPMS/x86_64").join(

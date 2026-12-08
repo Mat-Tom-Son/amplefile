@@ -423,7 +423,7 @@ impl Settings {
                         "Updates",
                         if cfg!(target_os = "linux")
                             && std::env::current_exe()
-                                .is_ok_and(|p| p.starts_with("/opt/amplefile-native-local"))
+                                .is_ok_and(|p| p.starts_with(amplefile_core::identity::INSTALL_PREFIX))
                         {
                             "Install a newer local package with your system package manager."
                         } else {

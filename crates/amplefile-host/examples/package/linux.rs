@@ -1,18 +1,32 @@
 //! The Linux distribution formats share one desktop entry and install prefix.
 #[path = "payload.rs"]
 mod payload;
+use amplefile_core::identity::{
+    CLI_PATH, INSTALL_PREFIX, INSTALLED_CLI, INSTALLED_DESKTOP, PACKAGE, PROFILE,
+};
 pub use payload::{Bundle, ID, Result, checked, put};
 use std::{fs, os::unix::fs::symlink, path::Path, process::Command};
 impl Bundle {
     pub fn stage(&self, bundle: &Path, payload: &Path) -> Result<()> {
-        self.copy_to(bundle, &payload.join("opt/amplefile-native-local"))?;
+        let app = payload.join(INSTALL_PREFIX.trim_start_matches('/'));
+        self.copy_to(bundle, &app)?;
+        for name in [
+            "THIRD-PARTY-LICENSES.txt",
+            "node-runtime/bin/node",
+            "node-runtime/bin/npm",
+            "node-runtime/LICENSE",
+            "node-runtime/LICENSE-npm",
+        ] {
+            if !app.join(name).is_file() {
+                return Err(format!("The Linux package requires {name}. Build a new bundle with the release Engine directory.").into());
+            }
+        }
         let desktop = payload.join(format!("usr/share/applications/{ID}.desktop"));
-        put(
-            &desktop,
-            include_bytes!(
-                "../../../../packaging/native/com.amplefile.desktop.rust-development.desktop"
-            ),
-        )?;
+        let entry = include_str!("../../../../packaging/native/preview.desktop.in")
+            .replace("@PROFILE@", PROFILE)
+            .replace("@INSTALLED_DESKTOP@", INSTALLED_DESKTOP)
+            .replace("@APP_ID@", ID);
+        put(&desktop, entry.as_bytes())?;
         checked(Command::new("desktop-file-validate").arg(&desktop))?;
         macro_rules! icon {
             ($size:literal, $source:literal) => {
@@ -53,13 +67,16 @@ impl Bundle {
             include_bytes!("../../../../desktop/assets/brand/amplefile-mark.svg"),
         )?;
         put(
-            &payload.join("usr/share/licenses/amplefile-native-local/LICENSE"),
+            &payload
+                .join("usr/share/licenses")
+                .join(PACKAGE)
+                .join("LICENSE"),
             include_bytes!("../../../../LICENSE"),
         )?;
         fs::create_dir_all(payload.join("usr/bin"))?;
         symlink(
-            "/opt/amplefile-native-local/amplefile",
-            payload.join("usr/bin/amplefile-native"),
+            INSTALLED_CLI,
+            payload.join(CLI_PATH.trim_start_matches('/')),
         )?;
         Ok(())
     }

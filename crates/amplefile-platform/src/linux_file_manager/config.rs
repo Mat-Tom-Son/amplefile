@@ -2,6 +2,8 @@ use super::{
     CHOOSER, DESKTOP_ID, PICKER_BUS, PICKER_ID, RELEASE_DESKTOP_ID, RELEASE_PICKER_ID, bus, legacy,
     problem,
 };
+use crate::identity::{PICKER_COPIED, PICKER_OWN};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     env,
@@ -142,6 +144,7 @@ fn dirs(k: &str, fallback: &str) -> Vec<PathBuf> {
 fn run(program: &str, args: &[&str]) -> io::Result<String> {
     let mut child = Command::new(program)
         .args(args)
+        .env("LC_ALL", "C")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -150,9 +153,7 @@ fn run(program: &str, args: &[&str]) -> io::Result<String> {
     loop {
         if let Some(status) = child.try_wait()? {
             if !status.success() {
-                return Err(problem(format!(
-                    "{program} could not resolve the default folder handler."
-                )));
+                return Err(problem(format!("exited {status}")));
             }
             let mut buf = String::new();
             child
@@ -166,17 +167,114 @@ fn run(program: &str, args: &[&str]) -> io::Result<String> {
         if Instant::now() >= end {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(problem("Timed out reading desktop preferences."));
+            return Err(problem("timed out"));
         }
         std::thread::sleep(Duration::from_millis(10));
     }
 }
+const FOLDER_MIME: &str = "inode/directory";
+const MISSING_MIME_TOOLS: &str = "Changing how folders open needs xdg-mime (from xdg-utils) or gio (from GLib), and neither is installed.";
+
+fn mime_with_tools<T>(
+    xdg: impl FnOnce() -> io::Result<T>,
+    gio: impl FnOnce() -> io::Result<T>,
+) -> io::Result<T> {
+    match xdg() {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => match gio() {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                Err(problem(MISSING_MIME_TOOLS))
+            }
+            result => result,
+        },
+        result => result,
+    }
+}
+
+fn mime_command(program: &str, args: &[&str], operation: &str) -> io::Result<String> {
+    run(program, args).map_err(|error| {
+        if error.kind() == io::ErrorKind::NotFound {
+            error
+        } else {
+            problem(format!("{program} couldn't {operation} ({error})."))
+        }
+    })
+}
+
+fn set_folder_handler(id: &str) -> io::Result<()> {
+    mime_with_tools(
+        || {
+            mime_command(
+                "xdg-mime",
+                &["default", id, FOLDER_MIME],
+                "change how folders open",
+            )
+        },
+        || mime_command("gio", &["mime", FOLDER_MIME, id], "change how folders open"),
+    )
+    .map(drop)
+}
+
 fn first_choice(value: Option<&str>) -> Option<&str> {
     value?.split(';').map(str::trim).find(|id| !id.is_empty())
 }
 
-const PICKER_OWN: &str = "# Installed by com.amplefile.desktop.rust-development\n";
-const PICKER_COPIED: &str = "# Copied by com.amplefile.desktop.rust-development\n";
+const DEFAULT_APPLICATIONS: &str = "Default Applications";
+const ASSOCIATION_GROUPS: [&str; 2] = ["Added Associations", "Removed Associations"];
+
+#[derive(Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FolderPreference {
+    user_entry: Option<String>,
+    effective: Option<String>,
+    #[serde(default)]
+    associations: Option<[AssociationEntries; 2]>,
+}
+
+type AssociationEntries = [Option<String>; ASSOCIATION_GROUPS.len()];
+
+fn associations(body: &str) -> AssociationEntries {
+    ASSOCIATION_GROUPS.map(|group| setting(body, group, FOLDER_MIME).map(str::to_owned))
+}
+
+fn entries(value: Option<&str>) -> Vec<&str> {
+    value
+        .unwrap_or("")
+        .split(';')
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .collect()
+}
+
+fn clear_folder_state(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        result => result,
+    }
+}
+
+fn restore_association(body: &str, group: &str, original: Option<&str>) -> Option<String> {
+    let current = setting(body, group, FOLDER_MIME);
+    let mut current_apps = entries(current);
+    let original_apps = entries(original);
+    let old_position = original_apps.iter().position(|&id| id == DESKTOP_ID);
+    let new_position = current_apps.iter().position(|&id| id == DESKTOP_ID);
+    if old_position == new_position {
+        return None;
+    }
+    current_apps.retain(|&id| id != DESKTOP_ID);
+    if let Some(position) = old_position {
+        current_apps.insert(position.min(current_apps.len()), DESKTOP_ID);
+    }
+    let value = if current_apps == original_apps {
+        original.map(str::to_owned)
+    } else if current_apps.is_empty() {
+        None
+    } else {
+        Some(format!("{};", current_apps.join(";")))
+    };
+    Some(replace(body, group, FOLDER_MIME, value.as_deref()))
+}
+
 const PICKER_ADDED: &str = "# AmpleFile preview added the following FileChooser preference.\n";
 
 pub(super) struct PickerStatus {
@@ -269,21 +367,71 @@ impl Paths {
             .map(str::to_owned)
     }
     pub fn handler(&self) -> io::Result<Option<String>> {
-        match run("xdg-mime", &["query", "default", "inode/directory"]) {
-            Ok(ref v) if !v.is_empty() => Ok(Some(v.to_string())),
-            _ => Ok(setting(
-                &text(&self.user_mime())?.unwrap_or_default(),
-                "Default Applications",
-                "inode/directory",
-            )
-            .and_then(|v| v.split(';').find(|v| !v.is_empty()))
-            .map(str::to_owned)),
-        }
+        mime_with_tools(
+            || {
+                let result = mime_command(
+                    "xdg-mime",
+                    &["query", "default", FOLDER_MIME],
+                    "say how folders open",
+                )?;
+                Ok(result.lines().next().unwrap_or("").trim().to_owned())
+            },
+            || {
+                let result = mime_command("gio", &["mime", FOLDER_MIME], "say how folders open")?;
+                Ok(result
+                    .lines()
+                    .find_map(|line| {
+                        let (label, id) = line.split_once(':')?;
+                        label.starts_with("Default application").then(|| id.trim())
+                    })
+                    .unwrap_or("")
+                    .to_owned())
+            },
+        )
+        .map(|id| super::desktop_entry::valid_id(&id).then_some(id))
     }
+    fn user_mime_files(&self) -> [PathBuf; 2] {
+        // GLib and generic xdg-mime use XDG_CONFIG_HOME. KDE 4's xdg-mime
+        // also writes the legacy association file in XDG_DATA_HOME.
+        [
+            self.user_mime(),
+            self.data.join("applications/mimeapps.list"),
+        ]
+    }
+
+    fn restore_folder_preference(&self, saved: &FolderPreference) -> io::Result<()> {
+        for (index, path) in self.user_mime_files().into_iter().enumerate() {
+            let original = text(&path)?.unwrap_or_default();
+            let mut updated = original.clone();
+            if index == 0
+                && first_choice(setting(&updated, DEFAULT_APPLICATIONS, FOLDER_MIME))
+                    == Some(DESKTOP_ID)
+            {
+                let prior = saved.user_entry.as_deref().filter(|v| {
+                    !v.contains(['\n', '\r']) && first_choice(Some(v)) != Some(DESKTOP_ID)
+                });
+                updated = replace(&updated, DEFAULT_APPLICATIONS, FOLDER_MIME, prior);
+            }
+            if let Some(entries) = &saved.associations {
+                for (group, prior) in ASSOCIATION_GROUPS.into_iter().zip(&entries[index]) {
+                    let prior = prior
+                        .as_deref()
+                        .filter(|value| !value.contains(['\n', '\r']));
+                    if let Some(restored) = restore_association(&updated, group, prior) {
+                        updated = restored;
+                    }
+                }
+            }
+            if updated != original {
+                write(&path, updated.as_bytes())?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn folder(&self, on: bool) -> io::Result<()> {
-        let path = self.user_mime();
-        let body = text(&path)?.unwrap_or_default();
-        let old = setting(&body, "Default Applications", "inode/directory");
+        let body = text(&self.user_mime())?.unwrap_or_default();
+        let old = setting(&body, DEFAULT_APPLICATIONS, FOLDER_MIME);
         let state = self.folder_state();
         let effective = self.handler()?;
         if on {
@@ -295,53 +443,69 @@ impl Paths {
                     "The preview cannot become the folder default while the released AmpleFile owns it or the preview entry is unavailable.",
                 ));
             }
+            // Reconcile any journal left after another app replaced our
+            // default or after an interrupted integration change.
+            if let Some(saved) = self.folder_preference()? {
+                self.restore_folder_preference(&saved)?;
+            }
+            let [config, data] = self.user_mime_files();
+            let config = text(&config)?.unwrap_or_default();
+            let data = text(&data)?.unwrap_or_default();
+            let saved = FolderPreference {
+                user_entry: setting(&config, DEFAULT_APPLICATIONS, FOLDER_MIME).map(str::to_owned),
+                effective,
+                associations: Some([associations(&config), associations(&data)]),
+            };
             write(
                 &state,
-                &serde_json::to_vec(
-                    &json!({"version":1,"folderHandler":{"userEntry":old,"effective":effective}}),
-                )?,
+                &serde_json::to_vec(&json!({"version":1,"folderHandler":saved}))?,
             )?;
-            write(
-                &path,
-                replace(
-                    &body,
-                    "Default Applications",
-                    "inode/directory",
-                    Some(DESKTOP_ID),
-                )
-                .as_bytes(),
-            )?;
-            if self.handler()?.as_deref() != Some(DESKTOP_ID) {
-                write(&path, body.as_bytes())?;
-                let _ = fs::remove_file(state);
-                return Err(problem(
-                    "A higher priority desktop setting still owns the folder default.",
-                ));
+            let result = set_folder_handler(DESKTOP_ID).and_then(|()| {
+                if self.handler()?.as_deref() == Some(DESKTOP_ID) {
+                    Ok(())
+                } else {
+                    Err(problem(
+                        "A higher priority desktop setting still owns the folder default.",
+                    ))
+                }
+            });
+            if let Err(error) = result {
+                self.restore_folder_preference(&saved)?;
+                clear_folder_state(&state)?;
+                return Err(error);
             }
         } else {
-            if effective.as_deref() != Some(DESKTOP_ID) {
+            let saved = self.folder_preference()?;
+            if effective.as_deref() != Some(DESKTOP_ID) && saved.is_none() {
                 return Ok(());
             }
-            if old.and_then(|v| v.split(';').next()) != Some(DESKTOP_ID) {
+            let owns_default = first_choice(old) == Some(DESKTOP_ID);
+            if !owns_default && effective.as_deref() == Some(DESKTOP_ID) && saved.is_none() {
                 return Err(problem("The desktop owns this folder default."));
             }
-            let saved = self
-                .saved_folder_state()?
-                .and_then(|s| serde_json::from_str::<Value>(&s).ok());
-            let prior = saved
-                .as_ref()
-                .and_then(|r| r["folderHandler"]["userEntry"].as_str())
-                .filter(|v| !v.contains(['\n', '\r']) && v.split(';').next() != Some(DESKTOP_ID));
-            write(
-                &path,
-                replace(&body, "Default Applications", "inode/directory", prior).as_bytes(),
-            )?;
-            if state.try_exists()? {
-                fs::remove_file(state)?;
+            self.restore_folder_preference(&saved.unwrap_or_default())?;
+            clear_folder_state(&state)?;
+            if self.handler()?.as_deref() == Some(DESKTOP_ID) {
+                return Err(problem(
+                    "Folders still open with AmpleFile: the desktop's own default names it. Choose another app in your desktop's settings.",
+                ));
             }
         }
         Ok(())
     }
+
+    fn folder_preference(&self) -> io::Result<Option<FolderPreference>> {
+        let Some(text) = self.saved_folder_state()? else {
+            return Ok(None);
+        };
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct SavedPreferences {
+            folder_handler: Option<FolderPreference>,
+        }
+        Ok(serde_json::from_str::<SavedPreferences>(&text)?.folder_handler)
+    }
+
     fn portal_config(&self) -> (PathBuf, Option<PathBuf>) {
         let mut names = env::var("XDG_CURRENT_DESKTOP")
             .unwrap_or_default()
@@ -655,5 +819,40 @@ mod tests {
         fs::write(&app, "[Desktop Entry]\nName=Hidden Files\nHidden=true\n").unwrap();
         assert_eq!(name().as_deref(), Some("org.example.Files"));
         assert!(paths.handler_name("../secret.desktop").is_none());
+    }
+}
+
+#[cfg(test)]
+mod mime_tests {
+    use super::*;
+
+    #[test]
+    fn gio_is_used_when_xdg_is_missing_and_errors_remain_actionable() {
+        let missing = || {
+            Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "missing executable",
+            ))
+        };
+        assert_eq!(
+            mime_with_tools(missing, || Ok(FOLDER_MIME)).unwrap(),
+            FOLDER_MIME
+        );
+        assert_eq!(
+            mime_with_tools(missing, missing).unwrap_err().to_string(),
+            MISSING_MIME_TOOLS
+        );
+        let denied = || {
+            Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "desktop denied",
+            ))
+        };
+        assert_eq!(
+            mime_with_tools(denied, || Ok(FOLDER_MIME))
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::PermissionDenied
+        );
     }
 }
