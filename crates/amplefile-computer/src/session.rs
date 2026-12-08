@@ -417,14 +417,37 @@ impl Service {
                 self.changed(cap.root.pid);
                 let mut results = Vec::new();
                 let mut interrupted = false;
+                let dispatch_deadline = Instant::now() + Duration::from_secs(90);
                 for op in ops {
                     if *stop.borrow() {
                         return Ok(action::stopped(results, false));
                     }
+                    let text_units = op["params"]["text"]
+                        .as_str()
+                        .map_or(0, |text| text.encode_utf16().count());
+                    let remaining = dispatch_deadline.saturating_duration_since(Instant::now());
+                    let timeout = remaining.min(Duration::from_millis(
+                        (text_units as u64 * 25 + 4000).max(15000),
+                    ));
                     let result = tokio::select! {
                         biased;
                         _ = stop.changed() => return Ok(action::stopped(results, true)),
-                        result = action::deliver(&s.native, op, &s.stop) => result,
+                        result = action::bounded_delivery(action::deliver(&s.native, op, &s.stop), timeout) => result,
+                    };
+                    let result = match result {
+                        Err(_) => return Ok(action::uncertain(
+                            results,
+                            "Computer helper 'act' timed out; its external effects are uncertain.",
+                        )),
+                        Ok(Err(error)) if error["code"] == "interrupted_unknown" => {
+                            return Ok(action::uncertain(
+                                results,
+                                error["message"]
+                                    .as_str()
+                                    .unwrap_or("The action may have been delivered."),
+                            ));
+                        }
+                        Ok(result) => result,
                     };
                     match result {
                         Ok(v) => {

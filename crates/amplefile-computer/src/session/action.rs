@@ -41,6 +41,25 @@ pub(super) fn stopped(steps: Vec<Value>, started_input: bool) -> Value {
     })
 }
 
+pub(super) fn uncertain(steps: Vec<Value>, message: &str) -> Value {
+    let text = format!(
+        "Outcome: uncertain (stopped at action {}).\n{message}\nObserve again before issuing more input. Do not repeat earlier actions automatically.",
+        steps.len() + 1,
+    );
+    json!({
+        "content":[{"type":"text","text":text}],
+        "structuredContent":{"steps":steps,"outcome":"uncertain","interrupted":true},
+        "isError":true,
+    })
+}
+
+pub(super) async fn bounded_delivery<T>(
+    delivery: impl std::future::Future<Output = T>,
+    timeout: Duration,
+) -> std::result::Result<T, tokio::time::error::Elapsed> {
+    tokio::time::timeout(timeout, delivery).await
+}
+
 pub(super) fn already_satisfied(capture: &Capture, condition: &Value) -> bool {
     let nodes = match condition["scopeRef"].as_str() {
         Some(reference) => {
@@ -376,6 +395,33 @@ pub(super) fn condition(cap: &Capture, p: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn timed_out_dispatch_drops_the_native_future_and_keeps_earlier_steps() {
+        let rt = runtime().unwrap();
+        let locked = AsyncMutex::new(());
+        let first = json!({"outcome":"worked"});
+        let result = rt.block_on(async {
+            let timed_out = bounded_delivery(
+                async {
+                    let _guard = locked.lock().await;
+                    std::future::pending::<()>().await;
+                },
+                Duration::from_millis(15),
+            )
+            .await;
+            assert!(timed_out.is_err());
+            assert!(locked.try_lock().is_ok());
+            uncertain(
+                vec![first.clone()],
+                "Computer helper 'act' timed out; its external effects are uncertain.",
+            )
+        });
+        assert_eq!(result["structuredContent"]["steps"], json!([first]));
+        let text = result["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("stopped at action 2"));
+        assert!(text.contains("Observe again before issuing more input."));
+    }
 
     #[test]
     fn coordinates_require_the_actual_observation_and_fit_its_bounds() {
