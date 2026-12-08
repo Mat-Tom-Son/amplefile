@@ -91,6 +91,14 @@ for f in findings:
         f["status"] = "duplicate"
         f["duplicateOf"] = merged_into[f["id"]]
 
+deffile = root / "deferred.json"
+deferred = json.loads(deffile.read_text()) if deffile.exists() else {}
+decision = deferred.pop("_decision", "")
+for f in findings:
+    if f["id"] in deferred and f["status"] == "open":
+        f["status"] = "deferred"
+        f["deferredBecause"] = deferred[f["id"]]
+
 ofile = root / "severity-overrides.json"
 overrides = json.loads(ofile.read_text()) if ofile.exists() else {}
 for f in findings:
@@ -139,6 +147,8 @@ for s in SLICES:
     md.append(f"| {s} | {c['P0']} | {c['P1']} | {c['P2']} | {c['P3']} | {sum(c.values())} |")
 md.append(f"| **All** | **{bySev['P0']}** | **{bySev['P1']}** | **{bySev['P2']}** | **{bySev['P3']}** | **{len(open_)}** |\n")
 md.append("Kinds: " + ", ".join(f"{k} {v}" for k, v in byKind.most_common()) + ".\n")
+if deferred:
+    md.append(f"{len(deferred)} findings are deferred by an owner decision; see [Deferred](#deferred).\n")
 if merged_into:
     md.append(f"{len(merged_into)} cross-slice duplicates are folded into their canonical finding and kept in `register.json` with status `duplicate`.\n")
 missing = [p for p in problems if p.endswith("file missing")]
@@ -156,6 +166,16 @@ for sev, label in zip(SEV, ["P0: blocks replacing the prerelease", "P1: used in 
         md.append(
             f"| {f['id']} | {cell(f['area'])} | {f['kind']} | {cell(f['title'])} | {cell(f['reference'].get('behavior', ''))} | {cell(f['rust'].get('state', ''))} | {cell(f['closeWhen'])} |"
         )
+    md.append("")
+
+later = [f for f in findings if f["status"] == "deferred"]
+if later:
+    md.append("## Deferred\n")
+    md.append(f"{decision}\n")
+    md.append("| ID | Severity | Finding | Why deferred |")
+    md.append("| --- | --- | --- | --- |")
+    for f in later:
+        md.append(f"| {f['id']} | {f['severity']} | {cell(f['title'])} | {cell(f['deferredBecause'])} |")
     md.append("")
 
 md.append("## Slice notes\n")

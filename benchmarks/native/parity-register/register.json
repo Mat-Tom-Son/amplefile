@@ -263,8 +263,9 @@
       },
       "closeWhen": "A fresh install over a 0.4.1 profile opens with that profile's Connected Folders and Chats without any environment variable.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "deferred",
+      "slice": "BE-PLAT",
+      "deferredBecause": "side-by-side preview keeps its own profile"
     },
     {
       "id": "BE-PLAT-002",
@@ -289,8 +290,9 @@
       },
       "closeWhen": "On a computer with amplefile-desktop-0.4.1-1, `dnf upgrade` from the published repository installs the rebuild and leaves one AmpleFile package and one launcher.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "deferred",
+      "slice": "BE-PLAT",
+      "deferredBecause": "side-by-side preview keeps its own package name"
     },
     {
       "id": "BE-PLAT-003",
@@ -318,8 +320,9 @@
       },
       "closeWhen": "About, `amplefile version --json` and the package all report a version above 0.4.1, from one source.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "deferred",
+      "slice": "BE-PLAT",
+      "deferredBecause": "side-by-side preview keeps its own version line"
     },
     {
       "id": "BE-PLAT-004",
@@ -345,8 +348,9 @@
       },
       "closeWhen": "The rebuild RPM carries the same repository entry as %config(noreplace) and the committed key, and an upgrade from 0.4.1 keeps /etc/yum.repos.d/amplefile.repo, including a person's enabled=0.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "deferred",
+      "slice": "BE-PLAT",
+      "deferredBecause": "no dnf repository for the preview"
     },
     {
       "id": "BE-PLAT-005",
@@ -371,8 +375,9 @@
       },
       "closeWhen": "The release RPM is signed with the committed key, and `rpm -K` passes against a database holding only that key.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "deferred",
+      "slice": "BE-PLAT",
+      "deferredBecause": "preview packages stay unsigned local builds"
     },
     {
       "id": "FE-WIN-001",
@@ -3266,8 +3271,9 @@
       },
       "closeWhen": "A command prepares and verifies signed repository metadata for the rebuild RPM, with the same refusals as the reference.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "deferred",
+      "slice": "BE-PLAT",
+      "deferredBecause": "no repository publication lane for the preview"
     },
     {
       "id": "BE-PLAT-034",
@@ -3382,8 +3388,9 @@
       },
       "closeWhen": "With the rebuild running, `dnf upgrade` of its package leads to a \"Restart to Update\" offer that restarts into the new version after confirmation.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "deferred",
+      "slice": "BE-PLAT",
+      "deferredBecause": "no dnf-driven replacement of the released app"
     },
     {
       "id": "BE-PLAT-038",
@@ -3488,8 +3495,9 @@
       },
       "closeWhen": "About shows the same status wording per install kind and the restart action once an update is installed.",
       "confidence": "verified",
-      "status": "open",
+      "status": "deferred",
       "slice": "BE-PLAT",
+      "deferredBecause": "no update channel for the preview",
       "originalSeverity": "P2"
     },
     {
@@ -11168,8 +11176,9 @@
       },
       "closeWhen": "After upgrading from 0.4.1 with Show Files on, Settings shows the old setup and one action repoints it to this copy.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "deferred",
+      "slice": "BE-PLAT",
+      "deferredBecause": "no in-place upgrade from a 0.4.1 setup"
     },
     {
       "id": "BE-PLAT-088",
@@ -11463,8 +11472,9 @@
       },
       "closeWhen": "After an installed update, the sidebar shows the indicator, and one click leads to the same restart as About.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "deferred",
+      "slice": "BE-PLAT",
+      "deferredBecause": "no update channel for the preview"
     },
     {
       "id": "BE-PLAT-101",
@@ -11512,8 +11522,9 @@
       },
       "closeWhen": "A turn started after a package upgrade either uses binaries from one version or is refused with a restart prompt.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "deferred",
+      "slice": "BE-PLAT",
+      "deferredBecause": "no in-place package upgrade of a running app"
     },
     {
       "id": "BE-PLAT-104",
