@@ -32,7 +32,23 @@ mod native {
     type Clear = unsafe extern "C" fn(P, P, *mut P, ...) -> c_int;
     type DropPointer = unsafe extern "C" fn(P);
     // GObject registers libsecret's types for the process lifetime.
-    static LIB: std::sync::OnceLock<Result<Library, String>> = std::sync::OnceLock::new();
+    static LIB: std::sync::OnceLock<Result<Library, &'static str>> = std::sync::OnceLock::new();
+
+    fn load_library(name: &std::ffi::OsStr) -> Result<Library, &'static str> {
+        // The caller supplies the stable v1 library or a missing fixture path.
+        unsafe { Library::new(name) }
+            .map_err(|_| "Install the desktop Secret Service library to save provider keys.")
+    }
+
+    #[test]
+    fn missing_libsecret_reports_the_required_library() {
+        let scratch = tempfile::tempdir().unwrap();
+        let missing = scratch.path().join("libsecret-1.so.0");
+        assert_eq!(
+            load_library(missing.as_os_str()).unwrap_err(),
+            "Install the desktop Secret Service library to save provider keys."
+        );
+    }
     struct Service {
         lib: &'static Library,
         schema: P,
@@ -45,14 +61,9 @@ mod native {
             // C signature. All calls below are synchronous, on this stack only.
             unsafe {
                 let lib = LIB
-                    .get_or_init(|| {
-                        Library::new("libsecret-1.so.0").map_err(|_| {
-                            "Install the desktop Secret Service library to save provider keys."
-                                .into()
-                        })
-                    })
+                    .get_or_init(|| load_library("libsecret-1.so.0".as_ref()))
                     .as_ref()
-                    .map_err(|s| io::Error::other(s.clone()))?;
+                    .map_err(|&message| io::Error::other(message))?;
                 let new = *lib
                     .get::<New>(b"secret_schema_new\0")
                     .map_err(io::Error::other)?;
@@ -354,4 +365,20 @@ pub(super) fn with_released_password<T>(
         }
     }
     libsecret_or_keychain
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+#[ignore = "run by the private GNOME keyring driver after locking its collection"]
+fn locked_secret_service_refuses_to_save() {
+    assert_private_test_bus();
+    let fixture = std::path::PathBuf::from(std::env::var_os("AMPLEFILE_KEYRING_TEST_DIR").unwrap());
+    let state = fixture.join("profile");
+    let before = std::fs::read(marker(&state, "openai")).unwrap();
+    let error = native::write(&state, "openai", Some("locked-fixture")).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "Unlock the desktop keyring and try again."
+    );
+    assert_eq!(std::fs::read(marker(&state, "openai")).unwrap(), before);
 }

@@ -12,6 +12,11 @@ if [[ "$source" != --v11-fixture && "$source" != --kwallet6-fixture ]]; then
 fi
 test_binary=$(realpath "${2:?Pass the compiled amplefile-engine Rust unit test executable.}")
 work=$(mktemp -d "${TMPDIR:-/tmp}/amplefile-image-keyring-XXXXXXXX")
+# Keep the D-Bus socket under the platform's sun_path limit.
+if (( ${#work} > 95 )); then
+  rm -rf "$work"
+  work=$(mktemp -d /tmp/amplefile-image-keyring-XXXXXXXX)
+fi
 trap 'rm -rf "$work"' EXIT
 mkdir -m 700 "$work"/{home,run,config,data,app,profile}
 cat > "$work/app/package.json" <<'JSON'
@@ -87,5 +92,10 @@ env -i "HOME=$work/home" "XDG_RUNTIME_DIR=$work/run" "XDG_CONFIG_HOME=$work/conf
   else
     "$1" --password-store=gnome-libsecret --disable-gpu "$2/app"
   fi
-  "$3" --ignored --exact image_provider::tests::private_keyring_and_selection
+  timeout 30 "$3" --ignored --exact image_provider::tests::private_keyring_and_selection
+  if [[ "$1" == --v11-fixture ]]; then
+    gdbus call --session --dest org.freedesktop.secrets --object-path /org/freedesktop/secrets       --method org.freedesktop.Secret.Service.Lock "['/org/freedesktop/secrets/collection/login']"
+    gdbus call --session --dest org.freedesktop.secrets       --object-path /org/freedesktop/secrets/collection/login       --method org.freedesktop.DBus.Properties.Get org.freedesktop.Secret.Collection Locked | grep -F '<true>'
+    timeout 15 "$3" --ignored --exact image_keyring::locked_secret_service_refuses_to_save
+  fi
 PROBE
