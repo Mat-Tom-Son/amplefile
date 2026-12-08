@@ -88,7 +88,16 @@ try:
     def found(p):return eventually(lambda:p.exists(),str(p))
     def gone(p):return eventually(lambda:not p.exists(),str(p))
     def fill(label,text):
-        n=eventually(lambda:node(label, Atspi.Role.ENTRY),label)
+        def editable():
+            field = node(label, Atspi.Role.ENTRY)
+            if field is None:
+                return None
+            field.clear_cache_single()
+            state = field.get_state_set()
+            if state.contains(Atspi.StateType.SENSITIVE) and state.contains(Atspi.StateType.EDITABLE):
+                return field
+
+        n = eventually(editable, "editable retention field " + label)
         assert "true" in atspi_call(n,"org.a11y.atspi.EditableText.SetTextContents",text)
         def entered():
             value,=literal_eval(atspi_call(n,"org.a11y.atspi.Text.GetText","0","--","-1"))
@@ -99,6 +108,7 @@ try:
     fill("Keep Deleted Items","17");press("Save Retention")
     retention=base/"state/recently-deleted/settings.json"
     eventually(lambda:json.loads(retention.read_text())["retentionDays"]==17,"17-day retention")
+    eventually(lambda: node("Saved", Atspi.Role.STATUS_BAR), "Saved retention status")
     passed("17-day retention saved through Settings")
     fill("Keep Deleted Items","400");press("Save Retention");on("Choose between 1 and 365 days.")
     assert json.loads(retention.read_text())["retentionDays"]==17

@@ -1,6 +1,6 @@
 use super::*;
 use crate::semantics::{self, Description};
-use accesskit::Role;
+use accesskit::{Action, Role};
 use chrono::{DateTime, Local};
 fn date(value: &Value, pattern: &str) -> String {
     value
@@ -131,13 +131,24 @@ impl Settings {
             row()
                 .flex_wrap()
                 .child("Keep Deleted Items")
-                .child(div().w(px(52.)).child(semantics::input(
-                    "deleted-retention",
-                    "Keep Deleted Items",
-                    &self.retention_field,
-                    cx,
-                    Input::new(&self.retention_field),
-                )))
+                .child(
+                    div().w(px(52.)).child(
+                        semantics::input(
+                            "deleted-retention",
+                            "Keep Deleted Items",
+                            &self.retention_field,
+                            cx,
+                            Input::new(&self.retention_field).disabled(self.busy),
+                        )
+                        .properties(|node| {
+                            if self.busy {
+                                node.set_disabled();
+                                node.set_read_only();
+                                node.remove_action(Action::SetValue);
+                            }
+                        }),
+                    ),
+                )
                 .child("days")
                 .child(
                     settings_action("save-retention", "Save")
