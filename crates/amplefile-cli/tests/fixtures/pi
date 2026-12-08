@@ -5,10 +5,25 @@ import os
 from pathlib import Path
 import sys
 import threading
+import uuid
+
+if sys.argv[1:] == ["--version"]:
+    print("1.8.0")
+    raise SystemExit(0)
 
 gates = Path(os.environ["AMPLEFILE_TEST_PI_GATES"])
 output_lock = threading.Lock()
 stopped = threading.Event()
+
+
+def new_session():
+    session_id = str(uuid.uuid4())
+    path = gates / f"pi-session-{session_id}.jsonl"
+    path.write_text(json.dumps({"type": "session", "version": 3, "id": session_id, "cwd": os.getcwd()}) + "\n")
+    return path
+
+
+session = new_session()
 
 
 def emit(value):
@@ -35,7 +50,14 @@ for line in sys.stdin:
     data = {}
     if method == "get_available_models":
         data = {"models": [{"id": "model", "provider": "test"}]}
-    emit({"type": "response", "id": request["id"], "success": True, "data": data})
+    elif method == "get_state":
+        data = {"model": {"id": "model", "provider": "test"}, "thinkingLevel": "off",
+                "sessionFile": str(session)}
+    elif method == "new_session":
+        session = new_session()
+    elif method == "switch_session":
+        session = Path(request["sessionPath"])
+    emit({"type": "response", "command": method, "id": request["id"], "success": True, "data": data})
     if method == "prompt":
         threading.Thread(target=complete, args=(request["message"],), daemon=True).start()
     if method == "abort":

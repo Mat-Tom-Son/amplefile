@@ -241,6 +241,94 @@ pub(super) fn run(app: &App, seed: &Value, output: &Path) -> Result<()> {
     Ok(())
 }
 
+const FLAGS_MODEL: &str = "test/model";
+
+pub(super) fn install_flags_fixture(root: &Path) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let fixture = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../crates/amplefile-cli/tests/fixtures/pi"
+    ));
+    for dir in [
+        root.join("flags-bin"),
+        root.join("state/engine/tools/pi/bin"),
+    ] {
+        fs::create_dir_all(&dir)?;
+        let pi = dir.join("pi");
+        fs::write(&pi, fixture)?;
+        fs::set_permissions(pi, fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
+fn hold_worker(app: &App, id: &str) -> Result<String> {
+    let until = Instant::now() + Duration::from_secs(30);
+    loop {
+        let (_, reply) = probe(
+            app,
+            &[
+                "connected-folders",
+                "worker",
+                "show",
+                "--connected-folder",
+                id,
+            ],
+        )?;
+        if reply["data"]["availableModels"]
+            .as_array()
+            .is_some_and(|models| {
+                models
+                    .iter()
+                    .any(|choice| choice["provider"] == "pi" && choice["id"] == FLAGS_MODEL)
+            })
+        {
+            break;
+        }
+        ensure(
+            Instant::now() < until,
+            &format!("The fixture model did not appear: {reply}"),
+        )?;
+        sleep(Duration::from_millis(250));
+    }
+    let (_, selected) = probe(
+        app,
+        &[
+            "connected-folders",
+            "worker",
+            "model",
+            "--connected-folder",
+            id,
+            "--provider",
+            "pi",
+            "--model",
+            FLAGS_MODEL,
+        ],
+    )?;
+    ensure(
+        selected["ok"] == true,
+        &format!("Could not select the fixture model: {selected}"),
+    )?;
+    let (_, sent) = probe(
+        app,
+        &[
+            "chat",
+            "send",
+            "--connected-folder",
+            id,
+            "--new",
+            "--message",
+            "Hold child.",
+        ],
+    )?;
+    let task = string(&sent["data"], "taskId").map_err(|error| format!("{error}: {sent}"))?;
+    let until = Instant::now() + Duration::from_secs(20);
+    while !app.root.join("child.started").exists() {
+        ensure(Instant::now() < until, "The fixture Worker never started.")?;
+        sleep(Duration::from_millis(20));
+    }
+    Ok(task.to_owned())
+}
+
 /// Exercise flags whose validation, defaults or result routing have changed.
 /// Both applications start from independent empty profiles and create their own
 /// Connected Folder. The grader sees every discrepancy, including new ones.
@@ -259,8 +347,10 @@ pub(super) fn run_flags(app: &App, output: &Path) -> Result<()> {
     let task = "07fac8c0-5394-4cae-a1ca-9306c6f1f714";
     let request_id = "934ad4e3-2542-4d8c-82f9-6b25d62c36ff";
     fs::write(app.root.join("blank.txt"), " \n")?;
+    fs::write(app.root.join("empty-command"), "")?;
     fs::write(app.root.join("summary.txt"), "Contract fixture summary.\n")?;
     fs::write(app.root.join("details.json"), "{")?;
+    let live_task = hold_worker(app, id)?;
 
     let cases: &[(&str, &[&str])] = &[
         ("version", &["--version"]),
@@ -332,6 +422,19 @@ pub(super) fn run_flags(app: &App, output: &Path) -> Result<()> {
             ],
         ),
         (
+            "jobs-start-empty-file",
+            &[
+                "jobs",
+                "start",
+                "--connected-folder",
+                id,
+                "--task",
+                &live_task,
+                "--command-file",
+                "empty-command",
+            ],
+        ),
+        (
             "report-malformed-data",
             &[
                 "chat",
@@ -339,7 +442,7 @@ pub(super) fn run_flags(app: &App, output: &Path) -> Result<()> {
                 "--connected-folder",
                 id,
                 "--task",
-                task,
+                &live_task,
                 "--summary-file",
                 "summary.txt",
                 "--data",
@@ -409,8 +512,55 @@ pub(super) fn run_flags(app: &App, output: &Path) -> Result<()> {
     ];
     let mut checks = BTreeMap::from([("register", registration)]);
     for (name, args) in cases {
-        checks.insert(name, probe(app, args)?.0);
+        let (mut record, reply) = probe(app, args)?;
+        if let Some(message) = reply["error"]["message"].as_str() {
+            let mut normalized = message
+                .replace("amplefile-native", "amplefile")
+                .replace(
+                    app.root.to_str().ok_or("Invalid fixture path")?,
+                    "<fixture>",
+                )
+                .replace(id, "<folder-id>")
+                .replace(&live_task, "<task-id>");
+            if *name == "mkdir-replay" {
+                let (_, recorded) = probe(app, &["receipts", "show", "--id", request_id])?;
+                let time = string(&recorded["data"]["receipt"], "at")?;
+                ensure(
+                    normalized.contains(time),
+                    "The replay refusal omitted the receipt time.",
+                )?;
+                normalized = normalized.replace(time, "<receipt-time>");
+            }
+            record["errorMessage"] = normalized.into();
+        }
+        if record["command"] == "help" {
+            let help = string(&reply["data"], "text")?.replace("amplefile-native", "amplefile");
+            record["helpTextSha256"] = format!("{:x}", Sha256::digest(help.as_bytes())).into();
+        }
+        if matches!(*name, "report-empty-file" | "report-missing-file") {
+            ensure(
+                reply.get("receiptId").is_none(),
+                "Bad summary files must fail before admission.",
+            )?;
+        }
+        if *name == "report-malformed-data" {
+            const INVALID_JSON: &str = "--data @details.json: the file is not valid JSON.";
+            ensure(
+                record["exitCode"] == 2 && record["errorMessage"] == INVALID_JSON,
+                &format!("The report did not reach the data-file parser: {reply}"),
+            )?;
+            let receipt = string(&reply, "receiptId")?;
+            let (_, recorded) = probe(app, &["receipts", "show", "--id", receipt])?;
+            ensure(
+                recorded["ok"] == true
+                    && recorded["data"]["receipt"]["outcome"] == "error"
+                    && recorded["data"]["receipt"]["errorCode"] == "usage",
+                &format!("The malformed report did not leave a rejected usage receipt: {recorded}"),
+            )?;
+        }
+        checks.insert(name, record);
     }
+    fs::write(app.root.join("child.release"), "")?;
     ensure(
         folder.join("Archive").is_dir(),
         "The mkdir effect is missing.",

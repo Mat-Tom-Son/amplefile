@@ -25,14 +25,18 @@ Substitute release-mutate and native-mutate for the file and Automation journey.
 ## Flags, defaults and refusals
 
 The `release-cli-flags` and `native-cli-flags` journeys start from fresh
-profiles. Each registers its own fixture folder, tests an explicit and a
-default selection, probes rejected wait bounds and collaboration-file inputs,
-then checks a successful mkdir, the durable receipt and a rejected replay.
-They use the same JSON field-path, exit-status and stream grader. Exact
-values such as the newly generated Connected Folder ids vary across runs.
-The Cargo CLI fixture separately checks the bytes of the reported summary,
-question and answer, and the text and receipt routing of representative
-CLI responses.
+profiles. Each registers its own fixture folder and uses a local Pi RPC
+fixture to hold a Worker turn while it submits malformed report data.
+The report must reach the JSON parser and leave a rejected usage receipt.
+A bad summary file must fail before admission. The other cases test
+selection, wait bounds, an empty job command file, mkdir and receipt replay.
+
+The grader compares JSON field paths, exit status, output stream, exact
+error text and help-text digests. It normalizes the preview command name,
+fixture identifiers and the replay receipt's recorded time. The current
+run matched the shape, status, stream and error messages for all 23 cases.
+All three help bodies still differ. [Released](released-flags.json) ·
+[Native](native-flags.json) · [Comparison](flags.json)
 
 Build the existing `profile_journey` and `compare_contracts` tools. For each
 side create a separate root under the current worktree's `target/` directory

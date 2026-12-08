@@ -20,6 +20,7 @@
         ]
       },
       "errorCode": "notFound",
+      "errorMessage": "No AmpleFile Agent exists yet. Send a message to start one.",
       "exitCode": 3,
       "fields": {
         "data": [
@@ -49,6 +50,7 @@
         ]
       },
       "errorCode": "notFound",
+      "errorMessage": "No AmpleFile Agent exists yet. Send a message to start one.",
       "exitCode": 3,
       "fields": {
         "data": [
@@ -78,6 +80,7 @@
         ]
       },
       "errorCode": "notFound",
+      "errorMessage": "No AmpleFile Agent exists yet. Send a message to start one.",
       "exitCode": 3,
       "fields": {
         "data": [
@@ -104,6 +107,7 @@
         ]
       },
       "errorCode": "usage",
+      "errorMessage": "--timeout must be an integer between 1 and 2592000 seconds.",
       "exitCode": 2,
       "fields": {
         "data": [
@@ -130,6 +134,7 @@
         ]
       },
       "errorCode": "notFound",
+      "errorMessage": "--answer-file missing.txt: the file could not be read. Supply a readable UTF-8 file by its absolute path or relative to the calling directory.",
       "exitCode": 3,
       "fields": {
         "data": [
@@ -156,6 +161,7 @@
         ]
       },
       "errorCode": "notFound",
+      "errorMessage": "--question-file missing.txt: the file could not be read. Supply a readable UTF-8 file by its absolute path or relative to the calling directory.",
       "exitCode": 3,
       "fields": {
         "data": [
@@ -182,6 +188,7 @@
         ]
       },
       "errorCode": "usage",
+      "errorMessage": "--timeout must be an integer between 1 and 2592000 seconds.",
       "exitCode": 2,
       "fields": {
         "data": [
@@ -208,6 +215,7 @@
         ]
       },
       "errorCode": "usage",
+      "errorMessage": "--timeout must be an integer between 1 and 2592000 seconds.",
       "exitCode": 2,
       "fields": {
         "data": [
@@ -322,6 +330,7 @@
         ]
       },
       "errorCode": "usage",
+      "errorMessage": "Provide --to <folder-in-connected-folder>.\nRun 'amplefile help' for usage.",
       "exitCode": 2,
       "fields": {
         "data": [
@@ -360,6 +369,7 @@
           "string"
         ]
       },
+      "helpTextSha256": "240849fb74118242407790e82b234b360ace69b46a7d0e8abf2079f915566376",
       "ok": true,
       "stream": "stdout"
     },
@@ -392,6 +402,7 @@
           "null"
         ]
       },
+      "helpTextSha256": "dfbe4c2af1ca5a84e3c7d03a95ebe7c29801e345383fa995ab4463eadaaea1ce",
       "ok": true,
       "stream": "stdout"
     },
@@ -424,8 +435,36 @@
           "string"
         ]
       },
+      "helpTextSha256": "dfbe4c2af1ca5a84e3c7d03a95ebe7c29801e345383fa995ab4463eadaaea1ce",
       "ok": true,
       "stream": "stdout"
+    },
+    "jobs-start-empty-file": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "usage",
+      "errorMessage": "--command-file empty-command is empty.",
+      "exitCode": 2,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
     },
     "mkdir": {
       "command": "files.mkdir",
@@ -494,6 +533,7 @@
         ]
       },
       "errorCode": "conflict",
+      "errorMessage": "This act request id was already executed (files mkdir, ok at <receipt-time>), so it was not run again. 'amplefile receipts show --id 934ad4e3-2542-4d8c-82f9-6b25d62c36ff' shows its receipt; send the command with a new --request-id to run it again.",
       "exitCode": 5,
       "fields": {
         "data": [
@@ -635,6 +675,7 @@
         ]
       },
       "errorCode": "usage",
+      "errorMessage": "--summary-file blank.txt is empty.",
       "exitCode": 2,
       "fields": {
         "data": [
@@ -663,8 +704,9 @@
           "string"
         ]
       },
-      "errorCode": "conflict",
-      "exitCode": 5,
+      "errorCode": "usage",
+      "errorMessage": "--data @details.json: the file is not valid JSON.",
+      "exitCode": 2,
       "fields": {
         "data": [
           "null"
@@ -690,6 +732,7 @@
         ]
       },
       "errorCode": "notFound",
+      "errorMessage": "--summary-file missing.txt: the file could not be read. Supply a readable UTF-8 file by its absolute path or relative to the calling directory.",
       "exitCode": 3,
       "fields": {
         "data": [
