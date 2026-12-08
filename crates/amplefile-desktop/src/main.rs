@@ -61,6 +61,7 @@ mod recents;
 mod search;
 mod settings;
 mod shortcuts;
+mod sidebar;
 mod sidebar_chats;
 mod smart_search;
 #[cfg(target_os = "macos")]
