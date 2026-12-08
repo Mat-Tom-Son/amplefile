@@ -1339,7 +1339,7 @@ done
         "PATH",
         std::env::join_paths([bin.as_path(), Path::new("/usr/bin")]).unwrap(),
     );
-    let (_engine, window, _) = spawn_engine(command, &state, &home, &data)?;
+    let (_engine, window, cli) = spawn_engine(command, &state, &home, &data)?;
     let registration = window.register(Uuid::new_v4(), &folder, Surface::MainWindow)?;
     let folder_id = registration["id"].as_str().unwrap();
     let path = Path::new("example.txt");
@@ -1410,6 +1410,19 @@ done
     let worker = start_worker()?;
     assert_busy(restore().unwrap_err());
     assert_eq!(fs::read_to_string(&file)?, "Current text\n");
+    fs::write(folder.join("name.txt"), b"rename me during this turn")?;
+    let renamed = act(&cli, folder_id, FolderAct::Rename {
+        path: "name.txt".into(),
+        name: "cli-name.txt".into(),
+    })?;
+    assert!(renamed["safetyCheckpointId"].is_string());
+    let renamed = window.window_action(WindowAction::Rename {
+        path: folder.join("cli-name.txt"),
+        name: "window-name.txt".into(),
+    })?;
+    assert!(renamed["safetyCheckpointId"].is_string());
+    assert_eq!(fs::read(folder.join("window-name.txt"))?, b"rename me during this turn");
+    assert_eq!(window.get(worker)?.status, TurnStatus::Running);
     stop_worker(worker)?;
 
     let original = token(&restore()?);

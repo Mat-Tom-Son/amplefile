@@ -252,11 +252,9 @@ impl Server {
                     &id.to_string()
                 )?))
             })?,
-            FolderAct::Rename { path, name } => self.with_settled(f, || {
-                Ok(json!(amplefile_core::rename_entry(
-                    &self.root, f, &path, &name
-                )?))
-            })?,
+            FolderAct::Rename { path, name } => {
+                json!(amplefile_core::rename_entry(&self.root, f, &path, &name)?)
+            }
             FolderAct::Chats => json!({"conversations":amplefile_core::list_chats(root)?}),
         };
         if matches!(

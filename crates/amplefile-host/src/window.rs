@@ -391,15 +391,12 @@ impl Server {
                     .parent()
                     .ok_or_else(|| invalid("Choose a file or folder."))?;
                 if let Some(f) = self.window_scope(&reg, &entry.path, true)? {
-                    self.automations.while_folder_idle(&f.id, || {
-                        self.assert_settled(f)?;
-                        Ok(json!(amplefile_core::rename_entry(
-                            &self.root,
-                            f,
-                            relative(f, &entry.path)?,
-                            &name
-                        )?))
-                    })
+                    Ok(json!(amplefile_core::rename_entry(
+                        &self.root,
+                        f,
+                        relative(f, &entry.path)?,
+                        &name
+                    )?))
                 } else {
                     self.window_scope(&reg, &parent.join(&name), false)?;
                     let target = entry.move_into(parent, name.as_ref())?;
