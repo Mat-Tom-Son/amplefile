@@ -305,6 +305,15 @@ impl FileManager {
         let grid = self.mode == ViewMode::Icons;
         let [date_width, size_width, kind_width] = self.table_columns(window);
         let folder = file.kind == EntryKind::Folder;
+        let size = file.size_bytes.or_else(|| {
+            if folder
+                && let Some(item_info::Measurement::Ready(value)) = self.measurement(&file.path)
+            {
+                Some(value.bytes)
+            } else {
+                None
+            }
+        });
         let mut out = div()
             .id(("entry", i))
             .when(selected && self.tour.is_expected_folder(&file.path), |d| {
@@ -469,7 +478,7 @@ impl FileManager {
                 );
             }
             out = out.child(
-                caption(file.size_bytes.map(bytes).unwrap_or_else(|| "–".into()))
+                caption(size.map(bytes).unwrap_or_else(|| "–".into()))
                     .when(selected && focused, |d| {
                         d.text_color(gpui::rgb(crate::appearance::selection_text()))
                     })
@@ -542,7 +551,7 @@ impl FileManager {
         .properties(|node| {
             let mut detail = vec![kind_label_for_row];
             detail.extend(file.modified.map(date));
-            detail.extend(file.size_bytes.map(bytes));
+            detail.extend(size.map(bytes));
             if changed {
                 detail.push("Changed by the Worker".into());
             }
