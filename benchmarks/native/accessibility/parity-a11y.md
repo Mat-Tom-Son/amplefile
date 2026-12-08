@@ -58,7 +58,7 @@ Numeric IDs have the `FE-SET-` prefix.
 
 | IDs | Status | Evidence or remaining work |
 | --- | --- | --- |
-| 063 | Closed | The chooser walk finds the AmpleFile image by name and validates the different light and dark lockup pixels on the same window. |
+| 063 | Closed | The chooser walk finds the AmpleFile image by name, checks its exact 130×24 extents, and compares its pixels in light and dark mode on the same window. |
 | 069, 070, 074–076, 084, 085 | Closed | The chooser walk checks titles and dimensions, Select Folder, disabled acceptance, Hidden files, the empty listing, and the SaveFiles names and returned URIs. |
 | 072 | Partial | The chooser publishes the preview app ID as both X11 class fields before its first map. The Xvfb probe intercepts that map and verifies both fields. The icon still needs verification in X11 and Wayland window switchers. |
 | 081 | Closed | The chooser walk double-clicks another file through AT-SPI, observes the Save name change, and verifies the request stays open. |

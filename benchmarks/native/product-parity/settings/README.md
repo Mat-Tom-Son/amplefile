@@ -267,3 +267,10 @@ exercises the system, custom, replaced and current owner names without
 activating the configured service. This covers BE-PLAT-173. The File Manager
 copy is now covered by six more literals in the contract, with 206 exceptions
 remaining across Settings and the dialogs.
+
+The review walk selects Automation options in their list box, changes the
+pressed Connected Folder filter, and checks the visible action names through
+their pending states. It also retries Search and Image Providers reads while
+their existing rows stay displayed. The keyboard run submits the naming
+dialogs with Return and compares the whole window across Ctrl+T while Settings
+is open.

@@ -1632,11 +1632,13 @@ def ask_portal(options, title="Choose a File", method="OpenFile", parent="", bus
         except GLib.Error as error:
             result.append(error)
 
+    # A chooser may stay open during several keyboard and visual checks.
+    # Each completion still has its own short wait after the final action.
     bus.call(
         PICKER_BUS, PORTAL_PATH, PICKER_INTERFACE, method,
         GLib.Variant("(osssa{sv})", (
             PICKER_REQUEST, "org.example.ATWalk", parent, title, options,
-        )), None, Gio.DBusCallFlags.NONE, 20000, None, finished, None,
+        )), None, Gio.DBusCallFlags.NONE, 60000, None, finished, None,
     )
 
     def received():
@@ -1781,9 +1783,11 @@ def chooser(exe, folder, scratch):
             return True
 
         eventually("chooser follows the portal's light preference", lambda: painted_sidebar("f1f1f4"))
+        assert tuple(brand.queryComponent().getExtents(at.DESKTOP_COORDS))[2:] == (130, 24)
         light_logo = image_pixels(brand)
         appearance.change("org.freedesktop.appearance", "color-scheme", GLib.Variant("u", 1))
         eventually("the same open chooser repaints in dark mode", lambda: painted_sidebar("28282c"))
+        assert tuple(brand.queryComponent().getExtents(at.DESKTOP_COORDS))[2:] == (130, 24)
         dark_logo = image_pixels(brand)
         assert light_logo != dark_logo
         for logo, background in [(light_logo, "f1f1f4"), (dark_logo, "28282c")]:

@@ -256,6 +256,20 @@ fn submit(layer: &Entity<DialogLayer>, scope: &FocusHandle, w: &mut Window, cx: 
     }
 }
 
+pub(crate) fn submit_owned(owner: EntityId, w: &mut Window, cx: &mut App) {
+    let Some(layer) = layer(w, cx) else { return };
+    let Some(scope) = layer
+        .read(cx)
+        .stack
+        .last()
+        .filter(|entry| entry.dialog.owner == Some(owner))
+        .map(|entry| entry.focus.clone())
+    else {
+        return;
+    };
+    submit(&layer, &scope, w, cx);
+}
+
 pub fn active(w: &Window, cx: &App) -> bool {
     layer(w, cx).is_some_and(|layer| !layer.read(cx).stack.is_empty())
 }

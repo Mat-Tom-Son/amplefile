@@ -287,6 +287,22 @@ def agent_journey(app, win):
 
 
 def exercise_native():
+    def center_pixels():
+        return subprocess.check_output([
+            "magick", "import", "-window", "root", "-crop", "80x48+600+374", "rgb:-",
+        ])
+
+    def open_empty_folder_form():
+        file_view = center_pixels()
+
+        def opener():
+            if center_pixels() != file_view:
+                return True
+            click(596, 459)
+            return False
+
+        settle(opener, "New Folder did not open from the empty folder")
+
     prefs = prepare_standard_window()
     scratch = WORK / "Files"
     victim = scratch / "A Review Me"
@@ -305,17 +321,11 @@ def exercise_native():
         capture(win, "native-standard-path-entry")
         keys("Return")
         settle(lambda: "z-standard" in title(win), "Could not open an ordinary folder")
-        click(596, 455)
+        open_empty_folder_form()
         time.sleep(0.4)
         capture(win, "native-standard-new-folder")
-
-        def create_standard():
-            if (standard / "untitled folder").is_dir():
-                return True
-            click(825, 446)
-            return False
-
-        settle(create_standard, "Standard New Folder lacked its released default")
+        keys("Return")
+        settle((standard / "untitled folder").is_dir, "Return did not submit Standard New Folder")
         folder = command(
             "connected-folders", "register", "--path", str(scratch), "--request-id", str(uuid.uuid4()),
         )["data"]["connectedFolder"]["id"]
@@ -331,11 +341,6 @@ def exercise_native():
     try:
         capture(win, "native-file-icons")
         click(310, 135)
-
-        def center_pixels():
-            return subprocess.check_output([
-                "magick", "import", "-window", "root", "-crop", "80x48+600+374", "rgb:-",
-            ])
 
         file_view = center_pixels()
 
@@ -388,16 +393,16 @@ def exercise_native():
         time.sleep(0.5)
         capture(win, "native-modal-first")
         keys("Control_L+t")
-        keys("Control_L+comma")
         time.sleep(0.5)
-        capture(win, "native-modal-reopened")
+        capture(win, "native-modal-after-tab")
+        keys("Control_L+comma")
         assert len(windows()) == 1, "A repeated Settings request created a window"
-        def tab_strip(name):
+        def window_pixels(name):
             return subprocess.check_output([
-                "magick", WORK / f"{name}.png", "-crop", "900x39+0+39", "+repage", "rgb:-"
+                "magick", WORK / f"{name}.png", "-depth", "8", "rgb:-"
             ])
 
-        assert tab_strip("native-modal-first") == tab_strip("native-modal-reopened"), (
+        assert window_pixels("native-modal-first") == window_pixels("native-modal-after-tab"), (
             "The tab shortcut changed the file window behind Settings"
         )
         pages(win, "native")
@@ -446,13 +451,13 @@ def exercise_native():
         keys("Return")
         time.sleep(0.6)
         capture(win, "native-empty-folder")
-        click(596, 455)
+        open_empty_folder_form()
         time.sleep(0.4)
         capture(win, "native-new-folder")
         keys("Return")
         assert not list(inbox.iterdir()), "An empty New Folder form created a folder"
         keys("f", "i", "n", "a", "l")
-        click(804, 459)
+        keys("Return")
         settle(lambda: (inbox / "final").is_dir(), "New Folder did not create the entered name")
         print("New Folder rejected a blank name and created the entered name", flush=True)
         click(63, 242)
@@ -462,7 +467,7 @@ def exercise_native():
         time.sleep(.35)
         keys(*(["x"] * 81), delay=.012)
         capture(win, "native-new-connected-folder-limit")
-        click(813, 446)
+        keys("Return")
         settle(lambda: "x" * 80 in title(win), "The 80-character Connected Folder was not created")
         folders = command("connected-folders", "list")["data"]["connectedFolders"]
         assert any(item["name"] == "x" * 80 for item in folders), folders
