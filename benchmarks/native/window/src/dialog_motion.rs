@@ -1,7 +1,10 @@
 //! Observe the dialog edge and overlay in the rendered window, including the first frame.
 use super::*;
 
-fn watch(read: impl Fn() -> Result<Vec<u8>>, send: impl FnOnce() -> Result<()>) -> Result<Vec<(u128, Vec<u8>)>> {
+fn watch(
+    read: impl Fn() -> Result<Vec<u8>>,
+    send: impl FnOnce() -> Result<()>,
+) -> Result<Vec<(u128, Vec<u8>)>> {
     let mut frames = vec![(0, read()?)];
     let start = Instant::now();
     send()?;
@@ -34,7 +37,12 @@ fn summary(frames: &[(u128, Vec<u8>)]) -> Value {
     )
 }
 
-fn expect_entrance(frames: &[(u128, Vec<u8>)], dialog: &str, mode: &str, reduced: bool) -> Result<()> {
+fn expect_entrance(
+    frames: &[(u128, Vec<u8>)],
+    dialog: &str,
+    mode: &str,
+    reduced: bool,
+) -> Result<()> {
     if (reduced && frames.len() != 2) || (!reduced && frames.len() < 3) {
         return Err(format!(
             "Unexpected {dialog} entrance in {mode}, reduced={reduced}: {}",
@@ -69,10 +77,7 @@ fn chat_dialogs(d: &Display, id: u32, log: &Path, mode: &str, reduced: bool) -> 
         },
         "saved exact replacement chat title",
     )?;
-    wait(
-        || Ok(backdrop()? == rename[0].1),
-        "dismissed rename",
-    )?;
+    wait(|| Ok(backdrop()? == rename[0].1), "dismissed rename")?;
     let (x, y) = menu("New title", "Delete Chat")?;
     let delete = watch(backdrop, || d.click(id, x, y))?;
     expect_entrance(&delete, "Delete Chat", mode, reduced)?;

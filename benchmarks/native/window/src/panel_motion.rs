@@ -28,7 +28,15 @@ fn trial(d: &Display, binary: &Path, reduced: bool) -> Result<Value> {
     let (x, y, _, _) = d.control_bounds(id, "page tab", "Info")?;
     let history = d.control_bounds(id, "page tab", "History")?;
     let distance = history.0 - x;
-    let thumb = || d.color_x(id, x, y + 3, (distance + history.2) as u16, [0x4c, 0x47, 0x47]);
+    let thumb = || {
+        d.color_x(
+            id,
+            x,
+            y + 3,
+            (distance + history.2) as u16,
+            [0x4c, 0x47, 0x47],
+        )
+    };
     wait(
         || Ok(thumb()?.is_some_and(|x| x < 60)),
         "Info thumb painted",

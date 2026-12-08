@@ -163,7 +163,10 @@ fn control(operation: &str, role: &str, name: &str) -> Result<String> {
         .args([operation, role, name])
         .output()?;
     if !output.status.success() {
-        return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned().into());
+        return Err(String::from_utf8_lossy(&output.stderr)
+            .trim()
+            .to_owned()
+            .into());
     }
     Ok(String::from_utf8(output.stdout)?)
 }

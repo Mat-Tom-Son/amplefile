@@ -1,6 +1,6 @@
-use crate::appearance::theme::Color;
 use super::*;
 use crate::appearance::rgb;
+use crate::appearance::theme::Color;
 use crate::controls::Button;
 use gpui::{Div, div};
 #[derive(Default, Clone, serde::Serialize, serde::Deserialize)]
