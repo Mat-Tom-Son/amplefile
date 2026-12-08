@@ -1283,7 +1283,7 @@ impl FileManager {
                                 gpui_component::menu::PopupMenuItem::new("Delete Chat").on_click(
                                     move |_, w, cx| {
                                         let _ = view.update(cx, |this, cx| {
-                                            this.confirm_agent_chat_delete(&chat, w, cx);
+                                            this.delete_agent_chat(chat.id.clone(), w, cx);
                                         });
                                     },
                                 ),

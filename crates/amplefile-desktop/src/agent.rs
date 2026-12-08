@@ -221,28 +221,7 @@ impl FileManager {
         .detach()
     }
 
-    pub(super) fn confirm_agent_chat_delete(
-        &self,
-        chat: &amplefile_core::ChatSummary,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let title = format!("Delete “{}”?", chat.title);
-        let id = chat.id.clone();
-        let view = cx.weak_entity();
-        crate::dialog::FileDialog::new(title, || "Move this Chat to Recently Deleted")
-            .confirm(
-                "Delete",
-                gpui_component::button::ButtonVariant::Danger,
-                move |w, cx| {
-                    let _ = view.update(cx, |view, cx| view.delete_agent_chat(id.clone(), w, cx));
-                    true
-                },
-            )
-            .show(w, cx);
-    }
-
-    fn delete_agent_chat(&mut self, chat: String, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn delete_agent_chat(&mut self, chat: String, w: &mut Window, cx: &mut Context<Self>) {
         let state = self.state.clone();
         let id = chat.clone();
         let work = cx.background_executor().spawn(async move {
