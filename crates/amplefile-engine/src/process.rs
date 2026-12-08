@@ -598,7 +598,7 @@ pub(crate) fn run(
     record: &TurnRecord,
     program: &Path,
     cancel: &Arc<AtomicBool>,
-    before: Option<&str>,
+    before: Option<&amplefile_core::TurnCheckpointCoverage>,
 ) -> io::Result<()> {
     if cancel.load(Ordering::Acquire) {
         return Err(io::Error::new(

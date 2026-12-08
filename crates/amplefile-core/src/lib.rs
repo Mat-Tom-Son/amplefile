@@ -44,8 +44,8 @@ pub use folder::path_reserved as is_reserved_path;
 pub use registry::assert_plain_path;
 
 pub use checkpoint::{
-    TurnFileChanges, checkpoint_changed_files, checkpoint_created_files, finish_turn_checkpoint,
-    start_turn_checkpoint,
+    TurnCheckpointCoverage, TurnFileChanges, checkpoint_changed_files, checkpoint_created_files,
+    finish_turn_checkpoint, start_turn_checkpoint, start_turn_checkpoint_with_coverage,
 };
 
 pub use checkpoint::{

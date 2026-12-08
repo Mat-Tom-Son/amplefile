@@ -237,6 +237,7 @@ struct Inner {
     chat_reasoning: Mutex<HashMap<choices::ChatReasoningKey, String>>,
     automation_observer: Mutex<Option<automations::provenance::Observer>>,
     graph: Mutex<requests::Graph>,
+    parent_handle_salt: Uuid,
     jobs: jobs::Jobs,
     worktrees: worktrees::Worktrees,
     programs: HashMap<Harness, PathBuf>,
@@ -312,6 +313,7 @@ impl Engine {
                 image_keys: Mutex::default(),
                 computer: amplefile_computer::ComputerControl::for_profile(&store.base),
                 graph,
+                parent_handle_salt: Uuid::new_v4(),
                 jobs,
                 worktrees,
                 store,
@@ -601,13 +603,13 @@ impl Engine {
                     &accepted,
                     &binary,
                     &cancelled,
-                    history.as_ref().map(|(_, checkpoint)| checkpoint.as_str()),
+                    history.as_ref().map(|(_, checkpoint)| checkpoint),
                 );
                 if let Some((folder, before)) = history {
                     match amplefile_core::finish_turn_checkpoint(
                         &engine.inner.store.base,
                         &folder,
-                        &before,
+                        &before.checkpoint_id,
                     ) {
                         Ok(changes) => {
                             engine.update(id, true, |turn| turn.file_changes = Some(changes))?
