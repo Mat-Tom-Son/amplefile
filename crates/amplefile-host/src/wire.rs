@@ -12,6 +12,8 @@ pub const VERSION: u8 = 1;
 pub struct Request {
     pub version: u8,
     pub token: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<Uuid>,
     pub command: Command,
 }
 #[derive(Serialize, Deserialize)]

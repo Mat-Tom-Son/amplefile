@@ -71,7 +71,10 @@ use wire::{Command, Request, Response};
 
 fn spawn_engine(mut command: Process, binary: &Path) -> io::Result<()> {
     let mut child = command.spawn().map_err(|error| {
-        io::Error::new(error.kind(), format!("Could not start {}: {error}", binary.display()))
+        io::Error::new(
+            error.kind(),
+            format!("Could not start {}: {error}", binary.display()),
+        )
     })?;
     thread::spawn(move || {
         let _ = child.wait();
@@ -94,17 +97,19 @@ fn start_desktop_engine(mut command: Process, binary: PathBuf, root: PathBuf) ->
         }
     }
     let starting = Starting;
-    thread::Builder::new().name("AmpleFile Engine startup".into()).spawn(move || {
-        let _starting = starting;
-        if HostClient::connect(&root).is_err() {
-            login_environment::apply(&mut command);
-            if let Err(error) = spawn_engine(command, &binary)
-                .and_then(|()| HostClient::wait_for_engine(&root).map(|_| ()))
-            {
-                eprintln!("Could not start the AmpleFile Engine: {error}");
+    thread::Builder::new()
+        .name("AmpleFile Engine startup".into())
+        .spawn(move || {
+            let _starting = starting;
+            if HostClient::connect(&root).is_err() {
+                login_environment::apply(&mut command);
+                if let Err(error) = spawn_engine(command, &binary)
+                    .and_then(|()| HostClient::wait_for_engine(&root).map(|_| ()))
+                {
+                    eprintln!("Could not start the AmpleFile Engine: {error}");
+                }
             }
-        }
-    })?;
+        })?;
     Ok(())
 }
 
@@ -121,7 +126,12 @@ impl std::fmt::Display for CliTransportTimeout {
 
 impl std::error::Error for CliTransportTimeout {}
 
-fn cli_transport_error(error: io::Error, timeout: Duration, receipt: Option<Uuid>) -> io::Error {
+fn cli_transport_error(
+    error: io::Error,
+    timeout: Duration,
+    request_id: Uuid,
+    receipt: Option<Uuid>,
+) -> io::Error {
     let timeout_ms = timeout.as_millis();
     let hint = |id| format!("'amplefile-native receipts show --id {id}' tells whether it ran.");
     match (error.kind(), receipt) {
@@ -144,7 +154,7 @@ fn cli_transport_error(error: io::Error, timeout: Duration, receipt: Option<Uuid
         (io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut, None) => io::Error::new(
             io::ErrorKind::TimedOut,
             CliTransportTimeout(format!(
-                "AmpleFile did not answer within {timeout_ms} ms. Open AmpleFile and check for a dialog, then try again."
+                "AmpleFile did not answer CLI request {request_id} within {timeout_ms} ms. Open AmpleFile and check for a dialog, then try again."
             )),
         ),
         _ => error,
@@ -290,19 +300,26 @@ impl HostClient {
         }
         stream.set_write_timeout(Some(IO_TIMEOUT))?;
         let receipt = command.cli_receipt_id();
+        let request_id = self
+            .cli_timeout
+            .map(|_| receipt.unwrap_or_else(Uuid::new_v4));
         wire::write(
             &mut stream,
             &Request {
                 version: wire::VERSION,
                 token: self.token.clone(),
+                request_id,
                 command,
             },
         )?;
-        let response =
-            wire::read::<Response>(&mut stream).map_err(|error| match self.cli_timeout {
-                Some(timeout) => cli_transport_error(error, timeout, receipt),
+        let response = wire::read::<Response>(&mut stream).map_err(|error| {
+            match self.cli_timeout.zip(request_id) {
+                Some((timeout, request_id)) => {
+                    cli_transport_error(error, timeout, request_id, receipt)
+                }
                 None => error,
-            })?;
+            }
+        })?;
         if matches!(response, Response::ValueWithReceiptWarning(_))
             && let Some(handler) = self.receipt_warning
         {
@@ -1170,4 +1187,43 @@ fn serve_with_owner(root: &Path, desktop_lease: Option<Arc<fs::File>>) -> io::Re
     drop(lock);
     drop(desktop_lease);
     accepted
+}
+
+#[cfg(test)]
+mod transport_tests {
+    use super::*;
+
+    #[test]
+    fn non_act_timeout_reports_the_id_sent_to_the_engine() -> io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let state = state_directory(root.path())?;
+        private_directory(&state)?;
+        let (endpoint, listener) = Endpoint::listen(&state)?;
+        endpoint.publish(&state)?;
+        publish_token(&state, "cli-session")?;
+        let (release, hold) = std::sync::mpsc::channel::<()>();
+        let request = thread::spawn(move || -> io::Result<Uuid> {
+            let (mut stream, _) = listener.accept()?;
+            let request: Request = wire::read(&mut stream)?;
+            assert!(matches!(request.command, Command::Ping));
+            let _ = hold.recv();
+            request
+                .request_id
+                .ok_or_else(|| io::Error::other("Missing request id."))
+        });
+        let error = HostClient::connect_cli_with_timeout(root.path(), Duration::from_millis(100))
+            .err()
+            .expect("The server did not respond.");
+        drop(release);
+        let id = request.join().expect("The test server panicked.")?;
+        endpoint.remove(&state);
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "AmpleFile did not answer CLI request {id} within 100 ms. Open AmpleFile and check for a dialog, then try again."
+            )
+        );
+        Ok(())
+    }
 }

@@ -62,6 +62,7 @@ impl HostClient {
             &mut stream,
             &Request {
                 version: wire::VERSION,
+                request_id: None,
                 token: client.token,
                 command: Command::SubmitAgentDraft { id },
             },
