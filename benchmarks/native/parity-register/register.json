@@ -10055,8 +10055,12 @@
       },
       "closeWhen": "An act marks a Connected Folder item ignored and writes {version:1, patterns:[...]} to the folder's ignore.json.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "d25a6a92",
+        "note": "Domain parity, fourth pass"
+      }
     },
     {
       "id": "BE-DOM-037",
@@ -10336,8 +10340,12 @@
       },
       "closeWhen": "Moving a folder with an oversized file from a Connected Folder to another disk leaves a Recently Deleted entry for the original and names it in the answer.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "d25a6a92",
+        "note": "Domain parity, fourth pass"
+      }
     },
     {
       "id": "BE-DOM-066",
@@ -10422,8 +10430,12 @@
       },
       "closeWhen": "A turn in a folder with a file over 100 MiB shows the oversized-skip status, and a forced capture failure shows the warning in the Chat.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "d25a6a92",
+        "note": "Domain parity, fourth pass"
+      }
     },
     {
       "id": "BE-DOM-069",
@@ -10447,8 +10459,12 @@
       },
       "closeWhen": "A restore writes no new entries in the Connected Folder other than the restored items, or the product docs record the in-folder stage as intended.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "d25a6a92",
+        "note": "Domain parity, fourth pass"
+      }
     },
     {
       "id": "BE-DOM-070",
@@ -10681,8 +10697,12 @@
       },
       "closeWhen": "my-chats ranks by words and meaning over all Agent Chats from an index that is updated after Agent turns.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "d25a6a92",
+        "note": "Domain parity, fourth pass"
+      }
     },
     {
       "id": "BE-DOM-078",
@@ -21544,8 +21564,12 @@
       },
       "closeWhen": "The Rust messages name the field and match 0.4.1.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "d25a6a92",
+        "note": "Domain parity, fourth pass"
+      }
     },
     {
       "id": "BE-DOM-021",
@@ -21569,8 +21593,12 @@
       },
       "closeWhen": "Each refusal returns the 0.4.1 text, with newer-version kept apart from malformed.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "d25a6a92",
+        "note": "Domain parity, fourth pass"
+      }
     },
     {
       "id": "BE-DOM-022",
@@ -21595,8 +21623,12 @@
       },
       "closeWhen": "The Rust matcher gives the 0.4.1 answer for '/build', 'a[1].txt' and a 501st pattern.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "d25a6a92",
+        "note": "Domain parity, fourth pass"
+      }
     },
     {
       "id": "BE-DOM-023",
@@ -22233,8 +22265,12 @@
       },
       "closeWhen": "Moving a file with two hard links to another disk removes the original as 0.4.1 does (or the difference is documented).",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "d25a6a92",
+        "note": "Domain parity, fourth pass"
+      }
     },
     {
       "id": "BE-DOM-061",
@@ -22390,8 +22426,12 @@
       },
       "closeWhen": "Undo returns the specific refusal (with kept paths) and its History row reads 'Before undoing the Worker’s changes'.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "d25a6a92",
+        "note": "Domain parity, fourth pass"
+      }
     },
     {
       "id": "BE-DOM-087",
@@ -22502,8 +22542,12 @@
       },
       "closeWhen": "A text .log containing sparse NUL bytes returns its matching lines.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "d25a6a92",
+        "note": "Domain parity, fourth pass"
+      }
     },
     {
       "id": "BE-DOM-091",
@@ -22743,8 +22787,12 @@
       },
       "closeWhen": "An index stopped at 50,000 files reports that bound in coverage.walk.stoppedBy.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "d25a6a92",
+        "note": "Domain parity, fourth pass"
+      }
     },
     {
       "id": "BE-DOM-100",
@@ -22817,8 +22865,12 @@
       },
       "closeWhen": "The disabled reason matches 0.4.1's wording.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "d25a6a92",
+        "note": "Domain parity, fourth pass"
+      }
     },
     {
       "id": "BE-DOM-127",
