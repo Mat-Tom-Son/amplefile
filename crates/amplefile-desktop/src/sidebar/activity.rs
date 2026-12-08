@@ -1,4 +1,5 @@
 use super::*;
+use crate::appearance::theme::{SIDEBAR_UNREAD_REPLY_DOT, SIDEBAR_WORKING_DOT};
 use gpui::{Animation, AnimationExt, AnyElement, rgb};
 use std::time::Duration;
 
@@ -18,8 +19,8 @@ impl Activity {
 
     pub(super) fn dot(self, folder: usize) -> AnyElement {
         let color = match self {
-            Self::NewReply => 0x318568,
-            Self::Working => 0x5794bd,
+            Self::NewReply => SIDEBAR_UNREAD_REPLY_DOT,
+            Self::Working => SIDEBAR_WORKING_DOT,
         };
         let dot = div().size(px(6.)).rounded_full().bg(rgb(color));
         let indicator = row()
