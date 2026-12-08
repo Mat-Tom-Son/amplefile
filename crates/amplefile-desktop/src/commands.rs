@@ -323,12 +323,6 @@ fn entry_menu(
         .iter()
         .any(|f| paths.binary_search(&f.root).is_ok());
     let connected = state.special.is_none() && state.folder.is_some();
-    let can_attach = connected
-        && (if several {
-            rows().all(|row| row.kind == EntryKind::File)
-        } else {
-            file
-        });
     let path = entry.path;
     let action = |label: String, act: EntryAction| {
         let paths = paths.clone();
@@ -344,9 +338,6 @@ fn entry_menu(
 
     use EntryAction::*;
     if several {
-        if can_attach {
-            menu = add(menu, "Attach to Chat", Attach);
-        }
         menu = add(menu, "Copy Paths", CopyPaths);
     } else {
         if folder || link_is_folder == Some(true) {
@@ -399,9 +390,6 @@ fn entry_menu(
         }
     }
     if !several {
-        if can_attach {
-            menu = add(menu, "Attach to Chat", Attach);
-        }
         if file && state.version_history_folder(&path).is_some() {
             menu = add(menu, "Version History", VersionHistory);
         }
@@ -411,7 +399,6 @@ fn entry_menu(
                 if can_paste {
                     menu = add(menu, "Paste Here", Paste);
                 }
-                menu = add(menu, "Add Files Here…", AddFiles);
             }
             menu = add(menu, "Refresh", RefreshFolder);
             if !locked && state.special.is_none() {
@@ -456,11 +443,9 @@ enum EntryAction {
     Duplicate,
     Compress,
     Extract,
-    Attach,
     VersionHistory,
     NewFolder,
     Paste,
-    AddFiles,
     RefreshFolder,
     Connect,
     Rename,
@@ -493,14 +478,9 @@ impl FileManager {
             Duplicate => self.duplicate(paths, w, cx),
             Compress => self.window_action(amplefile_host::WindowAction::Compress { paths }, w, cx),
             Extract => self.extract(target, w, cx),
-            Attach => {
-                self.panel = true;
-                self.drop_worker_files(paths, cx);
-            }
             VersionHistory => self.open_version_history(&target, w, cx),
             NewFolder => self.name(file_actions::NameAction::Create { parent: target }, w, cx),
             Paste => self.paste_into(target, false, w, cx),
-            AddFiles => self.pick_files_for_folder(target, w, cx),
             RefreshFolder => self.load(w, cx),
             Connect => self.connect_at(target, w, cx),
             Rename => self.name(file_actions::NameAction::Rename(target), w, cx),

@@ -128,34 +128,6 @@ impl FileManager {
             cx,
         )
     }
-    pub(super) fn pick_files_for_folder(
-        &mut self,
-        destination: PathBuf,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let prompt = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: true,
-            prompt: Some("Add".into()),
-        });
-        cx.spawn_in(w, async move |this, w| match prompt.await {
-            Ok(Ok(Some(paths))) => {
-                let _ = this.update_in(w, |this, w, cx| {
-                    this.review_transfer(paths, destination, false, w, cx);
-                });
-            }
-            Ok(Err(error)) => {
-                let _ = this.update(w, |this, cx| {
-                    this.error = Some(error.to_string());
-                    cx.notify();
-                });
-            }
-            _ => {}
-        })
-        .detach();
-    }
     pub fn extract(&mut self, path: PathBuf, w: &Window, cx: &mut Context<Self>) {
         self.review_placement(Placement::Extract(path), w, cx)
     }
