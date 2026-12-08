@@ -127,7 +127,8 @@ deletes. The Host suite passed its row-receipt, delete and restore checks.
 | BE-ENG-113 | Partial | The Engine4 Pi fixture records one picture step. Live Claude Code and ACP picture step rendering remains unqualified. |
 | BE-ENG-121 | Partial | Some Computer Control results have prose. Root lists, text reads and full action formatting still differ. |
 | BE-DOM-012 | Closed at the domain boundary | The compatibility suite covers the released written-path reconnect, a fresh path-derived identity, migration of an existing preview checkpoint, a move through the migrated registration, and protection of its physical ancestor. |
-| BE-DOM-041, BE-DOM-050 | Partial | Cut still journals the batch. Per-item departure receipts and exclusions for plain copies and Trash reads remain. |
+| BE-DOM-041 | Per-item receipts | The Host Cut fixture checks three separate departures including an error for the original the filesystem refused to release. |
+| BE-DOM-050 | Partial | Window dispatch still admits a batch act for plain copies and Trash reads. |
 | BE-DOM-044 | Partial | The fixture exercises claims, occupied names and crash cleanup. No actual NFS mount was available, and the fallback deliberately limits itself to Linux NFS. |
 | BE-DOM-049 | Partial | Per-row receipts exist. A shared pre-delete restore point for the selection remains. |
 | BE-DOM-055 | Partial | `db781993`, `d94d59f0`. The Host suite checks operation-specific refusals during a Worker turn. Job and Automation refusals still need the kernel's individual blocker text. |

@@ -1,6 +1,6 @@
 //! Interactive file-manager actions. Sources and destinations retain their own
 //! Connected Folder ownership independently of which tab happens to be frontmost.
-use crate::Server;
+use crate::{Server, Surface};
 use amplefile_core::{ConnectedFolder, EntryKind, Registry};
 use amplefile_platform::{Entry, system_trash};
 use serde::{Deserialize, Serialize};
@@ -165,6 +165,46 @@ fn selection(paths: &[PathBuf]) -> io::Result<Vec<Entry>> {
     }
     Ok(entries)
 }
+struct TransferReceipts<'a> {
+    host: &'a Server,
+    active: std::collections::HashMap<uuid::Uuid, &'static str>,
+}
+
+impl amplefile_core::DepartureJournal for TransferReceipts<'_> {
+    fn begin(&mut self, _: &Path, from: Option<&str>, _: Option<&str>) -> io::Result<String> {
+        let id = uuid::Uuid::new_v4();
+        let name = if from.is_some() {
+            "files.delete"
+        } else {
+            "files.move"
+        };
+        self.host
+            .ledger
+            .lock()
+            .map_err(|_| io::Error::other("Receipt journal unavailable"))?
+            .admit(id, name, Surface::MainWindow.label(), None, |_| true, None)?;
+        self.active.insert(id, name);
+        Ok(id.to_string())
+    }
+
+    fn finish(&mut self, receipt: &str, result: io::Result<Value>) -> io::Result<()> {
+        let id: uuid::Uuid = receipt.parse().map_err(io::Error::other)?;
+        let name = self
+            .active
+            .remove(&id)
+            .ok_or_else(|| io::Error::other("Missing departure receipt"))?;
+        let (error, data) = match result {
+            Ok(data) => (None, data),
+            Err(error) => (Some("unavailable"), json!({"detail": error.to_string()})),
+        };
+        self.host
+            .ledger
+            .lock()
+            .map_err(|_| io::Error::other("Receipt journal unavailable"))?
+            .end(id, name, Surface::MainWindow.label(), error, Some(&data))
+    }
+}
+
 impl Server {
     fn delete_connected_folder_row(
         &self,
@@ -275,12 +315,17 @@ impl Server {
     ) -> io::Result<Value> {
         let id = receipt.to_string();
         let answer = if let Some(progress) = progress {
-            amplefile_core::execute_transfer_with_progress(
+            let mut departures = TransferReceipts {
+                host: self,
+                active: Default::default(),
+            };
+            amplefile_core::execute_receipted_transfer(
                 &self.root,
                 review,
                 policy,
                 &id,
                 progress,
+                &mut departures,
                 system_trash::dispose_replaced,
             )
         } else {

@@ -163,7 +163,7 @@ impl Ledger {
         Ok(())
     }
 
-    fn admit(
+    pub(super) fn admit(
         &mut self,
         id: Uuid,
         name: &str,

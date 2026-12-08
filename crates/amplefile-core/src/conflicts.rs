@@ -95,6 +95,12 @@ pub struct TransferAnswer {
     pub partial: bool,
 }
 
+/// The Host journals each original released across a place boundary.
+pub trait DepartureJournal {
+    fn begin(&mut self, source: &Path, from: Option<&str>, to: Option<&str>) -> io::Result<String>;
+    fn finish(&mut self, receipt: &str, result: io::Result<Value>) -> io::Result<()>;
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 struct Pin {
     device: u64,
@@ -387,6 +393,35 @@ struct Unit {
     target_tree: Option<Vec<u8>>,
 }
 impl Unit {
+    fn crosses_places(&self) -> bool {
+        self.source_owner != self.target_owner
+    }
+
+    fn begin_departure(
+        &self,
+        journal: &mut Option<&mut dyn DepartureJournal>,
+    ) -> io::Result<Option<String>> {
+        if let Some(journal) = journal.as_deref_mut()
+            && self.crosses_places()
+        {
+            return journal
+                .begin(
+                    &self.source,
+                    self.source_owner.as_deref(),
+                    self.target_owner.as_deref(),
+                )
+                .map(Some);
+        }
+        Ok(None)
+    }
+
+    fn departure_data(&self) -> Value {
+        json!({
+            "connectedFolderId": self.source_owner.as_ref().or(self.target_owner.as_ref()),
+            "path": self.source,
+        })
+    }
+
     fn release_after_copy(&self) -> bool {
         !self.same_mount && self.source_owner.is_some() && self.source_owner != self.target_owner
     }
@@ -542,6 +577,8 @@ struct Staged {
     moved: Option<transfer::Transfer>,
     deferred_departure: Option<Vec<u8>>,
     released: bool,
+    departure_receipt: Option<String>,
+    departure_result: Option<Value>,
     placed: bool,
     journal: Option<Note>,
     landed: Option<PathBuf>,
@@ -662,6 +699,8 @@ impl Staged {
             moved,
             deferred_departure,
             released: false,
+            departure_receipt: None,
+            departure_result: None,
             placed: false,
             journal,
             landed: None,
@@ -831,8 +870,13 @@ impl Staged {
         }
         fs::fsync(&dest.dir)?;
         if let Some(source_stamp) = &self.deferred_departure {
-            let departure =
-                self.release_connected_source(state, reg, receipt, &written, source_stamp);
+            let departure = self.release_connected_source(
+                state,
+                reg,
+                self.departure_receipt.as_deref().unwrap_or(receipt),
+                &written,
+                source_stamp,
+            );
             let movement = json!({"from": self.unit.source, "to": written});
             match departure {
                 Ok(removed) => {
@@ -850,6 +894,10 @@ impl Staged {
                     }
                     if removed.deleted {
                         self.released = true;
+                        let mut data = self.unit.departure_data();
+                        data["safetyCheckpointId"] = json!(removed.safety_checkpoint_id);
+                        data["recovery"] = removed.recovery;
+                        self.departure_result = Some(data);
                         answer.moves.push(movement);
                     } else if recovery["sourceRemoval"] == "partial" {
                         answer.partial = true;
@@ -1178,6 +1226,62 @@ fn execute(
     receipt: &str,
     generated: Option<&str>,
     progress: Option<&FileOperation>,
+    dispose_plain: impl FnMut(&Path, u64, u64) -> io::Result<String>,
+) -> io::Result<TransferAnswer> {
+    execute_transfer_plan(
+        state,
+        review,
+        policy,
+        Execution {
+            receipt,
+            generated,
+            progress,
+            departures: None,
+        },
+        dispose_plain,
+    )
+}
+
+pub fn execute_receipted_transfer(
+    state: &Path,
+    review: &TransferReview,
+    policy: &ConflictPolicy,
+    receipt: &str,
+    progress: &FileOperation,
+    departures: &mut dyn DepartureJournal,
+    dispose_plain: impl FnMut(&Path, u64, u64) -> io::Result<String>,
+) -> io::Result<TransferAnswer> {
+    execute_transfer_plan(
+        state,
+        review,
+        policy,
+        Execution {
+            receipt,
+            generated: None,
+            progress: Some(progress),
+            departures: Some(departures),
+        },
+        dispose_plain,
+    )
+}
+
+struct Execution<'a> {
+    receipt: &'a str,
+    generated: Option<&'a str>,
+    progress: Option<&'a FileOperation>,
+    departures: Option<&'a mut dyn DepartureJournal>,
+}
+
+fn execute_transfer_plan(
+    state: &Path,
+    review: &TransferReview,
+    policy: &ConflictPolicy,
+    Execution {
+        receipt,
+        generated,
+        progress,
+        mut departures,
+    }: Execution<'_>,
     mut dispose_plain: impl FnMut(&Path, u64, u64) -> io::Result<String>,
 ) -> io::Result<TransferAnswer> {
     let lease = root_dir(state)?;
@@ -1245,8 +1349,10 @@ fn execute(
     if cut && units.iter().all(|u| u.existing.is_none() && u.same_mount) {
         let mut arrivals = Vec::new();
         for (index, u) in units.iter().enumerate() {
+            let mut child = None;
             let result = (|| -> io::Result<PathBuf> {
                 begin_unit(progress, index, &u.source)?;
+                child = u.begin_departure(&mut departures)?;
                 let source = Endpoint::new(state, &reg, &u.source, true)?;
                 let to = Endpoint::new(state, &reg, &u.target, false)?;
                 source.check()?;
@@ -1285,10 +1391,24 @@ fn execute(
                 }
                 Err(invalid("The destination kept changing."))
             })();
-            if let Err(e) = result {
+            let result =
+                result.map(|_| {
+                    let mut data = u.departure_data();
+                    if let Some(point) = answer.restore_points.iter().find(|point| {
+                        point["connectedFolderId"].as_str() == u.source_owner.as_deref()
+                    }) {
+                        data["safetyCheckpointId"] = point["checkpointId"].clone();
+                    }
+                    data
+                });
+            if let Err(e) = finish_departure(&mut departures, child.as_deref(), result) {
                 answer.partial = true;
-                answer.failed = Some(json!({"path":u.source,"error":e.to_string()}));
-                break;
+                answer
+                    .failed
+                    .get_or_insert_with(|| json!({"path":u.source,"error":e.to_string()}));
+                if child.is_none() || progress.is_some_and(|progress| progress.status().stopping) {
+                    break;
+                }
             }
         }
         finish_direct_move(state, &reg, &arrivals, merged, progress, &mut answer);
@@ -1297,21 +1417,31 @@ fn execute(
     let mut staged = Vec::new();
     for (index, unit) in units.into_iter().enumerate() {
         let path = unit.source.clone();
+        let mut child = None;
         let ready = begin_unit(progress, index, &path).and_then(|()| {
+            if cut {
+                child = unit.begin_departure(&mut departures)?;
+            }
             Staged::make(
                 state,
                 &reg,
                 unit,
                 cut,
-                receipt,
+                child.as_deref().unwrap_or(receipt),
                 generated.is_some(),
                 progress,
             )
         });
         match ready {
-            Ok(v) => staged.push(v),
+            Ok(mut v) => {
+                v.departure_receipt = child;
+                staged.push(v);
+            }
             Err(e) => {
-                answer.failed = Some(json!({"path":path,"error":e.to_string()}));
+                let result = finish_departure(&mut departures, child.as_deref(), Err(e));
+                if let Err(e) = result {
+                    answer.failed = Some(json!({"path":path,"error":e.to_string()}));
+                }
                 break;
             }
         }
@@ -1329,8 +1459,47 @@ fn execute(
         answer.partial = true;
         answer.failed = Some(json!({"error":e.to_string()}));
     }
+    for item in &mut staged {
+        let Some(child) = &item.departure_receipt else {
+            continue;
+        };
+        let result = if let Some(data) = item.departure_result.take() {
+            Ok(data)
+        } else if item.placed && item.moved.as_ref().is_some_and(|m| m.original_removed) {
+            Ok(item.unit.departure_data())
+        } else {
+            let reason = answer
+                .failed
+                .as_ref()
+                .and_then(|failed| failed["error"].as_str())
+                .or_else(|| item.moved.as_ref().and_then(|m| m.note.as_deref()))
+                .unwrap_or("The original could not be moved.");
+            Err(io::Error::other(reason))
+        };
+        if let Err(error) = finish_departure(&mut departures, Some(child), result) {
+            answer.partial = true;
+            answer
+                .failed
+                .get_or_insert_with(|| json!({"path":item.unit.source,"error":error.to_string()}));
+        }
+    }
     finish_arrivals(state, &reg, &staged_arrivals(&staged), &mut answer);
     Ok(answer)
+}
+
+fn finish_departure(
+    journal: &mut Option<&mut dyn DepartureJournal>,
+    receipt: Option<&str>,
+    result: io::Result<Value>,
+) -> io::Result<()> {
+    if let (Some(journal), Some(receipt)) = (journal.as_deref_mut(), receipt) {
+        let recorded = result
+            .as_ref()
+            .map(Clone::clone)
+            .map_err(|error| io::Error::new(error.kind(), error.to_string()));
+        journal.finish(receipt, recorded)?;
+    }
+    result.map(|_| ())
 }
 
 fn finish_direct_move(

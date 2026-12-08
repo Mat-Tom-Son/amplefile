@@ -2708,3 +2708,75 @@ done
     assert!(session.child.wait()?.success());
     Ok(())
 }
+
+#[test]
+fn a_cut_out_of_a_connected_folder_receipts_each_departure_and_refusal() -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = tempfile::tempdir()?;
+    let profile = scratch.path().join("profile");
+    let home = scratch.path().join("home");
+    let project = home.join("Project");
+    let locked = project.join("Locked");
+    let target = home.join("Target");
+    fs::create_dir_all(&locked)?;
+    fs::create_dir(&target)?;
+    let folder = amplefile_core::Registry::connect(&profile, &project)?;
+    let paths = [
+        project.join("first"),
+        locked.join("retained"),
+        project.join("last"),
+    ];
+    for path in &paths {
+        fs::write(path, path.file_name().unwrap().as_encoded_bytes())?;
+    }
+    let (_session, window, _) = start(&profile, &home, &home.join("data"))?;
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o500))?;
+    let cut = window.window_action(WindowAction::Paste {
+        sources: paths.to_vec(),
+        destination: target.clone(),
+        cut: true,
+    });
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o700))?;
+    let result = cut?;
+    assert_eq!(result["partial"], true);
+    assert_eq!(result["failedPath"], serde_json::json!(&paths[1]));
+    assert_eq!(fs::read(target.join("first"))?, b"first");
+    assert_eq!(fs::read(target.join("last"))?, b"last");
+    assert_eq!(fs::read(&paths[1])?, b"retained");
+
+    let rows: Vec<Value> = fs::read_to_string(profile.join("cli/receipts/act.jsonl"))?
+        .lines()
+        .map(serde_json::from_str)
+        .collect::<Result<_, _>>()?;
+    let departures: Vec<_> = rows
+        .iter()
+        .filter(|row| {
+            row["command"] == "files.delete"
+                && row["surface"] == "main-window"
+                && row["outcome"] != "accepted"
+        })
+        .collect();
+    assert_eq!(departures.len(), 3);
+    assert_eq!(
+        departures
+            .iter()
+            .map(|row| row["outcome"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["ok", "error", "ok"]
+    );
+    assert_eq!(
+        departures
+            .iter()
+            .filter(|row| row["connectedFolderId"] == folder.id)
+            .count(),
+        2
+    );
+    for row in departures {
+        assert!(
+            rows.iter()
+                .any(|admission| admission["outcome"] == "accepted"
+                    && admission["requestId"] == row["requestId"])
+        );
+    }
+    Ok(())
+}
