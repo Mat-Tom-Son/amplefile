@@ -421,8 +421,10 @@ impl Settings {
                                     .child(Button::new("vscode-icon-license").compact().ghost().label("MIT")
                                         .on_click(|_, _, cx| cx.open_url("https://github.com/vscode-icons/vscode-icons/blob/master/LICENSE"))))
                                 .child(note("Connected Folder symbols come from Fluent UI System Icons by Microsoft (MIT)."))
-                                .child(note("Brand names and marks belong to their respective owners. Their use does not imply endorsement."))
-                                .child(note("The artwork licenses are separate from the MIT license for AmpleFile’s code. The icons come without warranties under their respective licenses.")),
+                                .child(note("Chat header marks come from T3 Code, Lobe Icons, GitHub Octicons, and Pi under the MIT License."))
+                                .child(note("Additional control icons come from GPUI Component Assets (Apache-2.0)."))
+                                .child(note("Brand names and marks belong to their respective owners; their use does not imply endorsement."))
+                                .child(note("These artwork licenses are separate from the MIT license for AmpleFile’s own code. The icons are provided without warranties under their respective licenses.")),
                         )
                     }),
             )
