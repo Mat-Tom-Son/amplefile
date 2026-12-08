@@ -292,13 +292,14 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
                         .is_some_and(|rows| rows.len() == count)
             })
     };
+    find(&["Collected"], Some((975, 48, 1248, 110)))?;
     first_row("2")?;
     wait_until(
         || tab_count(2, 0),
         "middle-click opened a background folder tab",
     )?;
     assert!(xd(&["getwindowname", &id])?.starts_with("Grouping"));
-    // The second tab makes the 35-point tab strip visible above the same row.
+    // Opening the second tab adds the 35-point strip above the same folder row.
     let front_y = file_y + 35;
     xd(&[
         "mousemove",
@@ -344,6 +345,8 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
         "View returned the window from full screen",
     )?;
     xd(&["key", "ctrl+q"])?;
-    println!("Recents, focused Edit roles, paging, nested Search and grouping with the Rename dialog passed");
+    println!(
+        "Recents, focused Edit roles, paging, nested Search and grouping with the Rename dialog passed"
+    );
     Ok(())
 }
