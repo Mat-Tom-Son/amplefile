@@ -142,16 +142,16 @@ def run_after_close(cli, display, window, desktop, work, source, destination):
         "title": "Copy after last window closes",
         "trigger": {"kind": "at", "at": at.isoformat(), "ifMissed": "run"},
         "steps": [{"id": "copy", "kind": "files", "fromConnectedFolder": owner,
-                   "from": {"kind": "paths", "paths": ["first report.txt"]},
+                   "from": {"kind": "paths", "paths": ["first unselected.txt"]},
                    "toConnectedFolder": target, "to": "Inbox"}],
     }))
     call("automations", "enable", "--proposal", proposal)
     display.close_window(window)
     assert desktop.wait(timeout=6) == 0
     assert datetime.now(timezone.utc) < at, "The desktop closed after the scheduled slot"
-    copy = inbox / "first report.txt"
+    copy = inbox / "first unselected.txt"
     wait_for(copy.is_file, "scheduled copy after the last window had closed", seconds=25)
-    assert copy.read_bytes() == (source / "first report.txt").read_bytes()
+    assert copy.read_bytes() == (source / "first unselected.txt").read_bytes()
     def committed():
         receipt = call("automations", "receipts", "--automation", "automation-close-test")
         return any(row.get("scope") == "run" and row.get("outcome") == "succeeded"
@@ -174,7 +174,7 @@ def main():
     os.environ["AMPLEFILE_CLI_STATE_DIR"] = str(state)
     fixture = work / "Reveal Fixture"
     fixture.mkdir()
-    first = fixture / "first report.txt"
+    first = fixture / "first: report.txt"
     first.write_text("first file\n")
     other = work / "Forward Fixture"
     other.mkdir()
@@ -217,14 +217,17 @@ def main():
     display = Display()
     children = []
     with (work / "launch.log").open("wb") as log:
-        def start(*args):
-            process = subprocess.Popen([binary, *args], cwd=work, stdin=subprocess.DEVNULL,
+        def start(*args, cwd=work):
+            process = subprocess.Popen([binary, *args], cwd=cwd, stdin=subprocess.DEVNULL,
                                        stdout=log, stderr=log, start_new_session=True)
             children.append(process)
             return process
 
         try:
-            initial = start(*(["--ozone-platform=x11", first] if variant == "released" else [first, first_extra]))
+            if variant == "released":
+                initial = start("--ozone-platform=x11", first)
+            else:
+                initial = start(first.name, first_extra.name, cwd=fixture)
             window = wait_for(lambda: display.find(None if variant == "released" else "Reveal Fixture"), "the file's containing folder")
             if variant == "native":
                 wait_for(lambda: state_selection(state, first), "the initial file selection")

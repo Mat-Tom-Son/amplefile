@@ -30,6 +30,8 @@ selection.
 The grouping fixture opens two files in one folder, then four files across
 two folders. Both runs map one window per folder. The preview uses launch
 arguments and single-instance forwarding and checks the first selection in
-each saved tab. The release uses FileManager1 `ShowItems`, which exercises
+each saved tab. The initial preview argument is the relative filename
+`first: report.txt`. The forwarded-window captures show `-second report.txt`
+selected in both apps. The release uses FileManager1 `ShowItems`, which exercises
 the grouping used by its Finder-style open handler. The release Linux argv
 handler sends the paths one at a time.

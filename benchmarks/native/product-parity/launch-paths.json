@@ -19,9 +19,10 @@
       "filesInTwoFolders": 4,
       "windowsForTwoFolders": 2,
       "captureSha256": {
-        "initial": "8a04abc418f8860f92f8b88684d1abe76c699073dd11ad29d9f653f86847e5e1",
-        "second": "4d7d1af43b206de3cd8caaab41a7b5af646775f9833d4ef73de97eca0eea054d"
-      }
+        "initial": "78adc0e2353bf8ce3719f00d82e31d76b7ae2e7215d4e91788f7c82d72ae43ae",
+        "second": "42a35b4a2505bc2909cbdc815ab36bb1e9cd8105f945ae5627f05b5907bfcf6f"
+      },
+      "firstFileShownInForwardFolder": true
     }
   },
   "preview": {
@@ -42,9 +43,11 @@
       "filesInTwoFolders": 4,
       "windowsForTwoFolders": 2,
       "captureSha256": {
-        "initial": "e9b070eee504e382c8a149c679f813f72d4d742d6b71af8b21b25ecb9fc76664",
-        "second": "68285694becdbf6c45b86c7bb1c1ff69efe0d0f7904e2b7e3f3a176fb1a558b9"
-      }
+        "initial": "c9cbb5250c559ad689708b4dbd0b3f69f21057ae4003fbdc19ddb19bf085e982",
+        "second": "c4c0133cd896f1d0bbfed16d4133550084ac8341e5db46bdf566b7ff41b94ff1"
+      },
+      "firstFileShownInForwardFolder": true,
+      "firstArgumentWasRelativeWithColon": true
     }
   }
 }
