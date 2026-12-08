@@ -70,6 +70,7 @@ mod store;
 mod tool_catalog;
 mod tool_server;
 mod turn_context;
+mod turn_failure;
 mod turn_journal;
 mod usage;
 use requests::Admission;

@@ -432,10 +432,9 @@ pub(crate) fn read_line(reader: &mut impl BufRead, line: &mut Vec<u8>) -> io::Re
 }
 pub(crate) fn result(value: &Value) -> io::Result<Value> {
     if let Some(e) = value.get("error") {
-        return Err(protocol::provider_error(
-            e["message"]
-                .as_str()
-                .unwrap_or("The harness rejected the request."),
+        return Err(crate::turn_failure::harness(
+            &e["message"],
+            "The harness rejected the request.",
         ));
     }
     value.get("result").cloned().ok_or_else(|| {

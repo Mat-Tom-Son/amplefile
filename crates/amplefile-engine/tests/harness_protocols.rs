@@ -415,8 +415,19 @@ fn peer(mode: &str) {
                     }
                 }
                 if prompt == "provider refuses credentials" {
+                    response(id, json!({"turn":{"id":turn}}));
+                    note(
+                        "turn/completed",
+                        json!({"threadId":session,"turn":{
+                            "id":turn,"status":"failed","error":{"message":"HTTP 401: private account details",
+                            "codexErrorInfo":"unauthorized"}
+                        }}),
+                    );
+                    continue;
+                }
+                if prompt == "harness session refusal" {
                     emit(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32603,
-                        "message":"HTTP 401: private account details"}}));
+                        "message":"Session restore failed: 503 database unavailable"}}));
                     return;
                 }
                 if prompt == "carry history" {
@@ -1226,6 +1237,18 @@ fn turn_context_suite() {
         Some(
             "The model provider rejected the harness’s sign-in (HTTP 401). Check the AI agent app in Settings → AI Providers, then try again."
         )
+    );
+    let failed = engine
+        .start_worker(
+            request(&work, Harness::Codex, "harness session refusal"),
+            &owner.id,
+        )
+        .unwrap();
+    let failed = wait(&engine, failed.request.id, |r| r.status.is_terminal());
+    assert_eq!(failed.status, TurnStatus::Failed);
+    assert_eq!(
+        failed.error.as_deref(),
+        Some("Session restore failed: 503 database unavailable")
     );
     println!(
         "PASS Worker and Agent guides, host-owned context, scoped Role routing, delegation and durable answer context on the provider wire."
