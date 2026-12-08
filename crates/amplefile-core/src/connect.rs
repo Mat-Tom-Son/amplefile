@@ -188,7 +188,7 @@ impl Registry {
             write_registered_identity(&metadata, existing, manifest)?;
             return Ok((existing.clone(), false));
         }
-        let portable = manifest.and_then(|value| identity_from(value).ok());
+        let portable = manifest.clone().and_then(|value| identity_from(value).ok());
         let now =
             DateTime::<Utc>::from(SystemTime::now()).to_rfc3339_opts(SecondsFormat::Millis, true);
         let id = portable.as_ref().map(|f| f.id.clone()).unwrap_or_else(|| {
@@ -238,7 +238,9 @@ impl Registry {
                 .unwrap_or_else(|| now.clone()),
             updated_at: now,
         };
-        if portable.is_none() {
+        if portable.is_some() {
+            write_registered_identity(&metadata, &folder, manifest)?;
+        } else {
             publish_identity(&metadata, &folder)?;
         }
         let record = serde_json::to_value(&folder)?;

@@ -124,6 +124,7 @@ fn unreadable_connected_folder_manifest_keeps_its_bytes_and_identity() -> io::Re
     chmod(0o600)?;
     assert_eq!(fs::read_to_string(&manifest)?, MANIFEST);
     let folder = Registry::connect(&state, &root)?;
+    let registered_manifest = fs::read(&manifest)?;
     chmod(0)?;
     if fs::File::open(&manifest).is_err() {
         assert_eq!(
@@ -134,7 +135,7 @@ fn unreadable_connected_folder_manifest_keeps_its_bytes_and_identity() -> io::Re
         );
     }
     chmod(0o600)?;
-    assert_eq!(fs::read_to_string(&manifest)?, MANIFEST);
+    assert_eq!(fs::read(&manifest)?, registered_manifest);
     assert_eq!(Registry::connect(&state, &root)?.id, folder.id);
     Ok(())
 }
@@ -174,6 +175,38 @@ fn renaming_a_registered_folder_preserves_foreign_manifest_fields() -> io::Resul
     assert_eq!(saved["name"], "New Name");
     assert_eq!(saved["updatedAt"], renamed.updated_at);
     assert_eq!(Registry::load(&state)?.select(&folder.id)?.name, "New Name");
+    Ok(())
+}
+
+#[test]
+fn connecting_adopts_a_release_identity_with_a_version_or_date_variant() -> io::Result<()> {
+    let temp = tempdir()?;
+    let state = temp.path().join("profile");
+    for (serial, version, created_at) in [
+        (1, Some(json!(2)), "2024-05-01T12:03:04.000Z"),
+        (2, Some(json!(1)), "2024-05-01"),
+        (3, None, "2024-05-01 12:03:04"),
+    ] {
+        let root = mkdir(temp.path(), &format!("Folder {serial}"));
+        let metadata = mkdir(&root, ".amplefile");
+        let manifest = metadata.join("connected-folder.json");
+        let id = format!("space-{serial:016x}");
+        let mut original = json!({
+            "id":id,"name":"Imported","createdAt":created_at,
+            "updatedAt":"2024-05-02","futureField":{"value":serial}
+        });
+        if let Some(version) = version {
+            original["version"] = version;
+        }
+        fs::write(&manifest, serde_json::to_vec(&original)?)?;
+        let (registered, minted) = Registry::connect_with_identity(&state, &root)?;
+        assert!(!minted);
+        assert_eq!(registered.id, id);
+        assert_eq!(registered.created_at, created_at);
+        let canonical: Value = serde_json::from_slice(&fs::read(&manifest)?)?;
+        assert_eq!(canonical["version"], 1);
+        assert_eq!(canonical["futureField"], original["futureField"]);
+    }
     Ok(())
 }
 
