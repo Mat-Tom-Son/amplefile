@@ -230,7 +230,7 @@ impl Customize {
         let id = self.folder.id.clone();
         let state = self.state.clone();
         let save = cx.background_executor().spawn(async move {
-            HostClient::launch(&state)?.act(
+            HostClient::connect(&state)?.act(
                 Uuid::new_v4(),
                 &id,
                 FolderAct::Appearance(act),
@@ -406,7 +406,7 @@ impl Customize {
         let id = self.folder.id.clone();
         let state = self.state.clone();
         let save = cx.background_executor().spawn(async move {
-            HostClient::launch(&state)?.act(Uuid::new_v4(), &id, act, Surface::MainWindow)
+            HostClient::connect(&state)?.act(Uuid::new_v4(), &id, act, Surface::MainWindow)
         });
         cx.spawn(async move |this, cx| {
             let result = save.await;

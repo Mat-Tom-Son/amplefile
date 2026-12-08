@@ -34,7 +34,7 @@ impl Customize {
         let state = self.state.clone();
         let folder = self.folder.id.clone();
         let work = cx.background_executor().spawn(async move {
-            HostClient::launch(&state)?.window_action(WindowAction::ConfigureSmartSearch {
+            HostClient::connect(&state)?.window_action(WindowAction::ConfigureSmartSearch {
                 folder,
                 mode,
                 pictures,
