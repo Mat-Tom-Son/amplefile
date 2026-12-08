@@ -36,12 +36,12 @@ impl Snooze {
 }
 
 fn edit_item(
-    label: impl Into<gpui::SharedString>,
+    item: PopupMenuItem,
     owner: WeakEntity<FileManager>,
     folder: String,
     edit: impl Fn() -> Option<ChatEdit> + 'static,
 ) -> PopupMenuItem {
-    PopupMenuItem::new(label).on_click(move |_, w, cx| {
+    item.on_click(move |_, w, cx| {
         if let Some(edit) = edit() {
             let _ = owner.update(cx, |v, cx| {
                 v.apply_chat_edit(folder.clone(), edit, w.window_handle(), cx);
@@ -142,10 +142,18 @@ pub(super) fn tab_menu(
                     let Some(until) = preset.until(Local::now()) else {
                         continue;
                     };
-                    let label = format!("{} ({})", preset.label(), until.format("%-I:%M %p"));
+                    let time = until.format("%-I:%M %p").to_string();
+                    let preset_item = PopupMenuItem::element(move |_, _| {
+                        div()
+                            .flex()
+                            .flex_col()
+                            .py(px(3.))
+                            .child(preset.label())
+                            .child(crate::views::caption(time.clone()))
+                    });
                     let chat = chat_id.clone();
                     menu = menu.item(edit_item(
-                        label,
+                        preset_item,
                         view.clone(),
                         folder_id.clone(),
                         move || {
@@ -162,7 +170,7 @@ pub(super) fn tab_menu(
         Lifecycle::Snoozed => {
             let chat = id.clone();
             menu = menu.item(edit_item(
-                "Resume Now",
+                PopupMenuItem::new("Resume Now"),
                 owner.clone(),
                 scope.clone(),
                 move || Some(ChatEdit::Resume(chat.clone())),
@@ -172,15 +180,18 @@ pub(super) fn tab_menu(
     }
     menu = if lifecycle == Lifecycle::Archived {
         menu.item(edit_item(
-            "Restore to Active",
+            PopupMenuItem::new("Restore to Active"),
             owner.clone(),
             scope,
             move || Some(ChatEdit::Resume(id.clone())),
         ))
     } else {
-        menu.item(edit_item("Archive", owner.clone(), scope, move || {
-            Some(ChatEdit::Archive(id.clone()))
-        }))
+        menu.item(edit_item(
+            PopupMenuItem::new("Archive"),
+            owner.clone(),
+            scope,
+            move || Some(ChatEdit::Archive(id.clone())),
+        ))
     };
     menu.item(delete_item("Delete Chat", owner, folder, chat))
 }
