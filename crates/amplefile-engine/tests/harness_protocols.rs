@@ -1548,12 +1548,30 @@ fn automatic_delivery_suite() {
     assert!(!wake.request.prompt.contains("private-worker-material"));
     assert!(!wake.request.prompt.contains("finish on signal"));
     let messages = amplefile_core::read_chat(&docs, &wake.request.chat_id).unwrap();
+    let original_id = parent.user_message_id();
+    let follow_up_id = wake.user_message_id();
     assert_eq!(
         messages
             .iter()
-            .filter(|message| message.kind.as_deref() == Some("assistant_continuation"))
-            .count(),
-        1
+            .filter(|message| message.id == original_id || message.id == follow_up_id)
+            .map(|message| {
+                (
+                    message.id.as_str(),
+                    message.role.as_str(),
+                    message.kind.as_deref(),
+                    message.content.as_str(),
+                )
+            })
+            .collect::<Vec<_>>(),
+        [
+            (original_id.as_str(), "user", None, "finish on signal"),
+            (
+                follow_up_id.as_str(),
+                "assistant",
+                Some("assistant_continuation"),
+                "Continuing with results or questions from delegated work.",
+            ),
+        ]
     );
     assert!(
         !messages

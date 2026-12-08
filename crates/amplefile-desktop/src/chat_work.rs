@@ -61,12 +61,20 @@ impl FileManager {
                 .replies_for_turn(work.task_id, &self.chat.messages)
         };
         let same_outcome = matches!(work.label.as_str(), "Couldn’t Finish" | "Stopped")
-            && replies().any(|message| {
+            && (self.chat.turns.iter().any(|turn| {
+                turn.request.id == work.task_id
+                    && matches!(
+                        turn.status,
+                        amplefile_engine::TurnStatus::Failed
+                            | amplefile_engine::TurnStatus::Interrupted
+                            | amplefile_engine::TurnStatus::Stopped
+                    )
+            }) || replies().any(|message| {
                 message
                     .details
                     .get("interruption")
                     .is_some_and(|value| value.is_object())
-            });
+            }));
         let detail = work.detail.as_ref().filter(|detail| {
             !same_outcome
                 || work.can_continue
@@ -255,9 +263,12 @@ impl FileManager {
                 work.question_count > self.chat.questions.rows.len(),
                 |progress| {
                     let count = work.question_count - self.chat.questions.rows.len();
-                    progress.child(caption(format!(
-                        "{count} more questions follow these answers."
-                    )))
+                    let detail = format!("{count} more questions follow these answers.");
+                    progress.child(semantics::text(
+                        "work-more-questions",
+                        detail.clone(),
+                        caption(detail),
+                    ))
                 },
             );
 
