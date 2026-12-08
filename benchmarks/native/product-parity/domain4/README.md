@@ -38,6 +38,43 @@ All numeric identifiers here have the prefix `BE-DOM-`.
 | 099 | `87483b02` | A real walk visits a tree with 50,001 files and reports `walk.stoppedBy: "files"`. The fixture seeds the cache from an unchanged hard-linked file to avoid redundant durable writes. |
 | 102 | `7cfc5b8b` | The ranked call on an opted-out Connected Folder returns the exact disabled-folder message. The master switch test verifies its separate Settings message. |
 
+## Merge review
+
+The review merged `codex/rust-rebuild` at `f706f7dc` in `a2d7adea`.
+
+| Review item | Status | Evidence |
+| --- | --- | --- |
+| BE-DOM-069 | Closed in `88ef1cba` | A subprocess exits immediately after full restore withdraws a live file. The fixture runs startup recovery, direct Disconnect, cross-volume startup recovery, and a failed archive followed by retry. It reconnects and restores the Recently Deleted bundle, comparing the original bytes and saved path and checking that the later occupant survives. |
+| Occupied index content key | Closed in `3c4efb8a` | Two consecutive refreshes keep the occupied key’s existing chunks, record `unreadable` with `content-key-collision` on the affected file, and return ranked hits for the original and another file. |
+| BE-DOM-044 | Implementation complete in `bb7c7c4d`; mounted NFS qualification pending | The fallback runs only on a single Linux NFS mount after the atomic flag is rejected. The subprocess fixture exercises real file and folder claims and verifies startup removes unchanged empty claims while preserving edited, replaced, filled and unrecorded entries. No NFS volume was mounted for an end-to-end test. [Linux NFS rename implementation](https://github.com/torvalds/linux/blob/master/fs/nfs/dir.c#L2601-L2613) |
+| BE-DOM-077 | Closed in `a83842b3` | In `linux-0.4.1`, `src/local/index/preferences.ts` defaults the Agent scope to on, and `src/local/api/recall.ts` creates the index on the first `my-chats` recall. Startup, settled turns and Chat changes schedule refreshes after the index exists. The Rust tests check a fresh profile with no opted-in Connected Folders, the global switch, Chat changes through the real background service, and exclusion of the current Chat or request. |
+
+The isolated 1280 × 800 restore interruption journey verified the Engine
+startup entry, Disconnect and reconnect, the note in Settings, and
+byte-for-byte recovery through the window’s **Restore** button. It also
+verified that a later occupant at the original path kept its bytes. The
+existing recovery driver passed two History restores, four row receipts,
+restore during a running Worker, and **Delete Now**.
+
+```sh
+cargo fmt --all
+cargo check --workspace --all-targets --locked --offline -j 3
+cargo clippy --locked --offline -j 3 --all-targets -p amplefile-core -p amplefile-engine -p amplefile-host -p amplefile-cli -p amplefile-platform -p amplefile-clipboard -p amplefile-computer -- -D warnings
+cargo test --locked --offline -j 3 -p amplefile-core -p amplefile-host -p amplefile-engine -p amplefile-cli
+cargo build --locked --offline -j 3 -p amplefile-desktop -p amplefile-host -p amplefile-cli
+bash benchmarks/native/product-parity/domain4/history-window.sh "$work" target/debug --restore-interruption "$core_test_binary"
+bash benchmarks/native/product-parity/domain2/run-window.sh "$recovery" target/debug recovery
+```
+
+For the two window drivers, use separate fresh directories under `target/`
+for `work` and `recovery`. Use the `target/debug/deps/amplefile_core-…`
+library test executable from Cargo’s test output for `core_test_binary`.
+The complete suites passed 289 tests and 34 custom harness journeys.
+Cargo reported 12 configured ignores and a future-incompatibility notice
+for the existing `proc-macro-error2` dependency. Strict backend Clippy
+passed. Formatting changes from the merge in unrelated desktop files were
+left out of the review.
+
 ## Partial and remaining
 
 | ID | Work remaining |

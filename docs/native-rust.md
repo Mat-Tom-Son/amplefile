@@ -406,8 +406,9 @@ last check and the rename. For a folder, another process can also race
 the creation and the first identity read. Other filesystems must support
 the atomic operation. A crash can leave the empty placeholder behind.
 Startup checks the saved parent and placeholder identities and removes an
-unchanged empty claim. A crash before the identity record is durable
-leaves an unrecorded placeholder for the person to inspect.
+unchanged empty claim. The check and removal are separate filesystem calls.
+A crash before the identity record is durable leaves an unrecorded
+placeholder for the person to inspect.
 
 Full History restores stage in machine-local History when it shares the
 Connected Folder’s mount. When History lives on another mount, the preview
@@ -420,7 +421,8 @@ Reconnect the original Connected Folder if needed, then use **Restore** to
 recover the folder under a free name. A withdrawn item's matching JSON
 file records its original relative path for stages created by this build.
 If Recently Deleted is unavailable, Disconnect keeps the cache until
-recovery can finish.
+recovery can finish. Older in-folder stages created across mounts predate
+the ownership record and stay in the Connected Folder.
 
 Window and CLI content acts refresh the Connected Folder's portable and registry timestamps. Copies retain project configuration such as `.pi/` and `.work-fold/` and omit `.amplefile/` identity. Full History captures reuse verified source and blob identities on supported local volumes. Restore checks the stored bytes. [Domain parity pass 3](../benchmarks/native/product-parity/domain3/README.md)
 
