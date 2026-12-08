@@ -183,9 +183,7 @@ impl Registry {
         }
         let dir = crate::portable::root_dir_no_link(&root)?;
         let metadata = ensure_dir_at(&dir, ".amplefile")?;
-        let portable = json_at::<Value>(&metadata, MANIFEST, 1024 * 1024)
-            .and_then(identity_from)
-            .ok();
+        let portable = manifest_document(&metadata)?.and_then(|value| identity_from(value).ok());
         if let Some(existing) = existing {
             if let Some(identity) = portable {
                 if identity.id != existing.id {
@@ -266,6 +264,21 @@ impl Registry {
     }
 }
 
+fn manifest_document(dir: &OwnedFd) -> io::Result<Option<Value>> {
+    match json_at(dir, MANIFEST, 1024 * 1024) {
+        Ok(value) => Ok(Some(value)),
+        Err(error)
+            if error.kind() == io::ErrorKind::NotFound
+                || error
+                    .get_ref()
+                    .is_some_and(|inner| inner.downcast_ref::<serde_json::Error>().is_some()) =>
+        {
+            Ok(None)
+        }
+        Err(error) => Err(error),
+    }
+}
+
 pub(crate) fn publish_identity(dir: &OwnedFd, folder: &ConnectedFolder) -> io::Result<()> {
     let identity = FolderIdentity {
         version: 1,
@@ -276,7 +289,7 @@ pub(crate) fn publish_identity(dir: &OwnedFd, folder: &ConnectedFolder) -> io::R
     };
     match atomic_json(dir, MANIFEST, &identity, false) {
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-            let raw = json_at::<Value>(dir, MANIFEST, 1024 * 1024).ok();
+            let raw = manifest_document(dir)?;
             if let Some(existing) = raw.clone().and_then(|value| identity_from(value).ok()) {
                 return if existing.id == identity.id {
                     Ok(())
@@ -304,10 +317,10 @@ pub(crate) fn publish_identity(dir: &OwnedFd, folder: &ConnectedFolder) -> io::R
 /// another folder still fences ordinary access.
 pub(crate) fn ensure_identity(root: &OwnedFd, folder: &ConnectedFolder) -> io::Result<()> {
     let dir = ensure_dir_at(root, ".amplefile")?;
-    match json_at::<Value>(&dir, MANIFEST, 1024 * 1024).and_then(identity_from) {
-        Ok(identity) if identity.id == folder.id => Ok(()),
-        Ok(_) => Err(invalid("The portable Connected Folder identity changed.")),
-        Err(_) => publish_identity(&dir, folder),
+    match manifest_document(&dir)?.and_then(|value| identity_from(value).ok()) {
+        Some(identity) if identity.id == folder.id => Ok(()),
+        Some(_) => Err(invalid("The portable Connected Folder identity changed.")),
+        None => publish_identity(&dir, folder),
     }
 }
 

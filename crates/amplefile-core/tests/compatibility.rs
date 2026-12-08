@@ -96,6 +96,50 @@ fn hidden_metadata_aliases_and_links_are_never_exposed() -> io::Result<()> {
 }
 
 #[test]
+fn unreadable_connected_folder_manifest_keeps_its_bytes_and_identity() -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let tmp = tempdir()?;
+    let state = tmp.path().join("profile");
+    let root = mkdir(tmp.path(), "folder");
+    let manifest = mkdir(&root, ".amplefile").join("connected-folder.json");
+    fs::write(&manifest, MANIFEST)?;
+    let chmod = |mode| fs::set_permissions(&manifest, fs::Permissions::from_mode(mode));
+    chmod(0)?;
+    if fs::File::open(&manifest).is_ok() {
+        // A privileged test runner can bypass mode bits. Exercise a no-follow
+        // open failure in the same path without needing to change privileges.
+        let original = tmp.path().join("portable.json");
+        fs::rename(&manifest, &original)?;
+        symlink(&original, &manifest)?;
+        assert!(Registry::connect(&state, &root).is_err());
+        assert_eq!(fs::read_link(&manifest)?, original);
+        fs::remove_file(&manifest)?;
+        fs::rename(&original, &manifest)?;
+    } else {
+        let error = Registry::connect(&state, &root).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+    }
+    assert!(Registry::load(&state)?.folders().is_empty());
+    chmod(0o600)?;
+    assert_eq!(fs::read_to_string(&manifest)?, MANIFEST);
+    let folder = Registry::connect(&state, &root)?;
+    chmod(0)?;
+    if fs::File::open(&manifest).is_err() {
+        assert_eq!(
+            Registry::repair_identity(&state, &folder)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::PermissionDenied
+        );
+    }
+    chmod(0o600)?;
+    assert_eq!(fs::read_to_string(&manifest)?, MANIFEST);
+    assert_eq!(Registry::connect(&state, &root)?.id, folder.id);
+    Ok(())
+}
+
+#[test]
 fn connect_replaces_invalid_metadata_without_touching_content() -> io::Result<()> {
     let tmp = tempdir()?;
     let root = mkdir(tmp.path(), "ordinary");
