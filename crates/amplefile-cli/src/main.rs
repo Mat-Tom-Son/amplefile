@@ -865,7 +865,11 @@ fn fail(e: io::Error, json_output: bool) -> ExitCode {
             serde_json::to_string_pretty(&output).unwrap_or_default()
         );
     } else {
-        eprintln!("AmpleFile: {message}");
+        if code == "usage" && message.ends_with(arguments::USAGE_HINT) {
+            eprintln!("{message}");
+        } else {
+            eprintln!("AmpleFile: {message}");
+        }
         if let Some(receipt) = receipt {
             eprintln!("Receipt: {receipt}");
         }

@@ -1907,22 +1907,31 @@ fn connected_folder_selection_matches_on_trimmed_names_and_reports_conflicts() -
 }
 
 #[test]
-fn setup_families_are_refused_before_host_admission() -> io::Result<()> {
+fn setup_families_use_the_released_unknown_command_path() -> io::Result<()> {
     let profile = Profile::new()?;
-    for (family, category) in [
-        ("provider", "Provider credentials"),
-        ("providers", "Provider credentials"),
-        ("credentials", "Provider credentials"),
-        ("token", "Act-token machinery"),
-        ("tokens", "Act-token machinery"),
-        ("settings", "Settings administration"),
+    for family in [
+        "provider",
+        "providers",
+        "credentials",
+        "token",
+        "tokens",
+        "settings",
     ] {
-        let error = cli_error(profile.cli(&[family, "set"])?, 4, "permissionDenied");
-        assert_eq!(
-            error["error"]["message"],
-            format!("{category} is local setup only. The act lane cannot perform it.")
-        );
+        let result = profile.cli(&[family, "set"])?;
+        assert!(result.stdout.is_empty());
+        let error = cli_error(result, 2, "usage");
+        let message =
+            format!("Unknown command: {family} set\nRun 'amplefile-native help' for usage.");
+        assert_eq!(error["error"]["message"], message);
         assert!(error.get("receiptId").is_none());
+
+        let human = profile
+            .command(env!("CARGO_BIN_EXE_amplefile"))
+            .args([family, "set"])
+            .output()?;
+        assert_eq!(human.status.code(), Some(2));
+        assert!(human.stdout.is_empty());
+        assert_eq!(human.stderr, format!("{message}\n").as_bytes());
     }
     Ok(())
 }

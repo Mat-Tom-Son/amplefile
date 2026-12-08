@@ -6,7 +6,7 @@ use clap::{
 };
 use std::{ffi::OsString, io};
 
-const USAGE_HINT: &str = "\nRun 'amplefile-native help' for usage.";
+pub(super) const USAGE_HINT: &str = "\nRun 'amplefile-native help' for usage.";
 
 pub fn usage(message: impl std::fmt::Display) -> io::Error {
     invalid(&format!("{message}{USAGE_HINT}"))
@@ -31,18 +31,6 @@ pub fn parse(args: &[OsString]) -> io::Result<Action> {
             ))
         };
     }
-    if let Some(category) = match first {
-        "token" | "tokens" => Some("Act-token machinery"),
-        "provider" | "providers" | "credentials" => Some("Provider credentials"),
-        "settings" => Some("Settings administration"),
-        _ => None,
-    } {
-        return Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            format!("{category} is local setup only. The act lane cannot perform it."),
-        ));
-    }
-
     // Read commands allow the selector before the verb.
     let reordered;
     let args = match (args.get(1).and_then(|arg| arg.to_str()), first) {

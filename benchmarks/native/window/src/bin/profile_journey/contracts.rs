@@ -384,6 +384,7 @@ pub(super) fn run_flags(app: &App, output: &Path) -> Result<()> {
         ("help-receipts", &["help", "receipts", "show"]),
         ("help-request-id", &["help", "request-id"]),
         ("help-files-unknown", &["help", "files", "unknown"]),
+        ("provider-set", &["provider", "set"]),
         ("unknown-command", &["nonsense", "argument"]),
         ("unknown-option", &["files", "mkdir", "--strange"]),
         ("unexpected-positional", &["files", "mkdir", "strange"]),
@@ -621,6 +622,16 @@ pub(super) fn run_flags(app: &App, output: &Path) -> Result<()> {
             )?;
             // Keep the normalized text so the comparator can point to the first edit.
             record["helpText"] = help.into();
+        }
+        if *name == "provider-set" {
+            let human = app.command(&app.cli).args(*args).output()?;
+            ensure(
+                human.status.code() == Some(2) && human.stdout.is_empty(),
+                "The unavailable setup command must exit 2 on stderr.",
+            )?;
+            record["humanText"] = String::from_utf8(human.stderr)?
+                .replace("amplefile-native", "amplefile")
+                .into();
         }
         if matches!(*name, "report-empty-file" | "report-missing-file") {
             ensure(
