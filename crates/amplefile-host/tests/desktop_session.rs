@@ -150,6 +150,40 @@ fn host_actions_repair_registered_manifest_and_keep_the_portable_id() -> io::Res
     );
     Ok(())
 }
+
+#[test]
+fn reconnect_uses_the_registry_when_the_portable_id_was_replaced() -> io::Result<()> {
+    let scratch = tempfile::tempdir()?;
+    let state = scratch.path().join("state");
+    let home = scratch.path().join("home");
+    let root = home.join("Projects");
+    fs::create_dir_all(&root)?;
+    let connected = amplefile_core::Registry::connect(&state, &root)?;
+    let manifest = root.join(".amplefile/connected-folder.json");
+    let mut portable: Value = serde_json::from_slice(&fs::read(&manifest)?)?;
+    portable["id"] = "space-1234567890abcdef".into();
+    portable["futureOption"] = serde_json::json!({"color":"teal"});
+    fs::write(&manifest, serde_json::to_vec(&portable)?)?;
+    fs::write(root.join("note.txt"), "keep these bytes")?;
+    let (_session, window, _) = start(&state, &home, &home.join("data"))?;
+
+    let refusal = window
+        .window_action(WindowAction::Rename {
+            path: root.join("note.txt"),
+            name: "unapproved.txt".into(),
+        })
+        .unwrap_err();
+    assert_eq!(refusal.to_string(), "This Connected Folder changed.");
+    let result = window.register(Uuid::new_v4(), &root, Surface::MainWindow)?;
+    assert_eq!(result["id"], connected.id);
+    let repaired: Value = serde_json::from_slice(&fs::read(&manifest)?)?;
+    assert_eq!(repaired["id"], connected.id);
+    assert_eq!(repaired["futureOption"], portable["futureOption"]);
+    assert_eq!(fs::read_to_string(root.join("note.txt"))?, "keep these bytes");
+    assert!(!root.join("unapproved.txt").exists());
+    assert_eq!(amplefile_core::Registry::load(&state)?.folders().len(), 1);
+    Ok(())
+}
 #[test]
 fn startup_recovers_a_released_managed_folder_claim() -> io::Result<()> {
     use std::os::unix::fs::MetadataExt;
