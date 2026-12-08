@@ -1550,6 +1550,10 @@ def request_work(exe, scratch):
         work = named("Work Progress", "panel")
         if label == "Work Across Another Worker":
             named("Review the figures, In Progress", "label", work)
+            chats = named("Chats", "panel", named("Sidebar", "landmark"))
+            current = named("Brief Review — Workshop · Working", "button", chats)
+            eventually("the running Chat is marked current", lambda: selected(current))
+            named("Actions for Brief Review", "button", current)
         elif label == "Continue with Saved Results":
             named("figures.txt", "button", work)
         activate(named(label, "button", work))
@@ -1563,7 +1567,7 @@ def request_work(exe, scratch):
     finally:
         sys.argv = original_args
     assert activated == controls, activated
-    print("Work checklist, delegated question and saved continuation passed through AT-SPI")
+    print("Running Chat row, Work checklist, delegated question and saved continuation passed through AT-SPI")
 
 
 def wait_for_caret(phase, entry, frame):
