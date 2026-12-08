@@ -7,6 +7,13 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
+const SETUP_HEADER: &str = r#"#!/bin/sh
+/bin/rm -f -- "$0"
+/bin/rmdir -- "${0%/*}"
+cd "$HOME" || exit 1
+export PATH="$PATH:$HOME/.local/bin"
+"#;
+
 fn quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\"'\"'"))
 }
@@ -37,11 +44,7 @@ pub(super) fn launch(engine: &Engine, h: Harness, action: SetupAction) -> io::Re
         .tempdir()?;
     let script = stage.path().join(format!("{}.command", h.label()));
     let mut f = fs::File::create_new(&script)?;
-    writeln!(
-        f,
-        "#!/bin/sh\n/bin/rm -f -- \"$0\"\n/bin/rmdir -- \"${{0%/*}}\"\ncd \"$HOME\" || exit 1\nexport PATH={}",
-        quote(&engine.runtime_path()?.to_string_lossy())
-    )?;
+    f.write_all(SETUP_HEADER.as_bytes())?;
     writeln!(f, "{run}")?;
     f.sync_all()?;
     fs::set_permissions(&script, fs::Permissions::from_mode(0o700))?;
@@ -107,4 +110,39 @@ fn linux_command(script: &Path) -> io::Result<Command> {
     Err(invalid(
         "Install a terminal to open the vendor's setup program.",
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn setup_terminal_keeps_inherited_path_and_can_find_local_tools() -> io::Result<()> {
+        let scratch = tempfile::tempdir()?;
+        let terminal_home = scratch.path().join("home");
+        let local = terminal_home.join(".local/bin");
+        let stage = scratch.path().join("stage");
+        fs::create_dir_all(&local)?;
+        fs::create_dir(&stage)?;
+        let utility = local.join("local-fixture-command");
+        fs::write(&utility, b"#!/bin/sh\nprintf 'tool ran\n'")?;
+        fs::set_permissions(&utility, fs::Permissions::from_mode(0o700))?;
+        let file = stage.join("setup.command");
+        fs::write(
+            &file,
+            format!("{SETUP_HEADER}printf '%s\\n' \"$PATH\"\nexec local-fixture-command\n"),
+        )?;
+        let output = Command::new("/bin/sh")
+            .arg(file)
+            .env_clear()
+            .env("HOME", &terminal_home)
+            .env("PATH", "/private/inherited/bin")
+            .output()?;
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            format!("/private/inherited/bin:{}\ntool ran\n", local.display())
+        );
+        Ok(())
+    }
 }
