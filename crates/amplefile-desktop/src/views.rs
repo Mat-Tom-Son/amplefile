@@ -754,6 +754,7 @@ impl Render for FileManager {
             } else {
                 None
             })
+            .children(self.special.is_none().then(|| self.item_menu.render()).flatten())
             .children(self.drag_surface(cx))
             .children(preview)
             .children(tour)

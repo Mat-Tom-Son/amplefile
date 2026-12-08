@@ -29,6 +29,10 @@ mod file_clipboard;
 mod file_delete_dialog;
 mod file_icons;
 mod file_jobs;
+mod file_menu;
+mod file_menu_popup;
+mod item_menu;
+mod navigation;
 mod file_undo;
 mod folder_actions;
 mod folder_panel;
@@ -148,7 +152,8 @@ struct FileManager {
     entry_icons: file_icons::EntryIcons,
     drive_space: Option<String>,
     selected: BTreeSet<PathBuf>,
-    background_menu: background_menu::BackgroundMenu,
+    background_menu: file_menu_popup::FileMenuPopup,
+    item_menu: file_menu_popup::FileMenuPopup,
     reveal_on_load: Option<PathBuf>,
     cursor: Option<usize>,
     anchor: Option<usize>,
@@ -235,6 +240,7 @@ impl FileManager {
             drive_space: None,
             selected: BTreeSet::new(),
             background_menu: Default::default(),
+            item_menu: Default::default(),
             reveal_on_load: None,
             cursor: None,
             anchor: None,
@@ -320,6 +326,7 @@ impl FileManager {
 
     fn load(&mut self, window: &Window, cx: &mut Context<Self>) {
         self.background_menu = Default::default();
+        self.item_menu = Default::default();
         self.watch_folder(false, window, cx);
         self.refresh_drives(false, cx);
         if self.is_trash() {
