@@ -1008,6 +1008,16 @@ impl FileManager {
         );
         let mut body = column()
             .key_context("SearchFiles")
+            .on_action(cx.listener(|s, _: &search::NextMatch, _, cx| {
+                s.choose_search_result(cx);
+                cx.stop_propagation();
+            }))
+            .on_action(cx.listener(|s, _: &search::OpenMatch, w, cx| {
+                if let Some(target) = s.search.chosen.clone() {
+                    s.open_search_result(target, w, cx);
+                    cx.stop_propagation();
+                }
+            }))
             .flex_1()
             .min_h_0()
             .child(controls);
@@ -1057,6 +1067,10 @@ impl FileManager {
                                 .gap(px(9.))
                                 .px(px(12.))
                                 .when(i % 2 == 1, |d| d.bg(rgb(CONTROL)))
+                                .when(this.search.chosen.as_ref() == Some(&target), |d| {
+                                    d.bg(gpui::rgb(crate::appearance::selection_color(true)))
+                                        .text_color(gpui::rgb(crate::appearance::selection_text()))
+                                })
                                 .control_feedback()
                                 .when(!chat, |d| d.child(glyph(dir, false, 18.)))
                                 .when(chat, |d| d.child(icon("chat", 18., BLUE)))
@@ -1066,10 +1080,8 @@ impl FileManager {
                                         .child(div().truncate().child(hit.title.clone()))
                                         .child(caption(hit.detail.clone()).truncate()),
                                 )
-                                .on_click(cx.listener(move |this, _, w, cx| match &target {
-                                    HitTarget::Folder(path) => this.go(path.clone(), w, cx),
-                                    HitTarget::File(path) => cx.open_with_system(path),
-                                    HitTarget::Chat(id) => this.open_chat(id.clone(), w, cx),
+                                .on_click(cx.listener(move |this, _, w, cx| {
+                                    this.open_search_result(target.clone(), w, cx);
                                 }));
                             match menu_target {
                                 Some(path) => row
@@ -1088,6 +1100,7 @@ impl FileManager {
                         .collect()
                 }),
             )
+            .track_scroll(self.search.scroll.clone())
             .flex_1(),
         )
     }

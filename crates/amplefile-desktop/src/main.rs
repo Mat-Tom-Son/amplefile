@@ -760,11 +760,14 @@ fn main() {
         cx.bind_keys([
             KeyBinding::new(&format!("{cmd}-n"), NewWindow, None),
             KeyBinding::new(&format!("{cmd}-shift-a"), agent::OpenAgent, None),
+            KeyBinding::new(&format!("{cmd}-j"), agent::OpenAgent, None),
             KeyBinding::new("shift-enter", gpui_component::input::Enter {secondary:true}, Some("AgentComposer")),
             KeyBinding::new(&format!("{cmd}-o"), ConnectExistingFolder, None),
             KeyBinding::new(&format!("{cmd}-r"), Refresh, None),
             KeyBinding::new(&format!("{cmd}-f"), search::FindFiles, None),
             KeyBinding::new("escape", search::CloseSearch, Some("SearchFiles")),
+            KeyBinding::new("down", search::NextMatch, Some("SearchFiles > Input")),
+            KeyBinding::new("enter", search::OpenMatch, Some("SearchFiles > Input")),
             KeyBinding::new(&format!("{cmd}-q"), Quit, None),
             KeyBinding::new("alt-left", Back, None),
             KeyBinding::new("alt-right", Forward, None),
@@ -800,9 +803,6 @@ fn main() {
             KeyBinding::new(&format!("{cmd}-l"), FocusChat, None),
             KeyBinding::new(&format!("{cmd}-,"), settings::OpenSettings, None),
         ]);
-        if cfg!(target_os = "macos") {
-            cx.bind_keys([KeyBinding::new("cmd-j", agent::OpenAgent, None)]);
-        }
         cx.set_menus(vec![
             Menu {
                 name: "AmpleFile".into(),
@@ -870,7 +870,7 @@ fn main() {
             Menu {
                 name: "Help".into(),
                 items: vec![
-                    MenuItem::action("Keyboard Shortcuts", settings::ShowShortcuts),
+                    MenuItem::action("Shortcut Keys", settings::ShowShortcuts),
                     MenuItem::action("About AmpleFile", settings::AboutAmpleFile),
                 ],
             },
