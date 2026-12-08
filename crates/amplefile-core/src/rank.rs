@@ -447,7 +447,7 @@ fn rank(
     };
     if !st.enabled {
         result.coverage["disabledReason"] = json!(if st.master_enabled {
-            "Smart Search is off in this Connected Folder."
+            "Smart Search is off for this Connected Folder."
         } else {
             "Smart Search is turned off in Settings → Search."
         });

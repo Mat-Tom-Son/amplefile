@@ -31,10 +31,11 @@ fn words_index_reads_changes_and_respects_ownership_and_live_exclusions() -> io:
         ),
     )?;
     assert!(!smart_search_status(&state, &folder)?.enabled);
-    assert!(
-        smart_search(&state, &folder, "vaccination", 10)?
-            .hits
-            .is_empty()
+    let disabled = smart_search(&state, &folder, "vaccination", 10)?;
+    assert!(disabled.hits.is_empty());
+    assert_eq!(
+        disabled.coverage["disabledReason"],
+        "Smart Search is off for this Connected Folder."
     );
     set_smart_search_enabled(&state, &folder, true)?;
     let s = refresh_smart_search(&state, &folder)?;
