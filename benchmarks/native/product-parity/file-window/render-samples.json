@@ -1,0 +1,117 @@
+{
+  "display": "1280 × 800 Niri Wayland client nested in private Xvfb, 24-bit, Mesa lavapipe",
+  "pollPeriodMs": 8,
+  "wheelInputsPerLaunch": 12,
+  "referenceCommitForBaseline": "3baf025d",
+  "ordinaryFolderFixture": true,
+  "samples": [
+    {
+      "build": "baseline",
+      "desktopSha256": "382f157141c55e3aabb11aaadcaa62f0033492e523d88fdc20d80f9b88554d1e",
+      "trials": [
+        {
+          "entries": 10000,
+          "launchToFirstRowMs": 781.56,
+          "clickToSelectedInfoMs": 84.19,
+          "wheelMs": [
+            82.46,
+            84.1,
+            76.4,
+            80.73,
+            82.26,
+            70.73,
+            76.68,
+            62.18,
+            78.89,
+            65.51,
+            84.32,
+            78.4
+          ],
+          "load": [
+            "1.34",
+            "1.85",
+            "1.82"
+          ]
+        },
+        {
+          "entries": 100000,
+          "launchToFirstRowMs": 2435.14,
+          "clickToSelectedInfoMs": 137.34,
+          "wheelMs": [
+            69.32,
+            76.51,
+            83.57,
+            77.32,
+            94.89,
+            68.36,
+            91.2,
+            79.16,
+            89.1,
+            84.62,
+            61.72,
+            72.17
+          ],
+          "load": [
+            "1.90",
+            "1.96",
+            "1.85"
+          ]
+        }
+      ]
+    },
+    {
+      "build": "candidate",
+      "desktopSha256": "a20531b1b71fec6291a6fcbbac83b0f28b132820ba627002a749035709c4909f",
+      "trials": [
+        {
+          "entries": 10000,
+          "launchToFirstRowMs": 861.59,
+          "clickToSelectedInfoMs": 74.59,
+          "wheelMs": [
+            73.35,
+            77.16,
+            73.49,
+            74.52,
+            73.77,
+            70.34,
+            62.01,
+            74.02,
+            61.99,
+            62.44,
+            60.83,
+            71.05
+          ],
+          "load": [
+            "2.87",
+            "2.19",
+            "1.93"
+          ]
+        },
+        {
+          "entries": 100000,
+          "launchToFirstRowMs": 1837.92,
+          "clickToSelectedInfoMs": 102.18,
+          "wheelMs": [
+            69.68,
+            72.07,
+            73.74,
+            60.15,
+            84.46,
+            75.53,
+            74.74,
+            62.63,
+            64.56,
+            76.01,
+            88.93,
+            87.86
+          ],
+          "load": [
+            "4.90",
+            "2.66",
+            "2.09"
+          ]
+        }
+      ]
+    }
+  ]
+}
