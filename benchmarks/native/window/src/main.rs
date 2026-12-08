@@ -103,6 +103,16 @@ fn launch(
             cmd.env(k, v);
         }
     }
+    if env::var_os("AMPLEFILE_PILOT_PRIVATE_SESSION_BUS").is_some() {
+        let address = env::var_os("DBUS_SESSION_BUS_ADDRESS")
+            .ok_or("The managed pilot requires a private D-Bus session")?;
+        cmd.env("DBUS_SESSION_BUS_ADDRESS", address);
+    } else {
+        cmd.env(
+            "DBUS_SESSION_BUS_ADDRESS",
+            "unix:path=/tmp/amplefile-window-pilot-no-session-bus",
+        );
+    }
     if label == "wheel-diagnostic" {
         for knob in ["AMPLEFILE_DIAGNOSTIC_WHEEL", "MESA_VK_WSI_PRESENT_MODE"] {
             if let Some(v) = env::var_os(knob) {
@@ -113,10 +123,6 @@ fn launch(
     cmd.env("HOME", &home)
         .env("XDG_RUNTIME_DIR", scratch.join("run"))
         .env("PATH", "/usr/local/bin:/usr/bin:/bin")
-        .env(
-            "DBUS_SESSION_BUS_ADDRESS",
-            "unix:path=/tmp/amplefile-window-pilot-no-session-bus",
-        )
         .env("XDG_DATA_HOME", home.join(".local/share"))
         .env("XDG_CACHE_HOME", home.join(".cache"))
         .env("XDG_CONFIG_HOME", home.join(".config"))

@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Run the pixel/input benchmark inside a new, isolated X11 session.
 set -euo pipefail
-if [[ "$1" != "--inside-private-display" ]]; then
+if [[ ${1:-} != --inside-private-display ]]; then
     pilot=${AMPLEFILE_WINDOW_PILOT:-$(dirname "$0")/target/release/amplefile-window-pilot}
     [[ -x "$pilot" ]] || { echo "Build the release-mode window pilot first." >&2; exit 2; }
-    exec xvfb-run -a -s '-noreset -screen 0 1440x900x24' "$0" --inside-private-display "$pilot" "$@"
+    exec dbus-run-session -- xvfb-run -a -s '-noreset -screen 0 1440x900x24' \
+        "$0" --inside-private-display "$pilot" "$@"
 fi
 shift
 # Validate the inner entry point too. Never start a WM on the user's desktop.
@@ -16,8 +17,13 @@ if xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q 'window id'; then
     exit 2
 fi
 profile=$(mktemp -d)
-manager=${AMPLEFILE_PILOT_OPENBOX:-openbox}
-HOME="$profile" XDG_CONFIG_HOME="$profile/.config" XDG_CACHE_HOME="$profile/.cache" "$manager" --sm-disable >"$profile/openbox.log" 2>&1 &
+trap 'rm -rf -- "$profile"' EXIT
+# shellcheck source=benchmarks/native/window/fixture-manager.sh
+source "$(dirname -- "$0")/fixture-manager.sh"
+manager=$(select_fixture_manager "$(dirname -- "$0")" "$profile")
+dbus-update-activation-environment DISPLAY XAUTHORITY
+export AMPLEFILE_PILOT_PRIVATE_SESSION_BUS=1
+HOME="$profile" XDG_CONFIG_HOME="$profile/.config" XDG_CACHE_HOME="$profile/.cache" "$manager" --sm-disable >"$profile/wm.log" 2>&1 &
 wm_pid=$!
 trap 'kill "$wm_pid" 2>/dev/null || true; wait "$wm_pid" 2>/dev/null || true; rm -rf -- "$profile"' EXIT
 for _ in $(seq 1 100); do
@@ -28,6 +34,6 @@ for _ in $(seq 1 100); do
     if ! kill -0 "$wm_pid" 2>/dev/null; then break; fi
     sleep 0.05
 done
-cat "$profile/openbox.log" >&2
-echo "Openbox did not become the manager of the private display." >&2
+cat "$profile/wm.log" >&2
+echo "$manager did not become the manager of the private display." >&2
 exit 1

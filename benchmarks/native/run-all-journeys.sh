@@ -30,6 +30,10 @@ output=
 names=()
 results=()
 failures=0
+blocked=0
+
+# shellcheck source=benchmarks/native/window/fixture-manager.sh
+source "$native/window/fixture-manager.sh"
 
 session() {
     local size=$1
@@ -60,7 +64,7 @@ fixture() (
 )
 
 journey() {
-    local name=$1 isolation=$2 status dir
+    local name=$1 isolation=$2 status dir reason manager tool
     shift 2
     if [[ $filter == --list ]]; then
         printf '%-31s %-9s' "$name" "$isolation"
@@ -79,13 +83,33 @@ journey() {
     names+=("$name")
     printf -v dir '%s/%02d' "$output" "${#names[@]}"
     printf 'Running %s (%s)\n' "$name" "$dir"
-    if AMPLEFILE_JOURNEY_CHILD=1 /usr/bin/python3 "$native/journey-process.py" \
+    case $name in
+        window-child-chats|window-chat-focus|window-rich-links|window-trash|window-tour|window-setup|window-pictures|window-questions*|window-recorder*|window-dialog-motion|window-panel-motion|window-pointer-feedback|window-file-undo*|window-appearance)
+            manager=$(select_fixture_manager "$native/window" "$output/tools" 2>"$output/$name.log") || status=$?
+            ;;
+        clipboard-wayland)
+            for tool in niri nautilus wtype wl-paste xdotool jq; do
+                if ! command -v "$tool" >/dev/null; then
+                    printf 'blocked: needs %s for the Wayland clipboard journey\n' "$tool" >>"$output/$name.log"
+                    status=77
+                fi
+            done
+            ;;
+    esac
+    if [[ -z ${status:-} ]] && AMPLEFILE_PILOT_OPENBOX="${manager:-${AMPLEFILE_PILOT_OPENBOX:-}}" \
+        AMPLEFILE_JOURNEY_CHILD=1 /usr/bin/python3 "$native/journey-process.py" \
         "$BASH" "$0" "$dir" "$isolation" "$@" >"$output/$name.log" 2>&1; then
         results+=("PASS")
     else
-        status=$?
-        results+=("FAIL ($status)")
-        failures=$((failures + 1))
+        status=${status:-$?}
+        if [[ $status == 77 ]]; then
+            reason=$(sed -n 's/^blocked: //p' "$output/$name.log" | paste -sd ';')
+            results+=("BLOCKED (${reason:-dependency unavailable})")
+            blocked=$((blocked + 1))
+        else
+            results+=("FAIL ($status)")
+            failures=$((failures + 1))
+        fi
         tail -n 12 "$output/$name.log"
     fi
 }
@@ -97,7 +121,7 @@ drive_smoke() {
 
 window_pilot() {
     export AMPLEFILE_WINDOW_PILOT="$build/amplefile-window-pilot"
-    dbus-run-session -- "$native/window/run-with-window-manager.sh" "$@"
+    "$native/window/run-with-window-manager.sh" "$@"
 }
 
 drive_reference() {
@@ -335,5 +359,7 @@ printf '\n%-32s %s\n' Journey Result
 for index in "${!names[@]}"; do
     printf '%-32s %s\n' "${names[index]}" "${results[index]}"
 done
-printf '\n%d passed, %d failed. Evidence in %s\n' "$((${#names[@]} - failures))" "$failures" "$output"
-(( failures == 0 ))
+printf '\n%d passed, %d failed, %d blocked. Evidence in %s\n' \
+    "$((${#names[@]} - failures - blocked))" "$failures" "$blocked" "$output"
+if (( failures > 0 )); then exit 1; fi
+if (( blocked > 0 )); then exit 77; fi
