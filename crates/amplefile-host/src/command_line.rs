@@ -85,7 +85,11 @@ fn read_skill(path: &Path) -> io::Result<Option<String>> {
 fn owned_skill(text: &str) -> bool {
     text.strip_prefix("---\n")
         .and_then(|s| s.split_once("\n---"))
-        .is_some_and(|(front, _)| front.lines().any(|s| s.trim().strip_prefix("name: ") == Some(NATIVE_NAME)))
+        .is_some_and(|(front, _)| {
+            front
+                .lines()
+                .any(|s| s.trim().strip_prefix("name: ") == Some(NATIVE_NAME))
+        })
 }
 
 fn render_skill(command: &Path) -> Option<String> {

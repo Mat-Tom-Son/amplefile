@@ -30,15 +30,14 @@ fn ensure_provider(provider: &str) -> io::Result<()> {
 // Import is opt-in for a separately named copy, for one Engine launch.
 // The released and default preview profiles never inspect the old key files.
 fn import_requested(state: &Path, selected: Option<&OsStr>) -> bool {
-    state
-        .file_name()
-        .is_some_and(|name| name != amplefile_core::identity::PRODUCT && name != amplefile_core::identity::PROFILE)
-        && selected
-            .map(Path::new)
-            .filter(|path| path.is_absolute())
-            .and_then(|path| path.canonicalize().ok())
-            .as_deref()
-            == Some(state)
+    state.file_name().is_some_and(|name| {
+        name != amplefile_core::identity::PRODUCT && name != amplefile_core::identity::PROFILE
+    }) && selected
+        .map(Path::new)
+        .filter(|path| path.is_absolute())
+        .and_then(|path| path.canonicalize().ok())
+        .as_deref()
+        == Some(state)
 }
 
 // Serializes inspection and quarantine of a separately selected profile copy.

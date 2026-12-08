@@ -130,7 +130,6 @@ pub use accent_roles::{
     AccentRoles, connected_folder_accent_meets_contrast_targets, mix_color, resolve_accent_roles,
 };
 
-
 /// Side-by-side preview profile, command and installation identities.
 pub mod identity {
     include!(concat!(env!("OUT_DIR"), "/product_identity.rs"));

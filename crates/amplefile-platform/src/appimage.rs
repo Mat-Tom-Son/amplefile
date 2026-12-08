@@ -17,8 +17,9 @@ pub fn image_for_current_binary() -> Option<PathBuf> {
 fn stable_image(executable: &Path, appdir: &Path, image: &Path) -> Option<PathBuf> {
     let mount = appdir.canonicalize().ok()?;
     let image = image.canonicalize().ok()?;
-    (executable.parent()? == mount.join(crate::identity::INSTALL_PREFIX.trim_start_matches('/')) && image.is_file())
-        .then_some(image)
+    (executable.parent()? == mount.join(crate::identity::INSTALL_PREFIX.trim_start_matches('/'))
+        && image.is_file())
+    .then_some(image)
 }
 
 pub fn invoked_as_cli() -> bool {
