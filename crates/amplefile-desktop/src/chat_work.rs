@@ -56,6 +56,7 @@ impl FileManager {
             .p(px(9.))
             .rounded(px(8.))
             .bg(rgb(0x29292d))
+            .children(self.agent.then(|| agent_placement_labels(work)).into_iter().flatten().map(caption))
             .child(
                 div()
                     .flex()
@@ -125,29 +126,6 @@ impl FileManager {
         }
         if let Some(summary) = summary {
             card = card.child(div().child(summary.clone()));
-        }
-        if self.agent && (!work.placements.is_empty() || !work.files.is_empty()) {
-            card = card.child(caption("Files and Connected Folders")).children(
-                work.placements.iter().map(|item| {
-                    caption(match item {
-                        WorkPlacement::Copied { name, destination } => {
-                            format!("Copied {name} to {destination}")
-                        }
-                        WorkPlacement::Connected {
-                            name: Some(name),
-                            destination,
-                        } => format!("Connected {name} as {destination}"),
-                        WorkPlacement::Connected {
-                            name: None,
-                            destination,
-                        } => format!("Connected {destination}"),
-                        WorkPlacement::Created(name) => format!("Created {name}"),
-                        WorkPlacement::Unrecorded(name) => {
-                            format!("{name} · No recorded placement")
-                        }
-                    })
-                }),
-            );
         }
         card = card.children(work.files.iter().cloned().enumerate().map(|(index, file)| {
             let name = Path::new(&file.path)
@@ -243,4 +221,22 @@ impl FileManager {
         .detach();
         cx.notify();
     }
+}
+
+/// The popover shows placements before the durable work details and result files.
+pub(super) fn agent_placement_labels(work: &amplefile_engine::ChatWork) -> Vec<String> {
+    if work.placements.is_empty() {
+        return Vec::new();
+    }
+    std::iter::once("Files and Connected Folders".to_owned())
+        .chain(work.placements.iter().map(|item| match item {
+            WorkPlacement::Copied { name, destination } => format!("Copied {name} to {destination}"),
+            WorkPlacement::Connected { name: Some(name), destination } => {
+                format!("Connected {name} as {destination}")
+            }
+            WorkPlacement::Connected { name: None, destination } => format!("Connected {destination}"),
+            WorkPlacement::Created(name) => format!("Created {name}"),
+            WorkPlacement::Unrecorded(name) => format!("{name} · No recorded placement"),
+        }))
+        .collect()
 }

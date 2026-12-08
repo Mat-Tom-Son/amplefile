@@ -817,7 +817,9 @@ fn build(
                         w,
                         cx,
                     );
-                    t.button(&mut root, "Save", Target::AgentChatSave(id.clone()));
+                    if !history.rename.read(cx).value().trim().is_empty() {
+                        t.button(&mut root, "Save", Target::AgentChatSave(id.clone()));
+                    }
                 }
                 _ => {}
             }

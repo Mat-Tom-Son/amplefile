@@ -208,7 +208,9 @@ impl FileManager {
                             .border_2()
                             .border_color(rgb(crate::views::BLUE))
                             .bg(rgb(INSPECT))
-                            .child("Drop Files, Folders, or Links"),
+                            .child(column().items_center().gap(px(4.))
+                                .child(gpui::div().font_weight(gpui::FontWeight::SEMIBOLD).child("Drop to Add"))
+                                .child(caption("Files, folders, or links"))),
                     )
                 }),
         )

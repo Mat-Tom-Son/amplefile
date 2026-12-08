@@ -128,7 +128,7 @@ impl FileManager {
                                 Button::new("agent-save-title")
                                     .compact()
                                     .label("Save")
-                                    .disabled(history.busy)
+                                    .disabled(history.busy || history.rename.read(cx).value().trim().is_empty())
                                     .on_click(cx.listener(move |this, _, w, cx| {
                                         this.submit_agent_rename(rename.clone(), w, cx)
                                     })),
@@ -278,7 +278,8 @@ impl FileManager {
                     row()
                         .gap(px(7.))
                         .child(attention_dot(Some(status)))
-                        .child(format!("{name} · {status}")),
+                        .child(format!("{name} · {status}"))
+                        .child(icon("chevron", 14., crate::views::MUTED)),
                 )
                 .on_click(cx.listener(move |this, _, w, cx| {
                     if count == 1 {

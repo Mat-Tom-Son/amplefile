@@ -868,12 +868,13 @@ fn main() {
             Menu {
                 name: "View".into(),
                 items: vec![
+                    MenuItem::action("Toggle AmpleFile Agent", agent::OpenAgent),
+                    MenuItem::separator(),
                     MenuItem::action("Refresh", Refresh),
                     MenuItem::action("Show Hidden Files", ShowHidden),
                     MenuItem::action("Show Tab Bar", tabs::ToggleTabBar),
                     MenuItem::action("Search", search::FindFiles),
                     MenuItem::action("Show or Hide Panel", TogglePanel),
-                    MenuItem::action("Toggle AmpleFile Agent", agent::OpenAgent),
                 ],
             },
             Menu {

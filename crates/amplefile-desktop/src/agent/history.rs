@@ -40,6 +40,9 @@ impl History {
         })
         .detach();
         cx.subscribe_in(&rename, w, |this, _, event, w, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
             if matches!(event, InputEvent::PressEnter { .. })
                 && let Some(Edit::Rename(id)) =
                     this.agent_history.as_ref().and_then(|h| h.editing.as_ref())
@@ -347,7 +350,10 @@ impl FileManager {
         let Some(history) = &self.agent_history else {
             return;
         };
-        let title = history.rename.read(cx).value().to_string();
+        let title = history.rename.read(cx).value().split_whitespace().collect::<Vec<_>>().join(" ");
+        if title.is_empty() {
+            return;
+        }
         self.edit_agent_chat(ManagementAct::RenameAgentChat { chat: id, title }, w, cx);
     }
 
