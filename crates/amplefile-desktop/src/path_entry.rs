@@ -110,7 +110,10 @@ impl FileManager {
                         v.finish_name(form, w, cx);
                         v.arrive_at_path(target, w, cx);
                     }
-                    Err(e) => v.name_error(form, e.to_string(), cx),
+                    Err(e) => {
+                        v.name_error(form, e.to_string(), cx);
+                        crate::dialog::refresh(w, cx);
+                    }
                 }
                 cx.notify();
             });
