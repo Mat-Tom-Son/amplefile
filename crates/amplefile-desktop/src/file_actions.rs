@@ -1,6 +1,6 @@
 use super::*;
 use amplefile_host::{HostClient, WindowAction};
-use gpui::div;
+use gpui::{EntityId, div};
 
 use gpui_component::{
     button::ButtonVariant,
@@ -161,7 +161,9 @@ impl FileManager {
         let owner = cx.weak_entity();
         let cancel_owner = owner.clone();
         let input = form.read(cx).input.clone();
+        let id = form.entity_id();
         crate::dialog::FileDialog::new(title, move || form.clone())
+            .owned_by(id)
             .select_input(input)
             .confirm(label, ButtonVariant::Primary, move |w, cx| {
                 let _ = owner.update(cx, |v, cx| v.submit_name(w, cx));
@@ -170,8 +172,10 @@ impl FileManager {
             .block_while(move || working.get())
             .on_close(move |cx| {
                 let _ = cancel_owner.update(cx, |v, cx| {
-                    v.edits.form = None;
-                    cx.notify();
+                    if v.edits.form.as_ref().is_some_and(|form| form.entity_id() == id) {
+                        v.edits.form = None;
+                        cx.notify();
+                    }
                 });
             })
             .show(w, cx);
@@ -188,18 +192,18 @@ impl FileManager {
         let row = form.read(cx);
         let name = row.input.read(cx).value().trim().to_owned();
         if name.is_empty() {
-            self.name_error("Enter name.".into(), cx);
+            self.name_error(form.entity_id(), "Enter name.".into(), cx);
             return;
         }
         if [".", ".."].contains(&name.as_str()) || name.contains('/') || name.contains('\0') {
-            self.name_error("Choose a single file or folder name.".into(), cx);
+            self.name_error(form.entity_id(), "Choose a single file or folder name.".into(), cx);
             return;
         }
         row.working.set(true);
         let action = match &row.action {
             NameAction::NewConnectedFolder => {
                 form.update(cx, |_, cx| cx.notify());
-                self.create_named_folder(name, w, cx);
+                self.create_named_folder(form.entity_id(), name, w, cx);
                 return;
             }
             NameAction::Create { parent } => WindowAction::Create {
@@ -216,27 +220,32 @@ impl FileManager {
             s.error = None;
             cx.notify()
         });
-        self.window_action(action, w, cx);
+        self.run_window_action(action, None, false, Some(form.entity_id()), w, cx);
         if !self.edits.busy {
-            self.name_error("Wait for the current file operation to finish.".into(), cx);
+            self.name_error(form.entity_id(), "Wait for the current file operation to finish.".into(), cx);
         }
     }
 
-    pub(super) fn name_error(&mut self, error: String, cx: &mut Context<Self>) {
-        if let Some(form) = &self.edits.form {
+    pub(super) fn name_error(&mut self, id: EntityId, error: String, cx: &mut Context<Self>) {
+        if let Some(form) = self.edits.form.as_ref().filter(|form| form.entity_id() == id) {
             form.update(cx, |form, cx| {
                 form.working.set(false);
                 form.error = Some(error);
                 cx.notify();
             });
-        } else {
-            self.error = Some(error);
         }
     }
 
-    pub(super) fn finish_name(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.edits.form.take().is_some() {
-            crate::dialog::close(w, cx);
+    pub(super) fn finish_name(&mut self, id: EntityId, w: &mut Window, cx: &mut Context<Self>) {
+        if self.edits.form.as_ref().is_some_and(|form| form.entity_id() == id) {
+            self.edits.form = None;
+            crate::dialog::close_owned(id, w, cx);
+        }
+    }
+
+    pub(super) fn clear_name(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(form) = self.edits.form.as_ref() {
+            self.finish_name(form.entity_id(), w, cx);
         }
     }
 
@@ -260,6 +269,7 @@ impl FileManager {
                 },
                 None,
                 true,
+                None,
                 w,
                 cx,
             );
@@ -305,7 +315,7 @@ impl FileManager {
         window: &Window,
         cx: &mut Context<Self>,
     ) {
-        self.run_window_action(action, moved_selection, false, window, cx);
+        self.run_window_action(action, moved_selection, false, None, window, cx);
     }
 
     fn run_window_action(
@@ -313,6 +323,7 @@ impl FileManager {
         action: WindowAction,
         moved_selection: Option<crate::file_clipboard::Selection>,
         rename_created: bool,
+        name_form: Option<EntityId>,
         window: &Window,
         cx: &mut Context<Self>,
     ) {
@@ -395,7 +406,9 @@ impl FileManager {
                         if changes_trash {
                             trash::changed(cx);
                         }
-                        this.finish_name(window, cx);
+                        if let Some(form) = name_form {
+                            this.finish_name(form, window, cx);
+                        }
                         if this.path == path && this.special.is_none() {
                             if let Some(target) =
                                 selection.or_else(|| outcome["path"].as_str().map(PathBuf::from))
@@ -407,13 +420,19 @@ impl FileManager {
                                     this.name(NameAction::Rename(target), window, cx);
                                 }
                             }
-                            if !rename_created {
+                            if !rename_created && !crate::dialog::active(window, cx) {
                                 this.focus.focus(window);
                             }
                             this.load(window, cx)
                         }
                     }
-                    Err(e) => this.name_error(e.to_string(), cx),
+                    Err(e) => {
+                        if let Some(form) = name_form {
+                            this.name_error(form, e.to_string(), cx);
+                        } else {
+                            this.error = Some(e.to_string());
+                        }
+                    }
                 }
                 cx.notify()
             });

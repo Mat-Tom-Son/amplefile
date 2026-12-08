@@ -431,7 +431,7 @@ impl FileManager {
         ));
         self.operation_notice = None;
         self.path = path;
-        self.finish_name(window, cx);
+        self.clear_name(window, cx);
         cx.emit(tabs::TabEvent::Navigated);
         self.folder = None;
         self.entries.clear();

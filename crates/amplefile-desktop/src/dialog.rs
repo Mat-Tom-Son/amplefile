@@ -1,7 +1,7 @@
 //! File-window dialogs share a focus stack, command buttons and motion policy.
 use crate::{controls::Button, motion::DialogEntrance, tabs::FileTabs};
 use gpui::{
-    AnyElement, App, Context, Entity, FocusHandle, Focusable, IntoElement, KeyBinding, MouseButton,
+    AnyElement, App, Context, Entity, EntityId, FocusHandle, Focusable, IntoElement, KeyBinding, MouseButton,
     Render, SharedString, Window, actions, div, prelude::*, px, relative,
 };
 use gpui_component::{
@@ -29,6 +29,7 @@ type AcceptFn = Rc<dyn Fn(&mut Window, &mut App) -> bool>;
 
 pub struct FileDialog {
     title: SharedString,
+    owner: Option<EntityId>,
     content: Box<dyn Fn() -> AnyElement>,
     input: Option<Entity<InputState>>,
     confirm: Option<(SharedString, ButtonVariant, AcceptFn)>,
@@ -46,6 +47,7 @@ impl FileDialog {
     ) -> Self {
         Self {
             title: title.into(),
+            owner: None,
             content: Box::new(move || content().into_any_element()),
             input: None,
             confirm: None,
@@ -55,6 +57,11 @@ impl FileDialog {
             blocked: None,
             sheet_top: None,
         }
+    }
+
+    pub fn owned_by(mut self, owner: EntityId) -> Self {
+        self.owner = Some(owner);
+        self
     }
 
     pub fn select_input(mut self, input: Entity<InputState>) -> Self {
@@ -180,6 +187,28 @@ pub fn can_show(w: &Window, cx: &App) -> bool {
 pub fn close(w: &mut Window, cx: &mut App) {
     if let Some(layer) = layer(w, cx) {
         layer.update(cx, |layer, cx| layer.pop(w, cx));
+    }
+}
+
+pub fn close_owned(owner: EntityId, w: &mut Window, cx: &mut App) {
+    if let Some(layer) = layer(w, cx) {
+        layer.update(cx, |layer, cx| {
+            let Some(index) = layer.stack.iter().position(|entry| entry.dialog.owner == Some(owner)) else {
+                return;
+            };
+            if index + 1 == layer.stack.len() {
+                layer.pop(w, cx);
+            } else {
+                let entry = layer.stack.remove(index);
+                let above = &mut layer.stack[index];
+                above.previous = entry.previous;
+                above.origin = entry.origin;
+                if let Some(close) = entry.dialog.on_close {
+                    cx.defer(close);
+                }
+                cx.notify();
+            }
+        });
     }
 }
 
