@@ -47,6 +47,24 @@ pub(super) fn exercise_stop() {
     let work = dir.join("work");
     fs::create_dir(&work).unwrap();
     let folder = amplefile_core::Registry::connect(&state, &work).unwrap();
+    // An unpinned Automation resolves its model through the provider catalog.
+    // Keep that discovery on the scripted peer even on a developer's machine.
+    let providers = Harness::ALL
+        .into_iter()
+        .map(|harness| {
+            (
+                harness.id().to_owned(),
+                json!({"enabled": harness == Harness::Codex}),
+            )
+        })
+        .collect::<serde_json::Map<_, _>>();
+    let settings = state.join("engine/userdata");
+    fs::create_dir_all(&settings).unwrap();
+    fs::write(
+        settings.join("settings.json"),
+        json!({"providerInstances": providers}).to_string(),
+    )
+    .unwrap();
     let engine = Engine::open_with_programs(
         &state,
         HashMap::from([(Harness::Codex, env::current_exe().unwrap())]),
@@ -72,6 +90,8 @@ pub(super) fn exercise_stop() {
                 )
                 .unwrap();
             let run = automations.run(Uuid::new_v4(), "cli", id).unwrap();
+            assert_eq!(run["outcome"], "accepted");
+            let run_id = run["runId"].as_str().unwrap();
             let deadline = Instant::now() + Duration::from_secs(5);
             let task = loop {
                 if let Some(turn) = engine
@@ -80,15 +100,18 @@ pub(super) fn exercise_stop() {
                     .into_iter()
                     .find(|turn| turn.status == TurnStatus::Running && turn.reply == "Hel")
                 {
+                    assert_eq!(turn.request.harness, Harness::Codex);
                     break turn.request.id;
                 }
+                let status = automations.run_status(run_id).unwrap();
+                assert_eq!(status["outcome"], "accepted", "{status}");
                 assert!(
                     Instant::now() < deadline,
-                    "Automation did not start its Chat"
+                    "Automation did not start its Chat: {status}"
                 );
                 thread::sleep(Duration::from_millis(10));
             };
-            (task, Some(run["runId"].as_str().unwrap().to_owned()))
+            (task, Some(run_id.to_owned()))
         } else {
             let mut turn = request(&work, Harness::Codex, "wait");
             turn.chat_id = format!("share-owner-{owner_kind}");
