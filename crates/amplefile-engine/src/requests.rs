@@ -213,18 +213,14 @@ impl Graph {
     }
     fn apply(&mut self, change: Changes) -> io::Result<()> {
         if let Some(id) = change.native_owner.as_deref() {
-            if !safe_id(id, "req")
-                || !change
-                    .records
-                    .iter()
-                    .any(|record| record["requestId"] == id)
+            if !change
+                .records
+                .iter()
+                .any(|record| record["requestId"] == id)
             {
                 return Err(invalid("Invalid native request owner."));
             }
-            let path = self.owners.join(id);
-            if !path.is_file() {
-                store::atomic(&path, b"")?;
-            }
+            self.mark_native_owner(id)?;
         }
         for result in &change.results {
             let request = string(result, "requestId")?;
@@ -1476,6 +1472,7 @@ impl Graph {
         Ok(())
     }
     fn recover(&mut self, store: &Store) -> io::Result<()> {
+        self.repair_native_owners(store)?;
         let mut tasks = vec![];
         for r in self.records.values().filter(|v| {
             v["requestId"]
@@ -1532,6 +1529,48 @@ impl Graph {
             self.refresh(&id)?
         }
         self.recover_released(store)
+    }
+
+    fn mark_native_owner(&self, id: &str) -> io::Result<()> {
+        if !safe_id(id, "req") {
+            return Err(invalid("Invalid native request owner."));
+        }
+        let path = self.owners.join(id);
+        if !path.is_file() {
+            store::atomic(&path, b"")?;
+        }
+        Ok(())
+    }
+
+    fn repair_native_owners(&self, store: &Store) -> io::Result<()> {
+        // An earlier preview could continue an imported request without
+        // claiming it. A matching saved native turn proves the continuation.
+        for row in self.records.values().filter(|row| {
+            matches!(
+                row["state"].as_str(),
+                Some("working" | "handed_off" | "waiting")
+            )
+        }) {
+            let id = string(row, "requestId")?;
+            if self.owners.join(&id).is_file() {
+                continue;
+            }
+            let continued_here = rows(row, "turns")
+                .filter(|turn| turn["role"] == "continuation")
+                .filter_map(|turn| turn["taskId"].as_str()?.parse().ok())
+                .any(|task| {
+                    store.get(task).is_ok_and(|turn| {
+                        turn.request_id.as_deref() == Some(id.as_str())
+                            && row["owner"]["conversationId"] == turn.request.chat_id
+                            && row["owner"]["connectedFolderId"].as_str()
+                                == turn.connected_folder_id.as_deref()
+                    })
+                });
+            if continued_here {
+                self.mark_native_owner(&id)?;
+            }
+        }
+        Ok(())
     }
 
     fn recover_released(&mut self, store: &Store) -> io::Result<()> {
@@ -1716,7 +1755,7 @@ mod journal_tests {
         )?;
         let mut graph = Graph::open(&store, None)?;
         assert!(!graph.owners.join(rid).exists());
-        let record: TurnRecord = serde_json::from_value(json!({
+        let mut record: TurnRecord = serde_json::from_value(json!({
             "request":{"id":task,"chatId":chat,"cwd":fixture.path(),"harness":"codex",
                 "prompt":"Yes, continue."},"status":"running","reply":"","startedAtMs":now(),"isAgent":true
         }))?;
@@ -1748,6 +1787,14 @@ mod journal_tests {
         assert_eq!(reopened.records[rid]["continuationState"], "pending");
         assert_eq!(reopened.records[rid]["state"], "working");
         assert_eq!(reopened.records[rid]["turns"].as_array().unwrap().len(), 2);
+        record.request_id = Some(rid.into());
+        record.status = TurnStatus::Succeeded;
+        store.save(&record)?;
+        fs::remove_file(reopened.owners.join(rid))?;
+        drop(reopened);
+        let repaired = Graph::open(&store, None)?;
+        assert!(repaired.owners.join(rid).is_file());
+        assert_eq!(repaired.records[rid]["continuationState"], "pending");
         Ok(())
     }
 
