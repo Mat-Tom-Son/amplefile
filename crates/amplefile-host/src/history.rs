@@ -246,16 +246,19 @@ impl Server {
         // An already-busy request refuses removal before Automation
         // cancellation. Recheck after the drain with the host work fence.
         self.assert_settled(folder)?;
-        let (result, stop) = self.automations.with_folder_removal(&folder.id, || {
+        let mut stop = None;
+        let result = self.automations.with_folder_removal(&folder.id, || {
             let _fence = self
                 .work_fence
                 .write()
                 .map_err(|_| io::Error::other("Connected Folder reservation unavailable."))?;
             self.assert_settled(folder)?;
-            let stop = self.engine.revoke_computer_sharing(Some(&folder.id), None);
-            Ok((effect(), stop))
-        })?;
-        stop();
+            stop = Some(self.engine.revoke_computer_sharing(Some(&folder.id), None));
+            effect()
+        });
+        if let Some(stop) = stop {
+            stop();
+        }
         result
     }
     pub(crate) fn assert_settled(&self, folder: &ConnectedFolder) -> io::Result<()> {

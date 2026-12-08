@@ -480,7 +480,12 @@ fn cross_volume_cut_names_the_recently_deleted_original_when_history_skips_bytes
     file.seek(SeekFrom::Start(100 * 1024 * 1024))?;
     file.write_all(b"last byte range")?;
     fs::write(source.join("note.txt"), b"smaller neighbor")?;
-    let review = review_transfer(&state, &[source.clone()], destination.path(), true)?;
+    let review = review_transfer(
+        &state,
+        std::slice::from_ref(&source),
+        destination.path(),
+        true,
+    )?;
     let answer = execute_transfer(
         &state,
         &review,

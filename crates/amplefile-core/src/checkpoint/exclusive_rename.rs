@@ -1,6 +1,8 @@
 //! Prefer the filesystem's atomic no-replace operation. Some Linux filesystems
 //! only provide plain rename, so claim an otherwise free name before using it.
-use rustix::fs::{self, AtFlags, FileType, Mode, OFlags, RenameFlags};
+use rustix::fs::{self, RenameFlags};
+#[cfg(target_os = "linux")]
+use rustix::fs::{AtFlags, FileType, Mode, OFlags};
 use std::{ffi::CStr, io, os::fd::OwnedFd};
 
 pub(super) fn rename_exclusive(
@@ -10,6 +12,8 @@ pub(super) fn rename_exclusive(
     dest: &CStr,
     recheck: impl FnOnce() -> io::Result<()>,
 ) -> io::Result<()> {
+    #[cfg(not(target_os = "linux"))]
+    let _ = recheck;
     match fs::renameat_with(src, source, dst, dest, RenameFlags::NOREPLACE) {
         #[cfg(target_os = "linux")]
         Err(rustix::io::Errno::INVAL | rustix::io::Errno::OPNOTSUPP | rustix::io::Errno::NOSYS)

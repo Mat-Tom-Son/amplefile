@@ -386,6 +386,11 @@ struct Unit {
     existing: Option<Pin>,
     target_tree: Option<Vec<u8>>,
 }
+impl Unit {
+    fn release_after_copy(&self) -> bool {
+        !self.same_mount && self.source_owner.is_some() && self.source_owner != self.target_owner
+    }
+}
 #[derive(Default)]
 struct Placement {
     units: Vec<Unit>,
@@ -583,11 +588,7 @@ impl Staged {
             None
         };
         let mut deferred_departure = None;
-        let moved = if cut
-            && !unit.same_mount
-            && unit.source_owner.is_some()
-            && unit.source_owner != unit.target_owner
-        {
+        let moved = if cut && unit.release_after_copy() {
             let (source_stamp, copy_stamp) =
                 prepare_verified_copy(&src.dir, &src.name, &stage.dir, c"item")?;
             check()?;
@@ -992,14 +993,14 @@ pub fn transfer_settled_folders(
     }
     Ok(ids.into_iter().collect())
 }
-fn capture_departures(
+fn capture_departures<'a>(
     state: &Path,
     reg: &Registry,
-    units: &[Unit],
+    units: impl IntoIterator<Item = &'a Unit>,
     answer: &mut TransferAnswer,
 ) -> io::Result<()> {
     let mut leaving: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for unit in units.iter().filter(|unit| unit.same_mount) {
+    for unit in units {
         let source = Endpoint::new(state, reg, &unit.source, true)?;
         let target = Endpoint::new(state, reg, &unit.target, unit.existing.is_some())?;
         if let Some(scope) = &source.scope
@@ -1188,7 +1189,12 @@ fn execute(
         return Ok(answer);
     }
     if cut && generated.is_none() {
-        capture_departures(state, &reg, &units, &mut answer)?;
+        capture_departures(
+            state,
+            &reg,
+            units.iter().filter(|unit| !unit.release_after_copy()),
+            &mut answer,
+        )?;
     }
     // Most desktop moves are a rename on one mount. Preserve the original
     // inode atomically, with no staging, byte walk or recovery journal.
