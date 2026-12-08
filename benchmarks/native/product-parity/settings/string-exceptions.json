@@ -290,7 +290,6 @@
     {
       "reason": "Side-by-side decision. The native pane presents the preview's integration and uses a private File Reveal service.",
       "strings": [
-        "AmpleFile couldn't read the file manager settings.",
         "AmpleFile is answering.{}",
         "Checking",
         "Folders you open from the desktop and other apps open in AmpleFile.",

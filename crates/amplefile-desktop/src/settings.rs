@@ -184,11 +184,45 @@ fn harness_status(readiness: HarnessReadiness) -> &'static str {
         HarnessReadiness::ProtocolReady => "Protocol Ready",
     }
 }
+fn automation_already_on(result: &Value, request: Uuid) -> bool {
+    result["alreadyEnabled"] == true
+        || result["grants"]
+            .as_array()
+            .and_then(|rows| rows.last())
+            .and_then(|grant| grant["requestId"].as_str())
+            .and_then(|id| id.parse::<Uuid>().ok())
+            .is_some_and(|id| id != request)
+}
+
+fn management_feedback(act: &ManagementAct) -> Option<String> {
+    let message = match act {
+        ManagementAct::EnableListedAutomation { .. }
+        | ManagementAct::SetAutomationEnabled { enabled: true, .. } => "Automation turned on",
+        ManagementAct::SetAutomationEnabled { enabled: false, .. } => "Automation turned off",
+        ManagementAct::DeleteAutomation { .. } => "Automation deleted",
+        ManagementAct::RunAutomation { .. } => "Run Requested",
+        ManagementAct::StopAutomation { .. } => "Stopping run",
+        ManagementAct::SetRetention { .. } | ManagementAct::SetContinuations { .. } => "Saved",
+        ManagementAct::InstallCommandLine { targets } => {
+            return targets.first().map(|id| {
+                let name = if id == "claude" {
+                    "Claude Code"
+                } else {
+                    "Codex"
+                };
+                format!("{name} can use AmpleFile now.")
+            });
+        }
+        _ => return None,
+    };
+    Some(message.into())
+}
+
 impl Settings {
     pub(super) fn load(&mut self, page: Page, refresh: bool, cx: &mut Context<Self>) {
         self.automation_stopping = None;
         self.automation_change = None;
-        let keep_data = self.page == page && matches!(page, Page::Providers | Page::Automations);
+        let keep_data = self.page == page;
         if refresh || page != Page::Providers {
             self.setup.refresh_on_return = false;
         }
@@ -228,7 +262,7 @@ impl Settings {
         #[cfg(target_os = "linux")]
         if page == Page::FileManager {
             self.busy = true;
-            crate::linux_integration::observe(self, version, cx);
+            crate::linux_integration::observe(version, cx);
         }
         cx.notify();
         if page == Page::ComputerControl {
@@ -303,7 +337,15 @@ impl Settings {
                     }
                     Err(e) => {
                         this.read_failed = true;
-                        this.error = Some(format!("Couldn’t read {} settings. {e}", page.label()));
+                        this.error = Some(match page {
+                            Page::Search => format!("Couldn’t read Search settings. {e}"),
+                            #[cfg(target_os = "linux")]
+                            Page::FileManager => {
+                                let message = "AmpleFile couldn't read the file manager settings.";
+                                format!("{message} {e}")
+                            }
+                            _ => format!("Couldn’t read {} settings. {e}", page.label()),
+                        });
                     }
                 }
                 this.refresh_returned_accounts(cx);
