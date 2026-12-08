@@ -25,9 +25,9 @@ pub(super) fn titlebar(
         .gap_2()
         .flex_shrink_0()
         .bg(crate::appearance::rgb(Color::Chrome))
-        .text_color(crate::appearance::rgb(Color::Text))
+        .text_color(crate::appearance::rgb(Color::ChromeText))
         .border_b_1()
-        .border_color(crate::appearance::rgb(Color::Border))
+        .border_color(crate::appearance::rgb(Color::ChromeBorder))
         .children(
             buttons
                 .left
@@ -85,7 +85,12 @@ fn control(button: WindowButton, maximized: bool) -> impl IntoElement {
         .justify_center()
         .rounded_full()
         .filled_feedback(crate::appearance::rgb(Color::Button))
-        .child(svg().path(icon).size(px(14.)))
+        .child(
+            svg()
+                .path(icon)
+                .size(px(14.))
+                .text_color(appearance::rgb(Color::ChromeText)),
+        )
         .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(name).build(w, cx));
     crate::semantics::Description::new(name, accesskit::Role::Button, name).press(
         control,
@@ -96,5 +101,6 @@ fn control(button: WindowButton, maximized: bool) -> impl IntoElement {
                 WindowButton::Maximize => w.zoom_window(),
                 WindowButton::Close => w.remove_window(),
             }
-        })
+        },
+    )
 }
