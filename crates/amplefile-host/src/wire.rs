@@ -18,8 +18,14 @@ pub struct Request {
 #[serde(tag = "method", content = "params", rename_all = "snake_case")]
 pub enum Command {
     Ping,
-    FolderSuggestions { folder: String, path: PathBuf },
-    PollFolderSuggestions { reader: Uuid, leave: bool },
+    FolderSuggestions {
+        folder: String,
+        path: PathBuf,
+    },
+    PollFolderSuggestions {
+        reader: Uuid,
+        leave: bool,
+    },
     WorkerChatActivity,
     ChatWork {
         folder: String,
@@ -52,7 +58,11 @@ pub enum Command {
         arguments: serde_json::Value,
     },
     ContinuationSettings,
-    AutomationSettings {selected: Option<String>, folder: Option<String>, proposals: bool},
+    AutomationSettings {
+        selected: Option<String>,
+        folder: Option<String>,
+        proposals: bool,
+    },
     ImageSettings,
     SetImageModel {
         model: Option<amplefile_engine::ImageModelChoice>,
@@ -124,7 +134,9 @@ pub enum Command {
         request: TurnRequest,
         surface: Surface,
     },
-    ChildChats { folders: Vec<String> },
+    ChildChats {
+        folders: Vec<String>,
+    },
     ListAgent,
     AnswerInteraction {
         turn: Uuid,

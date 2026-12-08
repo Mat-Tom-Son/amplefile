@@ -1363,6 +1363,7 @@ impl FileManager {
             }
             PanelTab::Chat => {
                 view = view.children(self.child_links(cx)).child(frame.page.apply(self.transcript(window, cx)));
+                view = view.children(self.work_progress(cx));
                 if let Some(cards) = self.question_cards(cx) {
                     view = view.child(cards);
                 }
@@ -1371,8 +1372,28 @@ impl FileManager {
                 view = view.child(frame.page.apply(self.history_contents(cx)));
             }
         }
-        if let Some(err) = &self.chat.error {
-            view = view.child(caption(err.clone()).mx(px(12.)).text_color(rgb(0xffa39f)))
+        if let Some(error) = &self.chat.error {
+            view = view.child(
+                row()
+                    .justify_between()
+                    .items_start()
+                    .gap(px(8.))
+                    .mx(px(12.))
+                    .child(caption(error.clone()).min_w_0().text_color(rgb(0xffa39f)))
+                    .child(
+                        Button::new("dismiss-chat-notice")
+                            .compact()
+                            .ghost()
+                            .label("Dismiss")
+                            .on_click(cx.listener(|v, _, _, cx| {
+                                v.chat.error = None;
+                                cx.notify();
+                            })),
+                    ),
+            );
+        }
+        if self.chat.unavailable {
+            return view;
         }
         if let Some(banner) = self.lifecycle_banner(cx) {
             return view.child(banner);
@@ -1411,8 +1432,6 @@ impl FileManager {
         }
         view
     }
-
-
 }
 impl Render for FileManager {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1533,7 +1552,7 @@ impl Render for FileManager {
                 v.name(file_actions::NameAction::NewConnectedFolder, w, cx)
             }))
             .on_action(cx.listener(|v, _: &NewWorkerChat, w, cx| v.new_worker_message(w, cx)))
-            .on_action(cx.listener(|v, _: &StopWorker, _, cx| v.stop(cx)))
+            .on_action(cx.listener(|v, _: &StopWorker, w, cx| v.stop(w, cx)))
             .on_action(cx.listener(|v, _: &GetInfo, w, cx| {
                 v.panel = true;
                 v.show_folder_panel(false, w, cx);

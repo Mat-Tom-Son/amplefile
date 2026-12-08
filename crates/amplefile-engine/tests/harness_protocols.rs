@@ -1808,7 +1808,9 @@ fn attachments_suite() {
         assert!(
             messages
                 .iter()
-                .any(|m| m.content == "Use the new instructions")
+                .any(|m| m.content == "Use the new instructions"
+                    && m.details["delivery"] == "steer"
+                    && m.details["turnId"] == done.request.id.to_string())
         );
     }
     println!(

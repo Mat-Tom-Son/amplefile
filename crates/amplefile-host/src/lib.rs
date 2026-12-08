@@ -684,7 +684,9 @@ impl Server {
             Command::SavedModel{scope,chat}=>Response::from_result(self.engine.saved_model(scope.as_deref(),chat.as_deref())),
             Command::ResolveModel{scope,chat}=>Response::from_result(self.engine.resolve_model(scope.as_deref(),chat.as_deref())),
             Command::ChooseModel{id,surface,scope,chat,choice}=>self.perform(id,"connected-folders.worker.model",surface,||self.engine.choose_model(scope.as_deref(),chat.as_deref(),choice)),
-            Command::CompactChat{id,scope,chat}=>self.perform(id,"chat.compact",Surface::MainWindow,||self.engine.compact(id,scope.as_deref(),&chat,None)),
+            Command::CompactChat { id, scope, chat, instructions } => self.perform(id, "chat.compact", Surface::MainWindow, || {
+                self.engine.compact(id, scope.as_deref(), &chat, instructions.as_deref())
+            }),
             Command::SetModelReasoning{id,scope,chat,expected,level}=>self.perform(id,"connected-folders.worker.reasoning",Surface::MainWindow,||self.engine.set_reasoning(&scope,chat.as_deref(),Some(&expected),&level).map(|_| ())),
             Command::ActiveTasks { folder_id } => Response::from_result(self.active_tasks(&folder_id)),
             Command::Probe{harness}=>Response::from_result(Ok(self.engine.probe(harness))),

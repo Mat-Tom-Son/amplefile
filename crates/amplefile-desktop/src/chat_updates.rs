@@ -45,6 +45,7 @@ impl FileManager {
         cx: &mut Context<Self>,
     ) {
         self.observe_person_questions((!self.agent).then(|| scope.clone()), id.clone(), cx);
+        self.observe_queue(scope.clone(), id.clone(), cx);
         let target = Chat {
             folder,
             scope,
@@ -66,7 +67,7 @@ impl FileManager {
             // is queued for the same identity and coalesced by its turn id.
             let messages = if opening {
                 match read_chat(&target.folder, &target.id) {
-                    Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(vec![]),
+                    Err(e) if target.agent && e.kind() == io::ErrorKind::NotFound => Ok(vec![]),
                     other => other,
                 }
             } else {
@@ -86,10 +87,10 @@ impl FileManager {
                 }
                 if opening {
                     view.chat.busy = false;
-                    view.chat.opening=false;
+                    view.chat.opening = false;
                     match messages {
                         Ok(messages) => view.chat.messages = messages,
-                        Err(e) => view.chat.error = Some(e.to_string()),
+                        Err(_) => view.chat.unavailable = true,
                     };
                 }
                 match turns {
@@ -116,16 +117,21 @@ impl FileManager {
                     for id in running {
                         view.watch(id, cx);
                     }
-                    if let Some((prompt,refs,window))=view.chat.deferred_send.take() {
-                        if view.chat.running().is_some(){
-                            view.chat.error=Some("A reply is already running in this Chat.".into());
-                        } else if view.chat.error.is_none() {
-                            let owner=cx.weak_entity();
-                            cx.defer(move|cx|{let _=window.update(cx,|_,w,cx|{let _=owner.update(cx,|v,cx|{
-                                if v.chat.generation==generation && v.chat.input.read(cx).value().trim()==prompt && v.effective_references()==refs {
-                                    v.send(w,cx);
-                                }
-                            });});});
+                    if let Some((prompt, refs, window)) = view.chat.deferred_send.take() {
+                        if view.chat.error.is_none() {
+                            let owner = cx.weak_entity();
+                            cx.defer(move |cx| {
+                                let _ = window.update(cx, |_, w, cx| {
+                                    let _ = owner.update(cx, |v, cx| {
+                                        if v.chat.generation == generation
+                                            && v.chat.input.read(cx).value().trim() == prompt
+                                            && v.effective_references() == refs
+                                        {
+                                            v.send(w, cx);
+                                        }
+                                    });
+                                });
+                            });
                         }
                     }
                     cx.notify();
@@ -162,18 +168,24 @@ impl FileManager {
                             for id in ids {
                                 match host.get(id) {
                                     Ok(turn) if scope.contains(&turn) => turns.push(turn),
-                                    Ok(turn) if !scope.agent && !turn.is_agent
-                                        && turn.connected_folder_id.as_deref().map_or(turn.request.cwd==scope.folder,|id|id==scope.scope) => {
-                                        other_worker_updates.push((id,turn.status.is_terminal()));
+                                    Ok(turn)
+                                        if !scope.agent
+                                            && !turn.is_agent
+                                            && turn.connected_folder_id.as_deref().map_or(
+                                                turn.request.cwd == scope.folder,
+                                                |id| id == scope.scope,
+                                            ) =>
+                                    {
+                                        other_worker_updates.push((id, turn.status.is_terminal()));
                                     }
                                     Ok(_) => {}
-                                    Err(e) if e.kind()==io::ErrorKind::NotFound=>{}
-                                    Err(e)=>return Err(e)
+                                    Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                                    Err(e) => return Err(e),
                                 }
                             }
-                            Ok((turns,other_worker_updates))
+                            Ok((turns, other_worker_updates))
                         } else {
-                            scope.turns(&host).map(|turns|(turns,Vec::new()))
+                            scope.turns(&host).map(|turns| (turns, Vec::new()))
                         }
                     })
                     .await;
@@ -182,14 +194,20 @@ impl FileManager {
                         return false;
                     }
                     match read {
-                        Ok((turns,updates)) => {
-                            let mut settled=false;
-                            for (id,done) in updates {
-                                if done {view.chat.other_workers.remove(&id);settled=true;}
-                                else {view.chat.other_workers.insert(id);}
+                        Ok((turns, updates)) => {
+                            let mut settled = false;
+                            for (id, done) in updates {
+                                if done {
+                                    view.chat.other_workers.remove(&id);
+                                    settled = true;
+                                } else {
+                                    view.chat.other_workers.insert(id);
+                                }
                             }
-                            if settled {view.refresh_worker_receipt(true,cx);}
-                            view.merge_turns(turns,cx);
+                            if settled {
+                                view.refresh_worker_receipt(true, cx);
+                            }
+                            view.merge_turns(turns, cx);
                             cx.notify();
                         }
                         Err(e) => {
@@ -247,7 +265,7 @@ impl FileManager {
             self.chat.turns.sort_by_key(|turn| turn.started_at_ms);
             self.chat.transcript.update(&self.chat.turns, false);
             if settled {
-                self.refresh_worker_receipt(true,cx);
+                self.refresh_worker_receipt(true, cx);
                 self.refresh_chat_list(cx);
             }
             cx.notify();

@@ -1,0 +1,461 @@
+use super::*;
+use crate::{appearance::rgb, controls::Button};
+use amplefile_engine::TurnRecord;
+use amplefile_host::{ChatQueue, ConversationAct, HostClient, QueueEdit, QueuedMessage, Surface};
+use gpui::{Div, EntityInputHandler, KeyBinding, div};
+use gpui_component::Disableable;
+use std::io;
+
+gpui::actions!(chat_delivery, [ComposerLineBreak]);
+
+pub(super) fn bind(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new("shift-enter", ComposerLineBreak, Some("ChatComposer")),
+        KeyBinding::new("alt-enter", ComposerLineBreak, Some("ChatComposer")),
+    ]);
+}
+
+#[derive(Default)]
+pub(super) struct Delivery {
+    queue: ChatQueue,
+    editing: bool,
+    steering: bool,
+    watch: Option<gpui::Task<()>>,
+}
+
+impl Delivery {
+    fn observe(&mut self, snapshot: ChatQueue) {
+        if snapshot.revision >= self.queue.revision {
+            self.queue = snapshot;
+        }
+    }
+}
+
+impl FileManager {
+    pub(super) fn observe_queue(&mut self, scope: String, chat: String, cx: &mut Context<Self>) {
+        if self.agent {
+            return;
+        }
+        let generation = self.chat.generation;
+        let state = self.state.clone();
+        let setup = cx.background_executor().spawn(async move {
+            let host = HostClient::launch(&state)?;
+            let event = amplefile_host::queue_event(&state);
+            let parent = event
+                .parent()
+                .ok_or_else(|| io::Error::other("Chat queue has no owner."))?;
+            let watch = crate::folder_watch::Subscription::open(parent.to_path_buf(), false)?;
+            Ok::<_, io::Error>((host, event, watch))
+        });
+        self.chat.delivery.watch = Some(cx.spawn(async move |view, cx| {
+            let Ok((host, event, watch)) = setup.await else {
+                return;
+            };
+            loop {
+                let (host, scope, chat) = (host.clone(), scope.clone(), chat.clone());
+                let read = cx
+                    .background_executor()
+                    .spawn(async move { host.chat_queue(&scope, &chat) })
+                    .await;
+                let active = view.update(cx, |v, cx| {
+                    if v.chat.generation != generation {
+                        return false;
+                    }
+                    if let Ok(queue) = read
+                        && v.chat.delivery.queue != queue
+                    {
+                        v.chat.delivery.observe(queue);
+                        cx.notify();
+                    }
+                    true
+                });
+                if !matches!(active, Ok(true)) {
+                    return;
+                }
+                loop {
+                    match watch.changed_children().await {
+                        Ok(Some(paths)) if !paths.contains(&event) => continue,
+                        Ok(_) => break,
+                        Err(_) => return,
+                    }
+                }
+            }
+        }));
+    }
+
+    fn running_turn(&self) -> Option<&TurnRecord> {
+        self.chat
+            .turns
+            .iter()
+            .find(|turn| !turn.status.is_terminal())
+    }
+
+    pub(super) fn can_queue(&self) -> bool {
+        !self.agent && self.running_turn().is_some_and(|turn| !turn.compaction)
+    }
+
+    pub(super) fn can_steer(&self, text: &str) -> bool {
+        self.running_turn()
+            .is_some_and(|turn| turn.can_steer && !turn.compaction)
+            && self.effective_references().is_empty()
+            && self.addressed_workers(text).is_empty()
+    }
+
+    pub(super) fn send_during_turn(
+        &mut self,
+        text: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.can_steer(&text) {
+            self.steer_message(text, window, cx);
+        } else if self.can_queue() {
+            self.queue_message(text, window, cx);
+        }
+    }
+
+    fn steer_message(&mut self, text: String, window: &Window, cx: &mut Context<Self>) {
+        if self.chat.delivery.steering {
+            return;
+        }
+        let Some(turn) = self.chat.running() else {
+            return;
+        };
+        let Some((root, scope)) = self.chat_context() else {
+            return;
+        };
+        let agent = self.agent;
+        let sent = text.clone();
+        let generation = self.chat.generation;
+        let chat = self.chat.id.clone();
+        let state = self.state.clone();
+        self.chat.delivery.steering = true;
+        let work = cx.background_executor().spawn(async move {
+            HostClient::connect(&state)?.conversation(
+                Uuid::new_v4(),
+                (!agent).then_some(scope.as_str()),
+                ConversationAct::Steer {
+                    target: turn,
+                    caller: None,
+                    text: sent,
+                },
+                Surface::MainWindow,
+            )?;
+            Ok::<_, io::Error>(amplefile_core::read_chat(&root, &chat))
+        });
+        cx.spawn_in(window, async move |view, cx| {
+            let result = work.await;
+            let _ = view.update_in(cx, |v, w, cx| {
+                if v.chat.generation != generation {
+                    return;
+                }
+                v.chat.delivery.steering = false;
+                match result {
+                    Ok(messages) => {
+                        if v.chat.input.read(cx).value().trim() == text {
+                            v.chat
+                                .input
+                                .update(cx, |input, cx| input.set_value("", w, cx));
+                        }
+                        match messages {
+                            Ok(messages) => {
+                                v.chat.messages = messages;
+                                v.chat.transcript.load(&v.chat.messages, &v.chat.turns);
+                            }
+                            Err(error) => v.chat.error = Some(error.to_string()),
+                        }
+                    }
+                    Err(error) => v.chat.error = Some(error.to_string()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn queue_message(&mut self, text: String, window: &Window, cx: &mut Context<Self>) {
+        if !self.can_queue() || self.chat.refs.checking != 0 || text.is_empty() {
+            return;
+        }
+        let Some(after) = self.chat.running() else {
+            return;
+        };
+        let previous = self.chat.delivery.queue.draft.as_ref();
+        let content = previous.map_or_else(
+            || text.clone(),
+            |queued| format!("{}\n{text}", queued.content),
+        );
+        let refs = self.effective_references();
+        let mut attachments = previous.map_or_else(Vec::new, |draft| draft.attachments.clone());
+        for path in &refs {
+            if !attachments.contains(path) {
+                attachments.push(path.clone());
+            }
+        }
+        let addressed_connected_folder_ids = self.addressed_workers(&content);
+        self.edit_queue(
+            Some((
+                after,
+                QueuedMessage {
+                    content,
+                    attachments,
+                    addressed_connected_folder_ids,
+                },
+            )),
+            Some((text, refs)),
+            window.window_handle(),
+            cx,
+        );
+    }
+
+    pub(super) fn stoppable_queue_revision(&self) -> Option<u64> {
+        self.chat
+            .delivery
+            .queue
+            .draft
+            .as_ref()
+            .map(|_| self.chat.delivery.queue.revision)
+    }
+
+    pub(super) fn edit_queued_message(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.chat.delivery.queue.draft.is_some() {
+            self.edit_queue(None, None, window.window_handle(), cx);
+        }
+    }
+
+    fn edit_queue(
+        &mut self,
+        draft: Option<(Uuid, QueuedMessage)>,
+        sent: Option<(String, Vec<String>)>,
+        window: gpui::AnyWindowHandle,
+        cx: &mut Context<Self>,
+    ) {
+        if self.chat.delivery.editing {
+            return;
+        }
+        let Some((_, scope)) = self.chat_context() else {
+            return;
+        };
+        let chat = self.chat.id.clone();
+        let state = self.state.clone();
+        let generation = self.chat.generation;
+        let revision = self.chat.delivery.queue.revision;
+        let key = (scope.clone(), chat.clone());
+        self.chat.delivery.editing = true;
+        let update = cx.background_executor().spawn(async move {
+            HostClient::connect(&state)?.edit_chat_queue(&scope, &chat, revision, draft)
+        });
+        cx.spawn(async move |view, cx| {
+            let result = update.await;
+            let _ = window.update(cx, |_, w, cx| {
+                let _ = view.update(cx, |v, cx| {
+                    let current = v.chat.generation == generation;
+                    if current {
+                        v.chat.delivery.editing = false;
+                    }
+                    match result {
+                        Ok(QueueEdit { current: queue, conflict, taken }) => {
+                            if current {
+                                v.chat.delivery.observe(queue);
+                            }
+                            if conflict {
+                                if current {
+                                    v.chat.error = Some("The queued message changed. Review the current draft before editing it again.".into());
+                                }
+                            } else if let Some(taken) = taken {
+                                v.restore_from_queue(key, taken, current, w, cx);
+                            } else if let Some((text, refs)) = sent {
+                                if current {
+                                    if v.chat.input.read(cx).value().trim() == text {
+                                        v.chat.input.update(cx, |input, cx| input.set_value("", w, cx));
+                                        v.chat.refs.items.retain(|path| !refs.contains(path));
+                                    }
+                                    v.chat.transcript.end();
+                                } else if v.drafts.get(&key).is_some_and(|draft| draft.text.trim() == text && draft.items == refs) {
+                                    v.drafts.remove(&key);
+                                    let _ = crate::chat_drafts::write(&v.state, &key, None);
+                                }
+                            }
+                        }
+                        Err(error) if current => v.chat.error = Some(error.to_string()),
+                        Err(_) => {}
+                    }
+                    cx.notify();
+                });
+            });
+        }).detach();
+        cx.notify();
+    }
+
+    pub(super) fn restore_from_queue(
+        &mut self,
+        key: (String, String),
+        queued: QueuedMessage,
+        current: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let prepend = |draft: &str| {
+            if draft.trim().is_empty() {
+                queued.content.clone()
+            } else {
+                format!("{}\n{draft}", queued.content)
+            }
+        };
+        let add_refs = |refs: &mut Vec<String>| {
+            for path in &queued.attachments {
+                if !refs.contains(path) {
+                    refs.push(path.clone());
+                }
+            }
+        };
+        if current {
+            let text = prepend(&self.chat.input.read(cx).value());
+            self.chat.input.update(cx, |input, cx| {
+                let end = input.value().encode_utf16().count();
+                input.replace_text_in_range(Some(0..end), &text, w, cx);
+                input.focus(w, cx);
+            });
+            add_refs(&mut self.chat.refs.items);
+            self.schedule_draft_write(cx);
+        } else {
+            let draft = self.drafts.entry(key.clone()).or_default();
+            draft.text = prepend(&draft.text);
+            add_refs(&mut draft.items);
+            let _ = crate::chat_drafts::write(&self.state, &key, Some(draft));
+        }
+    }
+
+    pub(super) fn delivery_input(&self, input: Div, mentions: bool, cx: &Context<Self>) -> Div {
+        let queued = self.chat.delivery.queue.draft.is_some() && !self.chat.has_message;
+        input
+            .key_context("ChatComposer")
+            .capture_action(
+                cx.listener(move |s, a: &gpui_component::input::Enter, w, cx| {
+                    cx.stop_propagation();
+                    if a.secondary && s.chat.running().is_some() {
+                        s.queue_message(s.chat.input.read(cx).value().trim().to_owned(), w, cx);
+                    } else if mentions && !a.secondary {
+                        s.choose_worker(w, cx);
+                    } else {
+                        s.send(w, cx);
+                    }
+                }),
+            )
+            .capture_action(cx.listener(|s, _: &ComposerLineBreak, w, cx| {
+                cx.stop_propagation();
+                s.chat.input.update(cx, |input, cx| {
+                    input.replace_text_in_range(None, "\n", w, cx)
+                });
+            }))
+            .when(queued && !mentions, |input| {
+                input.capture_action(cx.listener(|s, _: &gpui_component::input::MoveUp, w, cx| {
+                    cx.stop_propagation();
+                    s.edit_queued_message(w, cx);
+                }))
+            })
+            .when(mentions, |input| self.mention_keys(input, cx))
+    }
+
+    pub(super) fn delivery_actions(&self, cx: &Context<Self>) -> Option<Div> {
+        if self.request_stop_task().is_none() || !self.chat.has_message {
+            return None;
+        }
+        let text = self.chat.input.read(cx).value();
+        let can_steer = self.can_steer(&text);
+        let can_queue = self.can_queue();
+        let busy = self.chat.delivery.editing || self.chat.delivery.steering;
+        if !can_steer && !can_queue {
+            return Some(crate::views::caption(
+                "Send this draft after the current work finishes.",
+            ));
+        }
+        let queue = if can_steer {
+            if cfg!(target_os = "macos") {
+                "Queue ⌘↩"
+            } else {
+                "Queue Ctrl+↩"
+            }
+        } else {
+            "Queue ↩"
+        };
+        Some(
+            div()
+                .flex()
+                .justify_end()
+                .gap(px(6.))
+                .when(can_steer, |row| {
+                    row.child(
+                        Button::new("steer-message")
+                            .compact()
+                            .label("Steer ↩")
+                            .tooltip("Send to the running turn")
+                            .disabled(busy)
+                            .on_click(cx.listener(|v, _, w, cx| {
+                                let text = v.chat.input.read(cx).value().trim().to_owned();
+                                if v.can_steer(&text) {
+                                    v.steer_message(text, w, cx);
+                                }
+                            })),
+                    )
+                })
+                .when(can_queue, |row| {
+                    row.child(
+                        Button::new("queue-message")
+                            .compact()
+                            .label(queue)
+                            .tooltip("Send after this turn")
+                            .disabled(busy)
+                            .on_click(cx.listener(|v, _, w, cx| {
+                                v.queue_message(
+                                    v.chat.input.read(cx).value().trim().to_owned(),
+                                    w,
+                                    cx,
+                                )
+                            })),
+                    )
+                }),
+        )
+    }
+
+    pub(super) fn queued_message(&self, cx: &Context<Self>) -> Option<Div> {
+        let queue = &self.chat.delivery.queue;
+        let message = queue.draft.as_ref()?;
+        let label = if queue.held {
+            "Held After Stop"
+        } else {
+            "Queued"
+        };
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .max_h(px(150.))
+                .px(px(10.))
+                .py(px(6.))
+                .gap(px(4.))
+                .rounded(px(12.))
+                .bg(rgb(0x2e2e33))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(crate::views::caption(label))
+                        .child(
+                            Button::new("edit-queued-message")
+                                .label("Edit")
+                                .compact()
+                                .tooltip("Edit Queued Message")
+                                .disabled(self.chat.delivery.editing)
+                                .on_click(cx.listener(|v, _, w, cx| v.edit_queued_message(w, cx))),
+                        ),
+                )
+                .child(div().truncate().child(message.content.clone()))
+                .when_some(queue.error.clone(), |card, error| {
+                    card.child(crate::views::caption(error))
+                }),
+        )
+    }
+}

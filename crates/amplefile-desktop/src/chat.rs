@@ -16,12 +16,15 @@ pub enum PanelTab {
 pub struct ChatPanel {
     pub input: Entity<InputState>,
     pub has_message: bool,
+    pub(super) draft_write: Option<gpui::Task<()>>,
+    pub(super) delivery: crate::chat_delivery::Delivery,
     pub(super) mentions: crate::chat_mentions::Menu,
     pub(super) role_purposes: crate::chat_mentions::RolePurposes,
     pub id: String,
     pub child: Option<amplefile_engine::ChildChat>,
     pub chats: Vec<ChatSummary>,
     pub messages: Vec<ChatMessage>,
+    pub(super) expanded_steps: BTreeSet<String>,
     pub turns: Vec<TurnRecord>,
     pub models: ModelPicker,
     pub pictures: crate::chat_pictures::Pictures,
@@ -31,7 +34,10 @@ pub struct ChatPanel {
     pub transcript: crate::transcript::Transcript,
     pub file_links: Option<Entity<crate::chat_file_links::FileLinks>>,
     pub busy: bool,
+    pub stopping: bool,
     pub opening: bool,
+    pub unavailable: bool,
+    pub copied_message: Option<String>,
     /// Enter during the initial read belongs to this exact Chat and draft.
     pub deferred_send: Option<(String, Vec<String>, gpui::AnyWindowHandle)>,
     pub tab: PanelTab,
@@ -56,23 +62,21 @@ pub struct ChatPanel {
 
 impl ChatPanel {
     fn composer(
-        agent: bool, value: String, window: &mut Window, cx: &mut Context<FileManager>,
+        value: String,
+        window: &mut Window,
+        cx: &mut Context<FileManager>,
     ) -> Entity<InputState> {
         let input = cx.new(|cx| {
-            let input = InputState::new(window, cx).default_value(value);
-            if agent { input.auto_grow(1, 5) } else { input }
+            InputState::new(window, cx)
+                .auto_grow(1, 5)
+                .default_value(value)
         });
-        cx.subscribe_in(&input, window, |this, source, ev, window, cx| {
+        cx.subscribe_in(&input, window, |this, source, ev, _, cx| {
             if source != &this.chat.input {
                 return;
             }
-            if matches!(ev, InputEvent::PressEnter { secondary: false }) {
-                if this.worker_mentions(cx).is_some() {
-                    this.choose_worker(window, cx);
-                } else {
-                    this.send(window, cx);
-                }
-            } else if matches!(ev, InputEvent::Change) {
+            if matches!(ev, InputEvent::Change) {
+                this.schedule_draft_write(cx);
                 let has_message = !this.chat.input.read(cx).value().trim().is_empty();
                 if this.chat.has_message != has_message || this.accessibility.is_listening() {
                     this.chat.has_message = has_message;
@@ -103,44 +107,52 @@ impl ChatPanel {
 
     /// Restore an inactive field as initial text. Editing through the toolkit
     /// starts its caret timer even when that field is not focused or visible.
-    fn load_text(&mut self, text: String, agent: bool, window: &mut Window, cx: &mut Context<FileManager>) {
+    fn load_text(&mut self, text: String, window: &mut Window, cx: &mut Context<FileManager>) {
         let input = self.input.read(cx);
         let unchanged = if text.is_empty() {
             input.text().len() == 0
         } else {
             input.value().as_ref() == text
         };
-        if unchanged { return; }
+        if unchanged {
+            return;
+        }
         self.has_message = !text.trim().is_empty();
         if input.focus_handle(cx).is_focused(window) {
             self.input.update(cx, |s, cx| s.set_value(text, window, cx));
         } else {
-            self.input = Self::composer(agent, text, window, cx);
+            self.input = Self::composer(text, window, cx);
         }
     }
 
-    pub fn new(agent: bool, window: &mut Window, cx: &mut Context<FileManager>) -> Self {
-        let input = Self::composer(agent, String::new(), window, cx);
+    pub fn new(window: &mut Window, cx: &mut Context<FileManager>) -> Self {
+        let input = Self::composer(String::new(), window, cx);
         Self {
             input,
             has_message: false,
+            draft_write: None,
+            delivery: Default::default(),
             mentions: Default::default(),
             role_purposes: Default::default(),
             id: String::new(),
-            child:None,
+            child: None,
             chats: vec![],
             messages: vec![],
+            expanded_steps: BTreeSet::new(),
             turns: vec![],
             models: ModelPicker::new(window, cx),
             pictures: Default::default(),
             form: None,
             questions: Default::default(),
             refs: Default::default(),
-            transcript: crate::transcript::Transcript::new(cx.focus_handle()),
+            transcript: crate::transcript::Transcript::new(cx.focus_handle(), cx.weak_entity()),
             file_links: None,
             busy: false,
-            opening:false,
-            deferred_send:None,
+            stopping: false,
+            opening: false,
+            unavailable: false,
+            copied_message: None,
+            deferred_send: None,
             tab: PanelTab::Info,
             return_to_history: false,
             error: None,
@@ -161,8 +173,8 @@ impl ChatPanel {
             watching: BTreeSet::new(),
         }
     }
-    pub fn reset(&mut self, agent: bool, window: &mut Window, cx: &mut Context<FileManager>) {
-        self.clear_conversation(agent, window, cx);
+    pub fn reset(&mut self, window: &mut Window, cx: &mut Context<FileManager>) {
+        self.clear_conversation(window, cx);
         self.chats.clear();
         self.return_to_history = false;
         self.tab = PanelTab::Info;
@@ -175,33 +187,39 @@ impl ChatPanel {
         self.history_undo = None;
         self.history_undo_token = None;
         self.worker_changes = Default::default();
-        self.receipt_scope=None;
+        self.receipt_scope = None;
         self.other_workers.clear();
-        self.receipt_ticket+=1;
+        self.receipt_ticket += 1;
     }
 
-    fn clear_conversation(&mut self, agent: bool, window: &mut Window, cx: &mut Context<FileManager>) {
+    fn clear_conversation(&mut self, window: &mut Window, cx: &mut Context<FileManager>) {
         self.events = None;
+        self.draft_write = None;
         self.pictures = Default::default();
         self.watching.clear();
         self.generation += 1;
         self.file_links = None;
         self.id.clear();
-        self.child=None;
+        self.child = None;
         self.messages.clear();
+        self.expanded_steps.clear();
         self.turns.clear();
         self.transcript.load(&[], &[]);
         self.error = None;
         self.busy = false;
-        self.opening=false;
-        self.deferred_send=None;
+        self.stopping = false;
+        self.opening = false;
+        self.unavailable = false;
+        self.copied_message = None;
+        self.deferred_send = None;
         self.models.reset();
         self.form = None;
         self.questions = Default::default();
         self.refs = Default::default();
         self.mentions = Default::default();
         self.role_purposes = Default::default();
-        self.load_text(String::new(), agent, window, cx);
+        self.delivery = Default::default();
+        self.load_text(String::new(), window, cx);
     }
     pub fn running(&self) -> Option<Uuid> {
         self.turns
@@ -216,19 +234,27 @@ impl FileManager {
         if self.agent {
             "Message the AmpleFile Agent".into()
         } else if self.chat.tab == PanelTab::Chat {
-            "Message Worker".into()
+            if self.request_stop_task().is_some()
+                && !self.can_queue()
+                && self.chat.running().is_none()
+            {
+                "Draft for Next Message".into()
+            } else {
+                "Message Worker".into()
+            }
         } else {
             match self.reference_summary() {
-                (1,Some((_,true)))=>"Work on this folder".into(),
-                (1,Some(_))=>"Work on this file".into(),
-                (n,_) if n>1 => format!("Work on these {n} items"),
-                _ if self.folder.is_some() => format!("Work in {}",self.place_name()),
-                _=>String::new(),
+                (1, Some((_, true))) => "Work on this folder".into(),
+                (1, Some(_)) => "Work on this file".into(),
+                (n, _) if n > 1 => format!("Work on these {n} items"),
+                _ if self.folder.is_some() => format!("Work in {}", self.place_name()),
+                _ => String::new(),
             }
         }
     }
 
     pub fn stash_draft(&mut self, cx: &App) {
+        self.flush_chat_draft(cx);
         if self.chat.id.is_empty() || self.chat.child.is_some() {
             return;
         }
@@ -278,8 +304,10 @@ impl FileManager {
         self.chat.id = id;
         self.chat.refs.items = draft.items;
         let hint = self.composer_hint();
-        self.chat.load_text(draft.text, self.agent, w, cx);
-        self.chat.input.update(cx, |s, cx| s.set_placeholder(hint, w, cx));
+        self.chat.load_text(draft.text, w, cx);
+        self.chat
+            .input
+            .update(cx, |s, cx| s.set_placeholder(hint, w, cx));
         self.read_saved_model(false, cx);
     }
 
@@ -297,7 +325,7 @@ impl FileManager {
             if let Some(folder) = &self.folder {
                 self.chat_for_folder.remove(&folder.id);
             }
-            self.chat.clear_conversation(self.agent, w, cx);
+            self.chat.clear_conversation(w, cx);
             self.chat.tab = tab;
             self.restore_folder_composer(w, cx);
             self.focus.focus(w);
@@ -306,7 +334,9 @@ impl FileManager {
         if tab == PanelTab::History {
             self.show_history(cx);
         }
-        if self.chat.tab==PanelTab::Info {self.read_related(cx);}
+        if self.chat.tab == PanelTab::Info {
+            self.read_related(cx);
+        }
         cx.notify();
     }
 
@@ -340,30 +370,42 @@ impl FileManager {
         self.load_chat(id, false, window, cx);
     }
 
-    fn load_chat(&mut self, id: String, focus_chat: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn load_chat(
+        &mut self,
+        id: String,
+        focus_chat: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some((root, folder_id)) = self.chat_context() else {
             return;
         };
-        let child=self.extras.branches.find(&folder_id,&id).cloned();
+        let child = self.extras.branches.find(&folder_id, &id).cloned();
         // Native provider children live in their owning turn and have no portable Chat log.
-        let mut id=id;
-        if let Some(mut c)=child.as_ref(){while c.native.is_some(){
-            id=c.parent.clone();
-            let Some(parent)=self.extras.branches.find(&folder_id,&id) else {break};
-            c=parent;
-        }}
+        let mut id = id;
+        if let Some(mut c) = child.as_ref() {
+            while c.native.is_some() {
+                id = c.parent.clone();
+                let Some(parent) = self.extras.branches.find(&folder_id, &id) else {
+                    break;
+                };
+                c = parent;
+            }
+        }
         self.stash_draft(cx);
-        self.chat.clear_conversation(self.agent, window, cx);
-        self.chat.child=child;
+        self.chat.clear_conversation(window, cx);
+        self.chat.child = child;
         if self.agent {
             let _ =
                 crate::preferences::write(&self.state.join("native-window/agent-chat.json"), &id);
         }
-        let mut root_chat=id.clone();
-        let mut visited=std::collections::HashSet::new();
-        while let Some(c)=self.extras.branches.find(&folder_id,&root_chat){
-            if !visited.insert(root_chat.clone()){break}
-            root_chat=c.parent.clone();
+        let mut root_chat = id.clone();
+        let mut visited = std::collections::HashSet::new();
+        while let Some(c) = self.extras.branches.find(&folder_id, &root_chat) {
+            if !visited.insert(root_chat.clone()) {
+                break;
+            }
+            root_chat = c.parent.clone();
         }
         self.chat_for_folder.insert(folder_id.clone(), root_chat);
         self.overview.open = false;
@@ -372,20 +414,24 @@ impl FileManager {
         self.chat.busy = true;
         self.chat.opening = true;
         let generation = self.chat.generation;
+        let key = (folder_id.clone(), id.clone());
         let value = self
             .drafts
-            .get(&(folder_id.clone(), id.clone()))
+            .get(&key)
             .cloned()
+            .or_else(|| crate::chat_drafts::read(&self.state, &key))
             .unwrap_or_default();
         self.chat.refs.items = value.items;
-        self.chat.load_text(value.text, self.agent, window, cx);
+        self.chat.load_text(value.text, window, cx);
         self.enter_chat(window, cx);
         self.read_saved_model(false, cx);
         if focus_chat {
             if self.chat.child.is_some() {
                 self.chat.transcript.focus.focus(window);
             } else {
-                self.chat.input.update(cx, |state, cx| state.focus(window, cx));
+                self.chat
+                    .input
+                    .update(cx, |state, cx| state.focus(window, cx));
             }
         }
         self.observe_chat(root, folder_id, id, generation, true, cx);
@@ -393,22 +439,20 @@ impl FileManager {
     }
 
     pub fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.chat.child.is_some()
+        if self.chat.unavailable
+            || self.chat.child.is_some()
             || self.chat_lifecycle() != amplefile_core::ChatLifecycle::Active
         {
             return;
         }
-        let Some((cwd, scope)) = self.chat_context() else {
-            return;
-        };
-        let agent = self.agent;
         let prompt = self.chat.input.read(cx).value().trim().to_owned();
-        if self.chat.opening && !prompt.is_empty() && self.chat.refs.checking==0 {
-            self.chat.deferred_send=Some((prompt,self.effective_references(),window.window_handle()));
+        if self.chat.opening && !prompt.is_empty() && self.chat.refs.checking == 0 {
+            self.chat.deferred_send =
+                Some((prompt, self.effective_references(), window.window_handle()));
             cx.notify();
             return;
         }
-        if self.chat.busy || self.chat.running().is_some() || self.chat.refs.checking>0 || prompt.is_empty() {
+        if self.chat.busy || self.chat.refs.checking > 0 || prompt.is_empty() {
             return;
         }
         if let Some(instructions) = prompt.strip_prefix("/compact")
@@ -423,6 +467,36 @@ impl FileManager {
             );
             return;
         }
+        if self.chat.running().is_some() {
+            self.send_during_turn(prompt, window, cx);
+            return;
+        }
+        if self.request_stop_task().is_none() {
+            self.start_message(prompt, true, window, cx);
+        }
+    }
+
+    pub(super) fn send_recovery(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.chat.busy
+            || self.request_stop_task().is_some()
+            || self.chat_lifecycle() != amplefile_core::ChatLifecycle::Active
+        {
+            return;
+        }
+        self.start_message("Continue where you left off.".into(), false, window, cx);
+    }
+
+    fn start_message(
+        &mut self,
+        prompt: String,
+        consume_draft: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((cwd, scope)) = self.chat_context() else {
+            return;
+        };
+        let agent = self.agent;
         let chat_id = self.chat.id.clone();
         if self.chat.events.is_none() {
             self.observe_chat(
@@ -437,18 +511,20 @@ impl FileManager {
         let addressed = self.addressed_workers(&prompt);
         let message = prompt.clone();
         let saved_draft_refs = self.chat.refs.items.clone();
-        let references = self.effective_references();
+        let references = if consume_draft {
+            self.effective_references()
+        } else {
+            Vec::new()
+        };
         let send_refs = references.clone();
         // The references the person saw in Info travel with the draft into
         // its Chat. A failed first send can therefore be retried unchanged.
-        self.chat.refs.items = references.clone();
+        if consume_draft {
+            self.chat.refs.items = references.clone();
+        }
         let key = (scope.clone(), self.chat.id.clone());
         let generation = self.chat.generation;
         let state = self.state.clone();
-        if self.chat.tab != PanelTab::Chat {
-            self.folder_draft_ids.remove(&self.path);
-        }
-        self.enter_chat(window, cx);
         self.chat.busy = true;
         self.chat.error = None;
         self.chat.models.open = false;
@@ -478,13 +554,15 @@ impl FileManager {
                 if result.is_ok() && !this.agent {
                     this.read_sidebar_chats(true, cx);
                 }
-                if result.is_ok()
-                    && this
-                        .drafts
-                        .get(&key)
-                        .is_some_and(|s| s.text.trim() == prompt && (s.items == saved_draft_refs || s.items == references))
+                if consume_draft
+                    && result.is_ok()
+                    && this.drafts.get(&key).is_some_and(|s| {
+                        s.text.trim() == prompt
+                            && (s.items == saved_draft_refs || s.items == references)
+                    })
                 {
                     this.drafts.remove(&key);
+                    let _ = crate::chat_drafts::write(&this.state, &key, None);
                 }
                 if this.chat.generation != generation {
                     return;
@@ -492,9 +570,13 @@ impl FileManager {
                 this.chat.busy = false;
                 match result {
                     Ok((turn, choice)) => {
+                        if consume_draft && this.chat.tab != PanelTab::Chat {
+                            this.folder_draft_ids.remove(&this.path);
+                        }
+                        this.enter_chat(window, cx);
                         self::clear_sent_references(&mut this.chat.refs.items, &references);
                         this.chat.models.selected = Some(choice);
-                        if this.chat.input.read(cx).value().trim() == prompt {
+                        if consume_draft && this.chat.input.read(cx).value().trim() == prompt {
                             this.chat
                                 .input
                                 .update(cx, |state, cx| state.set_value("", window, cx));
@@ -506,6 +588,17 @@ impl FileManager {
                         }
                         this.chat.transcript.update(&this.chat.turns, true);
                         this.watch(id, cx);
+                    }
+                    Err(e)
+                        if e.kind() == io::ErrorKind::NotConnected
+                            && e.to_string().starts_with("Connect an AI agent app") =>
+                    {
+                        crate::settings::open(
+                            this.state.clone(),
+                            this.folder.clone(),
+                            crate::settings::Page::Providers,
+                            cx,
+                        );
                     }
                     Err(e) => this.chat.error = Some(e.to_string()),
                 }
@@ -587,6 +680,7 @@ impl FileManager {
                                 cx.notify();
                             }
                             if done {
+                                this.chat.stopping = false;
                                 this.chat.watching.remove(&id);
                                 this.refresh_chat_list(cx);
                             }
@@ -607,16 +701,29 @@ impl FileManager {
         })
         .detach();
     }
-    pub fn stop(&mut self, cx: &mut Context<Self>) {
-        let Some(id) = self.chat.running() else {
+    pub fn stop(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.chat.stopping {
+            return;
+        }
+        let Some(id) = self.request_stop_task() else {
             return;
         };
+        let Some((_, scope)) = self.chat_context() else {
+            return;
+        };
+        let chat = self.chat.id.clone();
+        let key = (scope.clone(), chat.clone());
+        let revision = self.stoppable_queue_revision();
         let state = self.state.clone();
         let generation = self.chat.generation;
         let agent = self.agent;
+        self.chat.stopping = true;
+        cx.notify();
         let stop = cx.background_executor().spawn(async move {
             let host = HostClient::connect(&state)?;
-            if agent {
+            let taken =
+                revision.and_then(|rev| host.edit_chat_queue(&scope, &chat, rev, None).ok()?.taken);
+            let stopped = if agent {
                 host.management(
                     Uuid::new_v4(),
                     amplefile_host::ManagementAct::StopAgent {
@@ -627,28 +734,41 @@ impl FileManager {
                 .map(|_| ())
             } else {
                 host.stop(id).map(|_| ())
-            }
+            };
+            Ok::<_, io::Error>((taken, stopped))
         });
-        cx.spawn(async move |this, cx| {
-            if let Err(e) = stop.await {
-                let _ = this.update(cx, |this, cx| {
-                    if this.chat.generation == generation {
-                        this.chat.error = Some(e.to_string());
-                        cx.notify()
+        cx.spawn_in(window, async move |this, cx| {
+            let result = stop.await;
+            let _ = this.update_in(cx, |v, w, cx| {
+                let current = v.chat.generation == generation;
+                let stopped = match result {
+                    Ok((taken, stopped)) => {
+                        if let Some(taken) = taken {
+                            v.restore_from_queue(key, taken, current, w, cx);
+                        }
+                        stopped
                     }
-                });
-            }
+                    Err(error) => Err(error),
+                };
+                if current {
+                    if let Err(error) = stopped {
+                        v.chat.stopping = false;
+                        v.chat.error = Some(error.to_string());
+                    }
+                    cx.notify();
+                }
+            });
         })
-        .detach()
+        .detach();
     }
     pub fn show_history(&mut self, cx: &mut Context<Self>) {
-        let entering=self.chat.tab!=PanelTab::History;
+        let entering = self.chat.tab != PanelTab::History;
         self.chat.tab = PanelTab::History;
         self.chat.error = None;
         self.chat.history.clear();
-        self.chat.history_read_error=None;
-        self.chat.history_loading=false;
-        self.refresh_worker_receipt(entering,cx);
+        self.chat.history_read_error = None;
+        self.chat.history_loading = false;
+        self.refresh_worker_receipt(entering, cx);
         let Some(folder) = self.folder.clone() else {
             cx.notify();
             return;
@@ -659,18 +779,18 @@ impl FileManager {
         let ticket = self.chat.history_ticket;
         let selected = self.history_file().map(Path::to_owned);
         let state = self.state.clone();
-        let work = cx.background_executor().spawn(async move {
-            crate::history_panel::read(&state, &folder, selected.as_deref())
-        });
+        let work = cx
+            .background_executor()
+            .spawn(async move { crate::history_panel::read(&state, &folder, selected.as_deref()) });
         cx.spawn(async move |this, cx| {
             let result = work.await;
             let _ = this.update(cx, |this, cx| {
                 if this.chat.history_ticket != ticket || this.chat.tab != PanelTab::History {
                     return;
                 }
-                this.chat.history_loading=false;
+                this.chat.history_loading = false;
                 match result {
-                    Ok(rows) => this.chat.history=rows,
+                    Ok(rows) => this.chat.history = rows,
                     Err(e) => this.chat.history_read_error = Some(e.to_string()),
                 }
                 cx.notify()
@@ -689,12 +809,18 @@ impl FileManager {
     pub fn undo_worker_interval(&mut self, window: &Window, cx: &mut Context<Self>) {
         let (Some(folder), Some(before), Some(after)) = (
             &self.folder,
-            self.chat.worker_changes.as_ref().map(|r|r.before_checkpoint_id.as_str()),
-            self.chat.worker_changes.as_ref().map(|r|r.after_checkpoint_id.as_str()),
+            self.chat
+                .worker_changes
+                .as_ref()
+                .map(|r| r.before_checkpoint_id.as_str()),
+            self.chat
+                .worker_changes
+                .as_ref()
+                .map(|r| r.after_checkpoint_id.as_str()),
         ) else {
             return;
         };
-        let undone_checkpoint=before.to_owned();
+        let undone_checkpoint = before.to_owned();
         let action = amplefile_host::WindowAction::UndoWorkerChanges {
             folder: folder.id.clone(),
             before: before.into(),
@@ -732,7 +858,12 @@ impl FileManager {
                             count("kept")
                         ));
                         this.load(w, cx);
-                        if this.chat.worker_changes.as_ref().is_some_and(|r|r.before_checkpoint_id==undone_checkpoint) {
+                        if this
+                            .chat
+                            .worker_changes
+                            .as_ref()
+                            .is_some_and(|r| r.before_checkpoint_id == undone_checkpoint)
+                        {
                             this.dismiss_worker_receipt(cx);
                         }
                         this.show_history(cx);

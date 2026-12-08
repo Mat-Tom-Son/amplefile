@@ -1,7 +1,11 @@
 use super::*;
 
 impl FileManager {
-    pub(super) fn transcript(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(super) fn transcript(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         use crate::transcript::{FirstMessage, LastMessage, PageDownMessages, PageUpMessages};
         self.chat.transcript.update_appearance(&self.chat.turns);
         let focus = self.chat.transcript.focus.clone();
@@ -27,7 +31,32 @@ impl FileManager {
                 this.chat.transcript.page(w.viewport_size().height * 0.65);
                 cx.notify();
             }));
-        if self.chat.transcript.virtualized() {
+        if self.chat.opening || self.chat.unavailable || self.chat.transcript.len() == 0 {
+            return log
+                .justify_center()
+                .items_center()
+                .p(px(25.))
+                .gap(px(10.))
+                .when(self.chat.opening, |log| log.child(caption("Loading Chat…")))
+                .when(self.chat.unavailable, |log| {
+                    log.child(caption(
+                        "This Chat is unavailable. Choose another Chat in the sidebar.",
+                    ))
+                    .child(
+                        Button::new("retry-read-chat")
+                            .compact()
+                            .label("Try Again")
+                            .on_click(
+                                cx.listener(|v, _, w, cx| v.open_chat(v.chat.id.clone(), w, cx)),
+                            ),
+                    )
+                })
+                .when(
+                    !self.chat.opening && !self.chat.unavailable && !self.agent,
+                    |log| log.child(glyph(true, true, 52.)).child(self.place_name()),
+                );
+        }
+        let content = if self.chat.transcript.virtualized() {
             let list = gpui::list(
                 self.chat.transcript.list.clone(),
                 cx.processor(|this, i, w, cx| this.transcript_line(i, w, cx)),
@@ -39,12 +68,33 @@ impl FileManager {
             log = log
                 .track_scroll(&self.chat.transcript.compact_scroll)
                 .overflow_y_scroll()
-                .py(px(9.));
+                .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()))
+                .pt(px(if self.agent { 9. } else { 21. }))
+                .pb(px(9.));
             for i in 0..self.chat.transcript.len() {
                 log = log.child(self.transcript_line(i, window, cx));
             }
             self.chat.transcript.compact_view(log)
-        }
+        };
+        column()
+            .id("transcript-shell")
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .child(content)
+            .when(self.chat.transcript.away_from_latest(), |log| {
+                log.child(
+                    div().absolute().right(px(24.)).bottom(px(10.)).child(
+                        Button::new("jump-to-latest")
+                            .compact()
+                            .label("↓ Latest")
+                            .on_click(cx.listener(|v, _, _, cx| {
+                                v.chat.transcript.end();
+                                cx.notify();
+                            })),
+                    ),
+                )
+            })
     }
     fn transcript_line(
         &mut self,
@@ -62,21 +112,43 @@ impl FileManager {
         // The panel includes a one-pixel divider. Give Markdown its actual reading
         // width during layout so wrapped lines count toward their message's height.
         let column_width = (viewport - 1.).min(style::chat_width());
+        let inset = if self.agent { 20. } else { 32. };
         let wrap = column()
             .w(px(column_width))
             .flex_shrink_0()
             .mx_auto()
-            .px(px(20.))
+            .px(px(inset))
             .py(px(7.));
         let Some(line) = self.chat.transcript.line(index) else {
             return wrap.into_any_element();
         };
         let mut pictures = Vec::<amplefile_engine::ChatToolImage>::new();
+        let mut interruption = None;
+        let mut steered = false;
+        let mut chips = None;
+        let mut steps = None;
+        let latest = index + 1 == self.chat.transcript.len();
         let text = match line {
             Line::Portable(i) => {
                 let m = &self.chat.messages[i];
-                if m.kind.as_deref() == Some("context_compaction") {
-                    return wrap.child(caption(m.content.clone())).into_any_element();
+                match m.kind.as_deref() {
+                    Some("context_compaction") => {
+                        return wrap.child(caption(m.content.clone())).into_any_element();
+                    }
+                    Some("assistant_continuation") => {
+                        return wrap
+                            .child(caption(
+                                "Continuing with results or questions from delegated work.",
+                            ))
+                            .into_any_element();
+                    }
+                    _ => {}
+                }
+                steered = m.details.get("delivery").is_some_and(|v| v == "steer");
+                interruption = self.saved_interruption(m, latest, cx);
+                steps = self.saved_steps(m, cx);
+                if m.role == "user" {
+                    chips = self.portable_attachment_chips(m, cx);
                 }
                 pictures.extend(
                     crate::chat_pictures::portable(m)
@@ -85,7 +157,7 @@ impl FileManager {
                 (
                     m.id.clone(),
                     m.role == "user",
-                    m.content.clone(),
+                    crate::chat_interruptions::saved_reply_text(m).to_owned(),
                     chrono::DateTime::parse_from_rfc3339(&m.created_at)
                         .ok()
                         .map(|time| time.to_utc()),
@@ -93,6 +165,12 @@ impl FileManager {
             }
             Line::Prompt(i) => {
                 let t = &self.chat.turns[i];
+                chips = self.sent_attachment_chips(
+                    t.attachments
+                        .iter()
+                        .map(|a| (a.kind.as_str(), a.target.as_str(), a.name.as_str())),
+                    cx,
+                );
                 (
                     t.user_message_id(),
                     true,
@@ -111,13 +189,9 @@ impl FileManager {
                 )
             }
             Line::Error(i) => {
-                let t = &self.chat.turns[i];
-                (
-                    format!("{}-error", t.request.id),
-                    false,
-                    t.error.clone().unwrap_or_default(),
-                    None,
-                )
+                return wrap
+                    .child(self.interrupted_turn(&self.chat.turns[i], latest, cx))
+                    .into_any_element();
             }
             Line::Compacted => {
                 return wrap
@@ -126,25 +200,22 @@ impl FileManager {
                     ))
                     .into_any_element();
             }
-            Line::Working(i) => {
-                let t = &self.chat.turns[i];
-                (
-                    format!("{}-working", t.request.id),
-                    false,
-                    format!("{} is working…", t.request.harness.label()),
-                    None,
-                )
+            Line::Working(_) => {
+                return wrap.child(caption("Working…")).into_any_element();
             }
-            Line::Tool(i, j) => {
-                let tool = &self.chat.turns[i].tools[j];
-                if let Some(picture) = tool.image.clone() {
-                    return wrap
-                        .child(self.chat_picture(&tool.id, picture, cx))
-                        .into_any_element();
-                }
+            Line::Steps(i) => {
                 return wrap
-                    .child(caption(format!("{} · {}", tool.name, tool.status)))
+                    .children(self.live_steps(&self.chat.turns[i], cx))
                     .into_any_element();
+            }
+            Line::Picture(i, j) => {
+                let tool = &self.chat.turns[i].tools[j];
+                let id = tool.id.clone();
+                let picture = tool
+                    .image
+                    .clone()
+                    .map(|picture| self.chat_picture(&id, picture, cx));
+                return wrap.children(picture).into_any_element();
             }
             Line::Question => {
                 return wrap
@@ -154,7 +225,7 @@ impl FileManager {
         };
         let (id, user, content, timestamp) = text;
         let content: SharedString = content.into();
-        let available = column_width - 40.;
+        let available = (column_width - 2. * inset).max(1.);
         let mut text_width = available - 4.;
         if user {
             // Short prompts hug their text. A long or multiline prompt uses the
@@ -187,7 +258,8 @@ impl FileManager {
             _ => false,
         };
         let links = saved_reply.then(|| self.reply_file_links(cx)).flatten();
-        let body = crate::transcript::prose::message(&id, content.clone(), text_width, links, window, cx);
+        let body =
+            crate::transcript::prose::message(&id, content.clone(), text_width, links, window, cx);
         let surface = column()
             .flex_shrink_0()
             .when(user, |d| {
@@ -201,19 +273,43 @@ impl FileManager {
             .child(body);
         wrap.group("chat-message")
             .when(user, |d| d.items_end())
-            .child(surface)
-            .when_some(timestamp, |d, time| {
+            .children(chips)
+            .children(steps)
+            .when(!content.is_empty(), |message| message.child(surface))
+            .children(interruption)
+            .when_some(timestamp.filter(|_| !content.is_empty()), |d, time| {
+                let copied = self.chat.copied_message.as_deref() == Some(id.as_str());
+                let message_id = id.clone();
                 let copy = Button::new(SharedString::from(format!("copy-{id}")))
                     .ghost()
                     .compact()
-                    .tooltip("Copy Message")
+                    .tooltip(if copied {
+                        "Copied Message"
+                    } else {
+                        "Copy Message"
+                    })
                     .w(px(22.))
                     .h(px(20.))
                     .cursor_default()
                     .child(icon("copy", 13., MUTED))
-                    .on_click(move |_, _, cx| {
+                    .on_click(cx.listener(move |v, _, _, cx| {
                         cx.write_to_clipboard(gpui::ClipboardItem::new_string(content.to_string()));
-                    });
+                        let id = message_id.clone();
+                        v.chat.copied_message = Some(id.clone());
+                        cx.spawn(async move |view, cx| {
+                            cx.background_executor()
+                                .timer(std::time::Duration::from_millis(1500))
+                                .await;
+                            let _ = view.update(cx, |v, cx| {
+                                if v.chat.copied_message.as_deref() == Some(&id) {
+                                    v.chat.copied_message = None;
+                                    cx.notify();
+                                }
+                            });
+                        })
+                        .detach();
+                        cx.notify();
+                    }));
                 d.child(
                     row()
                         .id(SharedString::from(format!("footer-{id}")))
@@ -222,10 +318,12 @@ impl FileManager {
                         .mt(px(2.))
                         .gap(px(4.))
                         .when(user, |d| d.mb(px(-8.)))
-                        .opacity(0.)
+                        .opacity(if copied { 1. } else { 0. })
                         .group_hover("chat-message", |d| d.opacity(1.))
                         .in_focus(|d| d.opacity(1.))
                         .child(copy)
+                        .when(steered, |footer| footer.child(caption("Sent Mid-Turn")))
+                        .when(copied, |footer| footer.child(caption("Copied Message")))
                         .child(
                             div().text_size(px(11.)).text_color(rgb(MUTED)).child(
                                 time.with_timezone(&chrono::Local)
@@ -347,30 +445,50 @@ impl FileManager {
         }
     }
     pub(super) fn composer(&self, footer: Div, window: &Window, cx: &Context<Self>) -> Div {
-        let running = self.chat.running().is_some();
-        let can_send = self.chat.has_message && self.chat.refs.checking == 0
-            && (!self.chat.busy || self.chat.opening) && self.chat.deferred_send.is_none();
+        let running = self.request_stop_task().is_some();
+        let can_send = self.chat.has_message
+            && self.chat.refs.checking == 0
+            && (!self.chat.busy || self.chat.opening)
+            && self.chat.deferred_send.is_none();
         let panel_width = if self.agent {
             f32::from(window.viewport_size().width)
         } else {
             self.panel_width(window)
         };
         // GPUI's text input needs a measured width for its text and caret layout.
-        let input_width = px((panel_width - 68.).max(1.));
+        let chat_panel = !self.agent && self.chat.tab == PanelTab::Chat;
+        let input_width = px((panel_width - if chat_panel { 94. } else { 68. }).max(1.));
         let mentions = self.worker_mentions(cx);
         let mention_keys = mentions.is_some();
         footer
+            .when(chat_panel, |footer| footer.px(px(22.)))
+            .children(self.queued_message(cx))
             .children(mentions)
             .children(self.reference_chips(cx))
             .child(
                 row()
-                    .id("composer-drop").relative().children(self.tour.mark(tour::Step::Message,cx))
+                    .id("composer-drop")
+                    .relative()
+                    .children(self.tour.mark(tour::Step::Message, cx))
                     .w_full()
-                    .when(!self.agent,|row|row
-                        .drag_over::<crate::transfers::Dragged>(|s,_,_,_|s.border_color(rgb(0x55adff)))
-                        .drag_over::<gpui::ExternalPaths>(|s,_,_,_|s.border_color(rgb(0x55adff)))
-                        .on_drop(cx.listener(|s,files:&crate::transfers::Dragged,_,cx|{cx.stop_propagation();s.drop_worker_files(files.paths(),cx)}))
-                        .on_drop(cx.listener(|s,files:&gpui::ExternalPaths,_,cx|{cx.stop_propagation();s.drop_worker_files(files.paths().to_vec(),cx)})))
+                    .when(!self.agent, |row| {
+                        row.drag_over::<crate::transfers::Dragged>(|s, _, _, _| {
+                            s.border_color(rgb(0x55adff))
+                        })
+                        .drag_over::<gpui::ExternalPaths>(|s, _, _, _| {
+                            s.border_color(rgb(0x55adff))
+                        })
+                        .on_drop(cx.listener(|s, files: &crate::transfers::Dragged, _, cx| {
+                            cx.stop_propagation();
+                            s.drop_worker_files(files.paths(), cx)
+                        }))
+                        .on_drop(cx.listener(
+                            |s, files: &gpui::ExternalPaths, _, cx| {
+                                cx.stop_propagation();
+                                s.drop_worker_files(files.paths().to_vec(), cx)
+                            },
+                        ))
+                    })
                     .on_mouse_down(
                         gpui::MouseButton::Left,
                         cx.listener(|this, _, w, cx| {
@@ -387,28 +505,45 @@ impl FileManager {
                         div()
                             .relative()
                             .w(input_width)
-                            .when(!self.agent, |d|d.h(px(32.)))
-                            .when(self.agent, |d|d.min_h(px(32.)).key_context("AgentComposer").capture_action(cx.listener(|s,a:&gpui_component::input::Enter,w,cx|{
-                                if !a.secondary {cx.stop_propagation();s.send(w,cx);}
-                            })))
-                            .when(mention_keys, |input| self.mention_keys(input, cx))
+                            .min_h(px(32.))
+                            .map(|input| self.delivery_input(input, mention_keys, cx))
                             .child(
                                 Input::new(&self.chat.input)
                                     .w(input_width)
-                                    .when(!self.agent, |d|d.h(px(32.)))
                                     .appearance(false),
                             )
                             .children(self.accessibility.composer_bounds(cx)),
                     )
                     .child(
-                        icon_button("send-stop", if running { "Stop" } else { "Send Message" },
-                            if running { "stop" } else { "send" }, running || can_send, running || can_send)
-                            .flex_shrink_0()
-                            .when(running || can_send, |b| b.on_click(cx.listener(move |this, _, w, cx| {
-                                if running { this.stop(cx) } else { this.send(w, cx) }
-                            }))),
+                        icon_button(
+                            "send-stop",
+                            if self.chat.stopping {
+                                "Stopping"
+                            } else if running {
+                                "Stop Worker (Ctrl+.)"
+                            } else {
+                                "Send Message (Return)"
+                            },
+                            if running { "stop" } else { "send" },
+                            running || can_send,
+                            !self.chat.stopping && (running || can_send),
+                        )
+                        .flex_shrink_0()
+                        .when(
+                            !self.chat.stopping && (running || can_send),
+                            |b| {
+                                b.on_click(cx.listener(move |this, _, w, cx| {
+                                    if running {
+                                        this.stop(w, cx)
+                                    } else {
+                                        this.send(w, cx)
+                                    }
+                                }))
+                            },
+                        ),
                     ),
             )
+            .children(self.delivery_actions(cx))
             .child(self.model_control(cx))
     }
     fn model_control(&self, cx: &Context<Self>) -> Div {
@@ -421,20 +556,26 @@ impl FileManager {
             .disabled(self.chat.running().is_some() || self.chat.busy)
             .child(caption(picker.label()).truncate());
         if picker.needs_setup() {
-            return row().child(control.on_click(cx.listener(|v, _, w, cx| v.show_models(false, w, cx))));
+            return row()
+                .child(control.on_click(cx.listener(|v, _, w, cx| v.show_models(false, w, cx))));
         }
-        row().child(
-            Popover::new("chat-models")
-                .anchor(gpui::Corner::BottomLeft)
-                .open(picker.open)
-                .track_focus(&picker.focus)
-                .trigger(control.child(icon("chevron",12.,MUTED)))
-                .on_open_change(cx.listener(|v, open, w, cx| {
-                    if *open != v.chat.models.open {
-                        v.show_models(false, w, cx);
-                    }
-                }))
-                .when(picker.open, |p| p.child(self.model_picker(cx).w(px(280.)))),
-        ).when(self.chat.tab==PanelTab::Chat && picker.selected.is_some(),|row|row.justify_between().child(self.context_control(cx)))
+        row()
+            .child(
+                Popover::new("chat-models")
+                    .anchor(gpui::Corner::BottomLeft)
+                    .open(picker.open)
+                    .track_focus(&picker.focus)
+                    .trigger(control.child(icon("chevron", 12., MUTED)))
+                    .on_open_change(cx.listener(|v, open, w, cx| {
+                        if *open != v.chat.models.open {
+                            v.show_models(false, w, cx);
+                        }
+                    }))
+                    .when(picker.open, |p| p.child(self.model_picker(cx).w(px(280.)))),
+            )
+            .when(
+                self.chat.tab == PanelTab::Chat && picker.selected.is_some(),
+                |row| row.justify_between().child(self.context_control(cx)),
+            )
     }
 }

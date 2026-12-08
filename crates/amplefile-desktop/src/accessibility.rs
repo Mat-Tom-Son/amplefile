@@ -959,11 +959,39 @@ fn build(
                     }
                 }
             }
-            if v.chat.running().is_some() {
-                t.button(&mut root, "Stop", Target::Stop)
+            if v.request_stop_task().is_some() && !v.chat.stopping {
+                t.button(&mut root, "Stop Worker", Target::Stop)
             } else if !v.chat.input.read(cx).value().trim().is_empty() && v.chat.refs.checking==0 && (!v.chat.busy||v.chat.opening) && v.chat.deferred_send.is_none() {
                 t.button(&mut root, "Send", Target::Send)
             }
+        }
+    }
+    if v.chat.tab == crate::chat::PanelTab::Chat && v.panel {
+        let label = if !v.chat.questions.rows.is_empty()
+            || v.chat
+                .turns
+                .iter()
+                .any(|turn| !turn.status.is_terminal() && turn.interaction.is_some())
+        {
+            Some("Worker has a question")
+        } else if v.chat.stopping {
+            Some("Stopping")
+        } else if v.chat.running().is_some() {
+            Some("Worker is working")
+        } else {
+            v.chat.turns.last().map(|turn| match turn.status {
+                amplefile_engine::TurnStatus::Succeeded => "Reply complete",
+                amplefile_engine::TurnStatus::Stopped => "Response stopped",
+                _ => "Response interrupted",
+            })
+        };
+        if let Some(label) = label {
+            let key = id(("chat-announcement", &v.chat.id));
+            let mut status = Node::new(Role::Status);
+            status.set_live(accesskit::Live::Polite);
+            status.set_label(label);
+            root.push_child(key);
+            t.rows.push((key, status));
         }
     }
     if let Some(msg) = v.error.as_ref().or(v.operation_notice.as_ref()) {
@@ -1196,6 +1224,6 @@ fn act(
             cx.notify();
         }
         Target::Send => v.send(w, cx),
-        Target::Stop => v.stop(cx),
+        Target::Stop => v.stop(w, cx),
     }
 }

@@ -4,16 +4,21 @@ mod appearance;
 mod assets;
 mod attachments;
 mod chat;
+mod chat_delivery;
+mod chat_drafts;
 mod chat_file_links;
+mod chat_interruptions;
 mod chat_lifecycle;
 mod chat_mentions;
-mod child_chats;
-mod dialog;
 mod chat_pictures;
+mod chat_steps;
 mod chat_updates;
+mod chat_work;
+mod child_chats;
 mod commands;
 mod controls;
 mod customize;
+mod dialog;
 mod drives;
 mod file_actions;
 mod file_clipboard;
@@ -226,7 +231,7 @@ impl FileManager {
             descending: false,
             panel: true,
             panel_motion: Default::default(),
-            chat: ChatPanel::new(agent, window, cx),
+            chat: ChatPanel::new(window, cx),
             overview: Default::default(),
             search: search::FileSearch::new(window, cx),
             smart: Default::default(),
@@ -318,7 +323,7 @@ impl FileManager {
                         let previous = this.folder.as_ref().map(|f| &f.id);
                         if previous != snapshot.folder.as_ref().map(|f| &f.id) {
                             this.stash_draft(cx);
-                            this.chat.reset(this.agent, window, cx);
+                            this.chat.reset(window, cx);
                         }
                         this.extras.setup_offer = snapshot.setup_offer;
                         this.folder = snapshot.folder;
@@ -381,7 +386,7 @@ impl FileManager {
                         this.entries.clear();
                         this.stash_draft(cx);
                         this.folder = None;
-                        this.chat.reset(this.agent, window, cx);
+                        this.chat.reset(window, cx);
                         this.error = Some(error.to_string());
                     }
                 }
@@ -424,7 +429,7 @@ impl FileManager {
         self.cursor = None;
         self.anchor = None;
         self.scroll = Default::default();
-        self.chat.reset(self.agent, window, cx);
+        self.chat.reset(window, cx);
         self.focus.focus(window);
         self.load(window, cx);
     }
@@ -730,6 +735,7 @@ fn main() {
         path_sheet::bind_keys(cx);
         tabs::bind(cx);
         transcript::bind(cx);
+        chat_delivery::bind(cx);
         preview::bind(cx);
         file_actions::bind(cx);
         appearance::load(&state, cx);
@@ -741,7 +747,6 @@ fn main() {
         cx.bind_keys([
             KeyBinding::new(&format!("{cmd}-n"), NewWindow, None),
             KeyBinding::new(&format!("{cmd}-shift-a"), agent::OpenAgent, None),
-            KeyBinding::new("shift-enter", gpui_component::input::Enter {secondary:true}, Some("AgentComposer")),
             KeyBinding::new(&format!("{cmd}-o"), ConnectExistingFolder, None),
             KeyBinding::new(&format!("{cmd}-r"), Refresh, None),
             KeyBinding::new(&format!("{cmd}-f"), search::FindFiles, None),

@@ -250,6 +250,9 @@ impl FileTabs {
         view
     }
     pub fn save(&self, cx: &App) {
+        if let Some(tab) = self.tabs.get(self.active).and_then(|tab| tab.view.as_ref()) {
+            tab.read(cx).flush_chat_draft(cx);
+        }
         let Some(file) = &self.session else { return };
         let tabs = self
             .tabs
@@ -458,6 +461,9 @@ impl FileTabs {
             self.save(cx);
             window.remove_window();
             return;
+        }
+        if let Some(tab) = self.tabs.get(index).and_then(|tab| tab.view.as_ref()) {
+            tab.read(cx).flush_chat_draft(cx);
         }
         self.tabs.remove(index);
         let next = if index < self.active {
