@@ -1571,8 +1571,12 @@
       },
       "closeWhen": "With a removable drive attached, the Sidebar navigation in the AT-SPI tree lists the drive and an 'Eject <name>' (or 'Mount <name>') button, and invoking it ejects or mounts.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "6132c33d",
+        "note": "Settings and accessibility parity, third pass"
+      }
     },
     {
       "id": "FE-SET-118",
@@ -1626,8 +1630,12 @@
       },
       "closeWhen": "Opening any context menu publishes a menu node with menu-item children (checked state where applicable) and focus on the first item, and Escape restores focus to the trigger.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "6132c33d",
+        "note": "Settings and accessibility parity, third pass"
+      }
     },
     {
       "id": "FE-SET-121",
@@ -6578,11 +6586,15 @@
       },
       "closeWhen": "Choosing Model Settings from a Worker Chat opens AI Models with that Connected Folder's row focused.",
       "confidence": "likely",
-      "status": "open",
+      "status": "closed",
       "slice": "FE-SET",
       "relatedSlices": [
         "FE-PANEL"
-      ]
+      ],
+      "resolution": {
+        "merge": "6132c33d",
+        "note": "Settings and accessibility parity, third pass"
+      }
     },
     {
       "id": "FE-SET-006",
@@ -7254,8 +7266,12 @@
       },
       "closeWhen": "With the desktop in light mode the chooser draws light, and switching the desktop to dark repaints it dark.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "6132c33d",
+        "note": "Settings and accessibility parity, third pass"
+      }
     },
     {
       "id": "FE-SET-077",
@@ -7942,8 +7958,12 @@
       },
       "closeWhen": "The tree has a 'New Chat' button in the Chats section and in the Agent window, and activating it starts a new Chat.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "6132c33d",
+        "note": "Settings and accessibility parity, third pass"
+      }
     },
     {
       "id": "FE-SET-146",
@@ -7971,8 +7991,12 @@
       },
       "closeWhen": "A running Chat's row reads its title, Connected Folder and 'Working', the open Chat is marked current, and each row exposes an Actions menu button.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "6132c33d",
+        "note": "Settings and accessibility parity, third pass"
+      }
     },
     {
       "id": "FE-SET-147",
@@ -8052,8 +8076,12 @@
       },
       "closeWhen": "A reply that names a file exposes a button for that file that opens or reveals it through AT-SPI.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "6132c33d",
+        "note": "Settings and accessibility parity, third pass"
+      }
     },
     {
       "id": "FE-SET-155",
@@ -17530,8 +17558,12 @@
       },
       "closeWhen": "Each Settings action that succeeds shows the same confirmation wording 0.4.1 shows.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "6132c33d",
+        "note": "Settings and accessibility parity, third pass"
+      }
     },
     {
       "id": "FE-SET-008",
@@ -17907,8 +17939,12 @@
       },
       "closeWhen": "Headings and fallback wording match.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "6132c33d",
+        "note": "Settings and accessibility parity, third pass"
+      }
     },
     {
       "id": "FE-SET-032",
@@ -18107,8 +18143,12 @@
       },
       "closeWhen": "A failed File Manager change shows its error on that row.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "6132c33d",
+        "note": "Settings and accessibility parity, third pass"
+      }
     },
     {
       "id": "FE-SET-041",
@@ -18496,8 +18536,12 @@
       },
       "closeWhen": "The chooser shows the AmpleFile lockup in its sidebar in light and dark themes.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "6132c33d",
+        "note": "Settings and accessibility parity, third pass"
+      }
     },
     {
       "id": "FE-SET-069",
@@ -18876,8 +18920,12 @@
       },
       "closeWhen": "The chooser process exits shortly after its last dialog closes and is re-activated on the next request.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "6132c33d",
+        "note": "Settings and accessibility parity, third pass"
+      }
     },
     {
       "id": "FE-SET-093",
@@ -19454,8 +19502,12 @@
       },
       "closeWhen": "In icon view, a tile's node reports its row and column position (grid or equivalent).",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "6132c33d",
+        "note": "Settings and accessibility parity, third pass"
+      }
     },
     {
       "id": "FE-SET-132",
@@ -19627,8 +19679,12 @@
       },
       "closeWhen": "Transcript nodes use product wording (or no prefix) instead of internal role strings.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "6132c33d",
+        "note": "Settings and accessibility parity, third pass"
+      }
     },
     {
       "id": "FE-SET-151",
@@ -19707,8 +19763,12 @@
       },
       "closeWhen": "The node is named 'Send Message' and is reported disabled when the message box is empty.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "6132c33d",
+        "note": "Settings and accessibility parity, third pass"
+      }
     },
     {
       "id": "FE-SET-156",
@@ -19821,8 +19881,12 @@
       },
       "closeWhen": "An error is published with assertive liveness (or an alert role), separately from polite notices.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-SET"
+      "status": "closed",
+      "slice": "FE-SET",
+      "resolution": {
+        "merge": "6132c33d",
+        "note": "Settings and accessibility parity, third pass"
+      }
     },
     {
       "id": "FE-SET-161",
