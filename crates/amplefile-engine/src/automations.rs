@@ -2,8 +2,8 @@
 //! receipt before its effect; interrupted runs can only be started again by a
 //! new act. Folder, Chat and History work uses the same domain services as CLI.
 use crate::{
-    Engine, Harness, ModelChoice, TurnRequest, TurnStatus, Uuid,
-    automation_declaration::{digest, field, normalize},
+    Engine, Harness, ModelChoice, TurnRequest, Uuid,
+    automation_declaration::{check_at_horizon, digest, field, normalize},
     automation_watch::{self, Snapshot},
     invalid, lock, now, store,
 };
@@ -12,16 +12,21 @@ use chrono::{DateTime, SecondsFormat, Utc};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
-    fs::{self, File, OpenOptions},
+    fs::{self, File},
     io::{self, BufRead, BufReader, Write},
-    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
+    os::unix::fs::DirBuilderExt,
     path::{Path, PathBuf},
     sync::{
-        Arc, Condvar, Mutex,
+        Arc, Condvar, Mutex, RwLock,
         atomic::{AtomicBool, Ordering},
     },
     time::Duration,
 };
+
+#[path = "automation_observation.rs"]
+mod observation;
+#[path = "automation_schedule.rs"]
+mod schedule;
 
 #[path = "automation_receipt.rs"]
 mod receipt;
@@ -38,6 +43,13 @@ mod recovery;
 #[path = "automation_snapshot.rs"]
 mod saved_snapshot;
 
+#[path = "automation_store.rs"]
+mod authority;
+
+#[cfg(test)]
+#[path = "automation_watch_contract.rs"]
+mod watch_contract;
+
 fn stamp(ms: u64) -> String {
     DateTime::<Utc>::from_timestamp_millis(ms as i64)
         .unwrap_or(DateTime::UNIX_EPOCH)
@@ -48,7 +60,7 @@ fn at_occurrence(id: &str, sum: &str, slot: &str, run: &str, ms: u64) -> Value {
     let hash = format!("{:x}", Sha256::digest(format!("{id}\0{sum}\0{slot}")));
     json!({"occurrenceId":format!("at-{}",&hash[..32]),"slotAt":slot,"consumedAt":stamp(ms),"runId":run})
 }
-fn millis(v: &Value) -> Option<u64> {
+pub(crate) fn millis(v: &Value) -> Option<u64> {
     DateTime::parse_from_rfc3339(v.as_str()?)
         .ok()?
         .timestamp_millis()
@@ -90,11 +102,19 @@ struct Active {
     folders: BTreeSet<String>,
     cancel: Arc<AtomicBool>,
     turn: Option<Uuid>,
+    interrupted: bool,
+    stopped_tasks: BTreeSet<Uuid>,
+}
+struct ChatCheckpoints {
+    folder: ConnectedFolder,
+    pair: Option<(String, String)>,
 }
 #[derive(Default)]
 struct Watch {
     baseline: Option<Snapshot>,
-    error: Option<String>,
+    // An in-flight sample keeps this identity even if a watch with the same
+    // id is removed and recreated. Admissions leave the baseline intact.
+    observation_revision: Arc<()>,
     pending: BTreeSet<String>,
     due: u64,
     last_run: u64,
@@ -102,19 +122,49 @@ struct Watch {
     followup: bool,
     owed_followup: bool,
     owed_catchup: Option<String>,
+    gap: Option<&'static str>,
+    last_observed: Option<u64>,
+    last_catch_up: Option<u64>,
+    error: Option<String>,
     suppressed: HashSet<provenance::FileId>,
+    vacated: HashSet<provenance::FileId>,
+}
+impl Watch {
+    fn begin_gap(&mut self, reason: &'static str, catch_up: bool) {
+        self.observation_revision = Arc::default();
+        self.gap = Some(reason);
+        if !catch_up || self.working {
+            self.baseline = None;
+        }
+        if !catch_up {
+            self.pending.clear();
+            self.owed_catchup = None;
+            self.owed_followup = false;
+        }
+        self.working = false;
+        self.followup = false;
+        self.suppressed.clear();
+        self.vacated.clear();
+    }
 }
 struct State {
     file: Value,
     active: HashMap<String, Active>,
+    removing: HashSet<String>,
     watch: HashMap<String, Watch>,
+    watch_epoch: u64,
+    suspended_ms: Option<u64>,
+    suspended: bool,
+    missed_through: u64,
     quitting: bool,
 }
 #[path = "automation_history.rs"]
 mod history;
 struct Inner {
     history: Mutex<history::Cache>,
+    journal: RwLock<receipt::Journal>,
     root: PathBuf,
+    damage_reason: Option<String>,
     engine: Engine,
     state: Mutex<State>,
     drained: Condvar,
@@ -127,35 +177,36 @@ pub struct Automations {
 impl Automations {
     pub fn open(root: impl AsRef<Path>, engine: Engine) -> io::Result<Self> {
         let root = root.as_ref().canonicalize()?;
-        fs::DirBuilder::new()
-            .mode(0o700)
-            .recursive(true)
-            .create(root.join("automations/folder-snapshots"))?;
-        let file: Value = match File::open(root.join("automations/automations.json")) {
-            Ok(f) => serde_json::from_reader(f)?,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                json!({"schemaVersion":3,"automations":[]})
-            }
-            Err(e) => return Err(e),
-        };
-        if file["schemaVersion"] != 3 || !file["automations"].is_array() {
-            return Err(invalid("Unsupported Automation store."));
-        }
+        let (file, damage_reason) = authority::load(&root.join("automations/automations.json"));
         let svc = Self {
             inner: Arc::new(Inner {
                 root,
+                damage_reason,
                 engine,
                 state: Mutex::new(State {
                     file,
                     active: HashMap::new(),
+                    removing: HashSet::new(),
                     watch: HashMap::new(),
+                    watch_epoch: 0,
+                    suspended_ms: suspend_offset(),
+                    suspended: false,
+                    missed_through: now(),
                     quitting: false,
                 }),
                 drained: Condvar::new(),
                 runs: Mutex::default(),
                 history: Mutex::default(),
+                journal: RwLock::default(),
             }),
         };
+        if svc.inner.damage_reason.is_some() {
+            return Ok(svc);
+        }
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .recursive(true)
+            .create(svc.inner.root.join("automations/folder-snapshots"))?;
         let mut unfinished = BTreeMap::new();
         for r in svc.receipts(None)? {
             if r["scope"] == "run"
@@ -169,39 +220,97 @@ impl Automations {
                 }
             }
         }
-        for (_, mut r) in unfinished {
-            r["outcome"] = "interrupted".into();
-            r["detail"] = "AmpleFile exited before this run settled.".into();
-            svc.append(r)?;
-        }
+        svc.recover_interrupted_runs(unfinished)?;
         svc.attach_observer();
         Ok(svc)
+    }
+    fn recover_interrupted_runs(&self, unfinished: BTreeMap<String, Value>) -> io::Result<()> {
+        let mut state = lock(&self.inner.state);
+        for mut run in unfinished.into_values() {
+            // The accepted receipt is durable before the schedule claim. Consume
+            // that slot before recording interruption so it can never be replayed.
+            if let Some(id) = run["automationId"].as_str()
+                && record(&state.file, id)
+                    .is_ok_and(|row| row["health"] == "enabled" && row["digest"] == run["digest"])
+            {
+                self.claim_slot(&mut state, id, &run)?;
+            }
+            run["outcome"] = "interrupted".into();
+            run["detail"] = "AmpleFile exited before this run settled.".into();
+            self.append(run)?;
+        }
+        let mut changed = false;
+        for row in state.file["automations"]
+            .as_array_mut()
+            .into_iter()
+            .flatten()
+        {
+            if let Some(occurrence) = row.get_mut("atOccurrence")
+                && occurrence["finishedAt"].is_null()
+                && let Some(id) = occurrence["runId"].as_str()
+                && let Ok(run) = self.run_status(id)
+                && run["outcome"] != "accepted"
+            {
+                occurrence["finishedAt"] = run["at"].clone();
+                changed = true;
+            }
+        }
+        if changed {
+            self.save(&state.file)?;
+        }
+        Ok(())
+    }
+    fn ensure_operational(&self) -> io::Result<()> {
+        if let Some(reason) = &self.inner.damage_reason {
+            return Err(io::Error::new(
+                io::ErrorKind::NotConnected,
+                format!(
+                    "AmpleFile disabled automations: {reason} Nothing is guessed from damaged authority state."
+                ),
+            ));
+        }
+        Ok(())
     }
     pub fn declaration(document: Value) -> io::Result<Value> {
         let declaration = normalize(document)?;
         Ok(json!({"digest":digest(&declaration)?,"declaration":declaration}))
     }
+    /// Settings previews normalized documents without granting authority.
+    pub fn review_declaration(root: &Path, declaration: &Value) -> io::Result<()> {
+        check_at_horizon(&declaration["trigger"], now())?;
+        let registry = Registry::load(root)?;
+        for id in referenced(declaration) {
+            if !registry.folders().iter().any(|folder| folder.id == id) {
+                return Err(invalid(format!(
+                    "The Automation references a Connected Folder that is not registered on this machine ({id})."
+                )));
+            }
+        }
+        Ok(())
+    }
     fn save(&self, file: &Value) -> io::Result<()> {
+        self.ensure_operational()?;
         store::atomic(
             &self.inner.root.join("automations/automations.json"),
             &serde_json::to_vec_pretty(file)?,
         )
     }
     fn append(&self, mut r: Value) -> io::Result<Value> {
+        let mut journal = self
+            .inner
+            .journal
+            .write()
+            .unwrap_or_else(|error| error.into_inner());
         r["v"] = 1.into();
         r["at"] = stamp(now()).into();
         let path = self.inner.root.join("automations/receipts.jsonl");
-        let mut f = OpenOptions::new()
-            .append(true)
-            .create(true)
-            .mode(0o600)
-            .open(&path)?;
-        f.lock()?;
+        let mut f = journal.prepare(&path)?;
         let mut bytes = serde_json::to_vec(&r)?;
         bytes.push(b'\n');
         f.write_all(&bytes)?;
         f.sync_all()?;
-        File::open(path.parent().unwrap())?.sync_all()?;
+        File::open(self.inner.root.join("automations"))?.sync_all()?;
+        journal.appended(&f, &r);
         if r["scope"] == "run"
             && let Some(id) = r["runId"].as_str()
         {
@@ -210,6 +319,11 @@ impl Automations {
         Ok(r)
     }
     fn visit_receipts(&self, id: Option<&str>, mut visit: impl FnMut(Value)) -> io::Result<usize> {
+        let _journal = self
+            .inner
+            .journal
+            .read()
+            .unwrap_or_else(|error| error.into_inner());
         let mut damaged = 0;
         for name in ["receipts.1.jsonl", "receipts.jsonl"] {
             let file = match File::open(self.inner.root.join("automations").join(name)) {
@@ -264,17 +378,20 @@ impl Automations {
         )
     }
     pub fn list(&self) -> io::Result<Vec<Value>> {
+        self.ensure_operational()?;
         Ok(lock(&self.inner.state).file["automations"]
             .as_array()
             .unwrap()
             .clone())
     }
     pub fn show(&self, id: &str) -> io::Result<Value> {
+        self.ensure_operational()?;
         Ok(record(&lock(&self.inner.state).file, id)?.clone())
     }
     fn folder(&self, id: &str) -> io::Result<ConnectedFolder> {
         let registry = Registry::load(&self.inner.root)?;
         let f = registry.select(id)?;
+        let _ = Registry::repair_identity(&self.inner.root, f);
         if f.id != id || amplefile_core::read_identity(&f.root)?.is_none_or(|m| m.id != f.id) {
             return Err(invalid(
                 "The declared Connected Folder identity has changed.",
@@ -282,7 +399,7 @@ impl Automations {
         }
         Ok(f.clone())
     }
-    fn check(&self, v: &Value, models: bool) -> io::Result<()> {
+    fn check_targets(&self, v: &Value) -> io::Result<()> {
         for id in referenced(v) {
             self.folder(id)?;
         }
@@ -294,27 +411,55 @@ impl Automations {
                 &tr["watch"],
             )?;
         }
-        if models && Self::pinned_models(v).next().is_some() {
-            let catalog = self.inner.engine.model_catalog(false);
-            Self::check_models(v, &catalog)?;
-        }
         Ok(())
     }
-
-    pub(super) fn pinned_models(v: &Value) -> impl Iterator<Item = &Value> {
-        v["steps"].as_array().into_iter().flatten().filter_map(|step| step.get("model"))
+    pub(super) fn pinned_models(declaration: &Value) -> impl Iterator<Item = (&Value, &Value)> {
+        declaration["steps"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|step| step.get("model").map(|model| (step, model)))
     }
-
-    pub(super) fn check_models(v: &Value, catalog: &[crate::HarnessModels]) -> io::Result<()> {
-        for model in Self::pinned_models(v) {
-            let harness = field(model, "provider")?.parse::<Harness>()?;
+    fn preflight_models(&self, declaration: &Value) -> io::Result<()> {
+        if Self::pinned_models(declaration).next().is_none() {
+            return Ok(());
+        }
+        Self::check_models(declaration, &self.inner.engine.model_catalog(false))
+    }
+    pub(super) fn check_models(
+        declaration: &Value,
+        catalog: &[crate::HarnessModels],
+    ) -> io::Result<()> {
+        for (step, model) in Self::pinned_models(declaration) {
+            let provider = field(model, "provider")?;
+            let harness: Harness = provider.parse()?;
             let id = field(model, "id")?;
-            if !catalog.iter().any(|provider| {
-                provider.status.harness == harness && provider.ready()
-                    && provider.models.iter().any(|model| model.id == id || model.aliases.iter().any(|alias| alias == id))
-            }) {
-                return Err(invalid("The declared Automation step model is unavailable."));
-            }
+            let problem = catalog
+                .iter()
+                .find(|row| row.status.harness == harness)
+                .and_then(|row| {
+                    row.models
+                        .iter()
+                        .find(|model| {
+                            model.id == id || model.aliases.iter().any(|alias| alias == id)
+                        })
+                        .map(|model| (row, model))
+                });
+            let detail = match problem {
+                Some((row, _)) if row.ready() => continue,
+                Some((_, model)) => format!(
+                    "{} needs {} ready in Settings → AI Providers first.",
+                    model.name,
+                    harness.label()
+                ),
+                None => format!(
+                    "AmpleFile does not know the model {id} from {provider}. Choose one Settings → AI Models lists."
+                ),
+            };
+            return Err(invalid(format!(
+                "Choose a Model. Step \"{}\": {detail}",
+                field(step, "id")?
+            )));
         }
         Ok(())
     }
@@ -325,29 +470,37 @@ impl Automations {
         document: Value,
         expected_digest: &str,
     ) -> io::Result<Value> {
+        self.ensure_operational()?;
         let v = normalize(document)?;
         let sum = digest(&v)?;
         if sum != expected_digest {
             return Err(invalid("Automation declaration digest changed."));
         }
-        self.check(&v, true)?;
+        self.check_targets(&v)?;
+        self.preflight_models(&v)?;
         let id = field(&v, "id")?;
-        let at = stamp(now());
         let mut state = lock(&self.inner.state);
+        Self::check_removing(&state, &v)?;
+        let admitted_at = now();
+        check_at_horizon(&v["trigger"], admitted_at)?;
+        let at = stamp(admitted_at);
         if let Ok(existing) = record(&state.file, id)
             && existing["health"] == "enabled"
             && existing["digest"] == sum
         {
             return Ok(existing.clone());
         }
-        let retain_watch = record(&state.file, id).is_ok_and(|old| {
+        let same_watch = |old: &Value| {
             let prev = &old["declaration"]["trigger"];
-            old["health"] == "enabled"
-                && prev["kind"] == "files-changed"
+            prev["kind"] == "files-changed"
                 && v["trigger"]["kind"] == "files-changed"
                 && prev["connectedFolder"] == v["trigger"]["connectedFolder"]
                 && prev["watch"] == v["trigger"]["watch"]
-        });
+        };
+        let retain_watch =
+            record(&state.file, id).is_ok_and(|old| old["health"] == "enabled" && same_watch(old));
+        let was_off =
+            record(&state.file, id).is_ok_and(|old| old["health"] == "disabled" && same_watch(old));
         let prior = state
             .active
             .iter()
@@ -372,18 +525,22 @@ impl Automations {
         self.append(json!({"scope":"automation","outcome":"enabled","automationId":id,"digest":sum,"requestId":receipt,"surface":surface,"title":v["title"]}))?;
         self.save(&next)?;
         state.file = next;
+        if v["trigger"]["ifMissed"] != "run" {
+            saved_snapshot::Saved::new(&self.inner.root, id, &v["trigger"])?.remove()?;
+        }
+        state.watch_epoch = state.watch_epoch.wrapping_add(1);
         if !retain_watch {
             state.watch.remove(id);
+            if was_off && v["trigger"]["ifMissed"] == "run" {
+                state.watch.entry(id.to_owned()).or_default().gap = Some("off");
+            }
         }
         // The new durable grant revokes the old one. The run keeps its original
         // folder leases until its children and any in-progress hop have drained.
         if let Some(prior) = prior
-            && let Some(active) = state.active.get(&prior)
+            && let Some(active) = state.active.get_mut(&prior)
         {
             active.cancel.store(true, Ordering::Release);
-            if let Some(task) = active.turn {
-                let _ = self.inner.engine.stop(task);
-            }
             state = self
                 .inner
                 .drained
@@ -397,6 +554,7 @@ impl Automations {
         Ok(row)
     }
     pub fn disable(&self, receipt: Uuid, surface: &str, id: &str) -> io::Result<Value> {
+        self.ensure_operational()?;
         let mut state = lock(&self.inner.state);
         let mut next = state.file.clone();
         let row = record_mut(&mut next, id)?;
@@ -406,23 +564,31 @@ impl Automations {
         self.append(json!({"scope":"automation","outcome":"disabled","automationId":id,"digest":row["digest"],"requestId":receipt,"surface":surface}))?;
         self.save(&next)?;
         state.file = next;
+        state.watch_epoch = state.watch_epoch.wrapping_add(1);
         state.watch.remove(id);
-        let mut tasks = Vec::new();
-        for active in state.active.values().filter(|a| a.automation == id) {
+        for active in state.active.values_mut().filter(|a| a.automation == id) {
             active.cancel.store(true, Ordering::Release);
-            if let Some(task) = active.turn {
-                tasks.push(task);
-            }
-        }
-        drop(state);
-        for task in tasks {
-            self.inner.engine.stop(task)?;
         }
         Ok(result)
     }
     fn exact(&self, row: &Value) -> io::Result<()> {
-        if row["health"] != "enabled" {
-            return Err(invalid("Enable this Automation before running it."));
+        match row["health"].as_str() {
+            Some("enabled") => {}
+            Some("suspended") => {
+                return Err(invalid(
+                    "This automation is suspended because a referenced Connected Folder was removed; enable it again to resume.",
+                ));
+            }
+            Some("completed") => {
+                return Err(invalid(
+                    "This one-time automation is completed; its scheduled occurrence has already been consumed.",
+                ));
+            }
+            _ => {
+                return Err(invalid(
+                    "This automation is off; enable it again to run it.",
+                ));
+            }
         }
         let d = normalize(row["declaration"].clone())?;
         let sum = digest(&d)?;
@@ -442,6 +608,8 @@ impl Automations {
         Ok(())
     }
     pub fn run(&self, receipt: Uuid, surface: &str, id: &str) -> io::Result<Value> {
+        self.ensure_operational()?;
+        self.observe_resume(suspend_offset());
         let mut cause = json!({"kind":"run-now","requestId":receipt});
         if surface != "cli" {
             cause["surface"] = surface.into();
@@ -484,14 +652,19 @@ impl Automations {
         state.file = next;
         Ok(())
     }
-    fn admit_locked(
-        &self,
+    fn admit_locked<'a>(
+        &'a self,
         key: Uuid,
         id: &str,
         cause: Value,
-        mut state: std::sync::MutexGuard<'_, State>,
+        mut state: std::sync::MutexGuard<'a, State>,
     ) -> io::Result<Value> {
         let run_id = format!("run-{key}");
+        if record(&state.file, id).is_ok_and(|row| row["health"] == "enabled")
+            && self.run_status(&run_id).is_err()
+        {
+            state = self.take_first_looks(state);
+        }
         if let Ok(result) = self.run_status(&run_id) {
             if result["automationId"] == id {
                 self.claim_slot(&mut state, id, &result)?;
@@ -499,17 +672,30 @@ impl Automations {
             }
             return Err(invalid("This run id belongs to another Automation."));
         }
-        if state.quitting
-            || state.active.len() >= crate::limits::RUNNING_AUTOMATIONS
-            || state.active.values().any(|a| a.automation == id)
-        {
+        let row = record(&state.file, id)?.clone();
+        Self::check_removing(&state, &row["declaration"])?;
+        self.exact(&row)?;
+        if state.suspended {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "Automation scheduling is suspended.",
+            ));
+        }
+        self.preflight_models(&row["declaration"])?;
+        let overlaps = state.active.values().any(|a| a.automation == id);
+        if overlaps && cause["kind"] == "run-now" && !state.quitting {
+            return self.append(json!({
+                "scope":"run","outcome":"skipped","automationId":id,"runId":run_id,
+                "digest":row["digest"],"cause":cause,"title":row["declaration"]["title"],
+                "detail":"Another run of this automation is already pending or active."
+            }));
+        }
+        if state.quitting || state.active.len() >= crate::limits::RUNNING_AUTOMATIONS || overlaps {
             return Err(io::Error::new(
                 io::ErrorKind::WouldBlock,
                 "This Automation is busy.",
             ));
         }
-        let row = record(&state.file, id)?.clone();
-        self.exact(&row)?;
         for watcher in state.file["automations"]
             .as_array()
             .into_iter()
@@ -538,12 +724,16 @@ impl Automations {
         if cause["kind"] == "files-changed"
             && let Some(w) = state.watch.get_mut(id)
         {
+            if !cause["catchUp"].is_null() {
+                w.last_catch_up = Some(now());
+            }
             w.pending.clear();
             w.owed_catchup = None;
             w.owed_followup = false;
             w.last_run = now();
         }
         let cancel = Arc::new(AtomicBool::new(false));
+        state.watch_epoch = state.watch_epoch.wrapping_add(1);
         state.active.insert(
             run_id.clone(),
             Active {
@@ -554,6 +744,8 @@ impl Automations {
                     .collect(),
                 cancel: cancel.clone(),
                 turn: None,
+                interrupted: false,
+                stopped_tasks: BTreeSet::new(),
             },
         );
         for w in state.watch.values_mut() {
@@ -564,42 +756,70 @@ impl Automations {
         let service = self.clone();
         let run = run_id.clone();
         let ctx = accepted.clone();
-        if let Err(e) = self.inner.engine.spawn_work("amplefile-automation".into(), move || {
-            let success = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                service.execute(&ctx, &row, &cancel)
-            }))
-            .unwrap_or_else(|_| {
-                Err(io::Error::other("Automation executor exited unexpectedly."))
-            });
-            service.finish(&run, ctx, success);
-        })
+        if let Err(e) = self
+            .inner
+            .engine
+            .spawn_work("amplefile-automation".into(), move || {
+                let success = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    service.execute(&ctx, &row, &cancel)
+                }))
+                .unwrap_or_else(|_| {
+                    Err(io::Error::other("Automation executor exited unexpectedly."))
+                });
+                service.finish(&run, ctx, success);
+            })
         {
             self.finish(&run_id, accepted.clone(), Err(e));
             return self.run_status(&run_id);
         }
         Ok(accepted)
     }
-    fn execute(&self, ctx: &Value, row: &Value, cancel: &AtomicBool) -> io::Result<()> {
+    fn execute(&self, ctx: &Value, row: &Value, cancel: &AtomicBool) -> io::Result<bool> {
         let run = field(ctx, "runId")?;
         let id = field(ctx, "automationId")?;
-        let mut created = BTreeMap::<String, Vec<String>>::new();
+        let mut created = BTreeMap::new();
+        let mut failure: Option<(String, io::Error)> = None;
+        let mut partial = false;
         for step in row["declaration"]["steps"].as_array().unwrap() {
-            if cancel.load(Ordering::Acquire) {
-                return Err(io::Error::new(
-                    io::ErrorKind::Interrupted,
-                    "Automation stopped.",
-                ));
+            let mut hop = json!({"scope":"hop","outcome":"accepted","automationId":id,"runId":run,"hopId":step["id"],"hopKind":step["kind"],"digest":row["digest"]});
+            if cancel.load(Ordering::Acquire) || failure.is_some() {
+                hop["outcome"] = "skipped".into();
+                hop["detail"] = if cancel.load(Ordering::Acquire) {
+                    let state = lock(&self.inner.state);
+                    if state.quitting
+                        || state
+                            .active
+                            .get(run)
+                            .is_some_and(|active| active.interrupted)
+                    {
+                        "The run was interrupted before this hop.".into()
+                    } else {
+                        "The run was stopped before this hop.".into()
+                    }
+                } else if let Some((failed_hop, _)) = &failure {
+                    hop["failedHopId"] = json!(failed_hop);
+                    format!("Hop \"{failed_hop}\" failed, so this hop did not run.").into()
+                } else {
+                    Value::Null
+                };
+                self.append(hop)?;
+                continue;
             }
             let mut current = self.show(id)?;
             if current["health"] == "completed" && current["atOccurrence"]["runId"] == run {
                 current["health"] = "enabled".into();
             }
             self.exact(&current)?;
-            let mut hop = json!({"scope":"hop","outcome":"accepted","automationId":id,"runId":run,"hopId":step["id"],"hopKind":step["kind"],"digest":row["digest"]});
             self.append(hop.clone())?;
             let result = self.step(ctx, step, &mut created, cancel, &mut hop);
+            if let Some(active) = lock(&self.inner.state).active.get_mut(run) {
+                active.turn = None;
+            }
             match &result {
-                Ok(()) => hop["outcome"] = "succeeded".into(),
+                Ok(()) => {
+                    hop["outcome"] = "succeeded".into();
+                    partial |= hop["partial"] == true;
+                }
                 Err(e) => {
                     hop["outcome"] = if cancel.load(Ordering::Acquire) {
                         "stopped"
@@ -611,15 +831,17 @@ impl Automations {
                 }
             }
             self.append(hop)?;
-            result?;
+            if let Err(error) = result {
+                failure = Some((field(step, "id")?.to_owned(), error));
+            }
         }
-        Ok(())
+        failure.map_or(Ok(partial), |(_, error)| Err(error))
     }
     fn step(
         &self,
         ctx: &Value,
         s: &Value,
-        created: &mut BTreeMap<String, Vec<String>>,
+        created: &mut BTreeMap<String, ChatCheckpoints>,
         cancel: &AtomicBool,
         hop: &mut Value,
     ) -> io::Result<()> {
@@ -627,23 +849,62 @@ impl Automations {
             "files" => {
                 let source = self.folder(field(s, "fromConnectedFolder")?)?;
                 let dest = self.folder(field(s, "toConnectedFolder")?)?;
-                let paths =
-                    automation_watch::source_paths(&self.inner.root, &source, &s["from"], created)?;
-                if s["from"]["kind"] != "tree" {
+                let selector = &s["from"];
+                let to = Path::new(s["to"].as_str().unwrap_or(""));
+                let added = if selector["kind"] == "step-created-files" {
+                    let handoff =
+                        self.handoff(created, field(selector, "step")?, &selector["extensions"])?;
+                    let paths = handoff.files().map(|(path, _)| path).collect::<Vec<_>>();
+                    let bytes = handoff
+                        .files()
+                        .fold(0u64, |total, (_, bytes)| total.saturating_add(bytes));
+                    let max_files = selector["maxFiles"].as_u64().unwrap_or(0);
+                    let max_bytes = selector["maxTotalBytes"].as_u64().unwrap_or(0);
+                    if paths.len() as u64 > max_files {
+                        return Err(invalid(format!(
+                            "The turn created or changed {} matching files, more than this handoff's bound of {max_files}.",
+                            paths.len()
+                        )));
+                    }
+                    if bytes > max_bytes {
+                        return Err(invalid(format!(
+                            "The turn's matching files total {bytes} bytes, more than this handoff's bound of {max_bytes}."
+                        )));
+                    }
                     hop["sourcePaths"] = json!(paths);
-                }
-                let (copied, files, bytes) = if paths.is_empty() {
-                    (vec![], 0, 0)
+                    if paths.is_empty() {
+                        None
+                    } else {
+                        Some(amplefile_core::copy_from_checkpoint(
+                            &self.inner.root,
+                            &handoff,
+                            &dest,
+                            to,
+                        )?)
+                    }
                 } else {
-                    let added = amplefile_core::copy_from_connected_folder(
-                        &self.inner.root,
-                        &source,
-                        &paths,
-                        &dest,
-                        Path::new(s["to"].as_str().unwrap_or("")),
-                    )?;
+                    let paths =
+                        automation_watch::source_paths(&self.inner.root, &source, selector)?;
+                    if selector["kind"] != "tree" {
+                        hop["sourcePaths"] = json!(paths);
+                    }
+                    if paths.is_empty() {
+                        None
+                    } else {
+                        Some(amplefile_core::copy_from_connected_folder(
+                            &self.inner.root,
+                            &source,
+                            &paths,
+                            &dest,
+                            to,
+                        )?)
+                    }
+                };
+                let (copied, files, bytes) = if let Some(added) = added {
                     hop["restorePointId"] = json!(added.checkpoint_id);
                     (added.copied, added.counts.files, added.counts.bytes)
+                } else {
+                    (vec![], 0, 0)
                 };
                 hop["fileCount"] = files.into();
                 hop["totalBytes"] = bytes.into();
@@ -683,7 +944,13 @@ impl Automations {
                         &prompt,
                         declaration,
                         &ctx["cause"],
-                        created,
+                        |step| {
+                            Ok(self
+                                .handoff(created, step, &Value::Null)?
+                                .files()
+                                .map(|(path, _)| path.to_owned())
+                                .collect())
+                        },
                     )?;
                     if !values.is_empty() {
                         hop["messageBytes"] = json!(resolved.len());
@@ -691,16 +958,6 @@ impl Automations {
                     }
                     prompt = resolved;
                 }
-                let before = folder
-                    .as_ref()
-                    .map(|f| {
-                        amplefile_core::save_checkpoint(
-                            &self.inner.root,
-                            f,
-                            Some("Before Automation Chat"),
-                        )
-                    })
-                    .transpose()?;
                 let task = Uuid::new_v4();
                 let req = TurnRequest {
                     id: task,
@@ -722,86 +979,169 @@ impl Automations {
                             "Automation stopped.",
                         ));
                     }
-                    if let Some(f) = &folder {
-                        self.inner
-                            .engine
-                            .start_worker_from(req, &f.id, "system", None)?;
-                    } else {
-                        self.inner.engine.start_agent(req, "system", None)?;
-                    }
+                    self.inner.engine.start_with_identity(
+                        req,
+                        folder.as_ref().map(|f| f.id.as_str()),
+                        !worker,
+                        crate::Admission::Root {
+                            picture: false,
+                            surface: "system",
+                            parent: None,
+                            automation_title: Some(field(ctx, "title")?),
+                        },
+                    )?;
                     active.turn = Some(task);
                 }
                 hop["taskId"] = json!(task);
                 hop["conversationId"] = json!(chat);
-                loop {
-                    if cancel.load(Ordering::Acquire) {
-                        let _ = self.inner.engine.stop(task);
+                let run = field(ctx, "runId")?;
+                let mut stopped = false;
+                let checkpoints = loop {
+                    // Stop is a signal from other threads. Only this executor
+                    // calls Engine Stop for the hop, outside the Automation lock.
+                    if cancel.load(Ordering::Acquire)
+                        && !stopped
+                        && let Ok(tasks) = self.inner.engine.stop_tasks(task)
+                    {
+                        if let Some(active) = lock(&self.inner.state).active.get_mut(run) {
+                            active.stopped_tasks.extend(tasks);
+                        }
+                        stopped = true;
                     }
                     let turn = self.inner.engine.get(task)?;
                     if turn.status.is_terminal() {
-                        let state = turn
-                            .request_id
-                            .as_deref()
-                            .map(|r| self.inner.engine.request(r))
-                            .transpose()?
-                            .unwrap_or(Value::Null);
-                        if matches!(
-                            state["record"]["state"].as_str(),
-                            Some("working" | "handed_off" | "waiting")
-                        ) {
+                        let request = {
+                            let engine = &self.inner.engine.inner;
+                            let active = lock(&engine.state);
+                            let graph = lock(&engine.graph);
+                            if active
+                                .active
+                                .keys()
+                                .any(|other| graph.in_lineage(task, None, Some(*other)))
+                            {
+                                None
+                            } else {
+                                Some(graph.show(turn.request_id.as_deref().ok_or_else(
+                                    || io::Error::other("AmpleFile lost track of this request."),
+                                )?)?)
+                            }
+                        };
+                        let Some(state) = request else {
                             std::thread::sleep(Duration::from_millis(80));
                             continue;
+                        };
+                        match state["record"]["state"].as_str() {
+                            Some("waiting") => {
+                                return Err(io::Error::other(
+                                    "The Worker request needs an answer in its Chat. This Automation ended here. Answering does not replay later steps.",
+                                ));
+                            }
+                            Some("working" | "handed_off") => {
+                                std::thread::sleep(Duration::from_millis(80));
+                                continue;
+                            }
+                            _ => {}
                         }
-                        if turn.status != TurnStatus::Succeeded
-                            || matches!(
-                                state["record"]["state"].as_str(),
-                                Some("failed" | "stopped")
-                            )
-                        {
-                            return Err(io::Error::other(turn.error.unwrap_or_else(|| {
-                                "The Automation Chat did not succeed.".into()
+                        let latest = state["record"]["turns"]
+                            .as_array()
+                            .and_then(|turns| turns.last())
+                            .ok_or_else(|| {
+                                io::Error::other("AmpleFile lost track of this request.")
+                            })?;
+                        let outcome = match state["record"]["state"].as_str() {
+                            Some("done") => "succeeded",
+                            Some("partial") => "partial",
+                            _ => "failed",
+                        };
+                        let summary = state["results"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter(|report| report["taskId"] == latest["taskId"])
+                            .last()
+                            .filter(|report| report["envelope"]["outcome"] == outcome)
+                            .and_then(|report| report["envelope"]["summary"].as_str())
+                            .map(receipt::scrub_detail);
+                        if outcome == "failed" {
+                            let detail =
+                                summary.or_else(|| latest["error"].as_str().map(str::to_owned));
+                            return Err(io::Error::other(detail.unwrap_or_else(|| {
+                                format!(
+                                    "The Worker request ended {}.",
+                                    state["record"]["state"].as_str().unwrap_or("failed")
+                                )
                             })));
                         }
-                        if state["record"]["state"] == "partial" {
-                            hop["partial"] = true.into()
+                        if let Some(summary) = summary {
+                            hop["detail"] = summary.into();
                         }
-                        break;
+                        if outcome == "partial" {
+                            hop["partial"] = true.into();
+                        }
+                        let first = turn.file_changes;
+                        let latest = latest["taskId"]
+                            .as_str()
+                            .and_then(|task| task.parse::<Uuid>().ok())
+                            .filter(|latest| *latest != task);
+                        let last = if let Some(latest) = latest {
+                            self.inner.engine.get(latest)?.file_changes
+                        } else {
+                            first.clone()
+                        };
+                        break first.zip(last).map(|(before, after)| {
+                            (before.before_checkpoint_id, after.after_checkpoint_id)
+                        });
                     }
                     std::thread::sleep(Duration::from_millis(40));
-                }
-                if let (Some(f), Some(before)) = (&folder, before) {
-                    let after = amplefile_core::save_checkpoint(
-                        &self.inner.root,
-                        f,
-                        Some("After Automation Chat"),
-                    )?;
-                    let files = amplefile_core::checkpoint_changed_files(
-                        &self.inner.root,
-                        f,
-                        &before.checkpoint.checkpoint_id,
-                        &after.checkpoint.checkpoint_id,
-                    )?;
-                    let names = files
-                        .into_iter()
-                        .map(|p| p.to_string_lossy().into_owned())
-                        .collect();
-                    hop["connectedFolderId"] = json!(f.id);
-                    hop["beforeCheckpointId"] = json!(before.checkpoint.checkpoint_id);
-                    hop["afterCheckpointId"] = json!(after.checkpoint.checkpoint_id);
-                    created.insert(field(s, "id")?.into(), names);
+                };
+                if let Some(folder) = folder {
+                    hop["connectedFolderId"] = json!(folder.id);
+                    if let Some((before, after)) = &checkpoints {
+                        hop["checkpointIds"] = json!([before, after]);
+                    }
+                    created.insert(
+                        field(s, "id")?.into(),
+                        ChatCheckpoints {
+                            folder,
+                            pair: checkpoints,
+                        },
+                    );
                 }
             }
         }
         Ok(())
     }
-    fn finish(&self, run: &str, mut r: Value, result: io::Result<()>) {
+    fn handoff(
+        &self,
+        created: &BTreeMap<String, ChatCheckpoints>,
+        step: &str,
+        extensions: &Value,
+    ) -> io::Result<amplefile_core::CheckpointHandoff> {
+        let chat = created.get(step).ok_or_else(|| {
+            invalid(format!(
+                "The created-files handoff needs chat hop \"{step}\" to have succeeded in this run."
+            ))
+        })?;
+        let (before, after) = chat.pair.as_ref().ok_or_else(|| invalid(format!(
+            "Chat hop \"{step}\" did not record its pre/post-turn checkpoint pair, so the created files cannot be resolved."
+        )))?;
+        amplefile_core::checkpoint_handoff(&self.inner.root, &chat.folder, before, after, |path| {
+            automation_watch::matches_ext(path, extensions)
+        })
+    }
+    fn finish(&self, run: &str, mut r: Value, result: io::Result<bool>) {
         let mut state = lock(&self.inner.state);
         let stop = state
             .active
             .get(run)
             .is_some_and(|a| a.cancel.load(Ordering::Acquire));
         r["startedAt"] = r["at"].clone();
-        r["outcome"] = if state.quitting {
+        r["outcome"] = if state.quitting
+            || state
+                .active
+                .get(run)
+                .is_some_and(|active| active.interrupted)
+        {
             "interrupted"
         } else if stop {
             "stopped"
@@ -811,8 +1151,16 @@ impl Automations {
             "succeeded"
         }
         .into();
-        if let Err(e) = result {
-            r["detail"] = e.to_string().into();
+        match result {
+            Err(e) => r["detail"] = e.to_string().into(),
+            Ok(true) if r["outcome"] == "succeeded" => r["partial"] = true.into(),
+            Ok(_) => {}
+        }
+        if r["outcome"] == "stopped"
+            && let Some(active) = state.active.get(run)
+            && !active.stopped_tasks.is_empty()
+        {
+            r["stoppedHopTaskIds"] = json!(active.stopped_tasks);
         }
         let id = r["automationId"].as_str().unwrap_or_default().to_owned();
         let _ = self.append(r);
@@ -836,12 +1184,9 @@ impl Automations {
             .ok_or_else(not_found)
     }
     pub fn stop(&self, _receipt: Uuid, _surface: &str, run: &str) -> io::Result<Value> {
-        let state = lock(&self.inner.state);
-        if let Some(active) = state.active.get(run) {
+        let mut state = lock(&self.inner.state);
+        if let Some(active) = state.active.get_mut(run) {
             active.cancel.store(true, Ordering::Release);
-            if let Some(task) = active.turn {
-                self.inner.engine.stop(task)?;
-            }
         }
         drop(state);
         self.run_status(run)
@@ -849,11 +1194,8 @@ impl Automations {
     pub fn shutdown(&self) {
         let mut state = lock(&self.inner.state);
         state.quitting = true;
-        for active in state.active.values() {
+        for active in state.active.values_mut() {
             active.cancel.store(true, Ordering::Release);
-            if let Some(task) = active.turn {
-                let _ = self.inner.engine.stop(task);
-            }
         }
         drop(
             self.inner
@@ -865,12 +1207,99 @@ impl Automations {
 }
 
 impl Automations {
+    fn observe_resume(&self, offset: Option<u64>) {
+        let Some(offset) = offset else { return };
+        let mut st = lock(&self.inner.state);
+        let old = st.suspended_ms.replace(offset);
+        // Suspend-inclusive time advances during sleep. Monotonic time and a
+        // wall-clock adjustment do not make an observer miss its baseline.
+        if old.is_none_or(|old| offset.saturating_sub(old) < 20) {
+            return;
+        }
+        self.suspend_locked(&mut st);
+        self.resume_locked(&mut st, now());
+    }
+
+    fn suspend_locked(&self, st: &mut State) {
+        if st.suspended || st.quitting {
+            return;
+        }
+        st.suspended = true;
+        st.watch_epoch = st.watch_epoch.wrapping_add(1);
+        let State {
+            file,
+            watch,
+            active,
+            ..
+        } = st;
+        for run in active.values_mut() {
+            run.interrupted = true;
+            run.cancel.store(true, Ordering::Release);
+        }
+        for row in file["automations"].as_array().into_iter().flatten() {
+            let declaration = &row["declaration"];
+            let trigger = &declaration["trigger"];
+            if row["health"] == "enabled"
+                && trigger["kind"] == "files-changed"
+                && let Some(id) = declaration["id"].as_str()
+            {
+                watch
+                    .entry(id.to_owned())
+                    .or_default()
+                    .begin_gap("asleep", trigger["ifMissed"] == "run");
+            }
+        }
+    }
+
+    fn resume_locked(&self, st: &mut State, ms: u64) {
+        if st.suspended && !st.quitting {
+            st.suspended = false;
+            st.missed_through = ms;
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn power_watch(
+        &self,
+        on_resume: impl Fn() + Send + 'static,
+    ) -> io::Result<crate::automation_power::PowerWatch> {
+        let service = self.clone();
+        crate::automation_power::PowerWatch::start(move |sleeping| {
+            let mut state = lock(&service.inner.state);
+            state.suspended_ms = suspend_offset().or(state.suspended_ms);
+            if sleeping {
+                service.suspend_locked(&mut state);
+            } else {
+                service.resume_locked(&mut state, now());
+                drop(state);
+                on_resume();
+            }
+        })
+    }
+
     /// Poll from the app-lifetime host. One call takes at most one due slot
     /// per automation. Files are observed only for enabled, pinned watches.
     pub fn tick(&self) -> io::Result<()> {
-        let ms = now();
+        self.observe_resume(suspend_offset());
+        self.tick_at(now())
+    }
+
+    fn tick_at(&self, ms: u64) -> io::Result<()> {
+        let mut rows = self.list()?;
+        let missed_through = lock(&self.inner.state).missed_through;
+        rows.sort_by_cached_key(|row| {
+            let ready =
+                schedule::due_slot(row, ms, missed_through).map_or(u64::MAX, |slot| slot.ready_at);
+            (
+                ready,
+                row["declaration"]["id"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned(),
+            )
+        });
         let mut problem = None;
-        for row in self.list()? {
+        for row in rows {
             if row["health"] != "enabled" {
                 continue;
             }
@@ -889,17 +1318,18 @@ impl Automations {
                 .into_iter()
                 .filter(|id| self.folder(id).is_err())
                 .collect::<Vec<_>>();
-            if !missing.is_empty() {
-                let mut st = lock(&self.inner.state);
-                let mut next = st.file.clone();
-                let current = record_mut(&mut next, id)?;
-                if current["digest"] == row["digest"] && current["health"] == "enabled" {
-                    current["health"] = "suspended".into();
-                    current["suspension"] = json!({"at":stamp(ms),"missingConnectedFolderIds":missing,"reRegisteredConnectedFolderIds":[]});
-                    self.append(json!({"scope":"automation","outcome":"suspended","automationId":id,"digest":row["digest"]}))?;
-                    self.save(&next)?;
-                    st.file = next;
-                    st.watch.remove(id);
+            let still_enabled = record(&lock(&self.inner.state).file, id).is_ok_and(|current| {
+                current["health"] == "enabled" && current["digest"] == row["digest"]
+            });
+            if still_enabled {
+                for folder in missing {
+                    // An external removal uses the same drain and suspension
+                    // sequence. There is no registration left to remove here.
+                    match self.with_folder_removal(folder, || Ok(())) {
+                        Ok(()) => {}
+                        Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+                        Err(error) => return Err(error),
+                    }
                 }
             }
             return Ok(());
@@ -919,7 +1349,7 @@ impl Automations {
             "interval" | "at" => {
                 let mut state = lock(&self.inner.state);
                 if state.quitting
-                    || state.active.len() >= crate::limits::RUNNING_AUTOMATIONS
+                    || state.suspended
                     || state.active.values().any(|a| a.automation == id)
                 {
                     return Ok(());
@@ -929,64 +1359,56 @@ impl Automations {
                 if current["health"] != "enabled" || current["digest"] != row["digest"] {
                     return Ok(());
                 }
-                let slot = if trigger["kind"] == "interval" {
-                    let freq = trigger["intervalMinutes"]
-                        .as_u64()
-                        .ok_or_else(|| invalid("Invalid interval."))?
-                        * 60000;
-                    let last = millis(&current["lastScheduledAt"])
-                        .ok_or_else(|| invalid("Invalid interval anchor."))?;
-                    if last.saturating_add(freq) > ms {
-                        return Ok(());
-                    }
-                    last + (ms - last) / freq * freq
-                } else {
-                    let when =
-                        millis(&trigger["at"]).ok_or_else(|| invalid("Invalid occurrence."))?;
-                    if when > ms || current.get("atOccurrence").is_some() {
-                        return Ok(());
-                    }
-                    let slot = stamp(when);
-                    if ms > when + 60000 && trigger["ifMissed"] == "skip" {
-                        current["health"] = "completed".into();
-                        let missed = format!("missed-{id}-{when}");
-                        current["atOccurrence"] =
-                            at_occurrence(id, field(row, "digest")?, &slot, &missed, ms);
-                        current["atOccurrence"]["finishedAt"] = stamp(ms).into();
-                        self.append(json!({"scope":"run","outcome":"skipped","automationId":id,"runId":missed,"digest":row["digest"],"cause":{"kind":"resume","slotAt":slot}}))?;
-                        self.save(&next)?;
-                        state.file = next;
-                        return Ok(());
-                    }
-
-                    when
+                let Some(due) = schedule::due_slot(current, ms, state.missed_through) else {
+                    return Ok(());
                 };
-                let slot = stamp(slot);
+                if due.ready_at > ms {
+                    return Ok(());
+                }
+                let slot = stamp(due.at);
+                if due.skip {
+                    current["health"] = "completed".into();
+                    let missed = format!("missed-{id}-{}", due.at);
+                    current["atOccurrence"] =
+                        at_occurrence(id, field(row, "digest")?, &slot, &missed, ms);
+                    current["atOccurrence"]["finishedAt"] = stamp(ms).into();
+                    self.append(json!({"scope":"run","outcome":"skipped","automationId":id,"runId":missed,"digest":row["digest"],"cause":{"kind":"resume","slotAt":slot}}))?;
+                    self.save(&next)?;
+                    state.file = next;
+                    self.append(json!({"scope":"automation","outcome":"completed","automationId":id,"digest":row["digest"],"runId":missed}))?;
+                    return Ok(());
+                }
+                if state.active.len() >= crate::limits::RUNNING_AUTOMATIONS {
+                    return Ok(());
+                }
+                let kind = if due.resume { "resume" } else { "scheduled" };
                 return self
                     .admit_locked(
                         occurrence(&slot),
                         id,
-                        json!({"kind":"scheduled","slotAt":slot}),
+                        json!({"kind":kind,"slotAt":slot}),
                         state,
                     )
                     .map(|_| ());
             }
             "files-changed" => {
                 let folder = self.folder(field(trigger, "connectedFolder")?)?;
-                {
+                let epoch = {
                     let mut st = lock(&self.inner.state);
-                    if st.quitting {
+                    if st.quitting || st.suspended {
                         return Ok(());
                     }
                     if !st.active.is_empty() {
                         st.watch.entry(id.into()).or_default().working = true;
                         return Ok(());
                     }
-                }
-                let snapshot =
+                    st.watch_epoch
+                };
+                let current =
                     automation_watch::snapshot(&self.inner.root, &folder, &trigger["watch"]);
+                self.observe_resume(suspend_offset());
                 let mut st = lock(&self.inner.state);
-                if !st.active.is_empty() {
+                if st.watch_epoch != epoch || !st.active.is_empty() {
                     return Ok(());
                 }
                 if !record(&st.file, id).is_ok_and(|current| {
@@ -995,42 +1417,8 @@ impl Automations {
                     return Ok(());
                 }
                 let w = st.watch.entry(id.into()).or_default();
-                let current = match snapshot {
-                    Ok(snapshot) => snapshot,
-                    Err(error) => {
-                        w.error = Some(error.to_string());
-                        return Err(error);
-                    }
-                };
-                let saved = saved_snapshot::Saved::new(&self.inner.root, id, trigger)?;
-                let keep = trigger["ifMissed"] == "run";
-                let first = w.baseline.is_none();
-                let restored = keep && first && saved.load(w);
-                let changed_baseline = w.baseline.as_ref() != Some(&current);
-                if let Some(prev) = &w.baseline {
-                    let changes = automation_watch::changes(prev, &current, w.working);
-                    let changes = changes
-                        .into_iter()
-                        .filter(|p| {
-                            current
-                                .get(p)
-                                .is_some_and(|v| !w.suppressed.contains(&v.file_id()))
-                        })
-                        .collect::<Vec<_>>();
-                    if !changes.is_empty() && !w.followup {
-                        if restored && w.owed_catchup.is_none() {
-                            w.owed_catchup = Some("closed".into());
-                        }
-                        w.owed_followup |= w.working;
-                        w.pending.extend(changes);
-                        w.due = ms + trigger["debounceSeconds"].as_u64().unwrap_or(1) * 1000;
-                    }
-                }
+                w.refresh(&self.inner.root, id, trigger, current, ms)?;
                 let followed = w.owed_followup;
-                w.working = false;
-                w.followup = false;
-                w.suppressed.clear();
-                w.baseline = Some(current);
                 let mut cause = None;
                 if !w.pending.is_empty()
                     && ms >= w.due
@@ -1050,10 +1438,6 @@ impl Automations {
                     }
                     cause = Some(c);
                 }
-                if keep && (first || changed_baseline || cause.is_some() || saved.dirty()) {
-                    saved.save(w, ms)?;
-                }
-                w.error = None;
                 if let Some(c) = cause {
                     let key = occurrence(&format!("{}:{}", w.last_run, c["snapshotDigest"]));
                     return self.admit_locked(key, id, c, st).map(|_| ());
@@ -1065,6 +1449,31 @@ impl Automations {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn suspend_offset() -> Option<u64> {
+    fn milliseconds(clock: libc::clockid_t) -> Option<u64> {
+        let mut time = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        // SAFETY: clock_gettime writes the supplied, initialized timespec.
+        if unsafe { libc::clock_gettime(clock, &mut time) } != 0 {
+            return None;
+        }
+        Some((time.tv_sec as u64) * 1_000 + (time.tv_nsec as u64) / 1_000_000)
+    }
+    let before = milliseconds(libc::CLOCK_MONOTONIC)?;
+    let uptime = milliseconds(libc::CLOCK_BOOTTIME)?;
+    let after = milliseconds(libc::CLOCK_MONOTONIC)?;
+    // Ignore a sample taken across scheduling delay or suspension.
+    (after.saturating_sub(before) <= 2).then(|| uptime.saturating_sub(before))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn suspend_offset() -> Option<u64> {
+    None
+}
+
 impl Automations {
     pub fn has_active_triggers(&self) -> bool {
         lock(&self.inner.state).file["automations"]
@@ -1074,7 +1483,19 @@ impl Automations {
             .any(|r| r["health"] == "enabled" && r["declaration"]["trigger"]["kind"] != "manual")
     }
     fn busy_folder(state: &State, folder: &str) -> bool {
-        state.active.values().any(|a| a.folders.contains(folder))
+        state.removing.contains(folder) || state.active.values().any(|a| a.folders.contains(folder))
+    }
+    fn check_removing(state: &State, declaration: &Value) -> io::Result<()> {
+        if referenced(declaration)
+            .into_iter()
+            .any(|id| state.removing.contains(id))
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "A referenced Connected Folder is being removed.",
+            ));
+        }
+        Ok(())
     }
     pub fn has_unsettled_work(&self, folder: &str) -> bool {
         Self::busy_folder(&lock(&self.inner.state), folder)
@@ -1088,24 +1509,45 @@ impl Automations {
     ) -> io::Result<T> {
         self.while_folders_idle(&[folder.to_owned()], effect)
     }
-    /// Keep registration removal, its busy check and watcher suspension under
-    /// one Automation admission lock. Call under the host's work fence.
+    /// Reserve the registration through drain, removal, and suspension.
+    /// The host takes its work fence only after the Automation runs settle.
     pub fn with_folder_removal<T>(
         &self,
         id: &str,
         effect: impl FnOnce() -> io::Result<T>,
     ) -> io::Result<T> {
-        let mut st = lock(&self.inner.state);
-        if Self::busy_folder(&st, id) {
-            return Err(io::Error::new(
-                io::ErrorKind::WouldBlock,
-                "An Automation is using this Connected Folder.",
-            ));
+        let _reservation;
+        {
+            let mut state = lock(&self.inner.state);
+            if !state.removing.insert(id.to_owned()) {
+                return Err(io::Error::new(
+                    io::ErrorKind::WouldBlock,
+                    "This Connected Folder is already being removed.",
+                ));
+            }
+            _reservation = FolderRemoval {
+                state: &self.inner.state,
+                id,
+            };
+            state.watch_epoch = state.watch_epoch.wrapping_add(1);
+            for run in state.active.values().filter(|run| run.folders.contains(id)) {
+                // The hop executor owns its turn and drains it after seeing Stop.
+                run.cancel.store(true, Ordering::Release);
+            }
+            drop(
+                self.inner
+                    .drained
+                    .wait_while(state, |state| {
+                        state.active.values().any(|run| run.folders.contains(id))
+                    })
+                    .unwrap_or_else(|error| error.into_inner()),
+            );
         }
         let name = Registry::load(&self.inner.root)
             .ok()
             .and_then(|registry| registry.select(id).ok().map(|folder| folder.name.clone()));
         let outcome = effect()?;
+        let mut st = lock(&self.inner.state);
         let mut next = st.file.clone();
         let mut missing = vec![];
         for r in next["automations"]
@@ -1128,10 +1570,24 @@ impl Automations {
             st.file = next;
             for k in missing {
                 st.watch.remove(&k);
+                let trigger = &record(&st.file, &k)?["declaration"]["trigger"];
+                if trigger["kind"] == "files-changed" && trigger["connectedFolder"] == id {
+                    self.retire_folder_snapshot(&k, trigger);
+                }
             }
         }
         Ok(outcome)
     }
+    fn retire_folder_snapshot(&self, id: &str, trigger: &Value) {
+        if let Err(error) = saved_snapshot::Saved::new(&self.inner.root, id, trigger)
+            .and_then(|saved| saved.remove())
+        {
+            eprintln!(
+                "AmpleFile could not remove the Automation folder snapshot for {id}: {error}"
+            );
+        }
+    }
+
     pub fn while_folders_idle<T>(
         &self,
         folder_ids: &[String],
@@ -1150,5 +1606,15 @@ impl Automations {
         let result = effect();
         drop(state);
         result
+    }
+}
+
+struct FolderRemoval<'a> {
+    state: &'a Mutex<State>,
+    id: &'a str,
+}
+impl Drop for FolderRemoval<'_> {
+    fn drop(&mut self) {
+        lock(self.state).removing.remove(self.id);
     }
 }

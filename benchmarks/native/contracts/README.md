@@ -21,3 +21,36 @@ compare_contracts "$output/released.json" "$output/native.json" "$output/result.
 ~~~
 
 Substitute release-mutate and native-mutate for the file and Automation journey. The Chat lifecycle workload uses release-chats and native-chats. Use fresh paths for each JSON output. The grader returns a failing exit status for any difference. The command inventory and these workloads cover different parts of the CLI contract. One available verb can still have untested flags and failure paths.
+
+## Flags, defaults and refusals
+
+The `release-cli-flags` and `native-cli-flags` journeys start from fresh
+profiles. Each registers its own fixture folder and uses a local Pi RPC
+fixture to hold a Worker turn while it submits malformed report data.
+The report must reach the JSON parser and leave a rejected usage receipt.
+A bad summary file must fail before admission. The other cases test
+selection, wait bounds, an empty job command file, mkdir and receipt replay.
+
+The grader compares JSON field paths, exit status, output stream, exact
+error text and help-text digests. It normalizes the preview command name,
+fixture identifiers and the replay receipt's recorded time. The current
+run matched the shape, status, stream and error messages for all 23 cases.
+All three help bodies still differ. [Released](released-flags.json) ·
+[Native](native-flags.json) · [Comparison](flags.json)
+
+Build the existing `profile_journey` and `compare_contracts` tools. For each
+side create a separate root under the current worktree's `target/` directory
+with `home`, `config`, `data`, `cache`, `runtime` and `state` subdirectories.
+Set `HOME` and the corresponding XDG directories, and
+`AMPLEFILE_DESKTOP_STATE_DIR` to that root's `state`. Start each run inside
+its own `dbus-run-session -- xvfb-run -a`. For software Vulkan, point
+`VK_DRIVER_FILES` at the system's lavapipe driver manifest.
+
+```sh
+profile_journey release-cli-flags /opt/AmpleFile/amplefile-desktop /opt/AmpleFile/bin/amplefile "$release_profile" "$output/released.json"
+profile_journey native-cli-flags "$bundle/amplefile-desktop" "$preview_cli" "$preview_profile" "$output/native.json"
+compare_contracts "$output/released.json" "$output/native.json" "$output/result.json"
+```
+
+`preview_cli` is the full path to `amplefile-native`, or a disposable symlink
+with that name to the development build's `amplefile`.

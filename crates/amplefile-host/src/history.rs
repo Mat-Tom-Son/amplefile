@@ -225,6 +225,23 @@ impl Server {
             effect()
         })
     }
+    pub(crate) fn remove_connected_folder_when_settled<T>(
+        &self,
+        folder: &ConnectedFolder,
+        effect: impl FnOnce() -> io::Result<T>,
+    ) -> io::Result<T> {
+        // An already-busy request refuses removal before Automation
+        // cancellation. Recheck after the drain with the host work fence.
+        self.assert_settled(folder)?;
+        self.automations.with_folder_removal(&folder.id, || {
+            let _fence = self
+                .work_fence
+                .write()
+                .map_err(|_| io::Error::other("Connected Folder reservation unavailable."))?;
+            self.assert_settled(folder)?;
+            effect()
+        })
+    }
     pub(crate) fn assert_settled(&self, folder: &ConnectedFolder) -> io::Result<()> {
         if self.engine.has_unsettled_work(&folder.id) {
             return Err(io::Error::new(

@@ -416,7 +416,9 @@ impl SettingsTree {
                         Some(p == s.page),
                     );
                 }
-                if s.read_failed {
+                if s.read_failed
+                    || (s.page == Page::Automations && s.data["authorityError"].is_string())
+                {
                     add("Try Again".into(), Role::Button, Control::RetryRead, None);
                 }
                 match s.page {
@@ -1231,10 +1233,13 @@ impl SettingsTree {
                     nodes.push((key, status));
                     window.push_child(key);
                 }
-                if let Some(message) = &s.error {
+                let authority_error = (s.page == Page::Automations)
+                    .then(|| s.data["authorityError"].as_str())
+                    .flatten();
+                if let Some(message) = s.error.as_deref().or(authority_error) {
                     let key = NodeId(2);
                     let mut error = Node::new(Role::Alert);
-                    error.set_label(message.clone());
+                    error.set_label(message.to_owned());
                     error.set_live(accesskit::Live::Assertive);
                     nodes.push((key, error));
                     window.push_child(key);

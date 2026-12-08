@@ -1,13 +1,10 @@
-use super::{Output, ReceiptId, client, invalid, read_prompt};
+use super::{Output, ReceiptId, client, invalid};
 use amplefile_engine::Harness;
-use amplefile_host::{ConversationAct, Selection, Surface};
+use amplefile_host::{ActText, CliFile, ConversationAct, InputPath, Selection, Surface};
 use clap::{Args, Subcommand};
-use serde_json::{Value, json};
 use std::{
     io,
     path::{Path, PathBuf},
-    thread,
-    time::{Duration, Instant},
 };
 use uuid::Uuid;
 #[derive(Args)]
@@ -21,16 +18,18 @@ pub struct Scope {
 pub struct Target {
     #[arg(long)]
     parent_task: Option<String>,
-    #[arg(long, required_unless_present = "task", conflicts_with = "task")]
+    #[arg(long, conflicts_with = "task")]
     conversation: Option<String>,
     #[arg(long)]
     task: Option<String>,
 }
 impl Target {
-    fn select(self) -> Selection {
-        match self.task {
-            Some(id) => Selection::Task(id),
-            None => Selection::Chat(self.conversation.expect("clap requires a Chat or task")),
+    fn select(self, agent: bool) -> io::Result<Selection> {
+        match (self.task, self.conversation) {
+            (Some(id), _) => Ok(Selection::Task(id)),
+            (None, Some(id)) => Ok(Selection::Chat(id)),
+            (None, None) if agent => Ok(Selection::Current),
+            (None, None) => Err(invalid("Provide --conversation <id> or --task <id>.")),
         }
     }
 }
@@ -49,7 +48,11 @@ impl Prompt {
     fn read(self) -> io::Result<String> {
         match self.message {
             Some(text) => Ok(text),
-            None => read_prompt(self.message_file.expect("clap requires a message")),
+            None => CliFile::Message.read(
+                &self
+                    .message_file
+                    .ok_or_else(|| invalid("Provide the message."))?,
+            ),
         }
     }
 }
@@ -130,7 +133,7 @@ pub enum Chat {
         prompt: Prompt,
     },
     Send {
-        #[arg(long = "attach")]
+        #[arg(skip)]
         attachments: Vec<String>,
         #[command(flatten)]
         scope: Scope,
@@ -168,14 +171,14 @@ pub enum Chat {
         connected_folder: Option<String>,
         #[arg(long)]
         task: String,
-        #[arg(long, default_value_t = 300)]
+        #[arg(long, default_value_t = super::wait::DEFAULT_SECONDS, value_parser = super::wait::seconds)]
         timeout: u64,
     },
     Abort {
         #[command(flatten)]
         scope: Scope,
         #[arg(long)]
-        conversation: String,
+        conversation: Option<String>,
     },
     Ask {
         #[arg(long)]
@@ -186,8 +189,14 @@ pub enum Chat {
         scope: Scope,
         #[arg(long)]
         task: Uuid,
+        #[arg(
+            long,
+            required_unless_present = "question_file",
+            conflicts_with = "question_file"
+        )]
+        question: Option<String>,
         #[arg(long)]
-        question: String,
+        question_file: Option<PathBuf>,
         #[arg(long = "option")]
         options: Vec<String>,
         #[arg(long, default_value = "person")]
@@ -200,8 +209,14 @@ pub enum Chat {
         scope: Scope,
         #[arg(long)]
         question: String,
+        #[arg(
+            long,
+            required_unless_present = "answer_file",
+            conflicts_with = "answer_file"
+        )]
+        answer: Option<String>,
         #[arg(long)]
-        answer: String,
+        answer_file: Option<PathBuf>,
     },
     Report {
         #[arg(long)]
@@ -210,8 +225,14 @@ pub enum Chat {
         scope: Scope,
         #[arg(long)]
         task: Uuid,
+        #[arg(
+            long,
+            required_unless_present = "summary_file",
+            conflicts_with = "summary_file"
+        )]
+        summary: Option<String>,
         #[arg(long)]
-        summary: String,
+        summary_file: Option<PathBuf>,
         #[arg(long, default_value = "succeeded")]
         outcome: String,
         #[arg(long)]
@@ -257,7 +278,7 @@ pub enum Agent {
         attachments: Vec<String>,
         #[command(flatten)]
         receipt: ReceiptId,
-        #[arg(long, required_unless_present = "new", conflicts_with = "new")]
+        #[arg(long, conflicts_with = "new")]
         conversation: Option<String>,
         #[arg(long)]
         new: bool,
@@ -287,14 +308,14 @@ pub enum Agent {
         parent_task: Option<String>,
         #[arg(long)]
         task: String,
-        #[arg(long, default_value_t = 300)]
+        #[arg(long, default_value_t = super::wait::DEFAULT_SECONDS, value_parser = super::wait::seconds)]
         timeout: u64,
     },
     Abort {
         #[command(flatten)]
         receipt: ReceiptId,
         #[arg(long)]
-        conversation: String,
+        conversation: Option<String>,
     },
     Ask {
         #[arg(long)]
@@ -305,12 +326,16 @@ pub enum Agent {
         receipt: ReceiptId,
         #[arg(long)]
         task: Uuid,
+        #[arg(
+            long,
+            required_unless_present = "question_file",
+            conflicts_with = "question_file"
+        )]
+        question: Option<String>,
         #[arg(long)]
-        question: String,
+        question_file: Option<PathBuf>,
         #[arg(long = "option")]
         options: Vec<String>,
-        #[arg(long, default_value = "person")]
-        to: String,
     },
     Answer {
         #[arg(long)]
@@ -319,8 +344,14 @@ pub enum Agent {
         receipt: ReceiptId,
         #[arg(long)]
         question: String,
+        #[arg(
+            long,
+            required_unless_present = "answer_file",
+            conflicts_with = "answer_file"
+        )]
+        answer: Option<String>,
         #[arg(long)]
-        answer: String,
+        answer_file: Option<PathBuf>,
     },
 }
 pub fn agent(root: &Path, agent: Agent) -> io::Result<Output> {
@@ -398,31 +429,45 @@ pub fn agent(root: &Path, agent: Agent) -> io::Result<Output> {
             receipt,
             task,
             question,
+            question_file,
             options,
-            to,
         } => Chat::Ask {
             parent_task,
             asynchronous,
             scope: scope(receipt),
             task,
             question,
+            question_file,
             options,
-            to,
+            to: "person".into(),
         },
         Agent::Answer {
             parent_task,
             receipt,
             question,
             answer,
+            answer_file,
         } => Chat::Answer {
             parent_task,
             scope: scope(receipt),
             question,
             answer,
+            answer_file,
         },
     };
     execute(root, chat, true)
 }
+fn act_text(text: Option<String>, file: Option<PathBuf>) -> io::Result<ActText> {
+    match (text, file) {
+        (Some(text), None) => Ok(ActText::Inline(text)),
+        (None, Some(path)) => Ok(ActText::File(InputPath {
+            cwd: std::env::current_dir()?,
+            path,
+        })),
+        _ => Err(invalid("Provide exactly one text source.")),
+    }
+}
+
 fn check_scope(agent: bool, id: Option<&str>) -> io::Result<()> {
     if agent && id.is_some() {
         return Err(invalid("AmpleFile Agent commands have their own scope."));
@@ -478,7 +523,7 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
             parent_task: _,
         } => {
             let prompt = match message_file {
-                Some(file) => Some(read_prompt(file)?),
+                Some(file) => Some(CliFile::Message.read(&file)?),
                 None => message,
             };
             (
@@ -506,7 +551,11 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
                 conversation,
                 instructions: None,
             };
-            let data = client(root)?.with_parent(parent).engine_operation(id, scope.connected_folder.as_deref(), op)?;
+            let data = client(root)?.with_parent(parent).engine_operation(
+                id,
+                scope.connected_folder.as_deref().map(str::trim),
+                op,
+            )?;
             return Ok(Output::act("chat.compact", id, data));
         }
         Chat::Create(scope) => return edit(scope, amplefile_host::ChatEdit::Create),
@@ -558,9 +607,9 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
             return wait(
                 root,
                 agent,
-                connected_folder.as_deref(),
+                connected_folder.as_deref().map(str::trim),
                 task,
-                Duration::from_secs(timeout),
+                timeout,
                 parent_task.as_deref(),
             );
         }
@@ -586,10 +635,11 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
             harness,
             model,
             parent_task: _,
-            ..
+            new,
         } => (
             scope,
             ConversationAct::Send {
+                use_current: agent && !new,
                 attachments,
                 caller_cwd: Some(std::env::current_dir()?),
                 chat: conversation,
@@ -599,7 +649,7 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
                 parent: None,
             },
         ),
-        Chat::Status { scope, target } => (scope, ConversationAct::Status(target.select())),
+        Chat::Status { scope, target } => (scope, ConversationAct::Status(target.select(agent)?)),
         Chat::Result {
             scope,
             target,
@@ -607,20 +657,26 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
         } => (
             scope,
             ConversationAct::Result {
-                selection: target.select(),
+                selection: target.select(agent)?,
                 messages: messages.unwrap_or(10),
             },
         ),
         Chat::Abort {
             scope,
             conversation,
-        } => (scope, ConversationAct::Abort { chat: conversation }),
+        } => {
+            if !agent && conversation.is_none() {
+                return Err(invalid("Provide --conversation <id>."));
+            }
+            (scope, ConversationAct::Abort { chat: conversation })
+        }
         Chat::Ask {
             parent_task: _,
             asynchronous,
             scope,
             task,
             question,
+            question_file,
             options,
             to,
         } => (
@@ -628,7 +684,7 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
             ConversationAct::Ask {
                 asynchronous,
                 task,
-                question,
+                question: act_text(question, question_file)?,
                 options,
                 respondent: to,
             },
@@ -638,22 +694,58 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
             scope,
             question,
             answer,
-        } => (scope, ConversationAct::Answer { question, answer }),
+            answer_file,
+        } => (
+            scope,
+            ConversationAct::Answer {
+                question,
+                answer: act_text(answer, answer_file)?,
+            },
+        ),
         Chat::Report {
             parent_task: _,
             scope,
             task,
             summary,
+            summary_file,
             outcome,
             data,
             files,
         } => {
-            let mut envelope = json!({"summary":summary,"outcome":outcome,"files":files});
-            if let Some(raw) = data {
-                envelope["data"] = serde_json::from_str::<Value>(&raw)
-                    .map_err(|_| invalid("--data must contain valid JSON."))?;
-            }
-            (scope, ConversationAct::Report { task, envelope })
+            let (data, data_file) = match data.as_deref().map(str::trim) {
+                None => (None, None),
+                Some(raw) if raw.starts_with('@') => {
+                    let path = raw[1..].trim();
+                    if path.is_empty() {
+                        return Err(invalid("Provide --data <json> or --data @<path>."));
+                    }
+                    (
+                        None,
+                        Some(InputPath {
+                            cwd: std::env::current_dir()?,
+                            path: path.into(),
+                        }),
+                    )
+                }
+                Some(raw) => (
+                    Some(
+                        serde_json::from_str(raw)
+                            .map_err(|_| invalid("--data must contain valid JSON."))?,
+                    ),
+                    None,
+                ),
+            };
+            (
+                scope,
+                ConversationAct::Report {
+                    task,
+                    summary: act_text(summary, summary_file)?,
+                    outcome,
+                    files,
+                    data,
+                    data_file,
+                },
+            )
         }
         Chat::Handoff {
             parent_task: _,
@@ -680,7 +772,7 @@ pub fn execute(root: &Path, chat: Chat, agent: bool) -> io::Result<Output> {
     let name = act.name(agent);
     let result = client(root)?.with_parent(parent).conversation_for(
         id,
-        scope.connected_folder.as_deref(),
+        scope.connected_folder.as_deref().map(str::trim),
         act,
         Surface::Cli,
         reader.as_deref(),
@@ -692,12 +784,12 @@ fn wait(
     agent: bool,
     folder: Option<&str>,
     task: String,
-    timeout: Duration,
+    timeout: u64,
     reader: Option<&str>,
 ) -> io::Result<Output> {
     check_scope(agent, folder)?;
     let host = client(root)?;
-    let start = Instant::now();
+    let wait = super::wait::Wait::new(if agent { "agent" } else { "chat" }, timeout);
     let status_name = if agent { "agent.status" } else { "chat.status" };
     let result_name = if agent { "agent.result" } else { "chat.result" };
     loop {
@@ -733,12 +825,6 @@ fn wait(
                 ));
             }
         }
-        if start.elapsed() >= timeout {
-            return Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                "Timed out waiting for the turn.",
-            ));
-        }
-        thread::sleep(Duration::from_millis(250).min(timeout.saturating_sub(start.elapsed())));
+        wait.pause()?;
     }
 }

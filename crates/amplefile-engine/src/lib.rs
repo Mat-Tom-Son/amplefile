@@ -6,13 +6,15 @@ mod activity;
 pub use activity::EngineWork;
 mod addressed_workers;
 mod attachments;
-mod auxiliary;
-mod titles;
 mod automation_declaration;
 mod automation_message;
+#[cfg(target_os = "linux")]
+mod automation_power;
 mod automation_watch;
 mod automations;
+mod auxiliary;
 pub mod limits;
+mod titles;
 pub use attachments::{Attachment, agent_references, worker_file_references};
 pub use automations::Automations;
 mod catalog;
@@ -22,11 +24,11 @@ mod claude_permissions;
 pub use catalog::{HarnessModels, ModelInfo, Reasoning};
 pub use choices::{ModelChoice, ModelChoices, SavedChoice};
 mod chat_tools;
-mod child_tools;
 mod child_chats;
+mod child_tools;
 mod native_children;
 pub use child_chats::ChildChat;
-pub use native_children::{NativeChild, ChildStep};
+pub use native_children::{ChildStep, NativeChild};
 mod generated_image;
 mod harness;
 mod harness_tool;
@@ -76,7 +78,7 @@ mod turn_journal;
 mod usage;
 use requests::Admission;
 pub use tool_server::serve_harness_tools_with;
-pub use usage::{ChatContextUsage,TurnUsage};
+pub use usage::{ChatContextUsage, TurnUsage};
 
 pub use harness::Harness;
 use serde::{Deserialize, Serialize};
@@ -151,9 +153,9 @@ pub struct TurnRecord {
     pub is_agent: bool,
     #[serde(default)]
     pub tools: Vec<ToolActivity>,
-    #[serde(default, skip_serializing_if="Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub native_children: Vec<NativeChild>,
-    #[serde(default,skip_serializing_if="Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub native_question: Option<String>,
     #[serde(default)]
     pub can_steer: bool,
@@ -174,7 +176,7 @@ pub struct TurnRecord {
 impl TurnRecord {
     pub(crate) fn clear_interactions(&mut self) {
         self.interaction = None;
-        self.native_question=None;
+        self.native_question = None;
         self.can_steer = false;
         for item in &mut self.tools {
             if item.status == "running" {
@@ -352,6 +354,7 @@ impl Engine {
             false,
             Admission::Root {
                 picture: false,
+                automation_title: None,
                 surface: "main-window",
                 parent: None,
             },
@@ -407,11 +410,7 @@ impl Engine {
         }
         let mut state = lock(&self.inner.state);
         // A retry can still learn what happened after the folder moves or the harness disappears.
-        let previous = match state
-            .active
-            .get(&request.id)
-            .map(|r| r.record.clone())
-        {
+        let previous = match state.active.get(&request.id).map(|r| r.record.clone()) {
             Some(record) => Some(record),
             None => match self.inner.store.get(request.id) {
                 Ok(record) => Some(record),
@@ -509,9 +508,24 @@ impl Engine {
             .inner
             .store
             .session(&request, connected_folder_id.as_deref())?;
-        let scope = if is_agent { Some("amplefile-agent") } else { connected_folder_id.as_deref() };
-        let thinking = self.session_reasoning(scope, &request.chat_id, request.harness, request.model.as_deref())
-            .or(self.saved_models()?.selected_thinking(scope, &request.chat_id, request.harness, request.model.as_deref()));
+        let scope = if is_agent {
+            Some("amplefile-agent")
+        } else {
+            connected_folder_id.as_deref()
+        };
+        let thinking = self
+            .session_reasoning(
+                scope,
+                &request.chat_id,
+                request.harness,
+                request.model.as_deref(),
+            )
+            .or(self.saved_models()?.selected_thinking(
+                scope,
+                &request.chat_id,
+                request.harness,
+                request.model.as_deref(),
+            ));
         let attachments = attachments::classify(
             &self.inner.store.base,
             if is_agent {
@@ -612,6 +626,12 @@ impl Engine {
         let engine = self.clone();
         let accepted = record.clone();
         let id = record.request.id;
+        let automation_title = match admission {
+            Admission::Root {
+                automation_title, ..
+            } => automation_title.map(str::to_owned),
+            _ => None,
+        };
         match self.spawn_work("amplefile-turn".into(), move || {
             let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let history = engine.inner.store.capture_before(&accepted);
@@ -621,6 +641,7 @@ impl Engine {
                     &binary,
                     &cancelled,
                     history.as_ref().map(|(_, checkpoint)| checkpoint),
+                    automation_title.as_deref(),
                 );
                 if let Some((folder, before)) = history {
                     match amplefile_core::finish_turn_checkpoint(
@@ -717,6 +738,10 @@ impl Engine {
         &self.inner.computer
     }
     pub fn stop(&self, id: Uuid) -> io::Result<TurnRecord> {
+        self.stop_tasks(id)?;
+        self.get(id)
+    }
+    fn stop_tasks(&self, id: Uuid) -> io::Result<Vec<Uuid>> {
         let mut state = lock(&self.inner.state);
         let tasks = lock(&self.inner.graph).stop(id)?;
         self.inner.jobs.cancel_tasks(&tasks, "request");
@@ -725,7 +750,7 @@ impl Engine {
         for stop_helper in shutdown {
             stop_helper();
         }
-        self.get(id)
+        Ok(tasks)
     }
 
     fn revoke_turns(&self, state: &mut State, tasks: &[Uuid]) -> Vec<impl FnOnce() + 'static> {
@@ -744,7 +769,9 @@ impl Engine {
     pub fn shutdown(&self) {
         let mut state = lock(&self.inner.state);
         state.shutting_down = true;
-        for cancel in state.auxiliary.iter().filter_map(std::sync::Weak::upgrade) {cancel.store(true, Ordering::Release);}
+        for cancel in state.auxiliary.iter().filter_map(std::sync::Weak::upgrade) {
+            cancel.store(true, Ordering::Release);
+        }
         for op in state.setups.values() {
             op.cancel();
         }
@@ -820,13 +847,17 @@ impl Engine {
         let mut retry = false;
         let mut backoff = std::time::Duration::from_millis(200);
         loop {
-            let saved = self.inner.store.settle_remaining(&mut record, &mut stage).and_then(|()| {
-                let mut graph = lock(&self.inner.graph);
-                if retry {
-                    graph.recover_pending()?;
-                }
-                graph.settle(&record)
-            });
+            let saved = self
+                .inner
+                .store
+                .settle_remaining(&mut record, &mut stage)
+                .and_then(|()| {
+                    let mut graph = lock(&self.inner.graph);
+                    if retry {
+                        graph.recover_pending()?;
+                    }
+                    graph.settle(&record)
+                });
             let Err(error) = saved else { break };
             if state.shutting_down {
                 eprintln!("Could not persist turn {id} before Quit: {error}");
@@ -837,7 +868,10 @@ impl Engine {
             let pending = &mut state.active.get_mut(&id).expect("finishing turn").record;
             pending.clear_interactions();
             pending.error = Some(format!("Retrying the turn result save: {error}"));
-            (state, _) = self.inner.drained.wait_timeout_while(state, backoff, |s| !s.shutting_down)
+            (state, _) = self
+                .inner
+                .drained
+                .wait_timeout_while(state, backoff, |s| !s.shutting_down)
                 .unwrap_or_else(|p| p.into_inner());
             backoff = (backoff * 2).min(std::time::Duration::from_secs(5));
             retry = true;
@@ -850,7 +884,10 @@ impl Engine {
         if follow {
             self.deliver_queued_answers(folder.as_deref(), &chat);
             self.follow(id);
-            if !asking && record.status == TurnStatus::Succeeded && record.connected_folder_id.is_some() {
+            if !asking
+                && record.status == TurnStatus::Succeeded
+                && record.connected_folder_id.is_some()
+            {
                 // Metadata is best effort and independent of the persisted Worker result.
                 let _ = self.generate_chat_title(record);
             }

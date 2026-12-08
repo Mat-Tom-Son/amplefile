@@ -2420,8 +2420,12 @@
       },
       "closeWhen": "Connecting a folder whose connected-folder.json holds '{' succeeds, and the file is rewritten as a valid manifest.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-003",
@@ -2449,8 +2453,12 @@
       },
       "closeWhen": "After deleting .amplefile/connected-folder.json from a registered folder, opening it or running any act restores the manifest, and the act succeeds.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-004",
@@ -2477,11 +2485,15 @@
       },
       "closeWhen": "Starting the rebuild on a 0.4.1 profile with a pending managed deletion moves the claimed folder into Recently Deleted and clears the intent.",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
       "slice": "BE-DOM",
       "relatedSlices": [
         "BE-PLAT"
-      ]
+      ],
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-034",
@@ -2590,8 +2602,12 @@
       },
       "closeWhen": "After 101 distinct full captures the checkpoints/ directory holds 100 manifests and blobs referenced only by the dropped one are gone; AMPLEFILE_HISTORY_MAX_CHECKPOINTS changes the bound.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-065",
@@ -2616,8 +2632,12 @@
       },
       "closeWhen": "A Connected Folder containing a file named with invalid UTF-8 bytes or a backslash still gets pre_turn/post_turn checkpoints, with that entry listed as skipped.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-103",
@@ -2641,8 +2661,12 @@
       },
       "closeWhen": "A chat step whose Worker calls chat ask ends the run with outcome failed and the needs-an-answer detail, and later steps are not run.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-104",
@@ -2692,8 +2716,12 @@
       },
       "closeWhen": "A request whose first turn failed and whose answer continuation succeeded without a report reads done, and a failed report from an earlier turn does not fail a later successful turn.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-106",
@@ -2717,8 +2745,12 @@
       },
       "closeWhen": "A skip-policy folder watch does not run for files added while the computer slept or while the watched folder was unreadable.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-107",
@@ -2742,11 +2774,15 @@
       },
       "closeWhen": "A Worker turn started by a chat step carries the Automation's title and the unattended instruction in its context.",
       "confidence": "likely",
-      "status": "open",
+      "status": "closed",
       "slice": "BE-DOM",
       "relatedSlices": [
         "BE-ENG"
-      ]
+      ],
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-108",
@@ -2771,8 +2807,12 @@
       },
       "closeWhen": "Starting with a corrupt automations.json opens the app with Automations disabled and a stated reason.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-109",
@@ -2826,8 +2866,12 @@
       },
       "closeWhen": "amplefile chat report --connected-folder X --task T --summary-file long.md --json delivers the file's text as the summary.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-007",
@@ -2851,8 +2895,12 @@
       },
       "closeWhen": "chat ask and agent ask accept --question-file <path> and record the file's text.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-008",
@@ -2875,8 +2923,12 @@
       },
       "closeWhen": "chat answer and agent answer accept --answer-file <path>.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-009",
@@ -2898,8 +2950,12 @@
       },
       "closeWhen": "chat report --data @result.json attaches the file's JSON as the result data.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-010",
@@ -3174,8 +3230,12 @@
       },
       "closeWhen": "amplefile chat wait without --timeout keeps following the task for 3600 s.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-020",
@@ -3198,8 +3258,12 @@
       },
       "closeWhen": "amplefile jobs output --wait 300 returns the job output after 300 s; a 10-minute files add returns its receipt.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-021",
@@ -3303,8 +3367,12 @@
       },
       "closeWhen": "amplefile agent send --message hi --json continues the current AmpleFile Agent conversation.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-025",
@@ -3328,8 +3396,12 @@
       },
       "closeWhen": "amplefile agent status --json reports the current conversation.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-026",
@@ -3352,11 +3424,15 @@
       },
       "closeWhen": "Scripts written for 0.4.1 that set a Worker model by provider id still work, or the change is documented.",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
       "slice": "BE-PLAT",
       "relatedSlices": [
         "BE-ENG"
-      ]
+      ],
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-027",
@@ -3383,8 +3459,12 @@
       },
       "closeWhen": "Whichever `amplefile` is on PATH reaches the running rebuild app, or the transport change is a recorded compatibility decision with a migration note.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-028",
@@ -3410,8 +3490,12 @@
       },
       "closeWhen": "`amplefile-desktop ~/Documents/report.pdf` opens (or fronts) a window at ~/Documents with report.pdf selected and exits 0.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-029",
@@ -3438,8 +3522,12 @@
       },
       "closeWhen": "With an hourly Automation enabled, closing the last window and waiting past the next slot still produces the run receipt.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-030",
@@ -3517,8 +3605,12 @@
       },
       "closeWhen": "Launched from the app grid, a Worker's shell finds a tool that only ~/.bashrc adds to PATH.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-033",
@@ -3607,8 +3699,13 @@
       },
       "closeWhen": "The installed rebuild's desktop entry, icon and window app_id match the released identity, and are defined once.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "blocked",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "status": "blocked",
+        "note": "Needs the released identity; blocked by the side-by-side decision"
+      }
     },
     {
       "id": "BE-PLAT-036",
@@ -3632,11 +3729,16 @@
       },
       "closeWhen": "After replacing 0.4.1, the existing folder default and pinned launcher open the rebuild without the person choosing again.",
       "confidence": "likely",
-      "status": "open",
+      "status": "blocked",
       "slice": "BE-PLAT",
       "relatedSlices": [
         "BE-PLAT OS integration (FileManager1 / MIME default)"
-      ]
+      ],
+      "resolution": {
+        "merge": "dfaec2d7",
+        "status": "blocked",
+        "note": "Needs the released identity; blocked by the side-by-side decision"
+      }
     },
     {
       "id": "BE-PLAT-037",
@@ -10252,8 +10354,12 @@
       },
       "closeWhen": "requests show for a turn started by an Automation chat or agent step reports kind automation.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-111",
@@ -10357,11 +10463,15 @@
       },
       "closeWhen": "Suspending the computer interrupts an active run and holds admissions; on resume one catch-up is admitted with cause kind resume.",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
       "slice": "BE-DOM",
       "relatedSlices": [
         "BE-PLAT (host sleep and wake)"
-      ]
+      ],
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-115",
@@ -10385,8 +10495,12 @@
       },
       "closeWhen": "Turning a catch-up automation back on records catchUp.reason off; after wake it records asleep.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-116",
@@ -10411,8 +10525,12 @@
       },
       "closeWhen": "An interval catch-up that runs at launch before a catch-up watch's first tick still leaves that watch's owed catch-up run.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-117",
@@ -10436,8 +10554,12 @@
       },
       "closeWhen": "Editing a created file between the chat step and the files step still delivers the post-turn bytes; a skipped capture fails the hop.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-118",
@@ -10460,8 +10582,12 @@
       },
       "closeWhen": "One Automation chat step leaves only the turn's own before/after History entries.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-119",
@@ -10487,8 +10613,12 @@
       },
       "closeWhen": "Running an enabled Automation whose second step's provider was disconnected is refused before step one.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-120",
@@ -10513,8 +10643,12 @@
       },
       "closeWhen": "automations enable with an at instant in the past or eleven years ahead is refused.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-121",
@@ -10538,8 +10672,12 @@
       },
       "closeWhen": "automations run on an Automation with an active run returns a run id that settles skipped, and the receipts journal records it.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-122",
@@ -10564,8 +10702,12 @@
       },
       "closeWhen": "A three-step run whose first step fails has skipped hop receipts for steps two and three naming the failed hop.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-123",
@@ -10588,8 +10730,12 @@
       },
       "closeWhen": "receipts.jsonl rotates once it passes 16 MiB.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-124",
@@ -10612,8 +10758,12 @@
       },
       "closeWhen": "Disconnecting a Connected Folder during a run stops the run and suspends the Automation.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-125",
@@ -10638,11 +10788,15 @@
       },
       "closeWhen": "automations show for an enabled folder-change Automation reports its watch state, and an interval Automation reports nextScheduledAt.",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
       "slice": "BE-DOM",
       "relatedSlices": [
         "FE-SET"
-      ]
+      ],
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-126",
@@ -10669,8 +10823,12 @@
       },
       "closeWhen": "A 2 MiB valid proposal is listed under Ready to Turn On, and one naming an unregistered Connected Folder shows that problem.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-PLAT-040",
@@ -10998,8 +11156,12 @@
       },
       "closeWhen": "chat wait --timeout 0 and --timeout 2592001 exit 2 with '--timeout must be an integer between 1 and 2592000 seconds.'",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-052",
@@ -11022,8 +11184,12 @@
       },
       "closeWhen": "AMPLEFILE_CLI_TIMEOUT_MS is honored.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-053",
@@ -11046,8 +11212,12 @@
       },
       "closeWhen": "A transport timeout exits 124 and the message names the act id and 'amplefile receipts show --id'.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-054",
@@ -11144,8 +11314,12 @@
       },
       "closeWhen": "amplefile context prints the three labelled lines.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-058",
@@ -11168,8 +11342,12 @@
       },
       "closeWhen": "amplefile --version prints 'AmpleFile <version>'.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-059",
@@ -11266,8 +11444,12 @@
       },
       "closeWhen": "amplefile agent list --request-id 00000000-0000-0000-0000-000000000000 exits 2 with the uuidgen message.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-063",
@@ -11289,8 +11471,12 @@
       },
       "closeWhen": "The duplicate refusal names the earlier verb, outcome and time and the receipts command.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-064",
@@ -11312,8 +11498,12 @@
       },
       "closeWhen": "A 2 MiB --message-file is accepted.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-065",
@@ -11337,8 +11527,12 @@
       },
       "closeWhen": "Bad --message-file input exits 2 with the 0.4.1 messages.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-066",
@@ -11361,8 +11555,12 @@
       },
       "closeWhen": "An empty --command-file exits 2 with '--command-file <path> is empty.'",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-067",
@@ -11385,8 +11583,12 @@
       },
       "closeWhen": "amplefile agent abort --json aborts the current conversation.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-068",
@@ -11440,8 +11642,12 @@
       },
       "closeWhen": "Recorded as intended, with its rules for files outside the Connected Folder documented.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-070",
@@ -11490,8 +11696,12 @@
       },
       "closeWhen": "files move without --to exits 2.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-072",
@@ -11565,8 +11775,12 @@
       },
       "closeWhen": "The socket lives in a per-user location that another account cannot occupy.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-075",
@@ -11590,8 +11804,12 @@
       },
       "closeWhen": "`amplefile-desktop /does/not/exist ~/Documents` opens ~/Documents and only logs the missing path.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-076",
@@ -11617,8 +11835,13 @@
       },
       "closeWhen": "Launching the desktop binary with --amplefile-cli-request <uuid> either answers the request or exits quickly with a written refusal the 0.4.1 CLI can read.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "blocked",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "status": "blocked",
+        "note": "Needs the released identity; blocked by the side-by-side decision"
+      }
     },
     {
       "id": "BE-PLAT-077",
@@ -11641,8 +11864,12 @@
       },
       "closeWhen": "The rendezvous socket lives under $XDG_RUNTIME_DIR (or the profile) and a pre-created /tmp directory cannot block startup.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-078",
@@ -11666,8 +11893,12 @@
       },
       "closeWhen": "Docs and code agree on what survives the last window on Linux.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-079",
@@ -11928,8 +12159,13 @@
       },
       "closeWhen": "Upgrading with 0.4.1 as folder handler shows On (or offers migration), and turning it off never restores a removed AmpleFile entry.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "blocked",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "status": "blocked",
+        "note": "Needs the released identity; blocked by the side-by-side decision"
+      }
     },
     {
       "id": "BE-PLAT-089",
@@ -11976,8 +12212,12 @@
       },
       "closeWhen": "After upgrade, the picker reads On only when its service file runs this copy, or the service is repointed automatically.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-092",
@@ -12026,8 +12266,13 @@
       },
       "closeWhen": "A 0.4.1 profile's added sidebar folders appear in the rebuild's sidebar.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "blocked",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "status": "blocked",
+        "note": "Needs the released identity; blocked by the side-by-side decision"
+      }
     },
     {
       "id": "BE-PLAT-094",
@@ -12050,8 +12295,13 @@
       },
       "closeWhen": "`amplefile-desktop ~/Documents` from a shell opens the rebuild window after a package install.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "blocked",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "status": "blocked",
+        "note": "Needs the released identity; blocked by the side-by-side decision"
+      }
     },
     {
       "id": "BE-PLAT-095",
@@ -12752,8 +13002,12 @@
       },
       "closeWhen": "AGENTS.md describes the platforms and code the rebuild ships and how to verify Rust changes.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-122",
@@ -12780,8 +13034,12 @@
       },
       "closeWhen": "The CLI guide documents the transport and token model the rebuild actually uses.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-123",
@@ -12808,8 +13066,12 @@
       },
       "closeWhen": "The documented complete suite runs the Rust workspace tests, or the docs name both.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-124",
@@ -12832,8 +13094,12 @@
       },
       "closeWhen": "A rebuild doc covers installing, upgrading, publishing and verifying the Linux packages.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-125",
@@ -12858,8 +13124,12 @@
       },
       "closeWhen": "SECURITY.md describes the rebuild's IPC boundary, token files and secret storage.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-126",
@@ -12887,8 +13157,12 @@
       },
       "closeWhen": "PRIVACY.md describes what the rebuild reads and sends on Linux.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-127",
@@ -12936,8 +13210,12 @@
       },
       "closeWhen": "Tests assert the CLI's message and exit code for no running app and for a stale socket or token.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-129",
@@ -12961,8 +13239,12 @@
       },
       "closeWhen": "A CLI-level test runs a verb twice with one id and checks the refusal and the receipt output.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-130",
@@ -12988,8 +13270,12 @@
       },
       "closeWhen": "Tests show that a wrong or missing token, a wrong version and an oversized frame are refused, and that tokens rotate per serve.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-131",
@@ -13013,8 +13299,12 @@
       },
       "closeWhen": "Unit tests cover install, status and the refusal paths.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-132",
@@ -13065,8 +13355,12 @@
       },
       "closeWhen": "Tests cover a second launch forwarding paths to the first instance, and its refusals.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-134",
@@ -21518,8 +21812,12 @@
       },
       "closeWhen": "A file renamed and edited while watched starts a run; a new file that takes a moved file's name during a run is owed a follow-up.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-130",
@@ -21542,8 +21840,12 @@
       },
       "closeWhen": "Enabling an interval Automation whose message uses {{trigger.changedFiles}} is refused.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-131",
@@ -21568,8 +21870,12 @@
       },
       "closeWhen": "The stopped run's terminal receipt lists the aborted Chat hop's task id.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-132",
@@ -21594,8 +21900,12 @@
       },
       "closeWhen": "A run whose chat step's Worker reports partial shows partial on the run receipt and the report summary as the hop detail.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-133",
@@ -21618,8 +21928,12 @@
       },
       "closeWhen": "Deleting a catch-up Automation removes its folder snapshot file.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-134",
@@ -21643,8 +21957,12 @@
       },
       "closeWhen": "The first run after launch for a missed interval slot records cause kind resume.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-135",
@@ -21666,8 +21984,12 @@
       },
       "closeWhen": "Run-now on a completed one-time Automation says it is completed.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-DOM-136",
@@ -21772,8 +22094,12 @@
       },
       "closeWhen": "A golden test feeds the 0.4.1 digest's test vectors (including a case-only key tie, an underscore-vs-digit key pair and a float such as 1.0) to digest() and gets 0.4.1's hex, and an automations.json written by 0.4.1 loads with every digest verifying.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "53bed2e7",
+        "note": "Domain parity: Automations, requests, History and folder removal"
+      }
     },
     {
       "id": "BE-PLAT-137",
@@ -21796,8 +22122,12 @@
       },
       "closeWhen": "The timeout message names the group and the elapsed seconds and tells the caller to run the wait again.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-138",
@@ -21820,8 +22150,12 @@
       },
       "closeWhen": "Wait polling interval is 2 s.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-139",
@@ -21891,8 +22225,12 @@
       },
       "closeWhen": "A folder named with U+202E prints with U+FFFD in human output.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-142",
@@ -21918,8 +22256,12 @@
       },
       "closeWhen": "amplefile version --json prints two-space indented JSON with ok first.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-143",
@@ -21941,8 +22283,12 @@
       },
       "closeWhen": "amplefile chat --help --json prints the JSON help envelope.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-144",
@@ -21964,8 +22310,12 @@
       },
       "closeWhen": "amplefile help foo prints the general help.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-145",
@@ -21987,8 +22337,12 @@
       },
       "closeWhen": "amplefile --json prints the JSON help envelope.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-146",
@@ -22035,8 +22389,12 @@
       },
       "closeWhen": "The same id on both flags exits 2.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-148",
@@ -22058,8 +22416,12 @@
       },
       "closeWhen": "Recorded as intended and documented, or removed.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-149",
@@ -22081,8 +22443,12 @@
       },
       "closeWhen": "agent ask --to parent exits 2.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-150",
@@ -22104,8 +22470,12 @@
       },
       "closeWhen": "Recorded as intended or made required.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-151",
@@ -22203,8 +22573,12 @@
       },
       "closeWhen": "The message matches.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-155",
@@ -22314,8 +22688,12 @@
       },
       "closeWhen": "Act-lane availability without an interactive app is either refused or documented as intended.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-159",
@@ -22362,8 +22740,12 @@
       },
       "closeWhen": "`amplefile-desktop file:///home/$USER/Documents` opens ~/Documents.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-161",
@@ -22387,8 +22769,12 @@
       },
       "closeWhen": "`amplefile-desktop --some-flag -- ~/Documents` opens ~/Documents.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-162",
@@ -22414,8 +22800,12 @@
       },
       "closeWhen": "Launching with 20 folder paths opens no more than 8 windows.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-163",
@@ -22438,8 +22828,12 @@
       },
       "closeWhen": "A path named twice in one launch opens once.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-164",
@@ -22462,8 +22856,12 @@
       },
       "closeWhen": "`amplefile-desktop ~/Folder/.amplefile` and a ShowItems call for a file in it do not show its contents.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-165",
@@ -22626,8 +23024,12 @@
       },
       "closeWhen": "Docs describe only the wake behavior the engine implements.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-171",
@@ -22651,8 +23053,12 @@
       },
       "closeWhen": "ShowItems with file:///home/u/x/../y/f.txt opens /home/u/y with f.txt selected; a missing path opens nothing.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-172",
@@ -22674,8 +23080,12 @@
       },
       "closeWhen": "Burst limits are documented, or calls are coalesced rather than dropped.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-173",
@@ -22848,8 +23258,12 @@
       },
       "closeWhen": "Rollback behavior for provider keys is decided and documented.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-180",
@@ -22919,8 +23333,12 @@
       },
       "closeWhen": "Setting only AMPLEFILE_STATE_DIR leaves the desktop on its normal profile, or the change is documented.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-183",
@@ -22942,8 +23360,13 @@
       },
       "closeWhen": "The first rebuild launch on a 0.4.1 profile restores its windows.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "blocked",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "status": "blocked",
+        "note": "Needs the released identity; blocked by the side-by-side decision"
+      }
     },
     {
       "id": "BE-PLAT-184",
@@ -22966,8 +23389,13 @@
       },
       "closeWhen": "Open Recent lists the Connected Folders a 0.4.1 profile showed last.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "blocked",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "status": "blocked",
+        "note": "Needs the released identity; blocked by the side-by-side decision"
+      }
     },
     {
       "id": "BE-PLAT-185",
@@ -22990,8 +23418,13 @@
       },
       "closeWhen": "The folder picker opens in the last directory the 0.4.1 profile used.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "blocked",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "status": "blocked",
+        "note": "Needs the released identity; blocked by the side-by-side decision"
+      }
     },
     {
       "id": "BE-PLAT-186",
@@ -23014,8 +23447,12 @@
       },
       "closeWhen": "The chosen backend is documented with its consequences (window placement restore, focus, Computer Control), or a switch exists.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-187",
@@ -23192,8 +23629,12 @@
       },
       "closeWhen": "The rebuild's desktop entry matches the released fields, or the differences are recorded as deliberate.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-194",
@@ -23271,8 +23712,13 @@
       },
       "closeWhen": "Release artifacts follow the published naming, and the release field follows the linux-VERSION-N rule.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "blocked",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "status": "blocked",
+        "note": "Needs the released identity; blocked by the side-by-side decision"
+      }
     },
     {
       "id": "BE-PLAT-197",
@@ -23296,8 +23742,12 @@
       },
       "closeWhen": "After uninstalling the rebuild package, no user-level file it wrote resolves to a missing executable, or the behaviour is documented.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-198",
@@ -23651,8 +24101,12 @@
       },
       "closeWhen": "CONTRIBUTING covers building and testing the Rust candidate on Linux.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-211",
@@ -23677,8 +24131,12 @@
       },
       "closeWhen": "README states the platforms and packages the rebuild provides.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-212",
@@ -23702,8 +24160,12 @@
       },
       "closeWhen": "SECURITY.md documents the rebuild's FileManager1 exposure.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-213",
@@ -23726,8 +24188,12 @@
       },
       "closeWhen": "The claim matches the shipped license files.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-214",
@@ -23749,8 +24215,12 @@
       },
       "closeWhen": "PKG-01's reference column states the reference packaging, signing and update behaviour.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-215",
@@ -23801,8 +24271,12 @@
       },
       "closeWhen": "Tests cover request handling, filters, choices and the single reply.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-217",
@@ -23827,8 +24301,12 @@
       },
       "closeWhen": "Tests cover taking and restoring the folder default and the service and portal files.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-218",
@@ -23875,8 +24353,12 @@
       },
       "closeWhen": "Tests cover the argv0 dispatch and the $APPIMAGE resolution.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "dfaec2d7",
+        "note": "CLI, launch and Linux integration parity"
+      }
     },
     {
       "id": "BE-PLAT-220",

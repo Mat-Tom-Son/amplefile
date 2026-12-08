@@ -1,6 +1,6 @@
 //! Worker and AmpleFile Agent conversations share their lifecycle. The owner
 //! determines the transcript, model choice, and which tasks may be observed.
-use crate::{Server, Surface, folder_ref};
+use crate::{ActText, InputPath, Server, Surface, cli_input, folder_ref};
 use amplefile_core::{ChatMessage, ConnectedFolder, Registry};
 use amplefile_engine::{Harness, TurnRecord, TurnRequest, TurnStatus};
 use chrono::{DateTime, SecondsFormat};
@@ -14,6 +14,7 @@ use uuid::Uuid;
 pub enum Selection {
     Task(String),
     Chat(String),
+    Current,
 }
 #[derive(Serialize, Deserialize)]
 pub enum ConversationAct {
@@ -36,6 +37,8 @@ pub enum ConversationAct {
         #[serde(default)]
         caller_cwd: Option<std::path::PathBuf>,
         chat: Option<String>,
+        #[serde(default)]
+        use_current: bool,
         prompt: String,
         harness: Option<Harness>,
         model: Option<String>,
@@ -47,11 +50,11 @@ pub enum ConversationAct {
         messages: usize,
     },
     Abort {
-        chat: String,
+        chat: Option<String>,
     },
     Ask {
         task: Uuid,
-        question: String,
+        question: ActText,
         options: Vec<String>,
         respondent: String,
         #[serde(default)]
@@ -59,11 +62,15 @@ pub enum ConversationAct {
     },
     Answer {
         question: String,
-        answer: String,
+        answer: ActText,
     },
     Report {
         task: Uuid,
-        envelope: Value,
+        summary: ActText,
+        outcome: String,
+        files: Vec<String>,
+        data: Option<Value>,
+        data_file: Option<InputPath>,
     },
     Handoff {
         #[serde(default)]
@@ -78,6 +85,32 @@ pub enum ConversationAct {
     },
 }
 impl ConversationAct {
+    pub(crate) fn has_text_file(&self) -> bool {
+        matches!(
+            self,
+            Self::Report {
+                summary: ActText::File(_),
+                ..
+            } | Self::Ask {
+                question: ActText::File(_),
+                ..
+            } | Self::Answer {
+                answer: ActText::File(_),
+                ..
+            }
+        )
+    }
+
+    pub(crate) fn resolve_text_files(&mut self) -> io::Result<()> {
+        use crate::CliFile;
+        match self {
+            Self::Report { summary, .. } => summary.resolve_file(CliFile::Summary),
+            Self::Ask { question, .. } => question.resolve_file(CliFile::Question),
+            Self::Answer { answer, .. } => answer.resolve_file(CliFile::Answer),
+            _ => Ok(()),
+        }
+    }
+
     pub fn name(&self, agent: bool) -> &'static str {
         match self {
             Self::Copy { .. } => "chat.copy",
@@ -143,6 +176,23 @@ fn absent(what: &str) -> io::Error {
         format!("{what} not found in this Chat scope."),
     )
 }
+fn current_agent(root: &Path) -> io::Result<Option<String>> {
+    let now = chrono::Utc::now();
+    Ok(amplefile_core::list_chats(root)?
+        .into_iter()
+        .find(|chat| chat.lifecycle(now) == amplefile_core::ChatLifecycle::Active)
+        .map(|chat| chat.id))
+}
+
+fn require_current_agent(root: &Path) -> io::Result<String> {
+    current_agent(root)?.ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::NotFound,
+            "No AmpleFile Agent exists yet. Send a message to start one.",
+        )
+    })
+}
+
 fn conflict(msg: &str) -> io::Error {
     io::Error::new(io::ErrorKind::WouldBlock, msg)
 }
@@ -401,6 +451,19 @@ impl Server {
         let root = f.map_or(management.as_path(), |f| f.root.as_path());
         let scope = f.map(|f| f.id.as_str());
         let agent = scope.is_none();
+        let act = match act {
+            ConversationAct::Status(Selection::Current) if agent => {
+                ConversationAct::Status(Selection::Chat(require_current_agent(root)?))
+            }
+            ConversationAct::Result {
+                selection: Selection::Current,
+                messages,
+            } if agent => ConversationAct::Result {
+                selection: Selection::Chat(require_current_agent(root)?),
+                messages,
+            },
+            act => act,
+        };
         let mut data = match act {
             ConversationAct::Copy {
                 chat,
@@ -477,6 +540,7 @@ impl Server {
                 attachments,
                 caller_cwd,
                 chat,
+                use_current,
                 prompt,
                 harness,
                 model,
@@ -485,6 +549,11 @@ impl Server {
                 if let Some(chat) = &chat {
                     amplefile_core::read_chat(root, chat)?;
                 }
+                let chat = if chat.is_none() && agent && use_current {
+                    current_agent(root)?
+                } else {
+                    chat
+                };
                 let chat = chat.unwrap_or_else(|| Uuid::new_v4().to_string());
                 let (harness, model) = match harness {
                     Some(h) => (h, model),
@@ -528,6 +597,11 @@ impl Server {
                 sent(&r)
             }
             ConversationAct::Abort { chat } => {
+                let chat = match chat {
+                    Some(chat) => chat,
+                    None if agent => require_current_agent(root)?,
+                    None => return Err(absent("Chat")),
+                };
                 let mut stopped = false;
                 if let Some(r) = self.latest(scope, &chat)? {
                     let status = self.task_status(&r, scope)?;
@@ -634,7 +708,7 @@ impl Server {
                     scope,
                     task,
                     amplefile_engine::QuestionInput {
-                        text: &question,
+                        text: question.inline()?,
                         options: &options,
                         respondent: &respondent,
                         asynchronous,
@@ -657,7 +731,9 @@ impl Server {
                     .work_fence
                     .read()
                     .map_err(|_| io::Error::other("Active work reservation unavailable"))?;
-                let turn = self.engine.answer_or_queue(id, scope, &question, &answer)?;
+                let turn = self
+                    .engine
+                    .answer_or_queue(id, scope, &question, answer.inline()?)?;
                 let (asked, detail) = self.engine.answered_question(scope, &question)?;
                 let mut request = request_ref(&detail, scope);
                 request["openQuestions"] = self
@@ -674,8 +750,67 @@ impl Server {
                 }
                 result
             }
-            ConversationAct::Report { task, envelope } if !agent => {
-                json!({"result":self.engine.report(id,scope,task,envelope)?})
+            ConversationAct::Report {
+                task,
+                summary,
+                outcome,
+                files,
+                data,
+                data_file,
+            } if !agent => {
+                let task_id = task.to_string();
+                let detail = self.engine.request(&task_id).map_err(|error| {
+                    if error.kind() == io::ErrorKind::NotFound {
+                        conflict("That task does not belong to a request on record.")
+                    } else {
+                        error
+                    }
+                })?;
+                let record = &detail["record"];
+                if record["owner"]["connectedFolderId"].as_str() != scope {
+                    return Err(conflict(
+                        "That task belongs to another Connected Folder's turn.",
+                    ));
+                }
+                if record["turns"]
+                    .as_array()
+                    .and_then(|turns| turns.last())
+                    .and_then(|turn| turn["taskId"].as_str())
+                    != Some(task_id.as_str())
+                {
+                    return Err(conflict(
+                        "That task is an older turn of its request; use the turn that is running now.",
+                    ));
+                }
+                if !self.engine.accepting_parent(task) {
+                    return Err(conflict(
+                        "That task's turn is stopping or has already finished.",
+                    ));
+                }
+
+                let mut envelope = json!({"summary":summary.inline()?,"outcome":outcome});
+                if !files.is_empty() {
+                    envelope["files"] = json!(files);
+                }
+                if let Some(data) = data_file
+                    .as_ref()
+                    .map(cli_input::result_data)
+                    .transpose()?
+                    .or(data)
+                {
+                    envelope["data"] = data;
+                }
+                let result = self.engine.report(id, scope, task, envelope)?;
+                let detail = self.engine.request(&task_id)?;
+                let mut request = request_ref(&detail["record"], scope);
+                request["openQuestions"] = open_questions(&detail).into();
+                json!({
+                    "connectedFolder": f.map(folder_ref),
+                    "taskId": task,
+                    "resultId": result["resultId"],
+                    "result": result["envelope"],
+                    "request": request,
+                })
             }
             ConversationAct::Handoff {
                 files,

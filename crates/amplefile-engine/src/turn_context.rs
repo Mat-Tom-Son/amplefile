@@ -15,7 +15,11 @@ const WORKER_GUIDE: &str = include_str!("../resources/instructions/worker.md");
 const AGENT_GUIDE: &str = include_str!("../resources/instructions/amplefile-agent.md");
 const TOOL_FEEDBACK: &str = include_str!("../resources/instructions/tool-feedback.md");
 
-pub(crate) fn standing(state: &Path, record: &TurnRecord) -> io::Result<String> {
+pub(crate) fn standing(
+    state: &Path,
+    record: &TurnRecord,
+    automation_title: Option<&str>,
+) -> io::Result<String> {
     if record.request_id.is_none() || record.picture_child {
         return Ok(String::new());
     }
@@ -40,6 +44,15 @@ pub(crate) fn standing(state: &Path, record: &TurnRecord) -> io::Result<String> 
         parts.push(WORKER_GUIDE.trim_end().to_owned());
     }
     parts.push(TOOL_FEEDBACK.trim_end().to_owned());
+    if let Some(title) = automation_title {
+        let title = serde_json::to_string(title)?;
+        parts.push(format!("The Automation {title} sent the message in this turn. Nobody is watching while it runs, so do the work yourself with your tools instead of asking for help or describing what you would do. Your read tool shows you images (png, jpg, gif, webp) when your model accepts them."));
+        parts.push(if record.is_agent {
+            "Your final reply is this step's record in the Automation's run history: say what you did, and say plainly if you could not do it and why.".to_owned()
+        } else {
+            "When you finish, report with chat report: --summary saying what you did, --file for each file you made or changed, and --outcome succeeded, partial, or failed. If you cannot do the work, report failed and say why. The Automation's run history shows your summary and that outcome. Then give your final reply.".to_owned()
+        });
+    }
     Ok(parts.join("\n\n"))
 }
 

@@ -99,7 +99,7 @@ fn checkpoint_summary(dir: &OwnedFd, name: &str) -> Option<CheckpointSummary> {
     })
 }
 
-fn checkpoint_second(name: &str) -> Option<&str> {
+pub(crate) fn checkpoint_second(name: &str) -> Option<&str> {
     let (second, suffix) = name
         .strip_prefix("cp-")?
         .strip_suffix(".json")?

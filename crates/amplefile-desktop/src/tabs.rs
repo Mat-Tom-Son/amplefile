@@ -4,6 +4,7 @@ use crate::appearance::rgb;
 use crate::appearance::theme::Color;
 use crate::controls::ControlFeedback;
 use crate::menus::ContextMenuExt;
+use amplefile_platform::OpenTarget;
 use gpui::{EventEmitter, Subscription, div, svg};
 use serde::{Deserialize, Serialize};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
@@ -205,7 +206,7 @@ pub struct FileTabs {
 }
 impl FileTabs {
     pub fn new(
-        path: PathBuf,
+        target: OpenTarget,
         state: PathBuf,
         file: PathBuf,
         explicit: bool,
@@ -213,6 +214,10 @@ impl FileTabs {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let OpenTarget {
+            folder: path,
+            selected,
+        } = target;
         let session = Some(file);
         let saved = session
             .as_ref()
@@ -249,7 +254,7 @@ impl FileTabs {
             session,
             state,
         };
-        view.activate(active, window, cx);
+        view.activate_with_selection(active, selected, window, cx);
         view
     }
     pub fn save(&self, cx: &App) {
@@ -278,6 +283,16 @@ impl FileTabs {
         }
     }
     fn activate(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.activate_with_selection(index, None, window, cx);
+    }
+
+    fn activate_with_selection(
+        &mut self,
+        index: usize,
+        selected: Option<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if index >= self.tabs.len() {
             return;
         }
@@ -318,6 +333,9 @@ impl FileTabs {
                     if let Some(trash) = &saved.trash {
                         manager.trash.saved = trash.clone();
                     }
+                } else {
+                    manager.reveal_on_load = selected;
+                    manager.load(window, cx);
                 }
                 manager.restoring = Some(saved.view.clone());
                 manager.direction = paths(&saved.back);
@@ -475,11 +493,6 @@ impl FileTabs {
                     v.go(folder, w, cx)
                 }
             });
-        }
-    }
-    pub fn handed(&mut self, path: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
-        if let Some(view) = &self.tabs[self.active].view {
-            view.update(cx, |v, cx| v.go(path, w, cx));
         }
     }
     fn open_special(&mut self, place: SpecialPlace, window: &mut Window, cx: &mut Context<Self>) {

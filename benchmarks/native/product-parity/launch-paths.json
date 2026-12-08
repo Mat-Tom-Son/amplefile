@@ -1,0 +1,53 @@
+{
+  "scenario": "File launch and scheduled work after the last window",
+  "reference": "Linux 0.4.1 installed RPM",
+  "display": {
+    "backend": "X11 in Xvfb with a private D-Bus session",
+    "captureSize": [
+      1120,
+      760
+    ]
+  },
+  "release": {
+    "fileShownInContainingFolder": true,
+    "selectedFileShownInInfo": true,
+    "captureSha256": "6428abd54e173c315b0da0ec821c026f6a8a1c192d6a0c7e7a2f1355c076b957",
+    "groupedLaunch": {
+      "route": "org.freedesktop.FileManager1.ShowItems",
+      "filesInOneFolder": 2,
+      "windowsForOneFolder": 1,
+      "filesInTwoFolders": 4,
+      "windowsForTwoFolders": 2,
+      "captureSha256": {
+        "initial": "78adc0e2353bf8ce3719f00d82e31d76b7ae2e7215d4e91788f7c82d72ae43ae",
+        "second": "42a35b4a2505bc2909cbdc815ab36bb1e9cd8105f945ae5627f05b5907bfcf6f"
+      },
+      "firstFileShownInForwardFolder": true
+    }
+  },
+  "preview": {
+    "initialFileSelected": true,
+    "forwardedFileSelectedInSameWindow": true,
+    "ignoredInvalidAndHiddenPaths": true,
+    "duplicateTargetOpenedOnce": true,
+    "linuxSingletonDirectoryMode": "0700",
+    "harnessFoundUsingLoginShell": true,
+    "scheduledRunAfterLastWindowClosed": "succeeded",
+    "copyBytesMatched": true,
+    "quitRemovedSession": true,
+    "captureSha256": "2ce67e60b213b2233ef94a6e5558f3fce7c397e3a69e8857270056ea49455f0d",
+    "groupedLaunch": {
+      "route": "initial argv and second-process forwarding",
+      "filesInOneFolder": 2,
+      "windowsForOneFolder": 1,
+      "filesInTwoFolders": 4,
+      "windowsForTwoFolders": 2,
+      "captureSha256": {
+        "initial": "c9cbb5250c559ad689708b4dbd0b3f69f21057ae4003fbdc19ddb19bf085e982",
+        "second": "c4c0133cd896f1d0bbfed16d4133550084ac8341e5db46bdf566b7ff41b94ff1"
+      },
+      "firstFileShownInForwardFolder": true,
+      "firstArgumentWasRelativeWithColon": true
+    }
+  }
+}

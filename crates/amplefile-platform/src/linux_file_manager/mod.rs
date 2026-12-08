@@ -6,7 +6,7 @@ mod desktop_entry;
 mod legacy;
 pub mod open_with;
 pub mod picker;
-pub use bus::OpenTarget;
+pub use crate::OpenTarget;
 use serde::{Deserialize, Serialize};
 use std::{
     fs, io,
@@ -168,7 +168,7 @@ impl LinuxFileManager {
         } else {
             None
         };
-        let picker = self.0.paths.picker_status()?;
+        let picker = self.0.paths.picker_status(&self.0.launcher)?;
         Ok(Status {
             show_files: on,
             show_files_state,

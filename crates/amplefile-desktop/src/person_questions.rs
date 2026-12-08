@@ -242,7 +242,10 @@ impl FileManager {
             host.conversation(
                 Uuid::new_v4(),
                 (!agent).then_some(scope.as_str()),
-                ConversationAct::Answer { question, answer },
+                ConversationAct::Answer {
+                    question,
+                    answer: answer.into(),
+                },
                 if agent {
                     Surface::Popover
                 } else {

@@ -398,7 +398,7 @@ impl Paths {
                 .join(format!("xdg-desktop-portal/portals/{PICKER_ID}.portal")),
         ]
     }
-    pub fn picker_status(&self) -> io::Result<PickerStatus> {
+    pub fn picker_status(&self, launcher: &Path) -> io::Result<PickerStatus> {
         let (path, inherited) = self.portal_config();
         let body = text(&path)?;
         let body = match body {
@@ -406,18 +406,24 @@ impl Paths {
             None => inherited_portal(inherited)?,
         };
         let chooser = setting(&body, "preferred", CHOOSER);
-        let mut owned = 0;
-        let mut available = true;
-        for path in self.picker_resources() {
-            if let Some(body) = text(&path)? {
-                if body.starts_with(PICKER_OWN) {
-                    owned += 1;
-                } else {
-                    available = false;
-                }
-            }
-        }
-        let enabled = owned == 2
+        let [service_file, portal_file] = self.picker_resources();
+        let service = text(&service_file)?;
+        let portal = text(&portal_file)?;
+        let command = quote(launcher)
+            .ok()
+            .map(|command| format!("Exec={command} --file-picker-portal"));
+        let available = command.is_some()
+            && [service.as_deref(), portal.as_deref()]
+                .into_iter()
+                .all(|body| body.is_none_or(|body| body.starts_with(PICKER_OWN)));
+        let enabled = available
+            && service
+                .as_deref()
+                .is_some_and(|body| body.lines().any(|line| Some(line) == command.as_deref()))
+            && portal.as_deref().is_some_and(|body| {
+                body.lines()
+                    .any(|line| line.strip_prefix("DBusName=") == Some(PICKER_BUS))
+            })
             && chooser.is_some_and(|value| value.split(';').any(|id| id.trim() == PICKER_ID));
         Ok(PickerStatus {
             enabled,

@@ -1,0 +1,779 @@
+{
+  "checks": {
+    "agent-abort-current": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": "notFound",
+      "errorMessage": "No AmpleFile Agent exists yet. Send a message to start one.",
+      "exitCode": 3,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "agent-result-current": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": "notFound",
+      "errorMessage": "No AmpleFile Agent exists yet. Send a message to start one.",
+      "exitCode": 3,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "agent-status-current": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": "notFound",
+      "errorMessage": "No AmpleFile Agent exists yet. Send a message to start one.",
+      "exitCode": 3,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "agent-wait-bad-timeout": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "usage",
+      "errorMessage": "--timeout must be an integer between 1 and 2592000 seconds.",
+      "exitCode": 2,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "answer-missing-file": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "notFound",
+      "errorMessage": "--answer-file missing.txt: the file could not be read. Supply a readable UTF-8 file by its absolute path or relative to the calling directory.",
+      "exitCode": 3,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "ask-missing-file": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "notFound",
+      "errorMessage": "--question-file missing.txt: the file could not be read. Supply a readable UTF-8 file by its absolute path or relative to the calling directory.",
+      "exitCode": 3,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "automation-wait-bad-timeout": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "usage",
+      "errorMessage": "--timeout must be an integer between 1 and 2592000 seconds.",
+      "exitCode": 2,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "chat-wait-bad-timeout": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "usage",
+      "errorMessage": "--timeout must be an integer between 1 and 2592000 seconds.",
+      "exitCode": 2,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "context": {
+      "command": "context",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.activeSurface": [
+          "null"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.active": [
+          "boolean"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ],
+        "data.cwd": [
+          "string"
+        ],
+        "data.selectedPath": [
+          "null"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "context-whitespace": {
+      "command": "context",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.activeSurface": [
+          "null"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.active": [
+          "boolean"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ],
+        "data.cwd": [
+          "string"
+        ],
+        "data.selectedPath": [
+          "null"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "files-move-no-destination": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "usage",
+      "errorMessage": "Provide --to <folder-in-connected-folder>.\nRun 'amplefile help' for usage.",
+      "exitCode": 2,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "help-flag": {
+      "command": "help",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.product": [
+          "string"
+        ],
+        "data.protocolVersion": [
+          "number"
+        ],
+        "data.text": [
+          "string"
+        ],
+        "data.topic": [
+          "string"
+        ]
+      },
+      "helpTextSha256": "240849fb74118242407790e82b234b360ace69b46a7d0e8abf2079f915566376",
+      "ok": true,
+      "stream": "stdout"
+    },
+    "help-implicit": {
+      "command": "help",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.product": [
+          "string"
+        ],
+        "data.protocolVersion": [
+          "number"
+        ],
+        "data.text": [
+          "string"
+        ],
+        "data.topic": [
+          "null"
+        ]
+      },
+      "helpTextSha256": "dfbe4c2af1ca5a84e3c7d03a95ebe7c29801e345383fa995ab4463eadaaea1ce",
+      "ok": true,
+      "stream": "stdout"
+    },
+    "help-unknown": {
+      "command": "help",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.product": [
+          "string"
+        ],
+        "data.protocolVersion": [
+          "number"
+        ],
+        "data.text": [
+          "string"
+        ],
+        "data.topic": [
+          "string"
+        ]
+      },
+      "helpTextSha256": "dfbe4c2af1ca5a84e3c7d03a95ebe7c29801e345383fa995ab4463eadaaea1ce",
+      "ok": true,
+      "stream": "stdout"
+    },
+    "jobs-start-empty-file": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "usage",
+      "errorMessage": "--command-file empty-command is empty.",
+      "exitCode": 2,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "mkdir": {
+      "command": "files.mkdir",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ],
+        "data.created": [
+          "boolean"
+        ],
+        "data.kind": [
+          "string"
+        ],
+        "data.path": [
+          "string"
+        ],
+        "data.safetyCheckpointId": [
+          "string"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "mkdir-replay": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": "conflict",
+      "errorMessage": "This act request id was already executed (files mkdir, ok at <receipt-time>), so it was not run again. 'amplefile receipts show --id 934ad4e3-2542-4d8c-82f9-6b25d62c36ff' shows its receipt; send the command with a new --request-id to run it again.",
+      "exitCode": 5,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "receipts-show": {
+      "command": "receipts.show",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.acceptedAt": [
+          "string"
+        ],
+        "data.command": [
+          "string"
+        ],
+        "data.decideBy": [
+          "null"
+        ],
+        "data.journalSince": [
+          "null"
+        ],
+        "data.receipt": [
+          "object"
+        ],
+        "data.receipt.at": [
+          "string"
+        ],
+        "data.receipt.command": [
+          "string"
+        ],
+        "data.receipt.connectedFolderId": [
+          "string"
+        ],
+        "data.receipt.outcome": [
+          "string"
+        ],
+        "data.receipt.requestId": [
+          "string"
+        ],
+        "data.receipt.surface": [
+          "string"
+        ],
+        "data.receipt.undoRef": [
+          "object"
+        ],
+        "data.receipt.undoRef.kind": [
+          "string"
+        ],
+        "data.receipt.undoRef.value": [
+          "string"
+        ],
+        "data.requestId": [
+          "string"
+        ],
+        "data.running": [
+          "boolean"
+        ],
+        "data.settledAt": [
+          "string"
+        ],
+        "data.state": [
+          "string"
+        ],
+        "data.summary": [
+          "string"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "register": {
+      "command": "connected-folders.register",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.connectedFolder": [
+          "object"
+        ],
+        "data.connectedFolder.connectedFolderRoot": [
+          "string"
+        ],
+        "data.connectedFolder.id": [
+          "string"
+        ],
+        "data.connectedFolder.name": [
+          "string"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    },
+    "report-empty-file": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "usage",
+      "errorMessage": "--summary-file blank.txt is empty.",
+      "exitCode": 2,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "report-malformed-data": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ],
+        "receiptId": [
+          "string"
+        ]
+      },
+      "errorCode": "usage",
+      "errorMessage": "--data @details.json: the file is not valid JSON.",
+      "exitCode": 2,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "report-missing-file": {
+      "command": null,
+      "envelope": {
+        "error": [
+          "object"
+        ],
+        "error.code": [
+          "string"
+        ],
+        "error.message": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": "notFound",
+      "errorMessage": "--summary-file missing.txt: the file could not be read. Supply a readable UTF-8 file by its absolute path or relative to the calling directory.",
+      "exitCode": 3,
+      "fields": {
+        "data": [
+          "null"
+        ]
+      },
+      "ok": false,
+      "stream": "stderr"
+    },
+    "version": {
+      "command": "version",
+      "envelope": {
+        "command": [
+          "string"
+        ],
+        "ok": [
+          "boolean"
+        ]
+      },
+      "errorCode": null,
+      "exitCode": 0,
+      "fields": {
+        "data": [
+          "object"
+        ],
+        "data.name": [
+          "string"
+        ],
+        "data.protocolVersion": [
+          "number"
+        ],
+        "data.version": [
+          "string"
+        ]
+      },
+      "ok": true,
+      "stream": "stdout"
+    }
+  },
+  "cliSha256": "4b5a394780538508df733e8dc83711ee9d946cc8f74e6b337094f40a93aba7f3",
+  "desktopSha256": "575c503ea13451a6c7f583edba9fe75fee7002c49eda3e40951a7608cdf86c20",
+  "scenario": "CLI flag, default and refusal contract",
+  "variant": "released"
+}

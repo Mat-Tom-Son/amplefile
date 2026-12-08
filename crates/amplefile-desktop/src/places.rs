@@ -31,6 +31,7 @@ impl FolderSnapshot {
                 snapshot.folder = registry.context(path).cloned();
                 snapshot.folders = registry.folders().to_vec();
                 if let Some(folder) = &snapshot.folder {
+                    let _ = Registry::repair_identity(state, folder);
                     snapshot.setup_offer =
                         amplefile_host::folder_setup::offered(state, &folder.id)?;
                     match list_chats(&folder.root) {

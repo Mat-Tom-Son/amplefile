@@ -1,5 +1,5 @@
 //! The installed CLI and the harness tool server use these same task-scoped verbs.
-use super::{Output, ReceiptId, client, invalid, read_prompt};
+use super::{Output, ReceiptId, client, invalid};
 use amplefile_engine::{EngineOperation as Op, WorktreeAction};
 use clap::{Args, Subcommand, ValueEnum};
 use std::{
@@ -126,7 +126,11 @@ fn run(root: &Path, scope: Scope, op: Op) -> io::Result<Output> {
 fn run_for(root: &Path, scope: Scope, op: Op, parent: Option<String>) -> io::Result<Output> {
     let id = scope.receipt.get();
     let name = op.name();
-    let data = client(root)?.with_parent(parent).engine_operation(id, scope.connected_folder.as_deref(), op)?;
+    let data = client(root)?.with_parent(parent).engine_operation(
+        id,
+        scope.connected_folder.as_deref(),
+        op,
+    )?;
     Ok(Output::act(name, id, data))
 }
 pub fn checklist(root: &Path, value: Checklist) -> io::Result<Output> {
@@ -159,9 +163,8 @@ pub fn jobs(root: &Path, action: Jobs) -> io::Result<Output> {
         } => {
             let command = match command {
                 Some(c) => c,
-                None => {
-                    read_prompt(command_file.ok_or_else(|| invalid("Provide the job command."))?)?
-                }
+                None => amplefile_host::CliFile::Command
+                    .read(&command_file.ok_or_else(|| invalid("Provide the job command."))?)?,
             };
             (
                 scope,

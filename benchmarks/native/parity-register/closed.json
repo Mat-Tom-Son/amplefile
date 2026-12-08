@@ -1169,5 +1169,487 @@
   "BE-PLAT-169": {
     "merge": "cca6f877",
     "note": "AmpleFile Agent popover parity"
+  },
+  "BE-PLAT-006": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-007": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-008": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-009": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-019": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-020": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-024": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-025": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-026": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-027": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-028": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-029": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-032": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-051": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-052": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-053": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-057": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-058": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-062": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-063": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-064": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-065": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-066": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-067": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-069": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-071": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-074": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-075": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-077": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-078": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-091": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-121": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-122": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-123": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-124": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-125": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-126": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-128": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-129": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-130": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-131": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-133": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-137": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-138": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-141": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-142": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-143": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-144": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-145": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-147": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-148": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-149": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-150": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-154": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-158": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-160": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-161": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-162": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-163": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-164": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-170": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-171": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-172": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-179": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-182": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-186": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-193": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-197": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-210": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-211": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-212": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-213": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-214": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-216": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-217": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-219": {
+    "merge": "dfaec2d7",
+    "note": "CLI, launch and Linux integration parity"
+  },
+  "BE-PLAT-035": {
+    "merge": "dfaec2d7",
+    "status": "blocked",
+    "note": "Needs the released identity; blocked by the side-by-side decision"
+  },
+  "BE-PLAT-036": {
+    "merge": "dfaec2d7",
+    "status": "blocked",
+    "note": "Needs the released identity; blocked by the side-by-side decision"
+  },
+  "BE-PLAT-076": {
+    "merge": "dfaec2d7",
+    "status": "blocked",
+    "note": "Needs the released identity; blocked by the side-by-side decision"
+  },
+  "BE-PLAT-088": {
+    "merge": "dfaec2d7",
+    "status": "blocked",
+    "note": "Needs the released identity; blocked by the side-by-side decision"
+  },
+  "BE-PLAT-093": {
+    "merge": "dfaec2d7",
+    "status": "blocked",
+    "note": "Needs the released identity; blocked by the side-by-side decision"
+  },
+  "BE-PLAT-094": {
+    "merge": "dfaec2d7",
+    "status": "blocked",
+    "note": "Needs the released identity; blocked by the side-by-side decision"
+  },
+  "BE-PLAT-183": {
+    "merge": "dfaec2d7",
+    "status": "blocked",
+    "note": "Needs the released identity; blocked by the side-by-side decision"
+  },
+  "BE-PLAT-184": {
+    "merge": "dfaec2d7",
+    "status": "blocked",
+    "note": "Needs the released identity; blocked by the side-by-side decision"
+  },
+  "BE-PLAT-185": {
+    "merge": "dfaec2d7",
+    "status": "blocked",
+    "note": "Needs the released identity; blocked by the side-by-side decision"
+  },
+  "BE-PLAT-196": {
+    "merge": "dfaec2d7",
+    "status": "blocked",
+    "note": "Needs the released identity; blocked by the side-by-side decision"
+  },
+  "BE-DOM-002": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-003": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-004": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-064": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-065": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-103": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-105": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-106": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-107": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-108": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-110": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-114": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-115": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-116": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-117": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-118": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-119": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-120": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-121": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-122": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-123": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-124": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-125": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-126": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-129": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-130": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-131": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-132": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-133": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-134": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-135": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
+  },
+  "BE-DOM-139": {
+    "merge": "53bed2e7",
+    "note": "Domain parity: Automations, requests, History and folder removal"
   }
 }

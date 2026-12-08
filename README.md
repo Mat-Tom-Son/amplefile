@@ -7,120 +7,29 @@
 
 <p align="center">Workers for the folders you work in.</p>
 
-<p align="center">
-  <a href="https://github.com/Mat-Tom-Son/amplefile/releases/latest">Download for Mac</a> ·
-  <a href="https://www.amplefile.com/">Website</a> ·
-  <a href="docs/README.md">Docs</a> ·
-  <a href="CONTRIBUTING.md">Contribute</a>
-</p>
-
-<p align="center">
-  <img src="docs/images/amplefile-window.png" alt="The AmpleFile window: a sidebar of Standard Folders and Connected Folders, a folder's files, and a right panel with the Worker's recent changes, Automations, and the message box." width="860" />
-</p>
-
-AmpleFile is an open-source Mac app: a file manager for the ordinary folders
-you already work in, with an AI **Worker** for each one. It is for people who
-keep their work in folders—research, writing, planning, paperwork, code—and
-want an assistant that works on the actual files, beside the originals,
-instead of copies pasted into a chat.
-
-For example: open a folder of vendor quotes, ask for a comparison, and have the
-Worker write a decision brief next to them. Come back tomorrow and pick up the
-same conversation.
-
-A Chat can delegate work in its folder to another Ready AI agent app and model.
-Open the disclosure beside its title to inspect a child or answer a question.
-Delegated tasks appear in the [request record](docs/collaboration-contract.md#delegation-inside-a-chat).
+AmpleFile is a local-first file manager for the ordinary folders you already use. Connect a folder to give it a **Worker**, its own Chats and file History. Ask the Worker to compare vendor quotes and write a decision brief beside the originals. Open the same folder in any file manager and return to the Chat later.
 
 ## Install
 
-1. [Download the latest release](https://github.com/Mat-Tom-Son/amplefile/releases/latest)
-   for an Apple-silicon Mac running macOS 13.5 or later and drag AmpleFile to Applications.
-2. Open it. First run connects your AI: it lists the AI agent apps on your
-   Mac (Claude Code, Codex, Antigravity, GitHub Copilot, or Pi). Pick a ready app or use its
-   setup row in the tour or **Settings → AI Providers**. Chats use the account
-   connected to that app and may incur charges. Change the model anytime in
-   **Settings → AI Models**.
-3. On the card that appears, choose **Set Up for Me** to have the Worker
-   organize the folder and give it a look, or just start a Chat.
+The [released AmpleFile](https://github.com/Mat-Tom-Son/amplefile/releases) is available for Apple-silicon Macs and as a Linux prerelease. This branch builds the **AmpleFile Rust Development** preview. On Linux it uses the `amplefile-native-local` package, the `amplefile-native` command, and a separate app profile and desktop identity. You can run it beside the release and choose which app handles folders and file dialogs. The in-app Browser pane is deferred in the Rust preview. [Linux preview build and installation](docs/native-linux.md)
 
-Files stay on your computer. Content a Worker uses goes to the AI agent app
-you choose and the model provider behind it; see [Privacy](PRIVACY.md).
+Open a folder and use **Connect This Folder** in Info. **Settings → AI Providers** checks the AI agent apps installed on your computer. Choose a ready model in **Settings → AI Models**. Chats use the account connected to the chosen app. Files stay on your computer and content the Worker uses goes to that AI agent app and its model provider. [Privacy](PRIVACY.md)
 
-## Run from source
+## Work in AmpleFile
 
-You need Git, **Node 24**, and **npm 11.16 or newer** (check `npm --version`;
-some Node 24 releases bundle an older npm).
+- **Files and Chats.** Open, search and organize ordinary folders. Add a Worker by connecting one. Each Chat stays with its Connected Folder. Answer a question in its owning Chat or use the sidebar to return to working Chats.
+- **AmpleFile Agent.** Ask what needs attention or hand work across Connected Folders. See how the request links its tasks, questions and results. [Collaboration](docs/collaboration-experience.md)
+- **Automations.** Run declared, ordered steps on a schedule or after selected files change. A file step can deliver the exact files from a previous Worker step. [Automations](docs/automations.md)
+- **History and Recently Deleted.** Restore versions of files and recover items the app moved to Recently Deleted. CLI acts return receipts you can look up after a wait ends. [Act ledger](docs/act-ledger.md)
+- **Other agents.** **Settings → Command Line** makes the preview's `amplefile-native` command available in Terminal and can add a preview Skill for supported shell agents. Run `amplefile-native context --json` to see the Connected Folder for your working directory. [CLI guide](docs/amplefile-agent-and-cli.md#rust-preview)
+
+## Build from source
 
 ```sh
-git clone https://github.com/Mat-Tom-Son/amplefile.git
-cd amplefile
-npm ci
-npm run engine:build
-npm run local:dev
+cargo build --workspace --locked -j 3
+mkdir -p target/preview-fixture/folder
+export AMPLEFILE_DESKTOP_STATE_DIR="$PWD/target/preview-fixture/profile"
+target/debug/amplefile-desktop "$PWD/target/preview-fixture/folder"
 ```
 
-`engine:build` builds the AmpleFile Engine, which runs every Chat; the first
-build needs a network connection. Open **http://localhost:5173** for the app
-in a browser, or
-**http://localhost:5173/?fixture=connected-folder** for a preview with sample
-data that needs no model or folder. [Contributing](CONTRIBUTING.md) covers the
-native app, tests, and what to do when the toolchain is wrong.
-
-## How it works
-
-- **Connected Folders.** Each Connected Folder is an ordinary folder you chose,
-  with its own Worker and Chats. It is never moved or converted; it stays usable
-  in Finder and your other tools. Connected Folders can nest, and `@` in a
-  message box addresses a Worker. Open a Worker Chat with one click under **Chats** in the sidebar.
-  Its row shows when the Worker has a question or a new reply. Answer a live harness question in the Chat to continue the same turn.
-- **Any folder.** The window also opens your Desktop, Documents, Downloads,
-  and any other folder on your computer, from Go to Folder, the path bar, or
-  Finder, as plain folders with no Worker until you connect one.
-- **The AmpleFile Agent** lives in the menu bar, above all your Connected
-  Folders. Ask it what needs attention, or have it hand work to a Worker; the
-  Worker reports back, and asks rather than guesses when it needs something.
-  See the [collaboration experience](docs/collaboration-experience.md).
-- **Automations** run fixed steps on a schedule or after chosen files change.
-  They are deterministic, optional, and can be turned off.
-  A step can keep its own model, and a files step can deliver the exact files
-  another step saved in History. See
-  [Automations](docs/automations.md).
-- **Nothing is lost.** What a Worker or the AmpleFile Agent does happens right
-  away and leaves a record you can read in the app. **History** keeps versions
-  of your files, and anything History cannot keep waits in
-  **Recently Deleted** for 30 days.
-- **Tools.** Workers can use a [built-in browser](docs/built-in-browser.md),
-  run long commands as [background jobs](docs/background-jobs.md), use
-  [collaboration and Git tools](docs/worker-tools.md), and, once you allow it
-  in **Settings → Computer Control**, see the screen and use the mouse and
-  keyboard ([details](docs/extension-foundation.md#computer-control)).
-- **Other agents.** **Settings → Command Line** adds the `amplefile` command so
-  Claude Code, Codex, and other shell agents can hand work to your Workers and
-  follow it. Use `amplefile tasks list --connected-folder <id>` to see running work
-  in one Connected Folder. A correction can be sent to the running turn by its task ID.
-  Each accepted act returns a receipt id for `amplefile receipts show --id <id>`.
-  Search covers file, folder, and link names, file text, and Chats.
-  Each Connected Folder starts with Smart Search off. Choose **Smart Search** in its **Info** tab to index it.
-  In Settings → Search, turn off **Smart Search** to delete
-  this computer’s search indexes and keep searching by name and file text.
-  When Smart Search is off for an individual Connected Folder, ranked search
-  across folders names the folder it skipped.
-  See [the AmpleFile Agent and CLI](docs/amplefile-agent-and-cli.md).
-
-Built with Electron, React, and TypeScript. Chats run on the AI agent apps
-already on your Mac through the AmpleFile Engine, built from
-[T3 Code](https://github.com/pingdotgg/t3code)'s server.
-The [docs map](docs/README.md) covers architecture, product contracts, and
-release procedures.
-
-## Help build AmpleFile
-
-AmpleFile is an actively developed independent project, and help building and
-maintaining it is welcome: UI polish, reliable tests, clearer onboarding, and
-real-world bug reports. [Open an issue](https://github.com/Mat-Tom-Son/amplefile/issues/new/choose)
-or start with the [contributing guide](CONTRIBUTING.md).
-
-[MIT License](LICENSE) · [Security](SECURITY.md) · [Privacy](PRIVACY.md) · [Development](docs/development.md)
-
-The [native Rust development guide](docs/native-rust.md) covers the GPUI candidate, its isolated local build, and its parity and performance measurements.
+[Contributing](CONTRIBUTING.md) covers system libraries, isolated profiles, verification and the legacy release tooling. [Security](SECURITY.md) describes how to report a vulnerability. [MIT license](LICENSE)

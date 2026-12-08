@@ -3,6 +3,11 @@
 Start with [Contributing](../CONTRIBUTING.md). [AGENTS.md](../AGENTS.md) owns the
 contributor rules; this guide explains how to run and navigate the checkout.
 
+
+The Rust preview uses Cargo for its build, tests and all-target checks.
+This guide covers the legacy TypeScript and Electron development surfaces.
+[Native Rust development](native-rust.md) · [Rust contributor checks](../CONTRIBUTING.md#check-your-change)
+
 ## Choose a development surface
 
 Run commands from the repository root with Node 24 (`.nvmrc`) and npm 11.16.0

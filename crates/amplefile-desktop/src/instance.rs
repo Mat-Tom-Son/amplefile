@@ -1,10 +1,11 @@
 use super::*;
+use amplefile_platform::OpenTarget;
 use rustix::fs::{FlockOperation, flock};
 use std::{
     fs::{File, OpenOptions},
     io::{self, Read, Write},
     os::unix::{
-        ffi::{OsStrExt, OsStringExt},
+        ffi::OsStrExt,
         fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
         net::{UnixListener, UnixStream},
     },
@@ -39,19 +40,22 @@ impl Intent {
                 .collect(),
         )
     }
-    pub fn paths(&self) -> Vec<PathBuf> {
-        match self {
-            Self::Folders(paths) => paths
-                .iter()
-                .map(|p| PathBuf::from(std::ffi::OsString::from_vec(p.clone())))
-                .collect(),
-            _ => vec![],
-        }
+    pub fn targets(&self) -> Vec<OpenTarget> {
+        let Self::Folders(paths) = self else {
+            return Vec::new();
+        };
+        let paths = paths
+            .iter()
+            .map(|bytes| Path::new(std::ffi::OsStr::from_bytes(bytes)));
+        OpenTarget::grouped(paths, false)
     }
     fn valid(&self) -> bool {
         match self {
-            Self::Folders(v) => {
-                v.len() <= 64 && self.paths().iter().all(|p| p.is_absolute() && p.is_dir())
+            Self::Folders(paths) => {
+                paths.len() <= 64
+                    && paths
+                        .iter()
+                        .all(|p| Path::new(std::ffi::OsStr::from_bytes(p)).is_absolute())
             }
             _ => true,
         }
@@ -65,7 +69,7 @@ impl Intent {
             }
             Self::NewWindow => cx.dispatch_action(&NewWindow),
             Self::Quit => cx.dispatch_action(&Quit),
-            Self::Folders(_) => window_book::receive(self.paths(), cx),
+            Self::Folders(_) => window_book::receive_targets(self.targets(), cx),
         }
     }
 }
@@ -85,27 +89,62 @@ pub fn enter(
         .read(true)
         .write(true)
         .open(dir.join("window.lock"))?;
-    let md = lock.metadata()?;
-    let rendezvous = PathBuf::from("/tmp").join(format!("amplefile-window-{}", md.uid()));
-    match std::fs::DirBuilder::new().mode(0o700).create(&rendezvous) {
-        Ok(()) => {}
-        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-        Err(e) => return Err(e),
-    }
-    let r = std::fs::symlink_metadata(&rendezvous)?;
-    if !r.is_dir() || r.uid() != md.uid() || r.mode() & 0o077 != 0 {
-        return Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            "Window socket directory must be private",
+    #[cfg(not(target_os = "linux"))]
+    let (path, address) = {
+        let md = lock.metadata()?;
+        let rendezvous = PathBuf::from("/tmp").join(format!("amplefile-window-{}", md.uid()));
+        match std::fs::DirBuilder::new().mode(0o700).create(&rendezvous) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+        let r = std::fs::symlink_metadata(&rendezvous)?;
+        if !r.is_dir() || r.uid() != md.uid() || r.mode() & 0o077 != 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "Window socket directory must be private",
+            ));
+        }
+        let path = rendezvous.join(format!("{:x}-{:x}.sock", md.dev(), md.ino()));
+        (path.clone(), path)
+    };
+    // Linux can bind through an open directory, keeping long profiles below
+    // sockaddr_un's path limit without a predictable directory in shared /tmp.
+    #[cfg(target_os = "linux")]
+    let (path, address, _directory) = {
+        use rustix::fs::{Mode, OFlags, open};
+        use std::os::fd::AsRawFd;
+
+        let rendezvous = dir.join("instance");
+        match std::fs::DirBuilder::new().mode(0o700).create(&rendezvous) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+        let directory = File::from(open(
+            &rendezvous,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        )?);
+        let meta = directory.metadata()?;
+        if meta.uid() != nix::unistd::Uid::effective().as_raw() || meta.mode() & 0o077 != 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "Window socket directory must be private",
+            ));
+        }
+        let address = PathBuf::from(format!(
+            "/proc/self/fd/{}/window.sock",
+            directory.as_raw_fd()
         ));
-    }
-    let path = rendezvous.join(format!("{:x}-{:x}.sock", md.dev(), md.ino()));
+        (rendezvous.join("window.sock"), address, directory)
+    };
     match flock(&lock, FlockOperation::NonBlockingLockExclusive) {
         Ok(()) => {}
         Err(e) if e == rustix::io::Errno::WOULDBLOCK => {
             let start = Instant::now();
             let mut socket = loop {
-                match UnixStream::connect(&path) {
+                match UnixStream::connect(&address) {
                     Ok(s) => break s,
                     Err(e) => {
                         if start.elapsed() >= Duration::from_secs(3) {
@@ -133,7 +172,7 @@ pub fn enter(
     if std::fs::symlink_metadata(&path).is_ok() {
         std::fs::remove_file(&path)?;
     }
-    let listener = UnixListener::bind(&path)?;
+    let listener = UnixListener::bind(&address)?;
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
     let (tx, rx) = async_channel::bounded(32);
     #[cfg(target_os = "macos")]

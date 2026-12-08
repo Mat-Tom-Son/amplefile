@@ -1,4 +1,5 @@
 use super::*;
+use amplefile_platform::OpenTarget;
 use gpui::{AnyWindowHandle, Global, WeakEntity, point};
 use serde::{Deserialize, Serialize};
 
@@ -70,8 +71,14 @@ impl Book {
         }
     }
 }
-pub fn start(state: PathBuf, paths: Vec<PathBuf>, home: PathBuf, show_files: bool, cx: &mut App) {
-    crate::tour::initialize(&state,cx);
+pub fn start(
+    state: PathBuf,
+    targets: Vec<OpenTarget>,
+    home: PathBuf,
+    show_files: bool,
+    cx: &mut App,
+) {
+    crate::tour::initialize(&state, cx);
     let mut saved = preferences::read::<Saved>(&state.join("native-window/windows.json"))
         .ok()
         .flatten()
@@ -101,47 +108,60 @@ pub fn start(state: PathBuf, paths: Vec<PathBuf>, home: PathBuf, show_files: boo
         cx.global_mut::<Book>().restoring = false;
         return;
     }
-    restore_saved(paths, home, cx);
+    restore_saved(targets, home, cx);
 }
 
 fn restoration_order(saved: &Saved) -> Vec<SavedWindow> {
     let mut windows = saved.windows.clone();
     windows.sort_by_key(|w| w.id == saved.front);
     if windows.is_empty() {
-        windows.push(SavedWindow { id: "primary".into(), ..Default::default() });
+        windows.push(SavedWindow {
+            id: "primary".into(),
+            ..Default::default()
+        });
     }
     windows
 }
 
-fn restore_saved(paths: Vec<PathBuf>, home: PathBuf, cx: &mut App) {
+fn restore_saved(targets: Vec<OpenTarget>, home: PathBuf, cx: &mut App) {
     let windows = restoration_order(&cx.global::<Book>().saved);
     cx.global_mut::<Book>().restoring = true;
     let n = windows.len();
-    for (index, s) in windows.into_iter().enumerate() {
-        let path = (index + 1 == n).then(|| paths.first()).flatten().cloned();
-        let explicit = path.is_some();
-        open(
-            path.unwrap_or_else(|| home.clone()),
-            s,
-            explicit,
-            index + 1 == n,
-            cx,
-        );
+    let mut targets = targets.into_iter();
+    for (index, saved) in windows.into_iter().enumerate() {
+        let target = if index + 1 == n { targets.next() } else { None };
+        let explicit = target.is_some();
+        let target = target.unwrap_or_else(|| OpenTarget {
+            folder: home.clone(),
+            selected: None,
+        });
+        open(target, saved, explicit, index + 1 == n, cx);
     }
     cx.global_mut::<Book>().restoring = false;
     cx.global::<Book>().save();
-    for path in paths.into_iter().skip(1) {
-        new(path, cx);
+    for target in targets {
+        new_target(target, cx);
     }
 }
+
 pub fn new(path: PathBuf, cx: &mut App) {
-    let s = SavedWindow {
+    new_target(
+        OpenTarget {
+            folder: path,
+            selected: None,
+        },
+        cx,
+    );
+}
+
+fn new_target(target: OpenTarget, cx: &mut App) {
+    let saved = SavedWindow {
         id: Uuid::new_v4().to_string(),
         ..Default::default()
     };
-    open(path, s, true, false, cx);
+    open(target, saved, true, false, cx);
 }
-fn open(path: PathBuf, s: SavedWindow, explicit: bool, mark_ready: bool, cx: &mut App) {
+fn open(target: OpenTarget, s: SavedWindow, explicit: bool, mark_ready: bool, cx: &mut App) {
     let state = cx.global::<Book>().state.clone();
     let options = WindowOptions {
         window_bounds: Some(s.bounds(cx)),
@@ -164,8 +184,9 @@ fn open(path: PathBuf, s: SavedWindow, explicit: bool, mark_ready: bool, cx: &mu
         } else {
             format!("tabs-{id}.json")
         });
-        let view = cx
-            .new(|cx| tabs::FileTabs::new(path, state, session_file, explicit, mark_ready, w, cx));
+        let view = cx.new(|cx| {
+            tabs::FileTabs::new(target, state, session_file, explicit, mark_ready, w, cx)
+        });
         let book = cx.global_mut::<Book>();
         book.active.insert(
             id.clone(),
@@ -220,11 +241,17 @@ fn open(path: PathBuf, s: SavedWindow, explicit: bool, mark_ready: bool, cx: &mu
     }
 }
 pub fn folder_removed(removed: &ConnectedFolder, remaining: &[ConnectedFolder], cx: &mut App) {
-    let windows: Vec<_> = cx.global::<Book>().active.values()
-        .map(|window| (window.handle, window.tabs.clone())).collect();
+    let windows: Vec<_> = cx
+        .global::<Book>()
+        .active
+        .values()
+        .map(|window| (window.handle, window.tabs.clone()))
+        .collect();
     for (handle, tabs) in windows {
         let _ = handle.update(cx, |_, w, cx| {
-            let _ = tabs.update(cx, |tabs, cx| tabs.folder_removed(removed, remaining, w, cx));
+            let _ = tabs.update(cx, |tabs, cx| {
+                tabs.folder_removed(removed, remaining, w, cx)
+            });
         });
     }
 }
@@ -294,35 +321,6 @@ pub fn closed(cx: &mut App) {
         }
     }
 }
-pub fn receive(paths: Vec<PathBuf>, cx: &mut App) {
-    let mut paths = paths.into_iter();
-    let front = cx
-        .try_global::<Book>()
-        .and_then(|b| b.active.get(&b.saved.front))
-        .map(|a| (a.handle, a.tabs.clone()));
-    if let Some((handle, tabs)) = front {
-        let path = paths.next();
-        let _ = handle.update(cx, |_, w, cx| {
-            w.activate_window();
-            if let Some(path) = path {
-                let _ = tabs.update(cx, |tabs, cx| tabs.handed(path, w, cx));
-            }
-        });
-    } else {
-        new(
-            paths.next().unwrap_or_else(|| {
-                env::var_os("HOME")
-                    .map(PathBuf::from)
-                    .unwrap_or_else(|| "/".into())
-            }),
-            cx,
-        )
-    }
-    for path in paths {
-        new(path, cx)
-    }
-}
-
 pub(super) fn reveal_file(path: PathBuf, window: &mut Window, cx: &mut App) {
     let Some(folder) = path.parent().map(Path::to_owned) else {
         return;
@@ -338,27 +336,29 @@ pub(super) fn reveal_file(path: PathBuf, window: &mut Window, cx: &mut App) {
     }
 }
 
-#[cfg(target_os = "linux")]
-pub fn receive_targets(
-    targets: Vec<amplefile_platform::linux_file_manager::OpenTarget>,
-    cx: &mut App,
-) {
-    for (i, target) in targets.into_iter().enumerate() {
-        if i > 0 || cx.global::<Book>().active.is_empty() {
-            new(target.folder.clone(), cx);
-        }
-        if let Some((window, tabs)) = cx
-            .try_global::<Book>()
-            .and_then(|b| b.active.get(&b.saved.front))
-            .map(|a| (a.handle, a.tabs.clone()))
-        {
-            let _ = window.update(cx, |_, w, cx| {
-                w.activate_window();
-                let _ = tabs.update(cx, |t, cx| {
-                    crate::linux_integration::reveal(target, t, w, cx)
+pub fn receive_targets(targets: Vec<OpenTarget>, cx: &mut App) {
+    let mut targets = targets.into_iter();
+    let front = cx
+        .try_global::<Book>()
+        .and_then(|b| b.active.get(&b.saved.front))
+        .map(|a| (a.handle, a.tabs.clone()));
+    if let Some((handle, tabs)) = front {
+        let first = targets.next();
+        let _ = handle.update(cx, |_, w, cx| {
+            w.activate_window();
+            if let Some(target) = first {
+                let _ = tabs.update(cx, |tabs, cx| {
+                    tabs.handed_target(target.folder, target.selected, w, cx);
                 });
-            });
-        }
+            }
+        });
+    } else if let Some(target) = targets.next() {
+        new_target(target, cx);
+    } else {
+        ensure_front_window(cx);
+    }
+    for target in targets {
+        new_target(target, cx);
     }
 }
 pub fn before_quit(cx: &mut App) {
@@ -415,7 +415,8 @@ mod restoration_tests {
                 {"id": "primary", "bounds": [30., 40., 900., 700.], "maximized": false},
                 {"id": "second", "bounds": null, "maximized": true}
             ]
-        })).unwrap();
+        }))
+        .unwrap();
         let restored = restoration_order(&saved);
         assert_eq!(restored[0].id, "second");
         assert!(restored[0].maximized);
@@ -424,10 +425,28 @@ mod restoration_tests {
     }
 }
 
-pub(super) fn replay_tour(cx:&mut App) {
-    if cx.try_global::<Book>().is_none(){return;}
-    if cx.global::<Book>().active.is_empty(){new(env::var_os("HOME").map(PathBuf::from).unwrap_or_else(||PathBuf::from("/")),cx);}
-    let b=cx.global::<Book>();
-    let Some((window,tabs))=b.active.get(&b.saved.front).map(|a|(a.handle,a.tabs.clone())) else{return};
-    let _=window.update(cx,|_,w,cx|{w.activate_window();let _=tabs.update(cx,|t,cx|t.replay_tour(w,cx));});
+pub(super) fn replay_tour(cx: &mut App) {
+    if cx.try_global::<Book>().is_none() {
+        return;
+    }
+    if cx.global::<Book>().active.is_empty() {
+        new(
+            env::var_os("HOME")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("/")),
+            cx,
+        );
+    }
+    let b = cx.global::<Book>();
+    let Some((window, tabs)) = b
+        .active
+        .get(&b.saved.front)
+        .map(|a| (a.handle, a.tabs.clone()))
+    else {
+        return;
+    };
+    let _ = window.update(cx, |_, w, cx| {
+        w.activate_window();
+        let _ = tabs.update(cx, |t, cx| t.replay_tour(w, cx));
+    });
 }

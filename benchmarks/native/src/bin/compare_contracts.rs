@@ -1,5 +1,5 @@
 //! Compare independently executed released and native public CLI probes.
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, env, fs, io, path::PathBuf, process::ExitCode};
 fn run() -> Result<bool, Box<dyn std::error::Error>> {
@@ -41,6 +41,8 @@ fn run() -> Result<bool, Box<dyn std::error::Error>> {
                     "ok",
                     "exitCode",
                     "errorCode",
+                    "errorMessage",
+                    "helpTextSha256",
                     "stream",
                     "command",
                     "envelope",

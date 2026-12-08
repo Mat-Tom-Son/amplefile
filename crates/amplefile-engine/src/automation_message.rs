@@ -2,10 +2,7 @@
 //! delivered to the destination Worker in the hop receipt.
 use crate::{automation_declaration::placeholders, invalid, limits};
 use serde_json::{Value, json};
-use std::{
-    collections::{BTreeMap, HashMap},
-    io,
-};
+use std::{collections::HashMap, io};
 
 fn changed_summary(cause: &Value, watch: &str) -> String {
     let count = cause["changedCount"].as_u64().unwrap_or(0);
@@ -100,7 +97,7 @@ pub(super) fn resolve(
     template: &str,
     declaration: &Value,
     cause: &Value,
-    created: &BTreeMap<String, Vec<String>>,
+    created: impl Fn(&str) -> io::Result<Vec<String>>,
 ) -> io::Result<(String, Vec<Value>)> {
     let mut message = String::new();
     let mut values = Vec::new();
@@ -152,9 +149,7 @@ pub(super) fn resolve(
                     let step = name
                         .trim_start_matches("steps.")
                         .trim_end_matches(".createdFiles");
-                    let files = created
-                        .get(step)
-                        .ok_or_else(|| invalid("No created-files evidence for this Chat."))?;
+                    let files = created(step)?;
                     list(files.iter().map(String::as_str), "(no files created)")
                 }
             };
@@ -189,7 +184,7 @@ mod tests {
             "{{trigger.changedFiles}}; {{trigger.summary}}; {{trigger.changedFiles}}",
             &json!({}),
             &cause,
-            &BTreeMap::new(),
+            |_| Ok(Vec::new()),
         )
         .unwrap();
         assert_eq!(values.len(), 2);
@@ -211,7 +206,7 @@ mod tests {
                 &"{{trigger.changedFiles}}".repeat(9),
                 &Value::Null,
                 &cause,
-                &BTreeMap::new()
+                |_| Ok(Vec::new())
             )
             .is_err()
         );

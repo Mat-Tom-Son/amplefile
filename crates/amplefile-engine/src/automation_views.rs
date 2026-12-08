@@ -1,6 +1,6 @@
 //! Public Automation records are bounded projections of the scheduler and
 //! declaration. The same fields are consumed by Settings and CLI callers.
-use super::{Automations, not_found, referenced};
+use super::{Automations, State, not_found, referenced, stamp};
 use amplefile_core::Registry;
 use serde_json::{Value, json};
 use std::io;
@@ -46,7 +46,9 @@ pub fn summary(row: &Value) -> Value {
 }
 impl Automations {
     pub fn summaries(&self) -> io::Result<Vec<Value>> {
-        Ok(self.list()?.iter().map(summary).collect())
+        let rows = self.list()?;
+        let state = crate::lock(&self.inner.state);
+        Ok(rows.iter().map(|row| projection(row, &state)).collect())
     }
     pub fn settings_summaries(&self) -> io::Result<Vec<Value>> {
         let rows = self.list()?;
@@ -55,15 +57,12 @@ impl Automations {
         Ok(rows
             .iter()
             .map(|row| {
-                let mut projected = summary(row);
+                let mut projected = projection(row, &crate::lock(&self.inner.state));
                 if let Some(last) = row["declaration"]["id"]
                     .as_str()
                     .and_then(|id| last_runs.get(id))
                 {
                     projected["lastRun"] = last.clone();
-                }
-                if let Some(next) = next_run(row) {
-                    projected["nextScheduledAt"] = next.into();
                 }
                 if row["health"] == "enabled"
                     && Self::pinned_models(&row["declaration"]).next().is_some()
@@ -101,7 +100,12 @@ impl Automations {
 
     pub fn details(&self, id: &str) -> io::Result<Value> {
         let row = self.show(id)?;
-        let mut value = summary(&row);
+        let mut value = projection(&row, &crate::lock(&self.inner.state));
+        if row["health"] == "enabled"
+            && let Err(error) = self.preflight_models(&row["declaration"])
+        {
+            value["modelProblem"] = error.to_string().into();
+        }
         let registry = Registry::load(&self.inner.root)?;
         let steps = row["declaration"]["steps"]
             .as_array()
@@ -152,36 +156,10 @@ impl Automations {
     pub fn file_watch_status(&self, id: &str) -> Option<Value> {
         let state = crate::lock(&self.inner.state);
         let row = super::record(&state.file, id).ok()?;
-        if row["health"] != "enabled"
-            || row["declaration"]["trigger"]["kind"] != "files-changed"
-            || state.quitting
-        {
-            return None;
-        }
-
-        let watch = state.watch.get(id);
-        let mut view = if !state.active.is_empty() {
-            json!({"state":"paused"})
-        } else if let Some(error) = watch.and_then(|watch| watch.error.as_deref()) {
-            json!({"state":"error","detail":error})
-        } else if watch.is_some_and(|watch| watch.baseline.is_some()) {
-            json!({"state":"watching"})
-        } else {
-            json!({"state":"starting"})
-        };
-        if let Some(watch) = watch
-            && !watch.pending.is_empty()
-        {
-            if watch.owed_followup {
-                view["followingUp"] = json!({"count":watch.pending.len()});
-            }
-            if let Some(reason) = &watch.owed_catchup {
-                view["catchingUp"] = json!({"count":watch.pending.len(),"reason":reason});
-            }
-        }
-        Some(view)
+        projection(row, &state).get("fileWatch").cloned()
     }
     pub fn status_view(&self, id: &str, run: &str) -> io::Result<Value> {
+        self.ensure_operational()?;
         let row = self.run_status(run)?;
         if row["automationId"] != id {
             return Err(not_found());
@@ -212,6 +190,54 @@ impl Automations {
         }
         Ok(json!({"automationId":id,"title":title,"run":view}))
     }
+}
+
+fn projection(row: &Value, state: &State) -> Value {
+    let mut view = summary(row);
+    if row["health"] != "enabled" {
+        return view;
+    }
+    let trigger = &row["declaration"]["trigger"];
+    if let Some(next) = next_run(row) {
+        view["nextScheduledAt"] = next.into();
+    }
+    if trigger["kind"] == "files-changed" && !state.quitting {
+        let w = row["declaration"]["id"]
+            .as_str()
+            .and_then(|id| state.watch.get(id));
+        let status = if !state.active.is_empty() {
+            "paused"
+        } else if w.is_some_and(|w| w.error.is_some()) {
+            "error"
+        } else if w.is_some_and(|w| w.baseline.is_some() && w.gap.is_none()) {
+            "watching"
+        } else {
+            "starting"
+        };
+        let mut watch = json!({"state":status});
+        if let Some(w) = w {
+            if let Some(error) = &w.error {
+                watch["detail"] = json!(error);
+            }
+            if let Some(at) = w.last_observed {
+                watch["lastObservedAt"] = stamp(at).into();
+            }
+            if w.last_run != 0 {
+                watch["lastTriggeredAt"] = stamp(w.last_run).into();
+            }
+            if let Some(at) = w.last_catch_up {
+                watch["lastCatchUpAt"] = stamp(at).into();
+            }
+            if let Some(reason) = &w.owed_catchup {
+                watch["catchingUp"] = json!({"reason":reason,"count":w.pending.len()});
+            }
+            if w.owed_followup {
+                watch["followingUp"] = json!({"count":w.pending.len()});
+            }
+        }
+        view["fileWatch"] = watch;
+    }
+    view
 }
 
 fn next_run(row: &Value) -> Option<String> {

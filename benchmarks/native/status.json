@@ -446,7 +446,7 @@
       "id": "PKG-01",
       "Linux": {
         "reference": {
-          "status": "pending"
+          "status": "Linux prerelease 0.4.1 shipped an x86_64 Fedora RPM (amplefile-desktop 0.4.1-1) with the signed dnf package feed. The preview uses a separate package."
         },
         "rust": {
           "status": "A Fedora RPM was installed and upgraded in an isolated RPM root. Verified digests and all installed payload bytes, a real Worker turn and restart, an existing released profile, and release readback. Public updater and signing remain open.",

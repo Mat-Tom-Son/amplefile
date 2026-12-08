@@ -2,17 +2,20 @@
 mod conversation;
 mod engine_operations;
 mod management;
+mod output;
+mod wait;
 use amplefile_core::{ConnectedFolder, Registry};
 use amplefile_engine::Harness;
-use amplefile_host::{FolderAct, HostClient, Surface};
+use amplefile_host::{CliFile, FolderAct, HostClient, Surface};
 use clap::{Args, CommandFactory, Parser, Subcommand};
 use conversation::Chat;
 use serde_json::{Value, json};
 use std::{
-    env, fs,
-    io::{self, Read, Write},
+    env,
+    io::{self, Write},
     path::{Path, PathBuf},
     process::ExitCode,
+    time::Duration,
 };
 use uuid::Uuid;
 
@@ -244,8 +247,8 @@ enum Files {
     Move {
         #[command(flatten)]
         selected: FilePath,
-        #[arg(long, default_value = "")]
-        to: PathBuf,
+        #[arg(long)]
+        to: Option<PathBuf>,
     },
     Delete(FilePath),
     Rename {
@@ -352,7 +355,16 @@ enum Receipts {
 }
 
 fn request_id(value: &str) -> Result<Uuid, &'static str> {
-    value.trim().parse().map_err(|_| "Provide a UUID.")
+    let value = value.trim().to_ascii_lowercase();
+    value
+        .parse::<Uuid>()
+        .ok()
+        .filter(|id| {
+            id.hyphenated().to_string() == value
+                && matches!(value.as_bytes()[14], b'1'..=b'8')
+                && matches!(value.as_bytes()[19], b'8' | b'9' | b'a' | b'b')
+        })
+        .ok_or("--request-id must be a UUID.")
 }
 
 fn receipt_lookup_id(value: &str) -> Result<String, &'static str> {
@@ -389,7 +401,12 @@ fn profile() -> io::Result<PathBuf> {
         .map_or_else(amplefile_core::state_root, std::path::absolute)
 }
 fn client(root: &Path) -> io::Result<HostClient> {
-    HostClient::connect_cli(root)
+    let timeout = env::var_os("AMPLEFILE_CLI_TIMEOUT_MS")
+        .filter(|value| !value.is_empty())
+        .map_or(Some(1_800_000), |value| value.to_str()?.parse::<u64>().ok())
+        .filter(|value| *value >= 100)
+        .ok_or_else(|| invalid("AMPLEFILE_CLI_TIMEOUT_MS must be an integer of at least 100."))?;
+    HostClient::connect_cli_with_timeout(root, Duration::from_millis(timeout))
         .map(|host| {
             host.with_receipt_warning(|| {
                 eprintln!("AmpleFile: warning: the act outcome receipt could not be recorded.");
@@ -398,7 +415,7 @@ fn client(root: &Path) -> io::Result<HostClient> {
         .map_err(|e| match e.kind() {
             io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused => io::Error::new(
                 io::ErrorKind::NotConnected,
-                "Open AmpleFile to use this command.",
+                "Open AmpleFile to run this command. Act commands need the AmpleFile app running.",
             ),
             _ => e,
         })
@@ -451,7 +468,7 @@ fn read(command: &'static str, root: &Path, scope: OptionalScope) -> io::Result<
     let explicit = scope
         .connected_folder
         .as_deref()
-        .map(|s| reg.select(s))
+        .map(|s| reg.select(s.trim()))
         .transpose()?;
     let active = explicit.or_else(|| reg.context(&cwd));
     let data = match command {
@@ -504,27 +521,11 @@ fn perform(root: &Path, scope: Scoped, act: FolderAct) -> io::Result<Output> {
     }
     let data = client(root)?.with_parent(scope.parent_task).act(
         id,
-        &scope.connected_folder,
+        scope.connected_folder.trim(),
         act,
         Surface::Cli,
     )?;
     Ok(Output::act(name, id, data))
-}
-fn read_prompt(path: PathBuf) -> io::Result<String> {
-    let mut input: Box<dyn Read> = if path == Path::new("-") {
-        Box::new(io::stdin())
-    } else {
-        Box::new(fs::File::open(path)?)
-    };
-    let mut text = String::new();
-    input
-        .by_ref()
-        .take(1024 * 1024 + 1)
-        .read_to_string(&mut text)?;
-    if text.len() > 1024 * 1024 {
-        return Err(invalid("The message exceeds 1 MiB."));
-    }
-    Ok(text)
 }
 fn collaboration_help(command: &clap::Command) -> io::Result<String> {
     let mut text = String::from("Collaborate through AmpleFile\n\n");
@@ -623,13 +624,14 @@ fn execute(cli: Action) -> io::Result<Output> {
             } else if matches!(topic.as_slice(), [name] if name == "request-id") {
                 RECEIPTS_HELP.to_owned()
             } else {
-                let mut selected = &command;
-                for part in &topic {
-                    selected = selected
-                        .find_subcommand(part)
-                        .ok_or_else(|| invalid("Unknown help topic."))?;
-                }
-                let mut help = selected.clone().render_long_help().to_string();
+                let selected = topic
+                    .iter()
+                    .try_fold(&command, |selected, part| selected.find_subcommand(part));
+                let mut help = selected
+                    .unwrap_or(&command)
+                    .clone()
+                    .render_long_help()
+                    .to_string();
                 match topic.first().map(String::as_str) {
                     Some("automations") => {
                         help.push('\n');
@@ -709,7 +711,9 @@ fn execute(cli: Action) -> io::Result<Output> {
                     selected.scope,
                     FolderAct::Move {
                         path: selected.path,
-                        to,
+                        to: to.filter(|path| !path.as_os_str().is_empty()).ok_or_else(|| {
+                            invalid("Provide --to <folder-in-connected-folder>.\nRun 'amplefile-native help' for usage.")
+                        })?,
                     },
                 ),
                 Files::Delete(selected) => (
@@ -810,7 +814,11 @@ fn execute(cli: Action) -> io::Result<Output> {
         Action::ConnectedFolders(ConnectedFolders::Unregister(scope)) => {
             perform(&root, scope, FolderAct::UnregisterFolder)
         }
-        Action::ConnectedFolders(ConnectedFolders::Create { name, receipt, parent_task }) => {
+        Action::ConnectedFolders(ConnectedFolders::Create {
+            name,
+            receipt,
+            parent_task,
+        }) => {
             let id = receipt.get();
             let data = client(&root)?.with_parent(parent_task).management(
                 id,
@@ -869,7 +877,7 @@ fn execute(cli: Action) -> io::Result<Output> {
                 Worker::Instructions { scope, input } => {
                     let append = input.append.is_some();
                     let text = if let Some(path) = input.instructions_file {
-                        read_prompt(path)?
+                        CliFile::Instructions.read(&path)?
                     } else {
                         input.append.or(input.instructions).unwrap_or_default()
                     };
@@ -888,12 +896,18 @@ fn execute(cli: Action) -> io::Result<Output> {
         Action::ConnectedFolders(ConnectedFolders::List(s)) => {
             read("connected-folders.list", &root, s)
         }
-        Action::ConnectedFolders(ConnectedFolders::Register { path, receipt, parent_task }) => {
+        Action::ConnectedFolders(ConnectedFolders::Register {
+            path,
+            receipt,
+            parent_task,
+        }) => {
             if !path.is_absolute() {
                 return Err(invalid("Provide an absolute folder path."));
             }
             let id = receipt.get();
-            let f = client(&root)?.with_parent(parent_task).register(id, &path, Surface::Cli)?;
+            let f = client(&root)?
+                .with_parent(parent_task)
+                .register(id, &path, Surface::Cli)?;
             Ok(Output::act(
                 "connected-folders.register",
                 id,
@@ -921,6 +935,14 @@ fn execute(cli: Action) -> io::Result<Output> {
             id: target,
             receipt,
         }) => {
+            if receipt
+                .request_id
+                .is_some_and(|id| id.to_string() == target)
+            {
+                return Err(invalid(
+                    "--id must differ from --request-id.\nRun 'amplefile-native help' for usage.",
+                ));
+            }
             let id = receipt.get();
             Ok(Output::act(
                 "receipts.show",
@@ -947,50 +969,100 @@ fn error_info(e: &io::Error) -> (&'static str, u8) {
     }
 }
 fn fail(e: io::Error, json_output: bool) -> ExitCode {
-    let (code, n) = error_info(&e);
-    if json_output {
-        let mut output = json!({"ok":false,"error":{"code":code,"message":e.to_string()}});
-        if let Some(receipt) = e
-            .get_ref()
-            .and_then(|err| err.downcast_ref::<amplefile_host::ReceiptError>())
-        {
-            output["receiptId"] = json!(receipt.receipt_id);
-        }
-        eprintln!("{output}");
+    let (code, n) = if e
+        .get_ref()
+        .is_some_and(|e| e.is::<amplefile_host::CliTransportTimeout>())
+    {
+        ("timeout", 124)
     } else {
-        eprintln!("AmpleFile: {e}");
+        error_info(&e)
+    };
+    let receipt = e
+        .get_ref()
+        .and_then(|err| err.downcast_ref::<amplefile_host::ReceiptError>())
+        .map(|e| e.receipt_id);
+    let message = output::terminal_text(&e.to_string(), true);
+    if json_output {
+        let mut output = json!({"ok":false,"error":{"code":code,"message":message}});
+        if let Some(receipt) = receipt {
+            output["receiptId"] = json!(receipt);
+        }
+        eprintln!(
+            "{}",
+            serde_json::to_string_pretty(&output).unwrap_or_default()
+        );
+    } else {
+        eprintln!("AmpleFile: {message}");
+        if let Some(receipt) = receipt {
+            eprintln!("Receipt: {receipt}");
+        }
     }
     ExitCode::from(n)
 }
+
+fn launch_command(args: &[std::ffi::OsString]) -> io::Result<Action> {
+    let positionals = args[1..]
+        .iter()
+        .filter(|arg| *arg != "--json")
+        .collect::<Vec<_>>();
+    if positionals.is_empty() {
+        return Ok(Action::Help { topic: vec![] });
+    }
+    if matches!(
+        positionals.first().and_then(|arg| arg.to_str()),
+        Some("--version" | "-v")
+    ) {
+        return if positionals.len() == 1 {
+            Ok(Action::Version)
+        } else {
+            Err(invalid(
+                "--version cannot be combined with a command or --connected-folder.\nRun 'amplefile-native help' for usage.",
+            ))
+        };
+    }
+    match Cli::try_parse_from(args) {
+        Ok(cli) => Ok(cli.command),
+        Err(error) if error.kind() == clap::error::ErrorKind::DisplayHelp => {
+            let command = Cli::command();
+            let mut selected = &command;
+            let mut topic = Vec::new();
+            for part in &positionals {
+                let Some((name, child)) = part
+                    .to_str()
+                    .and_then(|part| selected.find_subcommand(part).map(|child| (part, child)))
+                else {
+                    break;
+                };
+                selected = child;
+                topic.push(name.to_owned());
+            }
+            Ok(Action::Help { topic })
+        }
+        Err(error)
+            if error.kind() == clap::error::ErrorKind::ValueValidation
+                && error
+                    .get(clap::error::ContextKind::InvalidArg)
+                    .is_some_and(|arg| arg.to_string().starts_with("--timeout ")) =>
+        {
+            Err(invalid(wait::INVALID_SECONDS))
+        }
+        Err(error) => Err(invalid(&error.to_string())),
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().collect();
     let json_output = args.iter().any(|a| a == "--json");
-    if args.len() == 1 {
-        let _ = Cli::command().print_help();
-        return ExitCode::SUCCESS;
-    }
-    let cli = match Cli::try_parse_from(args) {
-        Ok(v) => v,
-        Err(e) if e.exit_code() == 0 => {
-            let _ = e.print();
-            return ExitCode::SUCCESS;
-        }
-        Err(e) => return fail(invalid(&e.to_string()), json_output),
-    };
-    match execute(cli.command) {
+    match launch_command(&args).and_then(execute) {
         Ok(out) => {
             let line = if json_output {
-                out.json().to_string()
-            } else if matches!(out.command, "skill" | "help") {
-                out.data["text"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .trim_end()
-                    .to_owned()
-            } else if out.command == "version" {
-                format!("AmpleFile {}", env!("CARGO_PKG_VERSION"))
+                serde_json::to_string_pretty(&out.json()).unwrap_or_default()
             } else {
-                serde_json::to_string_pretty(&out.data).unwrap_or_default()
+                let mut text = output::human(out.command, &out.data);
+                if let Some(receipt) = out.receipt {
+                    text.push_str(&format!("\nReceipt: {receipt}"));
+                }
+                text
             };
             match writeln!(io::stdout().lock(), "{line}") {
                 Ok(()) => out.exit_code,

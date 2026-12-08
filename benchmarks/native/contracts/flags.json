@@ -1,0 +1,52 @@
+{
+  "compatible": false,
+  "failed": [
+    {
+      "case": "help-flag",
+      "differences": [
+        "helpTextSha256"
+      ]
+    },
+    {
+      "case": "help-implicit",
+      "differences": [
+        "helpTextSha256"
+      ]
+    },
+    {
+      "case": "help-unknown",
+      "differences": [
+        "helpTextSha256"
+      ]
+    }
+  ],
+  "failedCount": 3,
+  "nativeCliSha256": "2590abf6af027f0ab9b6c95ac81d028bb575f6d768343dfd55f7fb6022798e97",
+  "nativeEvidenceSha256": "7d2dfdb69ffeb6d8a8bc22991736f84f1629e1ab0e7ded82b2e0578de04d1972",
+  "passed": [
+    "agent-abort-current",
+    "agent-result-current",
+    "agent-status-current",
+    "agent-wait-bad-timeout",
+    "answer-missing-file",
+    "ask-missing-file",
+    "automation-wait-bad-timeout",
+    "chat-wait-bad-timeout",
+    "context",
+    "context-whitespace",
+    "files-move-no-destination",
+    "jobs-start-empty-file",
+    "mkdir",
+    "mkdir-replay",
+    "receipts-show",
+    "register",
+    "report-empty-file",
+    "report-malformed-data",
+    "report-missing-file",
+    "version"
+  ],
+  "passedCount": 20,
+  "releaseEvidenceSha256": "0601513f14a02f0b48435f26ec27a57dbb04eac9eddd6740b3110703888b66ef",
+  "releasedCliSha256": "4b5a394780538508df733e8dc83711ee9d946cc8f74e6b337094f40a93aba7f3",
+  "scenario": "CLI flag, default and refusal contract"
+}
