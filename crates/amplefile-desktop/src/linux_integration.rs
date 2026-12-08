@@ -1,5 +1,5 @@
-use crate::appearance::theme::Color;
 use super::*;
+use crate::appearance::theme::Color;
 use amplefile_platform::linux_file_manager::{LinuxFileManager, OpenTarget, Setting};
 use gpui::Global;
 pub struct Service(pub Result<LinuxFileManager, String>);
@@ -67,7 +67,9 @@ impl Row {
     pub fn disabled(&self, data: &serde_json::Value) -> bool {
         match self.setting {
             Setting::ShowFiles => data["showFilesState"].as_str().is_some_and(|state| {
-                state == "Elsewhere" || (!data["showFiles"].as_bool().unwrap_or(false) && state.starts_with("Unavailable"))
+                state == "Elsewhere"
+                    || (!data["showFiles"].as_bool().unwrap_or(false)
+                        && state.starts_with("Unavailable"))
             }),
             Setting::OpenFolders => data["openFoldersAvailable"] == false,
             Setting::FilePicker => data["filePickerAvailable"] == false,
@@ -86,18 +88,23 @@ impl Row {
         match self.setting {
             Setting::ShowFiles => {
                 let state = data["showFilesState"].as_str()?;
-                Some(match state {
-                    "Ready" => "The preview service is answering.",
-                    "Waiting for the current file manager to close" => "The preview service is waiting for its bus name.",
-                    "Elsewhere" => "The preview service belongs to another installation.",
-                    "Off" => "Off.",
-                    _ => "The preview service can’t answer right now.",
-                }.into())
+                Some(
+                    match state {
+                        "Ready" => "The preview service is answering.",
+                        "Waiting for the current file manager to close" => {
+                            "The preview service is waiting for its bus name."
+                        }
+                        "Elsewhere" => "The preview service belongs to another installation.",
+                        "Off" => "Off.",
+                        _ => "The preview service can’t answer right now.",
+                    }
+                    .into(),
+                )
             }
             Setting::OpenFolders if self.disabled(data) => {
                 Some(data["folderHandlerName"].as_str().map_or_else(
                     || "The preview’s folder-handler setting is unavailable.".into(),
-                    |name| format!("Folders open with {name} now.")
+                    |name| format!("Folders open with {name} now."),
                 ))
             }
             Setting::OpenFolders if data[self.key] == true => {
@@ -113,7 +120,10 @@ impl Row {
                 |name| format!("Folders open with {name} now."),
             )),
             Setting::FilePicker if self.disabled(data) => {
-                Some("The released AmpleFile is the desktop file picker.".into())
+                Some("Another installation owns the preview picker entry.".into())
+            }
+            Setting::FilePicker if data["filePickerBehindRelease"] == true => {
+                Some("The released AmpleFile has priority in the desktop picker.".into())
             }
             Setting::FilePicker => None,
         }
@@ -189,7 +199,10 @@ pub fn render(
             "File Manager settings are unavailable."
         });
     }
-    let mut block=div().flex().flex_col().gap_2()
+    let mut block = div()
+        .flex()
+        .flex_col()
+        .gap_2()
         .child("Choose how other apps can use this preview.")
         .child(crate::settings::settings_heading("Other Apps"));
     let mut card = crate::settings::settings_card();
@@ -221,7 +234,8 @@ pub fn render(
             && *failed == index
         {
             text = text.child(
-                crate::settings::note(error.clone()).text_color(crate::appearance::rgb(Color::DangerText)),
+                crate::settings::note(error.clone())
+                    .text_color(crate::appearance::rgb(Color::DangerText)),
             );
         }
         card = card.child(

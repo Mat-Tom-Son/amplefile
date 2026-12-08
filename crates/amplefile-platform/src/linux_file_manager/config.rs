@@ -1,4 +1,7 @@
-use super::{CHOOSER, DESKTOP_ID, PICKER_BUS, PICKER_ID, RELEASE_DESKTOP_ID, bus, problem, quote};
+use super::{
+    CHOOSER, DESKTOP_ID, PICKER_BUS, PICKER_ID, RELEASE_DESKTOP_ID, RELEASE_PICKER_ID, bus, legacy,
+    problem, quote,
+};
 use serde_json::{Value, json};
 use std::{
     env,
@@ -33,6 +36,15 @@ fn text(path: &Path) -> io::Result<Option<String>> {
         .map(|b| String::from_utf8(b).map_err(problem))
         .transpose()
 }
+pub(super) fn regular_text(path: &Path) -> io::Result<Option<String>> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_file() => text(path),
+        Ok(_) => Ok(None),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
 pub(super) fn write(path: &Path, b: &[u8]) -> io::Result<()> {
     let dest = match fs::symlink_metadata(path) {
         Ok(m) if m.is_symlink() => path.canonicalize()?,
@@ -159,6 +171,15 @@ fn first_choice(value: Option<&str>) -> Option<&str> {
     value?.split(';').map(str::trim).find(|id| !id.is_empty())
 }
 
+const PICKER_OWN: &str = "# Installed by com.amplefile.desktop.rust-development\n";
+const PICKER_COPIED: &str = "# Copied by com.amplefile.desktop.rust-development\n";
+const PICKER_ADDED: &str = "# AmpleFile preview added the following FileChooser preference.\n";
+
+pub(super) struct PickerStatus {
+    pub enabled: bool,
+    pub available: bool,
+    pub behind_release: bool,
+}
 pub(super) struct Paths {
     profile: PathBuf,
     pub data: PathBuf,
@@ -211,10 +232,13 @@ impl Paths {
                 != Some(RELEASE_DESKTOP_ID))
     }
     fn folder_state(&self) -> PathBuf {
-        self.profile.join("native-platform").join(format!("{DESKTOP_ID}.json"))
+        self.profile
+            .join("native-platform")
+            .join(format!("{DESKTOP_ID}.json"))
     }
     fn saved_folder_state(&self) -> io::Result<Option<String>> {
-        Ok(text(&self.folder_state())?.or(text(&self.profile.join("file-manager-integration.json"))?))
+        Ok(text(&self.folder_state())?
+            .or(text(&self.profile.join("file-manager-integration.json"))?))
     }
     pub fn handler_name(&self, id: &str) -> Option<String> {
         if !super::desktop_entry::valid_id(id) {
@@ -263,7 +287,9 @@ impl Paths {
                 return Ok(());
             }
             if !self.can_set_folder_default(effective.as_deref())? {
-                return Err(problem("The preview cannot become the folder default while the released AmpleFile owns it or the preview entry is unavailable."));
+                return Err(problem(
+                    "The preview cannot become the folder default while the released AmpleFile owns it or the preview entry is unavailable.",
+                ));
             }
             write(
                 &state,
@@ -295,7 +321,9 @@ impl Paths {
             if old.and_then(|v| v.split(';').next()) != Some(DESKTOP_ID) {
                 return Err(problem("The desktop owns this folder default."));
             }
-            let saved = self.saved_folder_state()?.and_then(|s| serde_json::from_str::<Value>(&s).ok());
+            let saved = self
+                .saved_folder_state()?
+                .and_then(|s| serde_json::from_str::<Value>(&s).ok());
             let prior = saved
                 .as_ref()
                 .and_then(|r| r["folderHandler"]["userEntry"].as_str())
@@ -343,106 +371,198 @@ impl Paths {
             .find(|p| p.is_file());
         (path, inherited)
     }
-    fn picker_choice(&self) -> io::Result<Option<String>> {
-        let (path, inherit) = self.portal_config();
-        let body = text(&path)?
-            .or(inherit.map(|p| text(&p)).transpose()?.flatten())
-            .unwrap_or_default();
-        Ok(first_choice(setting(&body, "preferred", CHOOSER)).map(str::to_owned))
+    pub fn picker_lock(&self) -> io::Result<File> {
+        // Use the same lock as the released picker around shared portal files.
+        let home =
+            PathBuf::from(env::var_os("HOME").ok_or_else(|| problem("HOME is unavailable."))?);
+        let dir = xdg("XDG_RUNTIME_DIR", home.join(".cache"));
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&dir)?;
+        let lock = OpenOptions::new()
+            .mode(0o600)
+            .create(true)
+            .read(true)
+            .write(true)
+            .truncate(false)
+            .open(dir.join("amplefile-picker.lock"))?;
+        lock.lock()?;
+        Ok(lock)
     }
-    pub fn picker_enabled(&self) -> io::Result<bool> {
-        Ok(self.picker_choice()?.as_deref() == Some(PICKER_ID))
+    fn picker_resources(&self) -> [PathBuf; 2] {
+        [
+            self.data
+                .join(format!("dbus-1/services/{PICKER_BUS}.service")),
+            self.data
+                .join(format!("xdg-desktop-portal/portals/{PICKER_ID}.portal")),
+        ]
     }
-    pub fn can_set_picker(&self) -> io::Result<bool> {
-        Ok(self.picker_choice()?.as_deref() != Some("amplefile"))
+    pub fn picker_status(&self) -> io::Result<PickerStatus> {
+        let (path, inherited) = self.portal_config();
+        let body = text(&path)?;
+        let body = match body {
+            Some(body) => body,
+            None => inherited_portal(inherited)?,
+        };
+        let chooser = setting(&body, "preferred", CHOOSER);
+        let mut owned = 0;
+        let mut available = true;
+        for path in self.picker_resources() {
+            if let Some(body) = text(&path)? {
+                if body.starts_with(PICKER_OWN) {
+                    owned += 1;
+                } else {
+                    available = false;
+                }
+            }
+        }
+        let enabled = owned == 2
+            && chooser.is_some_and(|value| value.split(';').any(|id| id.trim() == PICKER_ID));
+        Ok(PickerStatus {
+            enabled,
+            available,
+            behind_release: enabled && first_choice(chooser) == Some(RELEASE_PICKER_ID),
+        })
+    }
+    pub fn remove_legacy_picker_preference(&self) -> io::Result<()> {
+        let (path, inherited) = self.portal_config();
+        if let Some(body) = regular_text(&path)? {
+            let base = inherited_portal(inherited)?;
+            remove_picker_choice(&path, &body, &base, RELEASE_PICKER_ID)?;
+        }
+        Ok(())
     }
     pub fn picker(&self, on: bool, launcher: &Path) -> io::Result<()> {
-        const OWN: &str = "# Installed by com.amplefile.desktop.rust-development\n";
-        const COPY: &str = "# Copied by com.amplefile.desktop.rust-development\n";
+        let _lock = self.picker_lock()?;
         let (path, inherited) = self.portal_config();
-        let base = inherited
-            .map(|p| text(&p))
-            .transpose()?
-            .flatten()
-            .unwrap_or_default();
+        let base = inherited_portal(inherited)?;
         let existing = text(&path)?;
         let body = existing.as_deref().unwrap_or(&base);
-        let before = setting(body, "preferred", CHOOSER);
-        let first = first_choice(before);
-        if on && first == Some("amplefile") {
-            return Err(problem("The released AmpleFile is the desktop file picker."));
-        }
-        let resources = [
-            (
-                self.data
-                    .join("dbus-1/services")
-                    .join(format!("{PICKER_BUS}.service")),
-                format!(
-                    "{OWN}[D-BUS Service]\nName={PICKER_BUS}\nExec={} --file-picker-portal\n",
-                    quote(launcher)?
-                ),
-            ),
-            (
-                self.data
-                    .join(format!("xdg-desktop-portal/portals/{PICKER_ID}.portal")),
-                format!("{OWN}[portal]\nDBusName={PICKER_BUS}\nInterfaces={CHOOSER};\n"),
-            ),
-        ];
-        for (p, _) in &resources {
-            if on && text(p)?.is_some_and(|b| !b.starts_with(OWN)) {
-                return Err(problem(format!(
-                    "Another installation owns {}.",
-                    p.display()
-                )));
+        let resources = self.picker_resources();
+        let mut owned = Vec::new();
+        for path in &resources {
+            if let Some(body) = text(path)? {
+                if body.starts_with(PICKER_OWN) {
+                    owned.push(path);
+                } else if on {
+                    return Err(problem(format!(
+                        "Another installation owns {}.",
+                        path.display()
+                    )));
+                }
             }
         }
         if on {
-            for (p, content) in &resources {
-                write(p, content.as_bytes())?;
+            let contents = [
+                format!(
+                    "{PICKER_OWN}[D-BUS Service]\nName={PICKER_BUS}\nExec={} --file-picker-portal\n",
+                    quote(launcher)?
+                ),
+                format!("{PICKER_OWN}[portal]\nDBusName={PICKER_BUS}\nInterfaces={CHOOSER};\n"),
+            ];
+            for (path, content) in resources.iter().zip(contents) {
+                write(path, content.as_bytes())?;
             }
-            if first != Some(PICKER_ID) {
-                let value = format!("{PICKER_ID};{}", before.unwrap_or_default());
+            let before = setting(body, "preferred", CHOOSER);
+            let mut choices = chooser_ids(before);
+            choices.retain(|entry| chooser_id(entry) != PICKER_ID);
+            // 0.4.1's off switch removes its ID only when it is first.
+            let position = usize::from(
+                choices
+                    .first()
+                    .is_some_and(|entry| chooser_id(entry) == RELEASE_PICKER_ID),
+            );
+            // An unterminated release entry needs a separator before the preview.
+            let preview = if position == 1 && !choices[0].ends_with(';') {
+                format!(";{PICKER_ID};")
+            } else {
+                format!("{PICKER_ID};")
+            };
+            choices.insert(position, &preview);
+            let value = choices.concat();
+            if Some(value.as_str()) != before {
                 let mut next = replace(body, "preferred", CHOOSER, Some(&value));
                 if before.is_none() {
-                    next=next.replace(&format!("{CHOOSER}={PICKER_ID};"),&format!("# AmpleFile preview added the following FileChooser preference.\n{CHOOSER}={PICKER_ID};"));
+                    next = next.replace(
+                        &format!("{CHOOSER}={PICKER_ID};"),
+                        &format!("{PICKER_ADDED}{CHOOSER}={PICKER_ID};"),
+                    );
                 }
                 if existing.is_none() {
-                    next = format!("{COPY}{next}");
+                    next = format!("{PICKER_COPIED}{next}");
                 }
                 write(&path, next.as_bytes())?;
             }
-            let _ = bus::reload();
         } else {
-            if first == Some(PICKER_ID) {
-                let old = before
-                    .unwrap_or_default()
-                    .split_once(';')
-                    .map(|(_, v)| v)
-                    .unwrap_or_default();
-                let mut next =
-                    replace(body, "preferred", CHOOSER, (!old.is_empty()).then_some(old));
-                next = next.replace(
-                    "# AmpleFile preview added the following FileChooser preference.\n",
-                    "",
-                );
-                if next
-                    .strip_prefix(COPY)
-                    .is_some_and(|s| s == base || (base.is_empty() && s == "[preferred]\n"))
-                    && path.try_exists()?
-                {
-                    fs::remove_file(path)?;
-                } else {
-                    write(&path, next.as_bytes())?;
-                }
+            if let Some(body) = existing {
+                remove_picker_choice(&path, &body, &base, PICKER_ID)?;
             }
-            for (p, _) in resources {
-                if text(&p)?.is_some_and(|s| s.starts_with(OWN)) {
-                    fs::remove_file(p)?;
-                }
+            for path in owned {
+                fs::remove_file(path)?;
             }
-            let _ = bus::reload();
         }
+        let _ = bus::reload();
         Ok(())
+    }
+}
+
+fn inherited_portal(path: Option<PathBuf>) -> io::Result<String> {
+    Ok(path
+        .map(|p| text(&p))
+        .transpose()?
+        .flatten()
+        .unwrap_or_default())
+}
+
+fn chooser_id(entry: &str) -> &str {
+    entry.trim_end_matches(';').trim()
+}
+
+fn chooser_ids(value: Option<&str>) -> Vec<&str> {
+    value
+        .unwrap_or_default()
+        .split_inclusive(';')
+        .filter(|entry| !chooser_id(entry).is_empty())
+        .collect()
+}
+
+fn remove_picker_choice(path: &Path, body: &str, base: &str, remove: &str) -> io::Result<()> {
+    let before = setting(body, "preferred", CHOOSER);
+    let mut choices = chooser_ids(before);
+    let count = choices.len();
+    choices.retain(|entry| chooser_id(entry) != remove);
+    if choices.len() == count {
+        return Ok(());
+    }
+    let value = choices.concat();
+    let mut next = replace(
+        body,
+        "preferred",
+        CHOOSER,
+        (!value.is_empty()).then_some(value.as_str()),
+    );
+    if choices.is_empty() {
+        next = next
+            .replace(PICKER_ADDED, "")
+            .replace(legacy::PICKER_ADDED, "");
+    } else if remove == PICKER_ID && first_choice(Some(&value)) == Some(RELEASE_PICKER_ID) {
+        // If the preview originally supplied the group or line, let the
+        // release discard it using its own normal cleanup when it turns off.
+        if let Some(body) = next.strip_prefix(PICKER_COPIED) {
+            next = format!("{}{body}", legacy::PICKER_COPIED);
+        }
+        next = next.replace(PICKER_ADDED, legacy::PICKER_ADDED);
+    }
+    if next
+        .strip_prefix(PICKER_COPIED)
+        .or_else(|| next.strip_prefix(legacy::PICKER_COPIED))
+        .is_some_and(|body| body == base || (base.is_empty() && body == "[preferred]\n"))
+        && fs::symlink_metadata(path)?.is_file()
+    {
+        fs::remove_file(path)
+    } else {
+        write(path, next.as_bytes())
     }
 }
 
