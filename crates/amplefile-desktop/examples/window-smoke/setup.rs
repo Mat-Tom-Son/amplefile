@@ -69,6 +69,9 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     let second = &windows[1];
     xd(&["windowactivate", "--sync", first])?;
     #[cfg(target_os = "linux")]
+    let first_refresh =
+        accessibility.find_when(atspi::Role::Button, "Refresh", atspi::in_active_window)?;
+    #[cfg(target_os = "linux")]
     activate(atspi::Role::Button, "Connect This Folder")?;
     #[cfg(not(target_os = "linux"))]
     click_label(first, evidence, &["Connect", "This", "Folder"], None)?;
@@ -83,11 +86,28 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     )?;
     let registry = amplefile_core::Registry::load(&state)?;
     let ctx = registry.context(&folder).unwrap();
-    xd(&["windowactivate", "--sync", second, "key", "ctrl+r"])?;
     #[cfg(target_os = "linux")]
-    activate(atspi::Role::Button, "Set Up for Me")?;
+    accessibility.find_when(
+        atspi::Role::Button,
+        "Set Up for Me",
+        atspi::in_active_window,
+    )?;
+    xd(&["windowactivate", "--sync", second])?;
+    #[cfg(target_os = "linux")]
+    {
+        accessibility
+            .find_when(atspi::Role::Button, "Refresh", |proxy| {
+                Ok(proxy.path().as_str() != first_refresh.path.as_str()
+                    && atspi::in_active_window(proxy)?)
+            })?
+            .activate(&accessibility.bus)?;
+        activate(atspi::Role::Button, "Set Up for Me")?;
+    }
     #[cfg(not(target_os = "linux"))]
-    click_label(second, evidence, &["Set", "Up", "for", "Me"], None)?;
+    {
+        xd(&["key", "ctrl+r"])?;
+        click_label(second, evidence, &["Set", "Up", "for", "Me"], None)?;
+    }
     let host = HostClient::connect(&state)?;
     wait_until(
         || {
@@ -110,6 +130,10 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     xd(&["windowactivate", "--sync", first])?;
     #[cfg(target_os = "linux")]
     {
+        accessibility.find_when(atspi::Role::Button, "Refresh", |proxy| {
+            Ok(proxy.path().as_str() == first_refresh.path.as_str()
+                && atspi::in_active_window(proxy)?)
+        })?;
         accessibility.find_when(
             atspi::Role::ToggleButton,
             "Weekly Tidy-Up",
