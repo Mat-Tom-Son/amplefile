@@ -191,7 +191,7 @@ impl FileManager {
                     cx.notify()
                 },
             )));
-        } else if self.search.stopped && self.search.cursor.is_some() {
+        } else if self.search.can_resume() {
             controls = controls.child(
                 text_button("search-continue", "Keep Searching")
                     .on_click(cx.listener(|this, _, _, cx| this.search_files(true, cx))),
@@ -215,7 +215,8 @@ impl FileManager {
             }))
             .flex_1()
             .min_h_0()
-            .child(controls);
+            .child(controls)
+            .child(self.search_scope_bar(cx));
         if self.search.error.is_some() || !self.search.input.read(cx).value().trim().is_empty() {
             let text = self.search.error.clone().unwrap_or_else(|| {
                 format!(

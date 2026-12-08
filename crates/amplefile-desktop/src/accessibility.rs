@@ -56,6 +56,7 @@ enum Target {
     Forward,
     Search,
     Find,
+    SearchScope(search::Scope),
     Panel,
     Divider(panes::Pane),
     ChatBack,
@@ -719,6 +720,21 @@ fn build(
                 w,
                 cx,
             );
+            if !v.is_trash() {
+                for scope in [search::Scope::AllConnectedFolders, search::Scope::Here] {
+                    if scope == search::Scope::Here || !v.folders.is_empty() {
+                        let (id, mut button) = t.node(
+                            &mut root,
+                            Role::Button,
+                            scope.label(&v.place_name()),
+                            Target::SearchScope(scope),
+                            &[Action::Click],
+                        );
+                        button.set_toggled((v.search.scope == scope).into());
+                        t.rows.push((id, button));
+                    }
+                }
+            }
         }
         if v.is_trash() {
             if v.error.is_some() && v.trash.list.is_none() {
@@ -1494,6 +1510,7 @@ fn act(
             }
         }
         Target::Folder(path) => v.go(path, w, cx),
+        Target::SearchScope(scope) => v.set_search_scope(scope, cx),
         Target::AddSidebarFolder => v.pick_sidebar_folder(w, cx),
         Target::Chat(owner, chat) => {
             if let Some(f) = v.folders.iter().find(|f| f.id == owner).cloned() {

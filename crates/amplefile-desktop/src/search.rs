@@ -1,7 +1,163 @@
 use super::*;
+use crate::appearance::rgb;
+use crate::controls::ControlFeedback;
+use crate::views::{ACTIVE, CONTROL, MUTED, row};
 use amplefile_core::{SearchOptions, SearchPage};
+use gpui::{Div, div};
 use gpui_component::input::{InputEvent, InputState};
-use std::time::Duration;
+use std::{collections::VecDeque, io, time::Duration};
+
+#[derive(Clone, Copy, Debug, Default, Hash, PartialEq, Eq)]
+pub(super) enum Scope {
+    #[default]
+    Here,
+    AllConnectedFolders,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use amplefile_core::Registry;
+
+    #[test]
+    fn all_connected_folders_reaches_other_roots_and_outside_the_current_subfolder()
+    -> io::Result<()> {
+        let fixture = tempfile::tempdir()?;
+        let state = fixture.path().join("state");
+        let alpha = fixture.path().join("Alpha");
+        let beta = fixture.path().join("Beta");
+        let here = alpha.join("Inside");
+        std::fs::create_dir_all(&here)?;
+        std::fs::create_dir(&beta)?;
+        std::fs::write(here.join("needle-here.txt"), "")?;
+        std::fs::write(alpha.join("needle-above.txt"), "")?;
+        std::fs::write(beta.join("needle-elsewhere.txt"), "")?;
+        Registry::connect(&state, &alpha)?;
+        Registry::connect(&state, &beta)?;
+
+        let registry = Registry::load(&state)?;
+        let names = |scope| {
+            let mut paths = BTreeSet::new();
+            for request in
+                SearchTarget::for_scope(scope, &here, registry.context(&here), registry.folders())
+            {
+                for hit in request.read(&state, "needle", false)?.names {
+                    paths.insert(request.target.root().join(hit.path));
+                }
+            }
+            Ok::<_, io::Error>(paths)
+        };
+        assert_eq!(names(Scope::Here)?, [here.join("needle-here.txt")].into());
+        assert_eq!(
+            names(Scope::AllConnectedFolders)?,
+            [
+                here.join("needle-here.txt"),
+                alpha.join("needle-above.txt"),
+                beta.join("needle-elsewhere.txt")
+            ]
+            .into(),
+        );
+        Ok(())
+    }
+}
+
+impl Scope {
+    pub(super) fn label(self, place: &str) -> String {
+        match self {
+            Self::Here => format!("“{place}”"),
+            Self::AllConnectedFolders => "All Connected Folders".into(),
+        }
+    }
+}
+
+#[derive(Clone)]
+enum SearchTarget {
+    Plain(PathBuf),
+    Connected {
+        folder: ConnectedFolder,
+        within: Option<PathBuf>,
+        include_chats: bool,
+    },
+}
+
+impl SearchTarget {
+    fn for_scope(
+        scope: Scope,
+        path: &Path,
+        current: Option<&ConnectedFolder>,
+        registered: &[ConnectedFolder],
+    ) -> VecDeque<SearchRequest> {
+        if scope == Scope::AllConnectedFolders && !registered.is_empty() {
+            return registered
+                .iter()
+                .map(|folder| SearchRequest {
+                    target: Self::Connected {
+                        folder: folder.clone(),
+                        within: None,
+                        include_chats: false,
+                    },
+                    cursor: None,
+                })
+                .collect();
+        }
+        let target = if let Some(folder) = current {
+            Self::Connected {
+                folder: folder.clone(),
+                within: path.strip_prefix(&folder.root).ok().map(Path::to_owned),
+                include_chats: true,
+            }
+        } else {
+            Self::Plain(path.to_owned())
+        };
+        VecDeque::from([SearchRequest {
+            target,
+            cursor: None,
+        }])
+    }
+
+    fn root(&self) -> &Path {
+        match self {
+            Self::Plain(path) => path,
+            Self::Connected { folder, .. } => &folder.root,
+        }
+    }
+}
+
+#[derive(Clone)]
+struct SearchRequest {
+    target: SearchTarget,
+    cursor: Option<String>,
+}
+
+impl SearchRequest {
+    fn read(&self, state: &Path, query: &str, hidden: bool) -> io::Result<SearchPage> {
+        let mut options = SearchOptions {
+            show_hidden: hidden,
+            cursor: self.cursor.clone(),
+            ..Default::default()
+        };
+        match &self.target {
+            SearchTarget::Plain(path) => {
+                amplefile_core::search_standard_folder(state, path, query, &options)
+            }
+            SearchTarget::Connected {
+                folder,
+                within,
+                include_chats,
+            } => {
+                options.path.clone_from(within);
+                amplefile_core::search_connected_folder(
+                    state,
+                    folder,
+                    query,
+                    &options,
+                    true,
+                    *include_chats,
+                )
+            }
+        }
+    }
+}
 
 actions!(
     folder_search,
@@ -27,7 +183,8 @@ pub struct FileSearch {
     pub hits: Vec<Hit>,
     pub ranked: Vec<Hit>,
     pub error: Option<String>,
-    pub cursor: Option<String>,
+    pub(super) scope: Scope,
+    requests: VecDeque<SearchRequest>,
     pub chosen: Option<HitTarget>,
     pub scroll: gpui::UniformListScrollHandle,
     generation: u64,
@@ -50,7 +207,8 @@ impl FileSearch {
             hits: vec![],
             ranked: vec![],
             error: None,
-            cursor: None,
+            scope: Scope::default(),
+            requests: VecDeque::new(),
             chosen: None,
             scroll: Default::default(),
             generation: 0,
@@ -63,15 +221,62 @@ impl FileSearch {
         self.stopped = false;
         self.hits.clear();
         self.ranked.clear();
-        self.cursor = None;
+        self.requests.clear();
         self.chosen = None;
         self.error = None;
         if self.input.read(cx).text().len() > 0 {
             self.input.update(cx, |s, cx| s.set_value("", w, cx));
         }
     }
+    pub(super) fn can_resume(&self) -> bool {
+        self.stopped && !self.requests.is_empty()
+    }
 }
 impl FileManager {
+    pub(super) fn search_scope_bar(&self, cx: &Context<Self>) -> Div {
+        let place = self.place_name();
+        row()
+            .h(px(34.))
+            .flex_shrink_0()
+            .px(px(18.))
+            .gap(px(6.))
+            .text_size(px(crate::appearance::text_size() - 1.))
+            .text_color(rgb(MUTED))
+            .children(
+                [Scope::AllConnectedFolders, Scope::Here]
+                    .into_iter()
+                    .filter(|scope| *scope == Scope::Here || !self.folders.is_empty())
+                    .enumerate()
+                    .map(|(index, scope)| {
+                        let background = if self.search.scope == scope {
+                            ACTIVE
+                        } else {
+                            CONTROL
+                        };
+                        div()
+                            .id(("search-scope", index))
+                            .h(px(24.))
+                            .min_w_0()
+                            .max_w(px(220.))
+                            .flex()
+                            .items_center()
+                            .px(px(10.))
+                            .rounded_full()
+                            .filled_feedback(rgb(background))
+                            .child(div().truncate().child(scope.label(&place)))
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| this.set_search_scope(scope, cx)),
+                            )
+                    }),
+            )
+    }
+
+    pub(super) fn set_search_scope(&mut self, scope: Scope, cx: &mut Context<Self>) {
+        if self.search.scope != scope {
+            self.search.scope = scope;
+            self.search_files(false, cx);
+        }
+    }
     pub(super) fn choose_search_result(&mut self, cx: &mut Context<Self>) {
         let mut hits = self.search.ranked.iter().chain(&self.search.hits);
         let index = self
@@ -140,9 +345,10 @@ impl FileManager {
             self.search.generation += 1;
             self.search.hits.clear();
             self.search.ranked.clear();
-            self.search.cursor = None;
+            self.search.requests.clear();
             self.search.chosen = None;
             self.search.partial = false;
+            self.search.scroll = Default::default();
         }
         self.search.error = None;
         self.search.stopped = false;
@@ -154,16 +360,18 @@ impl FileManager {
         let hidden = self.hidden;
         let generation = self.search.generation;
         let state = self.state.clone();
-        let folder = self.folder.clone();
-        let path = self.path.clone();
-        let mut cursor = self.search.cursor.clone();
-        let root = folder
-            .as_ref()
-            .map(|f| f.root.clone())
-            .unwrap_or_else(|| path.clone());
+        if !resume {
+            self.search.requests = SearchTarget::for_scope(
+                self.search.scope,
+                &self.path,
+                self.folder.as_ref(),
+                &self.folders,
+            );
+        }
         if !resume
+            && self.search.scope == Scope::Here
             && self.smart.status.as_ref().is_some_and(|s| s.enabled)
-            && let Some(folder) = &folder
+            && let Some(folder) = &self.folder
         {
             self.rank_search(folder.clone(), query.clone(), generation, cx);
         }
@@ -174,55 +382,48 @@ impl FileManager {
                     .await;
             }
             loop {
-                let active = this.update(cx, |this, cx| {
+                let request = this.update(cx, |this, cx| {
                     if this.search.generation != generation || !this.search.open {
-                        return false;
+                        return None;
                     }
                     if this.search.stopped {
                         this.search.running = false;
                         cx.notify();
-                        return false;
+                        return None;
                     }
-                    true
+                    this.search.requests.front().cloned()
                 });
-                if !matches!(active, Ok(true)) {
+                let Ok(Some(request)) = request else {
                     break;
-                }
-                let (state, folder, path, query) =
-                    (state.clone(), folder.clone(), path.clone(), query.clone());
-                let options = SearchOptions {
-                    show_hidden: hidden,
-                    path: folder
-                        .as_ref()
-                        .and_then(|f| path.strip_prefix(&f.root).ok().map(Path::to_owned)),
-                    cursor,
-                    ..Default::default()
                 };
+                let (state, query) = (state.clone(), query.clone());
+                let read = request.clone();
                 let page = cx
                     .background_executor()
-                    .spawn(async move {
-                        if let Some(f) = folder {
-                            amplefile_core::search_connected_folder(
-                                &state, &f, &query, &options, true, true,
-                            )
-                        } else {
-                            amplefile_core::search_standard_folder(&state, &path, &query, &options)
-                        }
-                    })
+                    .spawn(async move { read.read(&state, &query, hidden) })
                     .await;
-                cursor = page.as_ref().ok().and_then(|page| page.next_cursor.clone());
                 let keep = this.update(cx, |this, cx| {
                     if this.search.generation != generation {
                         return false;
                     }
+                    this.search.requests.pop_front();
                     match page {
-                        Ok(page) => this.accept_page(page, &root),
+                        Ok(mut page) => {
+                            let cursor = page.next_cursor.take();
+                            this.search.partial |= cursor.is_none() && !page.coverage.complete;
+                            this.accept_page(page, request.target.root());
+                            if cursor.is_some() {
+                                this.search
+                                    .requests
+                                    .push_back(SearchRequest { cursor, ..request });
+                            }
+                        }
                         Err(e) => {
+                            this.search.partial = true;
                             this.search.error = Some(e.to_string());
-                            this.search.cursor = None;
                         }
                     }
-                    this.search.running = this.search.cursor.is_some() && !this.search.stopped;
+                    this.search.running = !this.search.requests.is_empty() && !this.search.stopped;
                     cx.notify();
                     this.search.running
                 });
@@ -234,8 +435,6 @@ impl FileManager {
         .detach();
     }
     fn accept_page(&mut self, page: SearchPage, root: &Path) {
-        self.search.cursor = page.next_cursor;
-        self.search.partial = self.search.cursor.is_none() && !page.coverage.complete;
         self.search.hits.extend(page.names.into_iter().map(|m| Hit {
             target: if m.kind == "folder" {
                 HitTarget::Folder(root.join(&m.path))
