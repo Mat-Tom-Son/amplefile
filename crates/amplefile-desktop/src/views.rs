@@ -1,5 +1,6 @@
 #[path = "file_list.rs"]
 mod file_list;
+pub(super) use file_list::TypeSelect;
 #[path = "inspector.rs"]
 mod inspector;
 #[path = "toolbar.rs"]
@@ -182,30 +183,6 @@ pub(super) fn selection_marker(active: bool) -> Color {
 }
 
 impl FileManager {
-    fn first_row_frame(&mut self, window: &Window) {
-        let Some(marker) = self.ready_marker.take() else {
-            return;
-        };
-        let evidence = serde_json::json!({"folder":self.path,"count":self.entries.len(),"first":self.entries[0].name});
-        window.on_next_frame(move |_, _| {
-            match std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&marker)
-            {
-                Ok(file) => {
-                    let _ = serde_json::to_writer(file, &evidence);
-                }
-                Err(e) => eprintln!(
-                    "Could not create benchmark readiness file {}: {e}",
-                    marker.display()
-                ),
-            }
-        });
-    }
-}
-
-impl FileManager {
     fn info(&mut self, width: f32, disclosure: f32, cx: &mut Context<Self>) -> Div {
         if self.is_trash() {
             return self.trash_info(width, cx);
@@ -310,7 +287,8 @@ impl FileManager {
                         if let Some(f) = this.folder.clone() {
                             crate::customize::open(f, this.state.clone(), cx)
                         }
-                    })),
+                    }),
+                ),
             );
             content = content.child(controls);
             let templates = self.suggested_automations();

@@ -452,6 +452,27 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     registered(&drop_zone)?;
     title("Drop Zone")?;
     label_position(&id, evidence, &["Drop", "Zone"], sidebar)?;
+    fs::create_dir(drop_zone.join("Keyboard Target"))?;
+    fs::write(drop_zone.join(".HiddenFixture.txt"), "a hidden file")?;
+    xd(&["key", "ctrl+h", "ctrl+t"])?;
+    label_position(&id, evidence, &["HiddenFixture.txt"], list)?;
+    assert_eq!(
+        fs::read_to_string(prefs.join("show-hidden-files.json"))?.trim(),
+        "true"
+    );
+    xd(&["key", "ctrl+f"])?;
+    xd(&["type", "Keyboard Target"])?;
+    label_position(
+        &id,
+        evidence,
+        &["Keyboard", "Target"],
+        Some((230, 130, 920, 650)),
+    )?;
+    xd(&["key", "ctrl+f", "Down"])?;
+    label_position(&id, evidence, &["1", "of", "1", "selected"], None)?;
+    title("Drop Zone")?;
+    xd(&["key", "Return"])?;
+    title("Keyboard Target")?;
     println!("Folder links, tab insertion, sidebar removal, application menus and search passed.");
     Ok(())
 }

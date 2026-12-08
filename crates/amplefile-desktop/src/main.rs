@@ -185,6 +185,7 @@ struct FileManager {
     item_info: item_info::SelectedInfo,
     inspector_focus: [FocusHandle; 2],
     hidden: bool,
+    type_select: views::TypeSelect,
     mode: ViewMode,
     sort: Sort,
     descending: bool,
@@ -271,6 +272,7 @@ impl FileManager {
             item_info: Default::default(),
             inspector_focus: std::array::from_fn(|_| cx.focus_handle()),
             hidden: false,
+            type_select: Default::default(),
             mode: ViewMode::List,
             sort: Sort::Name,
             descending: false,
@@ -531,9 +533,9 @@ impl FileManager {
         self.selected.clear();
         self.cursor = None;
         self.anchor = None;
+        self.type_select = Default::default();
         self.scroll = Default::default();
         self.chat.reset(window, cx);
-        self.focus.focus(window);
         self.load(window, cx);
     }
     fn pick(&mut self, connect: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -664,14 +666,22 @@ impl FileManager {
             self.select_trash(next, extend, false, window, cx);
             return;
         }
+        self.step_entries(delta * self.columns(window) as isize, extend, window, cx);
+    }
+    fn step_entries(
+        &mut self,
+        delta: isize,
+        extend: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.entries.is_empty() {
             return;
         }
-        let step = delta * self.columns(window) as isize;
-        let next = self
-            .cursor
-            .map_or(0, |i| i.saturating_add_signed(step))
-            .min(self.entries.len() - 1);
+        let last = self.entries.len() - 1;
+        let next = self.cursor.map_or(if delta < 0 { last } else { 0 }, |i| {
+            i.saturating_add_signed(delta).min(last)
+        });
         self.select(next, extend, false, window, cx)
     }
     fn open_entry(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
