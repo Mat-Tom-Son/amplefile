@@ -120,8 +120,12 @@ def run(binary, scratch):
                                   env=env, cwd=scratch / "work", stdout=log, stderr=subprocess.STDOUT)
         try:
             deadline = time.monotonic() + 10
-            while not (scratch / "state/native-host/session").is_file():
-                assert engine.poll() is None and time.monotonic() < deadline
+            # The Engine publishes the desktop token before it publishes the CLI token.
+            while not (scratch / "state/native-host/cli-session").is_file():
+                if (exit_code := engine.poll()) is not None:
+                    raise RuntimeError(f"Engine exited with {exit_code} before publishing the CLI session")
+                if time.monotonic() >= deadline:
+                    raise RuntimeError(f"Engine did not publish the CLI session. See {scratch / 'engine.log'}")
                 time.sleep(0.05)
             folder = cli("connected-folders", "register", "--path", str(scratch / "work"))["connectedFolder"]["id"]
             scope = ["--connected-folder", folder]
