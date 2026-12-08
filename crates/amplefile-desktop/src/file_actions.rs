@@ -83,6 +83,7 @@ struct NameForm {
     input: Entity<InputState>,
     action: NameAction,
     description: Option<String>,
+    label: &'static str,
     working: Rc<Cell<bool>>,
     error: Option<String>,
 }
@@ -92,7 +93,7 @@ impl Render for NameForm {
         let mut body = gpui_component::v_flex()
             .gap(px(6.))
             .when_some(self.description.clone(), |body, description| body.child(description))
-            .child(if matches!(self.action, NameAction::Create { .. }) { "Folder Name" } else { "Name" })
+            .child(self.label)
             .child(Input::new(&self.input).disabled(self.working.get()));
         if let Some(error) = &self.error {
             body = body.child(
@@ -127,19 +128,23 @@ impl FileManager {
         {
             return;
         }
+        let connected = self.folder.is_some();
         let text = match &action {
             NameAction::Rename(path) => super::places::folder_name(path),
+            NameAction::Create { .. } if !connected => "untitled folder".into(),
             NameAction::Create { .. } | NameAction::NewConnectedFolder => String::new(),
         };
         let title = action.label();
         let label = match action {
-            NameAction::Create { .. } => "Create Folder",
+            NameAction::Create { .. } if connected => "Create Folder",
+            NameAction::Create { .. } => "Create",
             NameAction::Rename(_) => "Rename",
             NameAction::NewConnectedFolder => "Create Folder",
         };
         let limit = matches!(action, NameAction::NewConnectedFolder);
+        let connected_create = connected && matches!(action, NameAction::Create { .. });
         let description = match &action {
-            NameAction::Create { parent } => {
+            NameAction::Create { parent } if connected_create => {
                 let destination = self.folder.as_ref().map_or_else(
                     || places::folder_name(parent),
                     |folder| parent.strip_prefix(&folder.root).ok().filter(|path| !path.as_os_str().is_empty())
@@ -149,13 +154,14 @@ impl FileManager {
             }
             _ => None,
         };
+        let field_label = if connected_create { "Folder Name" } else { "Name" };
         let working = Rc::new(Cell::new(false));
         let form = cx.new(|cx| {
             let input = cx.new(|cx| {
                 let max = if limit { 80 } else { 255 };
                 let mut input = InputState::new(w, cx)
                     .validate(move |input, _| input.encode_utf16().count() <= max);
-                if matches!(action, NameAction::Create { .. }) {
+                if connected_create {
                     input = input.placeholder("Untitled folder");
                 }
                 input
@@ -174,6 +180,7 @@ impl FileManager {
                 input,
                 action,
                 description,
+                label: field_label,
                 working: working.clone(),
                 error: None,
             }
