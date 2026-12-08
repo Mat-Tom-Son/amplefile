@@ -1,8 +1,15 @@
 //! Restore actions pin their original Connected Folder and version. A later
 //! selection cannot redirect an in-flight restore or its Undo.
 use super::*;
+use crate::{
+    appearance::{rgb, theme::Color},
+    controls::Button,
+    semantics::Description,
+    views::{caption, row},
+};
 use amplefile_host::{HostClient, WindowAction};
 use chrono::{DateTime, Datelike, Days, Local, NaiveDate};
+use gpui_component::Disableable;
 use std::io;
 
 #[derive(Clone, Hash, Eq, PartialEq)]
@@ -164,6 +171,27 @@ impl FileManager {
         let scope = target.scope().to_string();
         let state = self.state.clone();
         let was_undo = self.chat.history_undo.as_ref() == Some(&target);
+        let notice = if was_undo {
+            "Undid Restore".to_owned()
+        } else if let Restore::File { path, .. } = &target {
+            format!("Restored {}", places::folder_name(path))
+        } else {
+            self.chat
+                .history
+                .iter()
+                .find(|row| row.restore.as_ref() == Some(&target))
+                .map_or_else(
+                    || "Restored from History.".into(),
+                    |row| {
+                        if row.label == "Undo" {
+                            let action = row.title.strip_prefix("Before ").unwrap_or(&row.title);
+                            format!("Undid {}", action.strip_prefix("a ").unwrap_or(action))
+                        } else {
+                            format!("Restored “{}”", row.title)
+                        }
+                    },
+                )
+        };
         let consumed = was_undo.then_some(self.chat.history_undo_token).flatten();
         let work = cx
             .background_executor()
@@ -187,14 +215,17 @@ impl FileManager {
                         this.chat.history_undo_token = value["fileUndo"]["token"]
                             .as_str()
                             .and_then(|s| Uuid::parse_str(s).ok());
-                        this.chat.history_undo =
-                            value["safetyCheckpointId"]
-                                .as_str()
-                                .map(|id| Restore::Folder {
-                                    scope,
-                                    checkpoint: id.into(),
-                                });
-                        this.operation_notice = Some("Restored from History.".into());
+                        this.chat.history_undo = (!was_undo)
+                            .then(|| {
+                                value["safetyCheckpointId"]
+                                    .as_str()
+                                    .map(|id| Restore::Folder {
+                                        scope,
+                                        checkpoint: id.into(),
+                                    })
+                            })
+                            .flatten();
+                        this.show_history_toast(notice, cx);
                         this.load(w, cx);
                         this.show_history(cx);
                     }
@@ -204,6 +235,63 @@ impl FileManager {
             });
         })
         .detach();
+    }
+
+    fn show_history_toast(&mut self, text: String, cx: &mut Context<Self>) {
+        let id = Uuid::new_v4();
+        self.chat.history_toast = Some((id, text));
+        cx.spawn(async move |view, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_secs(8))
+                .await;
+            let _ = view.update(cx, |v, cx| {
+                if v.chat
+                    .history_toast
+                    .as_ref()
+                    .is_some_and(|(current, _)| *current == id)
+                {
+                    v.chat.history_toast = None;
+                    v.chat.history_undo = None;
+                    v.chat.history_undo_token = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn history_toast(&self, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
+        let (_, text) = self.chat.history_toast.as_ref()?;
+        let content = row()
+            .absolute()
+            .right(px(24.))
+            .bottom(px(44.))
+            .gap(px(10.))
+            .border_1()
+            .border_color(rgb(Color::Border))
+            .rounded(px(8.))
+            .bg(rgb(Color::Card))
+            .shadow_lg()
+            .p(px(9.))
+            .child(caption(text.clone()))
+            .children(self.chat.history_undo.clone().map(|restore| {
+                Button::new("undo-history-toast")
+                    .compact()
+                    .ghost()
+                    .label("Undo")
+                    .accessible()
+                    .disabled(self.chat.restoring)
+                    .on_click(cx.listener(move |v, _, w, cx| {
+                        if v.chat.history_undo.as_ref() == Some(&restore) {
+                            v.restore_history(restore.clone(), w, cx);
+                        }
+                    }))
+            }));
+        Some(
+            Description::new("history-toast", accesskit::Role::Status, text.clone())
+                .properties(|node| node.set_live(accesskit::Live::Polite))
+                .wrap(content),
+        )
     }
 }
 
@@ -323,14 +411,16 @@ impl WorkerReceipt {
         [
             (self.added.len(), "added"),
             (self.moved.len(), "moved"),
-            (self.changed.len(), "changed"),
-            (self.removed.len(), "removed"),
+            (self.changed.len() + self.removed.len(), "changed"),
         ]
         .into_iter()
         .filter(|(n, _)| *n > 0)
         .map(|(n, key)| format!("{n} {key}"))
         .collect::<Vec<_>>()
         .join(" · ")
+    }
+    pub(super) fn time_label(&self) -> String {
+        when(&self.settled_at)
     }
     pub(super) fn files(&self) -> impl Iterator<Item = (&Path, &'static str)> {
         self.added

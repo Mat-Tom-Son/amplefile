@@ -18,7 +18,7 @@ use std::{
 };
 
 mod work_view;
-pub use work_view::{ChatWork, WorkFile, WorkPlacement, WorkerChatActivity};
+pub use work_view::{ChatWork, ChatWorkState, WorkFile, WorkPlacement, WorkerChatActivity};
 
 const JOURNAL_COMPACT_BYTES: u64 = 8 * 1024 * 1024;
 
@@ -321,24 +321,75 @@ impl Graph {
         self.commit(Changes{records:vec![record],..Default::default()})
     }
 
-    pub(crate) fn chat_edges(&self, scopes:&[String])->(Vec<crate::child_chats::Edge>,Vec<Uuid>) {
-        let mut edges=vec![];
-        let mut native=vec![];
+    pub(crate) fn chat_edges(
+        &self,
+        scopes: &[String],
+    ) -> (Vec<crate::child_chats::Edge>, Vec<Uuid>) {
+        let mut edges = vec![];
+        let mut native = vec![];
         for record in self.records.values() {
-            let folder=record["owner"]["connectedFolderId"].as_str().unwrap_or("amplefile-agent");if !scopes.iter().any(|s|s==folder){continue}
-            native.extend(rows(record,"nativeChildTurns").filter_map(|v|v.as_str()?.parse::<Uuid>().ok()));
-            let Some(chat)=record["owner"]["conversationId"].as_str() else {continue};
-            let Some(origin)=chat.strip_prefix("chat-").and_then(|v|self.tasks.get(v)).and_then(|id|self.records.get(id)) else {continue};
+            let folder = record["owner"]["connectedFolderId"]
+                .as_str()
+                .unwrap_or("amplefile-agent");
+            if !scopes.iter().any(|s| s == folder) {
+                continue;
+            }
+            native.extend(
+                rows(record, "nativeChildTurns").filter_map(|v| v.as_str()?.parse::<Uuid>().ok()),
+            );
+            let Some(chat) = record["owner"]["conversationId"].as_str() else {
+                continue;
+            };
+            let Some(origin) = chat
+                .strip_prefix("chat-")
+                .and_then(|v| self.tasks.get(v))
+                .and_then(|id| self.records.get(id))
+            else {
+                continue;
+            };
             // delegate creates an independent Chat; thread.send later continues the same branch.
-            if origin["surface"]!="system" || origin["owner"]!=record["owner"] {continue}
-            let Some(parent)=origin["parentRequestId"].as_str().and_then(|id|self.records.get(id)) else {continue};
-            if parent["owner"]["connectedFolderId"]!=record["owner"]["connectedFolderId"] {continue}
-            let Some(parent_chat)=parent["owner"]["conversationId"].as_str().filter(|id|*id!=chat) else {continue};
-            let Some(task)=rows(record,"turns").last().and_then(|t|t["taskId"].as_str()) .and_then(|id|id.parse().ok()) else {continue};
-            let question=rows(record,"questionIds").filter_map(|q|self.questions.get(q.as_str()?)).any(|q|q["state"]=="open"&&q["respondent"]=="person");
-            edges.push(crate::child_chats::Edge{folder:folder.into(),parent:parent_chat.into(),chat:chat.into(),task,state:record["state"].as_str().unwrap_or("").into(),question});
+            if origin["surface"] != "system" || origin["owner"] != record["owner"] {
+                continue;
+            }
+            let Some(parent) = origin["parentRequestId"]
+                .as_str()
+                .and_then(|id| self.records.get(id))
+            else {
+                continue;
+            };
+            if parent["owner"]["connectedFolderId"] != record["owner"]["connectedFolderId"] {
+                continue;
+            }
+            let Some(parent_chat) = parent["owner"]["conversationId"]
+                .as_str()
+                .filter(|id| *id != chat)
+            else {
+                continue;
+            };
+            let Some(task) = rows(record, "turns")
+                .last()
+                .and_then(|t| t["taskId"].as_str())
+                .and_then(|id| id.parse().ok())
+            else {
+                continue;
+            };
+            let question = rows(record, "questionIds")
+                .filter_map(|q| self.questions.get(q.as_str()?))
+                .any(|q| q["state"] == "open" && q["respondent"] == "person");
+            let parent_task = origin["parentTaskId"]
+                .as_str()
+                .and_then(|id| id.parse().ok());
+            edges.push(crate::child_chats::Edge {
+                folder: folder.into(),
+                parent: parent_chat.into(),
+                parent_task,
+                chat: chat.into(),
+                task,
+                state: record["state"].as_str().unwrap_or("").into(),
+                question,
+            });
         }
-        (edges,native)
+        (edges, native)
     }
 
     pub fn list(&self, folder: Option<&str>) -> Vec<Value> {
@@ -352,18 +403,20 @@ impl Graph {
         out
     }
     pub fn open_person_questions(&self, folder: Option<&str>, chat: &str) -> Vec<Value> {
-        let mut visible: Vec<_> = self.questions.values().filter(|q| {
-            if q["state"] != "open" || q["respondent"] != "person" { return false; }
-            q["requestId"].as_str().and_then(|id| self.records.get(id)).is_some_and(|r| {
-                r["owner"]["conversationId"] == chat && r["owner"]["connectedFolderId"].as_str() == folder
-            })
-        }).map(|q| json!({"questionId":q["questionId"], "requestId":q["requestId"], "text":q["text"],
-                          "options":q["options"].as_array().cloned().unwrap_or_default(), "askedAt":q["askedAt"]}))
+        let mut visible: Vec<_> = self.records.values()
+            .filter(|r| r["owner"]["conversationId"] == chat
+                && r["owner"]["connectedFolderId"].as_str() == folder)
+            .flat_map(|r| self.waiting_questions(r))
+            .filter(|q| q["respondent"] == "person")
+            .map(|q| json!({"questionId":q["questionId"], "requestId":q["requestId"], "text":q["text"],
+                          "options":q["options"].as_array().cloned().unwrap_or_default(), "askedAt":q["askedAt"],
+                          "savedAnswer": if q["state"] == "answered" { q["answer"].as_str() } else { None }}))
           .collect();
         visible.sort_by(|a, b| {
             (a["askedAt"].as_str(), a["questionId"].as_str())
                 .cmp(&(b["askedAt"].as_str(), b["questionId"].as_str()))
         });
+        visible.truncate(4);
         visible
     }
 

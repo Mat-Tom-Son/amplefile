@@ -89,10 +89,22 @@ for line in sys.stdin:
             }}, {"type": "agent_settled"})
         else:
             if message.endswith(("@Research \ngather", "Review the saved activity")):
+                emit({"type": "message_update", "assistantMessageEvent": {"type": "thinking_start"}},
+                     {"type": "message_update", "assistantMessageEvent": {
+                         "type": "thinking_delta", "delta": "Check the outline before revising."}},
+                     {"type": "message_update", "assistantMessageEvent": {"type": "thinking_end"}})
+                Path("ideas.md").write_text("Workshop draft\n")
+                Path("notes.md").write_text("Published notes\n")
+                files = [f"extra-{i:02}.txt" for i in range(1, 7)]
+                for path in files:
+                    Path(path).write_text("Additional notes\n")
                 for index, (tool, extra) in enumerate([
                     ("read", {"args": {"path": "ideas.md"}}),
                     ("bash", {"args": {"command": "printf 'Read the Workshop notes' "}}),
-                    ("edit", {"result": {"details": {"diff": "- Draft\n+ Workshop draft"}}}),
+                    ("edit", {"args": {"path": "ideas.md"},
+                              "result": {"details": {"diff": "- Draft\n+ Workshop draft"}}}),
+                    ("write", {"args": {"path": "notes.md"}}),
+                    *(("write", {"args": {"path": path}}) for path in files),
                 ]):
                     for phase in ("start", "end"):
                         emit({"type": f"tool_execution_{phase}", "toolCallId": str(index),

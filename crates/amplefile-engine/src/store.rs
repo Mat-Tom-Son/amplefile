@@ -215,9 +215,16 @@ impl Store {
             );
             if role == "assistant" && kind.is_none() && !record.tools.is_empty() {
                 let trail=record.tools.iter().enumerate().map(|(index,tool)| {
-                    let mut row=serde_json::json!({"kind":"tool","text":tool.name,"toolName":tool.name,"phase":match tool.status.as_str(){"succeeded"=>"complete","failed"=>"error",other=>other},"order":index});
+                    let kind = if tool.name == "Thinking" { "thinking" } else { "tool" };
+                    let mut row=serde_json::json!({"kind":kind,"text":tool.name,"toolName":tool.name,"phase":match tool.status.as_str(){"succeeded"=>"complete","failed"=>"error",other=>other},"order":index});
                     if let Some(detail) = &tool.detail {
                         row["detail"] = detail.clone().into();
+                    }
+                    if !tool.paths.is_empty() {
+                        row["paths"] = serde_json::json!(tool.paths);
+                    }
+                    if let Some(duration) = tool.duration_ms {
+                        row["durationMs"] = duration.into();
                     }
                     if let Some(image)=&tool.image {row["image"]=serde_json::json!(image);}
                     row

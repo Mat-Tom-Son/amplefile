@@ -238,6 +238,7 @@ impl FileManager {
                     Button::new(gpui::SharedString::from(format!("recover-{message_id}")))
                         .compact()
                         .label(label)
+                        .accessible()
                         .on_click(cx.listener(move |v, _, w, cx| match action {
                             Action::Continue | Action::Retry => v.send_recovery(w, cx),
                             Action::Providers | Action::Models => {

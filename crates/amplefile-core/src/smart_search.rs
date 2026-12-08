@@ -25,7 +25,7 @@ mod progress;
 pub use progress::{IndexPhase, IndexProgress};
 const SCHEMA: &str = include_str!("index_schema.sql");
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SmartSearchStatus {
     pub enabled: bool,
@@ -41,6 +41,10 @@ pub struct SmartSearchStatus {
     // The desktop reads the live refresh lease. Public status records keep their existing shape.
     #[serde(skip)]
     pub indexing_now: bool,
+    #[serde(skip)]
+    pub attention: usize,
+    #[serde(skip)]
+    pub unread_files: usize,
     #[serde(skip)]
     pub progress: Option<IndexProgress>,
 }
@@ -267,6 +271,8 @@ fn status(scope: &Scope, state: &Path) -> io::Result<SmartSearchStatus> {
         chat_messages: None,
         pending: None,
         last_sync_at: None,
+        attention: 0,
+        unread_files: 0,
     };
     if result.enabled
         && let Some(db) = open_db(scope, state, false)?
@@ -280,6 +286,13 @@ fn status(scope: &Scope, state: &Path) -> io::Result<SmartSearchStatus> {
             )
             .map_err(sql)?,
         );
+        result.attention = count(
+            &db,
+            "SELECT count(*) FROM files WHERE status NOT IN ('indexed','pending')",
+        )
+        .map_err(sql)?;
+        result.unread_files =
+            count(&db, "SELECT count(*) FROM files WHERE status='pending'").map_err(sql)?;
         result.chunks = Some(count(&db, "SELECT count(*) FROM chunks").map_err(sql)?);
         result.chat_messages = Some(count(&db, "SELECT count(*) FROM chat_messages").map_err(sql)?);
         if semantic::ready()

@@ -5,10 +5,13 @@ ulimit -c 0
 export PANEL_SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 case "${1:-}" in
     history) stage=history-stage; export PANEL_TEST_ATSPI=1 ;;
-    worker) stage=worker-stage ;;
+    worker) stage=worker-stage; export PANEL_TEST_ATSPI=1 ;;
     customize) stage=customize-flow; export PANEL_TEST_ATSPI=1 PANEL_TEST_CHOOSER=1 ;;
     inspector) stage=inspector-stage; export PANEL_TEST_ATSPI=1 ;;
-    *) echo "Usage: bash $0 history|customize|inspector|worker" >&2; exit 2 ;;
+    announcements) stage=announce-stage; export PANEL_TEST_ATSPI=1 ;;
+    pictures) stage=picture-stage; export PANEL_TEST_ATSPI=1 ;;
+    search) stage=search-stage; export PANEL_TEST_ATSPI=1 ;;
+    *) echo "Usage: bash $0 history|customize|inspector|worker|announcements|pictures|search" >&2; exit 2 ;;
 esac
 
 base=$(mktemp -d "$PWD/target/panel-window.XXXXXX")

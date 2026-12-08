@@ -38,6 +38,7 @@ class Display:
         self.name = bind(xlib, "XFetchName", integer, pointer, window, C.POINTER(C.c_char_p))
         self.free = bind(xlib, "XFree", integer, pointer)
         self.set_focus = bind(xlib, "XSetInputFocus", integer, pointer, window, integer, window)
+        self.raise_window = bind(xlib, "XRaiseWindow", integer, pointer, window)
         self.sync = bind(xlib, "XSync", integer, pointer, integer)
         self.motion = bind(xtest, "XTestFakeMotionEvent", integer, pointer, integer, integer, integer, window)
         self.mouse = bind(xtest, "XTestFakeButtonEvent", integer, pointer, unsigned, integer, window)
@@ -45,13 +46,15 @@ class Display:
         self.symbol = bind(xlib, "XStringToKeysym", window, C.c_char_p)
         self.code = bind(xlib, "XKeysymToKeycode", C.c_ubyte, pointer, window)
 
-    def client(self, title, minimum=(1278, 798)):
+    def client(self, title, minimum=(1278, 798), exclude=None):
         parent, root, count = C.c_ulong(), C.c_ulong(), C.c_uint()
         children = C.POINTER(C.c_ulong)()
         self.tree(self.display, self.root, C.byref(root), C.byref(parent),
                   C.byref(children), C.byref(count))
         try:
             for client in reversed(children[:count.value]):
+                if client == exclude:
+                    continue
                 if title:
                     name = C.c_char_p()
                     self.name(self.display, client, C.byref(name))
@@ -72,6 +75,7 @@ class Display:
         return None
 
     def focus(self, client):
+        self.raise_window(self.display, client)
         self.set_focus(self.display, client, 1, 0)
         self.sync(self.display, 0)
 

@@ -1,0 +1,43 @@
+{
+  "finding": [
+    "FE-PANEL-068",
+    "FE-PANEL-083"
+  ],
+  "window": [
+    1280,
+    800
+  ],
+  "states": {
+    "navigation-open": {
+      "visible": [
+        "Last saved reply"
+      ],
+      "sha256": "83fc8003c51f8c1f679dc494fe356296011051d4b6053e7f782bfc789f38fab0"
+    },
+    "away-from-latest": {
+      "visible": [
+        "Latest"
+      ],
+      "sha256": "031c04a9511e72ab57c54e0f8bf901b2bf0487f2bfb9cea8f5a3fa8764e415bb"
+    },
+    "follow-latest": {
+      "visible": [
+        "Last saved reply"
+      ],
+      "sha256": "82fd54accf31d5e2bc02b9043fb1240bdc26609f1fdc3809b60f792487bff216"
+    },
+    "first-reply": {
+      "visible": [
+        "First saved reply"
+      ],
+      "sha256": "6994c8186c351114272493e582dab31be9d08a4781d1b00d82ad8c4cf9e497ac"
+    },
+    "keyboard-latest": {
+      "visible": [
+        "Last saved reply"
+      ],
+      "sha256": "178cb2d8313d61241f0e3bc862f401f72578a09b7770afc0636ee19c6fa74084"
+    }
+  },
+  "savedMessages": 2000
+}

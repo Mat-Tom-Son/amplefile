@@ -14,9 +14,9 @@ check_tree History
 input key Left
 capture inspector-info
 check_tree Info
-input click 79 336
+input click 79 351
 capture inspector-root
 check_tree root
-input click 74 166
+input click 74 170
 capture inspector-unconnected
 check_tree unconnected

@@ -2,25 +2,31 @@
 use super::*;
 use crate::appearance::theme::Color;
 use crate::controls::ControlFeedback;
+use gpui::SharedString;
 impl FileManager {
     fn tour_button(
         &self,
         step: Step,
         action: Command,
-        label: &'static str,
+        label: impl Into<SharedString>,
         primary: bool,
         cx: &Context<Self>,
-    ) -> gpui::Stateful<Div> {
+    ) -> gpui::AnyElement {
         let accent = appearance::accent_roles();
         let index = self
             .tour
             .controls(step)
             .iter()
             .position(|(a, _)| *a == action)
-            .unwrap_or(999);
-        let example = matches!(action, Command::Example | Command::Organize);
+            .unwrap_or_else(|| match action {
+                Command::Suggest(index) => 1000 + index,
+                _ => 999,
+            });
+        let example = matches!(action, Command::Suggest(_));
         let enabled = !example || self.tour.has_ready();
-        div()
+        let label = label.into();
+        let click = cx.listener(move |s, _, w, cx| s.tour_command(step, action, w, cx));
+        let control = div()
             .id(("tour-action", index))
             .px(px(11.))
             .h(px(28.))
@@ -45,10 +51,20 @@ impl FileManager {
             .when(self.tour.selected == index && self.tour.keyboard, |b| {
                 b.border_1().border_color(gpui::rgb(accent.focus))
             })
-            .child(label)
-            .when(enabled, |b| {
-                b.on_click(cx.listener(move |s, _, w, cx| s.tour_command(step, action, w, cx)))
-            })
+            .child(label.clone());
+        let accessible = crate::semantics::Description::new(
+            ("tour-action", index),
+            accesskit::Role::Button,
+            label.to_string(),
+        );
+        if enabled {
+            accessible.press(control, click).into_any_element()
+        } else {
+            accessible
+                .properties(|node| node.set_disabled())
+                .wrap(control)
+                .into_any_element()
+        }
     }
     pub fn tour_overlay(&self, w: &Window, cx: &Context<Self>) -> Option<AnyElement> {
         let step = self.visible_tour()?;
@@ -167,25 +183,18 @@ impl FileManager {
                     cx,
                 ));
             if self.tour.choosing {
-                for (i, (path, label, _)) in
-                    self.standard
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, (path, _, kind))| {
-                            matches!(*kind, "desktop" | "downloads" | "pictures")
-                                && !self.folders.iter().any(|f| f.root == *path)
-                        })
+                for (i, (path, label, _)) in self
+                    .standard
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, (path, _, _))| !self.folders.iter().any(|f| f.root == *path))
                 {
                     let p = path.clone();
                     choices = choices.child(
-                        div()
-                            .id(("tour-standard", i))
-                            .filled_feedback(crate::appearance::rgb(Color::Button))
-                            .rounded(px(5.))
-                            .px(px(8.))
-                            .py(px(4.))
-                            .text_size(px(13.))
-                            .child(label.clone())
+                        crate::controls::Button::new(("tour-standard", i))
+                            .compact()
+                            .label(label.clone())
+                            .accessible()
                             .on_click(
                                 cx.listener(move |s, _, w, cx| s.tour_folder(p.clone(), w, cx)),
                             ),
@@ -193,15 +202,15 @@ impl FileManager {
                 }
                 choices = choices.child(self.tour_button(
                     step,
-                    Command::NewFolder,
-                    "New Folder…",
+                    Command::Browse,
+                    "Choose a Folder…",
                     false,
                     cx,
                 ));
                 choices = choices.child(self.tour_button(
                     step,
-                    Command::Browse,
-                    "Choose a Folder…",
+                    Command::NewFolder,
+                    "New Folder…",
                     false,
                     cx,
                 ));
@@ -209,23 +218,24 @@ impl FileManager {
             content = content.child(choices);
         }
         if step == Message {
-            let mut options = div().flex().gap(px(6.)).mt(px(6.));
-            for (cmd, label) in [
-                (Command::Example, "What’s in here?"),
-                (Command::Organize, "Organize this folder"),
-            ] {
-                options = options.child(self.tour_button(step, cmd, label, false, cx));
+            let mut options = div().flex().flex_wrap().gap(px(6.)).mt(px(6.));
+            for (index, label) in self.tour.prompts.iter().cloned().enumerate() {
+                options = options.child(self.tour_button(
+                    step,
+                    Command::Suggest(index),
+                    label,
+                    false,
+                    cx,
+                ));
             }
             content = content.child(options);
         }
-        if let Some(problem) = self.tour.error.as_ref().or_else(|| {
-            if step == Connect {
-                self.error.as_ref()
-            } else {
-                None
-            }
-        }) {
-            content = content.child(div().text_size(px(12.)).child(problem.clone()));
+        let problem = self.tour.error.as_deref().or_else(|| {
+            (step == Connect && self.error.is_some())
+                .then_some("AmpleFile couldn’t connect this folder.")
+        });
+        if let Some(problem) = problem {
+            content = content.child(div().text_size(px(12.)).child(problem.to_owned()));
         }
         let mut footer = div()
             .flex()
@@ -238,7 +248,7 @@ impl FileManager {
             footer = footer.child(self.tour_button(
                 step,
                 Command::Advance,
-                self.tour.controls(step)[0].1,
+                self.tour.controls(step)[0].1.clone(),
                 true,
                 cx,
             ));

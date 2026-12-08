@@ -17,11 +17,14 @@ pub struct ChildChat {
     pub ended: Option<u64>,
     #[serde(default)]
     pub native: Option<(Uuid, String)>,
+    #[serde(default)]
+    pub parent_task: Option<Uuid>,
 }
 
 pub(crate) struct Edge {
     pub folder: String,
     pub parent: String,
+    pub parent_task: Option<Uuid>,
     pub chat: String,
     pub task: Uuid,
     pub state: String,
@@ -76,6 +79,7 @@ impl Engine {
             let row = ChildChat {
                 folder: edge.folder,
                 parent: edge.parent,
+                parent_task: edge.parent_task,
                 chat: edge.chat,
                 title,
                 harness: r.request.harness,

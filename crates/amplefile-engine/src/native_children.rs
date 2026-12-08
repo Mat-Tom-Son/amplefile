@@ -55,6 +55,7 @@ impl NativeChild {
             started: self.started,
             ended: self.ended.or(r.ended_at_ms),
             native: Some((r.request.id, self.id.clone())),
+            parent_task: Some(r.request.id),
         }
     }
     fn step(&mut self, id: &str, title: &str, text: &str) {
@@ -195,6 +196,24 @@ pub(crate) fn codex(nodes: &mut Vec<NativeChild>, root: &str, event: &Value) {
             n.provider_turn = p["turn"]["id"].as_str().map(str::to_owned);
             n.state("Working");
         } else if m == "item/completed" {
+            if item["type"] == "fileChange" {
+                let changes = item["changes"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|change| {
+                        change["diff"].as_str().or_else(|| change["path"].as_str())
+                    })
+                    .take(8)
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                n.step(
+                    item["id"].as_str().unwrap_or("last"),
+                    "File Change",
+                    &changes,
+                );
+                return;
+            }
             let (title, text) = match item["type"].as_str() {
                 Some("agentMessage") => ("Reply", item["text"].as_str()),
                 Some("commandExecution") => ("Command", item["command"].as_str()),
@@ -268,7 +287,21 @@ pub(crate) fn claude(nodes: &mut Vec<NativeChild>, message: &Value) {
                     "Reply",
                     part["text"].as_str().unwrap_or(""),
                 ),
-                Some("tool_use") => n.step(part["id"].as_str().unwrap_or("tool"), "Tool", name),
+                Some("tool_use") => {
+                    let (title, text) = match name {
+                        "Bash" => ("Command", part["input"]["command"].as_str()),
+                        "Edit" | "MultiEdit" | "Write" => {
+                            ("File Change", part["input"]["file_path"].as_str())
+                        }
+                        "Read" => ("Read", part["input"]["file_path"].as_str()),
+                        _ => ("Tool", Some(name)),
+                    };
+                    n.step(
+                        part["id"].as_str().unwrap_or("tool"),
+                        title,
+                        text.unwrap_or(name),
+                    );
+                }
                 _ => {}
             }
         }

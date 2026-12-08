@@ -1,0 +1,45 @@
+{
+  "finding": [
+    "FE-PANEL-129",
+    "FE-PANEL-134",
+    "FE-PANEL-135",
+    "FE-PANEL-136"
+  ],
+  "states": {
+    "create-refused": {
+      "visible": [
+        "AmpleFile couldn't make the folder"
+      ],
+      "sha256": "968bf6e17a2983ded93be1d98cb7270fc13d4c99620d6a6db36d65c91a5424e9"
+    },
+    "standard-folders": {
+      "visible": [
+        "Documents",
+        "Downloads",
+        "Choose a Folder",
+        "New Folder"
+      ],
+      "sha256": "c8042c4adad86dab4f490d649f0cd271faf758dbf42029ad4f615888fc252a4d"
+    },
+    "wait-for-open": {
+      "visible": [
+        "Double-click AmpleFile to open it"
+      ],
+      "sha256": "ae66b9fe36ffed7ecd77f7c28fcbbd21ff9743ccfa278990882deaf39108883c"
+    },
+    "wait-for-connect": {
+      "visible": [
+        "Click Connect This Folder in Info"
+      ],
+      "sha256": "8fc2063d8fa2a2a60790c6d206a64ec576d26f3593456ca02f2d5042a7816e09"
+    },
+    "setup-offer": {
+      "visible": [
+        "Set Up This Folder",
+        "Set Up for Me",
+        "No Thanks"
+      ],
+      "sha256": "120b505569276a4f243d00d4c8350b3e145baacdfd894fa37ab83f0ac90bb3d4"
+    }
+  }
+}

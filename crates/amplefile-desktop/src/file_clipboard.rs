@@ -1,5 +1,5 @@
-//! The file window shares one selection with other desktop applications.
-//! Text editors and chat continue to own their normal GPUI text clipboard.
+//! File and picture selections are shared with other desktop applications.
+//! Text controls use the GPUI text clipboard.
 use gpui::{App, Global, Task, Window};
 use std::{io, path::PathBuf};
 use uuid::Uuid;
@@ -103,6 +103,16 @@ mod platform {
         clip.consumed = None;
         Ok(())
     }
+    pub fn write_png(bytes: Vec<u8>, cx: &mut App) -> io::Result<()> {
+        let clip = cx.global_mut::<Clipboard>();
+        match clip.backend.as_ref().map_err(unavailable)?.as_ref() {
+            Backend::Wayland(w) => w.write_png(bytes)?,
+            Backend::X11(x) => x.write_png(bytes)?,
+        }
+        clip.own_cut = None;
+        clip.consumed = None;
+        Ok(())
+    }
     pub fn read(cx: &mut App) -> Task<io::Result<Selection>> {
         let clip = cx.global_mut::<Clipboard>();
         let backend = match &clip.backend {
@@ -195,6 +205,11 @@ mod platform {
     use url::Url;
     impl Global for Selection {}
     pub fn install(_: &Window, _: &mut App) {}
+    pub fn write_png(bytes: Vec<u8>, cx: &mut App) -> io::Result<()> {
+        let image = gpui::Image::from_bytes(gpui::ImageFormat::Png, bytes);
+        cx.write_to_clipboard(ClipboardItem::new_image(&image));
+        Ok(())
+    }
     pub fn write(paths: Vec<PathBuf>, cut: bool, cx: &mut App) -> io::Result<()> {
         let uris = paths
             .iter()
@@ -245,7 +260,7 @@ mod platform {
         Ok(())
     }
 }
-pub use platform::{cancel, consumed, install, read, write};
+pub use platform::{cancel, consumed, install, read, write, write_png};
 impl Selection {
     pub fn still_matches(&self, reviewed: &Self) -> bool {
         #[cfg(target_os = "linux")]

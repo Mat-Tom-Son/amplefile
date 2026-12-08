@@ -14,7 +14,99 @@ use gpui_component::{
 };
 use std::rc::Rc;
 
+#[path = "chat_announcement.rs"]
+pub(super) mod announcement;
+
 impl FileManager {
+    pub(crate) fn chat_harness_mark(&self) -> Option<impl IntoElement + use<>> {
+        use amplefile_engine::Harness::*;
+        let harness = self
+            .chat
+            .turns
+            .last()
+            .filter(|turn| !turn.status.is_terminal())
+            .map(|turn| turn.request.harness)
+            .or_else(|| self.chat.models.selected.as_ref().map(|choice| choice.id))
+            .or_else(|| self.chat.turns.last().map(|turn| turn.request.harness))
+            .or_else(|| {
+                let last = self
+                    .chat
+                    .messages
+                    .get(self.chat.transcript.latest_assistant?)?;
+                let provider = last
+                    .details
+                    .get("turnModel")
+                    .or_else(|| last.details.get("interruption"))?
+                    .get("provider")?
+                    .as_str()?;
+                amplefile_engine::Harness::ALL
+                    .into_iter()
+                    .find(|harness| harness.id() == provider)
+            })?;
+        let asset = match harness {
+            ClaudeCode => "harness-claude",
+            Codex => "harness-codex",
+            Antigravity => "harness-antigravity",
+            Copilot => "harness-copilot",
+            Pi => "harness-pi",
+        };
+        let mark = div()
+            .id("chat-harness")
+            .flex_shrink_0()
+            .child(icon(asset, 14., MUTED))
+            .tooltip(move |w, cx| Tooltip::new(harness.label()).build(w, cx));
+        Some(
+            Description::new(
+                "chat-harness-mark",
+                Role::Image,
+                format!("Runs on {}", harness.label()),
+            )
+            .wrap(mark),
+        )
+    }
+
+    pub(super) fn chat_notice(&self, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
+        let error = self.chat.error.as_ref()?;
+        let notice = row()
+            .justify_between()
+            .items_start()
+            .gap(px(8.))
+            .mx(px(12.))
+            .child(
+                caption(error.clone())
+                    .min_w_0()
+                    .text_color(rgb(Color::DangerText)),
+            )
+            .child(
+                Button::new("dismiss-chat-notice")
+                    .compact()
+                    .ghost()
+                    .label("Dismiss")
+                    .accessible()
+                    .on_click(cx.listener(|v, _, _, cx| {
+                        v.chat.error = None;
+                        v.chat.retry_error = None;
+                        cx.notify();
+                    })),
+            )
+            .when(
+                self.chat.retry_error.as_ref() == Some(error)
+                    && !self.chat.busy
+                    && self.chat.has_message,
+                |notice| {
+                    notice.child(
+                        Button::new("retry-chat-notice")
+                            .compact()
+                            .ghost()
+                            .label("Try Again")
+                            .accessible()
+                            .on_click(cx.listener(|v, _, w, cx| v.send(w, cx))),
+                    )
+                },
+            );
+        Some(Description::new("chat-notice", Role::Alert, error.clone()).wrap(notice))
+    }
+
     pub(super) fn transcript(
         &mut self,
         window: &mut Window,
@@ -114,32 +206,9 @@ impl FileManager {
             })
     }
 
-    fn transcript_announcement(&self) -> Option<impl IntoElement + use<>> {
-        let label = if !self.chat.questions.rows.is_empty()
-            || self
-                .chat
-                .turns
-                .iter()
-                .any(|turn| !turn.status.is_terminal() && turn.interaction.is_some())
-        {
-            "Worker has a question"
-        } else if self.chat.stopping {
-            "Stopping"
-        } else if self.chat.running().is_some() {
-            "Worker is working"
-        } else {
-            self.chat
-                .turns
-                .last()
-                .filter(|turn| self.chat.reply_notice == Some(turn.request.id))?;
-            if self.agent {
-                "The AmpleFile Agent replied."
-            } else {
-                "The Worker replied."
-            }
-        };
-        let node_id =
-            accessibility::id(("chat-announcement", &self.chat.id, self.chat.reply_notice));
+    fn transcript_announcement(&mut self) -> Option<impl IntoElement + use<>> {
+        let label = self.announcement_label()?;
+        let node_id = accessibility::id(("chat-announcement", &self.chat.id, self.chat.generation));
         Some(
             Description::new("chat-announcement", Role::Status, label)
                 .identified_by(node_id)
@@ -179,11 +248,14 @@ impl FileManager {
         let mut steered = false;
         let mut chips = None;
         let mut steps = None;
+        let mut file_message = None;
+        let mut landing = None;
+        let mut child_links = None;
         let latest = index + 1 == self.chat.transcript.message_count();
         let text = match line {
             Line::Work => {
                 return self
-                    .request_progress(cx)
+                    .request_progress(window, cx)
                     .map(|work| wrap.child(work).into_any_element())
                     .unwrap_or_else(|| div().into_any_element());
             }
@@ -219,6 +291,19 @@ impl FileManager {
                 steered = m.details.get("delivery").is_some_and(|v| v == "steer");
                 interruption = self.saved_interruption(m, latest, cx);
                 steps = self.saved_steps(m, cx);
+                if m.role == "assistant" {
+                    child_links = self
+                        .chat
+                        .transcript
+                        .saved_turn(i)
+                        .and_then(|turn| self.child_links(Some(turn), cx));
+                    file_message = Some(i);
+                    if self.chat.transcript.latest_assistant == Some(i)
+                        && !self.blocks_new_message()
+                    {
+                        landing = m.details.get("landing").and_then(Self::turn_summary);
+                    }
+                }
                 if m.role == "user" {
                     chips = self.portable_attachment_chips(m, cx);
                 }
@@ -257,6 +342,9 @@ impl FileManager {
             }
             Line::Reply(i) => {
                 let t = &self.chat.turns[i];
+                if t.tools.is_empty() {
+                    child_links = self.child_links(Some(t.request.id), cx);
+                }
                 (
                     t.assistant_message_id(),
                     false,
@@ -294,8 +382,10 @@ impl FileManager {
                     .into_any_element();
             }
             Line::Steps(i) => {
+                let turn = &self.chat.turns[i];
                 return wrap
-                    .children(self.live_steps(&self.chat.turns[i], cx))
+                    .children(self.live_steps(turn, cx))
+                    .children(self.child_links(Some(turn.request.id), cx))
                     .into_any_element();
             }
             Line::Picture(i, j) => {
@@ -307,13 +397,9 @@ impl FileManager {
                     .map(|picture| self.chat_picture(&id, picture, cx));
                 return wrap.children(picture).into_any_element();
             }
-            Line::Question => {
-                return wrap
-                    .children(self.interaction_form(window, cx))
-                    .into_any_element();
-            }
         };
         let (id, user, content, timestamp) = text;
+        let files = file_message.and_then(|index| self.reply_files(index, cx));
         let content: SharedString = content.into();
         let available = (column_width - 2. * inset).max(1.);
         let mut text_width = available - 4.;
@@ -364,6 +450,7 @@ impl FileManager {
             .when(user, |d| d.items_end())
             .children(chips)
             .children(steps)
+            .children(child_links)
             .when(!content.is_empty(), |message| {
                 message.child(
                     Description::new(
@@ -375,6 +462,8 @@ impl FileManager {
                 )
             })
             .children(interruption)
+            .children(files)
+            .children(landing)
             .when_some(timestamp.filter(|_| !content.is_empty()), |d, time| {
                 let copied = self.chat.copied_message.as_deref() == Some(id.as_str());
                 let message_id = id.clone();
@@ -386,6 +475,14 @@ impl FileManager {
                     } else {
                         "Copy Message"
                     })
+                    .accessible_as(
+                        Role::Button,
+                        if copied {
+                            "Copied Message"
+                        } else {
+                            "Copy Message"
+                        },
+                    )
                     .w(px(22.))
                     .h(px(20.))
                     .cursor_default()
@@ -440,6 +537,73 @@ impl FileManager {
                     .map(|image| self.chat_picture(&id, image, cx)),
             )
             .into_any_element()
+    }
+    fn turn_summary(landing: &serde_json::Value) -> Option<impl IntoElement + use<>> {
+        let summary = landing["summary"].as_str()?.trim();
+        if summary.is_empty() {
+            return None;
+        }
+        let card = column()
+            .gap(px(5.))
+            .rounded(px(8.))
+            .p(px(9.))
+            .bg(rgb(Color::Button))
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Turn Summary"),
+            )
+            .child(caption(summary.to_owned()))
+            .children(
+                landing["nextActions"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|action| action.as_str())
+                    .map(|action| caption(format!("•  {action}"))),
+            );
+        Some(Description::new("turn-summary", Role::Group, "Turn Summary").wrap(card))
+    }
+
+    fn follow_up_prompt(&self, cx: &Context<Self>) -> Option<Button> {
+        if self.agent
+            || self.chat.opening
+            || self.chat.unavailable
+            || self.blocks_new_message()
+            || self.chat.tab != PanelTab::Chat
+        {
+            return None;
+        }
+        let index = self.chat.transcript.latest_assistant?;
+        let prompt = self
+            .chat
+            .messages
+            .get(index)?
+            .details
+            .get("landing")?
+            .get("followUpPrompt")?
+            .as_str()?
+            .trim()
+            .to_owned();
+        if prompt.is_empty() {
+            return None;
+        }
+        Some(
+            Button::new("suggested-follow-up")
+                .compact()
+                .ghost()
+                .accessible_as(Role::Button, format!("Use suggested prompt: {prompt}"))
+                .tooltip(prompt.clone())
+                .child(caption(prompt.clone()).truncate())
+                .on_click(cx.listener(move |view, _, w, cx| {
+                    if !view.blocks_new_message() {
+                        view.chat.input.update(cx, |input, cx| {
+                            input.set_value(prompt.clone(), w, cx);
+                            input.focus(w, cx);
+                        });
+                    }
+                })),
+        )
     }
     pub(super) fn worker_chat_header(&self, cx: &Context<Self>) -> gpui::AnyElement {
         let title = self
@@ -519,7 +683,8 @@ impl FileManager {
                         );
                         crate::child_chats::chat_menu(menu, view.clone(), w, cx)
                     }),
-            );
+            )
+            .children(self.chat_harness_mark());
         header.into_any_element()
     }
     pub(super) fn composer(&self, footer: Div, window: &Window, cx: &Context<Self>) -> Div {
@@ -558,9 +723,18 @@ impl FileManager {
         } else {
             "Send Message"
         };
+        let tooltip = match label {
+            "Stopping" if cfg!(target_os = "macos") => "Stopping (⌘.)",
+            "Stop Worker" if cfg!(target_os = "macos") => "Stop Worker (⌘.)",
+            "Stop" if cfg!(target_os = "macos") => "Stop (⌘.)",
+            "Stopping" => "Stopping (Ctrl+.)",
+            "Stop Worker" => "Stop Worker (Ctrl+.)",
+            "Stop" => "Stop (Ctrl+.)",
+            _ => "Send Message (Return)",
+        };
         let command = icon_button(
             "send-stop",
-            label,
+            tooltip,
             if running { "stop" } else { "send" },
             running || can_send,
             enabled,
@@ -599,6 +773,7 @@ impl FileManager {
                         .child(gpui::deferred(menu).with_priority(1)),
                 )
             })
+            .children(self.follow_up_prompt(cx))
             .children(self.reference_chips(cx))
             .child(
                 row()

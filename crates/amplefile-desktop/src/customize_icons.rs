@@ -2,7 +2,7 @@ use super::*;
 use crate::appearance::theme::Color;
 use crate::connected_folder_icons::{self as catalog, Icon, PAGE_SIZE};
 use gpui::SharedString;
-use gpui_component::{Disableable as _, Selectable as _, h_flex, v_flex};
+use gpui_component::{Selectable as _, h_flex, v_flex};
 
 pub(super) struct Picker {
     pub search: Entity<InputState>,
@@ -101,6 +101,8 @@ impl Picker {
             grid = grid.child(
                 Button::new(SharedString::from(icon.name.clone()))
                     .size(px(32.))
+                    .accessible_as(accesskit::Role::Button, format!("Use {} Icon", icon.label))
+                    .accessible_properties(move |node| node.set_toggled(active.into()))
                     .tooltip(icon.label.clone())
                     .selected(active)
                     .disabled(view.busy)
@@ -119,7 +121,13 @@ impl Picker {
         v_flex()
             .gap(px(7.))
             .child(div().font_weight(FontWeight::SEMIBOLD).child("Icon"))
-            .child(Input::new(&self.search))
+            .child(crate::semantics::input(
+                "connected-folder-icon-search",
+                "Search Connected Folder icons",
+                &self.search,
+                cx,
+                Input::new(&self.search),
+            ))
             .child(
                 h_flex()
                     .flex_wrap()
@@ -128,6 +136,11 @@ impl Picker {
                         Button::new(SharedString::from(group.id.clone()))
                             .compact()
                             .label(group.label.clone())
+                            .accessible()
+                            .accessible_properties({
+                                let selected = group.id == self.group;
+                                move |node| node.set_toggled(selected.into())
+                            })
                             .selected(group.id == self.group)
                             .on_click(cx.listener(move |view, _, w, cx| {
                                 view.icon_picker.choose_group(&group.id, w, cx)
@@ -143,6 +156,7 @@ impl Picker {
                         .child(
                             Button::new("previous-icon-page")
                                 .label("‹")
+                                .accessible_as(accesskit::Role::Button, "Previous Icon Page")
                                 .tooltip("Previous Icon Page")
                                 .disabled(self.page == 0)
                                 .on_click(cx.listener(|view, _, _, cx| {
@@ -158,6 +172,7 @@ impl Picker {
                         .child(
                             Button::new("next-icon-page")
                                 .label("›")
+                                .accessible_as(accesskit::Role::Button, "Next Icon Page")
                                 .tooltip("Next Icon Page")
                                 .disabled(self.page + 1 >= self.pages())
                                 .on_click(cx.listener(|view, _, _, cx| {
