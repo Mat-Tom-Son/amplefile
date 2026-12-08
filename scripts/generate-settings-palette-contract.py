@@ -111,6 +111,17 @@ def fixture(repo):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference")
+    parser.add_argument("--check", action="store_true", help="verify the fixture without writing it")
     args = parser.parse_args()
     output = Path(__file__).resolve().parent.parent / FIXTURE
-    output.write_text(json.dumps(fixture(args.reference), indent=2) + "\n")
+    expected = (json.dumps(fixture(args.reference), indent=2) + "\n").encode("utf-8")
+    if args.check:
+        try:
+            actual = output.read_bytes()
+        except FileNotFoundError:
+            actual = None
+        if actual != expected:
+            parser.exit(1, f"{FIXTURE} differs from {TAG}. Regenerate with {Path(__file__).name}.\n")
+        print(f"Palette fixture matches {TAG}.")
+    else:
+        output.write_bytes(expected)

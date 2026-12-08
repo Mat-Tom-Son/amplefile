@@ -234,6 +234,9 @@ CSS cascade, sRGB mixes, and application palette grounds.
 python3 scripts/generate-settings-palette-contract.py /home/mat/Documents/Dev/amplefile
 ```
 
+Each Settings run checks the committed palette fixture against the tag.
+`--check` reports a stale or missing fixture without rewriting it.
+
 The device journey uses a private Settings portal. It checks the original
 Light and Dark surface fills with **Opaque Surfaces**, selected-row text
 and fill, GNOME button placement, High Contrast, and default font changes.
