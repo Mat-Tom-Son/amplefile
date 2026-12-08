@@ -153,6 +153,9 @@ fn find_executable(program: &Path) -> Option<PathBuf> {
 fn read_handler(id: String, path: PathBuf) -> Option<Handler> {
     let text = read_text(&path, 256 * 1024)?;
     let get = |key| setting(&text, ENTRY, key);
+    if get("Hidden") == Some("true") {
+        return None;
+    }
     let name = desktop_entry::name(&text, desktop_entry::locale().as_deref())?;
     if get("Type") != Some("Application")
         || (get("Exec").is_none() && get("DBusActivatable") != Some("true"))
