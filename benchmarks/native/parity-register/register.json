@@ -8557,8 +8557,13 @@
       },
       "closeWhen": "A steering message sent to a running Copilot turn reaches it.",
       "confidence": "likely",
-      "status": "open",
-      "slice": "BE-ENG"
+      "status": "invalid",
+      "slice": "BE-ENG",
+      "resolution": {
+        "merge": "",
+        "status": "invalid",
+        "note": "0.4.1's Copilot adapter disables interrupt/restart steering and refuses live steering, so the finding's acceptance check contradicts the release"
+      }
     },
     {
       "id": "BE-ENG-042",

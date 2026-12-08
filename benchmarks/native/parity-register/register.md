@@ -11,14 +11,14 @@ Audited 2026-12-08 against rebuild ffc0c1a0 dirty, by reading source only. Neith
 | FE-WIN | 0 | 1 | 24 | 45 | 70 |
 | FE-PANEL | 0 | 2 | 7 | 39 | 48 |
 | FE-SET | 0 | 3 | 18 | 28 | 49 |
-| BE-ENG | 0 | 3 | 20 | 14 | 37 |
+| BE-ENG | 0 | 3 | 19 | 14 | 36 |
 | BE-DOM | 0 | 3 | 38 | 54 | 95 |
 | BE-PLAT | 0 | 3 | 18 | 25 | 46 |
-| **All** | **0** | **15** | **125** | **205** | **345** |
+| **All** | **0** | **15** | **124** | **205** | **344** |
 
-Kinds: different 174, missing 111, rust-only 34, partial 24, doc 2.
+Kinds: different 173, missing 111, rust-only 34, partial 24, doc 2.
 
-**Progress:** 488 closed, 23 blocked and 2 withdrawn as invalid; see [Closed and blocked](#closed-and-blocked).
+**Progress:** 488 closed, 23 blocked and 3 withdrawn as invalid; see [Closed and blocked](#closed-and-blocked).
 
 15 findings are deferred by an owner decision; see [Deferred](#deferred).
 
@@ -100,7 +100,6 @@ Kinds: different 174, missing 111, rust-only 34, partial 24, doc 2.
 | BE-ENG-024 | Worker tool catalog | missing | amplefile_engine_background_wait is missing | The Engine's Chat tools include amplefile_engine_background_wait alongside orchestrator_capabilities, delegate_task, task_status, task_cancel, amplefile_engine_thread_read/send/wait, amplefile_engine_pending_request, tool_search and tool_call. | The catalog has every other Engine tool but not amplefile_engine_background_wait. | tools/list for a Worker turn includes amplefile_engine_background_wait and it waits on the turn's background work. |
 | BE-ENG-025 | Worker tool catalog | different | AmpleFile tool calls carry no amplefileCall identity, so retries are not deduplicated | Every AmpleFile tool requires an amplefileCall argument numbered from the turn's prefix ('Start amplefileCall at ...'). A call outside the running turn is refused ('This call does not belong to the running turn...'); a retry with the same number returns the original result, and a reused number with other arguments is refused. For collaboration tools that UUID is the receipt ID. | No amplefileCall property. The act's request id is derived from the JSON-RPC message id and the arguments, so a harness retry with a new message id makes a second act. The model cannot name the receipt in advance. | Repeating a chat_handoff call after a lost reply returns the first receipt instead of starting a second handoff. |
 | BE-ENG-029 | Instructions and context | missing | Workers are not taught to save lasting preferences to Worker instructions | 'Remember what lasts': when the person states a lasting preference, the Worker saves one line with 'connected-folders worker instructions --append' and says what it saved. | No such guidance, so Workers do not grow their own Worker instructions. | After 'from now on use metric units', a Worker appends that line to its Worker instructions. |
-| BE-ENG-041 | Stop and steering | different | Steering a Copilot turn is refused | Steering dispatches steer_active to the Engine for the running run, whichever harness runs it; it refuses only while the harness is starting or after the turn settled. | Live steering works only for Claude Code, Codex, Pi and Antigravity 1.5 or newer. Copilot gets 'This harness does not expose acknowledged live steering.' | A steering message sent to a running Copilot turn reaches it. |
 | BE-ENG-043 | Install and setup | different | Updating Claude Code opens a terminal | Claude Code updates go through the Engine's provider update, with Waiting, Working and Failed shown in Settings. | Unless an external installer handles it, Update for Claude Code opens a terminal running 'claude update'. | Updating Claude Code from Settings shows progress there, as in 0.4.1. |
 | BE-ENG-051 | Image generation | different | The AmpleFile Agent cannot save a picture to a path, and its pictures go to the Chat store | The AmpleFile Agent's tool has no image store. Its description says 'The result gives the picture's file; give a path to save it in the folder instead.' An unsaved picture goes to temporary space (tmpdir/amplefile-images/<uuid>), and a path saves the picture relative to the session's folder. | The agent and Workers share one description and the generated-images store. A path from a turn with no Connected Folder is refused: 'Save pictures into a Connected Folder through its Worker.' | The agent's generate_image matches 0.4.1 for description, storage and path saving. |
 | BE-ENG-059 | Computer Control | different | No shared screen is listed when application accessibility roots fail | If listing native roots throws and a shared screen exists, find_roots still returns the shared screen with 'Application accessibility roots are unavailable. The explicitly shared screen remains available as a visual target.' | The native find runs first and its error propagates through `?` before the shared-screen row is merged in. With AT-SPI unavailable, an unfiltered find_roots fails even while sharing is active. | With the AT-SPI bus unavailable and sharing active, an unfiltered find_roots returns the shared_screen root. |
@@ -889,6 +888,7 @@ Kinds: different 174, missing 111, rust-only 34, partial 24, doc 2.
 | FE-WIN-040 | P2 | No Add Files Here… | invalid |  | 0.4.1 never shows this item: itemMenuCapabilities and selectionMenuCapabilities always return attach:false and upload:false (web-local/src/components/file-manager/file-manager-menus.ts) |
 | FE-SET-020 | P2 | Settings → Search shows no indexing progress or time estimate | blocked | b76328ce | Blocked in the settings lane; see product-parity/settings/README.md |
 | FE-SET-159 | P2 | No interface zoom; text size tops out at 1.2× | blocked | a1b95bb4 | Whole-window text scaling across fixed-pixel and rem layouts |
+| BE-ENG-041 | P2 | Steering a Copilot turn is refused | invalid |  | 0.4.1's Copilot adapter disables interrupt/restart steering and refuses live steering, so the finding's acceptance check contradicts the release |
 | BE-PLAT-076 | P2 | A launch carrying --amplefile-cli-request is refused as a path instead of being answered | blocked | dfaec2d7 | Needs the released identity; blocked by the side-by-side decision |
 | BE-PLAT-088 | P2 | Open Folders with AmpleFile treats the 0.4.1 desktop entry as another app | blocked | dfaec2d7 | Needs the released identity; blocked by the side-by-side decision |
 | BE-PLAT-093 | P2 | Folders added to the sidebar (sidebar-folders.json) are not read | blocked | dfaec2d7 | Needs the released identity; blocked by the side-by-side decision |
