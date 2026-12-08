@@ -19,7 +19,7 @@ struct Profile {
 impl Profile {
     fn new() -> io::Result<Self> {
         let scratch = env::temp_dir().join(format!("amplefile-cli-test-{}", Uuid::new_v4()));
-        fs::create_dir(&scratch)?;
+        fs::DirBuilder::new().mode(0o700).create(&scratch)?;
         let profile = Self {
             state: scratch.join("state"),
             scratch,

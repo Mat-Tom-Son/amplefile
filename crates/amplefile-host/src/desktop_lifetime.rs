@@ -1,11 +1,11 @@
 //! The interactive app holds a shared profile lock for the life of its process.
 //! Unix releases it on crash. The Engine takes an exclusive lock to retire so
 //! that a replacement desktop either reattaches to work or starts a fresh host.
-use super::{Endpoint, Server, private_directory};
+use super::{Endpoint, Server, private_directory, state_directory};
 use std::{
     fs::{File, OpenOptions, TryLockError},
     io,
-    os::unix::{fs::OpenOptionsExt, net::UnixStream},
+    os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
     sync::{Arc, Condvar, Mutex, OnceLock, Weak, atomic::Ordering},
     thread,
@@ -15,7 +15,7 @@ use std::{
 static DESKTOP: OnceLock<(PathBuf, File)> = OnceLock::new();
 
 fn open_lock(root: &Path, create: bool) -> io::Result<File> {
-    let state = Endpoint::for_root(root)?.state;
+    let state = state_directory(root)?;
     if create {
         private_directory(&state)?;
     }
@@ -66,7 +66,7 @@ impl Background {
     }
 }
 
-pub(super) fn watch(owner: Weak<Server>, lease: &File, socket: &Path) -> io::Result<()> {
+pub(super) fn watch(owner: Weak<Server>, lease: &File, socket: &Endpoint) -> io::Result<()> {
     loop {
         match lease.try_lock() {
             Ok(()) => {}
@@ -114,7 +114,7 @@ pub(super) fn watch(owner: Weak<Server>, lease: &File, socket: &Path) -> io::Res
         if server.engine.retire_if_idle() {
             server.quitting.store(true, Ordering::Release);
             // The serve loop holds this same open file through teardown.
-            let _ = UnixStream::connect(socket);
+            let _ = socket.connect();
             return Ok(());
         }
         lease.unlock()?;

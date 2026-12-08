@@ -16,6 +16,7 @@ mod person_questions;
 pub use appearance::AppearanceAct;
 pub use chat_edit::{ChatEdit, desktop_chat_draft_path};
 pub use person_questions::PersonQuestion;
+mod endpoint;
 mod folder_act;
 pub use cli_input::ActText;
 pub use conversation::{ConversationAct, Selection};
@@ -47,13 +48,13 @@ pub use suggestions::FolderSuggestions;
 pub use wire::{ReceiptError, Surface};
 
 use amplefile_engine::{Engine, TurnRecord, TurnRequest};
+use endpoint::{Endpoint, private_directory, state_directory};
 use serde::de::DeserializeOwned;
-use sha2::{Digest, Sha256};
 use std::{
     fs, io,
     os::unix::{
-        fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt},
-        net::{UnixListener, UnixStream},
+        fs::{DirBuilderExt, OpenOptionsExt},
+        net::UnixStream,
         process::CommandExt,
     },
     path::{Path, PathBuf},
@@ -111,61 +112,12 @@ fn cli_transport_error(error: io::Error, timeout: Duration, receipt: Option<Uuid
     }
 }
 
-fn private_directory(path: &Path) -> io::Result<()> {
-    match fs::DirBuilder::new().mode(0o700).create(path) {
-        Ok(()) => {}
-        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-        Err(e) => return Err(e),
-    }
-    let meta = fs::symlink_metadata(path)?;
-    if !meta.is_dir() || meta.uid() != unsafe { libc::geteuid() } || meta.mode() & 0o077 != 0 {
-        return Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            format!(
-                "Engine state needs a private directory owned by this user: {}",
-                path.display()
-            ),
-        ));
-    }
-    Ok(())
-}
-
-struct Endpoint {
-    state: PathBuf,
-    socket: PathBuf,
-}
-impl Endpoint {
-    fn for_root(root: &Path) -> io::Result<Self> {
-        let root = root.canonicalize()?;
-        let hash = format!("{:x}", Sha256::digest(root.as_os_str().as_encoded_bytes()));
-        // Unix socket paths are limited to 104 bytes on macOS. The app profile
-        // and the person's home directory can each be much longer than that.
-        let sockets = PathBuf::from(format!("/tmp/amplefile-rust-{}", unsafe {
-            libc::geteuid()
-        }));
-        Ok(Self {
-            state: root.join("native-host"),
-            socket: sockets.join(format!("{}.sock", &hash[..40])),
-        })
-    }
-    fn token(&self, name: &str) -> io::Result<String> {
-        let token = fs::read_to_string(self.state.join(name))?;
-        if token.len() != 64 {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "Invalid Engine session",
-            ));
-        }
-        Ok(token)
-    }
-}
-
 #[derive(Clone)]
 pub struct HostClient {
     parent: Option<String>,
     receipt_warning: Option<fn()>,
     cli_timeout: Option<Duration>,
-    socket: PathBuf,
+    socket: Endpoint,
     token: String,
 }
 impl HostClient {
@@ -200,7 +152,7 @@ impl HostClient {
             ));
         }
         Ok(Self {
-            socket: Endpoint::for_root(root)?.socket,
+            socket: Endpoint::locate(&state_directory(root)?)?,
             token: token.to_owned(),
             parent: None,
             receipt_warning: None,
@@ -213,10 +165,17 @@ impl HostClient {
         Ok(client)
     }
     fn client_for(root: &Path, name: &str) -> io::Result<Self> {
-        let endpoint = Endpoint::for_root(root)?;
-        let token = endpoint.token(name)?;
+        let state = state_directory(root)?;
+        let endpoint = Endpoint::locate(&state)?;
+        let token = fs::read_to_string(state.join(name))?;
+        if token.len() != 64 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Invalid Engine session",
+            ));
+        }
         Ok(Self {
-            socket: endpoint.socket,
+            socket: endpoint,
             token,
             parent: None,
             receipt_warning: None,
@@ -280,7 +239,7 @@ impl HostClient {
         }
     }
     fn call<T: DeserializeOwned>(&self, command: Command) -> io::Result<T> {
-        let mut stream = UnixStream::connect(&self.socket)?;
+        let mut stream = self.socket.connect()?;
         if !matches!(
             &command,
             Command::WindowAction {
@@ -1048,9 +1007,8 @@ fn serve_with_owner(root: &Path, desktop_lease: Option<Arc<fs::File>>) -> io::Re
         .recursive(true)
         .mode(0o700)
         .create(root)?;
-    let endpoint = Endpoint::for_root(root)?;
-    private_directory(&endpoint.state)?;
-    private_directory(endpoint.socket.parent().unwrap())?;
+    let state = state_directory(root)?;
+    private_directory(&state)?;
     let lock = fs::OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -1058,20 +1016,14 @@ fn serve_with_owner(root: &Path, desktop_lease: Option<Arc<fs::File>>) -> io::Re
         .write(true)
         .custom_flags(libc::O_NOFOLLOW)
         .mode(0o600)
-        .open(endpoint.state.join("owner.lock"))?;
+        .open(state.join("owner.lock"))?;
     match lock.try_lock() {
         Ok(()) => {}
         Err(fs::TryLockError::WouldBlock) => return Ok(()),
         Err(fs::TryLockError::Error(e)) => return Err(e),
     }
-    if let Ok(meta) = fs::symlink_metadata(&endpoint.socket) {
-        if !meta.file_type().is_socket() {
-            return Err(io::Error::other("Engine socket path is occupied"));
-        }
-        fs::remove_file(&endpoint.socket)?;
-    }
-    let listener = UnixListener::bind(&endpoint.socket)?;
-    fs::set_permissions(&endpoint.socket, fs::Permissions::from_mode(0o600))?;
+    let (endpoint, listener) = Endpoint::listen(&state)?;
+    endpoint.publish(&state)?;
     amplefile_core::recover_folder_edits(root)?;
     amplefile_core::recover_archive_work(root)?;
     for item in amplefile_core::recover_pending_transfers(root)? {
@@ -1098,9 +1050,9 @@ fn serve_with_owner(root: &Path, desktop_lease: Option<Arc<fs::File>>) -> io::Re
     let receipts = cli_dir.join("receipts");
     private_directory(&receipts)?;
     let mut ledger = Ledger::open(&receipts)?;
-    ledger.import_prior(&endpoint.state)?;
-    let token = publish_token(&endpoint.state, "session")?;
-    let cli_token = publish_token(&endpoint.state, "cli-session")?;
+    ledger.import_prior(&state)?;
+    let token = publish_token(&state, "session")?;
+    let cli_token = publish_token(&state, "cli-session")?;
     let server = Arc::new(Server {
         chat_queues: Default::default(),
         file_operations: Default::default(),
@@ -1131,7 +1083,7 @@ fn serve_with_owner(root: &Path, desktop_lease: Option<Arc<fs::File>>) -> io::Re
         .spawn(move || owner.scheduler.run_retention(&owner))?;
     if let Some(lease) = desktop_lease.clone() {
         let owner = Arc::downgrade(&server);
-        let socket = endpoint.socket.clone();
+        let socket = endpoint.clone();
         thread::Builder::new()
             .name("amplefile-desktop-lifetime".into())
             .spawn(move || {
@@ -1152,12 +1104,12 @@ fn serve_with_owner(root: &Path, desktop_lease: Option<Arc<fs::File>>) -> io::Re
                     continue;
                 }
                 let owner = Arc::clone(&server);
-                let wake = endpoint.socket.clone();
+                let wake = endpoint.clone();
                 thread::spawn(move || {
                     let _ = owner.handle(stream);
                     owner.peers.fetch_sub(1, Ordering::AcqRel);
                     if owner.quitting.load(Ordering::Acquire) {
-                        let _ = UnixStream::connect(wake);
+                        let _ = wake.connect();
                     }
                 });
             }
@@ -1177,9 +1129,9 @@ fn serve_with_owner(root: &Path, desktop_lease: Option<Arc<fs::File>>) -> io::Re
     index.shutdown();
     server.automations.shutdown();
     server.engine.shutdown();
-    let _ = fs::remove_file(endpoint.state.join("session"));
-    let _ = fs::remove_file(endpoint.state.join("cli-session"));
-    let _ = fs::remove_file(endpoint.socket);
+    let _ = fs::remove_file(state.join("session"));
+    let _ = fs::remove_file(state.join("cli-session"));
+    endpoint.remove(&state);
     drop(server);
     drop(lock);
     drop(desktop_lease);

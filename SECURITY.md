@@ -16,12 +16,16 @@ AmpleFile is an early-stage project. Security fixes target the current public re
 ## Rust preview on Linux
 
 The GPUI process and Engine share machine-local state in the preview profile.
-The Engine accepts framed requests over a private Unix-domain socket. The
-desktop and CLI hold separate random session tokens in owner-only profile
-files. The CLI token is restricted to its command allowlist. Receipted acts
-validate selection, request identity and domain policy before effects. This
-IPC is same-user coordination. Processes with the same account's filesystem
-access can read the preview's state.
+The Engine accepts framed requests over a Unix-domain socket. On Linux, it
+binds inside a private `amplefile-native` directory under a valid
+`XDG_RUNTIME_DIR`, or in the preview profile's private `native-host`
+directory. The profile publishes the address for clients in the same session.
+On each connection the client opens the socket directory with owner and mode
+checks and verifies the socket peer's effective UID via `SO_PEERCRED` before
+sending a token or any request data. macOS uses `getpeereid`. Desktop, CLI, and
+per-turn harness requests still require their corresponding session tokens.
+These checks establish a local user boundary. Processes running under the
+same user account share access to that account's private files.
 
 The preview keeps image-provider keys under its own service in the system
 password store. Linux uses Secret Service, with a KWallet path on supported

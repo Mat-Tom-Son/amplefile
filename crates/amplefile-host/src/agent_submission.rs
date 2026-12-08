@@ -53,7 +53,7 @@ impl AgentSendReply {
 impl HostClient {
     pub fn submit_agent_draft(root: &Path, id: Uuid) -> io::Result<AgentSendReply> {
         let client = Self::client_for(root, "session")?;
-        let mut stream = UnixStream::connect(&client.socket)?;
+        let mut stream = client.socket.connect()?;
         stream.set_read_timeout(Some(Duration::from_secs(120)))?;
         stream.set_write_timeout(Some(Duration::from_millis(300)))?;
         // This small frame commits the handoff. No UI work waits for a reply
