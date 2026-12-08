@@ -1,0 +1,6413 @@
+{
+  "tag": "linux-0.4.1",
+  "groups": {
+    "shell": [
+      {
+        "text": "), adapted for inline rendering with simplified paths.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/IconCredits.tsx",
+            "line": 10
+          }
+        ]
+      },
+      {
+        "text": "{} days",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AmpleFileLimitsPane.tsx",
+            "line": 146
+          }
+        ]
+      },
+      {
+        "text": "{} days after a job ends",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AmpleFileLimitsPane.tsx",
+            "line": 155
+          }
+        ]
+      },
+      {
+        "text": "{} days unless you change it",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AmpleFileLimitsPane.tsx",
+            "line": 164
+          }
+        ]
+      },
+      {
+        "text": "{} GB",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AmpleFileLimitsPane.tsx",
+            "line": 105
+          }
+        ]
+      },
+      {
+        "text": "{} KB",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AmpleFileLimitsPane.tsx",
+            "line": 107
+          }
+        ]
+      },
+      {
+        "text": "{} lines or {}",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AmpleFileLimitsPane.tsx",
+            "line": 154
+          }
+        ]
+      },
+      {
+        "text": "{} MB",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AmpleFileLimitsPane.tsx",
+            "line": 106
+          }
+        ]
+      },
+      {
+        "text": "{}, the newest part",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AmpleFileLimitsPane.tsx",
+            "line": 153
+          }
+        ]
+      },
+      {
+        "text": "{}, up to {} items",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AmpleFileLimitsPane.tsx",
+            "line": 161
+          }
+        ]
+      },
+      {
+        "text": "A job's command",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AmpleFileLimitsPane.tsx",
+            "line": 152
+          }
+        ]
+      },
+      {
+        "text": "A question a Worker or the AmpleFile Agent asks",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AmpleFileLimitsPane.tsx",
+            "line": 142
+          }
+        ]
+      },
+      {
+        "text": "A result summary",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AmpleFileLimitsPane.tsx",
+            "line": 144
+          }
+        ]
+      },
+      {
+        "text": "About",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/DesktopSettingsModal.tsx",
+            "line": 163
+          }
+        ]
+      },
+      {
+        "text": "AI Models",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/DesktopSettingsModal.tsx",
+            "line": 154
+          }
+        ]
+      },
+      {
+        "text": "AI Providers",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/DesktopSettingsModal.tsx",
+            "line": 153
+          }
+        ]
+      },
+      {
+        "text": "An answer you give",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AmpleFileLimitsPane.tsx",
+            "line": 143
+          }
+        ]
+      },
+      {
+        "text": "Appearance",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/DesktopSettingsModal.tsx",
+            "line": 152
+          }
+        ]
+      },
+      {
+        "text": "Automation runs at once",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AmpleFileLimitsPane.tsx",
+            "line": 158
+          }
+        ]
+      },
+      {
+        "text": "Automations",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/DesktopSettingsModal.tsx",
+            "line": 157
+          },
+          {
+            "file": "web-local/src/ui-contract.ts",
+            "line": 60
+          }
+        ]
+      },
+      {
+        "text": "Background Jobs",
+        "locations": [
+          {
+            "file": "web-local/src/ui-contract.ts",
+            "line": 56
+          }
+        ]
+      },
+      {
+        "text": "Background jobs running on this computer",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AmpleFileLimitsPane.tsx",
+            "line": 151
+          }
+        ]
+      },
+      {
+        "text": "Brand names and marks belong to their respective owners; their use does not imply endorsement.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/IconCredits.tsx",
+            "line": 14
+          }
+        ]
+      },
+      {
+        "text": "Changing limits is disabled in the preview",
+        "locations": [
+          {
+            "file": "web-local/src/ui-contract.ts",
+            "line": 59
+          }
+        ]
+      },
+      {
+        "text": "Chat header marks come from T3 Code, Lobe Icons, GitHub Octicons, and Pi under the MIT License.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/IconCredits.tsx",
+            "line": 13
+          }
+        ]
+      },
+      {
+        "text": "Checking for updates is disabled in the preview",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/DesktopSettingsModal.tsx",
+            "line": 96
+          }
+        ]
+      },
+      {
+        "text": "Close Settings",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/DesktopSettingsModal.tsx",
+            "line": 191
+          }
+        ]
+      },
+      {
+        "text": "Closing the Window",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/DesktopSettingsModal.tsx",
+            "line": 169
+          }
+        ]
+      },
+      {
+        "text": "Command Line",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/DesktopSettingsModal.tsx",
+            "line": 158
+          }
+        ]
+      },
+      {
+        "text": "Computer Control",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/DesktopSettingsModal.tsx",
+            "line": 155
+          }
+        ]
+      },
+      {
+        "text": "Continuations",
+        "locations": [
+          {
+            "file": "web-local/src/ui-contract.ts",
+            "line": 54
+          }
+        ]
+      },
+      {
+        "text": "Continue requests when handed-out work or background jobs finish",
+        "locations": [
+          {
+            "file": "web-local/src/ui-contract.ts",
+            "line": 55
+          }
+        ]
+      },
+      {
+        "text": "Couldn’t read update status. {}",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/DesktopSettingsModal.tsx",
+            "line": 283
+          }
+        ]
+      },
+      {
+        "text": "Development",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/DesktopSettingsModal.tsx",
+            "line": 103
+          }
+        ]
+      },
+      {
+        "text": "File Manager",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/DesktopSettingsModal.tsx",
+            "line": 160
+          }
+        ]
+      },
+      {
+        "text": "File type and folder icons come from",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/IconCredits.tsx",
+            "line": 8
+          }
+        ]
+      },
+      {
+        "text": "h3",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AmpleFileLimitsPane.tsx",
+            "line": 138
+          }
+        ]
+      },
+      {
+        "text": "How long a job runs",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AmpleFileLimitsPane.tsx",
+            "line": 150
+          }
+        ]
+      },
+      {
+        "text": "Icon Credits",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/IconCredits.tsx",
+            "line": 5
+          }
+        ]
+      },
+      {
+        "text": "Keep AmpleFile Running",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/DesktopSettingsModal.tsx",
+            "line": 174
+          }
+        ]
+      },
+      {
+        "text": "Kept for",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AmpleFileLimitsPane.tsx",
+            "line": 146
+          },
+          {
+            "file": "web-local/src/components/modals/AmpleFileLimitsPane.tsx",
+            "line": 155
+          },
+          {
+            "file": "web-local/src/components/modals/AmpleFileLimitsPane.tsx",
+            "line": 164
+          }
+        ]
+      },
+      {
+        "text": "License",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/DesktopSettingsModal.tsx",
+            "line": 277
+          }
+        ]
+      },
+      {
+        "text": "Limits",
+        "locations": [
+          {
+            "file": "web-local/src/ui-contract.ts",
+            "line": 52
+          }
+        ]
+      },
+      {
+        "text": "Message a step sends",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AmpleFileLimitsPane.tsx",
+            "line": 159
+          }
+        ]
+      },
+      {
+        "text": "Message after filled-in details",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AmpleFileLimitsPane.tsx",
+            "line": 160
+          }
+        ]
+      },
+      {
+        "text": "Model spending for one request",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AmpleFileLimitsPane.tsx",
+            "line": 141
+          }
+        ]
+      },
+      {
+        "text": "No limit",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AmpleFileLimitsPane.tsx",
+            "line": 141
+          }
+        ]
+      },
+      {
+        "text": "No limit unless the job sets one",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AmpleFileLimitsPane.tsx",
+            "line": 150
+          }
+        ]
+      },
+      {
+        "text": "One filled-in detail",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AmpleFileLimitsPane.tsx",
+            "line": 161
+          }
+        ]
+      },
+      {
+        "text": "Open AmpleFile on your Mac to allow screen and keyboard access.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/DesktopSettingsModal.tsx",
+            "line": 239
+          }
+        ]
+      },
+      {
+        "text": "Open Recently Deleted",
+        "locations": [
+          {
+            "file": "web-local/src/ui-contract.ts",
+            "line": 62
+          }
+        ]
+      },
+      {
+        "text": "Output a Worker reads at once",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AmpleFileLimitsPane.tsx",
+            "line": 154
+          }
+        ]
+      },
+      {
+        "text": "Output kept for one job",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AmpleFileLimitsPane.tsx",
+            "line": 153
+          }
+        ]
+      },
+      {
+        "text": "Quit AmpleFile",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/DesktopSettingsModal.tsx",
+            "line": 177
+          }
+        ]
+      },
+      {
+        "text": "Reading update status…",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/DesktopSettingsModal.tsx",
+            "line": 284
+          }
+        ]
+      },
+      {
+        "text": "Recently Deleted",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/DesktopSettingsModal.tsx",
+            "line": 161
+          },
+          {
+            "file": "web-local/src/ui-contract.ts",
+            "line": 61
+          }
+        ]
+      },
+      {
+        "text": "Requests",
+        "locations": [
+          {
+            "file": "web-local/src/ui-contract.ts",
+            "line": 53
+          }
+        ]
+      },
+      {
+        "text": "Result Details",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AmpleFileLimitsPane.tsx",
+            "line": 145
+          }
+        ]
+      },
+      {
+        "text": "Saved",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/DesktopSettingsModal.tsx",
+            "line": 142
+          },
+          {
+            "file": "web-local/src/ui-contract.ts",
+            "line": 57
+          }
+        ]
+      },
+      {
+        "text": "Search",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/DesktopSettingsModal.tsx",
+            "line": 156
+          }
+        ]
+      },
+      {
+        "text": "Settings",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/DesktopSettingsModal.tsx",
+            "line": 189
+          }
+        ]
+      },
+      {
+        "text": "Settings sections",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/DesktopSettingsModal.tsx",
+            "line": 194
+          }
+        ]
+      },
+      {
+        "text": "Shortcut Keys",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/DesktopSettingsModal.tsx",
+            "line": 162
+          }
+        ]
+      },
+      {
+        "text": "These artwork licenses are separate from the MIT license for AmpleFile’s own code. The icons are provided without warranties under their respective licenses.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/IconCredits.tsx",
+            "line": 15
+          }
+        ]
+      },
+      {
+        "text": "This setting needs the AmpleFile app running.",
+        "locations": [
+          {
+            "file": "web-local/src/ui-contract.ts",
+            "line": 58
+          }
+        ]
+      },
+      {
+        "text": "Update Download",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/DesktopSettingsModal.tsx",
+            "line": 287
+          }
+        ]
+      },
+      {
+        "text": "Updates",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/DesktopSettingsModal.tsx",
+            "line": 279
+          }
+        ]
+      },
+      {
+        "text": "Updates require the desktop app.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/DesktopSettingsModal.tsx",
+            "line": 284
+          }
+        ]
+      },
+      {
+        "text": "Updating",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/DesktopSettingsModal.tsx",
+            "line": 170
+          }
+        ]
+      },
+      {
+        "text": "Version {}",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/DesktopSettingsModal.tsx",
+            "line": 274
+          }
+        ]
+      },
+      {
+        "text": "vscode-icons by Roberto Huertas and contributors",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/IconCredits.tsx",
+            "line": 9
+          }
+        ]
+      }
+    ],
+    "appearance": [
+      {
+        "text": "{} Preset",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 68
+          }
+        ]
+      },
+      {
+        "text": "{} px",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 94
+          }
+        ]
+      },
+      {
+        "text": "Accent",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 78
+          }
+        ]
+      },
+      {
+        "text": "Accent Hex Color",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 80
+          }
+        ]
+      },
+      {
+        "text": "Accent Source",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 79
+          }
+        ]
+      },
+      {
+        "text": "Accessibility",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 102
+          }
+        ]
+      },
+      {
+        "text": "App Font",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 86
+          },
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 93
+          }
+        ]
+      },
+      {
+        "text": "Apply",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 113
+          }
+        ]
+      },
+      {
+        "text": "Apply {}",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 113
+          }
+        ]
+      },
+      {
+        "text": "Choose Accent Color",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 80
+          }
+        ]
+      },
+      {
+        "text": "Choose an appearance preset smaller than 16 KB.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 40
+          }
+        ]
+      },
+      {
+        "text": "Code Font",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 99
+          }
+        ]
+      },
+      {
+        "text": "Color",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 75
+          }
+        ]
+      },
+      {
+        "text": "Color Mode",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 76
+          }
+        ]
+      },
+      {
+        "text": "Comfortable · 16 px",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 87
+          }
+        ]
+      },
+      {
+        "text": "Compact",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 88
+          }
+        ]
+      },
+      {
+        "text": "Compact · 14 px",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 87
+          }
+        ]
+      },
+      {
+        "text": "Connected Folders",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 139
+          }
+        ]
+      },
+      {
+        "text": "Consolas",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 99
+          }
+        ]
+      },
+      {
+        "text": "Contrast",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 103
+          }
+        ]
+      },
+      {
+        "text": "Conversations",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 92
+          }
+        ]
+      },
+      {
+        "text": "Custom Color",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 79
+          }
+        ]
+      },
+      {
+        "text": "Customize This Connected Folder",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 116
+          }
+        ]
+      },
+      {
+        "text": "Dark",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 76
+          }
+        ]
+      },
+      {
+        "text": "Date Modified",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 144
+          }
+        ]
+      },
+      {
+        "text": "Device Accent",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 79
+          }
+        ]
+      },
+      {
+        "text": "Device Setting",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 76
+          },
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 103
+          },
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 104
+          },
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 105
+          }
+        ]
+      },
+      {
+        "text": "Enabled by your device",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 103
+          },
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 104
+          },
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 105
+          }
+        ]
+      },
+      {
+        "text": "Export",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 113
+          }
+        ]
+      },
+      {
+        "text": "Export {}",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 113
+          }
+        ]
+      },
+      {
+        "text": "Focused",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 95
+          }
+        ]
+      },
+      {
+        "text": "Garden",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 141
+          }
+        ]
+      },
+      {
+        "text": "Higher Contrast",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 103
+          }
+        ]
+      },
+      {
+        "text": "Import",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 110
+          }
+        ]
+      },
+      {
+        "text": "Import Appearance Preset",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 111
+          }
+        ]
+      },
+      {
+        "text": "Importing…",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 110
+          }
+        ]
+      },
+      {
+        "text": "Interface",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 85
+          }
+        ]
+      },
+      {
+        "text": "Large · 18 px",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 87
+          }
+        ]
+      },
+      {
+        "text": "Light",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 76
+          }
+        ]
+      },
+      {
+        "text": "Line Spacing",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 96
+          }
+        ]
+      },
+      {
+        "text": "List Density",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 88
+          }
+        ]
+      },
+      {
+        "text": "Menlo",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 99
+          }
+        ]
+      },
+      {
+        "text": "Monday",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 147
+          }
+        ]
+      },
+      {
+        "text": "Motion",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 104
+          }
+        ]
+      },
+      {
+        "text": "Name",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 144
+          }
+        ]
+      },
+      {
+        "text": "Name this look",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 110
+          }
+        ]
+      },
+      {
+        "text": "Next steps.pdf",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 146
+          }
+        ]
+      },
+      {
+        "text": "Notes.md",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 145
+          }
+        ]
+      },
+      {
+        "text": "Opaque Surfaces",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 105
+          }
+        ]
+      },
+      {
+        "text": "Palette",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 77
+          }
+        ]
+      },
+      {
+        "text": "Plan a workshop for 12 people.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 150
+          }
+        ]
+      },
+      {
+        "text": "Preset Name",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 110
+          }
+        ]
+      },
+      {
+        "text": "Presets",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 60
+          }
+        ]
+      },
+      {
+        "text": "Preview",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 57
+          }
+        ]
+      },
+      {
+        "text": "Preview of folders, a selected file and a Chat",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 137
+          }
+        ]
+      },
+      {
+        "text": "Quiet",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 97
+          }
+        ]
+      },
+      {
+        "text": "Quotes",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 147
+          }
+        ]
+      },
+      {
+        "text": "Reading Font",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 93
+          }
+        ]
+      },
+      {
+        "text": "Reading Size",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 94
+          }
+        ]
+      },
+      {
+        "text": "Reading Width",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 95
+          }
+        ]
+      },
+      {
+        "text": "Reduce Motion",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 104
+          }
+        ]
+      },
+      {
+        "text": "Relaxed",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 96
+          }
+        ]
+      },
+      {
+        "text": "Remove",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 113
+          }
+        ]
+      },
+      {
+        "text": "Remove {}",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 113
+          }
+        ]
+      },
+      {
+        "text": "Reply",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 152
+          }
+        ]
+      },
+      {
+        "text": "Reset",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 57
+          }
+        ]
+      },
+      {
+        "text": "Save Preset",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 110
+          }
+        ]
+      },
+      {
+        "text": "Saved Presets",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 108
+          }
+        ]
+      },
+      {
+        "text": "Serif",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 93
+          }
+        ]
+      },
+      {
+        "text": "Show Every Step",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 98
+          }
+        ]
+      },
+      {
+        "text": "Show the Current Step Only",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 98
+          }
+        ]
+      },
+      {
+        "text": "Spacious",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 88
+          }
+        ]
+      },
+      {
+        "text": "Standard",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 88
+          },
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 95
+          },
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 96
+          }
+        ]
+      },
+      {
+        "text": "Standard · 15 px",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 87
+          }
+        ]
+      },
+      {
+        "text": "System Font",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 93
+          }
+        ]
+      },
+      {
+        "text": "System Monospace",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 99
+          }
+        ]
+      },
+      {
+        "text": "Text Size",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 87
+          }
+        ]
+      },
+      {
+        "text": "The preset could not be imported.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 46
+          }
+        ]
+      },
+      {
+        "text": "The preset could not be saved.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 33
+          }
+        ]
+      },
+      {
+        "text": "Tight",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 96
+          }
+        ]
+      },
+      {
+        "text": "Tinted",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 97
+          }
+        ]
+      },
+      {
+        "text": "Today at 9:41 AM",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 145
+          }
+        ]
+      },
+      {
+        "text": "Transparency",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 105
+          }
+        ]
+      },
+      {
+        "text": "Undo",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 57
+          }
+        ]
+      },
+      {
+        "text": "Use a color such as #397451.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 80
+          }
+        ]
+      },
+      {
+        "text": "Wide",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 95
+          }
+        ]
+      },
+      {
+        "text": "Worker Steps",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 98
+          }
+        ]
+      },
+      {
+        "text": "Workshop",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 140
+          }
+        ]
+      },
+      {
+        "text": "Yesterday",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 146
+          }
+        ]
+      },
+      {
+        "text": "Your Messages",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 97
+          }
+        ]
+      },
+      {
+        "text": "Your plan is ready. The workshop starts at 10 AM, with a break at noon.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AppearanceSettingsPane.tsx",
+            "line": 151
+          }
+        ]
+      }
+    ],
+    "providers": [
+      {
+        "text": "Add Key",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/AiProvidersPane.tsx",
+            "line": 162
+          }
+        ]
+      },
+      {
+        "text": "agent",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/AiProvidersPane.tsx",
+            "line": 130
+          }
+        ]
+      },
+      {
+        "text": "API Key",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/AiProvidersPane.tsx",
+            "line": 164
+          }
+        ]
+      },
+      {
+        "text": "API key removed",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/AiProvidersPane.tsx",
+            "line": 135
+          }
+        ]
+      },
+      {
+        "text": "API key saved",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/AiProvidersPane.tsx",
+            "line": 135
+          }
+        ]
+      },
+      {
+        "text": "API Key Saved",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/AiProvidersPane.tsx",
+            "line": 161
+          }
+        ]
+      },
+      {
+        "text": "Cancel",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/AiProvidersPane.tsx",
+            "line": 172
+          }
+        ]
+      },
+      {
+        "text": "Change Key",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/AiProvidersPane.tsx",
+            "line": 162
+          }
+        ]
+      },
+      {
+        "text": "Google",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/AiProvidersPane.tsx",
+            "line": 188
+          }
+        ]
+      },
+      {
+        "text": "Hide API Key",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/AiProvidersPane.tsx",
+            "line": 166
+          }
+        ]
+      },
+      {
+        "text": "Image keys changed in another window.",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/AiProvidersPane.tsx",
+            "line": 148
+          }
+        ]
+      },
+      {
+        "text": "Image Providers",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/AiProvidersPane.tsx",
+            "line": 151
+          }
+        ]
+      },
+      {
+        "text": "Loading Image Providers…",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/AiProvidersPane.tsx",
+            "line": 153
+          }
+        ]
+      },
+      {
+        "text": "Makes pictures with a {} API key.",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/AiProvidersPane.tsx",
+            "line": 160
+          }
+        ]
+      },
+      {
+        "text": "Makes pictures with a Google API key.",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/AiProvidersPane.tsx",
+            "line": 17
+          }
+        ]
+      },
+      {
+        "text": "Makes pictures with an OpenAI API key.",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/AiProvidersPane.tsx",
+            "line": 18
+          }
+        ]
+      },
+      {
+        "text": "New API Key",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/AiProvidersPane.tsx",
+            "line": 164
+          }
+        ]
+      },
+      {
+        "text": "Not Connected",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/AiProvidersPane.tsx",
+            "line": 161
+          }
+        ]
+      },
+      {
+        "text": "Optional. Codex makes pictures with your ChatGPT sign-in when it’s ready.",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/AiProvidersPane.tsx",
+            "line": 152
+          }
+        ]
+      },
+      {
+        "text": "Paste {} API key",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/AiProvidersPane.tsx",
+            "line": 165
+          }
+        ]
+      },
+      {
+        "text": "Reload",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/AiProvidersPane.tsx",
+            "line": 148
+          }
+        ]
+      },
+      {
+        "text": "Remove Key",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/AiProvidersPane.tsx",
+            "line": 170
+          }
+        ]
+      },
+      {
+        "text": "Removing…",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/AiProvidersPane.tsx",
+            "line": 170
+          }
+        ]
+      },
+      {
+        "text": "Save Key",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/AiProvidersPane.tsx",
+            "line": 173
+          }
+        ]
+      },
+      {
+        "text": "Saved API keys could not be read. Add your keys again.",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/AiProvidersPane.tsx",
+            "line": 145
+          }
+        ]
+      },
+      {
+        "text": "Saving…",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/AiProvidersPane.tsx",
+            "line": 173
+          }
+        ]
+      },
+      {
+        "text": "Show API Key",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/AiProvidersPane.tsx",
+            "line": 166
+          }
+        ]
+      }
+    ],
+    "models": [
+      {
+        "text": "AmpleFile Agent",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ModelDefaultsPane.tsx",
+            "line": 24
+          }
+        ]
+      },
+      {
+        "text": "Automatic is in use until the selected image model is available again.",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ModelDefaultsPane.tsx",
+            "line": 183
+          }
+        ]
+      },
+      {
+        "text": "Codex",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ModelDefaultsPane.tsx",
+            "line": 55
+          }
+        ]
+      },
+      {
+        "text": "Codex · ChatGPT sign-in",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ModelDefaultsPane.tsx",
+            "line": 55
+          }
+        ]
+      },
+      {
+        "text": "Connected Folders",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ModelDefaultsPane.tsx",
+            "line": 169
+          }
+        ]
+      },
+      {
+        "text": "Every Worker uses this unless its folder has its own.",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ModelDefaultsPane.tsx",
+            "line": 163
+          }
+        ]
+      },
+      {
+        "text": "Follows the Worker Model.",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ModelDefaultsPane.tsx",
+            "line": 143
+          }
+        ]
+      },
+      {
+        "text": "Google",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ModelDefaultsPane.tsx",
+            "line": 56
+          }
+        ]
+      },
+      {
+        "text": "Image Model",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ModelDefaultsPane.tsx",
+            "line": 175
+          }
+        ]
+      },
+      {
+        "text": "Image Model · {}",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ModelDefaultsPane.tsx",
+            "line": 179
+          }
+        ]
+      },
+      {
+        "text": "Loading Chat Models…",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ModelDefaultsPane.tsx",
+            "line": 174
+          }
+        ]
+      },
+      {
+        "text": "Loading Image Models…",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ModelDefaultsPane.tsx",
+            "line": 177
+          }
+        ]
+      },
+      {
+        "text": "Nano Banana 2 (Gemini 3.1 Flash Image)",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ModelDefaultsPane.tsx",
+            "line": 56
+          }
+        ]
+      },
+      {
+        "text": "No AI agent app is ready on this {}.",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ModelDefaultsPane.tsx",
+            "line": 181
+          }
+        ]
+      },
+      {
+        "text": "Open AI Providers",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ModelDefaultsPane.tsx",
+            "line": 185
+          }
+        ]
+      },
+      {
+        "text": "Pictures need Codex signed in, or an OpenAI or Google API key.",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ModelDefaultsPane.tsx",
+            "line": 184
+          }
+        ]
+      },
+      {
+        "text": "Use Default",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ModelDefaultsPane.tsx",
+            "line": 144
+          }
+        ]
+      },
+      {
+        "text": "Use the Worker Model for {}",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ModelDefaultsPane.tsx",
+            "line": 145
+          }
+        ]
+      },
+      {
+        "text": "Uses its own model.",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ModelDefaultsPane.tsx",
+            "line": 143
+          }
+        ]
+      },
+      {
+        "text": "Worker and AmpleFile Agent Models",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ModelDefaultsPane.tsx",
+            "line": 162
+          }
+        ]
+      },
+      {
+        "text": "Worker Model",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ModelDefaultsPane.tsx",
+            "line": 163
+          }
+        ]
+      }
+    ],
+    "computer": [
+      {
+        "text": "accessibility",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ComputerControlSetup.tsx",
+            "line": 14
+          }
+        ]
+      },
+      {
+        "text": "Accessibility",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ComputerControlSetup.tsx",
+            "line": 14
+          }
+        ]
+      },
+      {
+        "text": "Allow Computer Control",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ComputerControlSetup.tsx",
+            "line": 128
+          }
+        ]
+      },
+      {
+        "text": "Allowed",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ComputerControlSetup.tsx",
+            "line": 141
+          }
+        ]
+      },
+      {
+        "text": "AmpleFile Computer",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ComputerControlSetup.tsx",
+            "line": 134
+          }
+        ]
+      },
+      {
+        "text": "Asking macOS…",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ComputerControlSetup.tsx",
+            "line": 128
+          }
+        ]
+      },
+      {
+        "text": "Check",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ComputerControlSetup.tsx",
+            "line": 130
+          }
+        ]
+      },
+      {
+        "text": "Checking…",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ComputerControlSetup.tsx",
+            "line": 130
+          }
+        ]
+      },
+      {
+        "text": "Click and type",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ComputerControlSetup.tsx",
+            "line": 14
+          }
+        ]
+      },
+      {
+        "text": "Computer Control setup",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ComputerControlSetup.tsx",
+            "line": 124
+          }
+        ]
+      },
+      {
+        "text": "Helper",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ComputerControlSetup.tsx",
+            "line": 155
+          }
+        ]
+      },
+      {
+        "text": "In System Settings → Privacy &amp; Security, turn on",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ComputerControlSetup.tsx",
+            "line": 134
+          }
+        ]
+      },
+      {
+        "text": "Location",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ComputerControlSetup.tsx",
+            "line": 156
+          }
+        ]
+      },
+      {
+        "text": "macOS permissions for",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ComputerControlSetup.tsx",
+            "line": 134
+          }
+        ]
+      },
+      {
+        "text": "Open {} Settings",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ComputerControlSetup.tsx",
+            "line": 142
+          }
+        ]
+      },
+      {
+        "text": "Open Settings",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ComputerControlSetup.tsx",
+            "line": 142
+          }
+        ]
+      },
+      {
+        "text": "Permissions",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ComputerControlSetup.tsx",
+            "line": 135
+          }
+        ]
+      },
+      {
+        "text": "Reading Permissions…",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ComputerControlSetup.tsx",
+            "line": 125
+          }
+        ]
+      },
+      {
+        "text": "Restart Helper",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ComputerControlSetup.tsx",
+            "line": 159
+          }
+        ]
+      },
+      {
+        "text": "Restarting…",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ComputerControlSetup.tsx",
+            "line": 159
+          }
+        ]
+      },
+      {
+        "text": "Retry Restart",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ComputerControlSetup.tsx",
+            "line": 149
+          }
+        ]
+      },
+      {
+        "text": "Screen Recording",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ComputerControlSetup.tsx",
+            "line": 15
+          }
+        ]
+      },
+      {
+        "text": "screen-recording",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ComputerControlSetup.tsx",
+            "line": 15
+          }
+        ]
+      },
+      {
+        "text": "See the screen",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ComputerControlSetup.tsx",
+            "line": 15
+          }
+        ]
+      },
+      {
+        "text": "Technical Details",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ComputerControlSetup.tsx",
+            "line": 152
+          }
+        ]
+      },
+      {
+        "text": "The helper starts when your Worker first uses Computer Control.",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ComputerControlSetup.tsx",
+            "line": 158
+          }
+        ]
+      },
+      {
+        "text": "Unavailable",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ComputerControlSetup.tsx",
+            "line": 122
+          }
+        ]
+      },
+      {
+        "text": "Waiting for macOS permissions…",
+        "locations": [
+          {
+            "file": "web-local/src/components/panes/ComputerControlSetup.tsx",
+            "line": 146
+          }
+        ]
+      }
+    ],
+    "search": [
+      {
+        "text": ", on the graphics processor",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 162
+          }
+        ]
+      },
+      {
+        "text": ", on the processor",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 162
+          }
+        ]
+      },
+      {
+        "text": "{} {} being read when AmpleFile stopped",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 145
+          }
+        ]
+      },
+      {
+        "text": "{} {} ranked by words only",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 165
+          }
+        ]
+      },
+      {
+        "text": "{} {} waiting to be indexed, so results may be incomplete.",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 65
+          }
+        ]
+      },
+      {
+        "text": "{} Chat {} indexed",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 153
+          }
+        ]
+      },
+      {
+        "text": "{} couldn’t be read",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 130
+          }
+        ]
+      },
+      {
+        "text": "{} indexed only in part (too long, or with pages that could not be read)",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 148
+          }
+        ]
+      },
+      {
+        "text": "{} not downloaded",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 126
+          }
+        ]
+      },
+      {
+        "text": "{} not text",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 129
+          }
+        ]
+      },
+      {
+        "text": "{} of {}",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 395
+          }
+        ]
+      },
+      {
+        "text": "{} of {} {} indexed",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 172
+          }
+        ]
+      },
+      {
+        "text": "{} of a kind that can’t be read",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 128
+          }
+        ]
+      },
+      {
+        "text": "{} too large",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 127
+          }
+        ]
+      },
+      {
+        "text": "{} waiting to be indexed",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 125
+          }
+        ]
+      },
+      {
+        "text": "0 files indexed",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 171
+          }
+        ]
+      },
+      {
+        "text": "About {} Minutes Left",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 371
+          }
+        ]
+      },
+      {
+        "text": "About a Minute Left",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 371
+          }
+        ]
+      },
+      {
+        "text": "attention.",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 399
+          }
+        ]
+      },
+      {
+        "text": "Best Matches",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 90
+          }
+        ]
+      },
+      {
+        "text": "Changed since indexed",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 110
+          }
+        ]
+      },
+      {
+        "text": "Chat",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 96
+          }
+        ]
+      },
+      {
+        "text": "Checking for Changes",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 193
+          }
+        ]
+      },
+      {
+        "text": "Close in meaning, but not clearly a match.",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 111
+          }
+        ]
+      },
+      {
+        "text": "Couldn’t finish reading",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 326
+          }
+        ]
+      },
+      {
+        "text": "Couldn’t open this file",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 326
+          },
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 327
+          }
+        ]
+      },
+      {
+        "text": "Couldn’t read Search settings. {}",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/SearchSettingsPane.tsx",
+            "line": 33
+          }
+        ]
+      },
+      {
+        "text": "Couldn’t read this file",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 325
+          }
+        ]
+      },
+      {
+        "text": "Details",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 391
+          }
+        ]
+      },
+      {
+        "text": "Document Text",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 43
+          }
+        ]
+      },
+      {
+        "text": "Download to this computer",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 324
+          }
+        ]
+      },
+      {
+        "text": "file is",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 65
+          },
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 398
+          }
+        ]
+      },
+      {
+        "text": "file needs",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 399
+          }
+        ]
+      },
+      {
+        "text": "File type can’t be read",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 324
+          }
+        ]
+      },
+      {
+        "text": "file was",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 145
+          }
+        ]
+      },
+      {
+        "text": "files are",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 65
+          },
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 398
+          }
+        ]
+      },
+      {
+        "text": "files need",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 399
+          }
+        ]
+      },
+      {
+        "text": "files were",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 145
+          }
+        ]
+      },
+      {
+        "text": "Finds words in photos, screenshots, and scanned PDFs.",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 408
+          }
+        ]
+      },
+      {
+        "text": "Folder Changes Couldn’t Be Watched",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 202
+          }
+        ]
+      },
+      {
+        "text": "Getting Ready for Smart Search",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 195
+          }
+        ]
+      },
+      {
+        "text": "Hide Details",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 391
+          }
+        ]
+      },
+      {
+        "text": "Hide Files",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 399
+          }
+        ]
+      },
+      {
+        "text": "Holds only some of the words, or ones common here: not clearly a match.",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 111
+          }
+        ]
+      },
+      {
+        "text": "Index unavailable",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 167
+          }
+        ]
+      },
+      {
+        "text": "Index unavailable. Ranked results may be incomplete.",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 61
+          }
+        ]
+      },
+      {
+        "text": "Indexing…",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 167
+          },
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 171
+          }
+        ]
+      },
+      {
+        "text": "Indexing… {}",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 173
+          }
+        ]
+      },
+      {
+        "text": "Less Than a Minute Left",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 371
+          }
+        ]
+      },
+      {
+        "text": "lexical",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 111
+          }
+        ]
+      },
+      {
+        "text": "Line",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 36
+          }
+        ]
+      },
+      {
+        "text": "Lines",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 36
+          }
+        ]
+      },
+      {
+        "text": "Loading Smart Search…",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 362
+          }
+        ]
+      },
+      {
+        "text": "More Files",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 402
+          }
+        ]
+      },
+      {
+        "text": "Name and text search are available.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/SearchSettingsPane.tsx",
+            "line": 35
+          }
+        ]
+      },
+      {
+        "text": "Needs a password",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 325
+          }
+        ]
+      },
+      {
+        "text": "No files to index",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 171
+          }
+        ]
+      },
+      {
+        "text": "No readable text",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 325
+          }
+        ]
+      },
+      {
+        "text": "No text found",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 325
+          }
+        ]
+      },
+      {
+        "text": "Not every file is in the index, so results may be incomplete.",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 68
+          }
+        ]
+      },
+      {
+        "text": "Not indexed yet",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 62
+          },
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 167
+          }
+        ]
+      },
+      {
+        "text": "Nothing clearly matches. These are only possibly related.",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 91
+          }
+        ]
+      },
+      {
+        "text": "of",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 398
+          }
+        ]
+      },
+      {
+        "text": "Only part of this file is searchable",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 325
+          }
+        ]
+      },
+      {
+        "text": "Page {}",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 33
+          }
+        ]
+      },
+      {
+        "text": "Paragraph",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 37
+          }
+        ]
+      },
+      {
+        "text": "Paragraphs",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 37
+          }
+        ]
+      },
+      {
+        "text": "Part {}",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 38
+          }
+        ]
+      },
+      {
+        "text": "Pause",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 380
+          }
+        ]
+      },
+      {
+        "text": "Pause All",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/SearchSettingsPane.tsx",
+            "line": 104
+          }
+        ]
+      },
+      {
+        "text": "Paused",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 189
+          }
+        ]
+      },
+      {
+        "text": "Paused to Save Battery",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 188
+          }
+        ]
+      },
+      {
+        "text": "Possibly related",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 111
+          }
+        ]
+      },
+      {
+        "text": "Previous Files",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 401
+          }
+        ]
+      },
+      {
+        "text": "Ranked by words and meaning with the {}{}",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 162
+          }
+        ]
+      },
+      {
+        "text": "Ranked by words only",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 160
+          }
+        ]
+      },
+      {
+        "text": "Ranked by words only: {}",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 158
+          }
+        ]
+      },
+      {
+        "text": "Read Text in Pictures and Scans",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 408
+          }
+        ]
+      },
+      {
+        "text": "Reading Chats",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 194
+          }
+        ]
+      },
+      {
+        "text": "Reading Files",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 196
+          }
+        ]
+      },
+      {
+        "text": "Reading Folder Indexes…",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/SearchSettingsPane.tsx",
+            "line": 101
+          }
+        ]
+      },
+      {
+        "text": "Reading Search Settings…",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/SearchSettingsPane.tsx",
+            "line": 33
+          }
+        ]
+      },
+      {
+        "text": "Related",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 450
+          },
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 451
+          }
+        ]
+      },
+      {
+        "text": "Reopen AmpleFile to Read the Remaining Files",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 200
+          }
+        ]
+      },
+      {
+        "text": "Resume",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 379
+          }
+        ]
+      },
+      {
+        "text": "Resume All",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/SearchSettingsPane.tsx",
+            "line": 105
+          }
+        ]
+      },
+      {
+        "text": "Search Couldn’t Open",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 199
+          }
+        ]
+      },
+      {
+        "text": "Search Is Up to Date",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 203
+          }
+        ]
+      },
+      {
+        "text": "searchable.",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 398
+          }
+        ]
+      },
+      {
+        "text": "Sheet “{}”{}",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 35
+          }
+        ]
+      },
+      {
+        "text": "Show Files",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 399
+          }
+        ]
+      },
+      {
+        "text": "Slide {}",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 34
+          }
+        ]
+      },
+      {
+        "text": "Smart Search",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/SearchSettingsPane.tsx",
+            "line": 29
+          },
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 317
+          },
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 381
+          }
+        ]
+      },
+      {
+        "text": "Smart Search for This Folder",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 384
+          }
+        ]
+      },
+      {
+        "text": "Smart Search is getting ready. More results may appear.",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 60
+          }
+        ]
+      },
+      {
+        "text": "Smart Search is off for some folders.",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 53
+          }
+        ]
+      },
+      {
+        "text": "Smart Search is off for these folders.",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 53
+          }
+        ]
+      },
+      {
+        "text": "Smart Search Is Off for This Folder",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 187
+          }
+        ]
+      },
+      {
+        "text": "Smart Search status is unavailable in the preview.",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 362
+          }
+        ]
+      },
+      {
+        "text": "Smart Search status is unavailable.",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 274
+          }
+        ]
+      },
+      {
+        "text": "Smart Search: {}",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 312
+          }
+        ]
+      },
+      {
+        "text": "Some Files Are Waiting",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 201
+          }
+        ]
+      },
+      {
+        "text": "Some folders are not indexed yet, so results may be incomplete.",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 63
+          }
+        ]
+      },
+      {
+        "text": "Some items or their indexing rules couldn’t be read",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 149
+          }
+        ]
+      },
+      {
+        "text": "Some text can only be found by its exact words.",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 67
+          }
+        ]
+      },
+      {
+        "text": "Stop",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 404
+          }
+        ]
+      },
+      {
+        "text": "Technical Details",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 403
+          }
+        ]
+      },
+      {
+        "text": "Text in Picture",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 43
+          }
+        ]
+      },
+      {
+        "text": "The folder is larger than the index reads, so some files were not seen",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 150
+          }
+        ]
+      },
+      {
+        "text": "This file has changed since it was indexed. Open it to see what it says now.",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 110
+          }
+        ]
+      },
+      {
+        "text": "Too large to read",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 324
+          }
+        ]
+      },
+      {
+        "text": "Took too long to read",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 326
+          }
+        ]
+      },
+      {
+        "text": "Try Again",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 378
+          }
+        ]
+      },
+      {
+        "text": "Turn Off",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 404
+          }
+        ]
+      },
+      {
+        "text": "Turn On Smart Search",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 312
+          }
+        ]
+      },
+      {
+        "text": "Turn on Smart Search in a Connected Folder’s Info tab.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/SearchSettingsPane.tsx",
+            "line": 102
+          }
+        ]
+      },
+      {
+        "text": "Turning this off deletes this computer’s search indexes.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/SearchSettingsPane.tsx",
+            "line": 34
+          }
+        ]
+      },
+      {
+        "text": "Waiting for Another Folder to Finish",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 191
+          }
+        ]
+      },
+      {
+        "text": "Waiting for This Folder to Finish Another Task",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 190
+          }
+        ]
+      },
+      {
+        "text": "Waiting to Start",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConnectedFolderIndex.tsx",
+            "line": 198
+          }
+        ]
+      }
+    ],
+    "automations": [
+      {
+        "text": "· catches up after AmpleFile was closed",
+        "locations": [
+          {
+            "file": "src/shared/automation-presentation.ts",
+            "line": 52
+          }
+        ]
+      },
+      {
+        "text": "{} {} no longer available. Review the automation before turning it on again.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 195
+          }
+        ]
+      },
+      {
+        "text": "{} day{}",
+        "locations": [
+          {
+            "file": "src/shared/automation-presentation.ts",
+            "line": 60
+          }
+        ]
+      },
+      {
+        "text": "{} hour{}",
+        "locations": [
+          {
+            "file": "src/shared/automation-presentation.ts",
+            "line": 61
+          }
+        ]
+      },
+      {
+        "text": "{} minutes",
+        "locations": [
+          {
+            "file": "src/shared/automation-presentation.ts",
+            "line": 62
+          }
+        ]
+      },
+      {
+        "text": "{} New runs are unavailable.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 253
+          }
+        ]
+      },
+      {
+        "text": "{} Nothing will run until they are recovered.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 248
+          }
+        ]
+      },
+      {
+        "text": "{} on {} {} that changed {}",
+        "locations": [
+          {
+            "file": "src/shared/automation-presentation.ts",
+            "line": 40
+          }
+        ]
+      },
+      {
+        "text": "{} on {} new {} that arrived while an Automation was running",
+        "locations": [
+          {
+            "file": "src/shared/automation-presentation.ts",
+            "line": 45
+          }
+        ]
+      },
+      {
+        "text": "A referenced Connected Folder is no longer available. Review the automation before turning it on again.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 194
+          }
+        ]
+      },
+      {
+        "text": "All",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 299
+          }
+        ]
+      },
+      {
+        "text": "and its folders",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 182
+          }
+        ]
+      },
+      {
+        "text": "and subfolders",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 35
+          }
+        ]
+      },
+      {
+        "text": "Automation actions",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 408
+          }
+        ]
+      },
+      {
+        "text": "Automation deleted",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 474
+          }
+        ]
+      },
+      {
+        "text": "Automation Files",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 261
+          }
+        ]
+      },
+      {
+        "text": "Automation is already on",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 277
+          },
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 458
+          }
+        ]
+      },
+      {
+        "text": "Automation settings are available in the desktop app.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 507
+          }
+        ]
+      },
+      {
+        "text": "Automation turned off",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 445
+          }
+        ]
+      },
+      {
+        "text": "Automation turned on",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 277
+          },
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 458
+          }
+        ]
+      },
+      {
+        "text": "Automations",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 244
+          },
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 315
+          }
+        ]
+      },
+      {
+        "text": "Can't watch this folder",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 221
+          }
+        ]
+      },
+      {
+        "text": "Catches up after AmpleFile was closed: files added or changed while AmpleFile was closed, the computer was asleep, or this automation was off start one run when AmpleFile is back.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 43
+          }
+        ]
+      },
+      {
+        "text": "Catching up",
+        "locations": [
+          {
+            "file": "src/shared/automation-presentation.ts",
+            "line": 40
+          }
+        ]
+      },
+      {
+        "text": "Caught up",
+        "locations": [
+          {
+            "file": "src/shared/automation-presentation.ts",
+            "line": 40
+          }
+        ]
+      },
+      {
+        "text": "Changing automations is disabled in the preview",
+        "locations": [
+          {
+            "file": "web-local/src/ui-contract.ts",
+            "line": 102
+          }
+        ]
+      },
+      {
+        "text": "Chat",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 226
+          }
+        ]
+      },
+      {
+        "text": "Choose a Model",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 341
+          }
+        ]
+      },
+      {
+        "text": "Completed",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 189
+          }
+        ]
+      },
+      {
+        "text": "Connected Folder",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 298
+          }
+        ]
+      },
+      {
+        "text": "Copy Files",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 138
+          },
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 227
+          }
+        ]
+      },
+      {
+        "text": "Delete",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 478
+          }
+        ]
+      },
+      {
+        "text": "Delete “{}”?",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 470
+          }
+        ]
+      },
+      {
+        "text": "Delete Automation",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 470
+          }
+        ]
+      },
+      {
+        "text": "Deleting…",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 478
+          }
+        ]
+      },
+      {
+        "text": "Done",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 496
+          }
+        ]
+      },
+      {
+        "text": "Each Worker turn uses the permissions its Connected Folder has at that moment, not the permissions it had when this automation was turned on.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 115
+          }
+        ]
+      },
+      {
+        "text": "Edit with AmpleFile Agent",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 363
+          }
+        ]
+      },
+      {
+        "text": "Every {}",
+        "locations": [
+          {
+            "file": "src/shared/automation-presentation.ts",
+            "line": 55
+          }
+        ]
+      },
+      {
+        "text": "Failed",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 208
+          }
+        ]
+      },
+      {
+        "text": "Files created by {}{} · up to {} files / {}",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 185
+          }
+        ]
+      },
+      {
+        "text": "Followed up",
+        "locations": [
+          {
+            "file": "src/shared/automation-presentation.ts",
+            "line": 45
+          }
+        ]
+      },
+      {
+        "text": "Following up",
+        "locations": [
+          {
+            "file": "src/shared/automation-presentation.ts",
+            "line": 45
+          }
+        ]
+      },
+      {
+        "text": "Interrupted",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 210
+          }
+        ]
+      },
+      {
+        "text": "into",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 139
+          }
+        ]
+      },
+      {
+        "text": "Last catch-up:",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 52
+          }
+        ]
+      },
+      {
+        "text": "Last Run",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 62
+          }
+        ]
+      },
+      {
+        "text": "Loading Automation…",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 360
+          }
+        ]
+      },
+      {
+        "text": "Loading Automations…",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 246
+          }
+        ]
+      },
+      {
+        "text": "Manual only",
+        "locations": [
+          {
+            "file": "src/shared/automation-presentation.ts",
+            "line": 54
+          }
+        ]
+      },
+      {
+        "text": "matching {}",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 184
+          }
+        ]
+      },
+      {
+        "text": "Message AmpleFile Agent",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 145
+          },
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 228
+          }
+        ]
+      },
+      {
+        "text": "Missed",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 212
+          }
+        ]
+      },
+      {
+        "text": "New files that arrive during a run can start one follow-up run. AmpleFile skips edits and renames during a run and changes during sleep or restart.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 58
+          }
+        ]
+      },
+      {
+        "text": "New files that arrive during a run can start one follow-up run. Edits and renames during the run are skipped.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 57
+          }
+        ]
+      },
+      {
+        "text": "Newest shown",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 78
+          }
+        ]
+      },
+      {
+        "text": "Next",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 61
+          }
+        ]
+      },
+      {
+        "text": "Next {}",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 353
+          }
+        ]
+      },
+      {
+        "text": "No automations yet. To set one up, ask the AmpleFile Agent in the menu bar. Say what should happen, when, and in which Connected Folders.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 32
+          }
+        ]
+      },
+      {
+        "text": "No automations yet. To set one up, open View → AmpleFile Agent and ask it. Say what should happen, when, and in which Connected Folders.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 31
+          }
+        ]
+      },
+      {
+        "text": "No runs yet.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 81
+          }
+        ]
+      },
+      {
+        "text": "none yet",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 54
+          }
+        ]
+      },
+      {
+        "text": "Not Run Yet",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 189
+          }
+        ]
+      },
+      {
+        "text": "Not watching",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 222
+          }
+        ]
+      },
+      {
+        "text": "Off",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 494
+          }
+        ]
+      },
+      {
+        "text": "On",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 492
+          }
+        ]
+      },
+      {
+        "text": "Once · {}",
+        "locations": [
+          {
+            "file": "src/shared/automation-presentation.ts",
+            "line": 56
+          }
+        ]
+      },
+      {
+        "text": "Open Settings → Automations in the AmpleFile desktop app to manage runs. To create an Automation, ask the AmpleFile Agent.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 45
+          }
+        ]
+      },
+      {
+        "text": "Open the AmpleFile Agent to continue.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 199
+          }
+        ]
+      },
+      {
+        "text": "Partly Done",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 204
+          }
+        ]
+      },
+      {
+        "text": "Paused while an Automation runs",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 220
+          }
+        ]
+      },
+      {
+        "text": "Ready to Turn On",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 261
+          }
+        ]
+      },
+      {
+        "text": "Recent Runs",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 77
+          }
+        ]
+      },
+      {
+        "text": "Review the automation “{}” (id: {}). Its current trigger is: {}. Preserve it until I give a clear instruction to change it.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 197
+          }
+        ]
+      },
+      {
+        "text": "Run a Copy Now",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 422
+          }
+        ]
+      },
+      {
+        "text": "Run Requested",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 419
+          }
+        ]
+      },
+      {
+        "text": "Running",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 488
+          }
+        ]
+      },
+      {
+        "text": "Running now",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 349
+          }
+        ]
+      },
+      {
+        "text": "Skipped",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 211
+          }
+        ]
+      },
+      {
+        "text": "Some older run records could not be read.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 80
+          }
+        ]
+      },
+      {
+        "text": "Standing channel: whatever step {}'s turn writes is copied into {} on every run.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 109
+          }
+        ]
+      },
+      {
+        "text": "Started",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 206
+          }
+        ]
+      },
+      {
+        "text": "Starting",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 490
+          }
+        ]
+      },
+      {
+        "text": "Starting to watch",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 219
+          }
+        ]
+      },
+      {
+        "text": "Starting…",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 351
+          },
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 422
+          }
+        ]
+      },
+      {
+        "text": "Starts a new chat",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 145
+          }
+        ]
+      },
+      {
+        "text": "Steps",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 66
+          }
+        ]
+      },
+      {
+        "text": "Stop",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 435
+          }
+        ]
+      },
+      {
+        "text": "Stopped",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 209
+          }
+        ]
+      },
+      {
+        "text": "Stopping run",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 432
+          }
+        ]
+      },
+      {
+        "text": "Stopping…",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 435
+          }
+        ]
+      },
+      {
+        "text": "Succeeded",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 207
+          }
+        ]
+      },
+      {
+        "text": "Suspended",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 497
+          }
+        ]
+      },
+      {
+        "text": "This cannot be undone. Its run history will remain.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 470
+          }
+        ]
+      },
+      {
+        "text": "true",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 155
+          }
+        ]
+      },
+      {
+        "text": "Turn Off",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 448
+          }
+        ]
+      },
+      {
+        "text": "Turn On",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 280
+          },
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 461
+          }
+        ]
+      },
+      {
+        "text": "Turning Off…",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 448
+          }
+        ]
+      },
+      {
+        "text": "Turning On…",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 280
+          },
+          {
+            "file": "web-local/src/components/modals/AutomationsPane.tsx",
+            "line": 461
+          }
+        ]
+      },
+      {
+        "text": "Uses {} ({}) for this step",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 131
+          },
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 147
+          }
+        ]
+      },
+      {
+        "text": "Watched Folder",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 34
+          }
+        ]
+      },
+      {
+        "text": "Watching for changes",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 218
+          }
+        ]
+      },
+      {
+        "text": "When {}{} · wait {}s · {} minute cooldown",
+        "locations": [
+          {
+            "file": "src/shared/automation-presentation.ts",
+            "line": 51
+          }
+        ]
+      },
+      {
+        "text": "while AmpleFile was closed",
+        "locations": [
+          {
+            "file": "src/shared/automation-presentation.ts",
+            "line": 28
+          }
+        ]
+      },
+      {
+        "text": "while the computer was asleep",
+        "locations": [
+          {
+            "file": "src/shared/automation-presentation.ts",
+            "line": 30
+          }
+        ]
+      },
+      {
+        "text": "while the folder could not be watched",
+        "locations": [
+          {
+            "file": "src/shared/automation-presentation.ts",
+            "line": 34
+          }
+        ]
+      },
+      {
+        "text": "While This Automation Is On",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 106
+          }
+        ]
+      },
+      {
+        "text": "while this automation was off",
+        "locations": [
+          {
+            "file": "src/shared/automation-presentation.ts",
+            "line": 32
+          }
+        ]
+      },
+      {
+        "text": "Worker",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/AutomationDetails.tsx",
+            "line": 129
+          }
+        ]
+      }
+    ],
+    "commandLine": [
+      {
+        "text": "{} can use {} now.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/CommandLinePane.tsx",
+            "line": 109
+          }
+        ]
+      },
+      {
+        "text": "{} is in Terminal. Open a new window to use it.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/CommandLinePane.tsx",
+            "line": 93
+          }
+        ]
+      },
+      {
+        "text": "{} was removed from Terminal.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/CommandLinePane.tsx",
+            "line": 96
+          }
+        ]
+      },
+      {
+        "text": "Add Skill",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/CommandLinePane.tsx",
+            "line": 110
+          }
+        ]
+      },
+      {
+        "text": "Add to Terminal",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/CommandLinePane.tsx",
+            "line": 94
+          }
+        ]
+      },
+      {
+        "text": "Added",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/CommandLinePane.tsx",
+            "line": 91
+          }
+        ]
+      },
+      {
+        "text": "AI Agents",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/CommandLinePane.tsx",
+            "line": 101
+          }
+        ]
+      },
+      {
+        "text": "AmpleFile Skill",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/CommandLinePane.tsx",
+            "line": 116
+          }
+        ]
+      },
+      {
+        "text": "Any Other Agent",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/CommandLinePane.tsx",
+            "line": 116
+          }
+        ]
+      },
+      {
+        "text": "Changing this is disabled in the preview",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/CommandLinePane.tsx",
+            "line": 58
+          }
+        ]
+      },
+      {
+        "text": "Checking Command Line Setup…",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/CommandLinePane.tsx",
+            "line": 86
+          }
+        ]
+      },
+      {
+        "text": "Claude Code",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/CommandLinePane.tsx",
+            "line": 18
+          }
+        ]
+      },
+      {
+        "text": "Codex",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/CommandLinePane.tsx",
+            "line": 19
+          }
+        ]
+      },
+      {
+        "text": "Copy Skill",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/CommandLinePane.tsx",
+            "line": 118
+          }
+        ]
+      },
+      {
+        "text": "Copy the skill into the agent’s skills folder or instructions.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/CommandLinePane.tsx",
+            "line": 116
+          }
+        ]
+      },
+      {
+        "text": "Hide Skill",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/CommandLinePane.tsx",
+            "line": 117
+          }
+        ]
+      },
+      {
+        "text": "macOS asks for your password once.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/CommandLinePane.tsx",
+            "line": 90
+          }
+        ]
+      },
+      {
+        "text": "Not Installed",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/CommandLinePane.tsx",
+            "line": 107
+          }
+        ]
+      },
+      {
+        "text": "Open a new Terminal window to use it.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/CommandLinePane.tsx",
+            "line": 90
+          }
+        ]
+      },
+      {
+        "text": "Open Settings → Command Line in {} on your {} to add the command to Terminal.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/CommandLinePane.tsx",
+            "line": 84
+          }
+        ]
+      },
+      {
+        "text": "Points to Another Copy",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/CommandLinePane.tsx",
+            "line": 92
+          }
+        ]
+      },
+      {
+        "text": "Remove",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/CommandLinePane.tsx",
+            "line": 96
+          },
+          {
+            "file": "web-local/src/components/modals/CommandLinePane.tsx",
+            "line": 113
+          }
+        ]
+      },
+      {
+        "text": "Show Skill",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/CommandLinePane.tsx",
+            "line": 117
+          }
+        ]
+      },
+      {
+        "text": "Skill Added",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/CommandLinePane.tsx",
+            "line": 106
+          }
+        ]
+      },
+      {
+        "text": "Skill copied",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/CommandLinePane.tsx",
+            "line": 74
+          }
+        ]
+      },
+      {
+        "text": "Terminal",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/CommandLinePane.tsx",
+            "line": 88
+          }
+        ]
+      },
+      {
+        "text": "The {} skill was removed from {}.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/CommandLinePane.tsx",
+            "line": 113
+          }
+        ]
+      },
+      {
+        "text": "The skill file",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/CommandLinePane.tsx",
+            "line": 121
+          }
+        ]
+      },
+      {
+        "text": "Update Skill",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/CommandLinePane.tsx",
+            "line": 110
+          }
+        ]
+      },
+      {
+        "text": "Use This Copy",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/CommandLinePane.tsx",
+            "line": 94
+          }
+        ]
+      }
+    ],
+    "fileManager": [
+      {
+        "text": "AmpleFile couldn't read the file manager settings.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/FileManagerPane.tsx",
+            "line": 16
+          }
+        ]
+      },
+      {
+        "text": "AmpleFile is answering.{}",
+        "locations": [
+          {
+            "file": "src/shared/linux-file-manager-settings.ts",
+            "line": 76
+          }
+        ]
+      },
+      {
+        "text": "Checking",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/FileManagerPane.tsx",
+            "line": 49
+          },
+          {
+            "file": "web-local/src/components/modals/FileManagerPane.tsx",
+            "line": 115
+          }
+        ]
+      },
+      {
+        "text": "Choose Files in Other Apps",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/FileManagerPane.tsx",
+            "line": 46
+          }
+        ]
+      },
+      {
+        "text": "File Manager",
+        "locations": [
+          {
+            "file": "src/shared/linux-file-manager-settings.ts",
+            "line": 59
+          }
+        ]
+      },
+      {
+        "text": "Folders open with {} now.",
+        "locations": [
+          {
+            "file": "src/shared/linux-file-manager-settings.ts",
+            "line": 93
+          }
+        ]
+      },
+      {
+        "text": "Folders you open from the desktop and other apps open in AmpleFile.",
+        "locations": [
+          {
+            "file": "src/shared/linux-file-manager-settings.ts",
+            "line": 67
+          }
+        ]
+      },
+      {
+        "text": "Let other apps use AmpleFile as your file manager. Each choice changes only your own settings and turns off here.",
+        "locations": [
+          {
+            "file": "src/shared/linux-file-manager-settings.ts",
+            "line": 60
+          }
+        ]
+      },
+      {
+        "text": "No app is set to open folders now.",
+        "locations": [
+          {
+            "file": "src/shared/linux-file-manager-settings.ts",
+            "line": 93
+          }
+        ]
+      },
+      {
+        "text": "Off",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/FileManagerPane.tsx",
+            "line": 49
+          },
+          {
+            "file": "web-local/src/components/modals/FileManagerPane.tsx",
+            "line": 115
+          }
+        ]
+      },
+      {
+        "text": "Off: {} shows them.",
+        "locations": [
+          {
+            "file": "src/shared/linux-file-manager-settings.ts",
+            "line": 84
+          }
+        ]
+      },
+      {
+        "text": "Off.",
+        "locations": [
+          {
+            "file": "src/shared/linux-file-manager-settings.ts",
+            "line": 84
+          }
+        ]
+      },
+      {
+        "text": "On",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/FileManagerPane.tsx",
+            "line": 49
+          },
+          {
+            "file": "web-local/src/components/modals/FileManagerPane.tsx",
+            "line": 115
+          }
+        ]
+      },
+      {
+        "text": "Open Folders with AmpleFile",
+        "locations": [
+          {
+            "file": "src/shared/linux-file-manager-settings.ts",
+            "line": 66
+          }
+        ]
+      },
+      {
+        "text": "Other Apps",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/FileManagerPane.tsx",
+            "line": 101
+          }
+        ]
+      },
+      {
+        "text": "Show Files from Other Apps",
+        "locations": [
+          {
+            "file": "src/shared/linux-file-manager-settings.ts",
+            "line": 62
+          }
+        ]
+      },
+      {
+        "text": "Turn Off",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/FileManagerPane.tsx",
+            "line": 50
+          },
+          {
+            "file": "web-local/src/components/modals/FileManagerPane.tsx",
+            "line": 124
+          }
+        ]
+      },
+      {
+        "text": "Turn On",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/FileManagerPane.tsx",
+            "line": 50
+          },
+          {
+            "file": "web-local/src/components/modals/FileManagerPane.tsx",
+            "line": 124
+          }
+        ]
+      },
+      {
+        "text": "Turning this off gives folders back to {}.",
+        "locations": [
+          {
+            "file": "src/shared/linux-file-manager-settings.ts",
+            "line": 91
+          }
+        ]
+      },
+      {
+        "text": "Turning this off gives them back to {}.",
+        "locations": [
+          {
+            "file": "src/shared/linux-file-manager-settings.ts",
+            "line": 73
+          }
+        ]
+      },
+      {
+        "text": "Use AmpleFile for Open File, Select Folder, and Save As in apps that use the desktop picker.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/FileManagerPane.tsx",
+            "line": 47
+          }
+        ]
+      },
+      {
+        "text": "When an app, such as your browser's downloads list, asks to show a file in its folder, AmpleFile opens the folder with the file selected, starting if it isn't running.",
+        "locations": [
+          {
+            "file": "src/shared/linux-file-manager-settings.ts",
+            "line": 63
+          }
+        ]
+      },
+      {
+        "text": "Your choice takes effect at your next sign-in.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/FileManagerPane.tsx",
+            "line": 40
+          }
+        ]
+      }
+    ],
+    "recentlyDeleted": [
+      {
+        "text": ", and {} more",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/RecentlyDeletedPane.tsx",
+            "line": 61
+          }
+        ]
+      },
+      {
+        "text": "· Kept until {}",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/RecentlyDeletedPane.tsx",
+            "line": 185
+          }
+        ]
+      },
+      {
+        "text": "{} from {}",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/RecentlyDeletedPane.tsx",
+            "line": 54
+          }
+        ]
+      },
+      {
+        "text": "{} GB",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/RecentlyDeletedPane.tsx",
+            "line": 47
+          }
+        ]
+      },
+      {
+        "text": "{} is back",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/RecentlyDeletedPane.tsx",
+            "line": 110
+          }
+        ]
+      },
+      {
+        "text": "{} is gone",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/RecentlyDeletedPane.tsx",
+            "line": 123
+          }
+        ]
+      },
+      {
+        "text": "a link",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/RecentlyDeletedPane.tsx",
+            "line": 40
+          }
+        ]
+      },
+      {
+        "text": "at least",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/RecentlyDeletedPane.tsx",
+            "line": 48
+          }
+        ]
+      },
+      {
+        "text": "Changing Recently Deleted is disabled in the preview",
+        "locations": [
+          {
+            "file": "web-local/src/ui-contract.ts",
+            "line": 21
+          }
+        ]
+      },
+      {
+        "text": "Chat",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/RecentlyDeletedPane.tsx",
+            "line": 53
+          }
+        ]
+      },
+      {
+        "text": "Choose between 1 and 365 days.",
+        "locations": [
+          {
+            "file": "web-local/src/ui-contract.ts",
+            "line": 17
+          }
+        ]
+      },
+      {
+        "text": "Connected Folder",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/RecentlyDeletedPane.tsx",
+            "line": 34
+          }
+        ]
+      },
+      {
+        "text": "days",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/RecentlyDeletedPane.tsx",
+            "line": 156
+          }
+        ]
+      },
+      {
+        "text": "Delete “{}” for Good?",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/RecentlyDeletedPane.tsx",
+            "line": 116
+          }
+        ]
+      },
+      {
+        "text": "Delete Now",
+        "locations": [
+          {
+            "file": "web-local/src/ui-contract.ts",
+            "line": 11
+          }
+        ]
+      },
+      {
+        "text": "Deleted {}{}",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/RecentlyDeletedPane.tsx",
+            "line": 184
+          }
+        ]
+      },
+      {
+        "text": "File",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/RecentlyDeletedPane.tsx",
+            "line": 32
+          }
+        ]
+      },
+      {
+        "text": "Folder",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/RecentlyDeletedPane.tsx",
+            "line": 33
+          }
+        ]
+      },
+      {
+        "text": "Held: AmpleFile could not read all of it. Cannot be deleted here.",
+        "locations": [
+          {
+            "file": "web-local/src/ui-contract.ts",
+            "line": 19
+          }
+        ]
+      },
+      {
+        "text": "History could not keep a copy of {} file{}: {}{}.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/RecentlyDeletedPane.tsx",
+            "line": 62
+          }
+        ]
+      },
+      {
+        "text": "Keep Deleted Items",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/RecentlyDeletedPane.tsx",
+            "line": 146
+          }
+        ]
+      },
+      {
+        "text": "kept out of History",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/RecentlyDeletedPane.tsx",
+            "line": 41
+          }
+        ]
+      },
+      {
+        "text": "Loading Deleted Items…",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/RecentlyDeletedPane.tsx",
+            "line": 173
+          }
+        ]
+      },
+      {
+        "text": "No recently deleted items.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/RecentlyDeletedPane.tsx",
+            "line": 174
+          }
+        ]
+      },
+      {
+        "text": "not downloaded",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/RecentlyDeletedPane.tsx",
+            "line": 42
+          }
+        ]
+      },
+      {
+        "text": "Recently Deleted",
+        "locations": [
+          {
+            "file": "web-local/src/ui-contract.ts",
+            "line": 9
+          }
+        ]
+      },
+      {
+        "text": "Restore",
+        "locations": [
+          {
+            "file": "web-local/src/ui-contract.ts",
+            "line": 10
+          }
+        ]
+      },
+      {
+        "text": "Save",
+        "locations": [
+          {
+            "file": "web-local/src/ui-contract.ts",
+            "line": 15
+          }
+        ]
+      },
+      {
+        "text": "Saved",
+        "locations": [
+          {
+            "file": "web-local/src/ui-contract.ts",
+            "line": 16
+          }
+        ]
+      },
+      {
+        "text": "Some items could not be read.",
+        "locations": [
+          {
+            "file": "web-local/src/ui-contract.ts",
+            "line": 20
+          }
+        ]
+      },
+      {
+        "text": "This permanently removes the item from Recently Deleted. This cannot be undone.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/RecentlyDeletedPane.tsx",
+            "line": 117
+          }
+        ]
+      },
+      {
+        "text": "too large",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/RecentlyDeletedPane.tsx",
+            "line": 38
+          }
+        ]
+      }
+    ],
+    "shortcutKeys": [
+      {
+        "text": "Add the next item to the selection.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 26
+          }
+        ]
+      },
+      {
+        "text": "Alt",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 42
+          },
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 99
+          }
+        ]
+      },
+      {
+        "text": "AmpleFile",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 96
+          }
+        ]
+      },
+      {
+        "text": "Arrow down",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 25
+          },
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 26
+          },
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 29
+          },
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 56
+          }
+        ]
+      },
+      {
+        "text": "Arrow up",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 24
+          },
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 30
+          }
+        ]
+      },
+      {
+        "text": "Backspace",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 47
+          }
+        ]
+      },
+      {
+        "text": "Browser Pane (When Focused)",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 83
+          }
+        ]
+      },
+      {
+        "text": "Chat",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 62
+          }
+        ]
+      },
+      {
+        "text": "Choose the next result.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 56
+          }
+        ]
+      },
+      {
+        "text": "Clear the search.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 58
+          }
+        ]
+      },
+      {
+        "text": "Clear the selection or cancel a cut.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 48
+          }
+        ]
+      },
+      {
+        "text": "Close the browser tab in front.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 87
+          }
+        ]
+      },
+      {
+        "text": "Close the tab in front. Closing the last one closes the window.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 73
+          }
+        ]
+      },
+      {
+        "text": "Connect an existing folder.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 100
+          }
+        ]
+      },
+      {
+        "text": "Copy selected items.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 39
+          }
+        ]
+      },
+      {
+        "text": "Create a new Connected Folder.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 99
+          }
+        ]
+      },
+      {
+        "text": "Ctrl",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 74
+          },
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 75
+          },
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 91
+          }
+        ]
+      },
+      {
+        "text": "Cut selected items.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 40
+          }
+        ]
+      },
+      {
+        "text": "Delete. Undo it from History, or from the Trash in a Standard Folder.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 47
+          }
+        ]
+      },
+      {
+        "text": "Delete. Undo it from History.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 47
+          }
+        ]
+      },
+      {
+        "text": "Duplicate the selected items.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 43
+          }
+        ]
+      },
+      {
+        "text": "Enter",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 46
+          },
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 57
+          }
+        ]
+      },
+      {
+        "text": "Esc",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 48
+          },
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 58
+          }
+        ]
+      },
+      {
+        "text": "File Actions",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 37
+          }
+        ]
+      },
+      {
+        "text": "Files",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 22
+          }
+        ]
+      },
+      {
+        "text": "Find in the page.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 89
+          }
+        ]
+      },
+      {
+        "text": "Get Info on the selection, or on the folder shown.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 102
+          }
+        ]
+      },
+      {
+        "text": "Go back.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 31
+          }
+        ]
+      },
+      {
+        "text": "Go forward.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 32
+          }
+        ]
+      },
+      {
+        "text": "Go to a folder by its path.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 33
+          }
+        ]
+      },
+      {
+        "text": "Go to the address field.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 88
+          }
+        ]
+      },
+      {
+        "text": "Go to the enclosing folder.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 30
+          }
+        ]
+      },
+      {
+        "text": "Move copied items here.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 42
+          }
+        ]
+      },
+      {
+        "text": "Open a new browser tab.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 85
+          }
+        ]
+      },
+      {
+        "text": "Open a new tab at the folder shown.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 72
+          }
+        ]
+      },
+      {
+        "text": "Open a new window at this folder.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 98
+          }
+        ]
+      },
+      {
+        "text": "Open Settings.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 104
+          }
+        ]
+      },
+      {
+        "text": "Open Shortcut Keys.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 105
+          }
+        ]
+      },
+      {
+        "text": "Open the chosen result.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 57
+          }
+        ]
+      },
+      {
+        "text": "Open the selected item.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 29
+          }
+        ]
+      },
+      {
+        "text": "Option",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 42
+          },
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 99
+          }
+        ]
+      },
+      {
+        "text": "Page Down",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 78
+          }
+        ]
+      },
+      {
+        "text": "Page Up",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 78
+          }
+        ]
+      },
+      {
+        "text": "Paste items here.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 41
+          }
+        ]
+      },
+      {
+        "text": "plus",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 124
+          }
+        ]
+      },
+      {
+        "text": "Preview the selected item. Space or Esc closes it.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 19
+          }
+        ]
+      },
+      {
+        "text": "Quick Look the selected item.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 19
+          }
+        ]
+      },
+      {
+        "text": "Redo the last file change.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 45
+          }
+        ]
+      },
+      {
+        "text": "Refresh the folder.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 101
+          }
+        ]
+      },
+      {
+        "text": "Reload the page, from the page itself.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 90
+          }
+        ]
+      },
+      {
+        "text": "Rename the selected item.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 46
+          }
+        ]
+      },
+      {
+        "text": "Reopen the browser tab closed last.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 86
+          }
+        ]
+      },
+      {
+        "text": "Search",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 53
+          }
+        ]
+      },
+      {
+        "text": "Search names and contents.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 55
+          }
+        ]
+      },
+      {
+        "text": "Select every item.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 27
+          }
+        ]
+      },
+      {
+        "text": "Select tab 1 (2–8 select by position, 9 selects the last).",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 92
+          }
+        ]
+      },
+      {
+        "text": "Select the item above.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 24
+          }
+        ]
+      },
+      {
+        "text": "Select the item below.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 25
+          }
+        ]
+      },
+      {
+        "text": "Shift",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 26
+          },
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 33
+          },
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 45
+          },
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 49
+          },
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 64
+          },
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 75
+          },
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 77
+          },
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 86
+          }
+        ]
+      },
+      {
+        "text": "Shortcut Keys",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 115
+          }
+        ]
+      },
+      {
+        "text": "Show or hide hidden files.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 49
+          }
+        ]
+      },
+      {
+        "text": "Show or hide the AmpleFile Agent.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 103
+          }
+        ]
+      },
+      {
+        "text": "Show the next browser tab.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 91
+          }
+        ]
+      },
+      {
+        "text": "Show the next tab.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 74
+          },
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 77
+          },
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 78
+          }
+        ]
+      },
+      {
+        "text": "Show the previous tab.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 75
+          },
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 77
+          },
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 78
+          }
+        ]
+      },
+      {
+        "text": "Space",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 28
+          }
+        ]
+      },
+      {
+        "text": "Start a new Chat in this Connected Folder.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 64
+          }
+        ]
+      },
+      {
+        "text": "Stop the Worker's reply.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 65
+          }
+        ]
+      },
+      {
+        "text": "Tab",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 74
+          },
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 75
+          },
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 91
+          }
+        ]
+      },
+      {
+        "text": "Tabs",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 70
+          }
+        ]
+      },
+      {
+        "text": "Undo the last file change.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/KeyboardShortcutsPane.tsx",
+            "line": 44
+          }
+        ]
+      }
+    ],
+    "connectAi": [
+      {
+        "text": "{} is ready.",
+        "locations": [
+          {
+            "file": "web-local/src/components/onboarding/ConnectAi.tsx",
+            "line": 95
+          }
+        ]
+      },
+      {
+        "text": "AI Agent Apps",
+        "locations": [
+          {
+            "file": "web-local/src/components/onboarding/ConnectAi.tsx",
+            "line": 65
+          }
+        ]
+      },
+      {
+        "text": "Choose the app for your Worker Model.",
+        "locations": [
+          {
+            "file": "web-local/src/components/onboarding/ConnectAi.tsx",
+            "line": 60
+          }
+        ]
+      },
+      {
+        "text": "Close",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/ConnectAiDialog.tsx",
+            "line": 18
+          }
+        ]
+      },
+      {
+        "text": "Connect Your AI",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/ConnectAiDialog.tsx",
+            "line": 17
+          }
+        ]
+      },
+      {
+        "text": "Done",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/ConnectAiDialog.tsx",
+            "line": 23
+          }
+        ]
+      },
+      {
+        "text": "Install an AI agent app and sign in. AmpleFile checks again when you return.",
+        "locations": [
+          {
+            "file": "web-local/src/components/onboarding/ConnectAi.tsx",
+            "line": 61
+          }
+        ]
+      },
+      {
+        "text": "Loading AI Agent Apps…",
+        "locations": [
+          {
+            "file": "web-local/src/components/onboarding/ConnectAi.tsx",
+            "line": 62
+          }
+        ]
+      },
+      {
+        "text": "Ready ·",
+        "locations": [
+          {
+            "file": "web-local/src/components/onboarding/ConnectAi.tsx",
+            "line": 82
+          }
+        ]
+      },
+      {
+        "text": "Use {}",
+        "locations": [
+          {
+            "file": "web-local/src/components/onboarding/ConnectAi.tsx",
+            "line": 80
+          }
+        ]
+      },
+      {
+        "text": "via",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/ConnectAiDialog.tsx",
+            "line": 22
+          }
+        ]
+      },
+      {
+        "text": "Worker Model set to",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/ConnectAiDialog.tsx",
+            "line": 22
+          }
+        ]
+      }
+    ],
+    "fileNames": [
+      {
+        "text": "Cancel",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/TextInputModal.tsx",
+            "line": 88
+          }
+        ]
+      },
+      {
+        "text": "Close {}",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/TextInputModal.tsx",
+            "line": 66
+          }
+        ]
+      },
+      {
+        "text": "Create",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/FileManagerView.tsx",
+            "line": 2058
+          }
+        ]
+      },
+      {
+        "text": "Create Folder",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/NewFolderModal.tsx",
+            "line": 21
+          },
+          {
+            "file": "web-local/src/components/modals/CreateConnectedFolderModal.tsx",
+            "line": 4
+          }
+        ]
+      },
+      {
+        "text": "Create inside {}.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/NewFolderModal.tsx",
+            "line": 18
+          }
+        ]
+      },
+      {
+        "text": "Enter {}.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/TextInputModal.tsx",
+            "line": 47
+          }
+        ]
+      },
+      {
+        "text": "Folder creation is disabled in the preview.",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/NewFolderModal.tsx",
+            "line": 23
+          }
+        ]
+      },
+      {
+        "text": "Folder Name",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/NewFolderModal.tsx",
+            "line": 19
+          }
+        ]
+      },
+      {
+        "text": "Name",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/CreateConnectedFolderModal.tsx",
+            "line": 4
+          },
+          {
+            "file": "web-local/src/components/file-manager/FileManagerView.tsx",
+            "line": 2056
+          },
+          {
+            "file": "web-local/src/components/file-manager/FileManagerView.tsx",
+            "line": 2058
+          }
+        ]
+      },
+      {
+        "text": "New Connected Folder",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/CreateConnectedFolderModal.tsx",
+            "line": 4
+          }
+        ]
+      },
+      {
+        "text": "New Folder",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/NewFolderModal.tsx",
+            "line": 17
+          },
+          {
+            "file": "web-local/src/components/file-manager/FileManagerView.tsx",
+            "line": 2058
+          }
+        ]
+      },
+      {
+        "text": "Rename",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/FileManagerView.tsx",
+            "line": 2056
+          }
+        ]
+      },
+      {
+        "text": "untitled folder",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/FileManagerView.tsx",
+            "line": 2058
+          }
+        ]
+      },
+      {
+        "text": "Untitled folder",
+        "locations": [
+          {
+            "file": "web-local/src/components/modals/NewFolderModal.tsx",
+            "line": 20
+          }
+        ]
+      }
+    ],
+    "delete": [
+      {
+        "text": "Delete {}",
+        "locations": [
+          {
+            "file": "web-local/src/ui-contract.ts",
+            "line": 41
+          }
+        ]
+      },
+      {
+        "text": "Delete {}?",
+        "locations": [
+          {
+            "file": "web-local/src/ui-contract.ts",
+            "line": 32
+          },
+          {
+            "file": "web-local/src/ui-contract.ts",
+            "line": 39
+          }
+        ]
+      },
+      {
+        "text": "Delete Folder",
+        "locations": [
+          {
+            "file": "web-local/src/ui-contract.ts",
+            "line": 34
+          }
+        ]
+      },
+      {
+        "text": "Everything in it goes to History, or to Recently Deleted if History cannot keep a copy. You can bring it back for 30 days.",
+        "locations": [
+          {
+            "file": "web-local/src/ui-contract.ts",
+            "line": 33
+          }
+        ]
+      },
+      {
+        "text": "Everything in them goes to History, or to Recently Deleted if History cannot keep a copy. You can bring them back for 30 days.",
+        "locations": [
+          {
+            "file": "web-local/src/ui-contract.ts",
+            "line": 40
+          }
+        ]
+      }
+    ],
+    "conflict": [
+      {
+        "text": ", if merged:",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConflictDialog.tsx",
+            "line": 96
+          }
+        ]
+      },
+      {
+        "text": "“{}” already exists in {}",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConflictDialog.tsx",
+            "line": 87
+          }
+        ]
+      },
+      {
+        "text": "{} {} inside with the same name",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConflictDialog.tsx",
+            "line": 96
+          }
+        ]
+      },
+      {
+        "text": "Apply to all {} items with the same name",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConflictDialog.tsx",
+            "line": 105
+          }
+        ]
+      },
+      {
+        "text": "Existing Item",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConflictDialog.tsx",
+            "line": 92
+          }
+        ]
+      },
+      {
+        "text": "From Archive",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConflictDialog.tsx",
+            "line": 93
+          }
+        ]
+      },
+      {
+        "text": "Items inside with the same names",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConflictDialog.tsx",
+            "line": 96
+          }
+        ]
+      },
+      {
+        "text": "Keep Both",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConflictDialog.tsx",
+            "line": 98
+          }
+        ]
+      },
+      {
+        "text": "Keep Both gives the incoming item a new name.",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConflictDialog.tsx",
+            "line": 88
+          }
+        ]
+      },
+      {
+        "text": "Keep both: the new item gets a name with “copy”.",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConflictDialog.tsx",
+            "line": 125
+          }
+        ]
+      },
+      {
+        "text": "Leave the item that is already there, and don’t bring this one.",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConflictDialog.tsx",
+            "line": 126
+          }
+        ]
+      },
+      {
+        "text": "Put the folder’s items into the folder that is already there. Items inside with the same name follow the choice above.",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConflictDialog.tsx",
+            "line": 127
+          }
+        ]
+      },
+      {
+        "text": "Replace",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConflictDialog.tsx",
+            "line": 100
+          }
+        ]
+      },
+      {
+        "text": "Replace removes the existing folder and everything in it.",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConflictDialog.tsx",
+            "line": 88
+          }
+        ]
+      },
+      {
+        "text": "Replace the folder that is already there, and everything in it.",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConflictDialog.tsx",
+            "line": 128
+          }
+        ]
+      },
+      {
+        "text": "Replace the item that is already there.",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConflictDialog.tsx",
+            "line": 128
+          }
+        ]
+      },
+      {
+        "text": "Skip",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConflictDialog.tsx",
+            "line": 99
+          }
+        ]
+      },
+      {
+        "text": "Stop",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/ConflictDialog.tsx",
+            "line": 108
+          }
+        ]
+      }
+    ],
+    "goToFolder": [
+      {
+        "text": "Clear",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/GoToFolderSheet.tsx",
+            "line": 154
+          }
+        ]
+      },
+      {
+        "text": "Completions",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/GoToFolderSheet.tsx",
+            "line": 156
+          }
+        ]
+      },
+      {
+        "text": "Folder or file path",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/GoToFolderSheet.tsx",
+            "line": 143
+          }
+        ]
+      },
+      {
+        "text": "Go to Folder",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/GoToFolderSheet.tsx",
+            "line": 133
+          }
+        ]
+      },
+      {
+        "text": "Opening…",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/GoToFolderSheet.tsx",
+            "line": 87
+          }
+        ]
+      },
+      {
+        "text": "Press Return to open",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/GoToFolderSheet.tsx",
+            "line": 180
+          }
+        ]
+      },
+      {
+        "text": "Tab completes a name · Return opens it",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/GoToFolderSheet.tsx",
+            "line": 179
+          }
+        ]
+      },
+      {
+        "text": "Type a path, like ~/Documents",
+        "locations": [
+          {
+            "file": "web-local/src/components/file-manager/GoToFolderSheet.tsx",
+            "line": 150
+          }
+        ]
+      }
+    ]
+  }
+}

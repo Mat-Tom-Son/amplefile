@@ -684,3 +684,7 @@ fn open_in(
         });
     });
 }
+
+#[cfg(test)]
+#[path = "settings_string_contract.rs"]
+mod string_contract;

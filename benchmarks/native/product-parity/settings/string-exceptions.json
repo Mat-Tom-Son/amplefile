@@ -1,0 +1,401 @@
+{
+  "shell": [
+    {
+      "reason": "Open pane parity. The native About, Limits, update workflow, and navigation do not yet render this exact release copy.",
+      "strings": [
+        "), adapted for inline rendering with simplified paths.",
+        "{} days",
+        "{} days after a job ends",
+        "{} days unless you change it",
+        "{} GB",
+        "{} KB",
+        "{} lines or {}",
+        "{} MB",
+        "{}, the newest part",
+        "{}, up to {} items",
+        "A job's command",
+        "A question a Worker or the AmpleFile Agent asks",
+        "A result summary",
+        "An answer you give",
+        "Automation runs at once",
+        "Background Jobs",
+        "Background jobs running on this computer",
+        "Brand names and marks belong to their respective owners; their use does not imply endorsement.",
+        "Changing limits is disabled in the preview",
+        "Chat header marks come from T3 Code, Lobe Icons, GitHub Octicons, and Pi under the MIT License.",
+        "Checking for updates is disabled in the preview",
+        "Closing the Window",
+        "Continuations",
+        "Continue requests when handed-out work or background jobs finish",
+        "Couldn’t read update status. {}",
+        "Development",
+        "File type and folder icons come from",
+        "h3",
+        "How long a job runs",
+        "Icon Credits",
+        "Keep AmpleFile Running",
+        "Kept for",
+        "Limits",
+        "Message a step sends",
+        "Message after filled-in details",
+        "Model spending for one request",
+        "No limit",
+        "No limit unless the job sets one",
+        "One filled-in detail",
+        "Open AmpleFile on your Mac to allow screen and keyboard access.",
+        "Open Recently Deleted",
+        "Output a Worker reads at once",
+        "Output kept for one job",
+        "Quit AmpleFile",
+        "Reading update status…",
+        "Requests",
+        "Result Details",
+        "Settings sections",
+        "These artwork licenses are separate from the MIT license for AmpleFile’s own code. The icons are provided without warranties under their respective licenses.",
+        "This setting needs the AmpleFile app running.",
+        "Update Download",
+        "Updates require the desktop app.",
+        "Updating",
+        "vscode-icons by Roberto Huertas and contributors"
+      ]
+    }
+  ],
+  "appearance": [
+    {
+      "reason": "Open pane parity. The native appearance form uses a different control or label for this release string.",
+      "strings": [
+        "{} Preset",
+        "{} px",
+        "Accent Hex Color",
+        "Accent Source",
+        "Apply {}",
+        "Choose Accent Color",
+        "Comfortable · 16 px",
+        "Compact · 14 px",
+        "Enabled by your device",
+        "Export",
+        "Export {}",
+        "Import",
+        "Importing…",
+        "Large · 18 px",
+        "Preset Name",
+        "Preview of folders, a selected file and a Chat",
+        "Remove {}",
+        "Standard · 15 px",
+        "The preset could not be imported.",
+        "The preset could not be saved.",
+        "Use a color such as #397451."
+      ]
+    }
+  ],
+  "providers": [
+    {
+      "reason": "Open pane parity. The native setup or credential workflow omits this release state or uses different copy.",
+      "strings": [
+        "agent",
+        "API key removed",
+        "API key saved",
+        "Makes pictures with a {} API key.",
+        "Makes pictures with a Google API key.",
+        "Makes pictures with an OpenAI API key.",
+        "Removing…",
+        "Saved API keys could not be read. Add your keys again.",
+        "Saving…"
+      ]
+    }
+  ],
+  "models": [
+    {
+      "reason": "Open pane parity. Model options or image-model status have different native presentation.",
+      "strings": [
+        "Automatic is in use until the selected image model is available again.",
+        "Codex · ChatGPT sign-in",
+        "Image Model · {}",
+        "Loading Image Models…",
+        "Nano Banana 2 (Gemini 3.1 Flash Image)",
+        "No AI agent app is ready on this {}.",
+        "Use the Worker Model for {}",
+        "Worker and AmpleFile Agent Models"
+      ]
+    }
+  ],
+  "computer": [
+    {
+      "reason": "Platform or open pane parity. The GPUI permission surface uses its own native prompts or status wording.",
+      "strings": [
+        "Accessibility",
+        "Allow Computer Control",
+        "Allowed",
+        "AmpleFile Computer",
+        "Asking macOS…",
+        "Check",
+        "Checking…",
+        "Click and type",
+        "Computer Control setup",
+        "Helper",
+        "In System Settings → Privacy &amp; Security, turn on",
+        "Location",
+        "macOS permissions for",
+        "Open {} Settings",
+        "Open Settings",
+        "Permissions",
+        "Reading Permissions…",
+        "Restart Helper",
+        "Restarting…",
+        "Retry Restart",
+        "Screen Recording",
+        "screen-recording",
+        "See the screen",
+        "Technical Details",
+        "The helper starts when your Worker first uses Computer Control.",
+        "Waiting for macOS permissions…"
+      ]
+    }
+  ],
+  "search": [
+    {
+      "reason": "FE-SET-020/021 and open Search states. The native indexer does not expose all release progress or renders these details as different lines.",
+      "strings": [
+        ", on the graphics processor",
+        ", on the processor",
+        "{} {} being read when AmpleFile stopped",
+        "{} {} ranked by words only",
+        "{} {} waiting to be indexed, so results may be incomplete.",
+        "{} Chat {} indexed",
+        "{} couldn’t be read",
+        "{} indexed only in part (too long, or with pages that could not be read)",
+        "{} not downloaded",
+        "{} not text",
+        "{} of {}",
+        "{} of {} {} indexed",
+        "{} of a kind that can’t be read",
+        "{} too large",
+        "{} waiting to be indexed",
+        "0 files indexed",
+        "About {} Minutes Left",
+        "About a Minute Left",
+        "attention.",
+        "Best Matches",
+        "Changed since indexed",
+        "Chat",
+        "Close in meaning, but not clearly a match.",
+        "Couldn’t read Search settings. {}",
+        "Document Text",
+        "file was",
+        "files were",
+        "Finds words in photos, screenshots, and scanned PDFs.",
+        "Folder Changes Couldn’t Be Watched",
+        "Getting Ready for Smart Search",
+        "Holds only some of the words, or ones common here: not clearly a match.",
+        "Index unavailable",
+        "Index unavailable. Ranked results may be incomplete.",
+        "Indexing…",
+        "Indexing… {}",
+        "Less Than a Minute Left",
+        "lexical",
+        "Line",
+        "Lines",
+        "Loading Smart Search…",
+        "No files to index",
+        "Not every file is in the index, so results may be incomplete.",
+        "Not indexed yet",
+        "Nothing clearly matches. These are only possibly related.",
+        "of",
+        "Page {}",
+        "Paragraph",
+        "Paragraphs",
+        "Part {}",
+        "Paused to Save Battery",
+        "Possibly related",
+        "Ranked by words and meaning with the {}{}",
+        "Ranked by words only",
+        "Ranked by words only: {}",
+        "Read Text in Pictures and Scans",
+        "Reading Chats",
+        "Reading Folder Indexes…",
+        "Related",
+        "Reopen AmpleFile to Read the Remaining Files",
+        "searchable.",
+        "Sheet “{}”{}",
+        "Slide {}",
+        "Smart Search for This Folder",
+        "Smart Search is getting ready. More results may appear.",
+        "Smart Search is off for some folders.",
+        "Smart Search is off for these folders.",
+        "Smart Search Is Off for This Folder",
+        "Smart Search status is unavailable in the preview.",
+        "Smart Search status is unavailable.",
+        "Smart Search: {}",
+        "Some folders are not indexed yet, so results may be incomplete.",
+        "Some items or their indexing rules couldn’t be read",
+        "Some text can only be found by its exact words.",
+        "Text in Picture",
+        "The folder is larger than the index reads, so some files were not seen",
+        "This file has changed since it was indexed. Open it to see what it says now.",
+        "Turn On Smart Search",
+        "Waiting for Another Folder to Finish",
+        "Waiting for This Folder to Finish Another Task"
+      ]
+    }
+  ],
+  "automations": [
+    {
+      "reason": "Open Automation copy and detail parity. Native run facts or schedule text do not yet include this exact string.",
+      "strings": [
+        "{} day{}",
+        "{} hour{}",
+        "{} minutes",
+        "{} New runs are unavailable.",
+        "{} Nothing will run until they are recovered.",
+        "{} on {} new {} that arrived while an Automation was running",
+        "A referenced Connected Folder is no longer available. Review the automation before turning it on again.",
+        "Automation actions",
+        "Automation deleted",
+        "Automation is already on",
+        "Automation settings are available in the desktop app.",
+        "Changing automations is disabled in the preview",
+        "Every {}",
+        "Followed up",
+        "Following up",
+        "into",
+        "Last catch-up:",
+        "Last Run",
+        "Loading Automation…",
+        "Loading Automations…",
+        "Next",
+        "No automations yet. To set one up, ask the AmpleFile Agent in the menu bar. Say what should happen, when, and in which Connected Folders.",
+        "Open Settings → Automations in the AmpleFile desktop app to manage runs. To create an Automation, ask the AmpleFile Agent.",
+        "Open the AmpleFile Agent to continue.",
+        "Run Requested",
+        "Standing channel: whatever step {}'s turn writes is copied into {} on every run.",
+        "Starting",
+        "Starts a new chat",
+        "Stopping run",
+        "true",
+        "When {}{} · wait {}s · {} minute cooldown"
+      ]
+    }
+  ],
+  "commandLine": [
+    {
+      "reason": "Side-by-side decision or open feedback parity. The preview command and Skill have separate paths and their setup feedback differs.",
+      "strings": [
+        "{} can use {} now.",
+        "{} is in Terminal. Open a new window to use it.",
+        "{} was removed from Terminal.",
+        "AmpleFile Skill",
+        "Changing this is disabled in the preview",
+        "Copy the skill into the agent’s skills folder or instructions.",
+        "macOS asks for your password once.",
+        "Open a new Terminal window to use it.",
+        "Open Settings → Command Line in {} on your {} to add the command to Terminal.",
+        "Points to Another Copy",
+        "The {} skill was removed from {}.",
+        "The skill file",
+        "Use This Copy"
+      ]
+    }
+  ],
+  "fileManager": [
+    {
+      "reason": "Side-by-side decision. The native pane presents the preview's integration and uses a private File Reveal service.",
+      "strings": [
+        "AmpleFile couldn't read the file manager settings.",
+        "AmpleFile is answering.{}",
+        "Checking",
+        "Folders you open from the desktop and other apps open in AmpleFile.",
+        "Let other apps use AmpleFile as your file manager. Each choice changes only your own settings and turns off here.",
+        "Off: {} shows them.",
+        "Open Folders with AmpleFile",
+        "Show Files from Other Apps",
+        "Turning this off gives them back to {}.",
+        "When an app, such as your browser's downloads list, asks to show a file in its folder, AmpleFile opens the folder with the file selected, starting if it isn't running."
+      ]
+    }
+  ],
+  "recentlyDeleted": [
+    {
+      "reason": "Copy is composed with item data, requires a preview-only action, or is a remaining read/receipt feedback difference.",
+      "strings": [
+        "{} GB",
+        "{} is back",
+        "{} is gone",
+        "Changing Recently Deleted is disabled in the preview",
+        "Deleted {}{}",
+        "History could not keep a copy of {} file{}: {}{}.",
+        "Some items could not be read."
+      ]
+    }
+  ],
+  "shortcutKeys": [
+    {
+      "reason": "The Browser pane is deferred, or the key glyph is generated by the native keymap instead of a string literal. Remaining row differences need a release comparison.",
+      "strings": [
+        "Backspace",
+        "Browser Pane (When Focused)",
+        "Close the browser tab in front.",
+        "Delete. Undo it from History.",
+        "Find in the page.",
+        "Go to the address field.",
+        "Open a new browser tab.",
+        "Option",
+        "plus",
+        "Reload the page, from the page itself.",
+        "Reopen the browser tab closed last.",
+        "Select tab 1 (2–8 select by position, 9 selects the last).",
+        "Show the next browser tab.",
+        "Space",
+        "Tab"
+      ]
+    }
+  ],
+  "connectAi": [
+    {
+      "reason": "Open Connect Your AI parity. The native setup controls differ from the release presentation.",
+      "strings": [
+        "{} is ready.",
+        "AI Agent Apps",
+        "Close",
+        "Ready ·",
+        "via",
+        "Worker Model set to"
+      ]
+    }
+  ],
+  "fileNames": [
+    {
+      "reason": "Modal copy is composed from the current control or shown only in the web preview.",
+      "strings": [
+        "Enter {}.",
+        "Folder creation is disabled in the preview."
+      ]
+    }
+  ],
+  "delete": [
+    {
+      "reason": "Multi-item confirmation composes its title and action from the selection label.",
+      "strings": [
+        "Delete {}"
+      ]
+    }
+  ],
+  "conflict": [
+    {
+      "reason": "The native dialog composes the label with the same item facts in one formatted string.",
+      "strings": [
+        ", if merged:",
+        "{} {} inside with the same name",
+        "Items inside with the same names"
+      ]
+    }
+  ],
+  "goToFolder": [
+    {
+      "reason": "The native path dialog has a different accessibility projection or placeholder.",
+      "strings": [
+        "Completions",
+        "Folder or file path"
+      ]
+    }
+  ]
+}
