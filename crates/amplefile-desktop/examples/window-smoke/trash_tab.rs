@@ -178,7 +178,9 @@ pub fn scenario(ev: &Path) -> Result<()> {
             Some((230, 165, 930, 680)),
         )
     };
-    press("Trash")?;
+    let open_trash =
+        |id: &str| click_label_in(id, ev, &["Trash"], None, Some((0, 79, 220, 152)), "1");
+    open_trash(&id)?;
     title(&id, "Trash")?;
     rows(&both)?;
     std::thread::sleep(Duration::from_millis(140));
@@ -280,7 +282,7 @@ pub fn scenario(ev: &Path) -> Result<()> {
     host.window_action(WindowAction::Trash {
         paths: vec![restored.clone()],
     })?;
-    press("Trash")?;
+    open_trash(&id)?;
     title(&id, "Trash")?;
     rows(&[restored
         .file_name()
