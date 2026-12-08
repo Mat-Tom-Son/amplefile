@@ -268,29 +268,29 @@ pub(crate) fn clear_stage(dir: &OwnedFd) -> io::Result<()> {
     Ok(())
 }
 
-fn copy_metadata(source: &File, dest: &File, preserve_whole_tree: bool) -> io::Result<()> {
-    #[cfg(not(target_os = "linux"))]
-    let _ = preserve_whole_tree;
+fn copy_metadata(source: &File, dest: &File, preserve_attributes: bool) -> io::Result<()> {
     let info = source.metadata()?;
-    match source.list_xattr() {
-        Ok(attrs) => {
-            for name in attrs {
-                #[cfg(target_os = "linux")]
-                if (name.as_bytes().starts_with(b"security.")
-                    || name.as_bytes().starts_with(b"trusted."))
-                    && !(preserve_whole_tree && name == "security.selinux")
-                {
-                    continue;
-                }
-                if let Some(data) = source.get_xattr(&name)?
-                    && dest.get_xattr(&name)?.as_ref() != Some(&data)
-                {
-                    dest.set_xattr(&name, &data)?;
+    if preserve_attributes {
+        match source.list_xattr() {
+            Ok(attrs) => {
+                for name in attrs {
+                    #[cfg(target_os = "linux")]
+                    if (name.as_bytes().starts_with(b"security.")
+                        || name.as_bytes().starts_with(b"trusted."))
+                        && name != "security.selinux"
+                    {
+                        continue;
+                    }
+                    if let Some(data) = source.get_xattr(&name)?
+                        && dest.get_xattr(&name)?.as_ref() != Some(&data)
+                    {
+                        dest.set_xattr(&name, &data)?;
+                    }
                 }
             }
+            Err(e) if e.kind() == io::ErrorKind::Unsupported => {}
+            Err(e) => return Err(e),
         }
-        Err(e) if e.kind() == io::ErrorKind::Unsupported => {}
-        Err(e) => return Err(e),
     }
     dest.set_permissions(std::fs::Permissions::from_mode(info.mode() & 0o777))?;
     dest.set_times(
@@ -305,6 +305,7 @@ struct CopyPolicy<'a> {
     source_owner: Option<&'a Scope>,
     allow_top_link: bool,
     preserve_whole_tree: bool,
+    preserve_attributes: bool,
     destination: (u64, u64),
     progress: Option<&'a FileOperation>,
 }
@@ -417,7 +418,7 @@ fn copy_tree(
             if count != before.len() || !same(&before, &input.metadata()?) {
                 return Err(invalid("Source changed during copying."));
             }
-            copy_metadata(&input, &output, policy.preserve_whole_tree)?;
+            copy_metadata(&input, &output, policy.preserve_attributes)?;
             counts.files = 1;
             counts.bytes = count;
         }
@@ -457,7 +458,7 @@ fn copy_tree(
             if !same(&before, &input.metadata()?) {
                 return Err(invalid("Source folder changed during copying."));
             }
-            copy_metadata(&input, &File::from(output), policy.preserve_whole_tree)?;
+            copy_metadata(&input, &File::from(output), policy.preserve_attributes)?;
         }
         _ => return Err(invalid("Choose a regular file or folder to add.")),
     }
@@ -790,6 +791,7 @@ fn copy_batch<T>(
         source_owner: sources.owner(),
         allow_top_link: plain,
         preserve_whole_tree: false,
+        preserve_attributes: false,
         destination: (crate::portable::device(&pinned), pinned.st_ino),
         progress: None,
     };

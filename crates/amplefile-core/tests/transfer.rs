@@ -89,8 +89,41 @@ fn moves_are_pinned_to_ownership_and_original_inode() -> io::Result<()> {
 }
 #[cfg(target_os = "linux")]
 #[test]
-fn cross_device_move_verifies_every_file_link_and_attribute_before_removing_any_source()
--> io::Result<()> {
+fn window_copy_keeps_bytes_mode_and_mtime_without_copying_extended_attributes() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let state = temp.path().join("profile");
+    let from = temp.path().join("source");
+    let to = temp.path().join("target");
+    fs::create_dir(&from)?;
+    fs::create_dir(&to)?;
+    let source = from.join("notes");
+    fs::write(&source, b"notes")?;
+    fs::set_permissions(&source, fs::Permissions::from_mode(0o640))?;
+    xattr::set(&source, "user.amplefile-test", b"attribute")?;
+    let review = amplefile_core::review_transfer(&state, &[source.clone()], &to, false)?;
+    let answer = amplefile_core::execute_transfer(
+        &state,
+        &review,
+        &Default::default(),
+        "copy",
+        |_, _, _| unreachable!(),
+    )?;
+    assert!(!answer.partial);
+    let copy = to.join("notes");
+    assert_eq!(fs::read(&copy)?, b"notes");
+    assert_eq!(fs::metadata(&copy)?.mode() & 0o777, 0o640);
+    assert_eq!(
+        fs::metadata(&copy)?.modified()?,
+        fs::metadata(&source)?.modified()?
+    );
+    assert_eq!(xattr::get(copy, "user.amplefile-test")?, None);
+    assert!(xattr::get(source, "user.amplefile-test")?.is_some());
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn cross_device_move_keeps_the_original_when_its_copy_lacks_an_attribute() -> io::Result<()> {
     let temp = tempfile::tempdir()?;
     let other = tempfile::Builder::new()
         .prefix("amplefile-transfer-")
@@ -116,13 +149,14 @@ fn cross_device_move_verifies_every_file_link_and_attribute_before_removing_any_
     let dest = other.path().join("move");
     let m = fs::metadata(&item)?;
     let r = move_path(&state, &item, &dest, m.dev(), m.ino())?;
-    assert!(r.original_removed, "{:?}", r.note);
-    assert!(!item.exists());
+    assert!(!r.original_removed, "{r:?}");
+    assert_eq!(fs::read(item.join("note"))?, b"all bytes");
+    assert_eq!(fs::read(dest.join("note"))?, b"all bytes");
     assert_eq!(fs::read_link(dest.join("link"))?, Path::new("note"));
-    assert!(dest.join(".amplefile/portable").is_file());
+    assert_eq!(xattr::get(dest.join("note"), "user.amplefile-test")?, None);
     assert_eq!(
-        xattr::get(dest.join("note"), "user.amplefile-test")?.unwrap(),
-        b"kept"
+        xattr::get(item.join("note"), "user.amplefile-test")?.as_deref(),
+        Some(b"kept".as_slice())
     );
     assert_eq!(fs::metadata(dest.join("note"))?.mode() & 0o777, 0o640);
     let protected = root.join("hardlink");

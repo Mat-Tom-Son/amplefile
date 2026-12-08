@@ -132,7 +132,7 @@ deletes. The Host suite passed its row-receipt, delete and restore checks.
 | BE-DOM-044 | Closed for window rename and transfer | [The fuse2fs fixture](noreplace-mount.sh) first checks that renameat2 rejects RENAME_NOREPLACE, then exercises a file rename, an occupied name, a folder move, and staged copy publication on that mount. |
 | BE-DOM-049 | Shared restore point | The Host IPC fixture deletes three rows, verifies that they point to one restore point, and restores their original bytes in one action. |
 | BE-DOM-055 | Partial | `db781993`, `d94d59f0`. The Host suite checks operation-specific refusals during a Worker turn. Job and Automation refusals still need the kernel's individual blocker text. |
-| BE-DOM-061 | Partial | Ordinary copy still transfers supported extended attributes. Cross-volume release continues to verify the landed copy. |
+| BE-DOM-061 | Copy and release | The transfer suite checks that Copy preserves bytes, mode and mtime without the source xattr, and that a move between the worktree and tmpfs retains an original whose destination lacks that xattr. |
 | BE-DOM-084 | Partial | History restore has an effectful safety plan. The read-only preview projection remains. |
 | BE-DOM-089 | Partial | Standard Folder search still differs in page budgets, order and stop reasons. |
 | BE-DOM-093 | Partial | `c58a6401`. Single-folder recall identifies unread material, stale and empty hits, and supplies age. Tree recall still needs aggregate coverage text. |

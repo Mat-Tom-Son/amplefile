@@ -462,7 +462,10 @@ publishes and checks the copy before releasing the original. If History
 cannot recover every part of the original, Recently Deleted keeps it whole
 and the transfer result names the recovery entry. The preview leaves an
 original in place when cross-volume verification cannot preserve ownership,
-extended attributes, flags or hard-link identity.
+extended attributes, flags or hard-link identity. File-window copies carry
+bytes, ordinary permissions, timestamps, and link targets. A cross-volume
+transfer that lands a copy without an original extended attribute retains
+both paths. Recovery-store transfers still verify the original metadata.
 
 The preview reserves `.amplefile-copy-<UUID>` for private transfer staging.
 File listings and search omit these names even with Show Hidden Files, so

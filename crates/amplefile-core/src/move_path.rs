@@ -191,7 +191,7 @@ impl EntryStamp {
 }
 
 impl Pair<'_> {
-    fn verify(&self, depth: usize) -> io::Result<VerifiedPair> {
+    fn verify(&self, depth: usize, require_attributes: bool) -> io::Result<VerifiedPair> {
         if depth > 256 {
             return Err(invalid(
                 "This tree is too deep to verify a cross-disk move.",
@@ -212,16 +212,18 @@ impl Pair<'_> {
                 "The copy does not preserve the source's ownership, permissions, modification time, or link identity.",
             ));
         }
-        let source_attrs = attrs(self.src, self.s)?;
-        let dest_attrs = attrs(self.dst, self.d)?;
-        if source_attrs
-            .iter()
-            .any(|(k, v)| dest_attrs.get(k) != Some(v))
-            || flags(self.src, self.s, &a)? & !flags(self.dst, self.d, &b)? != 0
-        {
-            return Err(invalid(
-                "The copy does not preserve every original attribute and flag.",
-            ));
+        if require_attributes {
+            let source_attrs = attrs(self.src, self.s)?;
+            let dest_attrs = attrs(self.dst, self.d)?;
+            if source_attrs
+                .iter()
+                .any(|(k, v)| dest_attrs.get(k) != Some(v))
+                || flags(self.src, self.s, &a)? & !flags(self.dst, self.d, &b)? != 0
+            {
+                return Err(invalid(
+                    "The copy does not preserve every original attribute and flag.",
+                ));
+            }
         }
         let mut verified = VerifiedPair {
             source: EntryStamp::from(&a),
@@ -273,7 +275,7 @@ impl Pair<'_> {
                         dst: &right,
                         d: &name,
                     }
-                    .verify(depth + 1)?;
+                    .verify(depth + 1, require_attributes)?;
                     verified.children.push((name, child));
                 }
             }
@@ -358,7 +360,7 @@ pub(crate) fn prepare_verified_copy(
     dst: &OwnedFd,
     d: &CStr,
 ) -> io::Result<(Vec<u8>, Vec<u8>)> {
-    prepare_verified_copy_with_progress(src, s, dst, d, None)
+    prepare_verified_copy_with_progress(src, s, dst, d, None, true)
 }
 
 pub(super) fn prepare_verified_copy_with_progress(
@@ -367,6 +369,7 @@ pub(super) fn prepare_verified_copy_with_progress(
     dst: &OwnedFd,
     d: &CStr,
     progress: Option<&FileOperation>,
+    preserve_attributes: bool,
 ) -> io::Result<(Vec<u8>, Vec<u8>)> {
     let original = fingerprint(src, s)?;
     let outroot = fs::fstat(dst)?;
@@ -374,16 +377,25 @@ pub(super) fn prepare_verified_copy_with_progress(
         source_owner: None,
         allow_top_link: true,
         preserve_whole_tree: true,
+        preserve_attributes,
         destination: (crate::portable::device(&outroot), outroot.st_ino),
         progress,
     };
     copy_tree(&policy, src, s, dst, d, 0)?;
-    Pair { src, s, dst, d }.verify(0)?;
+    Pair { src, s, dst, d }.verify(0, preserve_attributes)?;
     if fingerprint(src, s)? != original {
         return Err(invalid("The source changed before publication."));
     }
     let destination_stamp = fingerprint(dst, d)?;
     Ok((original, destination_stamp))
+}
+
+pub(super) fn verify_complete_copy(
+    (src, s): (&OwnedFd, &CStr),
+    (dst, d): (&OwnedFd, &CStr),
+) -> io::Result<()> {
+    Pair { src, s, dst, d }.verify(0, true)?;
+    Ok(())
 }
 
 /// File manager and Recently Deleted share the same verified cross-volume fallback.
@@ -402,7 +414,7 @@ pub(in super::super) fn move_checked(
         (dst, d),
         check,
         check_locations,
-        (None, |_, _| Ok(())),
+        (None, true, |_, _| Ok(())),
     )
 }
 pub(super) fn move_witnessed(
@@ -411,8 +423,9 @@ pub(super) fn move_witnessed(
     (dst, d): (&OwnedFd, &CStr),
     check: impl Fn() -> io::Result<()>,
     check_locations: impl Fn() -> io::Result<()>,
-    (progress, cross_verified): (
+    (progress, preserve_attributes, cross_verified): (
         Option<&FileOperation>,
+        bool,
         impl FnOnce(&Stage, &[u8]) -> io::Result<()>,
     ),
 ) -> io::Result<Transfer> {
@@ -430,8 +443,14 @@ pub(super) fn move_witnessed(
         Err(e) => return Err(e),
     }
     let dest_stage = Stage::new(dst)?;
-    let (original, destination_stamp) =
-        prepare_verified_copy_with_progress(src, s, &dest_stage.dir, d, progress)?;
+    let (original, destination_stamp) = prepare_verified_copy_with_progress(
+        src,
+        s,
+        &dest_stage.dir,
+        d,
+        progress,
+        preserve_attributes,
+    )?;
     if let Some(progress) = progress {
         progress.update(|_| {})?;
     }
@@ -460,7 +479,7 @@ pub(super) fn move_witnessed(
             dst,
             d,
         };
-        let verified = pair.verify(0)?;
+        let verified = pair.verify(0, true)?;
         check_locations()?;
         pair.remove_checked(&verified, &mut removed, &|_| Ok(()))?;
         Ok(())
@@ -600,17 +619,16 @@ pub fn move_path(
         }
         Ok(())
     };
-    let r = move_checked(
+    let r = move_witnessed(
         state,
-        &source.dir,
-        &source.name,
-        &target.dir,
-        &target.name,
+        (&source.dir, &source.name),
+        (&target.dir, &target.name),
         check,
         || {
             source.check()?;
             target.check()
         },
+        (None, false, |_, _| Ok(())),
     )?;
     Ok(MovedPath {
         source: source.path.clone(),
@@ -660,7 +678,7 @@ pub(crate) fn discard_duplicate_with_verification(
         dst: original,
         d: original_name,
     };
-    let verified = verify_tree(&|| pair.verify(0))?;
+    let verified = verify_tree(&|| pair.verify(0, true))?;
     check()?;
     pair.remove_checked(&verified, &mut 0, &after_unlink)?;
     fs::fsync(copy)?;

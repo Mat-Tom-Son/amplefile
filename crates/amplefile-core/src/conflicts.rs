@@ -628,7 +628,7 @@ impl Staged {
         let mut deferred_departure = None;
         let moved = if cut && unit.release_after_copy() {
             let copy = transfer::prepare_verified_copy_with_progress(
-                &src.dir, &src.name, &stage.dir, c"item", progress,
+                &src.dir, &src.name, &stage.dir, c"item", progress, false,
             );
             let (source_stamp, copy_stamp) = match copy {
                 Ok(stamps) => stamps,
@@ -656,7 +656,7 @@ impl Staged {
                     src.check()?;
                     dest.check()
                 },
-                (progress, |side, stamp| match &mut journal {
+                (progress, false, |side, stamp| match &mut journal {
                     Some(note) => note.cross(side, stamp),
                     None => Err(invalid("The archive cannot be placed across a mount.")),
                 }),
@@ -682,6 +682,7 @@ impl Staged {
                 source_owner: src.scope.as_ref(),
                 allow_top_link: true,
                 preserve_whole_tree: false,
+                preserve_attributes: false,
                 destination: (crate::portable::device(&pin), pin.st_ino),
                 progress,
             };
@@ -955,6 +956,10 @@ impl Staged {
             Ok(())
         };
         check_copy()?;
+        transfer::verify_complete_copy(
+            (&source.dir, &source.name),
+            (&destination.dir, &destination.name),
+        )?;
         let owner = source
             .scope
             .as_ref()
