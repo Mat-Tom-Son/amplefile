@@ -9,7 +9,7 @@ use zeroize::Zeroizing;
 #[path = "image_kwallet.rs"]
 mod kwallet;
 
-fn account(state: &Path, provider: &str) -> String {
+fn legacy_account(state: &Path, provider: &str) -> String {
     format!(
         "{}-{provider}",
         format_args!("{:x}", Sha256::digest(state.as_os_str().as_encoded_bytes()))
@@ -107,9 +107,9 @@ mod native {
             unsafe { (self.release)(self.schema) }
         }
     }
-    pub(super) fn read(state: &Path, provider: &str) -> io::Result<Option<String>> {
+    pub(super) fn read(account: &str) -> io::Result<Option<String>> {
         let service = Service::open(c"com.amplefile.ImageProvider", c"account", 0)?;
-        let name = CString::new(account(state, provider))?;
+        let name = CString::new(account)?;
         lookup(&service, c"account", &name)
     }
     pub(super) fn released() -> io::Result<Option<String>> {
@@ -154,9 +154,9 @@ mod native {
             text.map(Some)
         }
     }
-    pub(super) fn write(state: &Path, provider: &str, value: Option<&str>) -> io::Result<()> {
+    pub(super) fn write(account: &str, value: Option<&str>) -> io::Result<()> {
         let service = Service::open(c"com.amplefile.ImageProvider", c"account", 0)?;
-        let name = CString::new(account(state, provider))?;
+        let name = CString::new(account)?;
         let mut error = ptr::null_mut();
         unsafe {
             if let Some(key) = value {
@@ -207,8 +207,8 @@ mod native {
     use super::*;
     use security_framework::passwords::*;
     const SERVICE: &str = "com.amplefile.ImageProvider";
-    pub(super) fn read(state: &Path, provider: &str) -> io::Result<Option<String>> {
-        match get_generic_password(SERVICE, &account(state, provider)) {
+    pub(super) fn read(account: &str) -> io::Result<Option<String>> {
+        match get_generic_password(SERVICE, account) {
             Ok(data) => String::from_utf8(data)
                 .map(Some)
                 .map_err(|_| io::Error::other("The stored provider key is unreadable.")),
@@ -229,11 +229,10 @@ mod native {
             )),
         }
     }
-    pub(super) fn write(state: &Path, provider: &str, value: Option<&str>) -> io::Result<()> {
-        let id = account(state, provider);
+    pub(super) fn write(account: &str, value: Option<&str>) -> io::Result<()> {
         match value {
-            Some(key) => set_generic_password(SERVICE, &id, key.as_bytes()),
-            None => delete_generic_password(SERVICE, &id),
+            Some(key) => set_generic_password(SERVICE, account, key.as_bytes()),
+            None => delete_generic_password(SERVICE, account),
         }
         .or_else(|e| {
             if value.is_none() && e.code() == -25300 {
@@ -259,8 +258,15 @@ pub(crate) enum Slot {
 #[derive(serde::Deserialize)]
 #[serde(untagged)]
 enum SavedSlot {
+    Account(Account),
     Legacy(bool),
     Slot(Slot),
+}
+
+#[derive(serde::Deserialize, serde::Serialize)]
+struct Account {
+    slot: Slot,
+    account: String,
 }
 
 pub(crate) fn marker(state: &Path, provider: &str) -> std::path::PathBuf {
@@ -286,44 +292,81 @@ pub(super) fn revision(state: &Path, provider: &str) -> io::Result<String> {
     }
 }
 
-pub(crate) fn slot(state: &Path, provider: &str) -> io::Result<Option<Slot>> {
+fn record(state: &Path, provider: &str) -> io::Result<Option<Account>> {
     match std::fs::read(marker(state, provider)) {
         Ok(bytes) => Ok(Some(match serde_json::from_slice(&bytes)? {
-            SavedSlot::Legacy(true) => Slot::Native,
-            SavedSlot::Legacy(false) => Slot::Removed,
-            SavedSlot::Slot(slot) => slot,
+            SavedSlot::Account(account) => account,
+            SavedSlot::Legacy(true) | SavedSlot::Slot(Slot::Native) => Account {
+                slot: Slot::Native,
+                account: String::new(),
+            },
+            #[cfg(target_os = "linux")]
+            SavedSlot::Slot(Slot::KWallet) => Account {
+                slot: Slot::KWallet,
+                account: String::new(),
+            },
+            SavedSlot::Legacy(false) | SavedSlot::Slot(Slot::Removed) => Account {
+                slot: Slot::Removed,
+                account: String::new(),
+            },
         })),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e),
     }
 }
 
+pub(crate) fn slot(state: &Path, provider: &str) -> io::Result<Option<Slot>> {
+    Ok(record(state, provider)?.map(|record| record.slot))
+}
+
+fn save(state: &Path, provider: &str, record: &Account) -> io::Result<()> {
+    crate::store::atomic(&marker(state, provider), &serde_json::to_vec(record)?)
+}
+
 pub(crate) fn get(state: &Path, provider: &str) -> io::Result<Option<Zeroizing<String>>> {
-    match slot(state, provider)? {
-        Some(Slot::Native) => native::read(state, provider).map(|key| key.map(Zeroizing::new)),
-        #[cfg(target_os = "linux")]
-        Some(Slot::KWallet) => kwallet::read(&account(state, provider)),
-        None | Some(Slot::Removed) => Ok(None),
+    let Some(mut record) = record(state, provider)? else {
+        return Ok(None);
+    };
+    let legacy = record.account.is_empty();
+    if legacy {
+        record.account = legacy_account(&state.canonicalize()?, provider);
     }
+    let key = match record.slot {
+        Slot::Native => native::read(&record.account)?.map(Zeroizing::new),
+        #[cfg(target_os = "linux")]
+        Slot::KWallet => kwallet::read(&record.account)?,
+        Slot::Removed => None,
+    };
+    if legacy && key.is_some() {
+        save(state, provider, &record)?;
+    }
+    Ok(key)
 }
 
 pub(crate) fn set(state: &Path, provider: &str, value: Option<&str>) -> io::Result<()> {
-    let current = slot(state, provider)?;
-    let next = match current {
+    let current = record(state, provider)?;
+    let account = match &current {
+        Some(record) if !record.account.is_empty() => record.account.clone(),
+        Some(record) if !matches!(record.slot, Slot::Removed) => {
+            legacy_account(&state.canonicalize()?, provider)
+        }
+        _ => format!("{}-{provider}", uuid::Uuid::new_v4()),
+    };
+    let next = match current.map(|record| record.slot) {
         Some(Slot::Native) => {
-            native::write(state, provider, value)?;
+            native::write(&account, value)?;
             Slot::Native
         }
         #[cfg(target_os = "linux")]
         Some(Slot::KWallet) => {
-            kwallet::write(&account(state, provider), value)?;
+            kwallet::write(&account, value)?;
             Slot::KWallet
         }
-        _ if value.is_some() => match native::write(state, provider, value) {
+        _ if value.is_some() => match native::write(&account, value) {
             Ok(()) => Slot::Native,
             #[cfg(target_os = "linux")]
             Err(secret_service) => {
-                kwallet::write(&account(state, provider), value).map_err(|_| secret_service)?;
+                kwallet::write(&account, value).map_err(|_| secret_service)?;
                 Slot::KWallet
             }
             #[cfg(not(target_os = "linux"))]
@@ -331,8 +374,8 @@ pub(crate) fn set(state: &Path, provider: &str, value: Option<&str>) -> io::Resu
         },
         _ => Slot::Removed,
     };
-    let next = if value.is_none() { Slot::Removed } else { next };
-    crate::store::atomic(&marker(state, provider), &serde_json::to_vec(&next)?)
+    let slot = if value.is_none() { Slot::Removed } else { next };
+    save(state, provider, &Account { slot, account })
 }
 
 #[cfg(all(test, target_os = "linux"))]
@@ -375,7 +418,7 @@ fn locked_secret_service_refuses_to_save() {
     let fixture = std::path::PathBuf::from(std::env::var_os("AMPLEFILE_KEYRING_TEST_DIR").unwrap());
     let state = fixture.join("profile");
     let before = std::fs::read(marker(&state, "openai")).unwrap();
-    let error = native::write(&state, "openai", Some("locked-fixture")).unwrap_err();
+    let error = set(&state, "openai", Some("locked-fixture")).unwrap_err();
     assert_eq!(
         error.to_string(),
         "Unlock the desktop keyring and try again."

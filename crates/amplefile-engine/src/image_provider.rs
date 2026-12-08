@@ -765,6 +765,26 @@ pub(crate) mod tests {
                 .unwrap()
                 .contains(&key)
         );
+        // The stable account is carried by the profile; the outside path can change.
+        engine
+            .set_image_provider_key("google", Some("move-fixture"))
+            .unwrap();
         engine.shutdown();
+        drop(engine);
+        let moved = home.join("moved");
+        let alias = home.join("alias");
+        fs::rename(&state, &moved).unwrap();
+        std::os::unix::fs::symlink(&moved, &alias).unwrap();
+        for path in [&moved, &alias] {
+            assert_eq!(
+                image_keyring::get(path, "google")
+                    .unwrap()
+                    .as_deref()
+                    .map(String::as_str),
+                Some("move-fixture")
+            );
+        }
+        image_keyring::set(&moved, "google", None).unwrap();
+        fs::rename(&moved, &state).unwrap();
     }
 }
