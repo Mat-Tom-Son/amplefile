@@ -236,7 +236,7 @@ impl Customize {
         let id = self.folder.id.clone();
         let state = self.state.clone();
         let save = cx.background_executor().spawn(async move {
-            HostClient::connect(&state)?.act(
+            HostClient::launch(&state)?.act(
                 Uuid::new_v4(),
                 &id,
                 FolderAct::Appearance(act),
