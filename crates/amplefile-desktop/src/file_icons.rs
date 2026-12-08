@@ -1,8 +1,9 @@
 //! Shared file glyphs and Connected Folder symbols from the released renderer.
-use gpui::{Img, Resource, prelude::*, px};
+use gpui::{Img, Resource, SharedString, prelude::*, px};
+use amplefile_core::{ConnectedFolder, EntryKind, FileEntry};
 use regex::bytes::{RegexSet, RegexSetBuilder};
 use serde::Deserialize;
-use std::{borrow::Cow, collections::HashMap, path::Path, sync::LazyLock};
+use std::{borrow::Cow, collections::HashMap, path::{Path, PathBuf}, sync::LazyLock};
 
 #[derive(Default, Deserialize)]
 struct FileMap {
@@ -111,22 +112,89 @@ fn icon_for(path: &str) -> &str {
     "default-file"
 }
 
-pub fn file(path: &Path, size: f32) -> Img {
-    let path = path.to_string_lossy().replace('\\', "/").to_lowercase();
-    let icon = icon_for(&path);
-    let mut asset = format!("{icon}.svg");
-    if crate::appearance::is_light() {
+#[derive(Clone)]
+pub(super) struct FileIcon {
+    dark: SharedString,
+    light: Option<SharedString>,
+}
+
+impl FileIcon {
+    fn resolve(path: &Path) -> Self {
+        let path = path.to_string_lossy().replace('\\\\', "/").to_lowercase();
+        let icon = icon_for(&path);
         let light = format!("{icon}-light.svg");
-        if ARTWORK.contains_key(&light) {
-            asset = light;
+        Self {
+            dark: format!("file-artwork/{icon}.svg").into(),
+            light: ARTWORK.contains_key(&light).then(|| format!("file-artwork/{light}").into()),
         }
     }
-    gpui::img(gpui::ImageSource::Resource(Resource::Embedded(
-        format!("file-artwork/{asset}").into(),
-    )))
-    .size(px(size))
-    .flex_shrink_0()
-    .object_fit(gpui::ObjectFit::Contain)
+
+    pub(super) fn draw(&self, size: f32) -> Img {
+        let asset = if crate::appearance::is_light() {
+            self.light.as_ref().unwrap_or(&self.dark)
+        } else {
+            &self.dark
+        };
+        gpui::img(gpui::ImageSource::Resource(Resource::Embedded(asset.clone())))
+            .size(px(size))
+            .flex_shrink_0()
+            .object_fit(gpui::ObjectFit::Contain)
+    }
+}
+
+pub fn file(path: &Path, size: f32) -> Img {
+    FileIcon::resolve(path).draw(size)
+}
+
+pub(super) enum EntryIcon {
+    Folder(Option<String>),
+    File(FileIcon),
+}
+
+struct CachedEntry {
+    name: String,
+    kind: EntryKind,
+    icon: EntryIcon,
+}
+
+/// Each file window tab retains resolved artwork for its visible entries.
+/// Registry changes rebuild the root index independently of the paint loop.
+#[derive(Default)]
+pub(super) struct EntryIcons {
+    roots: HashMap<PathBuf, String>,
+    entries: HashMap<PathBuf, CachedEntry>,
+}
+
+impl EntryIcons {
+    pub(super) fn set_membership(&mut self, folders: &[ConnectedFolder]) {
+        let roots = folders.iter().map(|f| (f.root.clone(), f.id.clone())).collect();
+        if self.roots != roots {
+            self.roots = roots;
+            self.entries.retain(|_, entry| entry.kind != EntryKind::Folder);
+        }
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.entries.clear();
+    }
+
+    pub(super) fn invalidate(&mut self, path: &Path) {
+        self.entries.remove(path);
+    }
+
+    pub(super) fn get(&mut self, file: &FileEntry) -> &EntryIcon {
+        if self.entries.get(&file.path).is_none_or(|old| old.name != file.name || old.kind != file.kind) {
+            let icon = if file.kind == EntryKind::Folder {
+                EntryIcon::Folder(self.roots.get(&file.path).cloned())
+            } else {
+                EntryIcon::File(FileIcon::resolve(&file.path))
+            };
+            return &self.entries.entry(file.path.clone()).insert_entry(CachedEntry {
+                name: file.name.clone(), kind: file.kind, icon,
+            }).into_mut().icon;
+        }
+        &self.entries[&file.path].icon
+    }
 }
 
 #[cfg(test)]

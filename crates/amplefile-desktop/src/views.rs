@@ -725,17 +725,18 @@ impl FileManager {
             - if self.panel { self.panel_width(w) } else { 0. }
             < 535.
     }
-    fn list_entry_glyph(&self, entry: &FileEntry, size: f32) -> Div {
-        let folder = self.folders.iter().find(|folder| folder.root == entry.path);
-        if entry.kind == EntryKind::Folder {
-            styled_glyph(
+    fn list_entry_glyph(&mut self, entry: &FileEntry, size: f32) -> Div {
+        match self.entry_icons.get(entry) {
+            crate::file_icons::EntryIcon::Folder(id) => styled_glyph(
                 true,
-                folder.is_some(),
-                folder.and_then(|folder| self.extras.styles.get(&folder.id)),
+                id.is_some(),
+                id.as_ref().and_then(|id| self.extras.styles.get(id)),
                 size,
-            )
-        } else {
-            entry_glyph(&entry.path, false, size)
+            ),
+            crate::file_icons::EntryIcon::File(icon) => div()
+                .size(px(size))
+                .flex_shrink_0()
+                .child(icon.draw(size)),
         }
     }
     fn entry(&mut self, i: usize, window: &Window, cx: &mut Context<Self>) -> gpui::AnyElement {

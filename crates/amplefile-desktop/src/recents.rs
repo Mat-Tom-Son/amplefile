@@ -81,8 +81,9 @@ impl FileManager {
                 match result {
                     Ok((mut entries, folders)) => {
                         this.sort.apply(&mut entries, this.descending);
+                        this.entry_icons.clear();
                         this.entries = entries;
-                        this.folders = folders;
+                        this.replace_folders(folders);
                         this.selected
                             .retain(|p| this.entries.iter().any(|e| e.path == *p));
                         this.cursor = this

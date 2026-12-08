@@ -361,7 +361,7 @@ impl FileTabs {
                 manager.update(cx, |m, cx| {
                     m.direction.retain(&keep);
                     m.forward.retain(&keep);
-                    m.folders = remaining.to_vec();
+                    m.replace_folders(remaining.to_vec());
                     m.chat_for_folder.remove(&removed.id);
                     m.drafts.retain(|(id, _), _| id != &removed.id);
                     m.read_sidebar_chats(true, cx);
@@ -399,7 +399,7 @@ impl FileTabs {
                     .iter()
                     .filter(|f| view.path.starts_with(&f.root))
                     .max_by_key(|f| f.root.components().count());
-                view.folders = folders.to_vec();
+                view.replace_folders(folders.to_vec());
                 if view.special.is_none()
                     && active.map(|f| &f.id) != view.folder.as_ref().map(|f| &f.id)
                 {

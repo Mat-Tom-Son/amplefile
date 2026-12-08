@@ -127,6 +127,7 @@ struct FileManager {
     extras: folder_panel::FolderPanel,
     folders: Vec<ConnectedFolder>,
     entries: Vec<FileEntry>,
+    entry_icons: file_icons::EntryIcons,
     drive_space: Option<String>,
     selected: BTreeSet<PathBuf>,
     background_menu: background_menu::BackgroundMenu,
@@ -206,6 +207,7 @@ impl FileManager {
             folder: None,
             folders: Vec::new(),
             entries: Vec::new(),
+            entry_icons: Default::default(),
             drive_space: None,
             selected: BTreeSet::new(),
             background_menu: Default::default(),
@@ -277,6 +279,11 @@ impl FileManager {
         view
     }
 
+    fn replace_folders(&mut self, folders: Vec<ConnectedFolder>) {
+        self.entry_icons.set_membership(&folders);
+        self.folders = folders;
+    }
+
     fn load(&mut self, window: &Window, cx: &mut Context<Self>) {
         self.background_menu = Default::default();
         self.watch_folder(false, window, cx);
@@ -342,7 +349,7 @@ impl FileManager {
                             window.set_window_title(&format!("{} — AmpleFile", this.place_name()));
                         }
                         this.read_smart_search(cx);
-                        this.folders = snapshot.folders;
+                        this.replace_folders(snapshot.folders);
                         this.read_sidebar_chats(false, cx);
                         this.read_templates(false, cx);
                         this.refresh_worker_receipt(false,cx);
@@ -350,6 +357,7 @@ impl FileManager {
                         this.chat
                             .input
                             .update(cx, |s, cx| s.set_placeholder(hint, window, cx));
+                        this.entry_icons.clear();
                         this.entries = snapshot.entries;
                         this.mode = snapshot.view.mode;
                         this.sort = snapshot.view.sort;
@@ -435,6 +443,7 @@ impl FileManager {
         cx.emit(tabs::TabEvent::Navigated);
         self.folder = None;
         self.entries.clear();
+        self.entry_icons.clear();
         self.drive_space = None;
         self.selected.clear();
         self.cursor = None;
