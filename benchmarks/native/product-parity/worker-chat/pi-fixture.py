@@ -86,9 +86,9 @@ for line in sys.stdin:
                 "role": "assistant", "stopReason": "error", "errorMessage": "HTTP 401 Authentication required",
             }}, {"type": "agent_settled"})
         else:
-            if message.endswith("@Research \ngather"):
+            if message.endswith(("@Research \ngather", "Review the saved activity")):
                 for index, (tool, extra) in enumerate([
-                    ("read", {}),
+                    ("read", {"args": {"path": "ideas.md"}}),
                     ("bash", {"args": {"command": "printf 'Read the Workshop notes' "}}),
                     ("edit", {"result": {"details": {"diff": "- Draft\n+ Workshop draft"}}}),
                 ]):

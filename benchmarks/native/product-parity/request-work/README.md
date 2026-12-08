@@ -21,3 +21,5 @@ The output directory must be new. The driver uses the XTest libraries, ImageMagi
 For the no-provider send path, pass `--no-ai` and a new output directory. The driver types a draft, presses Return, sees **Connect Your AI**, dismisses it with Escape and verifies the same draft is still in the composer. The saved transcript remains byte-for-byte identical. [No-provider receipt](no-ai.json)
 
 Pass `--question-card` to drive a structured question through the Claude fixture. The native window shows the Worker, field header, option descriptions and previews. One choice leaves Send Answer disabled. Two choices reach the harness as a single answer. [Question receipt](question-card.json) · [Question in the Worker Chat](question-card.png)
+
+Pass `--steps` to verify the saved reply’s folded summary and its named read step. [Steps receipt](steps.json)

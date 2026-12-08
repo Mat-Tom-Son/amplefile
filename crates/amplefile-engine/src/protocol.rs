@@ -424,8 +424,12 @@ pub fn claude(
                                     .into_iter(),
                             );
                         }
-                        let command = part["input"]["command"].as_str().filter(|_| name == "Bash");
-                        sink.tool_detail(id, name, "running", command)?;
+                        let detail = match name {
+                            "Bash" => part["input"]["command"].as_str(),
+                            "Read" | "Write" => part["input"]["file_path"].as_str(),
+                            _ => None,
+                        };
+                        sink.tool_detail(id, name, "running", detail)?;
                     }
                     Some("tool_result") => sink.tool(
                         part["tool_use_id"].as_str().unwrap_or(""),
@@ -883,12 +887,11 @@ pub fn pi(
                     sink.files
                         .add(id, event["args"]["path"].as_str().into_iter());
                 }
-                let detail = if name == "bash" {
-                    event["args"]["command"].as_str()
-                } else if name == "edit" {
-                    event["result"]["details"]["diff"].as_str()
-                } else {
-                    None
+                let detail = match name {
+                    "bash" => event["args"]["command"].as_str(),
+                    "edit" => event["result"]["details"]["diff"].as_str(),
+                    "read" | "write" => event["args"]["path"].as_str(),
+                    _ => None,
                 };
                 sink.tool_detail(
                     id,

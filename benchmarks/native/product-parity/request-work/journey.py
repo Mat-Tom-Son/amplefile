@@ -95,6 +95,7 @@ def main():
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--no-ai", action="store_true", help="check a refused send and its draft")
     modes.add_argument("--question-card", action="store_true", help="check a native structured question")
+    modes.add_argument("--steps", action="store_true", help="check the saved reply's work steps")
     options = parser.parse_args()
     output, build = options.output.resolve(), options.build.resolve()
     assert os.environ.get("DBUS_SESSION_BUS_ADDRESS"), "Use dbus-run-session"
@@ -119,7 +120,9 @@ def main():
                XDG_DATA_HOME=str(output / "data"), XDG_CACHE_HOME=str(output / "cache"),
                XDG_RUNTIME_DIR=str(output / "runtime"), AMPLEFILE_DESKTOP_STATE_DIR=str(state),
                AMPLEFILE_STATE_DIR=str(state), AMPLEFILE_DISABLE_LOGIN_SHELL_ENV="1",
-               AMPLEFILE_WORK_JOURNEY="1", XDG_SESSION_TYPE="x11", PATH=f"{bin_dir}:/usr/bin:/bin")
+               XDG_SESSION_TYPE="x11", PATH=f"{bin_dir}:/usr/bin:/bin")
+    if not options.steps:
+        env["AMPLEFILE_WORK_JOURNEY"] = "1"
     env.pop("WAYLAND_DISPLAY", None)
     if options.no_ai:
         env["PATH"] = str(bin_dir)
@@ -240,6 +243,21 @@ def main():
                 (output / "receipt.json").write_text(json.dumps({
                     "finding": "FE-PANEL-074", "window": [1280, 800], "states": observed,
                     "answer": answer,
+                }, indent=2) + "\n")
+                return
+            if options.steps:
+                act("connected-folders", "worker", "model", *scope(parent),
+                    "--provider", "pi", "--model", "fixture/chat-fixture")
+                act("chat", "send", *scope(parent), "--conversation", root_chat,
+                    "--message", "Review the saved activity")
+                until(lambda: "A reply from the fixture." in transcript.read_text(), "saved steps")
+                display.key("Control_L+r", "Control_L+r")
+                select_folder_chat(parent, "Brief Review")
+                visible("folded-steps", ["Read a file, ran a command"])
+                click("Read a file")
+                visible("expanded-steps", ["Read ideas.md"])
+                (output / "receipt.json").write_text(json.dumps({
+                    "finding": "FE-PANEL-061", "window": [1280, 800], "states": observed,
                 }, indent=2) + "\n")
                 return
             act("connected-folders", "register", "--path", str(child))

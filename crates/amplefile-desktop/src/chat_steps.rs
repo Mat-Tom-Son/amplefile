@@ -57,6 +57,14 @@ struct Step<'a> {
 }
 
 impl Step<'_> {
+    fn recorded_file(&self) -> Option<&str> {
+        if !matches!(Action::from_tool(self.name), Action::Read | Action::Write) {
+            return None;
+        }
+        let path = self.detail?.trim();
+        path.rsplit(['/', '\\']).next().filter(|name| !name.is_empty() && !name.contains('\n'))
+    }
+
     fn words(&self) -> String {
         if self.reasoning {
             return if self.status == "running" {
@@ -68,7 +76,15 @@ impl Step<'_> {
         }
         let action = Action::from_tool(self.name);
         let running = matches!(self.status, "running" | "start" | "delta");
-        let mut label = if action == Action::Command && self.detail.is_some() {
+        let mut label = if let Some(file) = self.recorded_file() {
+            let verb = match (action, running) {
+                (Action::Read, true) => "Reading",
+                (Action::Read, false) => "Read",
+                (_, true) => "Writing",
+                (_, false) => "Wrote",
+            };
+            format!("{verb} {file}")
+        } else if action == Action::Command && self.detail.is_some() {
             let verb = if running { "Running" } else { "Ran" };
             format!(
                 "{verb} {}",
@@ -120,6 +136,9 @@ fn summary(steps: &[Step<'_>]) -> String {
     }
     if words.is_empty() {
         return "Thought".into();
+    }
+    for word in words.iter_mut().skip(1) {
+        word[..1].make_ascii_lowercase();
     }
     words.join(", ")
 }
@@ -205,7 +224,7 @@ impl FileManager {
         for (index, step) in steps.iter().enumerate() {
             let key = format!("{message}-step-{index}");
             let label = step.words();
-            if let Some(detail) = step.detail {
+            if let Some(detail) = step.detail.filter(|_| step.recorded_file().is_none()) {
                 let open = self.chat.expanded_steps.contains(&key);
                 list = list.child(
                     Button::new(SharedString::from(key.clone()))
