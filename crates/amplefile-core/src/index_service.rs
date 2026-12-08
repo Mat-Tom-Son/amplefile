@@ -501,6 +501,9 @@ fn run(state: PathBuf, signals: Arc<Signals>, power: PowerMonitor) {
                 Err(_) if power.paused() => {
                     parked.insert(id);
                 }
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock && !scan_cancelled() => {
+                    signals.dirty(id);
+                }
                 Err(_) if !scan_cancelled() => {
                     watches.degraded = true;
                 }

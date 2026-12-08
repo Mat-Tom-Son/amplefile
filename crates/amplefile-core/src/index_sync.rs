@@ -1009,7 +1009,12 @@ fn refresh_scope(
         return Err(invalid("Smart Search is paused."));
     }
     let mut progress = progress::Pass::start(record);
-    let result = run_pass(scope, state, monitor, cancelled, &mut progress);
+    let result = match run_pass(scope, state, monitor, cancelled, &mut progress) {
+        // A legacy index needs exclusive access to enter WAL mode. Let the
+        // coordinator retry contention while readers use the committed rows.
+        Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(true),
+        outcome => outcome,
+    };
     if result
         .as_ref()
         .is_err_and(|error| error.kind() != io::ErrorKind::Interrupted)
@@ -1163,6 +1168,60 @@ fn run_pass(
 mod tests {
     use super::*;
     use std::cell::Cell;
+
+    fn rollback_index() -> io::Result<(tempfile::TempDir, PathBuf, ConnectedFolder, Connection)> {
+        let fixture = tempfile::tempdir()?;
+        let state = fixture.path().join("state");
+        let root = fixture.path().join("folder");
+        std::fs::create_dir(&root)?;
+        let folder = Registry::connect(&state, &root)?;
+        std::fs::write(root.join("notes.txt"), "A cobalt archive.")?;
+        set_smart_search_enabled(&state, &folder, true)?;
+        refresh_smart_search(&state, &folder)?;
+        let legacy = Connection::open(
+            state
+                .join("state/connected-folders")
+                .join(state_key(&root))
+                .join("index/index.sqlite"),
+        )
+        .map_err(sql)?;
+        let journal: String = legacy
+            .query_row("PRAGMA journal_mode=DELETE", [], |row| row.get(0))
+            .map_err(sql)?;
+        assert_eq!(journal, "delete");
+        Ok((fixture, state, folder, legacy))
+    }
+
+    #[test]
+    fn a_legacy_reader_defers_wal_migration_until_the_next_pass() -> io::Result<()> {
+        let (_fixture, state, folder, legacy) = rollback_index()?;
+        let snapshot = legacy.unchecked_transaction().map_err(sql)?;
+        assert_eq!(
+            count(&snapshot, "SELECT count(*) FROM files").map_err(sql)?,
+            1
+        );
+        std::fs::write(folder.root.join("new.txt"), "The alpine crossing.")?;
+
+        let (status, retry) = refresh_watching(&state, &folder, &mut |_| {}, &|| false)?;
+        assert!(retry);
+        assert_eq!(status.files, Some(1));
+        assert!(status.progress.is_none());
+        assert_eq!(smart_search(&state, &folder, "cobalt", 5)?.hits.len(), 1);
+        drop(snapshot);
+        let file = legacy.path().expect("on-disk index").to_owned();
+        drop(legacy);
+
+        let (status, retry) = refresh_watching(&state, &folder, &mut |_| {}, &|| false)?;
+        assert!(!retry);
+        assert_eq!(status.files, Some(2));
+        let reopened = Connection::open(file).map_err(sql)?;
+        let journal: String = reopened
+            .query_row("PRAGMA journal_mode", [], |row| row.get(0))
+            .map_err(sql)?;
+        assert_eq!(journal, "wal");
+        assert_eq!(smart_search(&state, &folder, "alpine", 5)?.hits.len(), 1);
+        Ok(())
+    }
 
     #[test]
     fn a_legacy_index_migrates_to_wal_and_readers_keep_their_snapshot() -> io::Result<()> {

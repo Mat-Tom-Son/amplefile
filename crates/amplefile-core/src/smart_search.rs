@@ -161,8 +161,14 @@ pub fn configure_smart_search(
     drop(lock);
     status(&scope, state)
 }
-fn sql(e: rusqlite::Error) -> io::Error {
-    io::Error::other(e)
+fn sql(error: rusqlite::Error) -> io::Error {
+    if error.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy) {
+        return io::Error::new(
+            io::ErrorKind::WouldBlock,
+            "Smart Search is busy. Try again.",
+        );
+    }
+    io::Error::other(error)
 }
 struct IndexDb {
     // SQLite closes before the lease releases or removes the scratch file.
