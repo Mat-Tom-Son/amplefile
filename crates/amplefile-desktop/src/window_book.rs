@@ -185,19 +185,7 @@ fn open(target: OpenTarget, s: SavedWindow, explicit: bool, mark_ready: bool, cx
             format!("tabs-{id}.json")
         });
         let view = cx.new(|cx| {
-            let mut tabs = tabs::FileTabs::new(
-                target.folder.clone(),
-                state,
-                session_file,
-                explicit,
-                mark_ready,
-                w,
-                cx,
-            );
-            if target.selected.is_some() {
-                tabs.handed_target(target.folder, target.selected, w, cx);
-            }
-            tabs
+            tabs::FileTabs::new(target, state, session_file, explicit, mark_ready, w, cx)
         });
         let book = cx.global_mut::<Book>();
         book.active.insert(

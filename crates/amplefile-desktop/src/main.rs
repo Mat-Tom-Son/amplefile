@@ -299,9 +299,7 @@ impl FileManager {
             .detach();
         }
         if agent {
-            view.load_agent(window, cx)
-        } else {
-            view.load(window, cx);
+            view.load_agent(window, cx);
         }
         view
     }
@@ -1010,7 +1008,7 @@ mod launch_tests {
         let path = folder.path().canonicalize()?.join("Notes:draft.txt");
         std::fs::write(&path, "draft")?;
         let paths = launch_paths(["Notes:draft.txt".into()], folder.path());
-        let targets = instance::targets(paths);
+        let targets = instance::Intent::folders(&paths).targets();
         assert_eq!(targets.len(), 1);
         assert_eq!(targets[0].selected.as_ref(), Some(&path));
         Ok(())
