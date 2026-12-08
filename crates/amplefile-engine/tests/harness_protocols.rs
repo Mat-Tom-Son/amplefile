@@ -2477,6 +2477,13 @@ fn automation_suite() {
     .unwrap();
     let r = svc.run(Uuid::new_v4(), "cli", id).unwrap();
     let held = r["runId"].as_str().unwrap();
+    let repeating = Uuid::new_v4();
+    let skipped = svc.run(repeating, "cli", id).unwrap();
+    assert_eq!(skipped["outcome"], "skipped");
+    assert_eq!(skipped["detail"], "Another run of this automation is already pending or active.");
+    assert_ne!(skipped["runId"], held);
+    assert_eq!(svc.run(repeating, "cli", id).unwrap(), skipped);
+    assert_eq!(svc.run_status(held).unwrap()["outcome"], "accepted");
     let initial = svc.show(id).unwrap();
     svc.enable(
         Uuid::new_v4(),

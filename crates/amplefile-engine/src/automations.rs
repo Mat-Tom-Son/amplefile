@@ -534,17 +534,22 @@ impl Automations {
             }
             return Err(invalid("This run id belongs to another Automation."));
         }
-        if state.quitting
-            || state.active.len() >= crate::limits::RUNNING_AUTOMATIONS
-            || state.active.values().any(|a| a.automation == id)
-        {
+        let row = record(&state.file, id)?.clone();
+        self.exact(&row)?;
+        let overlaps = state.active.values().any(|a| a.automation == id);
+        if overlaps && cause["kind"] == "run-now" && !state.quitting {
+            return self.append(json!({
+                "scope":"run","outcome":"skipped","automationId":id,"runId":run_id,
+                "digest":row["digest"],"cause":cause,"title":row["declaration"]["title"],
+                "detail":"Another run of this automation is already pending or active."
+            }));
+        }
+        if state.quitting || state.active.len() >= crate::limits::RUNNING_AUTOMATIONS || overlaps {
             return Err(io::Error::new(
                 io::ErrorKind::WouldBlock,
                 "This Automation is busy.",
             ));
         }
-        let row = record(&state.file, id)?.clone();
-        self.exact(&row)?;
         for watcher in state.file["automations"]
             .as_array()
             .into_iter()
