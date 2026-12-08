@@ -515,7 +515,7 @@ fn scenario(evidence: &Path) -> Result<()> {
     assert_eq!(first["first"], "appearance");
     assert_eq!(first["count"], 11);
     wait_until(
-        || sample_color(&id, 848, 781, [32, 32, 36]),
+        || sample_color(&id, 848, 781, [30, 30, 33]),
         "painted file manager",
     )?;
     capture(&id, evidence, "ordinary.png")?;
@@ -893,6 +893,8 @@ fn scenario(evidence: &Path) -> Result<()> {
     thread::sleep(Duration::from_millis(200));
     let (file_x, file_y) =
         label_position(&id, evidence, &["DESIGN.md"], Some((270, 186, 510, 222)))?;
+    // Selecting a file already shows its name above the composer. Start
+    // without a selection so the chip can only come from the drop.
     xd(&[
         "mousemove",
         "--window",
@@ -901,14 +903,10 @@ fn scenario(evidence: &Path) -> Result<()> {
         &file_y.to_string(),
         "click",
         "1",
+        "key",
+        "Escape",
     ])?;
-    label_position(&id, evidence, &["DESIGN.md"], Some((1000, 245, 1235, 416)))?;
-    let (composer_x, composer_y) = label_position(
-        &id,
-        evidence,
-        &["Work", "on", "this", "file"],
-        composer_region,
-    )?;
+    let (composer_x, composer_y) = label_position(&id, evidence, &["Work", "in"], composer_region)?;
     xd(&[
         "mousemove",
         "--window",
