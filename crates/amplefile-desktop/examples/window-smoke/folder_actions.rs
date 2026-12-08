@@ -267,7 +267,7 @@ pub fn scenario(ev: &Path) -> Result<()> {
     Ok(())
 }
 
-fn close_aux_window(window: &str) -> Result<()> {
+pub(super) fn close_aux_window(window: &str) -> Result<()> {
     let (conn, _) = x11rb::connect(None)?;
     let xid = window.parse()?;
     let protocols = conn.intern_atom(false, b"WM_PROTOCOLS")?.reply()?.atom;

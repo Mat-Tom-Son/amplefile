@@ -3,6 +3,7 @@ mod agent;
 mod appearance;
 mod assets;
 mod attachments;
+mod background_menu;
 mod chat;
 mod chat_file_links;
 mod chat_lifecycle;
@@ -11,11 +12,6 @@ mod dialog;
 mod chat_pictures;
 mod chat_updates;
 mod commands;
-#[cfg(target_os = "linux")]
-mod still_running_notice;
-mod background_menu;
-#[cfg(target_os = "linux")]
-mod open_with;
 mod controls;
 mod customize;
 mod drives;
@@ -38,6 +34,8 @@ mod linux_integration;
 mod linux_picker;
 mod models;
 mod motion;
+#[cfg(target_os = "linux")]
+mod open_with;
 mod panes;
 mod path_entry;
 mod path_bar;
@@ -54,6 +52,8 @@ mod smart_search;
 #[cfg(target_os = "macos")]
 mod status_item;
 mod tabs;
+#[cfg(target_os = "linux")]
+mod still_running_notice;
 mod transcript;
 mod tour;
 mod transfers;

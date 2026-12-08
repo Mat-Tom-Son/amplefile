@@ -257,14 +257,22 @@ pub fn closed(cx: &mut App) {
         && amplefile_host::HostClient::desktop_backgrounded(&book.state, true).is_ok()
     {
         book.backgrounded = true;
+    }
+    #[cfg(target_os = "linux")]
+    if book.backgrounded && live.is_empty() {
         crate::still_running_notice::show_once(&book.state);
     }
-    #[cfg(target_os = "macos")]
-    let keep = crate::status_item::active(cx);
-    #[cfg(not(target_os = "macos"))]
-    let keep = false;
-    if live.is_empty() && !keep {
-        cx.quit()
+    // GPUI's Linux backends stop their event loop when the final native
+    // window is dropped. Invoking quit inside a platform close can reenter it.
+    #[cfg(not(target_os = "linux"))]
+    {
+        #[cfg(target_os = "macos")]
+        let keep = crate::status_item::active(cx);
+        #[cfg(not(target_os = "macos"))]
+        let keep = false;
+        if live.is_empty() && !keep {
+            cx.quit()
+        }
     }
 }
 pub fn receive(paths: Vec<PathBuf>, cx: &mut App) {

@@ -1,6 +1,6 @@
 # Linux last-window notice
 
-The Xvfb driver registers a private `org.freedesktop.Notifications` service without a StatusNotifier watcher. It checks the full notification text and empty actions array. Closing the first of two file windows is silent. Closing the last file window during a Worker turn sends one notice and records `trayNoticeShown` without disturbing unrelated preferences. The same Engine finishes that turn and stays available after settlement. Reopening and closing the same profile is silent, and explicit Quit on a fresh profile is also silent.
+The Xvfb driver registers a private `org.freedesktop.Notifications` service without a StatusNotifier watcher. It checks the full notification text and empty actions array. Closing the first of two file windows is silent. Closing the last file window during a Worker turn keeps the Engine active. The notice waits until the remaining Settings window closes, then sends once and records `trayNoticeShown` without disturbing unrelated preferences. The same Engine finishes that turn and stays available after settlement. Reopening and closing the same profile is silent, and explicit Quit on a fresh profile is also silent.
 
 The existing `--tray-display` scenario passed separately with a private StatusNotifier watcher. It checked registration, Agent activation before and after the last file window closed, and explicit Quit.
 

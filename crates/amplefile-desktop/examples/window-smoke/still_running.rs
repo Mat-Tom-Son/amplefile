@@ -129,7 +129,19 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     )?;
     assert!(notices.lock().unwrap().is_empty());
 
+    xd(&["windowfocus", &id, "key", "ctrl+comma"])?;
+    wait_until(
+        || visible("^Settings").is_some(),
+        "Settings open beside the file window",
+    )?;
+    let settings = visible("^Settings").ok_or("Settings did not open")?;
     xd(&["windowfocus", &id, "key", "ctrl+w"])?;
+    wait_until(
+        || visible("^Notice Fixture").is_none(),
+        "last file window closed",
+    )?;
+    assert!(notices.lock().unwrap().is_empty());
+    super::folder_actions::close_aux_window(&settings)?;
     wait_until(
         || notices.lock().unwrap().len() == 1,
         "last-window notification",
@@ -138,6 +150,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         || first.0.try_wait().is_ok_and(|status| status.is_some()),
         "GPUI process exit",
     )?;
+    assert!(first.0.wait()?.success(), "desktop exited with an error");
     assert_eq!(host.get(turn)?.status, TurnStatus::Running);
     {
         let receipts = notices.lock().unwrap();
@@ -181,6 +194,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         || reopened.0.try_wait().is_ok_and(|status| status.is_some()),
         "second last window closed",
     )?;
+    assert!(reopened.0.wait()?.success(), "desktop exited with an error");
     assert_eq!(notices.lock().unwrap().len(), 1);
     assert!(command(&profile)?.arg("--quit").status()?.success());
     wait_until(
@@ -204,6 +218,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         || quit.0.try_wait().is_ok_and(|status| status.is_some()),
         "File → Quit",
     )?;
+    assert!(quit.0.wait()?.success(), "desktop exited with an error");
     assert_eq!(notices.lock().unwrap().len(), 1);
     assert!(!quit_profile.join("desktop-preferences.json").exists());
     fs::write(
@@ -212,6 +227,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
             "privateNotificationService": true,
             "trayWatcherPresent": false,
             "firstOfTwoWindowsSilent": true,
+            "settingsStillOpenSilent": true,
             "lastWindowNotifiedDuringWorkerTurn": true,
             "title": notices.lock().unwrap()[0].title,
             "onceAcrossDesktopProcesses": true,
