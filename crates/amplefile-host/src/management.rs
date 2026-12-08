@@ -107,6 +107,9 @@ pub enum ManagementAct {
     RestoreRecentlyDeleted {
         id: String,
     },
+    RetryManagedTransfer {
+        id: String,
+    },
 }
 impl ManagementAct {
     pub(crate) fn window_only(&self) -> bool {
@@ -115,6 +118,7 @@ impl ManagementAct {
             Self::EnableListedAutomation { .. }
                 | Self::SettingsAutomations { .. }
                 | Self::ReviewDeletedItem { .. }
+                | Self::RetryManagedTransfer { .. }
                 | Self::DeleteReviewedItem { .. }
                 | Self::RemoveCommandLine { .. }
                 | Self::InstallCommandLine { .. }
@@ -170,6 +174,7 @@ impl ManagementAct {
             Self::AutomationReceipts { .. } => "automations.receipts",
             Self::ListRecentlyDeleted => "recently-deleted.list",
             Self::RestoreRecentlyDeleted { .. } => "recently-deleted.restore",
+            Self::RetryManagedTransfer { .. } => "recently-deleted.retry-transfer",
         }
     }
 }
@@ -340,6 +345,34 @@ impl Server {
                 Ok(
                     json!({"entries":items.entries,"retentionDays":items.retention_days,"damagedCount":items.damaged.len(),"damaged":items.damaged}),
                 )
+            }
+            ManagementAct::RetryManagedTransfer { id } => {
+                let _fence = self
+                    .work_fence
+                    .write()
+                    .map_err(|_| io::Error::other("Active work reservation unavailable"))?;
+                let items = amplefile_core::list_recently_deleted(&self.root)?;
+                let folder = items
+                    .entries
+                    .iter()
+                    .find(|item| item["id"] == id && item["managedTransferRetry"] == true)
+                    .and_then(|item| item["connectedFolderId"].as_str())
+                    .ok_or_else(|| {
+                        io::Error::new(
+                            io::ErrorKind::NotFound,
+                            "This Connected Folder transfer no longer needs recovery.",
+                        )
+                    })?;
+                service.while_folder_idle(folder, || {
+                    if self.engine.has_unsettled_work(folder) {
+                        return Err(io::Error::new(
+                            io::ErrorKind::WouldBlock,
+                            "This Connected Folder has unfinished work.",
+                        ));
+                    }
+                    amplefile_core::retry_managed_folder_transfer(&self.root, &id, folder)?;
+                    Ok(json!({"id":id,"recovered":true}))
+                })
             }
             ManagementAct::RestoreRecentlyDeleted { id } => {
                 let _fence = self

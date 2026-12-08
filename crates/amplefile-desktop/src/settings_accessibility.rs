@@ -66,12 +66,14 @@ enum Control {
     AutomationHistory(String),
     AutomationHistoryText(String, usize),
     AutomationWatchText(usize),
+    LimitText(String),
     AutomationToggle(String, bool),
     AutomationRun(String, bool),
     AutomationDelete(String, String),
     Retention,
     SaveRetention,
     RestoreItem(String),
+    RetryManagedTransfer(String),
     DeleteItem(String),
     InstallCommand(Option<String>),
     RemoveCommand(Option<String>),
@@ -237,7 +239,7 @@ impl Control {
             Self::AutomationEdit => s.edit_automation(cx),
             Self::AutomationHistory(id) => s.expand_automation_run(&id, cx),
             Self::AutomationHistoryText(..) => (),
-            Self::AutomationWatchText(..) => (),
+            Self::AutomationWatchText(..) | Self::LimitText(..) => (),
             Self::AutomationSelect(id) => {
                 s.automation_list_focus.focus(w);
                 s.select_automation(id, cx);
@@ -249,6 +251,7 @@ impl Control {
             Self::AutomationDelete(id, name) => s.confirm_delete_automation(id, name, w, cx),
             Self::SaveRetention => s.save_retention(cx),
             Self::RestoreItem(id) => s.act(ManagementAct::RestoreRecentlyDeleted { id }, cx),
+            Self::RetryManagedTransfer(id) => s.act(ManagementAct::RetryManagedTransfer { id }, cx),
             Self::DeleteItem(id) => s.review_delete(id, w, cx),
             Self::InstallCommand(target) => s.act(
                 ManagementAct::InstallCommandLine {
@@ -369,7 +372,10 @@ impl SettingsTree {
                         node.set_disabled();
                     }
                     if let Some(v) = selected {
-                        if matches!(role, Role::Switch | Role::RadioButton | Role::CheckBox) {
+                        if matches!(act, Control::Limits) {
+                            node.set_expanded(v);
+                        } else if matches!(role, Role::Switch | Role::RadioButton | Role::CheckBox)
+                        {
                             node.set_toggled(if v {
                                 accesskit::Toggled::True
                             } else {
@@ -900,6 +906,16 @@ impl SettingsTree {
                             Some(s.limits_open),
                         );
                         if s.limits_open {
+                            for (group, limits) in super::limits_page::groups() {
+                                for (label, value) in limits {
+                                    add(
+                                        format!("{label}, {value}"),
+                                        Role::Label,
+                                        Control::LimitText(format!("{group}:{label}")),
+                                        None,
+                                    );
+                                }
+                            }
                             let enabled = s.data["continuationsEnabled"].as_bool().unwrap_or(true);
                             add(
                                 "Follow-up turns".into(),
@@ -1117,7 +1133,14 @@ impl SettingsTree {
                                     Control::CopyNotice(id.into()),
                                     None,
                                 );
-                                if item["restorable"] == "in-place" {
+                                if item["managedTransferRetry"] == true {
+                                    add(
+                                        format!("Try Again · {name}"),
+                                        Role::Button,
+                                        Control::RetryManagedTransfer(id.into()),
+                                        None,
+                                    );
+                                } else if item["restorable"] == "in-place" {
                                     add(
                                         format!("Restore {name}"),
                                         Role::Button,
@@ -1231,6 +1254,31 @@ impl SettingsTree {
                     nodes.push((key, error));
                     window.push_child(key);
                 }
+                let mut tabs = Node::new(Role::TabList);
+                tabs.set_label("Settings Pages");
+                let mut panel = Node::new(Role::TabPanel);
+                panel.set_label(s.page.label());
+                let close = platform::id(&Control::Close);
+                for key in window
+                    .children()
+                    .iter()
+                    .copied()
+                    .filter(|key| *key != close)
+                {
+                    if actions
+                        .get(&key)
+                        .is_some_and(|act| matches!(act, Control::Page(_)))
+                    {
+                        tabs.push_child(key);
+                    } else {
+                        panel.push_child(key);
+                    }
+                }
+                let tabs_id = platform::id("settings-pages");
+                let panel_id = platform::id("settings-page-content");
+                window.set_children(vec![close, tabs_id, panel_id]);
+                nodes.push((tabs_id, tabs));
+                nodes.push((panel_id, panel));
                 nodes.push((root, window));
                 let mut tree = TreeInfo::new(root);
                 tree.toolkit_name = Some("GPUI".into());

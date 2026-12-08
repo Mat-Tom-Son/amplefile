@@ -219,7 +219,6 @@ struct ActiveTurn {
     harness_token: String,
     tool_calls: harness_tool::Calls,
     background: background_wait::Work,
-    provider_drained: bool,
     record: TurnRecord,
     cancelled: Arc<AtomicBool>,
     asking: bool,
@@ -253,6 +252,7 @@ struct Inner {
     activity: Arc<Mutex<activity::Activity>>,
     claude_login: Mutex<Option<String>>,
     catalog_stale: AtomicBool,
+    image_key_io: Mutex<()>,
     image_keys: Mutex<HashMap<String, zeroize::Zeroizing<String>>>,
     computer: amplefile_computer::ComputerControl,
     pi_extension: pi_extension::Cache,
@@ -338,6 +338,7 @@ impl Engine {
                 activity: Default::default(),
                 claude_login: Mutex::default(),
                 catalog_stale: AtomicBool::new(false),
+                image_key_io: Mutex::default(),
                 image_keys: Mutex::default(),
                 computer: amplefile_computer::ComputerControl::for_profile(&store.base),
                 pi_extension: Default::default(),
@@ -629,7 +630,6 @@ impl Engine {
                 harness_token: format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple()),
                 tool_calls: Default::default(),
                 background: Default::default(),
-                provider_drained: false,
                 record: record.clone(),
                 asking: false,
                 steer: None,
@@ -834,15 +834,6 @@ impl Engine {
     }
 
     fn finish(&self, id: Uuid, outcome: io::Result<()>) {
-        {
-            let mut state = lock(&self.inner.state);
-            let Some(active) = state.active.get_mut(&id) else {
-                return;
-            };
-            active.provider_drained = true;
-            active.record.can_steer = false;
-        }
-        self.inner.computer.close(&id.to_string());
         let mut state = lock(&self.inner.state);
         let Some(active) = state.active.get(&id) else {
             return;
@@ -905,6 +896,7 @@ impl Engine {
         let follow = !state.shutting_down;
         self.inner.drained.notify_all();
         drop(state);
+        self.inner.computer.close(&id.to_string());
         if follow {
             self.deliver_queued_answers(folder.as_deref(), &chat);
             self.follow(id);

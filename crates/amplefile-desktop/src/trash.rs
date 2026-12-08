@@ -494,7 +494,7 @@ impl FileManager {
         cx: &mut Context<Self>,
     ) {
         let v = cx.weak_entity();
-        crate::dialog::FileDialog::new(title, move || body.clone())
+        crate::dialog::FileDialog::message(title, body)
             .confirm(
                 accept,
                 gpui_component::button::ButtonVariant::Danger,

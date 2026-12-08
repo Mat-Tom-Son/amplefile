@@ -70,6 +70,17 @@ pub(super) fn exercise_stop() {
         HashMap::from([(Harness::Codex, env::current_exe().unwrap())]),
     )
     .unwrap();
+    let shared_roots = |engine: &Engine, task| {
+        let reply = engine
+            .harness_tool(
+                task,
+                Uuid::new_v4(),
+                "find_roots".into(),
+                json!({"kind":"shared_screen"}),
+            )
+            .unwrap();
+        serde_json::from_str::<Value>(reply["content"][0]["text"].as_str().unwrap()).unwrap()
+    };
     let automations = amplefile_engine::Automations::open(&state, engine.clone()).unwrap();
     for owner_kind in ["worker", "agent", "automation"] {
         let (owner, run) = if owner_kind == "automation" {
@@ -125,17 +136,6 @@ pub(super) fn exercise_stop() {
         };
         wait(&engine, owner, |r| r.reply == "Hel");
         engine.computer_controls().start_sharing().unwrap();
-        let shared_roots = |engine: &Engine, task| {
-            let reply = engine
-                .harness_tool(
-                    task,
-                    Uuid::new_v4(),
-                    "find_roots".into(),
-                    json!({"kind":"shared_screen"}),
-                )
-                .unwrap();
-            serde_json::from_str::<Value>(reply["content"][0]["text"].as_str().unwrap()).unwrap()
-        };
         assert_eq!(shared_roots(&engine, owner)["totalMatches"], 1);
         thread::scope(|scope| {
             let stop = scope.spawn(|| {
@@ -196,12 +196,17 @@ pub(super) fn exercise_stop() {
         fs::remove_file(dir.join("helper-stopping")).unwrap();
         fs::remove_file(dir.join("release-helper")).unwrap();
     }
-    let mut turn = request(&work, Harness::Codex, "finish after sharing is leased");
-    turn.chat_id = "natural-completion".into();
-    let owner = engine.start_worker(turn, &folder.id).unwrap().request.id;
-    wait(&engine, owner, |record| record.reply == "Hel");
+
+    let turn = engine
+        .start_worker(
+            request(&work, Harness::Codex, "finish on signal"),
+            &folder.id,
+        )
+        .unwrap();
+    let id = turn.request.id;
+    wait(&engine, id, |r| r.reply == "Hel");
     let refused = engine
-        .harness_tool(owner, Uuid::new_v4(), "find_roots".into(), json!({}))
+        .harness_tool(id, Uuid::new_v4(), "find_roots".into(), json!({}))
         .unwrap_err();
     assert_eq!(
         refused.to_string(),
@@ -210,7 +215,7 @@ pub(super) fn exercise_stop() {
     engine.computer_controls().start_sharing().unwrap();
     let find = |args| {
         let reply = engine
-            .harness_tool(owner, Uuid::new_v4(), "find_roots".into(), args)
+            .harness_tool(id, Uuid::new_v4(), "find_roots".into(), args)
             .unwrap();
         serde_json::from_str::<Value>(reply["content"][0]["text"].as_str().unwrap()).unwrap()
     };
@@ -220,38 +225,42 @@ pub(super) fn exercise_stop() {
         shared["detail"],
         "Application accessibility roots are unavailable. The explicitly shared screen remains available as a visual target."
     );
-    fs::write(work.join("finish-provider"), []).unwrap();
-    background_fixture_gate("helper-releasing");
+    assert_eq!(shared_roots(&engine, id)["totalMatches"], 1);
+    fs::write(work.join("finish-turn"), []).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while !dir.join("helper-ending").is_file() {
+        assert!(
+            Instant::now() < deadline,
+            "the settled turn did not release its screen lease"
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
     thread::scope(|scope| {
-        let (tx, rx) = mpsc::channel();
-        let (engine, work, folder) = (&engine, &work, &folder);
-        let check = scope.spawn(move || {
-            let mut next = request(work, Harness::Codex, "wait");
-            next.chat_id = "unrelated-while-releasing".into();
-            let turn = engine.start_worker(next, &folder.id).unwrap();
-            assert!(engine.get(owner).is_ok());
-            assert!(
-                engine
-                    .harness_tool(owner, Uuid::new_v4(), "find_roots".into(), json!({}))
-                    .is_err()
-            );
-            tx.send(turn.request.id).unwrap();
-        });
-        let admitted = rx.recv_timeout(Duration::from_secs(1));
-        fs::write(dir.join("release-helper"), []).unwrap();
-        check.join().unwrap();
-        let next = admitted.expect("status and admission must finish before helper release");
-        engine.stop(next).unwrap();
-        wait(&engine, next, |r| r.status.is_terminal());
+        let (send, read) = mpsc::channel();
+        let engine = &engine;
+        let status = scope.spawn(move || send.send(engine.get(id).unwrap().status));
+        let result = read.recv_timeout(Duration::from_secs(1));
+        fs::write(dir.join("release-end"), []).unwrap();
+        status.join().unwrap().unwrap();
+        assert_eq!(
+            result.expect("helper cleanup held the Engine state lock"),
+            TurnStatus::Succeeded
+        );
     });
-    assert_eq!(
-        wait(&engine, owner, |r| r.status.is_terminal()).status,
-        TurnStatus::Succeeded
-    );
-    assert_eq!(
-        engine.computer_controls().status()["computerSession"]["state"],
-        "active"
-    );
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        let share = &engine.computer_controls().status()["computerSession"];
+        assert_eq!(
+            share["state"], "active",
+            "settlement closed the selected screen"
+        );
+        if share["controlInUse"] == false {
+            break;
+        }
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(10));
+    }
+    fs::write(dir.join("release-helper"), []).unwrap();
     engine.computer_controls().stop_sharing().unwrap();
     fs::remove_file(dir.join("release-helper")).unwrap();
     fs::remove_file(dir.join("helper-stopping")).unwrap();
@@ -311,8 +320,11 @@ pub(super) fn helper() {
                     }
                     Some("begin") => json!({"targetId":target,"lease":Uuid::new_v4()}),
                     Some("end") => {
-                        fs::write("helper-releasing", []).unwrap();
-                        background_fixture_gate("release-helper");
+                        fs::write("helper-ending", []).unwrap();
+                        let deadline = Instant::now() + Duration::from_secs(4);
+                        while !Path::new("release-end").is_file() && Instant::now() < deadline {
+                            thread::sleep(Duration::from_millis(10));
+                        }
                         json!({})
                     }
                     other => panic!("unexpected sharing request {other:?}"),

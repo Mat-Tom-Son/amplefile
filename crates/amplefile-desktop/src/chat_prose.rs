@@ -137,6 +137,25 @@ impl Prose {
             })?;
         Some((i, span))
     }
+    fn open_mark(&self, block: usize, index: usize, w: &mut Window, cx: &mut App) {
+        let Some((_, mark)) = self
+            .document
+            .blocks
+            .get(block)
+            .and_then(|b| b.spans.get(index))
+        else {
+            return;
+        };
+        if let Some(url) = &mark.link {
+            cx.open_url(url);
+        } else if let Some(cache) = &self.links
+            && let Some(name) = mark.file.clone()
+            && let Some(expected) = self.file_target(mark, cx).cloned()
+        {
+            cache.update(cx, |links, cx| links.reveal(name, expected, w, cx));
+        }
+    }
+
     fn start_selection(&mut self, p: Point<Pixels>, clicks: usize) {
         let Some((i, byte)) = self.hit(p) else { return };
         let block = &self.document.blocks[i];
@@ -317,17 +336,8 @@ impl Render for Prose {
                         s.caret = pos;
                         if s.anchor == pos
                             && let Some((i, j)) = s.link_at(e.position, cx)
-                            && let Some(mark) =
-                                s.document.blocks.get(i).map(|block| &block.spans[j].1)
                         {
-                            if let Some(link) = &mark.link {
-                                cx.open_url(link);
-                            } else if let Some(cache) = &s.links
-                                && let Some(name) = mark.file.clone()
-                                && let Some(expected) = s.file_target(mark, cx).cloned()
-                            {
-                                cache.update(cx, |cache, cx| cache.reveal(name, expected, w, cx));
-                            }
+                            s.open_mark(i, j, w, cx);
                         }
                     }
                     s.dragging = false;
@@ -419,6 +429,41 @@ impl Render for Prose {
             self.layouts.push(text.layout().clone());
             spans.push(text);
         }
+        let mut links = Vec::new();
+        for (i, block) in blocks.iter().enumerate() {
+            for (j, (range, mark)) in block.spans.iter().enumerate() {
+                let Some(target) = self.file_target(mark, cx) else {
+                    continue;
+                };
+                let name = places::folder_name(target);
+                let range = range.clone();
+                let layout = self.layouts[i].clone();
+                let id = crate::accessibility::id((i, j)).0;
+                let click = std::rc::Rc::new(
+                    cx.listener(move |prose, _, w, cx| prose.open_mark(i, j, w, cx)),
+                );
+                links.push(
+                    crate::semantics::Description::new(
+                        ("reply-file", id),
+                        accesskit::Role::Button,
+                        name,
+                    )
+                    .geometry(move || {
+                        let start = layout.position_for_index(range.start)?;
+                        let end = layout.position_for_index(range.end)?;
+                        Some(gpui::Bounds::from_corners(
+                            start,
+                            gpui::point(
+                                end.x.max(start.x + px(1.)),
+                                end.y + px(style::reading_leading()),
+                            ),
+                        ))
+                    })
+                    .click(click)
+                    .wrap(div().absolute().size_0()),
+                );
+            }
+        }
         root.child(layout::flow(
             &self.document.sections,
             blocks,
@@ -444,6 +489,7 @@ impl Render for Prose {
                     .into_any_element()
             },
         ))
+        .children(links)
         .into_any_element()
     }
 }

@@ -189,10 +189,29 @@ impl Render for FileJobs {
                     .py(px(3.))
                     .bg(rgb(Color::Sidebar))
                     .text_color(rgb(Color::Text))
-                    .child(gpui::div().flex_1().truncate().child(title))
+                    .child(
+                        crate::semantics::Description::new(
+                            gpui::SharedString::from(format!("file-progress-{id}")),
+                            accesskit::Role::ProgressIndicator,
+                            job.title,
+                        )
+                        .properties(|node| {
+                            node.set_value(title.clone());
+                            node.set_live(accesskit::Live::Polite);
+                            if let Some(status) = &job.status
+                                && let Some(total) = status.total_bytes.filter(|&total| total > 0)
+                            {
+                                node.set_min_numeric_value(0.);
+                                node.set_max_numeric_value(total as f64);
+                                node.set_numeric_value(status.bytes_done.min(total) as f64);
+                            }
+                        })
+                        .wrap(gpui::div().flex_1().truncate().child(title)),
+                    )
                     .child(
                         Button::new(gpui::SharedString::from(format!("stop-{id}")))
                             .label("Stop")
+                            .accessible_as(accesskit::Role::Button, format!("Stop {}", job.title))
                             .compact()
                             .disabled(
                                 job.status

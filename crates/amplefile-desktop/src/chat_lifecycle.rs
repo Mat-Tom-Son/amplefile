@@ -1,3 +1,4 @@
+use crate::menus::MenuItems;
 use super::*;
 use crate::appearance::theme::Color;
 use crate::controls::Button;
@@ -51,6 +52,15 @@ fn edit_item(
     })
 }
 
+#[derive(gpui::IntoElement)]
+struct ChatTitle(gpui::Entity<InputState>);
+
+impl gpui::RenderOnce for ChatTitle {
+    fn render(self, _: &mut gpui::Window, cx: &mut gpui::App) -> impl gpui::IntoElement {
+        crate::semantics::input("chat-title", "Chat Title", &self.0, cx, Input::new(&self.0))
+    }
+}
+
 fn rename_item(
     owner: WeakEntity<FileManager>,
     folder: &ConnectedFolder,
@@ -77,7 +87,7 @@ fn rename_item(
                 .flex_col()
                 .gap(px(6.))
                 .child("Chat Title")
-                .child(Input::new(&field))
+                .child(ChatTitle(field.clone()))
         })
         .select_input(input.clone())
         .confirm("Rename", ButtonVariant::Primary, move |w, cx| {
@@ -108,8 +118,8 @@ pub(super) fn sidebar_menu(
     folder: ConnectedFolder,
     chat: ChatSummary,
 ) -> PopupMenu {
-    menu.item(rename_item(owner.clone(), &folder, &chat))
-        .item(delete_item("Delete…", owner, folder, chat))
+    menu.entry(rename_item(owner.clone(), &folder, &chat))
+        .entry(delete_item("Delete…", owner, folder, chat))
 }
 
 pub(super) fn tab_menu(
@@ -124,8 +134,8 @@ pub(super) fn tab_menu(
     let scope = folder.id.clone();
     let copy_view = owner.clone();
     let mut menu = menu
-        .item(rename_item(owner.clone(), &folder, &chat))
-        .item(PopupMenuItem::new("Make a Copy").on_click(move |_, w, cx| {
+        .entry(rename_item(owner.clone(), &folder, &chat))
+        .entry(PopupMenuItem::new("Make a Copy").on_click(move |_, w, cx| {
             let _ = copy_view.update(cx, |v, cx| v.copy_chat(scope.clone(), id.clone(), w, cx));
         }))
         .separator();
@@ -153,7 +163,7 @@ pub(super) fn tab_menu(
                             .child(crate::views::caption(time.clone()))
                     });
                     let chat = chat_id.clone();
-                    menu = menu.item(edit_item(
+                    menu = menu.entry(edit_item(
                         preset_item,
                         view.clone(),
                         folder_id.clone(),
@@ -170,7 +180,7 @@ pub(super) fn tab_menu(
         }
         Lifecycle::Snoozed => {
             let chat = id.clone();
-            menu = menu.item(edit_item(
+            menu = menu.entry(edit_item(
                 PopupMenuItem::new("Resume Now"),
                 owner.clone(),
                 scope.clone(),
@@ -180,21 +190,21 @@ pub(super) fn tab_menu(
         Lifecycle::Archived => {}
     }
     menu = if lifecycle == Lifecycle::Archived {
-        menu.item(edit_item(
+        menu.entry(edit_item(
             PopupMenuItem::new("Restore to Active"),
             owner.clone(),
             scope,
             move || Some(ChatEdit::Resume(id.clone())),
         ))
     } else {
-        menu.item(edit_item(
+        menu.entry(edit_item(
             PopupMenuItem::new("Archive"),
             owner.clone(),
             scope,
             move || Some(ChatEdit::Archive(id.clone())),
         ))
     };
-    menu.item(delete_item("Delete Chat", owner, folder, chat))
+    menu.entry(delete_item("Delete Chat", owner, folder, chat))
 }
 
 fn delete_item(
@@ -212,7 +222,7 @@ fn delete_item(
         let view = owner.clone();
         let scope = folder.id.clone();
         let chat = chat.id.clone();
-        crate::dialog::FileDialog::new(title, move || body.clone())
+        crate::dialog::FileDialog::message(title, body)
             .confirm("Delete", ButtonVariant::Danger, move |w, cx| {
                 let _ = view.update(cx, |v, cx| {
                     v.apply_chat_edit(

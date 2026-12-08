@@ -38,6 +38,26 @@ fn sharing_lines(session: &Value, state: &str, niri: bool) -> Vec<&'static str> 
     lines
 }
 
+fn computer_action_enabled(
+    other_settings_busy: bool,
+    pending: Option<ComputerControlAction>,
+    session: &Value,
+    action: ComputerControlAction,
+) -> bool {
+    if other_settings_busy {
+        return false;
+    }
+    match pending {
+        None => true,
+        Some(ComputerControlAction::StartSharing)
+            if matches!(action, ComputerControlAction::StopSharing) =>
+        {
+            matches!(session["state"].as_str(), Some("requesting" | "active"))
+        }
+        _ => false,
+    }
+}
+
 impl Settings {
     pub(super) fn computer_title(&self) -> &'static str {
         match self.data["state"].as_str() {
@@ -119,30 +139,51 @@ impl Settings {
         if self.computer_action_disabled(action) {
             return;
         }
-        if self.busy || matches!(action, ComputerControlAction::StartSharing) {
-            // Stop can supersede a portal request. Its reply owns the page,
-            // even if the cancelled Start returns later.
-            self.version += 1;
-            self.busy = false;
-            self.observe_computer(self.version, cx);
+        if matches!(
+            action,
+            ComputerControlAction::StartSharing | ComputerControlAction::StopSharing
+        ) {
+            self.change_sharing(action, cx);
+            return;
         }
-        self.sharing_action = Some(action);
         self.change(
             move |client| client.computer_control(action).map(|_| ()),
             cx,
         );
     }
+    fn change_sharing(&mut self, action: ComputerControlAction, cx: &mut Context<Self>) {
+        self.sharing_action = Some(action);
+        self.error = None;
+        let version = self.version;
+        let state = self.state.clone();
+        let stopping = matches!(action, ComputerControlAction::StopSharing);
+        let work = cx
+            .background_executor()
+            .spawn(async move { HostClient::launch(&state)?.computer_control(action) });
+        cx.spawn(async move |view, cx| {
+            let result = work.await;
+            let _ = view.update(cx, |settings, cx| {
+                let current = matches!(
+                    (stopping, settings.sharing_action),
+                    (true, Some(ComputerControlAction::StopSharing))
+                        | (false, Some(ComputerControlAction::StartSharing))
+                );
+                if settings.version != version || !current {
+                    return;
+                }
+                settings.sharing_action = None;
+                match result {
+                    Ok(data) => settings.data = data,
+                    Err(error) => settings.error = Some(error.to_string()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
     pub(super) fn computer_action_disabled(&self, action: ComputerControlAction) -> bool {
-        self.busy
-            && !(matches!(action, ComputerControlAction::StopSharing)
-                && matches!(
-                    self.sharing_action,
-                    Some(ComputerControlAction::StartSharing)
-                )
-                && matches!(
-                    self.data["computerSession"]["state"].as_str(),
-                    Some("requesting" | "active")
-                ))
+        !computer_action_enabled(self.busy, self.sharing_action, &self.data["computerSession"], action)
     }
     pub(super) fn computer(&self, cx: &Context<Self>) -> Div {
         let mut actions = row().flex_wrap().justify_end();
@@ -172,16 +213,9 @@ impl Settings {
         let state = self.state.clone();
         cx.spawn(async move |this, cx| {
             loop {
-                let Ok(delay) = this.read_with(cx, |s, _| {
-                    if matches!(s.sharing_action, Some(ComputerControlAction::StartSharing)) {
-                        std::time::Duration::from_millis(500)
-                    } else {
-                        std::time::Duration::from_secs(2)
-                    }
-                }) else {
-                    break;
-                };
-                cx.background_executor().timer(delay).await;
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(2))
+                    .await;
                 if !this
                     .read_with(cx, |s, _| {
                         s.version == version && s.page == Page::ComputerControl
@@ -199,12 +233,7 @@ impl Settings {
                     .await;
                 if let Ok(data) = update {
                     let _ = this.update(cx, |s, cx| {
-                        let starting =
-                            matches!(s.sharing_action, Some(ComputerControlAction::StartSharing));
-                        if s.version == version
-                            && (!s.busy || starting)
-                            && (s.read_failed || s.data != data)
-                        {
+                        if s.version == version && !s.busy && (s.read_failed || s.data != data) {
                             if s.read_failed {
                                 s.error = None;
                                 s.read_failed = false;
@@ -223,6 +252,30 @@ impl Settings {
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stop_is_available_while_the_desktop_chooser_is_open() {
+        let stop = ComputerControlAction::StopSharing;
+        let opening = Some(ComputerControlAction::StartSharing);
+        assert!(computer_action_enabled(
+            false,
+            opening,
+            &serde_json::json!({"state":"requesting"}),
+            stop
+        ));
+        assert!(!computer_action_enabled(
+            false,
+            opening,
+            &serde_json::json!({"state":"idle"}),
+            stop
+        ));
+        assert!(!computer_action_enabled(
+            false,
+            Some(stop),
+            &serde_json::json!({"state":"requesting"}),
+            stop
+        ));
+    }
 
     #[test]
     fn screen_sharing_guidance_uses_the_actual_permissions_and_owner() {

@@ -1,6 +1,8 @@
 mod accessibility;
 mod agent;
 mod appearance;
+#[cfg(target_os = "linux")]
+mod application_menu;
 mod assets;
 mod attachments;
 mod background_menu;
@@ -31,8 +33,6 @@ mod file_icons;
 mod file_jobs;
 mod file_menu;
 mod file_menu_popup;
-mod item_menu;
-mod navigation;
 mod file_undo;
 mod folder_actions;
 mod folder_panel;
@@ -44,12 +44,15 @@ mod history_panel;
 mod instance;
 mod interactions;
 mod item_info;
+mod item_menu;
 #[cfg(target_os = "linux")]
 mod linux_integration;
 #[cfg(target_os = "linux")]
 mod linux_picker;
+mod menus;
 mod models;
 mod motion;
+mod navigation;
 #[cfg(target_os = "linux")]
 mod open_with;
 mod panel_search;
@@ -63,6 +66,7 @@ mod preferences;
 mod preview;
 mod recents;
 mod search;
+mod semantics;
 mod settings;
 mod shortcuts;
 mod sidebar;
@@ -82,8 +86,6 @@ mod views;
 mod window_book;
 #[cfg(target_os = "linux")]
 mod window_titlebar;
-#[cfg(target_os = "linux")]
-mod application_menu;
 
 use amplefile_core::{ConnectedFolder, FileEntry, state_root};
 use gpui::{
@@ -161,7 +163,6 @@ struct FileManager {
     anchor: Option<usize>,
     last_entry_click: Option<PathBuf>,
     path_copied: Option<gpui::Task<()>>,
-    path_sheet: Option<gpui::WeakEntity<path_sheet::PathSheet>>,
     direction: Vec<Location>,
     forward: Vec<Location>,
     special: Option<SpecialPlace>,
@@ -248,7 +249,6 @@ impl FileManager {
             anchor: None,
             last_entry_click: None,
             path_copied: None,
-            path_sheet: None,
             direction: Vec::new(),
             special: None,
             trash: Default::default(),
@@ -850,6 +850,11 @@ fn main() {
             KeyBinding::new("escape", search::CloseSearch, Some("SearchFiles")),
             KeyBinding::new("down", search::NextMatch, Some("SearchFiles > Input")),
             KeyBinding::new("enter", search::OpenMatch, Some("SearchFiles > Input")),
+            KeyBinding::new(
+                "enter",
+                search::OpenMatch,
+                Some("SearchFiles > SearchResult"),
+            ),
             KeyBinding::new(&format!("{cmd}-q"), Quit, None),
             KeyBinding::new("alt-left", Back, None),
             KeyBinding::new("alt-right", Forward, None),
@@ -938,6 +943,7 @@ fn main() {
                     MenuItem::action("Copy Files", file_actions::CopyFiles),
                     MenuItem::action("Cut Files", file_actions::CutFiles),
                     MenuItem::action("Paste Files", file_actions::PasteFiles),
+                    MenuItem::action("Select All", SelectAll),
                     MenuItem::action("Rename…", file_actions::RenameFile),
                     MenuItem::action("Move to Trash", file_actions::TrashFiles),
                 ],
@@ -952,6 +958,18 @@ fn main() {
                     MenuItem::action("Show Tab Bar", tabs::ToggleTabBar),
                     MenuItem::action("Search", search::FindFiles),
                     MenuItem::action("Show or Hide Panel", TogglePanel),
+                ],
+            },
+            #[cfg(target_os = "linux")]
+            Menu {
+                name: "Go".into(),
+                items: vec![
+                    MenuItem::action("Back", Back),
+                    MenuItem::action("Forward", Forward),
+                    MenuItem::action("Parent Folder", Up),
+                    MenuItem::separator(),
+                    MenuItem::action("Go to Folder…", GoToFolder),
+                    MenuItem::action("Trash", file_actions::OpenTrash),
                 ],
             },
             Menu {

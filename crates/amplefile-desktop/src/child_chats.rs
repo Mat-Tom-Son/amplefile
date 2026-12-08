@@ -1,7 +1,8 @@
 use super::*;
+use crate::controls::Button;
+use crate::menus::MenuItems;
 use amplefile_engine::ChildChat;
 use gpui::{Div, SharedString, div};
-use crate::controls::Button;
 use std::collections::HashSet;
 
 #[derive(Default)]
@@ -160,7 +161,9 @@ impl FileManager {
         let key = (folder.to_owned(), id.to_owned());
         let open = !self.extras.branches.expanded.remove(&key);
         self.extras.branches.motion.toggle(&key, open);
-        if open { self.extras.branches.expanded.insert(key); }
+        if open {
+            self.extras.branches.expanded.insert(key);
+        }
         cx.notify();
     }
     pub fn branch_toggle(
@@ -184,6 +187,7 @@ impl FileManager {
         );
         Some(
             Button::new(SharedString::from(format!("branch-{}-{}", folder, id)))
+                .accessible_as(accesskit::Role::Button, label.clone())
                 .ghost()
                 .compact()
                 .w(px(20.))
@@ -360,14 +364,14 @@ fn menu_entry(
         .map(|c| (c.chat.clone(), c.title.clone()))
         .collect::<Vec<_>>();
     if children.is_empty() {
-        return menu.item(item());
+        return menu.entry(item());
     }
     let v = v.clone();
     let selected = selected.to_owned();
     let mut path = parents.to_vec();
     path.push(id);
     menu.submenu(title, w, cx, move |mut menu, w, cx| {
-        menu = menu.item(item()).separator();
+        menu = menu.entry(item()).separator();
         for (chat, title) in &children {
             menu = menu_entry(
                 menu,

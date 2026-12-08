@@ -93,7 +93,10 @@ fn entry_manifest(dir: &OwnedFd, id: &str) -> io::Result<Value> {
 }
 // A crash may land the atomic payload move before the completed manifest.
 fn read_entry(dir: &OwnedFd, id: &str, repair: bool) -> io::Result<Value> {
-    let mut m = entry_manifest(dir, id)?;
+    read_entry_payload(dir, entry_manifest(dir, id)?, repair)
+}
+
+fn read_entry_payload(dir: &OwnedFd, mut m: Value, repair: bool) -> io::Result<Value> {
     let payload = child_dir(dir, "payload")?;
     let name = value_text(&m["payload"], "name")?;
     fs::statat(&payload, name, AtFlags::SYMLINK_NOFOLLOW)?;
@@ -171,22 +174,32 @@ fn view(manifest: &Value, registry: &Registry) -> Value {
     data
 }
 pub fn list_recently_deleted(state: &Path) -> io::Result<RecentlyDeletedListing> {
+    use crate::managed_recovery::{ACTIVE_HOLD, RECOVERY_HOLD, pending_entries};
+    use std::collections::HashMap;
+
     let registry = Registry::load(state)?;
     let mut result = RecentlyDeletedListing {
         entries: vec![],
         damaged: vec![],
         retention_days: 30,
     };
-    let Some(store) =
-        optional(root_dir(state).and_then(|dir| child_dir(&dir, "recently-deleted")))?
-    else {
+    let Some(lease) = optional(root_dir(state))? else {
+        return Ok(result);
+    };
+    let Some(store) = optional(child_dir(&lease, "recently-deleted"))? else {
+        result.entries = pending_entries(&lease)?;
         return Ok(result);
     };
     fs::flock(&store, FlockOperation::LockExclusive)?;
     result.retention_days = retention(&store)?;
     let Some(entries) = optional(child_dir(&store, "entries"))? else {
+        result.entries = pending_entries(&lease)?;
         return Ok(result);
     };
+    let mut pending: HashMap<_, _> = pending_entries(&lease)?
+        .into_iter()
+        .filter_map(|entry| Some((entry["id"].as_str()?.to_owned(), entry)))
+        .collect();
     for id in filenames(&entries)? {
         if matches!(id.as_str(), "." | "..") {
             continue;
@@ -196,16 +209,36 @@ pub fn list_recently_deleted(state: &Path) -> io::Result<RecentlyDeletedListing>
                 return Err(invalid("Unrecognized entry name."));
             }
             let dir = child_dir(&entries, &id)?;
-            let m = read_entry(&dir, &id, true)?;
+            let m = entry_manifest(&dir, &id)?;
+            if matches!(
+                m["held"]["reason"].as_str(),
+                Some(ACTIVE_HOLD | RECOVERY_HOLD)
+            ) {
+                return Ok(view(&m, &registry));
+            }
+            let m = read_entry_payload(&dir, m, true)?;
             Ok(view(&m, &registry))
         };
-        match read() {
-            Ok(row) => result.entries.push(row),
-            Err(error) => result
+        match (read(), pending.remove(&id)) {
+            (Ok(mut row), Some(transfer))
+                if row["connectedFolderId"] == transfer["connectedFolderId"] =>
+            {
+                row["managedTransferRetry"] = transfer["managedTransferRetry"].clone();
+                row["held"] = transfer["held"].clone();
+                row["restorable"] = json!("blocked");
+                if row["note"].is_null() {
+                    row["note"] = transfer["note"].clone();
+                }
+                result.entries.push(row);
+            }
+            (Ok(row), _) => result.entries.push(row),
+            (Err(_), Some(transfer)) => result.entries.push(transfer),
+            (Err(error), None) => result
                 .damaged
                 .push(json!({"id":id,"error":error.to_string()})),
         }
     }
+    result.entries.extend(pending.into_values());
     result
         .entries
         .sort_by(|a, b| b["deletedAt"].as_str().cmp(&a["deletedAt"].as_str()));

@@ -2,18 +2,22 @@
 use super::*;
 mod folder_tree;
 use crate::appearance::rgb;
-use crate::controls::{Button, ControlFeedback};
+use crate::controls::ControlFeedback;
+use crate::menus::{ContextMenuExt, MenuButton, MenuItems};
+use crate::semantics::{Click, Description, Press};
 use crate::views::{
     BLUE, MUTED, column, icon, row, selection_marker, styled_glyph, with_separator,
 };
+use accesskit::Role;
 pub(super) use folder_tree::FolderTree;
 use gpui::{ClickEvent, Div, FontWeight, MouseButton, Stateful, WeakEntity, div};
 use gpui_component::{
     Placement,
-    menu::{ContextMenuExt, DropdownMenu, PopupMenu, PopupMenuItem},
+    menu::{PopupMenu, PopupMenuItem},
     tooltip::Tooltip,
 };
 use std::io;
+use std::rc::Rc;
 
 pub(super) const ADD_STANDARD_FOLDER: &str = "Add a Folder to the Sidebar";
 
@@ -203,9 +207,11 @@ impl FileManager {
             .when(connected && active, |d| {
                 d.children(self.tour.mark(tour::Step::Storage, cx))
             })
-            .child(div().min_w_0().truncate().child(label));
+            .child(div().min_w_0().truncate().child(label.clone()));
         let place = sidebar_navigation(
-            place,
+            Description::new(("sidebar-place", id), Role::Button, label)
+                .properties(|node| node.set_selected(active)),
+            crate::transfers::destination(place, drop_target, cx),
             Location::Folder(path.clone()),
             move |this, w, cx| {
                 if connected {
@@ -227,7 +233,7 @@ impl FileManager {
             .iter()
             .find(|f| connected && f.root == target)
             .cloned();
-        crate::transfers::destination(place, drop_target, cx).context_menu(move |menu, _, _| {
+        place.context_menu(move |menu, _, _| {
             if !connected {
                 return standard_folder_menu(menu, &view, &target, added);
             }
@@ -238,7 +244,7 @@ impl FileManager {
             }
         })
     }
-    pub(super) fn sidebar(&mut self, window: &Window, cx: &Context<Self>) -> Div {
+    pub(super) fn sidebar(&mut self, window: &Window, cx: &Context<Self>) -> impl IntoElement {
         let frame_time = self.extras.branches.motion.update(window);
         for folder in self
             .sidebar_tree
@@ -271,6 +277,11 @@ impl FileManager {
                     .child("Recents")
                     .map(|row| {
                         sidebar_navigation(
+                            Description::new("recents", Role::Button, "Recents").properties(
+                                |node| {
+                                    node.set_selected(self.special == Some(SpecialPlace::Recents));
+                                },
+                            ),
                             row,
                             Location::Special(SpecialPlace::Recents),
                             |this, w, cx| this.go_recent(w, cx),
@@ -280,7 +291,7 @@ impl FileManager {
                     .context_menu({
                         let view = cx.weak_entity();
                         move |menu, _, _| {
-                            menu.item(
+                            menu.entry(
                                 gpui_component::menu::PopupMenuItem::new("Open in New Tab")
                                     .on_click({
                                         let view = view.clone();
@@ -309,6 +320,8 @@ impl FileManager {
                     .child("Trash")
                     .map(|row| {
                         sidebar_navigation(
+                            Description::new("system-trash", Role::Button, "Trash")
+                                .properties(|node| node.set_selected(self.is_trash())),
                             row,
                             Location::Special(SpecialPlace::Trash),
                             |this, w, cx| this.go_special(SpecialPlace::Trash, w, cx),
@@ -316,26 +329,35 @@ impl FileManager {
                         )
                     })
                     .context_menu(|menu, _, _| {
-                        menu.menu("Open in New Tab", Box::new(crate::trash::OpenTrashTab))
+                        menu.command("Open in New Tab", Box::new(crate::trash::OpenTrashTab))
                     }),
-            )
-            .child(
-                section("Standard Folders")
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        heading_add("add-sidebar-folder", ADD_STANDARD_FOLDER).on_click(
+            );
+        let mut standard = column().child(
+            section("Standard Folders")
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(
+                    Description::new("add-standard-folder", Role::Button, ADD_STANDARD_FOLDER)
+                        .press(
+                            heading_add("add-sidebar-folder", ADD_STANDARD_FOLDER),
                             cx.listener(|this, _, w, cx| this.pick_sidebar_folder(w, cx)),
                         ),
-                    ),
-            );
+                ),
+        );
         for (index, (path, label, icon)) in self.standard.iter().enumerate() {
             if self.folders.iter().any(|f| f.root == *path) {
                 continue;
             }
-            body =
-                body.child(self.place(index, path.clone(), label.clone(), icon, false, false, cx));
+            standard = standard.child(self.place(
+                index,
+                path.clone(),
+                label.clone(),
+                icon,
+                false,
+                false,
+                cx,
+            ));
         }
         let added = Self::added_places(cx);
         let mut next_id = self.standard.len();
@@ -343,7 +365,7 @@ impl FileManager {
             if self.folders.iter().any(|f| f.root == *path) {
                 continue;
             }
-            body = body.child(self.place(
+            standard = standard.child(self.place(
                 next_id,
                 path.clone(),
                 places::folder_name(path),
@@ -359,22 +381,16 @@ impl FileManager {
                 .flex()
                 .items_center()
                 .justify_between()
-                .child(
-                    Button::new("add-connected-folder")
-                        .compact()
-                        .ghost()
-                        .size(px(18.))
-                        .tooltip("Add a Connected Folder")
-                        .child(icon("plus", 12., MUTED))
-                        .dropdown_menu({
-                            let focus = self.focus.clone();
-                            move |menu, _, _| {
-                                menu.action_context(focus.clone())
-                                    .menu("New Connected Folder…", Box::new(NewConnectedFolder))
-                                    .menu("Connect Folder…", Box::new(ConnectExistingFolder))
-                            }
-                        }),
-                ),
+                .child(MenuButton::popup(
+                    "add-connected-folder",
+                    "Add a Connected Folder",
+                    "+",
+                    self.focus.clone(),
+                    |menu, _, _| {
+                        menu.command("New Connected Folder…", Box::new(NewConnectedFolder))
+                            .command("Connect Folder…", Box::new(ConnectExistingFolder))
+                    },
+                )),
         );
         for item in self.sidebar_folders(cx) {
             let f = item.folder;
@@ -391,7 +407,14 @@ impl FileManager {
                 } else {
                     "Show Connected Folders inside"
                 };
-                div()
+                let click: Click = Rc::new(cx.listener({
+                    let focus = focus.clone();
+                    move |this, _, w, cx| {
+                        focus.focus(w);
+                        this.expand_sidebar_folder(&id, !open, cx)
+                    }
+                }));
+                let caret = div()
                     .id(("sidebar-folder-caret", item.row.folder))
                     .w(px(17.))
                     .h(px(29.))
@@ -415,11 +438,20 @@ impl FileManager {
                         this.expand_sidebar_folder(&key_id, next, cx);
                         cx.stop_propagation();
                     }))
-                    .on_click(cx.listener(move |this, _, w, cx| {
-                        focus.focus(w);
-                        this.expand_sidebar_folder(&id, !open, cx)
-                    }))
-                    .into_any_element()
+                    .on_click({
+                        let click = click.clone();
+                        move |event, w, cx| click(event, w, cx)
+                    });
+                Description::new(
+                    ("folder-disclosure", item.row.folder),
+                    Role::Button,
+                    format!("{label} {}", f.name),
+                )
+                .properties(|node| node.set_expanded(open))
+                .focused_with(focus)
+                .click(click)
+                .wrap(caret)
+                .into_any_element()
             } else {
                 div().w(px(17.)).flex_shrink_0().into_any_element()
             };
@@ -435,11 +467,24 @@ impl FileManager {
             folders = folders.child(row);
         }
         body = body
-            .child(folders.children(self.tour.mark(tour::Step::Folders, cx)))
-            .child(section("Drives"));
+            .child(
+                Description::new("sidebar-standard", Role::Group, "Standard Folders")
+                    .wrap(standard),
+            )
+            .child(
+                Description::new("sidebar-connected", Role::Group, "Connected Folders")
+                    .wrap(folders.children(self.tour.mark(tour::Step::Folders, cx))),
+            );
+        let mut drives = column().child(section("Drives"));
         for (i, drive) in self.drives.rows.iter().cloned().enumerate() {
-            let target = drive.clone();
-            let available = target.mount_point.is_some() || target.mountable;
+            let mounted = drive.mount_point.is_some();
+            let pending = self.drives.pending.contains(&drive.id);
+            let name = if !mounted && drive.mountable {
+                format!("Mount {}", drive.name)
+            } else {
+                drive.name.clone()
+            };
+            let desc = Description::new(("sidebar-drive", i), Role::Button, name);
             let mut entry = row()
                 .id(("drive-place", i))
                 .w_full()
@@ -447,22 +492,6 @@ impl FileManager {
                 .gap(px(8.))
                 .px(px(12.))
                 .rounded(px(6.))
-                .when(available, |d| {
-                    let d = d.control_feedback();
-                    if let Some(path) = &target.mount_point {
-                        let path = path.clone();
-                        sidebar_navigation(
-                            d,
-                            Location::Folder(path.clone()),
-                            move |this, w, cx| this.go(path.clone(), w, cx),
-                            cx,
-                        )
-                    } else {
-                        d.on_click(cx.listener(move |this, _, w, cx| {
-                            this.drive_action(target.clone(), false, w, cx)
-                        }))
-                    }
-                })
                 .child(icon("drive", 17., BLUE))
                 .child(
                     div()
@@ -471,85 +500,124 @@ impl FileManager {
                         .truncate()
                         .child(drive.name.clone()),
                 );
-            if drive.ejectable && drive.mount_point.is_some() {
-                entry = entry.child(
-                    div()
-                        .id(("eject-drive", i))
-                        .rounded(px(4.))
-                        .px(px(3.))
-                        .control_feedback()
-                        .child("⏏")
-                        .tooltip(|w, cx| Tooltip::new("Eject").build(w, cx))
-                        .on_click(cx.listener(move |this, _, w, cx| {
-                            cx.stop_propagation();
-                            this.drive_action(drive.clone(), true, w, cx)
-                        })),
+            if drive.ejectable && mounted {
+                let target = drive.clone();
+                let button = div()
+                    .id(("eject-drive", i))
+                    .rounded(px(4.))
+                    .px(px(3.))
+                    .control_feedback()
+                    .child("⏏")
+                    .tooltip(|w, cx| Tooltip::new("Eject").build(w, cx));
+                let eject = Description::new(
+                    ("drive-eject", i),
+                    Role::Button,
+                    format!("Eject {}", drive.name),
                 );
+                entry = entry.child(if pending {
+                    eject
+                        .properties(|node| node.set_disabled())
+                        .wrap(button)
+                        .into_any_element()
+                } else {
+                    eject
+                        .press(
+                            button,
+                            cx.listener(move |this, _, w, cx| {
+                                cx.stop_propagation();
+                                this.drive_action(target.clone(), true, w, cx)
+                            }),
+                        )
+                        .into_any_element()
+                });
             }
-            body = body.child(entry);
+            drives = if pending || (!mounted && !drive.mountable) {
+                drives.child(desc.properties(|node| node.set_disabled()).wrap(entry))
+            } else if let Some(path) = drive.mount_point.clone() {
+                drives.child(sidebar_navigation(
+                    desc,
+                    entry.control_feedback(),
+                    Location::Folder(path.clone()),
+                    move |this, w, cx| this.go(path.clone(), w, cx),
+                    cx,
+                ))
+            } else {
+                drives.child(desc.press(
+                    entry.control_feedback(),
+                    cx.listener(move |this, _, w, cx| {
+                        this.drive_action(drive.clone(), false, w, cx)
+                    }),
+                ))
+            };
         }
+        body = body.child(Description::new("sidebar-drives", Role::Group, "Drives").wrap(drives));
         let chats = self.sidebar_chats(frame_time, cx);
-        column()
+        let sidebar = column()
             .flex_shrink_0()
             .w(px(self.side_width(window)))
             .h_full()
             .bg(crate::appearance::sidebar_color())
             .map(|pane| with_separator(pane, Placement::Right))
+            .child(body.children(chats.map(|chats| {
+                Description::new("sidebar-chats-section", Role::Group, "Chats")
+                    .wrap(chats.children(self.tour.mark(tour::Step::Chats, cx)))
+            })))
             .child(
-                body.children(
-                    chats.map(|chats| chats.children(self.tour.mark(tour::Step::Chats, cx))),
-                ),
-            )
-            .child(
-                row()
-                    .id("settings-sidebar")
-                    .relative()
-                    .children(self.tour.mark(tour::Step::Settings, cx))
-                    .m(px(11.))
-                    .px(px(8.))
-                    .h(px(29.))
-                    .gap(px(8.))
-                    .rounded_md()
-                    .control_feedback()
-                    .child(icon("settings", 17., BLUE))
-                    .child("Settings")
-                    .on_click(cx.listener(|this, _, _, cx| {
+                Description::new("sidebar-settings", Role::Button, "Settings").press(
+                    row()
+                        .id("settings-sidebar")
+                        .relative()
+                        .children(self.tour.mark(tour::Step::Settings, cx))
+                        .m(px(11.))
+                        .px(px(8.))
+                        .h(px(29.))
+                        .gap(px(8.))
+                        .rounded_md()
+                        .control_feedback()
+                        .child(icon("settings", 17., BLUE))
+                        .child("Settings"),
+                    cx.listener(|this, _, _, cx| {
                         crate::settings::open(
                             this.state.clone(),
                             this.folder.clone(),
                             crate::settings::Page::Appearance,
                             cx,
                         )
-                    })),
-            )
+                    }),
+                ),
+            );
+        Description::new("file-sidebar", Role::Navigation, "Sidebar").wrap(sidebar)
     }
 }
 
 fn sidebar_navigation(
+    description: Description,
     row: Stateful<Div>,
     target: Location,
     open: impl Fn(&mut FileManager, &mut Window, &mut Context<FileManager>) + 'static,
     cx: &Context<FileManager>,
-) -> Stateful<Div> {
+) -> Press {
     let middle = target.clone();
-    row.on_click(cx.listener(move |this, event: &ClickEvent, w, cx| {
-        let modifiers = event.modifiers();
-        let new_tab = if cfg!(target_os = "macos") {
-            modifiers.platform
-        } else {
-            modifiers.control
-        };
-        if new_tab {
-            cx.emit(tabs::TabEvent::OpenSidebar(target.clone(), false));
-        } else {
-            open(this, w, cx);
-        }
-    }))
-    .on_mouse_up(
-        MouseButton::Middle,
-        cx.listener(move |_, _, _, cx| {
-            cx.emit(tabs::TabEvent::OpenSidebar(middle.clone(), true));
-            cx.stop_propagation();
+    description.press(
+        row.on_mouse_up(
+            MouseButton::Middle,
+            cx.listener(move |_, _, _, cx| {
+                cx.emit(tabs::TabEvent::OpenSidebar(middle.clone(), true));
+                cx.stop_propagation();
+            }),
+        ),
+        cx.listener(move |this, event: &ClickEvent, w, cx| {
+            let modifiers = event.modifiers();
+            let new_tab = if cfg!(target_os = "macos") {
+                modifiers.platform
+            } else {
+                modifiers.control
+            };
+            if new_tab {
+                cx.emit(tabs::TabEvent::OpenSidebar(target.clone(), false));
+            } else {
+                open(this, w, cx);
+            }
         }),
     )
 }
@@ -560,7 +628,7 @@ fn standard_folder_menu(
     path: &Path,
     added: bool,
 ) -> PopupMenu {
-    let menu = crate::commands::folder_navigation_menu(menu, view, path).item(folder_item(
+    let menu = crate::commands::folder_navigation_menu(menu, view, path).entry(folder_item(
         "Open Terminal Here",
         view,
         path,
@@ -569,11 +637,11 @@ fn standard_folder_menu(
     #[cfg(target_os = "macos")]
     let menu = {
         let path = path.to_owned();
-        menu.item(
+        menu.entry(
             PopupMenuItem::new("Show in Finder").on_click(move |_, _, cx| cx.reveal_path(&path)),
         )
     };
-    let menu = menu.item(folder_item(
+    let menu = menu.entry(folder_item(
         "Connect This Folder",
         view,
         path,
@@ -582,7 +650,7 @@ fn standard_folder_menu(
         },
     ));
     if added {
-        menu.separator().item(folder_item(
+        menu.separator().entry(folder_item(
             "Remove from Sidebar",
             view,
             path,

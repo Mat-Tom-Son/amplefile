@@ -255,6 +255,13 @@ impl FileManager {
                 {
                     continue;
                 }
+                if !old.status.is_terminal()
+                    && turn.status == amplefile_engine::TurnStatus::Succeeded
+                    && self.front_tab
+                    && self.panel
+                {
+                    self.chat.reply_notice = Some(id);
+                }
                 *old = turn;
             } else {
                 self.chat.turns.push(turn);

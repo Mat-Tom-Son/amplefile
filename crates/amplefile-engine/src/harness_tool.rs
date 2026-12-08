@@ -58,7 +58,6 @@ impl Engine {
         }
         lock(&self.inner.state).active.get(&task).is_some_and(|t| {
             !t.record.picture_child
-                && !t.provider_drained
                 && !t.cancelled.load(Ordering::Acquire)
                 && t.harness_token
                     .as_bytes()
@@ -74,7 +73,7 @@ impl Engine {
             state
                 .active
                 .get(&task)
-                .filter(|t| !t.provider_drained && !t.cancelled.load(Ordering::Acquire))
+                .filter(|t| !t.cancelled.load(Ordering::Acquire))
                 .map(|t| t.record.clone())
                 .ok_or_else(missing)?
         };
@@ -125,7 +124,6 @@ impl Engine {
                 .get_mut(&task)
                 .filter(|turn| {
                     !turn.asking
-                        && !turn.provider_drained
                         && !turn.cancelled.load(Ordering::Acquire)
                 })
                 .ok_or_else(wrong_turn)?;
@@ -195,7 +193,7 @@ impl Engine {
                 if state
                     .active
                     .get(&task)
-                    .is_none_or(|t| t.provider_drained || t.cancelled.load(Ordering::Acquire))
+                    .is_none_or(|t| t.cancelled.load(Ordering::Acquire))
                 {
                     return Err(missing());
                 }

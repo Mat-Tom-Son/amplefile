@@ -205,8 +205,21 @@ fn token(role: theme::Color) -> u32 {
     match role {
         Color::Window => base,
         Color::Text => fg,
-        Color::TextMuted if contrast => fg,
-        Color::TextMuted => if original { tokens.secondary } else { g.muted },
+        Color::TextMuted | Color::TextSubtle if contrast => fg,
+        Color::TextMuted => {
+            if original {
+                tokens.secondary
+            } else {
+                g.muted
+            }
+        }
+        Color::TextSubtle => {
+            if original {
+                tokens.tertiary
+            } else {
+                g.muted
+            }
+        }
         Color::Border if contrast => mix_color(fg, base, 0.32),
         Color::Border => if original { tokens.border } else { g.border },
         Color::Panel => if original { tokens.panel } else if light { g.subtle } else { g.canvas },
@@ -229,7 +242,19 @@ fn token(role: theme::Color) -> u32 {
         Color::SwitchOn => tokens.switch_on,
         Color::DangerText => tokens.danger_text,
         Color::SuccessText => tokens.success_text,
-        Color::WarningText => if light { theme::LIGHT_WARNING_TEXT } else { theme::DARK_WARNING_TEXT },
+        Color::WarningText => {
+            if light {
+                theme::LIGHT_WARNING_TEXT
+            } else {
+                theme::DARK_WARNING_TEXT
+            }
+        }
+        Color::ChatQuestion | Color::ChatQuestionBadge => {
+            theme::question_color(light, fg, matches!(role, Color::ChatQuestionBadge))
+        }
+        Color::IndexReady => tokens.index_ready,
+        Color::IndexBusy => tokens.index_busy,
+        Color::IndexProblem => tokens.index_problem,
         Color::DiffAdded => tokens.diff_added,
         Color::DiffRemoved => tokens.diff_removed,
         Color::DiffGap => tokens.diff_gap,
@@ -497,6 +522,22 @@ pub fn load(state: &Path, cx: &mut App) {
         }
     };
     apply(p, cx);
+    watch_device(cx);
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn load_system(cx: &mut App) {
+    apply(
+        Appearance {
+            mode: Mode::System,
+            ..Appearance::default()
+        },
+        cx,
+    );
+    watch_device(cx);
+}
+
+fn watch_device(cx: &mut App) {
     refresh_device(cx);
     #[cfg(target_os = "linux")]
     cx.spawn(async move |cx| {

@@ -68,9 +68,19 @@ impl Picker {
         if !self.results.iter().any(|icon| icon.name == selected) {
             self.choose_group("all", w, cx);
         }
-        if let Some(index) = self.results.iter().position(|icon| icon.name == selected) {
-            self.page = index / PAGE_SIZE;
-        }
+        self.reveal_changed_icon(Some(selected), cx);
+    }
+
+    pub(super) fn reveal_changed_icon(
+        &mut self,
+        selected: Option<&str>,
+        cx: &mut Context<Customize>,
+    ) {
+        self.page = self
+            .results
+            .iter()
+            .position(|icon| Some(icon.name.as_str()) == selected)
+            .map_or(0, |index| index / PAGE_SIZE);
         cx.notify();
     }
 

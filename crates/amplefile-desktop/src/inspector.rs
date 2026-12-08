@@ -1,6 +1,9 @@
 //! Shared headers, cards, and disclosure rows for the two inspector tabs.
 use super::*;
 use crate::item_info::Measurement;
+use crate::semantics::{self, Click, Description};
+use accesskit::Role;
+use std::rc::Rc;
 
 fn body() -> Div {
     column().w_full().px(px(16.)).pt(px(12.)).pb(px(16.))
@@ -314,15 +317,24 @@ impl FileManager {
     pub(super) fn size_value(&self, path: &Path, cx: &Context<Self>) -> gpui::AnyElement {
         let measurement = self.measurement(path);
         let tip = match measurement {
-            Some(Measurement::Calculating) => return caption("Calculating…").into_any_element(),
+            Some(Measurement::Calculating) => {
+                return semantics::text(
+                    "folder-size",
+                    "Size, Calculating…",
+                    caption("Calculating…"),
+                )
+                .into_any_element();
+            }
             Some(Measurement::Ready(size)) => {
-                let value = caption(format!(
+                let text = format!(
                     "{}{}",
                     if size.complete { "" } else { "At least " },
                     bytes(size.bytes)
-                ));
+                );
+                let value = caption(text.clone());
                 if size.complete {
-                    return value.into_any_element();
+                    return semantics::text("folder-size", format!("Size, {text}"), value)
+                        .into_any_element();
                 }
                 let reason = match size.stopped_by {
                     Some("time-limit") => "The time limit was reached.",
@@ -330,9 +342,13 @@ impl FileManager {
                     _ if size.other_volumes > 0 => "Folders on other disks were skipped.",
                     _ => "Some items couldn’t be read.",
                 };
-                return value
-                    .id("partial-size")
-                    .tooltip(move |w, cx| Tooltip::new(reason).build(w, cx))
+                return Description::new("folder-size", Role::Label, format!("Size, {text}"))
+                    .properties(|node| node.set_description(reason))
+                    .wrap(
+                        value
+                            .id("partial-size")
+                            .tooltip(move |w, cx| Tooltip::new(reason).build(w, cx)),
+                    )
                     .into_any_element();
             }
             Some(Measurement::Failed(message)) => Some(message.clone()),
@@ -346,18 +362,34 @@ impl FileManager {
         let path = path.to_owned();
         row()
             .gap(px(5.))
-            .children(tip.is_some().then(|| caption("Couldn’t measure")))
+            .children(tip.is_some().then(|| {
+                semantics::text(
+                    "folder-size",
+                    "Couldn’t measure",
+                    caption("Couldn’t measure"),
+                )
+            }))
             .child(
-                div()
-                    .id("measure-folder")
-                    .control_feedback()
-                    .rounded(px(4.))
-                    .text_color(rgb(BLUE))
-                    .child(label)
-                    .when_some(tip, |v, msg| {
-                        v.tooltip(move |w, cx| Tooltip::new(msg.clone()).build(w, cx))
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| this.measure(path.clone(), cx))),
+                Description::new("measure-folder", Role::Button, label).press(
+                    div()
+                        .id("measure-folder")
+                        .control_feedback()
+                        .rounded(px(4.))
+                        .text_color(rgb(BLUE))
+                        .child(label)
+                        .when_some(tip, |v, msg| {
+                            v.tooltip(move |w, cx| Tooltip::new(msg.clone()).build(w, cx))
+                        }),
+                    cx.listener(move |this, _, w, cx| {
+                        this.measure(path.clone(), cx);
+                        // The button is replaced by a status label during measurement.
+                        if this.search.open {
+                            this.search.input.update(cx, |input, cx| input.focus(w, cx));
+                        } else {
+                            this.focus.focus(w);
+                        }
+                    }),
+                ),
             )
             .into_any_element()
     }
@@ -366,58 +398,99 @@ impl FileManager {
         let mut list = body().id("history").flex_1().min_h_0().overflow_y_scroll();
         if let Some(receipt) = self.visible_worker_receipt() {
             let count = receipt.count();
+            let title = format!("The Worker changed {}", places::item_count(count));
             let mut receipt_card = card().mb(px(16.)).child(
                 card_row(false).child(
                     column()
                         .flex_1()
                         .min_w_0()
-                        .child(
+                        .child(semantics::text(
+                            "receipt-title",
+                            title.clone(),
                             div()
                                 .w_full()
                                 .truncate()
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .child(format!("The Worker changed {}", places::item_count(count))),
-                        )
-                        .child(caption(receipt.summary()).w_full().truncate()),
+                                .child(title),
+                        ))
+                        .child(semantics::text(
+                            "receipt-summary",
+                            receipt.summary(),
+                            caption(receipt.summary()).w_full().truncate(),
+                        )),
                 ),
             );
             for (i, (file, verb)) in receipt.files().take(4).enumerate() {
+                let name = places::folder_name(file);
                 let line = card_row(true)
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .child(places::folder_name(file)),
-                    )
+                    .child(div().flex_1().min_w_0().truncate().child(name.clone()))
                     .child(caption(verb).flex_shrink_0());
                 if verb == "Removed" {
-                    receipt_card = receipt_card.child(line);
+                    receipt_card = receipt_card.child(semantics::text(
+                        ("removed", i),
+                        format!("{verb} {name}"),
+                        line,
+                    ));
                 } else {
                     let path = file.to_owned();
                     receipt_card = receipt_card.child(
-                        line.id(("receipt-file", i)).control_feedback().on_click(
-                            cx.listener(move |v, _, w, cx| v.reveal_inspected_file(&path, w, cx)),
+                        Description::new(
+                            ("receipt-item", i),
+                            Role::Button,
+                            format!("{verb} {name}"),
+                        )
+                        .press(
+                            line.id(("receipt-file", i)).control_feedback(),
+                            cx.listener(move |v, _, w, cx| {
+                                if v.visible_worker_receipt().is_some_and(|receipt| {
+                                    receipt
+                                        .files()
+                                        .take(4)
+                                        .any(|(file, verb)| file == path && verb != "Removed")
+                                }) {
+                                    v.reveal_inspected_file(&path, w, cx)
+                                }
+                            }),
                         ),
                     );
                 }
             }
             if count > 4 {
-                receipt_card = receipt_card
-                    .child(card_row(true).child(caption(format!("and {} more", count - 4))));
+                let more = format!("and {} more", count - 4);
+                receipt_card = receipt_card.child(semantics::text(
+                    "receipt-more",
+                    more.clone(),
+                    card_row(true).child(caption(more)),
+                ));
             }
+            let undo = receipt.before_checkpoint_id.clone();
+            let done = undo.clone();
             let receipt_card = receipt_card.child(
                 card_row(true)
                     .justify_end()
                     .child(
-                        text_button("undo-worker-turn", "Undo")
-                            .h(px(24.))
-                            .on_click(cx.listener(|v, _, w, cx| v.undo_worker_interval(w, cx))),
+                        Description::new("receipt-undo", Role::Button, "Undo").press(
+                            text_button("undo-worker-turn", "Undo").h(px(24.)),
+                            cx.listener(move |v, _, w, cx| {
+                                if v.visible_worker_receipt()
+                                    .is_some_and(|receipt| receipt.before_checkpoint_id == undo)
+                                {
+                                    v.undo_worker_interval(w, cx)
+                                }
+                            }),
+                        ),
                     )
                     .child(
-                        text_button("dismiss-worker-turn", "Done")
-                            .h(px(24.))
-                            .on_click(cx.listener(|v, _, _, cx| v.dismiss_worker_receipt(cx))),
+                        Description::new("receipt-done", Role::Button, "Done").press(
+                            text_button("dismiss-worker-turn", "Done").h(px(24.)),
+                            cx.listener(move |v, _, _, cx| {
+                                if v.visible_worker_receipt()
+                                    .is_some_and(|receipt| receipt.before_checkpoint_id == done)
+                                {
+                                    v.dismiss_worker_receipt(cx)
+                                }
+                            }),
+                        ),
                     ),
             );
             list = list.child(crate::motion::receipt(
@@ -653,7 +726,12 @@ impl FileManager {
             .on_click(cx.listener(|view, _, _, cx| view.open_smart_search(cx)))
     }
 
-    pub(super) fn inspector_tabs(&self, width: f32, thumb: f32, cx: &Context<Self>) -> Div {
+    pub(super) fn inspector_tabs(
+        &self,
+        width: f32,
+        thumb: f32,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
         let segment = (width - 4.) * 0.5;
         let tabs = row()
             .relative()
@@ -672,49 +750,62 @@ impl FileManager {
                     .rounded(px(5.))
                     .bg(rgb(ACTIVE)),
             );
-        [("Info", false), ("History", true)]
-            .into_iter()
-            .fold(tabs, |tabs, (label, history)| {
+        let tabs = [("Info", false), ("History", true)].into_iter().fold(
+            tabs,
+            |tabs, (label, history)| {
                 let focus = &self.inspector_focus[usize::from(history)];
                 let selected = history == (self.chat.tab == PanelTab::History);
+                let click: Click = Rc::new(cx.listener(move |view, _, w, cx| {
+                    view.focus_inspector_tab(history, w, cx);
+                }));
                 tabs.child(
-                    row()
-                        .id(label)
-                        .relative()
-                        .track_focus(focus)
-                        .tab_stop(selected)
-                        .flex_1()
-                        .h_full()
-                        .justify_center()
-                        .rounded(px(5.))
-                        .when(!selected, |tab| tab.control_feedback())
-                        .focus(|tab| tab.border_1().border_color(rgb(BLUE)))
-                        .children(
-                            history
-                                .then(|| self.tour.mark(tour::Step::History, cx))
-                                .flatten(),
-                        )
-                        .child(label)
-                        .on_click(cx.listener(move |view, _, w, cx| {
-                            view.focus_inspector_tab(history, w, cx)
-                        }))
-                        .on_key_down(cx.listener(
-                            move |view, event: &gpui::KeyDownEvent, w, cx| {
-                                if event.keystroke.modifiers.modified() {
-                                    return;
-                                }
-                                match event.keystroke.key.as_str() {
-                                    "left" | "right" => view.focus_inspector_tab(!history, w, cx),
-                                    "home" => view.focus_inspector_tab(false, w, cx),
-                                    "end" => view.focus_inspector_tab(true, w, cx),
-                                    "enter" | "space" => view.focus_inspector_tab(history, w, cx),
-                                    _ => return,
-                                }
-                                cx.stop_propagation();
-                            },
-                        )),
+                    Description::new(("inspector-tab", usize::from(history)), Role::Tab, label)
+                        .focused_with(focus.clone())
+                        .properties(|node| node.set_selected(selected))
+                        .click(click.clone())
+                        .wrap(
+                            row()
+                                .id(label)
+                                .relative()
+                                .track_focus(focus)
+                                .tab_stop(selected)
+                                .flex_1()
+                                .h_full()
+                                .justify_center()
+                                .rounded(px(5.))
+                                .when(!selected, |tab| tab.control_feedback())
+                                .focus(|tab| tab.border_1().border_color(rgb(BLUE)))
+                                .children(
+                                    history
+                                        .then(|| self.tour.mark(tour::Step::History, cx))
+                                        .flatten(),
+                                )
+                                .child(label)
+                                .on_click(move |event, w, cx| click(event, w, cx))
+                                .on_key_down(cx.listener(
+                                    move |view, event: &gpui::KeyDownEvent, w, cx| {
+                                        if event.keystroke.modifiers.modified() {
+                                            return;
+                                        }
+                                        match event.keystroke.key.as_str() {
+                                            "left" | "right" => {
+                                                view.focus_inspector_tab(!history, w, cx)
+                                            }
+                                            "home" => view.focus_inspector_tab(false, w, cx),
+                                            "end" => view.focus_inspector_tab(true, w, cx),
+                                            "enter" | "space" => {
+                                                view.focus_inspector_tab(history, w, cx)
+                                            }
+                                            _ => return,
+                                        }
+                                        cx.stop_propagation();
+                                    },
+                                )),
+                        ),
                 )
-            })
+            },
+        );
+        Description::new("inspector-tabs", Role::TabList, "Panel").wrap(tabs)
     }
 
     pub(crate) fn focus_inspector_tab(

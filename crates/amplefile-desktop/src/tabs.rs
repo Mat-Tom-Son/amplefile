@@ -3,9 +3,9 @@ use super::*;
 use crate::appearance::rgb;
 use crate::appearance::theme::Color;
 use crate::controls::ControlFeedback;
+use crate::menus::ContextMenuExt;
 use amplefile_platform::OpenTarget;
 use gpui::{EventEmitter, Subscription, div, svg};
-use gpui_component::menu::ContextMenuExt;
 use serde::{Deserialize, Serialize};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 
@@ -175,13 +175,17 @@ impl SavedTab {
     }
 }
 struct Tab {
+    id: u64,
     saved: SavedTab,
     view: Option<Entity<FileManager>>,
     _events: Option<Subscription>,
 }
 impl Tab {
     fn from(saved: SavedTab) -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(1);
         Self {
+            id: NEXT.fetch_add(1, Ordering::Relaxed),
             saved,
             view: None,
             _events: None,
@@ -201,11 +205,13 @@ pub struct FileTabs {
     show_bar: bool,
     session: Option<PathBuf>,
     mark_ready: bool,
-    #[cfg(target_os = "linux")]
-    menus: Entity<gpui_component::menu::AppMenuBar>,
     state: PathBuf,
 }
 impl FileTabs {
+    fn index_of(&self, id: u64) -> Option<usize> {
+        self.tabs.iter().position(|tab| tab.id == id)
+    }
+
     pub fn new(
         target: OpenTarget,
         state: PathBuf,
@@ -252,8 +258,6 @@ impl FileTabs {
             active,
             show_bar: saved.show_bar,
             mark_ready,
-            #[cfg(target_os = "linux")]
-            menus: gpui_component::menu::AppMenuBar::new(window, cx),
             session,
             state,
         };
@@ -664,9 +668,10 @@ impl Render for FileTabs {
                         .rounded_full()
                         .bg(rgb(Color::BrandSignal)),
                 );
-            body = crate::application_menu::window_actions(body).child(
-                crate::window_titlebar::titlebar(_window, cx, badge, self.menus.clone()),
-            );
+            let focus = self.front_focus(cx).unwrap_or_else(|| cx.focus_handle());
+            let menus = crate::menus::application_bar(focus, cx).into_any_element();
+            body = crate::application_menu::window_actions(body)
+                .child(crate::window_titlebar::titlebar(_window, cx, badge, menus));
         }
         if self.show_bar || self.tabs.len() > 1 {
             let mut strip = div()
@@ -681,77 +686,103 @@ impl Render for FileTabs {
                 .text_size(px(12.))
                 .text_color(rgb(Color::Text))
                 .flex_shrink_0();
+            use crate::semantics::Description;
+            use accesskit::Role;
             for (i, tab) in self.tabs.iter().enumerate() {
-                let menu = self.tab_context_menu(i, cx);
-                strip = strip.child(
-                    div()
-                        .id(("folder-tab", i))
-                        .flex()
-                        .min_w(px(85.))
-                        .max_w(px(205.))
-                        .flex_1()
-                        .h(px(26.))
-                        .rounded_md()
-                        .map(|d| {
-                            if i == self.active {
-                                d.filled_feedback(rgb(Color::ButtonHover))
-                            } else {
-                                d.control_feedback()
-                            }
-                        })
-                        .on_click(cx.listener(move |this, _, w, cx| this.activate(i, w, cx)))
-                        .child(div().flex_1().min_w_0().pl(px(9.)).truncate().child(
-                            tab.view.as_ref().map_or_else(
-                                || {
-                                    tab.saved.special().map_or_else(
-                                        || places::folder_name(&tab.path(cx)),
-                                        |p| p.name().into(),
-                                    )
-                                },
-                                |v| v.read(cx).place_name(),
-                            ),
-                        ))
-                        .child(
+                let tab_id = tab.id;
+                let menu = self.tab_context_menu(tab_id, cx);
+                let name = tab.view.as_ref().map_or_else(
+                    || {
+                        tab.saved.special().map_or_else(
+                            || places::folder_name(&tab.path(cx)),
+                            |place| place.name().into(),
+                        )
+                    },
+                    |view| view.read(cx).place_name(),
+                );
+                let selected = i == self.active;
+                let close =
+                    Description::new(("close-tab-control", tab_id), Role::Button, "Close Tab")
+                        .press(
                             div()
-                                .id(("close-tab", i))
+                                .id(("close-tab", tab_id))
                                 .flex()
                                 .justify_center()
                                 .items_center()
                                 .size(px(22.))
                                 .rounded_full()
                                 .control_feedback()
-                                .child(svg().path("close").size(px(12.)))
-                                .on_click(cx.listener(move |this, _, w, cx| {
-                                    cx.stop_propagation();
-                                    this.close(i, w, cx)
-                                })),
+                                .child(svg().path("close").size(px(12.))),
+                            cx.listener(move |this, _, w, cx| {
+                                cx.stop_propagation();
+                                if let Some(index) = this.index_of(tab_id) {
+                                    this.close(index, w, cx);
+                                }
+                            }),
+                        );
+                let tab = div()
+                    .id(("folder-tab", tab_id))
+                    .flex()
+                    .min_w(px(85.))
+                    .max_w(px(205.))
+                    .flex_1()
+                    .h(px(26.))
+                    .rounded_md()
+                    .map(|d| {
+                        if selected {
+                            d.filled_feedback(rgb(Color::Button))
+                        } else {
+                            d.control_feedback()
+                        }
+                    })
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .pl(px(9.))
+                            .truncate()
+                            .child(name.clone()),
+                    )
+                    .child(close);
+                strip = strip.child(
+                    Description::new(("folder-tab-control", tab_id), Role::Tab, name)
+                        .properties(|node| node.set_selected(selected))
+                        .press(
+                            tab,
+                            cx.listener(move |this, _, w, cx| {
+                                if let Some(index) = this.index_of(tab_id) {
+                                    this.activate(index, w, cx);
+                                }
+                            }),
                         )
                         .context_menu(menu),
                 );
             }
+            let add = Description::new("add-tab-control", Role::Button, "New Tab").press(
+                div()
+                    .id("add-tab")
+                    .size(px(26.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .control_feedback()
+                    .child(svg().path("plus").size(px(15.))),
+                cx.listener(|this, _, w, cx| {
+                    if let Some(place) = this.tabs[this.active]
+                        .view
+                        .as_ref()
+                        .and_then(|v| v.read(cx).special)
+                    {
+                        this.open_special(place, w, cx);
+                    } else {
+                        this.open(this.tabs[this.active].path(cx), w, cx);
+                    }
+                }),
+            );
             body = body.child(
-                strip.child(
-                    div()
-                        .id("add-tab")
-                        .size(px(26.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded_full()
-                        .control_feedback()
-                        .child(svg().path("plus").size(px(15.)))
-                        .on_click(cx.listener(|this, _, w, cx| {
-                            if let Some(place) = this.tabs[this.active]
-                                .view
-                                .as_ref()
-                                .and_then(|v| v.read(cx).special)
-                            {
-                                this.open_special(place, w, cx)
-                            } else {
-                                this.open(this.tabs[this.active].path(cx), w, cx)
-                            }
-                        })),
-                ),
+                Description::new("folder-tabs", Role::TabList, "Folder Tabs")
+                    .wrap(strip.child(add)),
             );
         }
         let body = body
@@ -765,11 +796,13 @@ impl Render for FileTabs {
                 ),
             )
             .child(self.jobs.clone());
-        div()
-            .relative()
-            .size_full()
-            .child(body)
-            .child(self.dialogs.clone())
+        crate::accessibility::file_window(
+            div()
+                .relative()
+                .size_full()
+                .child(body)
+                .child(self.dialogs.clone()),
+        )
     }
 }
 

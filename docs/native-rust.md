@@ -43,6 +43,45 @@ A Worker accepts files dropped onto its message box. Each file appears in the dr
 
 Click a segment in the path bar to copy its absolute path. Double-click a folder to open it, or right-click to open it in another tab or window. **Go to Folder** (Ctrl+Shift+G on Linux) opens a path field. The arrow keys select a completion, Tab fills it in, and Return opens it. Opening a file path selects the file in its containing folder.
 
+### Linux accessibility and the file chooser
+
+Native controls can publish their role, name, state, focus, and activation
+alongside their GPUI element. The description uses the painted control's
+bounds and the command it already invokes. The toolbar, sidebar, folder tabs,
+Search, path bar, Go to Folder, visible file rows, pane splitters, Info and
+History tabs, folder size, and Worker receipts describe their own controls.
+The Worker and AmpleFile Agent share descriptions for the composer, rendered
+messages, Work progress, questions, and work steps. The window-level
+projection still supplies the guided tour, Version History, Info details and
+setup, History entries and restore controls, Chat navigation and pictures,
+reference removal, model and Context controls, Agent Chat history, and
+file-window notices. Settings and Customize have their own publishers. Only
+the front modal exposes controls and focus. The file window and chooser
+reuse their trees across unchanged paints and send AccessKit the nodes whose
+semantics changed. AT-SPI scrolling moves the file viewport while keeping
+the current selection.
+
+A drive row is temporarily inactive during a mount or eject so both pointer
+and accessibility actions wait for a usable mount point. The device command
+already serializes mount and eject by drive ID.
+
+**Choose Files in Other Apps** uses the preview's portal backend and its own
+Connected Folder registry. The chooser lists Places and Connected Folders
+beside sortable Name, Date Modified, Size, and Kind columns. The path field
+accepts an absolute path or a path starting with `~`. In the listing,
+Return opens a highlighted folder. Ctrl+Return accepts that folder in a
+folder-selection request. Ctrl+L selects the path field and Ctrl+H toggles
+hidden files. The file grid exposes its focused row when the arrow keys move.
+Escape closes an open file-type or option dropdown and returns to the
+chooser. When the Save name is selected, Escape cancels the request. A Save
+request asks for confirmation before returning an existing filename to the
+calling app. X11 choosers use the preview app ID from their first map.
+Caret-only frames reuse the chooser’s sidebar,
+header, and file grid layout and paint. Focus, scrolling and listing changes
+refresh the relevant layout and accessibility state.
+
+[Linux AT-SPI checks](../benchmarks/native/accessibility/README.md)
+
 ### Command Line and outside agents
 
 **Settings → Command Line** recognizes the preview package’s `/usr/bin/amplefile-native`. The preview installs side by side with the release, with its own app id and **AmpleFile Rust Development** profile. For a development bundle or AppImage, **Add to Terminal** creates `~/.local/bin/amplefile-native`. Settings identifies an existing `~/.local/bin/amplefile` that can take precedence over the released `/usr/bin/amplefile`.
@@ -53,18 +92,11 @@ The native Skill lives in `skills/amplefile-native/SKILL.md` under the selected 
 
 Settings opens over its file window. The AmpleFile Agent brings its file window to the front or restores the saved file window. **Set Up AI…** opens **Connect Your AI** there and can save the shared Worker Model using the first model reported by a ready AI agent app. Open **Settings → AI Providers** to check the installed agent apps, finish sign-in, or configure optional image-provider keys. The preview keeps its managed installations and provider setup in its own profile. Codex can use its regular CLI sign-in or the account signed in through native Settings. Antigravity uses the Google login configured in the preview. **Settings → AI Models** lists the models reported by each available account and lets you choose a default Worker Model or override it for a Connected Folder.
 
-On Linux x86-64 and macOS Apple Silicon, managed Pi and GitHub Copilot setup
-downloads the pinned Node and npm runtime into the preview profile on first
-use. Managed installation, model probes, Chats and terminal sign-in use that
-runtime. Existing external installations use their usual environment.
-
 An explicitly selected copy of a 0.4.1 profile can import image-provider keys
 using Secret Service or KWallet. Normal side-by-side use stores new keys in
 the preview’s own keyring service. Returning to the release uses the keys you
 saved in the release. Keys entered or removed in the preview apply to its
-own service. On Linux, the preview can save keys in KWallet when Secret
-Service is unavailable. A picture waiting for the wallet does not hold up the
-saved provider status in Settings. [Private keyring checks](../benchmarks/native/product-parity/compat/image-keys.md)
+own service. [Private keyring checks](../benchmarks/native/product-parity/compat/image-keys.md)
 
 The Linux Settings comparison records the preview and release at the same
 window size, including the modal file dialogs and live watched-folder state.
@@ -267,6 +299,12 @@ The separate `vendor_loopback` Engine example exercises real installed provider 
 
 The person chooses the monitor in the desktop's Wayland chooser. Stop on a controlling turn, screen lock and a sleep notification revoke the grant. A new turn needs a new share. A malformed action or an ordinary helper refusal leaves the grant active. The model uses the current image's pixel coordinates and follows successful actions with their successor image. The tool catalog only offers a Shared Screen root in Wayland sessions. [Wayland qualification](../benchmarks/native/computer-control/wayland-parity.json)
 
+Run the Wayland helper's lock, sleep, wake, and grant-revocation tests alongside the workspace checks:
+
+```sh
+cargo test --manifest-path native/linux-wayland/Cargo.toml --target-dir target --locked --offline -j 3
+```
+
 Application observations show a folded outline with up to 150 rendered nodes. On X11, fused observations of small or mostly unlabeled outlines include a screenshot. Explicit physical clicks and keypresses can activate their observed window. A coordinate action requires an image from that observation. Wayland application roots still supply an accessibility outline in visual mode. The Engine keeps up to eight recent application snapshots per turn for inspection. Live input checks that the application has not changed through another action since the snapshot. Desktop setup status ages to Last Check Passed after five minutes.
 
 X11 pairs a native window and its accessibility root only when each is the other's unambiguous match in the same process. Ambiguous roots can still use accessibility controls. This protects screenshots and coordinate input from going to another window with the same title.
@@ -282,7 +320,6 @@ The three application binaries run independently of Electron, Chromium, Node and
 ```sh
 cargo build --release --locked --workspace
 cargo build --release --locked --manifest-path native/linux-wayland/Cargo.toml --target-dir target --bin amplefile-wayland
-cargo test --manifest-path native/linux-wayland/Cargo.toml --target-dir target --locked --offline -j 3
 cargo build --release --locked -p amplefile-core --features document-reader --bin amplefile-document-reader
 cargo build --release --locked -p amplefile-core --features llama-cpp-2 --bin amplefile-index-worker
 cargo build --release --locked -p amplefile-host --example local_candidate --example local_rpm --example local_linux_package
@@ -309,6 +346,10 @@ Renaming or moving a file within its Connected Folder works while a Worker turn 
 
 
 **Delete Connected Folder…** moves a managed folder and its machine-local History into Recently Deleted. Across filesystems, AmpleFile stages and verifies the whole folder before publishing it. If the original changes before publication, the transfer is refused. If the original changes after publication or release is interrupted, AmpleFile keeps and reports the remaining original material. Settings → Recently Deleted restores the folder and its History under its portable identity. Disconnecting or deleting a Connected Folder clears its machine-local appearance. [Managed folder recovery checks](../benchmarks/native/product-parity/folder-actions/README.md)
+
+A managed transfer that cannot settle stays on hold. Engine startup makes one attempt at each saved transfer. In **Settings → Recently Deleted**, choose **Try Again** after the required volumes are available. The entry stays protected from permanent deletion while the transfer is unresolved.
+
+Cross-filesystem Cut operations intentionally record their transfer state in the preview. After an interruption, the Engine uses those records to reconcile the transfer and holds an interrupted transfer when the saved identities cannot be verified.
 
 On an explicitly selected profile copy, startup can finish a pending 0.4.1 managed deletion when the claimed folder still matches its durable identity and is inside the managed base.
 In the AmpleFile Agent's **Chats** menu, **Delete Chat** moves the open Chat to Recently Deleted. Restoring puts the transcript back under its original Chat id.

@@ -216,6 +216,8 @@ impl FileManager {
                 Button::new(SharedString::from(key.clone()))
                     .compact()
                     .ghost()
+                    .accessible_as(accesskit::Role::Button, summary(steps))
+                    .accessible_properties(move |node| node.set_expanded(expanded))
                     .child(caption(label).truncate())
                     .on_click(cx.listener(move |v, _, _, cx| v.toggle_step(&key, cx))),
             );
@@ -232,6 +234,8 @@ impl FileManager {
                     Button::new(SharedString::from(key.clone()))
                         .compact()
                         .ghost()
+                        .accessible_as(accesskit::Role::Button, label.clone())
+                        .accessible_properties(move |node| node.set_expanded(open))
                         .child(caption(label).truncate())
                         .on_click(cx.listener(move |v, _, _, cx| v.toggle_step(&key, cx))),
                 );
@@ -249,17 +253,29 @@ impl FileManager {
                             .p(px(6.))
                             .rounded(px(5.))
                             .bg(rgb(Color::Button))
-                            .children(heading.map(caption))
-                            .child(
+                            .children(heading.map(|heading| {
+                                crate::semantics::text(
+                                    SharedString::from(format!("{message}-detail-heading-{index}")),
+                                    heading,
+                                    caption(heading),
+                                )
+                            }))
+                            .child(crate::semantics::text(
+                                SharedString::from(format!("{message}-detail-{index}")),
+                                detail,
                                 div()
                                     .font_family(crate::appearance::code_family())
                                     .text_size(px(12.))
                                     .child(detail.to_owned()),
-                            ),
+                            )),
                     );
                 }
             } else {
-                list = list.child(caption(label));
+                list = list.child(crate::semantics::text(
+                    SharedString::from(key),
+                    label.clone(),
+                    caption(label),
+                ));
             }
         }
         Some(list)
