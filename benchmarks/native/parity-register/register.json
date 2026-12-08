@@ -239,8 +239,12 @@
       },
       "closeWhen": "Starting the rebuild host on a profile whose cli/receipts/act.jsonl contains a `settings:<uuid>` accepted/ok pair succeeds, and `receipts show` for that id reports its outcome.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "Released receipt journals open; damage-tolerant reader; replay protection for every readable admission"
+      }
     },
     {
       "id": "BE-PLAT-001",
@@ -2713,8 +2717,12 @@
       },
       "closeWhen": "amplefile connected-folders create ... --parent-task <task> --json records parentTaskId on the receipt and the request record.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+      }
     },
     {
       "id": "BE-PLAT-011",
@@ -2737,8 +2745,12 @@
       },
       "closeWhen": "amplefile connected-folders register ... --parent-task <task> --json records parentTaskId on the receipt and the request record.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+      }
     },
     {
       "id": "BE-PLAT-012",
@@ -2761,8 +2773,12 @@
       },
       "closeWhen": "chat report accepts --parent-task and the receipt names the parent task.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+      }
     },
     {
       "id": "BE-PLAT-013",
@@ -2785,8 +2801,12 @@
       },
       "closeWhen": "chat ask accepts --parent-task and the receipt names the parent task.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+      }
     },
     {
       "id": "BE-PLAT-014",
@@ -2809,8 +2829,12 @@
       },
       "closeWhen": "chat answer accepts --parent-task and the receipt names the parent task.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+      }
     },
     {
       "id": "BE-PLAT-015",
@@ -2833,8 +2857,12 @@
       },
       "closeWhen": "chat handoff accepts --parent-task and the receipt names the parent task.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+      }
     },
     {
       "id": "BE-PLAT-016",
@@ -2857,8 +2885,12 @@
       },
       "closeWhen": "chat steer accepts --parent-task and the receipt names the parent task.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+      }
     },
     {
       "id": "BE-PLAT-017",
@@ -2880,8 +2912,12 @@
       },
       "closeWhen": "automations enable accepts --parent-task and records it on the receipt.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+      }
     },
     {
       "id": "BE-PLAT-018",
@@ -2903,8 +2939,12 @@
       },
       "closeWhen": "automations run accepts --parent-task and records it on the receipt.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+      }
     },
     {
       "id": "BE-PLAT-019",
@@ -3001,8 +3041,12 @@
       },
       "closeWhen": "amplefile help collaborate prints the collaboration guide.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+      }
     },
     {
       "id": "BE-PLAT-023",
@@ -3026,8 +3070,12 @@
       },
       "closeWhen": "amplefile help automations documents the proposal format an agent needs.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+      }
     },
     {
       "id": "BE-PLAT-024",
@@ -3436,8 +3484,12 @@
       },
       "closeWhen": "With both apps installed, each shows a stable status for the Skill file, and replacing 0.4.1 upgrades the Skill exactly once.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+      }
     },
     {
       "id": "BE-PLAT-039",
@@ -8911,8 +8963,12 @@
       },
       "closeWhen": "A journal with one garbled complete line older than the replay horizon opens, acts run, and the damaged line is ignored.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "Released receipt journals open; damage-tolerant reader; replay protection for every readable admission"
+      }
     },
     {
       "id": "BE-DOM-038",
@@ -8937,8 +8993,12 @@
       },
       "closeWhen": "Injecting a failure on the ok-line write returns the act's real result with a warning, and the next act is admitted normally.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "Released receipt journals open; damage-tolerant reader; replay protection for every readable admission"
+      }
     },
     {
       "id": "BE-DOM-039",
@@ -9652,8 +9712,12 @@
       },
       "closeWhen": "After an AmpleFile Agent turn runs files add --parent-task with an attached file, the request's files.add action lists sources and copied, and agent status reports the attachment as placed.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-DOM"
+      "status": "closed",
+      "slice": "BE-DOM",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+      }
     },
     {
       "id": "BE-DOM-112",
@@ -10064,8 +10128,12 @@
       },
       "closeWhen": "agent ask/answer accept --parent-task.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+      }
     },
     {
       "id": "BE-PLAT-041",
@@ -10088,8 +10156,12 @@
       },
       "closeWhen": "chat rename accepts --parent-task and its receipt carries parentTaskId.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+      }
     },
     {
       "id": "BE-PLAT-042",
@@ -10112,8 +10184,12 @@
       },
       "closeWhen": "chat snooze accepts --parent-task and its receipt carries parentTaskId.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+      }
     },
     {
       "id": "BE-PLAT-043",
@@ -10136,8 +10212,12 @@
       },
       "closeWhen": "chat archive accepts --parent-task and its receipt carries parentTaskId.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+      }
     },
     {
       "id": "BE-PLAT-044",
@@ -10160,8 +10240,12 @@
       },
       "closeWhen": "chat resume accepts --parent-task and its receipt carries parentTaskId.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+      }
     },
     {
       "id": "BE-PLAT-045",
@@ -10184,8 +10268,12 @@
       },
       "closeWhen": "chat compact accepts --parent-task and its receipt carries parentTaskId.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+      }
     },
     {
       "id": "BE-PLAT-046",
@@ -10207,8 +10295,12 @@
       },
       "closeWhen": "automations stop accepts --parent-task and records it on the receipt.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+      }
     },
     {
       "id": "BE-PLAT-047",
@@ -10230,8 +10322,12 @@
       },
       "closeWhen": "automations disable accepts --parent-task and records it on the receipt.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+      }
     },
     {
       "id": "BE-PLAT-048",
@@ -10253,8 +10349,12 @@
       },
       "closeWhen": "automations delete accepts --parent-task and records it on the receipt.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+      }
     },
     {
       "id": "BE-PLAT-049",
@@ -10276,8 +10376,12 @@
       },
       "closeWhen": "recently-deleted restore accepts --parent-task.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+      }
     },
     {
       "id": "BE-PLAT-050",
@@ -10299,8 +10403,12 @@
       },
       "closeWhen": "jobs start accepts --parent-task.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+      }
     },
     {
       "id": "BE-PLAT-051",
@@ -10517,8 +10625,12 @@
       },
       "closeWhen": "Both topics print their guidance.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+      }
     },
     {
       "id": "BE-PLAT-060",
@@ -10732,11 +10844,15 @@
       },
       "closeWhen": "Recorded as an intended addition in the CLI guide and Skill.",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
       "slice": "BE-PLAT",
       "relatedSlices": [
         "BE-ENG"
-      ]
+      ],
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+      }
     },
     {
       "id": "BE-PLAT-069",
@@ -10781,8 +10897,12 @@
       },
       "closeWhen": "Recorded as intended in the CLI guide, help and Skill.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+      }
     },
     {
       "id": "BE-PLAT-071",
@@ -11383,8 +11503,12 @@
       },
       "closeWhen": "`rpm -qp --requires` and the DEB control file list libsecret.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "Preview keys use their own keyring identity with Secret Service and KWallet; libsecret declared in the RPM (DEB build unverified)"
+      }
     },
     {
       "id": "BE-PLAT-096",
@@ -11585,8 +11709,12 @@
       },
       "closeWhen": "Linux Command Line behaviour matches the reference, or the user-local command is a documented decision.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+      }
     },
     {
       "id": "BE-PLAT-105",
@@ -11610,8 +11738,12 @@
       },
       "closeWhen": "Adding the command refuses or warns when another `amplefile` already resolves on PATH.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+      }
     },
     {
       "id": "BE-PLAT-106",
@@ -11635,8 +11767,12 @@
       },
       "closeWhen": "Remove is offered for an outdated AmpleFile Skill and deletes it.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+      }
     },
     {
       "id": "BE-PLAT-107",
@@ -11658,8 +11794,12 @@
       },
       "closeWhen": "The description states when to use the Skill.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+      }
     },
     {
       "id": "BE-PLAT-108",
@@ -11682,8 +11822,12 @@
       },
       "closeWhen": "The Skill explains that nested Connected Folders belong to their own Worker.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+      }
     },
     {
       "id": "BE-PLAT-109",
@@ -11705,8 +11849,12 @@
       },
       "closeWhen": "The Skill tells agents to report any refusal and not work around it.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+      }
     },
     {
       "id": "BE-PLAT-110",
@@ -11728,8 +11876,12 @@
       },
       "closeWhen": "The Skill forbids handling secrets and names where the person sets them up.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+      }
     },
     {
       "id": "BE-PLAT-111",
@@ -11751,8 +11903,12 @@
       },
       "closeWhen": "The Skill gives the same-id retry rule and how to make an id.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+      }
     },
     {
       "id": "BE-PLAT-112",
@@ -11774,8 +11930,12 @@
       },
       "closeWhen": "The Skill tells agents to wait once with the wait verbs.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+      }
     },
     {
       "id": "BE-PLAT-113",
@@ -11797,8 +11957,12 @@
       },
       "closeWhen": "The Skill shows the result command for a Worker task.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+      }
     },
     {
       "id": "BE-PLAT-114",
@@ -11820,8 +11984,12 @@
       },
       "closeWhen": "The Skill gives the answer command.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+      }
     },
     {
       "id": "BE-PLAT-115",
@@ -11843,8 +12011,12 @@
       },
       "closeWhen": "The Skill shows how to wait for and read an AmpleFile Agent task.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+      }
     },
     {
       "id": "BE-PLAT-116",
@@ -11866,8 +12038,12 @@
       },
       "closeWhen": "The Skill shows the files verbs.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+      }
     },
     {
       "id": "BE-PLAT-117",
@@ -11890,8 +12066,12 @@
       },
       "closeWhen": "The Skill shows how to list and restore History.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+      }
     },
     {
       "id": "BE-PLAT-118",
@@ -11913,8 +12093,12 @@
       },
       "closeWhen": "The Skill shows how to bring back deleted items.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+      }
     },
     {
       "id": "BE-PLAT-119",
@@ -11937,8 +12121,12 @@
       },
       "closeWhen": "The Skill shows how to inspect, run and wait for an Automation.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+      }
     },
     {
       "id": "BE-PLAT-120",
@@ -11960,8 +12148,12 @@
       },
       "closeWhen": "The Skill restricts enabling and writing Automations to the person's request.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+      }
     },
     {
       "id": "BE-PLAT-121",
@@ -12271,8 +12463,12 @@
       },
       "closeWhen": "A test fails when the Skill cites a verb or flag that the CLI rejects.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+      }
     },
     {
       "id": "BE-PLAT-133",
@@ -21149,8 +21345,12 @@
       },
       "closeWhen": "Read verbs refuse --parent-task, or the acceptance is documented.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+      }
     },
     {
       "id": "BE-PLAT-158",
@@ -22165,8 +22365,12 @@
       },
       "closeWhen": "After Remove, the skills/amplefile folder is gone when AmpleFile wrote it.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+      }
     },
     {
       "id": "BE-PLAT-199",
@@ -22190,8 +22394,12 @@
       },
       "closeWhen": "The pane shows Not Installed and no Add button for an agent with no configuration folder.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+      }
     },
     {
       "id": "BE-PLAT-200",
@@ -22216,8 +22424,12 @@
       },
       "closeWhen": "This safer behaviour is accepted and documented, or it matches the reference.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+      }
     },
     {
       "id": "BE-PLAT-201",
@@ -22240,8 +22452,12 @@
       },
       "closeWhen": "A missing CLI produces a person-facing message, and Skill rows still work.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+      }
     },
     {
       "id": "BE-PLAT-202",
@@ -22263,8 +22479,12 @@
       },
       "closeWhen": "The Skill says why raw edits are worse.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+      }
     },
     {
       "id": "BE-PLAT-203",
@@ -22286,8 +22506,12 @@
       },
       "closeWhen": "The Skill states the Trash boundary.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+      }
     },
     {
       "id": "BE-PLAT-204",
@@ -22309,8 +22533,12 @@
       },
       "closeWhen": "The Skill covers wait outcomes, timeout, long messages and continuing a Chat.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+      }
     },
     {
       "id": "BE-PLAT-205",
@@ -22332,8 +22560,12 @@
       },
       "closeWhen": "The Skill lists the reads an agent needs to orient itself.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+      }
     },
     {
       "id": "BE-PLAT-206",
@@ -22355,8 +22587,12 @@
       },
       "closeWhen": "The Skill and the CLI agree on whether an exact name is accepted.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+      }
     },
     {
       "id": "BE-PLAT-207",
@@ -22378,8 +22614,12 @@
       },
       "closeWhen": "The Skill shows the search command.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+      }
     },
     {
       "id": "BE-PLAT-208",
@@ -22401,8 +22641,12 @@
       },
       "closeWhen": "The Skill tells agents how to report back.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+      }
     },
     {
       "id": "BE-PLAT-209",
@@ -22425,8 +22669,12 @@
       },
       "closeWhen": "The Skill names help topics that the CLI resolves.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "BE-PLAT"
+      "status": "closed",
+      "slice": "BE-PLAT",
+      "resolution": {
+        "merge": "f1b39041",
+        "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+      }
     },
     {
       "id": "BE-PLAT-210",

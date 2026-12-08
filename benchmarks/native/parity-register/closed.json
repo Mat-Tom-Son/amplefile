@@ -51,5 +51,253 @@
     "merge": "00aeb483",
     "status": "blocked",
     "note": "GPUI 0.2.2 has no outbound drag source on X11 or Wayland; design in product-parity/outbound-drag"
+  },
+  "BE-DOM-033": {
+    "merge": "f1b39041",
+    "note": "Released receipt journals open; damage-tolerant reader; replay protection for every readable admission"
+  },
+  "BE-DOM-037": {
+    "merge": "f1b39041",
+    "note": "Released receipt journals open; damage-tolerant reader; replay protection for every readable admission"
+  },
+  "BE-DOM-038": {
+    "merge": "f1b39041",
+    "note": "Released receipt journals open; damage-tolerant reader; replay protection for every readable admission"
+  },
+  "BE-PLAT-010": {
+    "merge": "f1b39041",
+    "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+  },
+  "BE-PLAT-011": {
+    "merge": "f1b39041",
+    "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+  },
+  "BE-PLAT-012": {
+    "merge": "f1b39041",
+    "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+  },
+  "BE-PLAT-013": {
+    "merge": "f1b39041",
+    "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+  },
+  "BE-PLAT-014": {
+    "merge": "f1b39041",
+    "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+  },
+  "BE-PLAT-015": {
+    "merge": "f1b39041",
+    "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+  },
+  "BE-PLAT-016": {
+    "merge": "f1b39041",
+    "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+  },
+  "BE-PLAT-017": {
+    "merge": "f1b39041",
+    "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+  },
+  "BE-PLAT-018": {
+    "merge": "f1b39041",
+    "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+  },
+  "BE-PLAT-040": {
+    "merge": "f1b39041",
+    "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+  },
+  "BE-PLAT-041": {
+    "merge": "f1b39041",
+    "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+  },
+  "BE-PLAT-042": {
+    "merge": "f1b39041",
+    "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+  },
+  "BE-PLAT-043": {
+    "merge": "f1b39041",
+    "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+  },
+  "BE-PLAT-044": {
+    "merge": "f1b39041",
+    "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+  },
+  "BE-PLAT-045": {
+    "merge": "f1b39041",
+    "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+  },
+  "BE-PLAT-046": {
+    "merge": "f1b39041",
+    "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+  },
+  "BE-PLAT-047": {
+    "merge": "f1b39041",
+    "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+  },
+  "BE-PLAT-048": {
+    "merge": "f1b39041",
+    "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+  },
+  "BE-PLAT-049": {
+    "merge": "f1b39041",
+    "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+  },
+  "BE-PLAT-050": {
+    "merge": "f1b39041",
+    "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+  },
+  "BE-PLAT-157": {
+    "merge": "f1b39041",
+    "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+  },
+  "BE-DOM-111": {
+    "merge": "f1b39041",
+    "note": "--parent-task lineage verified through the real CLI across restart, with 0.4.1 refusal and exit 5"
+  },
+  "BE-PLAT-022": {
+    "merge": "f1b39041",
+    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+  },
+  "BE-PLAT-023": {
+    "merge": "f1b39041",
+    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+  },
+  "BE-PLAT-059": {
+    "merge": "f1b39041",
+    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+  },
+  "BE-PLAT-068": {
+    "merge": "f1b39041",
+    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+  },
+  "BE-PLAT-070": {
+    "merge": "f1b39041",
+    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+  },
+  "BE-PLAT-132": {
+    "merge": "f1b39041",
+    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+  },
+  "BE-PLAT-038": {
+    "merge": "f1b39041",
+    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+  },
+  "BE-PLAT-201": {
+    "merge": "f1b39041",
+    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+  },
+  "BE-PLAT-104": {
+    "merge": "f1b39041",
+    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+  },
+  "BE-PLAT-105": {
+    "merge": "f1b39041",
+    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+  },
+  "BE-PLAT-106": {
+    "merge": "f1b39041",
+    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+  },
+  "BE-PLAT-107": {
+    "merge": "f1b39041",
+    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+  },
+  "BE-PLAT-108": {
+    "merge": "f1b39041",
+    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+  },
+  "BE-PLAT-109": {
+    "merge": "f1b39041",
+    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+  },
+  "BE-PLAT-110": {
+    "merge": "f1b39041",
+    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+  },
+  "BE-PLAT-111": {
+    "merge": "f1b39041",
+    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+  },
+  "BE-PLAT-112": {
+    "merge": "f1b39041",
+    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+  },
+  "BE-PLAT-113": {
+    "merge": "f1b39041",
+    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+  },
+  "BE-PLAT-114": {
+    "merge": "f1b39041",
+    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+  },
+  "BE-PLAT-115": {
+    "merge": "f1b39041",
+    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+  },
+  "BE-PLAT-116": {
+    "merge": "f1b39041",
+    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+  },
+  "BE-PLAT-117": {
+    "merge": "f1b39041",
+    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+  },
+  "BE-PLAT-118": {
+    "merge": "f1b39041",
+    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+  },
+  "BE-PLAT-119": {
+    "merge": "f1b39041",
+    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+  },
+  "BE-PLAT-120": {
+    "merge": "f1b39041",
+    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+  },
+  "BE-PLAT-198": {
+    "merge": "f1b39041",
+    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+  },
+  "BE-PLAT-199": {
+    "merge": "f1b39041",
+    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+  },
+  "BE-PLAT-200": {
+    "merge": "f1b39041",
+    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+  },
+  "BE-PLAT-202": {
+    "merge": "f1b39041",
+    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+  },
+  "BE-PLAT-203": {
+    "merge": "f1b39041",
+    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+  },
+  "BE-PLAT-204": {
+    "merge": "f1b39041",
+    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+  },
+  "BE-PLAT-205": {
+    "merge": "f1b39041",
+    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+  },
+  "BE-PLAT-206": {
+    "merge": "f1b39041",
+    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+  },
+  "BE-PLAT-207": {
+    "merge": "f1b39041",
+    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+  },
+  "BE-PLAT-208": {
+    "merge": "f1b39041",
+    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+  },
+  "BE-PLAT-209": {
+    "merge": "f1b39041",
+    "note": "Side-by-side Skill and command: preview names amplefile-native, released Skill preserved byte for byte, 0.4.1 Skill content"
+  },
+  "BE-PLAT-095": {
+    "merge": "f1b39041",
+    "note": "Preview keys use their own keyring identity with Secret Service and KWallet; libsecret declared in the RPM (DEB build unverified)"
   }
 }
