@@ -9,21 +9,37 @@ const LOGIN: &str = "org.freedesktop.login1";
 const PATH: &str = "/org/freedesktop/login1";
 const MANAGER: &str = "org.freedesktop.login1.Manager";
 
-pub fn inhibit_idle_sleep() -> io::Result<OwnedFd> {
+#[derive(Default)]
+pub struct SleepInhibitor {
+    running: bool,
+    descriptor: Option<OwnedFd>,
+}
+
+impl SleepInhibitor {
+    pub fn update(&mut self, running_turns: usize) {
+        let running = running_turns > 0;
+        if running != self.running {
+            self.descriptor = if running { inhibit_sleep().ok() } else { None };
+            self.running = running;
+        }
+    }
+}
+
+fn inhibit_sleep() -> io::Result<OwnedFd> {
     let connection = Builder::system()
         .map_err(io::Error::other)?
         .method_timeout(Duration::from_secs(2))
         .build()
         .map_err(io::Error::other)?;
     let manager = Proxy::new(&connection, LOGIN, PATH, MANAGER).map_err(io::Error::other)?;
-    // Block idle-triggered suspension and keep an explicit Suspend action
-    // available to the person via the desktop's usual confirmation.
+    // logind's sleep block can affect explicit Suspend as well. A desktop
+    // may give the person a way to override it.
     manager
         .call(
             "Inhibit",
             &(
-                "idle:sleep",
-                "AmpleFile",
+                "sleep",
+                "AmpleFile Rust Development",
                 "AmpleFile is working on a task",
                 "block",
             ),
@@ -52,4 +68,112 @@ pub fn watch_shutdown(notify: impl FnOnce() + Send + 'static) -> io::Result<()> 
             }
         })?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{env, io::Read, os::unix::net::UnixStream, process::Command, sync::mpsc};
+
+    struct LoginManager(mpsc::Sender<UnixStream>);
+
+    #[zbus::interface(name = "org.freedesktop.login1.Manager")]
+    impl LoginManager {
+        fn inhibit(
+            &self,
+            what: &str,
+            who: &str,
+            why: &str,
+            mode: &str,
+        ) -> zbus::fdo::Result<OwnedFd> {
+            assert_eq!(
+                (what, who, why, mode),
+                (
+                    "sleep",
+                    "AmpleFile Rust Development",
+                    "AmpleFile is working on a task",
+                    "block",
+                )
+            );
+            let (held, observed) =
+                UnixStream::pair().map_err(|error| zbus::fdo::Error::Failed(error.to_string()))?;
+            self.0
+                .send(observed)
+                .map_err(|error| zbus::fdo::Error::Failed(error.to_string()))?;
+            Ok(OwnedFd::from(std::os::fd::OwnedFd::from(held)))
+        }
+    }
+
+    #[test]
+    fn first_running_turn_holds_logind_sleep_until_zero_turns() -> io::Result<()> {
+        const CHILD: &str = "AMPLEFILE_TEST_PRIVATE_LOGIND";
+        const TEST: &str =
+            "linux_power::tests::first_running_turn_holds_logind_sleep_until_zero_turns";
+        if env::var_os(CHILD).is_none() {
+            let output = Command::new("dbus-run-session")
+                .args([
+                    "--",
+                    "/bin/sh",
+                    "-c",
+                    "export DBUS_SYSTEM_BUS_ADDRESS=\"$DBUS_SESSION_BUS_ADDRESS\"; exec \"$@\"",
+                    "private-logind",
+                ])
+                .arg(env::current_exe()?)
+                .args(["--exact", TEST, "--nocapture"])
+                .env(CHILD, "1")
+                .output()?;
+            assert!(
+                output.status.success(),
+                "{}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return Ok(());
+        }
+
+        assert_eq!(
+            env::var_os("DBUS_SESSION_BUS_ADDRESS"),
+            env::var_os("DBUS_SYSTEM_BUS_ADDRESS")
+        );
+        let (send, receive) = mpsc::channel();
+        let _manager = Builder::session()
+            .unwrap()
+            .name(LOGIN)
+            .unwrap()
+            .serve_at(PATH, LoginManager(send))
+            .unwrap()
+            .build()
+            .unwrap();
+        let mut inhibitor = SleepInhibitor::default();
+        inhibitor.update(0);
+        assert!(receive.try_recv().is_err());
+
+        for _ in 0..2 {
+            inhibitor.update(1);
+            let mut observed = receive
+                .recv_timeout(Duration::from_secs(2))
+                .expect("first running turn takes a sleep inhibitor");
+            observed.set_nonblocking(true)?;
+            for count in [1, 2, 1] {
+                inhibitor.update(count);
+                assert!(
+                    receive.try_recv().is_err(),
+                    "active turns share one descriptor"
+                );
+                assert_eq!(
+                    observed.read(&mut [0]).unwrap_err().kind(),
+                    io::ErrorKind::WouldBlock
+                );
+            }
+            inhibitor.update(0);
+            observed.set_nonblocking(false)?;
+            observed.set_read_timeout(Some(Duration::from_secs(2)))?;
+            assert_eq!(
+                observed.read(&mut [0])?,
+                0,
+                "last turn releases the sleep inhibitor"
+            );
+        }
+        Ok(())
+    }
 }

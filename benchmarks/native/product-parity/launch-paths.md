@@ -31,7 +31,7 @@ The native journey also reopens the retained session and checks the same
 Engine token. It starts a held Worker, sends SIGTERM to the running file
 window and verifies that the selected file survives, the turn is recorded
 as stopped and the Engine removes its CLI session. Set
-`AMPLEFILE_TEST_LOGIND_INHIBITOR=1` to verify the live Engine's idle/sleep
+`AMPLEFILE_TEST_LOGIND_INHIBITOR=1` to verify the live Engine's sleep
 inhibitor through `systemd-inhibit --list`. The Fedora run observed the
 inhibitor during the held turn and its release on Quit.
 

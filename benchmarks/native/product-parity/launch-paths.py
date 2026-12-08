@@ -171,7 +171,8 @@ def run_signal_shutdown(cli, app, state, work, fixture, selected):
     def inhibitors():
         result = subprocess.run(["systemd-inhibit", "--list", "--no-pager", "--no-legend"],
                                 capture_output=True, text=True, timeout=4, check=True)
-        return {line for line in result.stdout.splitlines() if "AmpleFile is working on a task" in line}
+        return {line for line in result.stdout.splitlines()
+                if "AmpleFile Rust Development" in line and "AmpleFile is working on a task" in line}
 
     prior = inhibitors() if os.environ.get("AMPLEFILE_TEST_LOGIND_INHIBITOR") == "1" else None
     owner = call("connected-folders", "list")["connectedFolders"]
@@ -183,8 +184,8 @@ def run_signal_shutdown(cli, app, state, work, fixture, selected):
     wait_for((work / "child.started").exists, "an admitted Worker turn")
     if prior is not None:
         sleep_block = wait_for(lambda: inhibitors() - prior, "the Worker's logind inhibitor")
-        assert len(sleep_block) == 1 and any(value in next(iter(sleep_block)).split() for value in ("idle:sleep", "sleep:idle")), sleep_block
-        print("The running Worker holds a logind idle/sleep block.")
+        assert len(sleep_block) == 1 and "sleep" in next(iter(sleep_block)).split(), sleep_block
+        print("The running Worker holds a logind sleep block.")
 
     app.send_signal(signal.SIGTERM)
     assert app.wait(timeout=20) == 0, "SIGTERM did not take the normal Quit path"

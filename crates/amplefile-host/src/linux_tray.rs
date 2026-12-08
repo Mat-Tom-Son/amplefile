@@ -129,20 +129,13 @@ pub(super) fn start(root: &Path, engine: &amplefile_engine::Engine) -> Option<Se
     let worker = std::thread::Builder::new()
         .name("AmpleFile turn activity".into())
         .spawn(move || {
-            let mut inhibitor = None;
-            let mut was_running = false;
+            let mut inhibitor = amplefile_platform::linux_power::SleepInhibitor::default();
             while let Ok(Some(count)) = updates.recv() {
                 if let Some(tray) = &tray {
                     let _ = tray.send(count);
                 }
-                if count == 0 {
-                    inhibitor = None;
-                } else if !was_running {
-                    inhibitor = amplefile_platform::linux_power::inhibit_idle_sleep().ok();
-                }
-                was_running = count > 0;
+                inhibitor.update(count);
             }
-            drop(inhibitor);
         })
         .ok()?;
     engine.observe_running_turn_count(turns.clone());
