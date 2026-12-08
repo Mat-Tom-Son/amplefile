@@ -708,3 +708,91 @@ fn old_or_unversioned_preferences_do_not_opt_in_a_folder() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn ranked_markdown_locations_name_the_enclosing_headings() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let state = temp.path().join("state");
+    let root = temp.path().join("Project");
+    fs::create_dir(&root)?;
+    let folder = Registry::connect(&state, &root)?;
+    fs::write(root.join("notes.md"),
+        "# Habitat\n\n## Wetlands\n\n```text\n# This is code\n```\nSedges grow here.\n\n## Forest\n\nMaples grow here.")?;
+    set_smart_search_enabled(&state, &folder, true)?;
+    refresh_smart_search(&state, &folder)?;
+    for (query, section) in [("sedges", "Wetlands"), ("maples", "Forest")] {
+        let matches = smart_search(&state, &folder, query, 3)?;
+        assert_eq!(matches.hits[0].location["headings"], serde_json::json!(["Habitat", section]));
+    }
+    Ok(())
+}
+
+#[test]
+fn large_exports_search_the_prefix_but_keep_distinct_full_file_digests() -> io::Result<()> {
+    use std::io::{Seek, SeekFrom, Write};
+    let temp = tempfile::tempdir()?;
+    let state = temp.path().join("state");
+    let root = temp.path().join("Project");
+    fs::create_dir(&root)?;
+    let folder = Registry::connect(&state, &root)?;
+    for (name, suffix) in [("a.jsonl", "unseen zebra"), ("b.ndjson", "unseen camel")] {
+        let mut export = fs::File::create(root.join(name))?;
+        export.write_all(b"{\"note\":\"telescope observation\"}\n")?;
+        let pad = b" ".repeat(64 * 1024);
+        for _ in 0..160 {
+            export.write_all(&pad)?;
+        }
+        export.seek(SeekFrom::End(0))?;
+        export.write_all(suffix.as_bytes())?;
+    }
+    set_smart_search_enabled(&state, &folder, true)?;
+    refresh_smart_search(&state, &folder)?;
+    let prefix = smart_search(&state, &folder, "telescope", 5)?;
+    assert_eq!(prefix.hits.len(), 2, "{:?}", prefix.hits);
+    assert_ne!(prefix.hits[0].sha256, prefix.hits[1].sha256);
+    assert_eq!(prefix.coverage["partlyIndexed"], 2);
+    assert!(smart_search(&state, &folder, "zebra", 5)?.hits.is_empty());
+    Ok(())
+}
+
+#[test]
+fn chat_index_reuses_bounded_prefixes_and_reports_partial_coverage() -> io::Result<()> {
+    use std::io::Write;
+    let temp = tempfile::tempdir()?;
+    let state = temp.path().join("state");
+    let root = temp.path().join("Project");
+    fs::create_dir(&root)?;
+    let folder = Registry::connect(&state, &root)?;
+    let logs = root.join(".amplefile/conversations");
+    fs::create_dir(&logs)?;
+    let write = |file: &mut fs::File, id, text: String| -> io::Result<()> {
+        serde_json::to_writer(&mut *file, &ChatMessage::turn(format!("msg-{id}"), "user", text, 5000))?;
+        writeln!(file)
+    };
+    let mut transcript = fs::File::create(logs.join("large.jsonl"))?;
+    write(&mut transcript, 1, "An early porcupine observation".into())?;
+    write(&mut transcript, 2, format!("skipped pneumonic {}", "a".repeat(512 * 1024)))?;
+    write(&mut transcript, 3, "Another visible parakeet report".into())?;
+    let line = "pad ".repeat(16 * 1024);
+    for id in 4..314 {
+        write(&mut transcript, id, line.clone())?;
+    }
+    write(&mut transcript, 315, "Unavailable periwinkle after the byte bound".into())?;
+    let mut many = fs::File::create(logs.join("many.jsonl"))?;
+    for id in 0..5_000 {
+        write(&mut many, id, "enumerated message".into())?;
+    }
+    write(&mut many, 5_000, "Unavailable wolverine after the message bound".into())?;
+    set_smart_search_enabled(&state, &folder, true)?;
+    for _ in 0..2 {
+        refresh_smart_search(&state, &folder)?;
+        let first = smart_search(&state, &folder, "porcupine", 5)?;
+        assert_eq!(first.hits[0].conversation_id.as_deref(), Some("large"));
+        assert_eq!(first.coverage["chatsComplete"], false);
+        assert_eq!(smart_search(&state, &folder, "parakeet", 5)?.hits.len(), 1);
+        for excluded in ["pneumonic", "periwinkle", "wolverine"] {
+            assert!(smart_search(&state, &folder, excluded, 5)?.hits.is_empty(), "{excluded}");
+        }
+    }
+    Ok(())
+}

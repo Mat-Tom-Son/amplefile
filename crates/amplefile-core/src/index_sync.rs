@@ -2,10 +2,15 @@ use super::*;
 use rusqlite::{Transaction, TransactionBehavior};
 use std::io::BufRead;
 const MAX_FILE: u64 = 4 * 1024 * 1024;
+const MAX_EXPORT: u64 = 128 * 1024 * 1024;
+const READER_VERSION: u32 = 8;
 const MAX_CHUNKS: usize = 2000;
 const MAX_WALK: usize = 200_000;
 const CONTENT_SLICE: usize = 250;
 const GARBAGE_SLICE: u32 = 100;
+const CHAT_BYTES: u64 = 16 * 1024 * 1024;
+const CHAT_MESSAGES: usize = 5_000;
+const CHAT_LINE: usize = 512 * 1024;
 fn kind(path: &Path) -> Option<&'static str> {
     let ext = path
         .extension()
@@ -29,23 +34,36 @@ fn kind(path: &Path) -> Option<&'static str> {
         _ => Some("code"),
     }
 }
+
+fn decode_export_prefix(bytes: &[u8]) -> Option<String> {
+    let bytes = match std::str::from_utf8(bytes) {
+        Err(error) if error.error_len().is_none() => &bytes[..error.valid_up_to()],
+        _ => bytes,
+    };
+    search::decode_text(bytes)
+}
 struct Chunk {
     body: String,
     location: Value,
 }
-fn chunks(text: &str, chat: bool) -> (Vec<Chunk>, bool) {
+fn chunks(text: &str, kind: &str) -> (Vec<Chunk>, bool) {
     let mut result = Vec::new();
     let mut chunk = String::new();
     let mut start = 1;
     let mut count = 0;
     let mut last = 1;
-    let flush = |out: &mut Vec<Chunk>, body: &mut String, start, end| {
-        if !body.is_empty() {
-            let location = if chat {
+    let mut headings = Vec::new();
+    let mut fence = None;
+    let flush = |out: &mut Vec<Chunk>, body: &mut String, start, end, headings: &[String]| {
+        if !body.is_empty() && out.len() < MAX_CHUNKS {
+            let mut location = if kind == "chat" {
                 json!({"part":out.len()+1})
             } else {
                 json!({"lines":{"start":start,"end":end}})
             };
+            if headings.iter().any(|heading| !heading.is_empty()) {
+                location["headings"] = json!(headings.iter().filter(|heading| !heading.is_empty()).collect::<Vec<_>>());
+            }
             out.push(Chunk {
                 body: std::mem::take(body),
                 location,
@@ -54,10 +72,13 @@ fn chunks(text: &str, chat: bool) -> (Vec<Chunk>, bool) {
     };
     for (i, line) in text.lines().enumerate() {
         let num = i + 1;
-        if (line.trim_start().starts_with('#') && count >= 50)
-            || (line.trim().is_empty() && count >= 300)
-        {
-            flush(&mut result, &mut chunk, start, last);
+        if kind == "markdown" && let Some((level, title)) = markdown_heading(line, &mut fence) {
+            flush(&mut result, &mut chunk, start, last, &headings);
+            count = 0;
+            headings.resize(level - 1, String::new());
+            headings.push(title.chars().take(512).collect());
+        } else if line.trim().is_empty() && count >= 300 {
+            flush(&mut result, &mut chunk, start, last, &headings);
             count = 0
         }
         for word in line.split_whitespace() {
@@ -66,7 +87,7 @@ fn chunks(text: &str, chat: bool) -> (Vec<Chunk>, bool) {
                     return (result, true);
                 }
                 if chunk.len() + c.len_utf8() + 1 > 8000 || (offset == 0 && count >= 400) {
-                    flush(&mut result, &mut chunk, start, last);
+                    flush(&mut result, &mut chunk, start, last, &headings);
                     count = 0
                 }
                 if chunk.is_empty() {
@@ -83,11 +104,36 @@ fn chunks(text: &str, chat: bool) -> (Vec<Chunk>, bool) {
             }
         }
     }
-    flush(&mut result, &mut chunk, start, last);
+    flush(&mut result, &mut chunk, start, last, &headings);
     (result, false)
 }
+
+fn markdown_heading<'a>(line: &'a str, fence: &mut Option<u8>) -> Option<(usize, &'a str)> {
+    let body = line.trim_start_matches(' ');
+    if line.len() - body.len() > 3 {
+        return None;
+    }
+    if let Some(mark) = body.as_bytes().first().copied().filter(|b| matches!(b, b'`' | b'~'))
+        && body.as_bytes().iter().take(3).filter(|&&b| b == mark).count() == 3
+    {
+        if *fence == Some(mark) {
+            *fence = None;
+        } else if fence.is_none() {
+            *fence = Some(mark);
+        }
+        return None;
+    }
+    let level = body.bytes().take_while(|&b| b == b'#').count();
+    let title = &body[level..];
+    if fence.is_none() && (1..=6).contains(&level) && title.starts_with(char::is_whitespace) {
+        Some((level, title.trim().trim_end_matches('#').trim_end()))
+    } else {
+        None
+    }
+}
+
 fn put_content(db: &Connection, sha: &str, kind: &str, text: &str, now: &str) -> io::Result<()> {
-    let (pieces, truncated) = chunks(text, kind == "chat");
+    let (pieces, truncated) = chunks(text, kind);
     put_pieces(db, sha, kind, &pieces, truncated, now)
 }
 fn put_pieces(
@@ -258,7 +304,12 @@ impl Sync<'_, '_> {
     fn file(&self, mut file: File, path: &str) -> io::Result<()> {
         let info = file.metadata()?;
         let id = identity(&info);
+        let path_kind = kind(Path::new(path));
         let format = reader::format(Path::new(path));
+        let export = Path::new(path).extension().and_then(|ext| ext.to_str()).is_some_and(|ext| {
+            ["json", "jsonl", "ndjson"].iter().any(|kind| kind.eq_ignore_ascii_case(ext))
+        });
+        let partial_export = export && info.len() > MAX_FILE && info.len() <= MAX_EXPORT;
         let previous = self
             .db
             .query_row(
@@ -276,10 +327,10 @@ impl Sync<'_, '_> {
             .map_err(sql)?;
         let mut tries = previous
             .as_ref()
-            .map_or(0, |p| if p.1 == 7 { p.2 } else { 0 });
+            .map_or(0, |p| if p.1 == READER_VERSION { p.2 } else { 0 });
         if previous.as_ref().is_some_and(|p| {
-            p.0 == "indexed"
-                || (p.1 == 7
+            (p.0 == "indexed" && (path_kind != Some("markdown") || p.1 == READER_VERSION))
+                || (p.1 == READER_VERSION
                     && matches!(
                         p.0.as_str(),
                         "unreadable" | "binary" | "too-large" | "unsupported"
@@ -302,19 +353,33 @@ impl Sync<'_, '_> {
                 "rtf" | "email" | "epub" | "html" => "document",
                 _ => f,
             })
-            .or_else(|| kind(Path::new(path)));
+            .or(path_kind);
         if let Some(kind) = kind
             && (kind != "picture" || self.pictures)
         {
-            if info.len() > limit {
+            if info.len() > limit && !partial_export {
                 status = "too-large"
             } else {
-                let mut bytes = Vec::with_capacity(info.len() as usize);
-                (&mut file).take(limit + 1).read_to_end(&mut bytes)?;
-                if bytes.len() as u64 != info.len() || identity(&file.metadata()?) != id {
+                let prefix_len = info.len().min(limit);
+                let mut bytes = Vec::with_capacity(prefix_len as usize);
+                (&mut file).take(prefix_len).read_to_end(&mut bytes)?;
+                let mut digest = Sha256::new();
+                digest.update(&bytes);
+                let mut total = bytes.len() as u64;
+                if partial_export {
+                    let mut buffer = [0; 64 * 1024];
+                    while total < MAX_EXPORT {
+                        self.check_running()?;
+                        let read = file.read(&mut buffer)?;
+                        if read == 0 { break; }
+                        total += read as u64;
+                        digest.update(&buffer[..read]);
+                    }
+                }
+                if total != info.len() || identity(&file.metadata()?) != id {
                     return Ok(());
                 }
-                let digest = format!("{:x}", Sha256::digest(&bytes));
+                let digest = format!("{:x}", digest.finalize());
                 let sha = match format {
                     Some("pdf") => format!(
                         "{digest}:pdf:{}",
@@ -324,6 +389,8 @@ impl Sync<'_, '_> {
                     Some("tiff") => format!("{digest}:tiff:3"),
                     Some("email") => format!("{digest}:email:3"),
                     Some(f @ ("html" | "rtf" | "epub" | "xls")) => format!("{digest}:{f}:2"),
+                    None if kind == "markdown" => format!("{digest}:markdown:2"),
+                    None if partial_export => format!("{digest}:export:1"),
                     _ => {
                         if self
                             .db
@@ -369,7 +436,7 @@ impl Sync<'_, '_> {
                             let mut pieces = Vec::new();
                             let mut cut = report.truncated;
                             for p in report.passages {
-                                let (mut next, short) = chunks(&p.text, false);
+                                let (mut next, short) = chunks(&p.text, kind);
                                 cut |= short;
                                 for chunk in &mut next {
                                     chunk.location = p.location.clone()
@@ -406,8 +473,13 @@ impl Sync<'_, '_> {
                             };
                         }
                     }
-                } else if let Some(text) = search::decode_text(&bytes) {
-                    put_content(self.db, &sha, kind, &text, &self.now)?;
+                } else if let Some(text) = if partial_export {
+                    decode_export_prefix(&bytes)
+                } else {
+                    search::decode_text(&bytes)
+                } {
+                    let (pieces, truncated) = chunks(&text, kind);
+                    put_pieces(self.db, &sha, kind, &pieces, truncated || partial_export, &self.now)?;
                     key = Some(sha);
                     status = "indexed"
                 } else {
@@ -419,7 +491,7 @@ impl Sync<'_, '_> {
             }
         }
         let ms = info.mtime() as f64 * 1000. + info.mtime_nsec() as f64 / 1e6;
-        self.db.execute("INSERT INTO files(path,size,mtime_ms,identity,sha256,status,indexed_at,reason,reader_version,reader_tries) VALUES (?,?,?,?,?,?,?,?,7,?) ON CONFLICT(path) DO UPDATE SET size=excluded.size,mtime_ms=excluded.mtime_ms,identity=excluded.identity,sha256=excluded.sha256,status=excluded.status,indexed_at=excluded.indexed_at,in_progress=0,unfinished_reads=0,reason=excluded.reason,reader_version=excluded.reader_version,reader_tries=excluded.reader_tries",params![path,info.len() as i64,ms,id,key,status,self.now,reason,tries]).map_err(sql)?;
+        self.db.execute("INSERT INTO files(path,size,mtime_ms,identity,sha256,status,indexed_at,reason,reader_version,reader_tries) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET size=excluded.size,mtime_ms=excluded.mtime_ms,identity=excluded.identity,sha256=excluded.sha256,status=excluded.status,indexed_at=excluded.indexed_at,in_progress=0,unfinished_reads=0,reason=excluded.reason,reader_version=excluded.reader_version,reader_tries=excluded.reader_tries",params![path,info.len() as i64,ms,id,key,status,self.now,reason,READER_VERSION,tries]).map_err(sql)?;
         Ok(())
     }
     fn chats(&mut self) -> io::Result<()> {
@@ -451,24 +523,36 @@ impl Sync<'_, '_> {
                 };
                 let info = file.metadata()?;
                 let version = identity(&info);
-                if self.db.query_row("SELECT 1 FROM conversations WHERE conversation_id=? AND identity=? AND truncated=0",params![id,version],|_|Ok(())).optional().map_err(sql)?.is_some(){continue}
-                if info.len() > 32 * 1024 * 1024 {
-                    self.chats_complete = false;
+                if let Some(partial) = self.db.query_row(
+                    "SELECT truncated FROM conversations WHERE conversation_id=? AND identity=?",
+                    params![id,version], |row| row.get::<_, bool>(0),
+                ).optional().map_err(sql)? {
+                    self.chats_complete &= !partial;
                     continue;
                 }
                 let mut summary = crate::chats::SummaryBuilder::new(id);
-                let mut reader = BufReader::new(file);
+                let mut reader = BufReader::new((&file).take(CHAT_BYTES));
                 self.db
                     .execute("DELETE FROM chat_messages WHERE conversation_id=?", [id])
                     .map_err(sql)?;
                 let mut line = Vec::new();
+                let mut partial = info.len() > CHAT_BYTES;
+                let mut messages = 0;
                 loop {
                     self.check_running()?;
-                    line.clear();
-                    if reader.read_until(b'\n', &mut line)? == 0 {
-                        break;
+                    let Some((oversized, terminated)) = read_chat_line(&mut reader, &mut line)? else {
+                        break
+                    };
+                    if oversized || (!terminated && info.len() > CHAT_BYTES) {
+                        partial = true;
+                        continue;
                     }
                     if let Some(m) = crate::chats::parse_line(&line) {
+                        if messages == CHAT_MESSAGES {
+                            partial = true;
+                            break;
+                        }
+                        messages += 1;
                         if m.kind.is_none()
                             && matches!(m.role.as_str(), "user" | "assistant")
                             && !m.content.trim().is_empty()
@@ -488,12 +572,13 @@ impl Sync<'_, '_> {
                         summary.observe(m)
                     }
                 }
-                if identity(&reader.get_ref().metadata()?) != version {
+                if identity(&file.metadata()?) != version {
                     return Err(invalid("Chat changed during indexing. Retry the refresh."));
                 }
                 if let Some(s) = summary.finish() {
-                    self.db.execute("INSERT INTO conversations(conversation_id,identity,truncated,title) VALUES(?,?,0,?) ON CONFLICT(conversation_id) DO UPDATE SET identity=excluded.identity,truncated=0,title=excluded.title",params![id,version,s.title]).map_err(sql)?;
+                    self.db.execute("INSERT INTO conversations(conversation_id,identity,truncated,title) VALUES(?,?,?,?) ON CONFLICT(conversation_id) DO UPDATE SET identity=excluded.identity,truncated=excluded.truncated,title=excluded.title",params![id,version,partial,s.title]).map_err(sql)?;
                 }
+                self.chats_complete &= !partial;
                 self.next_slice()?;
             }
         }
@@ -528,6 +613,28 @@ impl Sync<'_, '_> {
                  DELETE FROM garbage;",
             ).map_err(sql)?;
             self.next_slice()?;
+        }
+    }
+}
+
+fn read_chat_line(reader: &mut impl BufRead, line: &mut Vec<u8>) -> io::Result<Option<(bool, bool)>> {
+    line.clear();
+    let mut oversized = false;
+    loop {
+        let available = reader.fill_buf()?;
+        if available.is_empty() {
+            return Ok((!line.is_empty() || oversized).then_some((oversized, false)));
+        }
+        let newline = available.iter().position(|&byte| byte == b'\n');
+        let consumed = newline.map_or(available.len(), |position| position + 1);
+        if line.len() + consumed <= CHAT_LINE {
+            line.extend_from_slice(&available[..consumed]);
+        } else {
+            oversized = true;
+        }
+        reader.consume(consumed);
+        if newline.is_some() {
+            return Ok(Some((oversized, true)));
         }
     }
 }
@@ -603,6 +710,9 @@ pub(super) fn refresh_watching(
         [r#"{"complete":false,"stoppedBy":null,"excluded":{}}"#],
     )
     .map_err(sql)?;
+    if tx.execute("INSERT OR IGNORE INTO meta VALUES ('nativeChatBounds','1')", []).map_err(sql)? == 1 {
+        tx.execute("UPDATE conversations SET identity=NULL", []).map_err(sql)?;
+    }
     let mut sync = Sync {
         monitor,
         cancelled,
