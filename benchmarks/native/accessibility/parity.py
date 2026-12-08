@@ -18,6 +18,7 @@ from xml.sax.saxutils import escape
 
 import pyatspi as at
 from gi.repository import Gio, GLib
+from portal_settings import PortalSettings, portal_frontend
 
 ROOT = Path(__file__).resolve().parents[3]
 PORTAL_PATH = "/org/freedesktop/portal/desktop"
@@ -1187,38 +1188,6 @@ def settings_controls(exe, folder, scratch):
             subprocess.run([exe, "--quit"], timeout=8, check=False)
 
 
-def portal_appearance(bus):
-    data = Gio.DBusNodeInfo.new_for_xml("""
-        <node><interface name="org.freedesktop.portal.Settings">
-          <method name="ReadAll">
-            <arg type="as" direction="in"/>
-            <arg type="a{sa{sv}}" direction="out"/>
-          </method>
-        </interface></node>
-    """)
-    mode = [2]  # Prefer light, then change to prefer dark during the walk.
-
-    def read_all(_bus, _sender, _path, _interface, _method, _params, call):
-        call.return_value(GLib.Variant("(a{sa{sv}})", ({
-            "org.freedesktop.appearance": {"color-scheme": GLib.Variant("u", mode[0])},
-        },)))
-
-    bus.register_object(PORTAL_PATH, data.interfaces[0], read_all, None, None)
-    return mode
-
-
-def portal_frontend(bus=None):
-    if bus is None:
-        bus = Gio.bus_get_sync(Gio.BusType.SESSION)
-    request = bus.call_sync(
-        "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
-        "RequestName", GLib.Variant("(su)", ("org.freedesktop.portal.Desktop", 4)),
-        None, Gio.DBusCallFlags.NONE, 2500, None,
-    )
-    assert request.unpack()[0] in (1, 4), "private portal name is occupied"
-    return bus
-
-
 def ask_portal(options, title="Choose a File", method="OpenFile", parent="", bus=None):
     bus = portal_frontend(bus)
     result = []
@@ -1328,7 +1297,9 @@ def chooser_activation(exe, folder, scratch):
 
 
 def chooser(exe, folder, scratch):
-    appearance = portal_appearance(portal_frontend())
+    appearance = PortalSettings({
+        "org.freedesktop.appearance": {"color-scheme": GLib.Variant("u", 2)},
+    })
     registry_path = scratch / "state" / "connected-folder-registry.json"
     registry = json.loads(registry_path.read_text())
     template = registry["connectedFolders"][0]
@@ -1377,7 +1348,7 @@ def chooser(exe, folder, scratch):
 
         eventually("chooser follows the portal's light preference", lambda: painted_sidebar("f1f1f4"))
         light_logo = image_pixels(brand)
-        appearance[0] = 1
+        appearance.change("org.freedesktop.appearance", "color-scheme", GLib.Variant("u", 1))
         eventually("the same open chooser repaints in dark mode", lambda: painted_sidebar("28282c"))
         dark_logo = image_pixels(brand)
         assert light_logo != dark_logo

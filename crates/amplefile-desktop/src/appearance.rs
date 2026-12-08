@@ -5,7 +5,6 @@ use std::{
     cell::{Cell, RefCell},
     io,
     path::Path,
-    sync::OnceLock,
 };
 pub(super) mod legacy;
 pub mod model;
@@ -14,6 +13,7 @@ pub mod store;
 pub mod theme;
 use amplefile_core::{AccentRoles, mix_color, resolve_accent_roles};
 use amplefile_platform::DeviceAppearance as Device;
+use gpui::SharedString;
 pub use model::*;
 use palettes::Ground;
 #[derive(Clone, Copy)]
@@ -44,68 +44,49 @@ impl Colors {
     }
 }
 #[cfg(target_os = "linux")]
-static SYSTEM_FONT: OnceLock<Option<String>> = OnceLock::new();
-
-#[cfg(target_os = "linux")]
 fn gnome_font_family(setting: &str) -> Option<&str> {
-    let (family, size) = setting
-        .trim()
-        .strip_prefix('\'')?
-        .strip_suffix('\'')?
-        .rsplit_once(' ')?;
+    let (family, size) = setting.trim().rsplit_once(' ')?;
     let size = size.parse::<f32>().ok()?;
     (!family.is_empty() && size.is_finite() && size > 0.).then_some(family)
 }
 
 #[cfg(target_os = "linux")]
-fn desktop_interface_font() -> Option<String> {
-    let gnome = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|desktop| {
-        desktop
-            .split(':')
-            .any(|name| name.eq_ignore_ascii_case("gnome"))
-    });
-    let configured = gnome
-        .then(|| {
-            let output = std::process::Command::new("gsettings")
-                .args(["get", "org.gnome.desktop.interface", "font-name"])
-                .output()
-                .ok()?;
-            if !output.status.success() {
-                return None;
-            }
-            let setting = std::str::from_utf8(&output.stdout).ok()?;
-            gnome_font_family(setting).map(str::to_owned)
-        })
-        .flatten();
+fn desktop_interface_font(setting: Option<&str>) -> Option<SharedString> {
+    let family = setting.and_then(gnome_font_family).unwrap_or("system-ui");
     let result = std::process::Command::new("fc-match")
-        .args([
-            "-f",
-            "%{family}",
-            configured.as_deref().unwrap_or("system-ui"),
-        ])
+        .args(["-f", "%{family}", family])
         .output()
         .ok()?;
     let names = String::from_utf8(result.stdout).ok()?;
     let family = names.split(',').next()?.trim();
-    (result.status.success() && !family.is_empty()).then(|| family.to_owned())
+    (result.status.success() && !family.is_empty()).then(|| SharedString::from(family.to_owned()))
 }
-#[derive(Clone, Copy)]
+
 struct Fonts {
-    ui: &'static str,
-    reading: &'static str,
-    strong: &'static str,
-    code: &'static str,
+    ui: SharedString,
+    reading: SharedString,
+    strong: SharedString,
+    code: SharedString,
 }
 
 thread_local! {
     static STYLE:Cell<Appearance>=Cell::new(Appearance::default());
     static COLORS:Cell<Colors>=Cell::new(Colors::new(Appearance::default(),false,Device::default()));
     static DEVICE:Cell<Device>=Cell::new(Device::default());
+    #[cfg(target_os = "linux")]
+    static KDE_BUTTONS: Cell<Option<amplefile_platform::WindowButtons>> = const { Cell::new(None) };
     static FILES:Cell<[Option<Stamp>;2]>=const{Cell::new([None,None])};
     static PRESET_REVISION:Cell<u64>=const{Cell::new(0)};
     static REVISION:Cell<u64>=const{Cell::new(0)};
     static FONTS:RefCell<Vec<String>>=const{RefCell::new(Vec::new())};
-    static RESOLVED:Cell<Fonts>=const{Cell::new(Fonts{ui:".SystemUIFont", reading:".SystemUIFont", strong:".SystemUIFont", code:"monospace"})};
+    #[cfg(target_os = "linux")]
+    static SYSTEM_FONT: RefCell<Option<SharedString>> = const { RefCell::new(None) };
+    static RESOLVED: RefCell<Fonts> = RefCell::new(Fonts {
+        ui: ".SystemUIFont".into(),
+        reading: ".SystemUIFont".into(),
+        strong: ".SystemUIFont".into(),
+        code: "monospace".into(),
+    });
     static ISSUE:RefCell<Option<String>>=const{RefCell::new(None)};
 }
 pub fn settings() -> Appearance {
@@ -117,17 +98,17 @@ pub fn revision() -> u64 {
 pub fn issue() -> Option<String> {
     ISSUE.with_borrow(Clone::clone)
 }
-pub fn interface_family() -> &'static str {
-    RESOLVED.get().ui
+pub fn interface_family() -> SharedString {
+    RESOLVED.with_borrow(|fonts| fonts.ui.clone())
 }
-pub fn reading_family() -> &'static str {
-    RESOLVED.get().reading
+pub fn reading_family() -> SharedString {
+    RESOLVED.with_borrow(|fonts| fonts.reading.clone())
 }
-pub fn strong_reading_family() -> &'static str {
-    RESOLVED.get().strong
+pub fn strong_reading_family() -> SharedString {
+    RESOLVED.with_borrow(|fonts| fonts.strong.clone())
 }
-pub fn code_family() -> &'static str {
-    RESOLVED.get().code
+pub fn code_family() -> SharedString {
+    RESOLVED.with_borrow(|fonts| fonts.code.clone())
 }
 fn text_scale() -> f32 {
     match settings().text {
@@ -198,9 +179,9 @@ pub fn accent_roles() -> AccentRoles {
 }
 #[cfg(target_os = "linux")]
 pub fn window_buttons() -> amplefile_platform::WindowButtons {
-    DEVICE
+    KDE_BUTTONS
         .get()
-        .buttons
+        .or(DEVICE.get().buttons)
         .unwrap_or_else(amplefile_platform::WindowButtons::standard)
 }
 
@@ -436,18 +417,20 @@ fn fonts(p: Appearance, cx: &App) -> Fonts {
         let ui = match p.font {
             UiFont::Default => {
                 #[cfg(target_os = "linux")]
-                let system = SYSTEM_FONT
-                    .get()
-                    .and_then(Option::as_deref)
-                    .unwrap_or(system);
-                system
+                if let Some(system) = SYSTEM_FONT.with_borrow(Clone::clone) {
+                    system
+                } else {
+                    system.into()
+                }
+                #[cfg(not(target_os = "linux"))]
+                system.into()
             }
-            UiFont::Stable => pick(&["Segoe UI", "Tahoma", "Liberation Sans"], system),
-            UiFont::Verdana => pick(&["Verdana", "DejaVu Sans"], system),
-            UiFont::Aptos => pick(&["Aptos", "Arial", "Liberation Sans"], system),
+            UiFont::Stable => pick(&["Segoe UI", "Tahoma", "Liberation Sans"], system).into(),
+            UiFont::Verdana => pick(&["Verdana", "DejaVu Sans"], system).into(),
+            UiFont::Aptos => pick(&["Aptos", "Arial", "Liberation Sans"], system).into(),
         };
         let reading = match p.reading_font {
-            ReadingFont::App => ui,
+            ReadingFont::App => ui.clone(),
             ReadingFont::Serif => pick(
                 &[
                     "Georgia",
@@ -456,8 +439,9 @@ fn fonts(p: Appearance, cx: &App) -> Fonts {
                     "DejaVu Serif",
                 ],
                 "serif",
-            ),
-            ReadingFont::System => system,
+            )
+            .into(),
+            ReadingFont::System => system.into(),
         };
         let mono = match p.code_font {
             CodeFont::System => pick(
@@ -470,13 +454,13 @@ fn fonts(p: Appearance, cx: &App) -> Fonts {
         // The Linux shaper can resolve a variable font's regular and bold
         // weights to the same face. Keep body metrics and find a bold face
         // only when the requested reading family cannot supply one.
-        let has_bold = |name: &'static str| {
+        let has_bold = |name: SharedString| {
             let mut font = gpui::font(name);
             let normal = cx.text_system().resolve_font(&font);
             font.weight = gpui::FontWeight::BOLD;
             cx.text_system().resolve_font(&font) != normal
         };
-        let strong = if cfg!(target_os = "linux") && !has_bold(reading) {
+        let strong = if cfg!(target_os = "linux") && !has_bold(reading.clone()) {
             let alternatives: &[&str] = if p.reading_font == ReadingFont::Serif {
                 &["Liberation Serif", "DejaVu Serif"]
             } else {
@@ -486,17 +470,19 @@ fn fonts(p: Appearance, cx: &App) -> Fonts {
                 .iter()
                 .copied()
                 .find(|name| {
-                    available.iter().any(|n| n.eq_ignore_ascii_case(name)) && has_bold(name)
+                    available.iter().any(|n| n.eq_ignore_ascii_case(name))
+                        && has_bold((*name).into())
                 })
-                .unwrap_or(reading)
+                .map(SharedString::from)
+                .unwrap_or_else(|| reading.clone())
         } else {
-            reading
+            reading.clone()
         };
         Fonts {
             ui,
             reading,
             strong,
-            code: mono,
+            code: mono.into(),
         }
     })
 }
@@ -514,7 +500,7 @@ fn apply(p: Appearance, cx: &mut App) {
     };
     let colors = Colors::new(p, light, DEVICE.get());
     COLORS.set(colors);
-    RESOLVED.set(fonts(p, cx));
+    RESOLVED.replace(fonts(p, cx));
     let fg = rgb(Color::Text);
     let bg = rgb(Color::Window);
     let border = rgb(Color::Border);
@@ -527,8 +513,8 @@ fn apply(p: Appearance, cx: &mut App) {
     gpui_component::Theme::change(mode, None, cx);
     let t = gpui_component::Theme::global_mut(cx);
     t.colors.link = rgb(Color::AccentText).into();
-    t.font_family = interface_family().into();
-    t.mono_font_family = code_family().into();
+    t.font_family = interface_family();
+    t.mono_font_family = code_family();
     t.font_size = px(text_size());
     t.colors.background = bg.into();
     t.colors.foreground = fg.into();
@@ -555,28 +541,27 @@ fn apply(p: Appearance, cx: &mut App) {
     t.colors.scrollbar_thumb_hover = rgb(Color::ScrollbarThumb).into();
     cx.refresh_windows()
 }
-thread_local! {static LAST_PROBE:Cell<Option<std::time::Instant>>=const{Cell::new(None)};}
-pub fn refresh_device(cx: &mut App) {
+#[cfg(target_os = "macos")]
+thread_local! {
+    static LAST_PROBE: Cell<Option<std::time::Instant>> = const { Cell::new(None) };
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn refresh_device(cx: &mut App) {
     if LAST_PROBE
         .get()
-        .is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(3))
+        .is_some_and(|time| time.elapsed() < std::time::Duration::from_secs(3))
     {
         return;
     }
     LAST_PROBE.set(Some(std::time::Instant::now()));
-    let read = cx.background_executor().spawn(async {
-        #[cfg(target_os = "linux")]
-        let font_initialized = SYSTEM_FONT.get().is_some();
-        #[cfg(target_os = "linux")]
-        SYSTEM_FONT.get_or_init(desktop_interface_font);
-        #[cfg(not(target_os = "linux"))]
-        let font_initialized = true;
-        (amplefile_platform::device_appearance(), !font_initialized)
-    });
+    let read = cx
+        .background_executor()
+        .spawn(async { amplefile_platform::device_appearance() });
     cx.spawn(async move |cx| {
-        let (device, font_changed) = read.await;
+        let device = read.await;
         let _ = cx.update(|cx| {
-            if DEVICE.replace(device) != device || font_changed {
+            if DEVICE.replace(device) != device {
                 apply(settings(), cx);
             }
         });
@@ -658,22 +643,86 @@ pub(crate) fn load_system(cx: &mut App) {
     watch_device(cx);
 }
 
+#[cfg(target_os = "linux")]
 fn watch_device(cx: &mut App) {
-    refresh_device(cx);
-    #[cfg(target_os = "linux")]
+    watch_kde_buttons(cx);
+    let (send, receive) = async_channel::bounded(1);
+    let spawned = std::thread::Builder::new()
+        .name("appearance-portal".into())
+        .spawn(move || {
+            let mut last_font = None;
+            let mut resolved = None;
+            let mut first = true;
+            amplefile_platform::watch_device_appearance(|device, font| {
+                if first || font != last_font {
+                    first = false;
+                    resolved = desktop_interface_font(font.as_deref());
+                    last_font = font;
+                }
+                send.send_blocking((device, resolved.clone())).is_ok()
+            });
+        });
+    if let Err(error) = spawned {
+        eprintln!("Could not watch desktop appearance: {error}");
+        return;
+    }
     cx.spawn(async move |cx| {
-        loop {
-            cx.background_executor()
-                .timer(std::time::Duration::from_secs(3))
-                .await;
-            if cx.update(refresh_device).is_err() {
+        while let Ok((device, font)) = receive.recv().await {
+            if cx
+                .update(|cx| {
+                    let font_changed = SYSTEM_FONT.with_borrow_mut(|current| {
+                        if *current == font {
+                            return false;
+                        }
+                        *current = font;
+                        true
+                    });
+                    if DEVICE.replace(device) != device || font_changed {
+                        apply(settings(), cx);
+                    }
+                })
+                .is_err()
+            {
                 break;
             }
         }
     })
     .detach();
 }
+#[cfg(target_os = "linux")]
+fn watch_kde_buttons(cx: &mut App) {
+    cx.spawn(async move |cx| {
+        let executor = cx.background_executor().clone();
+        loop {
+            let Some(buttons) = executor
+                .spawn(async { amplefile_platform::kde_window_buttons() })
+                .await
+            else {
+                break;
+            };
+            if cx
+                .update(|cx| {
+                    if KDE_BUTTONS.replace(Some(buttons)) != Some(buttons) {
+                        cx.refresh_windows();
+                    }
+                })
+                .is_err()
+            {
+                break;
+            }
+            executor.timer(std::time::Duration::from_secs(3)).await;
+        }
+    })
+    .detach();
+}
+
+#[cfg(target_os = "macos")]
+fn watch_device(cx: &mut App) {
+    refresh_device(cx);
+}
+
 pub fn refresh_system(cx: &mut App) {
+    #[cfg(target_os = "macos")]
     refresh_device(cx);
     if settings().mode == Mode::System {
         apply(settings(), cx)

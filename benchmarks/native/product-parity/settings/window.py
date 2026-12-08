@@ -520,15 +520,24 @@ for line in sys.stdin:
 
 
 def exercise_device():
-    from x11 import drag, move
+    from x11 import drag, move, unfocus
+
+    sys.path.insert(0, str(REPO / "benchmarks/native/accessibility"))
+    from portal_settings import PortalSettings, GLib
 
     prefs = prepare_standard_window()
-    (prefs / "appearance.json").write_text('{"mode":"light"}')
-    os.environ.update(XDG_CURRENT_DESKTOP="GNOME", GSETTINGS_BACKEND="keyfile")
-    subprocess.run(["gsettings", "set", "org.gnome.desktop.wm.preferences",
-                    "button-layout", "close,minimize:"], check=True)
-    subprocess.run(["gsettings", "set", "org.gnome.desktop.interface",
-                    "font-name", "Adwaita Sans 11"], check=True)
+    (prefs / "appearance.json").write_text('{"mode":"system","transparency":"opaque"}')
+    os.environ["XDG_CURRENT_DESKTOP"] = "GNOME"
+    appearance = "org.freedesktop.appearance"
+    wm = "org.gnome.desktop.wm.preferences"
+    interface = "org.gnome.desktop.interface"
+    a11y = "org.gnome.desktop.a11y.interface"
+    portal = PortalSettings({
+        appearance: {"color-scheme": GLib.Variant("u", 2)},
+        wm: {"button-layout": GLib.Variant("s", "close,minimize:")},
+        interface: {"font-name": GLib.Variant("s", "Adwaita Sans 11")},
+        a11y: {"high-contrast": GLib.Variant("b", False)},
+    })
     folder = WORK / "Long List"
     folder.mkdir()
     for i in range(150):
@@ -538,6 +547,7 @@ def exercise_device():
     app, win = launch(folder)
 
     def region(x, y, width, height):
+        portal.dispatch()
         return subprocess.check_output([
             "magick", "import", "-window", "root", "-crop", f"{width}x{height}+{x}+{y}", "-depth", "8", "rgb:-",
         ])
@@ -545,6 +555,10 @@ def exercise_device():
     try:
         # Close has a diagonal cross at the start of the rail. Minimize has
         # a single horizontal lower stroke in the next 24×24 control.
+        settle(lambda: min(region(46, 20, 12, 6)) < 170
+               and min(region(46, 13, 12, 6)) > 170
+               and min(region(14, 13, 12, 6)) < 170,
+               "The initial portal preference did not place Close and Minimize on the left")
         capture(win, "native-gnome-buttons")
         # The close cross occupies both halves. The minimize stroke sits
         # below the center of the second control.
@@ -553,10 +567,35 @@ def exercise_device():
         assert min(region(46, 13, 12, 6)) > 170, "Minimize has unexpected upper ink"
         assert min(region(46, 20, 12, 6)) < 170, "Minimize is missing after Close"
 
+        def palette_pixels():
+            return tuple(region(x, y, 1, 1).hex()
+                         for x, y in [(500, 134), (57, 700), (1110, 600)])
+
+        light = ("ffffff", "f1f1f4", "f5f5f7")
+        dark = ("1e1e21", "28282c", "19191c")
+        assert palette_pixels() == light, palette_pixels()
+        portal.change(appearance, "color-scheme", GLib.Variant("u", 1))
+        settle(lambda: palette_pixels() == dark, "Original Dark window surfaces differ from the release")
+        capture(win, "native-original-dark")
+        portal.change(appearance, "color-scheme", GLib.Variant("u", 2))
+        settle(lambda: palette_pixels() == light, "Original Light window surfaces differ from the release")
+
         click(290, 134)
         capture(win, "native-focused-selection")
         ink = region(500, 134, 1, 1).hex()
         assert ink == "0a64d6", f"Focused file selection was #{ink}"
+        label = region(275, 124, 45, 18)
+        assert (255, 255, 255) in zip(label[0::3], label[1::3], label[2::3]), "Selected text is not white"
+        unfocus()
+        settle(lambda: region(500, 134, 1, 1).hex() == "e8e8e8",
+               "The inactive selection did not use the released grey fill")
+        front(win)
+        settle(lambda: region(500, 134, 1, 1).hex() == "0a64d6",
+               "Refocusing did not restore the active fill")
+        before_font = region(275, 124, 65, 18)
+        portal.change(interface, "font-name", GLib.Variant("s", "DejaVu Serif 11"))
+        settle(lambda: region(275, 124, 65, 18) != before_font,
+               "The portal font change did not repaint the file name")
         move(957, 164)
         time.sleep(.2)
         first_rows = region(248, 122, 170, 175)
@@ -564,8 +603,7 @@ def exercise_device():
         settle(lambda: region(248, 122, 170, 175) != first_rows,
                "Dragging the file scrollbar did not scroll the listing")
         capture(win, "native-file-scrollbar")
-        subprocess.run(["gsettings", "set", "org.gnome.desktop.wm.preferences",
-                        "button-layout", "close:minimize"], check=True)
+        portal.change(wm, "button-layout", GLib.Variant("s", "close:minimize"))
         settle(lambda: min(region(1253, 20, 12, 6)) < 170,
                "The colon did not move Minimize to the right")
         capture(win, "native-gnome-split-buttons")
@@ -573,8 +611,7 @@ def exercise_device():
         keys("Control_L+comma")
         time.sleep(.4)
         before = region(395, 145, 4, 460)
-        subprocess.run(["gsettings", "set", "org.gnome.desktop.a11y.interface",
-                        "high-contrast", "true"], check=True)
+        portal.change(a11y, "high-contrast", GLib.Variant("b", True))
         settle(lambda: region(395, 145, 4, 460) != before,
                "GNOME High Contrast did not repaint the focused window")
         assert focused_window() == win
@@ -587,7 +624,8 @@ def exercise_device():
         settle(lambda: region(436, 140, 480, 435) != original,
                "Dragging the Settings scrollbar did not scroll the pane")
         capture(win, "native-settings-scrollbar")
-        print("GNOME button order, live High Contrast and both scrollbar drags verified", flush=True)
+        assert portal.reads == 1, f"Desktop repeated ReadAll {portal.reads} times"
+        print("Portal button order, live font and High Contrast, file selection, and both scrollbar drags verified", flush=True)
         keys("Escape", "Control_L+f", "m", "a", "t", "c", "h")
         time.sleep(.6)
         keys("Down", "Down")

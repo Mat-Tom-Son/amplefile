@@ -11,113 +11,130 @@ pub struct DeviceAppearance {
     pub buttons: Option<crate::WindowButtons>,
 }
 #[cfg(target_os = "linux")]
-pub fn device_appearance() -> DeviceAppearance {
-    use std::{collections::HashMap, process::Command};
+mod linux {
+    use super::DeviceAppearance;
+    use std::{collections::HashMap, path::PathBuf};
     use zbus::{
         blocking::{Connection, Proxy},
         zvariant::OwnedValue,
     };
-    let Ok(c) = Connection::session() else {
-        return DeviceAppearance::default();
-    };
-    let Ok(proxy) = Proxy::new(
-        &c,
-        "org.freedesktop.portal.Desktop",
-        "/org/freedesktop/portal/desktop",
-        "org.freedesktop.portal.Settings",
-    ) else {
-        return DeviceAppearance::default();
-    };
+
+    const APPEARANCE: &str = "org.freedesktop.appearance";
+    const INTERFACE: &str = "org.gnome.desktop.interface";
+    const ACCESSIBILITY: &str = "org.gnome.desktop.a11y.interface";
+    const WINDOW_MANAGER: &str = "org.gnome.desktop.wm.preferences";
+    const GROUPS: &[&str] = &[APPEARANCE, INTERFACE, ACCESSIBILITY, WINDOW_MANAGER];
+
     type Settings = HashMap<String, HashMap<String, OwnedValue>>;
-    let groups = [
-        "org.freedesktop.appearance",
-        "org.gnome.desktop.interface",
-        "org.gnome.desktop.a11y.interface",
-        "org.gnome.desktop.wm.preferences",
-    ];
-    let values: Settings = proxy.call("ReadAll", &(&groups[..],)).unwrap_or_default();
-    let value = |scope: &str, name: &str| values.get(scope)?.get(name)?.try_clone().ok();
-    let accent = value(groups[0], "accent-color")
-        .and_then(|v| <(f64, f64, f64)>::try_from(v).ok())
-        .and_then(|(r, g, b)| {
-            let rgb = [r, g, b];
-            rgb.iter().all(|n| (0.0..=1.0).contains(n)).then(|| {
-                rgb.into_iter()
-                    .fold(0, |c, n| (c << 8) | (n * 255.).round() as u32)
-            })
-        });
-    let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
-    let running = |name: &str| {
-        desktop
-            .split(':')
-            .any(|part| part.eq_ignore_ascii_case(name))
-    };
-    let gsettings = |group, name| {
-        Command::new("gsettings")
-            .args(["get", group, name])
-            .output()
-            .ok()
-            .filter(|output| output.status.success())
-            .and_then(|output| String::from_utf8(output.stdout).ok())
-            .map(|result| result.trim().trim_matches('\'').to_owned())
-    };
-    let contrast = value(groups[0], "contrast").and_then(|v| u32::try_from(v).ok()) == Some(1)
-        || (running("gnome") && gsettings(groups[2], "high-contrast").as_deref() == Some("true"));
-    let enabled = value(groups[1], "enable-animations").and_then(|v| bool::try_from(v).ok());
-    let reduced = value(groups[2], "reduced-motion").and_then(|v| String::try_from(v).ok());
-    // Fedora's portal publishes the standardized keys; GNOME supplies its
-    // animation preference via GSettings when absent from the portal.
-    let motion = if let Some(v) = reduced {
-        v == "on" || v == "reduce"
-    } else if let Some(v) = enabled {
-        !v
-    } else if running("gnome") {
-        gsettings(groups[1], "enable-animations").as_deref() == Some("false")
-    } else {
-        false
-    };
-    let prefers_light = match value(groups[0], "color-scheme").and_then(|v| u32::try_from(v).ok()) {
-        Some(1) => Some(false),
-        Some(2) => Some(true),
-        _ => None,
-    };
-    let buttons = if running("kde") {
-        let config = std::env::var_os("XDG_CONFIG_HOME")
-            .map(std::path::PathBuf::from)
-            .or_else(|| {
-                std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(".config"))
+
+    fn preferences(settings: &Settings) -> (DeviceAppearance, Option<String>) {
+        let value = |group: &str, key: &str| settings.get(group)?.get(key)?.try_clone().ok();
+        let number = |group, key| u32::try_from(value(group, key)?).ok();
+        let flag = |group, key| bool::try_from(value(group, key)?).ok();
+        let text = |group, key| String::try_from(value(group, key)?).ok();
+        let accent = value(APPEARANCE, "accent-color")
+            .and_then(|v| <(f64, f64, f64)>::try_from(v).ok())
+            .and_then(|(r, g, b)| {
+                let rgb = [r, g, b];
+                rgb.iter().all(|n| (0.0..=1.0).contains(n)).then(|| {
+                    rgb.into_iter()
+                        .fold(0, |c, n| (c << 8) | (n * 255.).round() as u32)
+                })
             });
+        let contrast = number(APPEARANCE, "contrast") == Some(1)
+            || flag(ACCESSIBILITY, "high-contrast") == Some(true);
+        let motion = text(ACCESSIBILITY, "reduced-motion").map_or_else(
+            || flag(INTERFACE, "enable-animations") == Some(false),
+            |value| matches!(value.as_str(), "on" | "reduce"),
+        );
+        let prefers_light = match number(APPEARANCE, "color-scheme") {
+            Some(1) => Some(false),
+            Some(2) => Some(true),
+            _ => None,
+        };
+        let buttons = text(WINDOW_MANAGER, "button-layout")
+            .as_deref()
+            .and_then(crate::WindowButtons::gnome);
+        (
+            DeviceAppearance {
+                accent,
+                prefers_light,
+                buttons,
+                contrast,
+                motion,
+                opaque: false,
+            },
+            text(INTERFACE, "font-name"),
+        )
+    }
+
+    pub fn kde_window_buttons() -> Option<crate::WindowButtons> {
+        let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+        if !desktop
+            .split(':')
+            .any(|name| name.eq_ignore_ascii_case("kde"))
+        {
+            return None;
+        }
+        let config = std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")));
         let text = config
             .and_then(|root| std::fs::read_to_string(root.join("kwinrc")).ok())
             .unwrap_or_default();
         Some(crate::WindowButtons::kde(&text))
-    } else {
-        let local = || {
-            gsettings(groups[3], "button-layout")
-                .as_deref()
-                .and_then(crate::WindowButtons::gnome)
+    }
+
+    /// Run on a worker thread. Publish the initial snapshot and changes from
+    /// the Settings portal until the connection or the consumer goes away.
+    pub fn watch_device_appearance(
+        mut update: impl FnMut(DeviceAppearance, Option<String>) -> bool,
+    ) {
+        let portal = Connection::session().and_then(|connection| {
+            Proxy::new_owned(
+                connection,
+                "org.freedesktop.portal.Desktop",
+                "/org/freedesktop/portal/desktop",
+                "org.freedesktop.portal.Settings",
+            )
+        });
+        let Ok(portal) = portal else {
+            let (device, font) = preferences(&Settings::new());
+            update(device, font);
+            return;
         };
-        let portal = || {
-            value(groups[3], "button-layout")
-                .and_then(|v| String::try_from(v).ok())
-                .as_deref()
-                .and_then(crate::WindowButtons::gnome)
-        };
-        if running("gnome") {
-            local().or_else(portal)
-        } else {
-            portal().or_else(local)
+        // Subscribe before ReadAll so changes during the initial query are queued.
+        let signals = portal.receive_signal("SettingChanged");
+        let mut settings: Settings = portal.call("ReadAll", &(GROUPS,)).unwrap_or_default();
+        let mut current = preferences(&settings);
+        if !update(current.0, current.1.clone()) {
+            return;
         }
-    };
-    DeviceAppearance {
-        accent,
-        prefers_light,
-        buttons,
-        contrast,
-        motion,
-        opaque: false,
+        if let Ok(signals) = signals {
+            for signal in signals {
+                let Ok((group, key, value)) =
+                    signal.body().deserialize::<(String, String, OwnedValue)>()
+                else {
+                    continue;
+                };
+                if !GROUPS.contains(&group.as_str()) {
+                    continue;
+                }
+                settings.entry(group).or_default().insert(key, value);
+                let changed = preferences(&settings);
+                if changed != current {
+                    current = changed;
+                    if !update(current.0, current.1.clone()) {
+                        break;
+                    }
+                }
+            }
+        }
     }
 }
+#[cfg(target_os = "linux")]
+pub use linux::{kde_window_buttons, watch_device_appearance};
+
 #[cfg(target_os = "macos")]
 pub fn device_appearance() -> DeviceAppearance {
     fn read(domain: &str, key: &str) -> Option<String> {
