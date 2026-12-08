@@ -1,5 +1,14 @@
 # Released image-provider keys
 
+Migration applies to a separately named copy of a released profile. To test
+migration, use a disposable copy as the preview state directory and set
+`AMPLEFILE_IMPORT_RELEASED_IMAGE_KEYS` to that copy's absolute path for the
+Engine launch. Both default profile names are excluded. The preview reads the
+legacy wallet entry only after finding an eligible ciphertext in that copy.
+It stores new keys under its own keyring service and profile-specific account.
+Deleting a preview credential leaves the wallet entry and copied ciphertext
+intact.
+
 The private fixture uses Electron 43.9.1's name and safe-storage layout from
 Linux 0.4.1. The pinned Chromium v11 provider derives a 128-bit key with
 PBKDF2-HMAC-SHA1, the salt `saltysalt`, and one iteration. The fixture uses
@@ -26,7 +35,7 @@ bash benchmarks/native/engine/qualify-image-keyring.sh --kwallet6-fixture ENGINE
 
 Both checks passed. They restored from a backup after encountering a damaged
 primary, passed the recovered key through the image request's authentication
-header to a loopback server, received a PNG, and verified removal. The
+header to a loopback server, received a PNG, and verified preview removal. The
 released ciphertext survived migration. The regular Engine suite also
 exercised the method names, argument types, released entry names and handle
 cleanup for all three KWallet D-Bus endpoints. KDE 4 and a standalone KDE 5

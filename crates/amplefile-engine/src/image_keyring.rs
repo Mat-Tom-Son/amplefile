@@ -1,5 +1,6 @@
 //! Provider passwords never enter the profile, transcripts, command arguments,
-//! logs or receipts. The system keyring item is specific to this profile.
+//! logs or receipts. The preview's own service and profile-specific account
+//! keep its keys separate from Electron's Safe Storage entry.
 use sha2::{Digest, Sha256};
 use std::{io, path::Path};
 use zeroize::Zeroizing;
@@ -156,7 +157,7 @@ mod native {
                 let ok = store(
                     service.schema,
                     ptr::null(),
-                    c"AmpleFile image provider".as_ptr(),
+                    c"AmpleFile Native Preview image provider".as_ptr(),
                     key.as_ptr(),
                     ptr::null_mut(),
                     &mut error,

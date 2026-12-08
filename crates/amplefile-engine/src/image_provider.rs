@@ -190,9 +190,6 @@ impl Engine {
         let base = &self.inner.store.base;
         image_keyring::set(base, provider, key)?;
         fallback.remove(provider);
-        if key.is_none() {
-            crate::image_key_migration::remove(base, provider)?;
-        }
         crate::store::atomic(
             &marker(base, provider),
             if key.is_some() { b"true" } else { b"false" },
@@ -545,7 +542,7 @@ mod tests {
         )
         .unwrap();
         fs::write(state.join("image-model.json"),br#"{"version":1,"model":{"provider":"google","id":"gemini-3-pro-image"},"updatedAt":"2026-11-30T15:00:00Z"}"#).unwrap();
-        assert_eq!(configured(state, "google").unwrap(), (false, true));
+        assert_eq!(configured(state, "google").unwrap(), (false, false));
         assert_eq!(selected(state).unwrap().unwrap().id, "gemini-3-pro-image");
         assert_eq!(
             fs::read(secure.join("google.bin.bak")).unwrap(),
@@ -565,9 +562,9 @@ mod tests {
         if std::env::var("AMPLEFILE_TEST_RELEASED_KWALLET").as_deref() == Ok("kwallet6") {
             image_keyring::seed_test_wallet().unwrap();
         }
-        let dir = tempfile::tempdir().unwrap();
-        let state = dir.path();
-        let engine = Engine::open_with_programs(state, std::collections::HashMap::new()).unwrap();
+        let home = std::path::PathBuf::from(std::env::var_os("AMPLEFILE_KEYRING_TEST_DIR").unwrap());
+        let state = home.join("profile").canonicalize().unwrap();
+        let engine = Engine::open_with_programs(&state, std::collections::HashMap::new()).unwrap();
         let secure = state.join("secure-settings");
         fs::create_dir(&secure).unwrap();
         let fixture_path = std::env::var_os("AMPLEFILE_TEST_RELEASED_IMAGE_RECORD")
@@ -605,7 +602,8 @@ mod tests {
         assert_eq!(produced, picture);
         assert_eq!(fs::read(secure.join("google.bin.bak")).unwrap(), fixture);
         engine.set_image_provider_key("google", None).unwrap();
-        assert!(!secure.join("google.bin").exists() && !secure.join("google.bin.bak").exists());
+        assert_eq!(fs::read(secure.join("google.bin.bak")).unwrap(), fixture);
+        assert!(engine.key_for_picture("google").unwrap().is_none());
         let key = format!("af-synthetic-{}", crate::Uuid::new_v4());
         engine.set_image_provider_key("openai", Some(&key)).unwrap();
         assert_eq!(
@@ -634,7 +632,7 @@ mod tests {
         );
         assert_eq!(engine.image_settings().unwrap()["selectedAvailable"], false);
         assert!(
-            !fs::read_to_string(marker(state, "openai"))
+            !fs::read_to_string(marker(&state, "openai"))
                 .unwrap()
                 .contains(&key)
         );

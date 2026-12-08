@@ -3,6 +3,7 @@
 use crate::{image_keyring, invalid};
 use aes::cipher::{BlockDecryptMut, KeyIvInit, block_padding::Pkcs7};
 use std::{
+    ffi::OsStr,
     io::{self, Read},
     num::NonZeroU32,
     path::Path,
@@ -25,8 +26,20 @@ fn ensure_provider(provider: &str) -> io::Result<()> {
         Err(invalid("Unknown image provider."))
     }
 }
+// Import is opt-in for a separately named copy, for one Engine launch.
+// The released and default preview profiles never inspect the old key files.
+fn import_requested(state: &Path, selected: Option<&OsStr>) -> bool {
+    state.file_name().is_some_and(|name| name != "AmpleFile" && name != "AmpleFile Rust Development")
+        && selected.map(Path::new).filter(|path| path.is_absolute())
+            .and_then(|path| path.canonicalize().ok()).as_deref() == Some(state)
+}
+
 fn each(state: &Path, provider: &str) -> io::Result<Vec<Vec<u8>>> {
     ensure_provider(provider)?;
+    let selected = std::env::var_os("AMPLEFILE_IMPORT_RELEASED_IMAGE_KEYS");
+    if !import_requested(state, selected.as_deref()) {
+        return Ok(Vec::new());
+    }
     let mut records = vec![];
     for ext in ["bin", "bin.bak"] {
         let path = state
@@ -110,29 +123,6 @@ fn decode(pass: &str, ciphertexts: &[&[u8]]) -> Option<Zeroizing<String>> {
     None
 }
 
-/// Explicit removal in Settings also disconnects the provider for an older
-/// installed AmpleFile sharing this profile. Migration itself preserves both.
-pub(super) fn remove(state: &Path, provider: &str) -> io::Result<()> {
-    use rustix::fs::{AtFlags, Mode, OFlags, open, unlinkat};
-    ensure_provider(provider)?;
-    let dir = match open(
-        state.join("secure-settings"),
-        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-        Mode::empty(),
-    ) {
-        Ok(dir) => dir,
-        Err(rustix::io::Errno::NOENT) => return Ok(()),
-        Err(e) => return Err(e.into()),
-    };
-    for ext in ["bin.bak", "bin"] {
-        match unlinkat(&dir, format!("{provider}.{ext}"), AtFlags::empty()) {
-            Ok(()) | Err(rustix::io::Errno::NOENT) => {}
-            Err(e) => return Err(e.into()),
-        }
-    }
-    Ok(())
-}
-
 #[cfg(all(test, target_os = "linux"))]
 #[test]
 fn chromium_v11_decodes_an_independent_aes_cbc_fixture() {
@@ -146,4 +136,19 @@ fn chromium_v11_decodes_an_independent_aes_cbc_fixture() {
         &**decode(pass, &[&[0u8; 16], &encrypted]).unwrap(),
         "af-synthetic-release-key"
     );
+}
+
+
+#[cfg(test)]
+#[test]
+fn only_an_explicit_separately_named_copy_can_import() -> io::Result<()> {
+    let scratch = tempfile::tempdir()?;
+    for (name, allowed) in [("Copied profile", true), ("AmpleFile", false), ("AmpleFile Rust Development", false)] {
+        let path = scratch.path().join(name);
+        std::fs::create_dir(&path)?;
+        let path = path.canonicalize()?;
+        assert!(!import_requested(&path, None));
+        assert_eq!(import_requested(&path, Some(path.as_os_str())), allowed);
+    }
+    Ok(())
 }
