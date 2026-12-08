@@ -121,7 +121,18 @@ fn main() -> io::Result<()> {
             json!({"pid":pid,"text":"Truncated accessibility fixture"}),
         )?;
         let root = roots["roots"][0]["ref"].as_str().unwrap();
-        let observed = inspect(root)?;
+        inspect(root)?;
+        let observed = c.call(
+            "first",
+            "observe_ui",
+            json!({"root":root,"mode":"semantic"}),
+        )?;
+        let text = observed["content"][0]["text"].as_str().unwrap();
+        assert!(
+            text.contains("never-looked   (subtree not walked)"),
+            "{text}"
+        );
+        let observed = &observed["structuredContent"];
         let state = observed["stateId"].as_str().unwrap();
         assert_eq!(observed["complete"], false);
         let scope = search(state, "Expansion scope")?;
@@ -180,6 +191,7 @@ fn main() -> io::Result<()> {
         diff.contains("Changes (") && diff.contains("value=\"Winter report\""),
         "{diff}"
     );
+    assert!(diff.contains("changed   (acted here)"), "{diff}");
     let original = call("first", "inspect_ui", json!({"stateId":state,"ref":title}))?;
     assert_eq!(original["result"]["name"], "Document title");
     assert!(call(

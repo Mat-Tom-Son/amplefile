@@ -15,6 +15,7 @@ use std::{
 use tokio::sync::{watch, Mutex as AsyncMutex};
 use uuid::Uuid;
 mod action;
+mod note;
 mod observations;
 mod outline;
 mod outputs;
@@ -322,7 +323,7 @@ impl Service {
         }
         match name {
             "search_ui" => {
-                let initial = cap.inspect(name, args)?;
+                let initial = cap.search(args)?;
                 if cap.search_has_actionable_match(&initial) {
                     return Ok(initial);
                 }
@@ -341,7 +342,7 @@ impl Service {
                 let Some(latest) = data.captures.last() else {
                     return Ok(initial);
                 };
-                let mut result = latest.inspect(name, args)?;
+                let mut result = latest.search(args)?;
                 if let Some(text) = result["content"][0]["text"].as_str() {
                     let note = if latest.text_search_allowed {
                         "The observation was refreshed to check for more text."
@@ -502,7 +503,17 @@ impl Service {
                     _ if results.iter().any(|step| step["outcome"] == "unknown") => "uncertain",
                     _ => "worked",
                 };
-                if let Some(successor) = data.captures.last() {
+                if let Some(successor) = data.captures.last_mut() {
+                    let acted = args["actions"]
+                        .as_array()
+                        .and_then(|actions| actions.get(results.len().saturating_sub(1)))
+                        .filter(|_| {
+                            results
+                                .last()
+                                .is_some_and(|step| step["outcome"] != "didnt")
+                        })
+                        .and_then(|action| action["ref"].as_str());
+                    successor.note_after_action(&mut next, acted);
                     observations::replace_with_diff(&mut next, &cap, successor);
                     if let Some(actions) = args["actions"]
                         .as_array()

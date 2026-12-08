@@ -26,6 +26,7 @@ pub(super) struct Node {
     pub(super) end: usize,
     pub(super) focused: bool,
     pub(super) truncated: bool,
+    pub(super) scroll_extent: Option<(u64, u64)>,
     actionable: bool,
 }
 #[derive(Clone)]
@@ -39,6 +40,7 @@ pub(super) struct Capture {
     pub image_size: Option<(u64, u64)>,
     pub text_search_allowed: bool,
     pub(super) last_element_id: usize,
+    pub(super) note: note::WindowNote,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -233,8 +235,10 @@ impl Data {
         } else {
             ""
         };
+        let note = note::WindowNote::observe(&nodes, &result, previous.map(|cap| &cap.note));
+        let note_text = note.render(root);
         let mut text = format!(
-            "Observed {} {} {} — {}\n\nOutline ({} nodes, stateId {id}{render_limit}):\n{rendered}",
+            "Observed {} {} {} — {}\n\n{note_text}\n\nOutline ({} nodes, stateId {id}{render_limit}):\n{rendered}",
             mode.label(),
             root.id,
             root.app,
@@ -271,6 +275,7 @@ impl Data {
             text_search_allowed: mode != ObservationMode::Semantic
                 && result["readText"]["executed"] != true,
             last_element_id,
+            note,
         });
         Ok(answer)
     }
@@ -291,10 +296,11 @@ impl Data {
             .position(|node| node.id == reference)
             .ok_or_else(|| bad("This element belongs to another observation."))?;
         let target = &capture.nodes[index];
+        let needs_refresh = target.truncated || capture.note.region_changed(&capture.nodes, target);
         let Some(current) = self
             .captures
             .last_mut()
-            .filter(|current| target.truncated && current.id == capture.id && current.epoch == epoch)
+            .filter(|current| needs_refresh && current.id == capture.id && current.epoch == epoch)
         else {
             return Ok(capture.render_subtree(index, depth));
         };
@@ -391,6 +397,9 @@ pub(super) fn flatten(v: &Value, parent: Option<usize>, depth: usize, into: &mut
         end: index + 1,
         focused: v["focused"] == true,
         truncated: v["truncated"] == true,
+        scroll_extent: v["scrollExtent"]["seen"]
+            .as_u64()
+            .zip(v["scrollExtent"]["total"].as_u64()),
         actionable: ["canPress", "canFocus", "canSetValue", "pictureOnly"]
             .iter()
             .any(|flag| v[*flag] == true)
@@ -485,6 +494,27 @@ impl Node {
     }
 }
 impl Capture {
+    pub(super) fn note_after_action(&mut self, response: &mut Value, reference: Option<&str>) {
+        if let Some(target) = reference.and_then(|id| self.node(id).ok()) {
+            let key = note::region_key(note::region_ancestor(&self.nodes, target));
+            let before = self.note.render(&self.root);
+            self.note.mark_action(&key);
+            let after = self.note.render(&self.root);
+            if let Some(text) = response["content"][0]["text"].as_str() {
+                response["content"][0]["text"] = text.replacen(&before, &after, 1).into();
+            }
+        }
+    }
+
+    pub(super) fn search(&self, args: &Value) -> Result<Value> {
+        let mut response = self.inspect("search_ui", args)?;
+        if let Some(text) = response["content"][0]["text"].as_str() {
+            response["content"][0]["text"] =
+                format!("{}\n\n{text}", self.note.render(&self.root)).into();
+        }
+        Ok(response)
+    }
+
     fn graft(&mut self, index: usize, mut subtree: Vec<Node>) {
         let target = &self.nodes[index];
         let depth = target.depth;
@@ -697,7 +727,7 @@ impl Capture {
     }
 }
 
-fn label(node: &Node) -> &str {
+pub(super) fn label(node: &Node) -> &str {
     [&node.name, &node.text, &node.value]
         .into_iter()
         .find(|value| !value.trim().is_empty())
