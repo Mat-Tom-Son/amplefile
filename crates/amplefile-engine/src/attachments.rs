@@ -71,6 +71,10 @@ pub fn worker_file_references(
 ) -> io::Result<Vec<Attachment>> {
     classify(state, root, Some(folder_id), false, paths)
 }
+/// Validates inert references for an Agent draft. Admission repeats the check.
+pub fn agent_references(state: &Path, paths: &[String]) -> io::Result<Vec<Attachment>> {
+    classify(state, &state.join("management"), None, true, paths)
+}
 pub(crate) fn classify(
     state: &Path,
     cwd: &Path,
@@ -318,6 +322,17 @@ impl Engine {
         parent: Option<Uuid>,
         paths: &[String],
     ) -> io::Result<TurnRecord> {
+        self.start_agent_message(request, surface, parent, paths, &[])
+    }
+
+    pub fn start_agent_message(
+        &self,
+        request: TurnRequest,
+        surface: &str,
+        parent: Option<Uuid>,
+        paths: &[String],
+        addressed_connected_folder_ids: &[String],
+    ) -> io::Result<TurnRecord> {
         self.start_with_attachments(
             request,
             None,
@@ -328,7 +343,7 @@ impl Engine {
                 picture: false,
             },
             paths,
-            &[],
+            addressed_connected_folder_ids,
         )
     }
 }

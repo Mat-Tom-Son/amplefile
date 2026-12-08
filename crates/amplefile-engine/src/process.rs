@@ -568,7 +568,12 @@ pub(crate) fn run(
             );
         }
     }
-    if let Some(scope) = &prepared.connected_folder_id
+    let addressing_scope = if prepared.is_agent {
+        Some("amplefile-agent")
+    } else {
+        prepared.connected_folder_id.as_deref()
+    };
+    if let Some(scope) = addressing_scope
         && let Some(context) = crate::addressed_workers::context(
             &engine.inner.store.base,
             scope,
@@ -750,6 +755,7 @@ fn standing_instructions(state: &Path, record: &TurnRecord) -> io::Result<String
     }
     let mut parts = vec!["<amplefile_instructions>".to_owned()];
     if record.is_agent {
+        parts.push("When the person asks what is happening, read the recorded overview with amplefile-native agent overview --json. Describe its recorded activity and call out truncated or unavailable sections. Leave overview markers alone.".to_owned());
         parts.push("You are the AmpleFile Agent. Help with general computer work across Connected Folders. Coordinate their Workers from this machine-local Chat. Use connected_folders or amplefile-native to identify a Worker, then hand off a bounded assignment. Release only the files or information the assignment needs.".to_owned());
     } else if let Some(id) = &record.connected_folder_id {
         parts.push(format!("Before setting up, organizing, tidying or customizing this Connected Folder, read the AmpleFile guide at {}.",state.join("guides/set-up-connected-folder.md").display()));

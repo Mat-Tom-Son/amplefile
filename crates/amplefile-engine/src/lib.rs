@@ -13,7 +13,7 @@ mod automation_message;
 mod automation_watch;
 mod automations;
 pub mod limits;
-pub use attachments::{Attachment,worker_file_references};
+pub use attachments::{Attachment, agent_references, worker_file_references};
 pub use automations::Automations;
 mod catalog;
 mod choices;
@@ -520,7 +520,7 @@ impl Engine {
             ),
             _ => ("system", None),
         };
-        let addressed_connected_folder_ids = if let Some(scope) = &connected_folder_id {
+        let addressed_connected_folder_ids = if let Some(scope) = scope {
             addressed_workers::resolve(&self.inner.store.base, scope, addressed)?
                 .into_iter()
                 .map(|worker| worker.connected_folder_id)

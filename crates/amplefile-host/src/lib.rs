@@ -363,10 +363,19 @@ impl HostClient {
         request: TurnRequest,
         attachments: Vec<String>,
     ) -> io::Result<TurnRecord> {
+        self.start_agent_message(request, attachments, vec![])
+    }
+    pub fn start_agent_message(
+        &self,
+        request: TurnRequest,
+        attachments: Vec<String>,
+        addressed_connected_folder_ids: Vec<String>,
+    ) -> io::Result<TurnRecord> {
         self.call(Command::StartAgent {
             attachments,
             request,
             surface: Surface::Popover,
+            addressed_connected_folder_ids,
         })
     }
     pub fn child_chats(&self, folders:Vec<String>)->io::Result<Vec<amplefile_engine::ChildChat>> {
@@ -656,7 +665,12 @@ impl Server {
                 value["receiptId"]=serde_json::json!(id);
                 Ok(value)
             }),
-            Command::StartAgent{request,surface,attachments}=>self.perform(request.id,"agent.send",surface,||self.engine.start_agent_attached(request,surface.label(),None,&attachments)),
+            Command::StartAgent { request, surface, attachments, addressed_connected_folder_ids } =>
+                self.perform(request.id, "agent.send", surface, || {
+                    let _fence = self.work_fence.read()
+                        .map_err(|_| io::Error::other("Chat reservation unavailable"))?;
+                    self.engine.start_agent_message(request, surface.label(), None, &attachments, &addressed_connected_folder_ids)
+                }),
             Command::AnswerInteraction{turn,interaction,answers}=>Response::from_result(self.engine.answer_interaction(turn,&interaction,answers)),
             Command::ChildChats{folders}=>Response::from_result(self.engine.child_chats(&folders)),
             Command::ListAgent=>Response::from_result(self.engine.list(None).map(|all|all.into_iter().filter(|r|r.is_agent).collect::<Vec<_>>())),

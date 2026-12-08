@@ -41,8 +41,13 @@ pub(crate) fn context(
     if resolved.is_empty() {
         return Ok(None);
     }
+    let assignment = if scope == "amplefile-agent" {
+        "Send each its part with chat send --connected-folder <connectedFolderId> --new --parent-task <this request's task id>, then follow with chat wait --parent-task <this request's task id>. Write each assignment self-contained."
+    } else {
+        "Give each its part with chat handoff --to-connected-folder <connectedFolderId> and a self-contained message, follow with chat wait --parent-task <this request's task id>, and include what they report in your reply. Do the parts nobody was addressed for yourself."
+    };
     Ok(Some(format!(
-        "The person addressed these Workers with @ in this message (host-resolved):\n{}\nGive each its part with chat handoff --to-connected-folder <connectedFolderId> and a self-contained message, follow with chat wait --parent-task <this request's task id>, and include what they report in your reply. Do the parts nobody was addressed for yourself.",
+        "The person addressed these Workers with @ in this message (host-resolved):\n{}\n{assignment}",
         serde_json::to_string_pretty(&resolved)?,
     )))
 }

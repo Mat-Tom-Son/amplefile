@@ -134,6 +134,8 @@ pub enum Command {
     StartAgent {
         #[serde(default)]
         attachments: Vec<String>,
+        #[serde(default)]
+        addressed_connected_folder_ids: Vec<String>,
         request: TurnRequest,
         surface: Surface,
     },
