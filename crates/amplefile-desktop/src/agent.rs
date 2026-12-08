@@ -85,9 +85,11 @@ fn show(
     let options = window::options(anchor, source, cx);
     if let Err(e) = cx.open_window(options, move |w, cx| {
         #[cfg(target_os = "linux")]
-        cx.background_executor()
-            .spawn(async { window::set_x11_hints() })
-            .detach();
+        w.on_next_frame(|_, cx| {
+            cx.background_executor()
+                .spawn(async { window::set_x11_hints() })
+                .detach();
+        });
         let view = cx.new(|cx| {
             let view = FileManager::surface(state.join("management"), state, true, w, cx);
             cx.observe_window_activation(w, |this, w, cx| {

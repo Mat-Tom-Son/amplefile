@@ -242,30 +242,73 @@ fn x11_session() -> bool {
 pub(super) fn set_x11_hints() {
     use x11rb::{connection::Connection, protocol::xproto::*, wrapper::ConnectionExt as _};
 
-    fn find(connection: &impl Connection, parent: u32, pid: Atom) -> Option<u32> {
-        let children = connection.query_tree(parent).ok()?.reply().ok()?.children;
-        // Prefer direct children. Some window managers reparent a client
-        // below their decoration frame.
-        for &window in children.iter().rev() {
-            let name = connection
-                .get_property(false, window, AtomEnum::WM_NAME, AtomEnum::ANY, 0, 12)
+    fn find(connection: &impl Connection, root: u32, pid: Atom) -> Vec<u32> {
+        let mut candidates = Vec::new();
+        let mut parents = vec![root];
+        while let Some(parent) = parents.pop() {
+            let Some(tree) = connection
+                .query_tree(parent)
                 .ok()
-                .and_then(|cookie| cookie.reply().ok());
-            if !name.is_some_and(|name| name.value == b"AmpleFile Agent") {
+                .and_then(|cookie| cookie.reply().ok())
+            else {
                 continue;
-            }
-            let owner = connection
-                .get_property(false, window, pid, AtomEnum::CARDINAL, 0, 1)
-                .ok()
-                .and_then(|cookie| cookie.reply().ok());
-            if owner.and_then(|reply| reply.value32()?.next()) == Some(std::process::id()) {
-                return Some(window);
+            };
+            for window in tree.children {
+                let name = connection
+                    .get_property(false, window, AtomEnum::WM_NAME, AtomEnum::ANY, 0, 12)
+                    .ok()
+                    .and_then(|cookie| cookie.reply().ok());
+                if name.is_some_and(|name| name.value == b"AmpleFile Agent") {
+                    let owner = connection
+                        .get_property(false, window, pid, AtomEnum::CARDINAL, 0, 1)
+                        .ok()
+                        .and_then(|cookie| cookie.reply().ok());
+                    if owner.and_then(|reply| reply.value32()?.next()) == Some(std::process::id()) {
+                        candidates.push(window);
+                        continue;
+                    }
+                }
+                // Managers can reparent clients under their decoration frames.
+                parents.push(window);
             }
         }
-        children
+        candidates
+    }
+
+    fn set(
+        connection: &impl Connection,
+        root: u32,
+        window: u32,
+        state: Atom,
+        hints: [Atom; 2],
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let geometry = connection.get_geometry(window)?.reply()?;
+        let fixed = (i32::from(geometry.width), i32::from(geometry.height));
+        let mut size_hints = x11rb::properties::WmSizeHints::new();
+        size_hints.min_size = Some(fixed);
+        size_hints.max_size = Some(fixed);
+        size_hints.set_normal_hints(connection, window)?;
+        let current = connection
+            .get_property(false, window, state, AtomEnum::ATOM, 0, 128)?
+            .reply()?;
+        let current: Vec<_> = current.value32().into_iter().flatten().collect();
+        let missing: Vec<_> = hints
             .into_iter()
-            .rev()
-            .find_map(|window| find(connection, window, pid))
+            .filter(|hint| !current.contains(hint))
+            .collect();
+        if !missing.is_empty() {
+            connection
+                .change_property32(PropMode::APPEND, window, state, AtomEnum::ATOM, &missing)?
+                .check()?;
+        }
+        let event = ClientMessageEvent::new(32, window, state, [1, hints[0], hints[1], 1, 0]);
+        connection.send_event(
+            false,
+            root,
+            EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
+            event,
+        )?;
+        Ok(())
     }
 
     fn apply() -> Result<(), Box<dyn std::error::Error>> {
@@ -280,52 +323,26 @@ pub(super) fn set_x11_hints() {
             .ok_or_else(|| std::io::Error::other("The X11 display has no screen."))?
             .root;
         let pid = atom(b"_NET_WM_PID")?;
-        // GPUI may still be flushing its window creation on another X11
-        // connection when this job starts. Wait briefly off the UI thread.
-        let window = (0..16).find_map(|attempt| {
-            if attempt > 0 {
-                std::thread::sleep(std::time::Duration::from_millis(15));
-            }
-            find(&connection, root, pid)
-        });
-        let Some(window) = window else {
-            return Ok(());
-        };
-        let geometry = connection.get_geometry(window)?.reply()?;
-        let fixed = (i32::from(geometry.width), i32::from(geometry.height));
-        let mut size_hints = x11rb::properties::WmSizeHints::new();
-        size_hints.min_size = Some(fixed);
-        size_hints.max_size = Some(fixed);
-        size_hints.set_normal_hints(&connection, window)?;
         let state = atom(b"_NET_WM_STATE")?;
-        let skip_taskbar = atom(b"_NET_WM_STATE_SKIP_TASKBAR")?;
-        let skip_pager = atom(b"_NET_WM_STATE_SKIP_PAGER")?;
-        // GPUI 0.2.2's X11 HasWindowHandle panics. GPUI publishes the title
-        // and PID before invoking the root view builder.
-        let current = connection
-            .get_property(false, window, state, AtomEnum::ATOM, 0, 128)?
-            .reply()?;
-        let current: Vec<_> = current.value32().into_iter().flatten().collect();
-        let missing: Vec<_> = [skip_taskbar, skip_pager]
-            .into_iter()
-            .filter(|hint| !current.contains(hint))
-            .collect();
-        if !missing.is_empty() {
-            connection.change_property32(
-                PropMode::APPEND,
-                window,
-                state,
-                AtomEnum::ATOM,
-                &missing,
-            )?;
+        let hints = [
+            atom(b"_NET_WM_STATE_SKIP_TASKBAR")?,
+            atom(b"_NET_WM_STATE_SKIP_PAGER")?,
+        ];
+        // GPUI's raw X11 handle panics. Resolve all of this process's Agent
+        // windows so a closing popover cannot mask an immediately reopened one.
+        for window in find(&connection, root, pid) {
+            if let Err(error) = set(&connection, root, window, state, hints) {
+                // The compositor can remove a candidate between discovery and apply.
+                if connection
+                    .get_geometry(window)
+                    .ok()
+                    .and_then(|cookie| cookie.reply().ok())
+                    .is_some()
+                {
+                    eprintln!("Could not set AmpleFile Agent taskbar hints: {error}");
+                }
+            }
         }
-        let event = ClientMessageEvent::new(32, window, state, [1, skip_taskbar, skip_pager, 1, 0]);
-        connection.send_event(
-            false,
-            root,
-            EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
-            event,
-        )?;
         connection.flush()?;
         Ok(())
     }

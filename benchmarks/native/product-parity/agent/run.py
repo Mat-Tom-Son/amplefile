@@ -221,11 +221,18 @@ def main():
         frame = attrs(window)
         x11.click(frame.x + x, frame.y + y)
 
+    def taskbar_hints(window):
+        hints = subprocess.check_output(["xprop", "-id", hex(window), "_NET_WM_STATE"], env=env, text=True)
+        return "_NET_WM_STATE_SKIP_TASKBAR" in hints and "_NET_WM_STATE_SKIP_PAGER" in hints
+
     def show(main_window):
         x11.focus(main_window)
         time.sleep(.2)
         x11.key("Control_L+j")
-        return until(agent_window, "the 400×560 popover")
+        window = until(agent_window, "the 400×560 popover")
+        if not release:
+            until(lambda: taskbar_hints(window), "the asynchronously applied X11 taskbar hints")
+        return window
 
     def stop_desktop(process, executable, profile_env, native):
         def quit_native():
@@ -292,10 +299,6 @@ def main():
         assert abs((a.x + a.width) - (main.x + main.width - 12)) <= 16, checks
         assert abs(a.y - (main.y + 46)) <= 3, checks
         if not release:
-            def taskbar_hints():
-                hints = subprocess.check_output(["xprop", "-id", hex(window), "_NET_WM_STATE"], env=env, text=True)
-                return "_NET_WM_STATE_SKIP_TASKBAR" in hints and "_NET_WM_STATE_SKIP_PAGER" in hints
-            until(taskbar_hints, "the asynchronously applied X11 taskbar hints")
             checks["taskbarHints"] = True
 
         x11.key("Control_L+j")
@@ -601,14 +604,17 @@ def main():
                 subprocess.run(["xprop", "-root", "-f", name, "32c", "-set", name, value],
                                env=retry_env, check=True, timeout=5)
             isolated_message = "popover only fixture waiting"
-            x11.type(isolated_message)
+            field = accessible("Message the AmpleFile Agent").get_editable_text_iface()
+            assert field is not None and Atspi.EditableText.set_text_contents(field, isolated_message)
+            until(lambda: text_value("Message the AmpleFile Agent") == isolated_message,
+                  "the exact popover-only draft")
             isolated_chat = json.loads((active_state / "native-window/agent-chat.json").read_text())
             isolated_log = active_state / f"management/.amplefile/conversations/{isolated_chat}.jsonl"
 
             def isolated_messages():
                 return [json.loads(line) for line in isolated_log.read_text().splitlines()] if isolated_log.exists() else []
 
-            x11.key("Return")
+            activate("Send")
             until(lambda: isolated_message in calls.read_text(), "the popover-only turn running")
             assert not any(row["role"] == "assistant" for row in isolated_messages())
             x11.key("Control_L+j")
