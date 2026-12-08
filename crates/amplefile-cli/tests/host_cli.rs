@@ -1084,3 +1084,23 @@ fn receipt_flags_canonicalize_uuid_spelling_before_admission_and_lookup() -> io:
     }
     Ok(())
 }
+
+#[test]
+fn preview_help_and_replay_recovery_name_the_preview_command() -> io::Result<()> {
+    let mut profile = Profile::new()?;
+    profile.start()?;
+    for (topic, verb) in [
+        ("collaborate", "chat send"),
+        ("receipts", "receipts show"),
+        ("automations", "automations enable"),
+    ] {
+        let help = profile.success(&["help", topic])?;
+        assert!(help["text"].as_str().unwrap().contains(&format!("amplefile-native {verb}")));
+    }
+    let id = Uuid::new_v4().to_string();
+    let args = ["connected-folders", "create", "--name", "Once", "--request-id", &id];
+    profile.success(&args)?;
+    let replay = cli_error(profile.cli(&args)?, 5, "conflict");
+    assert!(replay["error"]["message"].as_str().unwrap().contains(&format!("amplefile-native receipts show --id {id}")));
+    Ok(())
+}

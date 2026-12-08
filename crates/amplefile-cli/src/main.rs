@@ -18,7 +18,8 @@ use uuid::Uuid;
 
 #[derive(Parser)]
 #[command(
-    name = "amplefile",
+    name = "amplefile-native",
+    bin_name = "amplefile-native",
     disable_help_subcommand = true,
     about = "Work with files, Connected Folders, and Worker Chats in AmpleFile."
 )]
@@ -594,14 +595,14 @@ fn collaboration_help(command: &clap::Command) -> String {
         text.push_str(description);
         text.push_str("\n\n");
     }
-    text.push_str("Example\nSend a Worker a task with 'chat send --connected-folder Projects --new --message \"Summarize the drafts\" --json'. Pass its task id to 'chat wait --connected-folder Projects --task <task-id> --json'. If it is waiting, send the answer with 'chat answer'. When it settles, read 'chat result'.\n");
+    text.push_str("Example\nSend a Worker a task with 'amplefile-native chat send --connected-folder Projects --new --message \"Summarize the drafts\" --json'. Pass its task id to 'amplefile-native chat wait --connected-folder Projects --task <task-id> --json'. If it is waiting, send the answer with 'amplefile-native chat answer'. When it settles, read 'amplefile-native chat result'.\n");
     text
 }
 
 const RECEIPTS_HELP: &str =
     "Choose an act's UUID before sending it, for example with id=$(uuidgen).
 Pass --request-id \"$id\" and keep it if your wait ends early.
-Use receipts show --id <request-id> --json to see what happened.
+Use amplefile-native receipts show --id <request-id> --json to see what happened.
 An accepted receipt can still be running or awaiting a recorded outcome.
 An ok or error receipt says how it ended. A rejected receipt ran no effect.
 The journalSince field says how far back retained receipts reach.

@@ -313,11 +313,21 @@ impl Engine {
         let mut dirs = shell_dirs();
         dirs.insert(0, self.inner.store.base.join("engine/tools/pi/bin"));
         if let Some(bin) = env::current_exe()?.parent()
-            && harness::resolve(bin.join("amplefile").as_os_str()).is_some_and(|p| {
-                p.canonicalize().ok().as_deref().and_then(Path::parent) == Some(bin)
-            })
+            && let Some(cli) = harness::resolve(bin.join("amplefile").as_os_str())
+                .and_then(|path| path.canonicalize().ok())
+            && cli.parent() == Some(bin)
         {
-            dirs.insert(0, bin.into());
+            // Worker shells get a preview-specific name even in an unpackaged bundle.
+            let private_bin = self.inner.store.base.join("engine/native-bin");
+            fs::DirBuilder::new().recursive(true).mode(0o700).create(&private_bin)?;
+            let command = private_bin.join("amplefile-native");
+            if fs::read_link(&command).ok().as_deref() != Some(&cli) {
+                let staging = tempfile::tempdir_in(&private_bin)?;
+                let link = staging.path().join("amplefile-native");
+                std::os::unix::fs::symlink(&cli, &link)?;
+                fs::rename(link, &command)?;
+            }
+            dirs.insert(0, private_bin);
         }
         env::join_paths(dirs).map_err(io::Error::other)
     }

@@ -106,7 +106,7 @@ pub(super) fn automation_help() -> String {
         r#"Write a version 6 amplefile.automation-proposal in the AmpleFile Agent's working
 folder. Use a .amplefile-automation.json suffix and keep the title, trigger
 and steps inside the automation object. Replace the example Connected Folder ID
-with one from connected-folders list.
+with one from amplefile-native connected-folders list.
 
 {AUTOMATION_PROPOSAL}
 
@@ -120,13 +120,13 @@ Use "ifMissed": "run" to catch up once after a missed occurrence.
 Steps run in order. A chat step talks to the Worker of one Connected Folder.
 A files step copies material between two Connected Folders with a History restore point.
 An agent step messages the AmpleFile Agent. A chat or agent step can pin
-"model": {{"provider":"codex","id":"<model id>"}} from automations models.
+"model": {{"provider":"codex","id":"<model id>"}} from amplefile-native automations models.
 Messages can use {{{{trigger.summary}}}}, {{{{trigger.changedFiles}}}} for folder changes,
 and {{{{steps.<id>.createdFiles}}}} for an earlier Chat step.
 The native Engine permits up to 64 concurrent runs.
 
-When the person asks to turn it on, run automations enable --proposal <path>.
-Read the run id from automations run and wait with automations wait --automation <id> --run <run-id>.
+When the person asks to turn it on, run amplefile-native automations enable --proposal <path>.
+Read the run id from amplefile-native automations run and wait with amplefile-native automations wait --automation <id> --run <run-id>.
 "#
     )
 }
