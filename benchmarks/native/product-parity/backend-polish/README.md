@@ -146,3 +146,25 @@ Host work fence. Disconnect releases the Host work fence and Automation
 removal guard before waiting for the helper.
 [Chat edit and deletion](../../../../crates/amplefile-host/src/chat_edit.rs#L163)
 [Connected Folder removal](../../../../crates/amplefile-host/src/history.rs#L273)
+
+## Final check commands
+
+Run these sequentially with the lane's `LIBRARY_PATH` and a disposable home,
+profile, and temporary directory.
+
+```sh
+cargo fmt --all
+cargo check --workspace --all-targets --locked --offline -j 3
+cargo clippy --locked --offline -j 2 --all-targets -p amplefile-core -p amplefile-engine -p amplefile-host -p amplefile-cli -p amplefile-platform -p amplefile-clipboard -p amplefile-computer -- -D warnings
+cargo test --locked --offline -j 2 --no-fail-fast -p amplefile-core
+cargo test --locked --offline -j 2 --no-fail-fast -p amplefile-engine -p amplefile-host -p amplefile-platform
+cargo test --locked --offline -j 2 --no-fail-fast -p amplefile-engine
+cargo test --manifest-path native/linux-wayland/Cargo.toml --target-dir target --locked --offline -j 2
+cargo build --locked --offline -j 2 -p amplefile-desktop -p amplefile-host -p amplefile-cli --bins --example window-smoke
+```
+
+The last Engine pass includes the retention check for the rotated job journal.
+Both complete Engine invocations run the custom `harness_protocols` executable.
+The workspace still reports the existing future-incompatibility notice for
+`proc-macro-error2`. Workspace formatting was scoped back to the touched
+files after rustfmt reported unrelated desktop formatting.
