@@ -43,8 +43,6 @@ enum Target {
     AgentChatTitle,
     AgentChatSave(String),
     ResumeAgentDraft,
-    Info,
-    History,
     OpenVersionHistory(PathBuf),
     VersionHistory(gpui::EntityId, version_history_accessibility::Control),
     Restore(crate::history_panel::Restore),
@@ -64,7 +62,6 @@ enum Target {
     SmartSearch,
     QuestionInput(String),
     AnswerQuestion(String),
-    Composer,
     ModelMenu,
     ModelFilter,
     Model(amplefile_engine::Harness, String, Option<String>),
@@ -273,9 +270,6 @@ impl Accessibility {
             px((row.x0 / scale) as f32),
             px((row.y1 / scale) as f32),
         ))
-    }
-    pub fn composer_bounds(&self, cx: &Context<FileManager>) -> Option<gpui::AnyElement> {
-        self.control_bounds(|| Target::Composer, cx)
     }
     pub fn question_input_bounds(
         &self,
@@ -868,33 +862,6 @@ fn build(
             if let Some(chat) = v.chat.chats.iter().find(|c| c.id == v.chat.id) {
                 t.text(&mut root, "open-chat-title", chat.title.clone());
             }
-        } else if !v.agent && v.folder.is_some() {
-            let tabs_id = id("inspector-tabs");
-            let mut tabs = Node::new(Role::TabList);
-            tabs.set_label("Panel");
-            for (label, target, active) in [
-                ("Info", Target::Info, v.chat.tab == chat::PanelTab::Info),
-                (
-                    "History",
-                    Target::History,
-                    v.chat.tab == chat::PanelTab::History,
-                ),
-            ] {
-                let (id, mut tab) = t.node(
-                    &mut tabs,
-                    Role::Tab,
-                    label,
-                    target,
-                    &[Action::Click, Action::Focus],
-                );
-                tab.set_selected(active);
-                if v.inspector_focus[usize::from(label == "History")].is_focused(w) {
-                    t.focus = id;
-                }
-                t.rows.push((id, tab));
-            }
-            root.push_child(tabs_id);
-            t.rows.push((tabs_id, tabs));
         }
         match v.chat.tab {
             chat::PanelTab::Info => {
@@ -1170,33 +1137,10 @@ fn build(
                     let mut image_ids = std::collections::HashSet::new();
                     use crate::transcript::Line;
                     for line in v.chat.transcript.visible_lines() {
-                        let m = match line {
-                            Line::Portable(i) => &v.chat.messages[i],
-                            Line::Prompt(i) | Line::Reply(i) => {
-                                let turn = &v.chat.turns[i];
-                                let (id, text) = match line {
-                                    Line::Prompt(_) => {
-                                        (turn.user_message_id(), &turn.request.prompt)
-                                    }
-                                    _ => (turn.assistant_message_id(), &turn.reply),
-                                };
-                                t.text(&mut root, ("message", id), text.clone());
-                                continue;
-                            }
-                            Line::Error(i) => {
-                                let turn = &v.chat.turns[i];
-                                if let Some(error) = &turn.error {
-                                    t.text(
-                                        &mut root,
-                                        ("turn-error", turn.request.id),
-                                        error.clone(),
-                                    );
-                                }
-                                continue;
-                            }
-                            _ => continue,
+                        let Line::Portable(index) = line else {
+                            continue;
                         };
-                        t.text(&mut root, ("message", &m.id), m.content.clone());
+                        let m = &v.chat.messages[index];
                         for image in crate::chat_pictures::portable(m).filter_map(|raw| {
                             serde_json::from_value::<amplefile_engine::ChatToolImage>(raw.clone())
                                 .ok()
@@ -1283,14 +1227,6 @@ fn build(
                 }
             }
 
-            t.input(
-                &mut root,
-                &v.composer_hint(),
-                Target::Composer,
-                &v.chat.input,
-                w,
-                cx,
-            );
             let (key, mut trigger) = t.node(
                 &mut root,
                 Role::Button,
@@ -1564,8 +1500,6 @@ fn act(
             }
         }
         Target::Child(chat) => v.open_chat(chat, w, cx),
-        Target::Info => v.focus_inspector_tab(false, w, cx),
-        Target::History => v.focus_inspector_tab(true, w, cx),
         Target::OpenVersionHistory(path) => {
             if version_history_accessibility::selected_file(v) == Some(path.as_path()) {
                 v.open_version_history(&path, w, cx);
@@ -1657,17 +1591,8 @@ fn act(
             }),
             cx,
         ),
-        Target::Composer | Target::ModelFilter => {
-            if target == Target::Composer && v.agent_send_pending() {
-                return;
-            }
-            let input = if target == Target::Composer {
-                &v.chat.input
-            } else if target == Target::ModelFilter {
-                &v.chat.models.filter
-            } else {
-                &v.search.input
-            };
+        Target::ModelFilter => {
+            let input = &v.chat.models.filter;
             input.update(cx, |s, cx| {
                 if let (Action::SetValue, Some(ActionData::Value(value))) = (req.action, req.data) {
                     s.set_value(String::from(value), w, cx);

@@ -1,8 +1,9 @@
 //! Shared headers, cards, and disclosure rows for the two inspector tabs.
 use super::*;
 use crate::item_info::Measurement;
-use crate::semantics::{self, Description};
+use crate::semantics::{self, Click, Description};
 use accesskit::Role;
+use std::rc::Rc;
 
 fn body() -> Div {
     column().w_full().px(px(16.)).pt(px(12.)).pb(px(16.))
@@ -696,7 +697,12 @@ impl FileManager {
             .on_click(cx.listener(|view, _, _, cx| view.open_smart_search(cx)))
     }
 
-    pub(super) fn inspector_tabs(&self, width: f32, thumb: f32, cx: &Context<Self>) -> Div {
+    pub(super) fn inspector_tabs(
+        &self,
+        width: f32,
+        thumb: f32,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
         let segment = (width - 4.) * 0.5;
         let tabs = row()
             .relative()
@@ -715,49 +721,62 @@ impl FileManager {
                     .rounded(px(5.))
                     .bg(rgb(ACTIVE)),
             );
-        [("Info", false), ("History", true)]
-            .into_iter()
-            .fold(tabs, |tabs, (label, history)| {
+        let tabs = [("Info", false), ("History", true)].into_iter().fold(
+            tabs,
+            |tabs, (label, history)| {
                 let focus = &self.inspector_focus[usize::from(history)];
                 let selected = history == (self.chat.tab == PanelTab::History);
+                let click: Click = Rc::new(cx.listener(move |view, _, w, cx| {
+                    view.focus_inspector_tab(history, w, cx);
+                }));
                 tabs.child(
-                    row()
-                        .id(label)
-                        .relative()
-                        .track_focus(focus)
-                        .tab_stop(selected)
-                        .flex_1()
-                        .h_full()
-                        .justify_center()
-                        .rounded(px(5.))
-                        .when(!selected, |tab| tab.control_feedback())
-                        .focus(|tab| tab.border_1().border_color(rgb(BLUE)))
-                        .children(
-                            history
-                                .then(|| self.tour.mark(tour::Step::History, cx))
-                                .flatten(),
-                        )
-                        .child(label)
-                        .on_click(cx.listener(move |view, _, w, cx| {
-                            view.focus_inspector_tab(history, w, cx)
-                        }))
-                        .on_key_down(cx.listener(
-                            move |view, event: &gpui::KeyDownEvent, w, cx| {
-                                if event.keystroke.modifiers.modified() {
-                                    return;
-                                }
-                                match event.keystroke.key.as_str() {
-                                    "left" | "right" => view.focus_inspector_tab(!history, w, cx),
-                                    "home" => view.focus_inspector_tab(false, w, cx),
-                                    "end" => view.focus_inspector_tab(true, w, cx),
-                                    "enter" | "space" => view.focus_inspector_tab(history, w, cx),
-                                    _ => return,
-                                }
-                                cx.stop_propagation();
-                            },
-                        )),
+                    Description::new(("inspector-tab", usize::from(history)), Role::Tab, label)
+                        .focused_with(focus.clone())
+                        .properties(|node| node.set_selected(selected))
+                        .click(click.clone())
+                        .wrap(
+                            row()
+                                .id(label)
+                                .relative()
+                                .track_focus(focus)
+                                .tab_stop(selected)
+                                .flex_1()
+                                .h_full()
+                                .justify_center()
+                                .rounded(px(5.))
+                                .when(!selected, |tab| tab.control_feedback())
+                                .focus(|tab| tab.border_1().border_color(rgb(BLUE)))
+                                .children(
+                                    history
+                                        .then(|| self.tour.mark(tour::Step::History, cx))
+                                        .flatten(),
+                                )
+                                .child(label)
+                                .on_click(move |event, w, cx| click(event, w, cx))
+                                .on_key_down(cx.listener(
+                                    move |view, event: &gpui::KeyDownEvent, w, cx| {
+                                        if event.keystroke.modifiers.modified() {
+                                            return;
+                                        }
+                                        match event.keystroke.key.as_str() {
+                                            "left" | "right" => {
+                                                view.focus_inspector_tab(!history, w, cx)
+                                            }
+                                            "home" => view.focus_inspector_tab(false, w, cx),
+                                            "end" => view.focus_inspector_tab(true, w, cx),
+                                            "enter" | "space" => {
+                                                view.focus_inspector_tab(history, w, cx)
+                                            }
+                                            _ => return,
+                                        }
+                                        cx.stop_propagation();
+                                    },
+                                )),
+                        ),
                 )
-            })
+            },
+        );
+        Description::new("inspector-tabs", Role::TabList, "Panel").wrap(tabs)
     }
 
     pub(crate) fn focus_inspector_tab(

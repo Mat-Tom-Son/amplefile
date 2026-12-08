@@ -1,15 +1,18 @@
 use super::*;
 use crate::appearance::theme::Color;
+use crate::semantics::{self, Description};
 use crate::{
     appearance::rgb,
     chat::PanelTab,
     controls::{Button, ControlFeedback, icon_button},
     views::{ACTIVE, BLUE, CONTROL, MUTED, caption, column, glyph, icon, row},
 };
+use accesskit::{Action, ActionData, ActionRequest, Live, Role};
 use gpui::{Div, FontWeight, SharedString, Stateful, div};
 use gpui_component::{
     Disableable, input::Input, menu::DropdownMenu, popover::Popover, tooltip::Tooltip,
 };
+use std::rc::Rc;
 
 impl FileManager {
     pub(super) fn transcript(
@@ -144,12 +147,21 @@ impl FileManager {
                 let m = &self.chat.messages[i];
                 match m.kind.as_deref() {
                     Some("context_compaction") => {
-                        return wrap.child(caption(m.content.clone())).into_any_element();
+                        return wrap
+                            .child(semantics::text(
+                                SharedString::from(format!("summary-{}", m.id)),
+                                m.content.clone(),
+                                caption(m.content.clone()),
+                            ))
+                            .into_any_element();
                     }
                     Some("assistant_continuation") => {
+                        let text = "Continuing with results or questions from delegated work.";
                         return wrap
-                            .child(caption(
-                                "Continuing with results or questions from delegated work.",
+                            .child(semantics::text(
+                                SharedString::from(format!("continuation-{}", m.id)),
+                                text,
+                                caption(text),
                             ))
                             .into_any_element();
                     }
@@ -200,9 +212,16 @@ impl FileManager {
                 )
             }
             Line::Error(i) => {
-                return wrap
-                    .child(self.interrupted_turn(&self.chat.turns[i], latest, cx))
-                    .into_any_element();
+                let turn = &self.chat.turns[i];
+                let content = self.interrupted_turn(turn, latest, cx);
+                return if let Some(error) = &turn.error {
+                    Description::new(("turn-error", i), Role::Alert, error.clone())
+                        .properties(|node| node.set_live(Live::Assertive))
+                        .wrap(wrap.child(content))
+                        .into_any_element()
+                } else {
+                    wrap.child(content).into_any_element()
+                };
             }
             Line::Compacted => {
                 return wrap
@@ -212,7 +231,13 @@ impl FileManager {
                     .into_any_element();
             }
             Line::Working(_) => {
-                return wrap.child(caption("Working…")).into_any_element();
+                return wrap
+                    .child(
+                        Description::new("chat-working", Role::Status, "Working…")
+                            .properties(|node| node.set_live(Live::Polite))
+                            .wrap(caption("Working…")),
+                    )
+                    .into_any_element();
             }
             Line::Steps(i) => {
                 return wrap
@@ -285,7 +310,16 @@ impl FileManager {
             .when(user, |d| d.items_end())
             .children(chips)
             .children(steps)
-            .when(!content.is_empty(), |message| message.child(surface))
+            .when(!content.is_empty(), |message| {
+                message.child(
+                    Description::new(
+                        SharedString::from(format!("chat-message-{id}")),
+                        Role::Paragraph,
+                        content.to_string(),
+                    )
+                    .wrap(surface),
+                )
+            })
             .children(interruption)
             .when_some(timestamp.filter(|_| !content.is_empty()), |d, time| {
                 let copied = self.chat.copied_message.as_deref() == Some(id.as_str());
@@ -554,19 +588,54 @@ impl FileManager {
                             .w(input_width)
                             .min_h(px(32.))
                             .map(|input| self.delivery_input(input, mention_keys, cx))
-                            .child(
-                                Input::new(&self.chat.input)
-                                    .disabled(self.agent_send_pending())
-                                    .w(input_width)
-                                    .appearance(false),
-                            )
-                            .children(self.accessibility.composer_bounds(cx)),
+                            .child(self.composer_entry(input_width, cx)),
                     )
                     .child(command),
             )
             .children(self.delivery_actions(cx))
             .child(self.model_control(cx))
     }
+    fn composer_entry(&self, width: gpui::Pixels, cx: &Context<Self>) -> impl IntoElement {
+        let disabled = self.agent_send_pending();
+        let input = self.chat.input.read(cx);
+        let description = Description::new(
+            "composer-entry",
+            Role::TextInput,
+            self.composer_hint().to_string(),
+        )
+        .focused_with(input.focus_handle(cx))
+        .properties(|node| {
+            node.set_value(input.value().to_string());
+            if disabled {
+                node.set_disabled();
+            }
+        });
+        let description = if disabled {
+            description
+        } else {
+            description.actions(
+                &[Action::SetValue],
+                Rc::new(cx.listener(|view, request: &ActionRequest, w, cx| {
+                    if view.agent_send_pending() {
+                        return;
+                    }
+                    if let Some(ActionData::Value(value)) = &request.data {
+                        view.chat.input.update(cx, |input, cx| {
+                            input.set_value(value.to_string(), w, cx);
+                            input.focus(w, cx);
+                        });
+                    }
+                })),
+            )
+        };
+        description.wrap(
+            Input::new(&self.chat.input)
+                .disabled(disabled)
+                .w(width)
+                .appearance(false),
+        )
+    }
+
     fn model_control(&self, cx: &Context<Self>) -> Div {
         let picker = &self.chat.models;
         let control = Button::new("harness-picker")
