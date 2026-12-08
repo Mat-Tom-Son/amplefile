@@ -299,5 +299,89 @@
   "BE-PLAT-095": {
     "merge": "f1b39041",
     "note": "Preview keys use their own keyring identity with Secret Service and KWallet; libsecret declared in the RPM (DEB build unverified)"
+  },
+  "FE-PANEL-027": {
+    "merge": "fb98b01e",
+    "note": "Workers picker and keyboard selection"
+  },
+  "FE-PANEL-029": {
+    "merge": "fb98b01e",
+    "note": "portable addressed IDs and harness handoff context"
+  },
+  "FE-PANEL-030": {
+    "merge": "fb98b01e",
+    "note": "live harness steering and saved delivery marker"
+  },
+  "FE-PANEL-031": {
+    "merge": "fb98b01e",
+    "note": "queued send and held draft after Stop"
+  },
+  "FE-PANEL-034": {
+    "merge": "fb98b01e",
+    "note": "multiline Worker message"
+  },
+  "FE-PANEL-037": {
+    "merge": "fb98b01e",
+    "note": "Stop while a durable question is waiting"
+  },
+  "FE-PANEL-041": {
+    "merge": "fb98b01e",
+    "note": "archive and snooze banners with Restore and Resume Now"
+  },
+  "FE-PANEL-042": {
+    "merge": "fb98b01e",
+    "note": "archived and snoozed sidebar rows"
+  },
+  "FE-PANEL-044": {
+    "merge": "fb98b01e",
+    "note": "Working in the sidebar after switching folders"
+  },
+  "FE-PANEL-058": {
+    "merge": "fb98b01e",
+    "note": "typed failed reply and matching recovery action"
+  },
+  "FE-WIN-018": {
+    "merge": "fb98b01e",
+    "note": "persisted Chats disclosure with attention count"
+  },
+  "FE-PANEL-028": {
+    "merge": "fb98b01e",
+    "note": "Role purpose refresh"
+  },
+  "FE-PANEL-032": {
+    "merge": "fb98b01e",
+    "note": "queued edit with Up Arrow"
+  },
+  "FE-PANEL-033": {
+    "merge": "fb98b01e",
+    "note": "Stop returns the queued draft"
+  },
+  "FE-PANEL-038": {
+    "merge": "fb98b01e",
+    "note": "slash compaction with optional instructions"
+  },
+  "FE-PANEL-039": {
+    "merge": "fb98b01e",
+    "note": "draft recovery after Quit"
+  },
+  "FE-PANEL-056": {
+    "merge": "fb98b01e",
+    "note": "saved compaction notice"
+  },
+  "FE-PANEL-060": {
+    "merge": "fb98b01e",
+    "note": "portable work trail after settlement"
+  },
+  "FE-PANEL-065": {
+    "merge": "fb98b01e",
+    "note": "sent attachment chip"
+  },
+  "FE-WIN-019": {
+    "merge": "fb98b01e",
+    "note": "empty sidebar without a Chats heading"
+  },
+  "FE-PANEL-071": {
+    "merge": "fb98b01e",
+    "note": "Working\u2026 placeholder"
   }
 }
