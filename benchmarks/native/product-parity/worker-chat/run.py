@@ -172,17 +172,27 @@ def main():
             gi.require_version("Atspi", "2.0")
             from gi.repository import Atspi, GLib
 
-            def composer_height():
+            def native_control(name, role):
                 todo = [Atspi.get_desktop(0)]
                 try:
                     while todo:
                         node = todo.pop()
-                        if node.get_role() == Atspi.Role.ENTRY and node.get_name() == "Message Worker":
-                            return node.get_component_iface().get_extents(Atspi.CoordType.SCREEN).height
+                        if node.get_role() == role and node.get_name() == name:
+                            return node
                         todo.extend(child for i in range(node.get_child_count())
                                     if (child := node.get_child_at_index(i)) is not None)
                 except GLib.Error:
                     return None
+
+            def native_bounds(node):
+                return node.get_component_iface().get_extents(Atspi.CoordType.SCREEN)
+
+            def composer_height():
+                composer = native_control("Message Worker", Atspi.Role.ENTRY)
+                return native_bounds(composer).height if composer else None
+
+            def native_button(name):
+                return until(lambda: native_control(name, Atspi.Role.PUSH_BUTTON), name)
 
         child = launch()
         token = state / ("cli/act-token.json" if release else "native-host/cli-session")
@@ -342,15 +352,17 @@ def main():
             checks["portableWorkTrail"] = True
             act("chat", "send", *chat, "--message", "fixture waiting")
             until(lambda: called("prompt", "fixture waiting"), "a running turn")
-            time.sleep(.4)
-            display.click(75, 265)
-            time.sleep(.6)
+            assert native_button("Research").get_action_iface().do_action(0)
+            until(lambda: display.client("Research"), "the Worker running behind another folder")
+            running_chat = native_button("Workshop Plan — Workshop · Working")
             capture("working-in-background")
             assert display.client("Research"), "The Worker must be running behind another folder"
+            bounds = native_bounds(running_chat)
             working = lambda rgb: rgb[2] > rgb[0] + 25 and rgb[1] > rgb[0] + 12
-            assert ink("working-in-background", (46, 461, 100, 477), working) > 35
+            assert ink("working-in-background",
+                       (bounds.x, bounds.y, bounds.x + bounds.width, bounds.y + bounds.height), working) > 35
             checks["backgroundWorking"] = True
-            display.click(80, 449)
+            assert running_chat.get_action_iface().do_action(0)
             time.sleep(.4)
             pause_steer = home / "peer/pause-steer"
             pause_steer.touch()
