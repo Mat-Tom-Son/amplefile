@@ -20,6 +20,16 @@ pub enum Command {
     Ping,
     FolderSuggestions { folder: String, path: PathBuf },
     PollFolderSuggestions { reader: Uuid, leave: bool },
+    ReadChatQueue {
+        folder: String,
+        chat: String,
+    },
+    EditChatQueue {
+        folder: String,
+        chat: String,
+        expected_revision: u64,
+        draft: Option<(Uuid, crate::QueuedMessage)>,
+    },
     PersonQuestions {
         folder: Option<String>,
         chat: String,

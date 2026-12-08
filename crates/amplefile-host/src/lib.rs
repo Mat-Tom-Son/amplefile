@@ -2,6 +2,8 @@
 //! per app profile owns turns; windows and the CLI only hold client handles.
 mod appearance;
 mod chat_edit;
+mod chat_queue;
+pub use chat_queue::{ChatQueue, QueueEdit, QueuedMessage, queue_event};
 mod desktop_lifetime;
 pub use desktop_lifetime::own_desktop_session;
 mod conversation;
@@ -528,6 +530,7 @@ impl HostClient {
 }
 
 struct Server {
+    chat_queues: Mutex<chat_queue::Queues>,
     file_undo: Mutex<window_undo::Tokens>,
     file_operations: Mutex<std::collections::HashMap<Uuid, amplefile_core::FileOperation>>,
     suggestions: Mutex<suggestions::SuggestionsCache>,
@@ -545,7 +548,7 @@ struct Server {
     peers: AtomicUsize,
 }
 impl Server {
-    fn dispatch(&self, request: Request) -> Response {
+    fn dispatch(self: &Arc<Self>, request: Request) -> Response {
         let cli_session = request.token == self.cli_token && request.command.available_to_cli();
         let harness_session = matches!(&request.command,
             Command::HarnessTool { task, .. } if self.engine.authorize_harness_token(*task, &request.token)
@@ -626,6 +629,10 @@ impl Server {
                 let registry=amplefile_core::Registry::load(&self.root)?;
                 amplefile_engine::generated_image_placement(&self.root,registry.select(&folder)?,&picture)
             })()),
+            Command::ReadChatQueue { folder, chat } => self.read_queue(folder, chat),
+            Command::EditChatQueue { folder, chat, expected_revision, draft } => {
+                Response::from_result(self.edit_queue(folder, chat, expected_revision, draft))
+            }
             Command::PersonQuestions{folder,chat} => Response::from_result(Ok(self.engine.open_person_questions(folder.as_deref(), &chat))),
             Command::ModelPreferences=>Response::from_result(self.engine.saved_models()),
             Command::SavedModel{scope,chat}=>Response::from_result(self.engine.saved_model(scope.as_deref(),chat.as_deref())),
@@ -798,7 +805,7 @@ impl Server {
             addressed_connected_folder_ids,
         )
     }
-    fn handle(&self, mut stream: UnixStream) -> io::Result<()> {
+    fn handle(self: &Arc<Self>, mut stream: UnixStream) -> io::Result<()> {
         stream.set_read_timeout(Some(IO_TIMEOUT))?;
         stream.set_write_timeout(Some(IO_TIMEOUT))?;
         let reply = match wire::read(&mut stream) {
@@ -888,6 +895,7 @@ fn serve_with_owner(root: &Path, desktop_lease: Option<Arc<fs::File>>) -> io::Re
     let token = publish_token(&endpoint.state, "session")?;
     let cli_token = publish_token(&endpoint.state, "cli-session")?;
     let server = Arc::new(Server {
+        chat_queues: Default::default(),
         file_operations: Default::default(),
         file_undo: Default::default(),
         suggestions: Default::default(),

@@ -619,6 +619,38 @@ impl Engine {
         self.inner.store.get(id)
     }
 
+    /// An internal waiter for a host-owned queued message. The Condvar also
+    /// wakes at shutdown, and a timed wait lets a detached host close promptly.
+    pub fn wait_for_turn(
+        &self,
+        id: Uuid,
+        timeout: std::time::Duration,
+    ) -> io::Result<Option<TurnRecord>> {
+        let state = lock(&self.inner.state);
+        let (state, _) = self
+            .inner
+            .drained
+            .wait_timeout_while(state, timeout, |s| {
+                s.active.contains_key(&id) && !s.shutting_down
+            })
+            .unwrap_or_else(|p| p.into_inner());
+        if state.active.contains_key(&id) {
+            return Ok(None);
+        }
+        self.inner.store.get(id).map(Some)
+    }
+
+    pub fn running_worker_chat(&self, scope: &str, chat: &str) -> Option<Uuid> {
+        lock(&self.inner.state)
+            .active
+            .values()
+            .find(|a| {
+                a.record.connected_folder_id.as_deref() == Some(scope)
+                    && a.record.request.chat_id == chat
+            })
+            .map(|a| a.record.request.id)
+    }
+
     pub fn list(&self, chat_id: Option<&str>) -> io::Result<Vec<TurnRecord>> {
         let state = lock(&self.inner.state);
         let mut records = self.inner.store.list()?;
