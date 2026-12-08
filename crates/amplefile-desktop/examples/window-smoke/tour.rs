@@ -129,7 +129,9 @@ cat "$2" >"$HOME/reviewed-install-command"
     let first = visible("AmpleFile")?;
     xd(&["windowactivate", "--sync", &first])?;
     expect("Start Tour")?;
-    label_position(&first, evidence, &["already", "have"], None)?;
+    expect(
+        "AmpleFile is a file manager that works with the AI agent apps on this computer, such as Claude Code and Codex, through the accounts you already have.",
+    )?;
     capture(&first, evidence, "tour-opening.png")?;
     let marker = state.join("native-window/tour-done.json");
     assert!(!marker.exists());
@@ -147,7 +149,7 @@ cat "$2" >"$HOME/reviewed-install-command"
     let _app = launch()?;
     let win = visible("AmpleFile")?;
     xd(&["windowactivate", "--sync", &win])?;
-    label_position(&win, evidence, &["Connect", "This", "Folder"], None)?;
+    accessibility.find(atspi::Role::Button, "Connect This Folder")?;
     capture(&win, evidence, "tour-completed-restart.png")?;
     let replay = |id: &str| -> Result<()> {
         xd(&["windowactivate", "--sync", id, "key", "ctrl+comma"])?;
