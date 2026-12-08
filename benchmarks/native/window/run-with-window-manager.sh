@@ -2,7 +2,7 @@
 # Run the pixel/input benchmark inside a new, isolated X11 session.
 set -euo pipefail
 if [[ "$1" != "--inside-private-display" ]]; then
-    pilot=$(dirname "$0")/target/release/amplefile-window-pilot
+    pilot=${AMPLEFILE_WINDOW_PILOT:-$(dirname "$0")/target/release/amplefile-window-pilot}
     [[ -x "$pilot" ]] || { echo "Build the release-mode window pilot first." >&2; exit 2; }
     exec xvfb-run -a -s '-noreset -screen 0 1440x900x24' "$0" --inside-private-display "$pilot" "$@"
 fi

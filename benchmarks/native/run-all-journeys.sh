@@ -94,6 +94,11 @@ drive_smoke() {
     "$smoke" "$@" "$evidence"
 }
 
+window_pilot() {
+    export AMPLEFILE_WINDOW_PILOT="$build/amplefile-window-pilot"
+    dbus-run-session -- "$native/window/run-with-window-manager.sh" "$@"
+}
+
 drive_reference() {
     mkdir "$evidence"
     "$smoke" --reference-display "$evidence" "$evidence/reference.png"
@@ -192,7 +197,7 @@ cli_contract() {
     if [[ $workload == contract ]]; then
         # Both sides read the same genuine released profile, in serial sessions.
         fixture "$evidence/seed" session 1440x900 "$build/profile_journey" release-contract \
-            "$release" "$release_cli" "$evidence/release.json" || return
+            "$release" "$release_cli" "$evidence/seed" "$evidence/release.json" || return
         fixture "$evidence/seed" session 1440x900 "$build/profile_journey" native-contract \
             "$build/amplefile-desktop" "$build/amplefile" "$evidence/seed" "$evidence/native.json" || return
     else
@@ -269,6 +274,16 @@ journey window-questions-accessible 1440x900 drive_smoke --questions-accessible-
 journey window-reference 1920x1200 drive_reference
 journey engine-lifetime 1280x800 "$smoke" --engine-lifetime "$build/amplefile-engine" '{evidence}'
 journey window-recorder self "$build/record_journeys" "$build" '{evidence}'
+
+for mode in setup questions accessible-question pictures; do
+    journey "window-recorder-$mode" self "$build/record_journeys" '{evidence}' "--$mode-only"
+done
+for mode in dialog-motion panel-motion pointer-feedback; do
+    journey "window-$mode" self window_pilot "--$mode" "$build/amplefile-desktop"
+done
+for mode in file-undo file-undo-burst appearance; do
+    journey "window-$mode" self window_pilot "--$mode" "$release" "$build/amplefile-desktop" '{evidence}' 1
+done
 
 # The Rust probe runs its own D-Bus around its child. The Python walks own both
 # the display and the bus, including their existing AT-SPI startup retry.

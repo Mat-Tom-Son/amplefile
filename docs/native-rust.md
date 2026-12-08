@@ -116,7 +116,7 @@ cargo build --locked --offline -j 3 -p amplefile-desktop -p amplefile-host -p am
 cargo build --locked --offline -j 3 -p amplefile-host -p amplefile-computer \
   --example native_smoke --example private_display
 cargo build --locked --offline -j 3 --manifest-path benchmarks/native/window/Cargo.toml \
-  --target-dir target --bin profile_journey --bin record_journeys
+  --target-dir target --bin profile_journey --bin record_journeys --bin amplefile-window-pilot
 cargo build --locked --offline -j 3 --manifest-path benchmarks/native/Cargo.toml \
   --target-dir target --bin compare_contracts
 benchmarks/native/run-all-journeys.sh --list
