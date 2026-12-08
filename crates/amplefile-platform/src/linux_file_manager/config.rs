@@ -198,8 +198,6 @@ fn first_choice(value: Option<&str>) -> Option<&str> {
     value?.split(';').map(str::trim).find(|id| !id.is_empty())
 }
 
-const PICKER_OWN: &str = "# Installed by com.amplefile.desktop.rust-development\n";
-const PICKER_COPIED: &str = "# Copied by com.amplefile.desktop.rust-development\n";
 const PICKER_ADDED: &str = "# AmpleFile preview added the following FileChooser preference.\n";
 
 pub(super) struct PickerStatus {

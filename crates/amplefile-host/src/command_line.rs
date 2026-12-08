@@ -105,7 +105,12 @@ fn render_skill(command: &Path) -> Option<String> {
     } else {
         format!("'{}'", path.replace('\'', "'\"'\"'"))
     };
-    Some(SKILL.replace("{{command}}", &word))
+    Some(
+        SKILL
+            .replace("{{preview_cli}}", NATIVE_NAME)
+            .replace("{{preview_profile}}", amplefile_core::identity::PROFILE)
+            .replace("{{command}}", &word),
+    )
 }
 
 impl CommandLine {

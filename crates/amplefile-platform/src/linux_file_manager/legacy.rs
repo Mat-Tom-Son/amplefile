@@ -75,8 +75,7 @@ pub(super) fn file_manager(data: &Path, launcher: &Path) -> io::Result<bool> {
 }
 
 pub(super) fn private_file_reveal(data: &Path) -> io::Result<bool> {
-    const NAME: &str = "com.amplefile.desktop.rust-development.FileManager1";
-    const MARK: &str = "# com.amplefile.desktop.rust-development FileManager1\n";
+    use crate::identity::{LEGACY_FILE_REVEAL_BUS as NAME, LEGACY_FILE_REVEAL_MARK as MARK};
     let path = data.join(format!("dbus-1/services/{NAME}.service"));
     let Some(body) = config::regular_text(&path)? else {
         return Ok(false);

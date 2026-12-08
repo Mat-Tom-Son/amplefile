@@ -232,6 +232,4 @@ pub use appearance_device::{DeviceAppearance, device_appearance};
 pub use window_buttons::{WindowButton, WindowButtons};
 
 /// Side-by-side preview profile, command and installation identities.
-pub mod identity {
-    include!(concat!(env!("OUT_DIR"), "/product_identity.rs"));
-}
+pub use amplefile_core::identity;

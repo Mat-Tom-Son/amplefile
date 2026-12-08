@@ -1,4 +1,4 @@
-//! Build script shared by Core and Platform.
+//! Generate the preview identities exported by Core.
 use std::{env, fs, io, path::PathBuf};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -20,10 +20,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let package = field("packageName")?;
     let id = field("appId")?;
     let cli = field("cliCommand")?;
+    let protocol = field("internalProtocol")?;
     if preview["productName"] != release["productName"]
         || preview["profileName"] == release["productName"]
         || preview["packageName"] == release["packageName"]
-        || preview["appId"] == release["productionAppId"]
+        || ["productionAppId", "macSmokeAppId", "localSmokeAppId"]
+            .iter()
+            .any(|key| preview["appId"] == release[*key])
+        || release["internalProtocol"]
+            .as_str()
+            .is_some_and(|scheme| scheme.eq_ignore_ascii_case(protocol))
         || preview["cliCommand"] == release["cliCommand"]
     {
         return Err(
@@ -37,6 +43,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("PROFILE", profile),
         ("PACKAGE", package),
         ("APP_ID", id),
+        ("INTERNAL_PROTOCOL", protocol),
+        (
+            "PICKER_BUS",
+            &format!(
+                "org.freedesktop.impl.portal.desktop.{}",
+                cli.replace('-', "_")
+            ),
+        ),
+        ("PICKER_OWN", &format!("# Installed by {id}\n")),
+        ("PICKER_COPIED", &format!("# Copied by {id}\n")),
+        ("LEGACY_FILE_REVEAL_BUS", &format!("{id}.FileManager1")),
+        ("LEGACY_FILE_REVEAL_MARK", &format!("# {id} FileManager1\n")),
         ("DESKTOP_ENTRY", &format!("{id}.desktop")),
         ("CLI_COMMAND", cli),
         ("CLI_PATH", &format!("/usr/bin/{cli}")),

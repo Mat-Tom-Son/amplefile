@@ -585,15 +585,20 @@ fn execute(cli: Action) -> io::Result<Output> {
         }
         Action::Files(files) => {
             let (scope, act) = match files {
-                Files::Move { selected, to } => (
-                    selected.scope,
-                    FolderAct::Move {
-                        path: selected.path,
-                        to: to.filter(|path| !path.as_os_str().is_empty()).ok_or_else(|| {
-                            invalid("Provide --to <folder-in-connected-folder>.\nRun 'amplefile-native help' for usage.")
-                        })?,
-                    },
-                ),
+                Files::Move { selected, to } => {
+                    let to = to
+                        .filter(|path| !path.as_os_str().is_empty())
+                        .ok_or_else(|| {
+                            arguments::usage("Provide --to <folder-in-connected-folder>.")
+                        })?;
+                    (
+                        selected.scope,
+                        FolderAct::Move {
+                            path: selected.path,
+                            to,
+                        },
+                    )
+                }
                 Files::Delete(selected) => (
                     selected.scope,
                     FolderAct::Delete {
@@ -862,9 +867,7 @@ fn execute(cli: Action) -> io::Result<Output> {
                 .request_id
                 .is_some_and(|id| id.to_string() == target)
             {
-                return Err(invalid(
-                    "--id must differ from --request-id.\nRun 'amplefile-native help' for usage.",
-                ));
+                return Err(arguments::usage("--id must differ from --request-id."));
             }
             let id = receipt.get();
             Ok(Output::act(
