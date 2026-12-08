@@ -415,8 +415,9 @@ fn rank(
 ) -> io::Result<RecallResult> {
     let path = options
         .path
-        .as_ref()
-        .map(|p| relative(p))
+        .as_deref()
+        .filter(|path| !path.as_os_str().is_empty())
+        .map(relative)
         .transpose()?
         .unwrap_or("");
     if !options.files && (!options.chats || !path.is_empty()) {
