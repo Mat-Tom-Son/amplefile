@@ -204,8 +204,10 @@ try:
     open_folders="Open Folders with This Preview"
     def handler_description(expected):
         control=on(open_folders)
-        eventually(lambda:literal_eval(atspi_call(
-            control,"org.a11y.atspi.Accessible.GetDescription"))==(expected,),expected)
+        def described():
+            control.clear_cache_single()
+            return control.get_description()==expected
+        eventually(described,expected)
     handler_description("Folders open with Studio Files now.")
     press(open_folders)
     handler_description("Turning this off gives folders back to Studio Files.")
