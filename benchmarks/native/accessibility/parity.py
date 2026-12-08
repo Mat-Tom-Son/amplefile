@@ -901,7 +901,7 @@ def chooser_keys(exe, folder, scratch):
     print("Chooser list, filter, path and folder shortcuts passed through AT-SPI keyboard events")
 
 
-def caret_idle(exe, folder, scratch):
+def caret_idle(exe, folder, scratch, chooser_only=False):
     sampler = os.environ["AMPLEFILE_WINDOW_CPU_SAMPLER"]
 
     def sample(phase, child, entry, frame, tag):
@@ -928,16 +928,17 @@ def caret_idle(exe, folder, scratch):
         ))
         print(json.dumps({"scenario": phase, "desktop": exe, **observation}), flush=True)
 
-    tag = f"caret-window-{os.getpid()}"
-    os.environ["AMPLEFILE_WINDOW_TRIAL"] = tag
-    with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")) as app:
-        try:
-            focus_window("AmpleFile", (1100, 740))
-            activate(named("Search", "button"))
-            search = named(f"Search {folder.name}", "entry")
-            sample("File window Search", app, search, named(f"{folder.name} — AmpleFile", "frame"), tag)
-        finally:
-            subprocess.run([exe, "--quit"], timeout=8, check=False)
+    if not chooser_only:
+        tag = f"caret-window-{os.getpid()}"
+        os.environ["AMPLEFILE_WINDOW_TRIAL"] = tag
+        with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")) as app:
+            try:
+                focus_window("AmpleFile", (1100, 740))
+                activate(named("Search", "button"))
+                search = named(f"Search {folder.name}", "entry")
+                sample("File window Search", app, search, named(f"{folder.name} — AmpleFile", "frame"), tag)
+            finally:
+                subprocess.run([exe, "--quit"], timeout=8, check=False)
 
     tag = f"caret-picker-{os.getpid()}"
     os.environ["AMPLEFILE_WINDOW_TRIAL"] = tag
@@ -1015,8 +1016,8 @@ def isolated(mode, exe):
                         dialogs(exe, folder, scratch)
                     elif mode == "chooser-keys":
                         chooser_keys(exe, folder, scratch)
-                    elif mode == "caret-idle":
-                        caret_idle(exe, folder, scratch)
+                    elif mode in ("caret-idle", "caret-idle-chooser"):
+                        caret_idle(exe, folder, scratch, chooser_only=mode == "caret-idle-chooser")
                     else:
                         raise ValueError(mode)
                 except Exception:

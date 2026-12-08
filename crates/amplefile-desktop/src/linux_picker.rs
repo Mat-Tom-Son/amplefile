@@ -93,6 +93,7 @@ struct Dialog {
     sort: Sort,
     descending: bool,
     scroll: UniformListScrollHandle,
+    sections: view::Sections,
     sidebar_scroll: ScrollHandle,
     filter: usize,
     choices: Vec<String>,
@@ -116,8 +117,12 @@ impl Dialog {
         let name = cx.new(|cx| InputState::new(w, cx).default_value(request.name.clone()));
         let location =
             cx.new(|cx| InputState::new(w, cx).default_value(request.folder.display().to_string()));
-        cx.observe_self(|this, _| this.accessibility.invalidate())
-            .detach();
+        let sections = view::Sections::new(cx);
+        cx.observe_self(|this, cx| {
+            this.accessibility.invalidate();
+            this.sections.invalidate(cx);
+        })
+        .detach();
         cx.subscribe_in(&location, w, |this, _, event, w, cx| match event {
             InputEvent::PressEnter { .. } => this.navigate(
                 PathBuf::from(this.location.read(cx).value().as_str()),
@@ -188,6 +193,7 @@ impl Dialog {
             sort: Sort::Name,
             descending: false,
             scroll: Default::default(),
+            sections,
             sidebar_scroll: ScrollHandle::new(),
             hidden: false,
             name,

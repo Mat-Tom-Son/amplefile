@@ -30,6 +30,14 @@ pub(crate) struct Updates {
 }
 
 impl Updates {
+    fn window_changed(&self, w: &Window) -> bool {
+        #[cfg(target_os = "linux")]
+        if self.window_bounds != accessibility::x11_bounds(w) {
+            return true;
+        }
+        self.window_active != Some(w.is_window_active())
+    }
+
     fn changed_tree(&mut self, tree: TreeUpdate) -> Option<TreeUpdate> {
         if self.previous.as_ref() == Some(&tree) {
             return None;
@@ -430,6 +438,14 @@ pub(crate) struct SurfaceLayout {
     pub(crate) listing_scroll: gpui::Point<Pixels>,
 }
 
+pub(crate) struct SurfacePaint(Option<SurfaceState>);
+
+impl SurfacePaint {
+    pub(crate) fn collects_nodes(&self) -> bool {
+        self.0.is_some()
+    }
+}
+
 impl Surface {
     pub(crate) fn new<V: 'static>(title: String, w: &Window, cx: &mut Context<V>) -> Rc<Self> {
         let (adapter, events) = accessibility::platform(w);
@@ -489,31 +505,44 @@ impl Surface {
         self.revision.set(self.revision.get().wrapping_add(1));
     }
 
+    pub(crate) fn paint_plan(&self, w: &Window, cx: &App, layout: SurfaceLayout) -> SurfacePaint {
+        if !self.listening.get() {
+            return SurfacePaint(None);
+        }
+        let state = SurfaceState {
+            revision: self.revision.get(),
+            focus: w.focused(cx),
+            scale: w.scale_factor(),
+            text_size: crate::appearance::text_size(),
+            viewport: w.viewport_size(),
+            layout,
+        };
+        let changed = self.captured.borrow().as_ref() != Some(&state);
+        SurfacePaint(changed.then_some(state))
+    }
+
     pub(crate) fn wrap(
         self: &Rc<Self>,
         body: impl IntoElement,
-        layout: impl Fn() -> SurfaceLayout + 'static,
+        plan: SurfacePaint,
     ) -> impl IntoElement {
         let this = self.clone();
+        let plan = RefCell::new(plan.0);
         WindowElement::new(body, move |body, w, cx| {
             if !this.listening.get() {
                 body.paint(w, cx);
                 return;
             }
-            let snapshot = SurfaceState {
-                revision: this.revision.get(),
-                focus: w.focused(cx),
-                scale: w.scale_factor(),
-                text_size: crate::appearance::text_size(),
-                viewport: w.viewport_size(),
-                layout: layout(),
-            };
-            let capture = this.captured.borrow().as_ref() != Some(&snapshot);
-            if capture {
+            let snapshot = plan.borrow_mut().take();
+            let capture = snapshot.is_some();
+            if let Some(snapshot) = snapshot {
                 *this.captured.borrow_mut() = Some(snapshot);
                 Frame::begin(w);
             }
             body.paint(w, cx);
+            if !capture && !this.updates.borrow().window_changed(w) {
+                return;
+            }
             let this = this.clone();
             w.defer(cx, move |w, _| {
                 if let Some(adapter) = this.adapter.borrow_mut().as_mut() {

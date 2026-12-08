@@ -205,7 +205,7 @@ impl Dialog {
             .wrap(headings)
     }
 
-    fn files(&self, compact: bool, cx: &Context<Self>) -> impl IntoElement {
+    fn files(&self, compact: bool, cx: &Context<Self>) -> impl IntoElement + use<> {
         let items = uniform_list(
             "picker-files",
             self.entries.len(),
@@ -630,9 +630,72 @@ fn column(element: gpui::Div, sort: Sort) -> gpui::Div {
     }
 }
 
-impl Render for Dialog {
+pub(super) struct Sections {
+    sidebar: gpui::Entity<Section>,
+    header: gpui::Entity<Section>,
+    files: gpui::Entity<Section>,
+}
+
+impl Sections {
+    pub(super) fn new(cx: &mut Context<Dialog>) -> Self {
+        let owner = cx.weak_entity();
+        Self {
+            sidebar: cx.new(|_| Section(owner.clone(), Part::Sidebar)),
+            header: cx.new(|_| Section(owner.clone(), Part::Header)),
+            files: cx.new(|_| Section(owner, Part::Files)),
+        }
+    }
+
+    pub(super) fn invalidate(&self, cx: &mut gpui::App) {
+        for section in [&self.sidebar, &self.header, &self.files] {
+            cx.notify(section.entity_id());
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Part {
+    Sidebar,
+    Header,
+    Files,
+}
+
+struct Section(gpui::WeakEntity<Dialog>, Part);
+
+impl Render for Section {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let compact = w.viewport_size().width < px(620.);
+        self.0
+            .update(cx, |dialog, cx| match self.1 {
+                Part::Sidebar => dialog.sidebar(cx).into_any_element(),
+                Part::Header => dialog.input_header(cx).into_any_element(),
+                Part::Files => dialog.files(compact, cx).into_any_element(),
+            })
+            .unwrap_or_else(|_| div().into_any_element())
+    }
+}
+
+impl Render for Dialog {
+    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let plan = self.accessibility.paint_plan(
+            w,
+            cx,
+            semantics::SurfaceLayout {
+                dropdown_revision: self.dropdowns.revision(),
+                sidebar_scroll: self.sidebar_scroll.offset(),
+                listing_scroll: self.scroll.0.borrow().base_handle.offset(),
+            },
+        );
+        // A fresh accessibility snapshot needs every section to paint. Between
+        // model changes, GPUI can reuse the sections outside the blinking input.
+        let section = |entity: &gpui::Entity<Section>, mut layout: gpui::Div| {
+            let view = gpui::AnyView::from(entity.clone());
+            if plan.collects_nodes() {
+                view
+            } else {
+                view.cached(layout.style().clone())
+            }
+        };
         let body = div()
             .size_full()
             .flex()
@@ -643,7 +706,10 @@ impl Render for Dialog {
             .text_color(rgb(Color::Text))
             .font_family(appearance::interface_family())
             .text_size(px(appearance::text_size()))
-            .child(self.sidebar(cx))
+            .child(section(
+                &self.sections.sidebar,
+                div().w(px(179.)).h_full().flex_shrink_0(),
+            ))
             .child(
                 div()
                     .flex_1()
@@ -651,8 +717,14 @@ impl Render for Dialog {
                     .h_full()
                     .flex()
                     .flex_col()
-                    .child(self.input_header(cx))
-                    .child(self.files(compact, cx))
+                    .child(section(
+                        &self.sections.header,
+                        div().h(px(56.)).w_full().flex_shrink_0(),
+                    ))
+                    .child(section(
+                        &self.sections.files,
+                        div().flex_1().min_h_0().w_full(),
+                    ))
                     .child(self.footer(cx)),
             )
             .children(
@@ -661,14 +733,6 @@ impl Render for Dialog {
                     .and_then(|p| p.file_name()?.to_str())
                     .map(|name| self.replace_confirmation(name, cx)),
             );
-        let sidebar = self.sidebar_scroll.clone();
-        let listing = self.scroll.clone();
-        let dropdowns = self.dropdowns.clone();
-        self.accessibility
-            .wrap(body, move || semantics::SurfaceLayout {
-                dropdown_revision: dropdowns.revision(),
-                sidebar_scroll: sidebar.offset(),
-                listing_scroll: listing.0.borrow().base_handle.offset(),
-            })
+        self.accessibility.wrap(body, plan)
     }
 }

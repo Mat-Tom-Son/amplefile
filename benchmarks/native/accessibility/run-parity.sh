@@ -33,6 +33,6 @@ case "$mode" in
             walk "$journey"
         done
         ;;
-    window|dialogs|chooser|chooser-keys|caret-idle) walk "$mode" ;;
+    window|dialogs|chooser|chooser-keys|caret-idle|caret-idle-chooser) walk "$mode" ;;
     *) echo "Unknown accessibility journey: $mode" >&2; exit 2 ;;
 esac
