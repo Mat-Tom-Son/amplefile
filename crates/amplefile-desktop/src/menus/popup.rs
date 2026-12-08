@@ -73,6 +73,11 @@ impl PopupMenuItem {
         self
     }
 
+    pub(crate) fn action(mut self, command: Box<dyn Action>) -> Self {
+        self.command = Some(command);
+        self
+    }
+
     pub(crate) fn content<E: IntoElement>(
         mut self,
         render: impl Fn(&mut Window, &mut App) -> E + 'static,
@@ -195,9 +200,16 @@ impl PopupMenu {
     }
 
     pub(crate) fn command(self, label: impl Into<SharedString>, command: Box<dyn Action>) -> Self {
-        let mut item = PopupMenuItem::new(label);
-        item.command = Some(command);
-        self.entry(item)
+        self.entry(PopupMenuItem::new(label).action(command))
+    }
+
+    pub(crate) fn toggle(
+        self,
+        label: &'static str,
+        command: Box<dyn Action>,
+        checked: bool,
+    ) -> Self {
+        self.entry(PopupMenuItem::new(label).checked(checked).action(command))
     }
 
     pub(crate) fn label(mut self, label: impl Into<SharedString>) -> Self {

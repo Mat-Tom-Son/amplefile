@@ -1767,6 +1767,80 @@ fn window_search_settings_write_the_released_marker_and_resume_its_index() -> io
 
 #[test]
 #[cfg(target_os = "linux")]
+fn grouping_siblings_is_one_receipted_change_with_undo_and_redo() -> io::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let home = tmp.path().join("home");
+    let state = tmp.path().join("state");
+    let plain = home.join("standard");
+    let connected = home.join("connected");
+    for path in [&plain, &connected] {
+        fs::create_dir_all(path.join("Subfolder"))?;
+        fs::write(path.join("first.txt"), "first")?;
+        fs::write(path.join("Subfolder/second.txt"), "second")?;
+    }
+    let (_engine, win, _) = start(&state, &home, &home.join("xdg"))?;
+    win.register(Uuid::new_v4(), &connected, Surface::MainWindow)?;
+    let reverse = |result: &Value| {
+        let token = result["fileUndo"]["token"]
+            .as_str()
+            .unwrap_or_else(|| panic!("Missing inverse: {result}"));
+        win.window_action(WindowAction::ReverseFileChange {
+            token: Uuid::parse_str(token).unwrap(),
+        })
+    };
+    for parent in [&plain, &connected] {
+        let paths = vec![parent.join("first.txt"), parent.join("Subfolder")];
+        let request = WindowAction::NewFolderWithSelection {
+            paths: paths.clone(),
+        };
+        let group = parent.join("New Folder With Items");
+        assert!(
+            win.window_action(WindowAction::NewFolderWithSelection {
+                paths: vec![paths[0].clone(), parent.join("Subfolder/second.txt")],
+            })
+            .is_err()
+        );
+        assert!(!group.exists());
+        fs::create_dir(&group)?;
+        assert!(win.window_action(request.clone()).is_err());
+        assert!(paths.iter().all(|path| path.exists()));
+        fs::remove_dir(&group)?;
+        let id = Uuid::new_v4();
+        let created = win.window_action_with_id(id, request.clone())?;
+        assert_eq!(created["receiptId"], serde_json::json!(id));
+        assert_eq!(created["path"], serde_json::json!(group));
+        assert_eq!(created["moves"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            win.window_action_with_id(id, request).unwrap_err().kind(),
+            io::ErrorKind::AlreadyExists
+        );
+        assert!(paths.iter().all(|path| !path.exists()));
+        assert_eq!(fs::read_to_string(group.join("first.txt"))?, "first");
+        assert_eq!(
+            fs::read_to_string(group.join("Subfolder/second.txt"))?,
+            "second"
+        );
+        let undone = reverse(&created)?;
+        assert!(!group.exists());
+        assert_eq!(fs::read_to_string(paths[0].as_path())?, "first");
+        assert_eq!(fs::read_to_string(paths[1].join("second.txt"))?, "second");
+        let redone = reverse(&undone)?;
+        assert!(paths.iter().all(|path| !path.exists()));
+        assert_eq!(
+            fs::read_to_string(group.join("Subfolder/second.txt"))?,
+            "second"
+        );
+        fs::write(group.join("later.txt"), "keep")?;
+        let partial = reverse(&redone)?;
+        assert_eq!(partial["partial"], true);
+        assert_eq!(fs::read_to_string(group.join("later.txt"))?, "keep");
+        assert_eq!(fs::read_to_string(paths[0].as_path())?, "first");
+    }
+    Ok(())
+}
+
+#[test]
+#[cfg(target_os = "linux")]
 fn window_undo_redo_preserves_exact_plain_and_connected_items() -> io::Result<()> {
     use std::os::unix::fs::symlink;
     let tmp = tempfile::tempdir()?;
@@ -2167,6 +2241,24 @@ done
     let worker = start_worker()?;
     assert_busy(restore().unwrap_err());
     assert_busy(act(&cli, folder_id, FolderAct::UnregisterFolder).unwrap_err());
+    let checkpoints = amplefile_core::list_checkpoints(&state, &folder)?.len();
+    assert_busy(
+        window
+            .window_action(WindowAction::NewFolderWithSelection {
+                paths: vec![file.clone()],
+            })
+            .unwrap_err(),
+    );
+    assert_eq!(
+        amplefile_core::list_checkpoints(&state, &folder)?.len(),
+        checkpoints
+    );
+    assert_eq!(
+        fs::symlink_metadata(folder.join("New Folder With Items"))
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::NotFound
+    );
     assert_eq!(window.get(worker)?.status, TurnStatus::Running);
     let recovered = cli.management(
         Uuid::new_v4(),

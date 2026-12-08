@@ -89,10 +89,12 @@ mod window_titlebar;
 
 use amplefile_core::{ConnectedFolder, FileEntry, state_root};
 use gpui::{
-    App, Application, Bounds, Context, Entity, FocusHandle, Focusable, KeyBinding, Menu, MenuItem,
+    App, Application, Bounds, Context, Entity, FocusHandle, Focusable, KeyBinding,
     PathPromptOptions, ScrollStrategy, TitlebarOptions, UniformListScrollHandle, Window,
     WindowBounds, WindowOptions, actions, prelude::*, px, size,
 };
+#[cfg(not(target_os = "linux"))]
+use gpui::{Menu, MenuItem};
 use gpui_component::Root;
 use std::{
     collections::{BTreeSet, HashMap},
@@ -183,6 +185,7 @@ struct FileManager {
     item_info: item_info::SelectedInfo,
     inspector_focus: [FocusHandle; 2],
     hidden: bool,
+    type_select: views::TypeSelect,
     mode: ViewMode,
     sort: Sort,
     descending: bool,
@@ -269,6 +272,7 @@ impl FileManager {
             item_info: Default::default(),
             inspector_focus: std::array::from_fn(|_| cx.focus_handle()),
             hidden: false,
+            type_select: Default::default(),
             mode: ViewMode::List,
             sort: Sort::Name,
             descending: false,
@@ -320,16 +324,27 @@ impl FileManager {
         view
     }
 
-    fn replace_folders(&mut self, folders: Vec<ConnectedFolder>) {
-        self.entry_icons.set_membership(&folders);
-        self.sidebar_tree = sidebar::FolderTree::new(&folders);
-        let parents: BTreeSet<_> = self
-            .sidebar_tree
-            .parent_indices()
-            .filter_map(|index| folders.get(index))
-            .map(|folder| &folder.id)
-            .collect();
-        self.sidebar_focus.retain(|id, _| parents.contains(id));
+    fn replace_folders(&mut self, folders: Vec<ConnectedFolder>, cx: &mut Context<Self>) {
+        let same_tree = self.folders.len() == folders.len()
+            && self.folders.iter().zip(&folders).all(|(before, after)| {
+                before.id == after.id && before.root == after.root && before.name == after.name
+            });
+        if !same_tree {
+            self.entry_icons.set_membership(&folders);
+            self.sidebar_tree = sidebar::FolderTree::new(&folders);
+            self.sidebar_focus = self
+                .sidebar_tree
+                .parent_indices()
+                .map(|index| {
+                    let id = &folders[index].id;
+                    let focus = self
+                        .sidebar_focus
+                        .remove(id)
+                        .unwrap_or_else(|| cx.focus_handle());
+                    (id.clone(), focus)
+                })
+                .collect();
+        }
         self.folders = folders;
     }
 
@@ -389,6 +404,12 @@ impl FileManager {
                     Ok(snapshot) => {
                         let previous = this.folder.as_ref().map(|f| &f.id);
                         if previous != snapshot.folder.as_ref().map(|f| &f.id) {
+                            #[cfg(target_os = "linux")]
+                            if this.front_tab
+                                && let Some(folder) = &snapshot.folder
+                            {
+                                application_menu::record_recent(folder, cx);
+                            }
                             this.stash_draft(cx);
                             this.chat.reset(window, cx);
                         }
@@ -398,7 +419,7 @@ impl FileManager {
                             window.set_window_title(&format!("{} — AmpleFile", this.place_name()));
                         }
                         this.read_smart_search(cx);
-                        this.replace_folders(snapshot.folders);
+                        this.replace_folders(snapshot.folders, cx);
                         this.reveal_sidebar_parents(cx);
                         this.refresh_worker_registry(window, cx);
                         this.read_sidebar_chats(false, cx);
@@ -453,7 +474,9 @@ impl FileManager {
                         {
                             if let Some(saved) = this.chat_for_folder.get(&folder.id).cloned() {
                                 this.restore_chat(saved, window, cx);
-                                this.focus.focus(window);
+                                if this.front_tab {
+                                    this.focus.focus(window);
+                                }
                             } else {
                                 this.restore_folder_composer(window, cx);
                             }
@@ -488,17 +511,20 @@ impl FileManager {
         self.search.close(window, cx);
         self.sidebar_location = None;
         self.stash_draft(cx);
-        window.set_window_title(&format!(
-            "{} — AmpleFile",
-            if let Some(place) = self.special {
-                place.name().into()
-            } else {
-                places::folder_name(&path)
-            }
-        ));
+        if self.front_tab {
+            window.set_window_title(&format!(
+                "{} — AmpleFile",
+                if let Some(place) = self.special {
+                    place.name().into()
+                } else {
+                    places::folder_name(&path)
+                }
+            ));
+            self.clear_name(window, cx);
+            self.focus.focus(window);
+        }
         self.operation_notice = None;
         self.path = path;
-        self.clear_name(window, cx);
         cx.emit(tabs::TabEvent::Navigated);
         self.folder = None;
         self.entries.clear();
@@ -507,9 +533,9 @@ impl FileManager {
         self.selected.clear();
         self.cursor = None;
         self.anchor = None;
+        self.type_select = Default::default();
         self.scroll = Default::default();
         self.chat.reset(window, cx);
-        self.focus.focus(window);
         self.load(window, cx);
     }
     fn pick(&mut self, connect: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -640,14 +666,22 @@ impl FileManager {
             self.select_trash(next, extend, false, window, cx);
             return;
         }
+        self.step_entries(delta * self.columns(window) as isize, extend, window, cx);
+    }
+    fn step_entries(
+        &mut self,
+        delta: isize,
+        extend: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.entries.is_empty() {
             return;
         }
-        let step = delta * self.columns(window) as isize;
-        let next = self
-            .cursor
-            .map_or(0, |i| i.saturating_add_signed(step))
-            .min(self.entries.len() - 1);
+        let last = self.entries.len() - 1;
+        let next = self.cursor.map_or(if delta < 0 { last } else { 0 }, |i| {
+            i.saturating_add_signed(delta).min(last)
+        });
         self.select(next, extend, false, window, cx)
     }
     fn open_entry(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -864,12 +898,11 @@ fn main() {
             KeyBinding::new(&format!("{cmd}-f"), search::FindFiles, None),
             KeyBinding::new("escape", search::CloseSearch, Some("SearchFiles")),
             KeyBinding::new("down", search::NextMatch, Some("SearchFiles > Input")),
+            KeyBinding::new("up", search::PreviousMatch, Some("SearchFiles > Input")),
             KeyBinding::new("enter", search::OpenMatch, Some("SearchFiles > Input")),
-            KeyBinding::new(
-                "enter",
-                search::OpenMatch,
-                Some("SearchFiles > SearchResult"),
-            ),
+            KeyBinding::new("down", search::NextMatch, Some("SearchFiles")),
+            KeyBinding::new("up", search::PreviousMatch, Some("SearchFiles")),
+            KeyBinding::new("enter", search::OpenMatch, Some("SearchFiles")),
             KeyBinding::new(&format!("{cmd}-q"), Quit, None),
             KeyBinding::new("alt-left", Back, None),
             KeyBinding::new("alt-right", Forward, None),
@@ -906,7 +939,7 @@ fn main() {
             KeyBinding::new(&format!("{cmd}-,"), settings::OpenSettings, None),
         ]);
         #[cfg(target_os = "linux")]
-        application_menu::bind(cx);
+        application_menu::bind(&state, cx);
         #[cfg(not(target_os = "linux"))]
         cx.set_menus(vec![
             Menu {

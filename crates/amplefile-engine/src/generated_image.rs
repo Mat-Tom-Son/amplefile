@@ -708,11 +708,17 @@ impl crate::Engine {
             )?;
         }
         self.update(r.request.id, true, |turn| {
+            let step_id = activity_id(id);
+            if let Some(step) = turn.tools.iter_mut().find(|step| step.id == step_id) {
+                step.image = Some(image.clone());
+                step.status = "succeeded".into();
+                return;
+            }
             if turn.tools.len() >= 128 {
                 turn.tools.remove(0);
             }
             turn.tools.push(crate::ToolActivity {
-                id: format!("picture-{id}"),
+                id: step_id,
                 name: "generate_image".into(),
                 status: "succeeded".into(),
                 image: Some(image.clone()),
@@ -733,6 +739,10 @@ impl crate::Engine {
         crate::lock(&self.inner.state).active.get(&task)
             .map(|turn| turn.cancelled.clone()).ok_or_else(crate::requests::missing)
     }
+}
+
+pub(super) fn activity_id(id: Uuid) -> String {
+    format!("picture-{id}")
 }
 
 #[cfg(target_os = "linux")]

@@ -327,8 +327,16 @@ impl FileManager {
             && self.special.is_none()
             && !self.selected.is_empty()
         {
+            let entries = if self.selected.len() == 1 {
+                self.cursor
+                    .and_then(|index| self.entries.get(index))
+                    .filter(|entry| self.selected.contains(&entry.path))
+                    .map_or(self.entries.as_slice(), std::slice::from_ref)
+            } else {
+                self.entries.as_slice()
+            };
             self.item_info.selection_refs.extend(
-                self.entries
+                entries
                     .iter()
                     .filter(|e| {
                         self.selected.contains(&e.path)

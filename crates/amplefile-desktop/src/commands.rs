@@ -92,7 +92,7 @@ impl FileManager {
         }))
         .on_action(cx.listener(|this, _: &Terminal, w, cx| {
             if this.special.is_none() {
-                this.place_action(PlaceAction::Terminal, this.selected_path(), w, cx)
+                this.terminal_here(this.path.clone(), w, cx)
             }
         }))
         .on_action(cx.listener(|this, _: &CopyPath, w, cx| {

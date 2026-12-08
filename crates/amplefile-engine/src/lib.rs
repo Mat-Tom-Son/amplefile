@@ -53,6 +53,7 @@ pub use collaboration::QuestionInput;
 mod copy_chat;
 mod interactions;
 mod job_output;
+mod job_tool_reply;
 mod jobs;
 mod operations;
 mod overview;
@@ -219,6 +220,7 @@ struct ActiveTurn {
     harness_token: String,
     tool_calls: harness_tool::Calls,
     background: background_wait::Work,
+    runtime_mode: &'static str,
     record: TurnRecord,
     cancelled: Arc<AtomicBool>,
     asking: bool,
@@ -627,6 +629,11 @@ impl Engine {
         state.active.insert(
             record.request.id,
             ActiveTurn {
+                runtime_mode: if record.request.harness == Harness::ClaudeCode {
+                    "default"
+                } else {
+                    "full-access"
+                },
                 harness_token: format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple()),
                 tool_calls: Default::default(),
                 background: Default::default(),

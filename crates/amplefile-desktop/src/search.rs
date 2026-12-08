@@ -6,9 +6,11 @@ use crate::semantics::{self, Description};
 use crate::views::{ACTIVE, BLUE, CONTROL, MUTED, button, caption, column, glyph, icon, row};
 use accesskit::{Live, Role};
 use amplefile_core::{SearchOptions, SearchPage};
-use gpui::{Div, FontWeight, SharedString, div, uniform_list};
-use gpui_component::input::{Input, InputEvent, InputState};
+use gpui::{Div, FontWeight, SharedString, Task, div, uniform_list};
+use gpui_component::input::{Enter, Escape, Input, InputEvent, InputState, MoveDown, MoveUp};
 use std::{collections::VecDeque, io, time::Duration};
+
+const RESULTS_PER_RUN: usize = 10_000;
 
 #[derive(
     Clone, Copy, Debug, Default, Hash, PartialEq, Eq, serde::Deserialize, serde::Serialize,
@@ -122,7 +124,6 @@ enum SearchTarget {
     Connected {
         folder: ConnectedFolder,
         within: Option<PathBuf>,
-        include_chats: bool,
     },
 }
 
@@ -140,7 +141,6 @@ impl SearchTarget {
                     target: Self::Connected {
                         folder: folder.clone(),
                         within: None,
-                        include_chats: false,
                     },
                     cursor: None,
                 })
@@ -150,7 +150,6 @@ impl SearchTarget {
             Self::Connected {
                 folder: folder.clone(),
                 within: path.strip_prefix(&folder.root).ok().map(Path::to_owned),
-                include_chats: true,
             }
         } else {
             Self::Plain(path.to_owned())
@@ -186,20 +185,9 @@ impl SearchRequest {
             SearchTarget::Plain(path) => {
                 amplefile_core::search_standard_folder(state, path, query, &options)
             }
-            SearchTarget::Connected {
-                folder,
-                within,
-                include_chats,
-            } => {
+            SearchTarget::Connected { folder, within } => {
                 options.path.clone_from(within);
-                amplefile_core::search_connected_folder(
-                    state,
-                    folder,
-                    query,
-                    &options,
-                    true,
-                    *include_chats,
-                )
+                amplefile_core::search_connected_folder(state, folder, query, &options, true, false)
             }
         }
     }
@@ -207,7 +195,7 @@ impl SearchRequest {
 
 actions!(
     folder_search,
-    [FindFiles, CloseSearch, NextMatch, OpenMatch]
+    [FindFiles, CloseSearch, NextMatch, PreviousMatch, OpenMatch]
 );
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub enum HitTarget {
@@ -216,25 +204,50 @@ pub enum HitTarget {
     Chat { folder: String, id: String },
 }
 pub struct Hit {
+    id: u64,
     pub target: HitTarget,
     pub title: String,
     pub detail: String,
     pub folder: Option<SharedString>,
     rank: Option<(bool, f64)>,
 }
+fn next_hit_id() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+struct ChosenHit {
+    id: u64,
+    target: HitTarget,
+}
+
 pub struct FileSearch {
     pub input: Entity<InputState>,
     pub open: bool,
     pub running: bool,
     pub stopped: bool,
     pub hits: Vec<Hit>,
+    text_hits: Vec<Hit>,
     pub ranked: Vec<Hit>,
     pub(super) scope: Scope,
     pages: Pages,
-    pub chosen: Option<HitTarget>,
+    chosen: Option<ChosenHit>,
     pub scroll: gpui::UniformListScrollHandle,
+    results_focus: FocusHandle,
+    limited: bool,
     generation: u64,
+    page_work: Option<Task<()>>,
+    ranking: HashMap<String, Ranking>,
 }
+
+struct Ranking {
+    folder: ConnectedFolder,
+    within: Option<PathBuf>,
+    work: Option<Task<()>>,
+    complete: bool,
+}
+
 impl FileSearch {
     pub fn new(w: &mut Window, cx: &mut Context<FileManager>) -> Self {
         let input = cx.new(|cx| InputState::new(w, cx).placeholder("Search Names and File Text"));
@@ -250,20 +263,29 @@ impl FileSearch {
             running: false,
             stopped: false,
             hits: vec![],
+            text_hits: vec![],
             ranked: vec![],
             scope: Scope::default(),
             pages: Default::default(),
             chosen: None,
             scroll: Default::default(),
+            results_focus: cx.focus_handle(),
+            limited: false,
             generation: 0,
+            page_work: None,
+            ranking: HashMap::new(),
         }
     }
     pub fn close(&mut self, w: &mut Window, cx: &mut Context<FileManager>) {
         self.generation += 1;
+        self.page_work = None;
+        self.ranking.clear();
         self.open = false;
         self.running = false;
         self.stopped = false;
+        self.limited = false;
         self.hits.clear();
+        self.text_hits.clear();
         self.ranked.clear();
         self.pages = Default::default();
         self.chosen = None;
@@ -276,14 +298,71 @@ impl FileSearch {
     }
 
     pub(super) fn can_resume(&self) -> bool {
-        self.stopped && !self.pages.pending.is_empty()
+        self.limited
+            || (self.stopped
+                && (!self.pages.pending.is_empty()
+                    || self.ranking.values().any(|rank| !rank.complete)))
+    }
+
+    fn is_searching(&self) -> bool {
+        self.running || self.ranking.values().any(|rank| rank.work.is_some())
+    }
+
+    fn stop(&mut self) {
+        self.generation += 1;
+        self.stopped = true;
+        self.running = false;
+        self.page_work = None;
+        for rank in self.ranking.values_mut() {
+            rank.work = None;
+        }
+    }
+
+    fn ordinary_count(&self) -> usize {
+        self.hits.len() + self.text_hits.len()
+    }
+
+    fn hit(&self, index: usize) -> &Hit {
+        let Some(index) = index.checked_sub(self.ranked.len()) else {
+            return &self.ranked[index];
+        };
+        self.hits
+            .get(index)
+            .unwrap_or_else(|| &self.text_hits[index - self.hits.len()])
+    }
+
+    pub(super) fn status(&self) -> String {
+        let count = self.ordinary_count();
+        if self.running {
+            return if count == 0 {
+                "Searching…".into()
+            } else {
+                format!("Searching… {count} found")
+            };
+        }
+        let partial = self.limited || self.stopped || self.pages.partial;
+        if self.stopped && count == 0 {
+            return "Search stopped".into();
+        }
+        let shown = if partial {
+            format!("{count}+")
+        } else {
+            count.to_string()
+        };
+        if self.chosen.is_some() {
+            format!("1 of {shown} selected")
+        } else if count == 1 && !partial {
+            "1 item".into()
+        } else {
+            format!("{shown} items")
+        }
     }
 
     pub(super) fn inspected_path(&self) -> Option<(&Path, amplefile_core::EntryKind)> {
         if !self.open {
             return None;
         }
-        match self.chosen.as_ref()? {
+        match &self.chosen.as_ref()?.target {
             HitTarget::File(path) => Some((path, amplefile_core::EntryKind::File)),
             HitTarget::Folder(path) => Some((path, amplefile_core::EntryKind::Folder)),
             HitTarget::Chat { .. } => None,
@@ -301,11 +380,11 @@ impl FileManager {
                 Input::new(&self.search.input).w_full(),
             )),
         );
-        if self.search.running {
+        if self.search.is_searching() {
             controls = controls.child(Description::new("stop-search", Role::Button, "Stop").press(
                 text_button("search-stop", "Stop"),
                 cx.listener(|this, _, _, cx| {
-                    this.search.stopped = true;
+                    this.search.stop();
                     cx.notify();
                 }),
             ));
@@ -325,39 +404,58 @@ impl FileManager {
         );
         let mut body = column()
             .key_context("SearchFiles")
-            .on_action(cx.listener(|s, _: &NextMatch, _, cx| {
-                s.choose_search_result(cx);
+            .capture_action(cx.listener(|s, _: &MoveDown, w, cx| {
+                s.choose_search_result(true, w, cx);
+                cx.stop_propagation();
+            }))
+            .capture_action(cx.listener(|s, _: &MoveUp, w, cx| {
+                s.choose_search_result(false, w, cx);
+                cx.stop_propagation();
+            }))
+            .capture_action(cx.listener(|s, enter: &Enter, w, cx| {
+                if !enter.secondary {
+                    s.open_chosen_hit(w, cx);
+                    cx.stop_propagation();
+                }
+            }))
+            .capture_action(cx.listener(|s, _: &Escape, w, cx| {
+                s.toggle_search(w, cx);
+                cx.stop_propagation();
+            }))
+            .on_action(cx.listener(|s, _: &NextMatch, w, cx| {
+                s.choose_search_result(true, w, cx);
+                cx.stop_propagation();
+            }))
+            .on_action(cx.listener(|s, _: &PreviousMatch, w, cx| {
+                s.choose_search_result(false, w, cx);
                 cx.stop_propagation();
             }))
             .on_action(cx.listener(|s, _: &OpenMatch, w, cx| {
-                if let Some(target) = s.search.chosen.clone() {
-                    s.open_search_result(target, w, cx);
-                    cx.stop_propagation();
-                }
+                s.open_chosen_hit(w, cx);
+                cx.stop_propagation();
             }))
             .flex_1()
             .min_h_0()
             .child(controls)
-            .child(self.search_scope_bar(cx));
-        if self.search.pages.error.is_some()
-            || !self.search.input.read(cx).value().trim().is_empty()
-        {
-            let text = self.search.pages.error.clone().unwrap_or_else(|| {
-                format!(
-                    "{}{}",
-                    {
-                        let count = self.search.ranked.len() + self.search.hits.len();
-                        format!("{count} {}", if count == 1 { "match" } else { "matches" })
-                    },
-                    if self.search.running {
-                        " · Searching…"
-                    } else if self.search.stopped {
-                        " · Stopped"
-                    } else {
-                        ""
-                    }
-                )
+            .when(self.special != Some(SpecialPlace::Recents), |body| {
+                body.child(self.search_scope_bar(cx))
             });
+        let query = self.search.input.read(cx).value();
+        let empty = !query.trim().is_empty()
+            && self.search.ordinary_count() == 0
+            && !self.search.is_searching()
+            && !self.search.can_resume()
+            && !self.search.pages.partial;
+        let message = self.search.pages.error.clone().or_else(|| {
+            empty.then(|| {
+                if self.special == Some(SpecialPlace::Recents) {
+                    format!("No recent files match “{}”", query.trim())
+                } else {
+                    format!("No names or text match “{}”", query.trim())
+                }
+            })
+        });
+        if let Some(text) = message {
             let error = self.search.pages.error.is_some();
             body = body.child(
                 Description::new(
@@ -373,122 +471,154 @@ impl FileManager {
         }
         body = body.child(
             Description::new("search-results", Role::ListBox, "Search results").wrap(
-                uniform_list(
-                    "match-list",
-                    self.search.ranked_header_rows()
-                        + self.search.ranked.len()
-                        + self.search.hits.len(),
-                    cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
-                        range
-                            .map(|row_index| {
-                                let Some(i) =
-                                    row_index.checked_sub(this.search.ranked_header_rows())
-                                else {
-                                    return row()
-                                        .h(px(44.))
-                                        .px(px(12.))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .child("Best Matches")
-                                        .into_any_element();
-                                };
-                                let hit = this.search.ranked.get(i).unwrap_or_else(|| {
-                                    &this.search.hits[i - this.search.ranked.len()]
-                                });
-                                let target = hit.target.clone();
-                                let dir = matches!(target, HitTarget::Folder(_));
-                                let chat = matches!(target, HitTarget::Chat { .. });
-                                let menu_target = match &target {
-                                    HitTarget::Folder(path) | HitTarget::File(path) => {
-                                        Some(path.clone())
-                                    }
-                                    HitTarget::Chat { .. } => None,
-                                };
-                                let view = cx.weak_entity();
-                                let generation = this.search.generation;
-                                let active = this.search.chosen.as_ref() == Some(&target);
-                                let open_target = target.clone();
-                                let row = row()
-                                    .id(("hit", i))
-                                    .key_context("SearchResult")
-                                    .on_action(cx.listener(move |this, _: &OpenMatch, w, cx| {
-                                        if this.search.open && this.search.generation == generation
-                                        {
-                                            this.open_search_result(open_target.clone(), w, cx);
-                                        }
-                                        cx.stop_propagation();
-                                    }))
-                                    .h(px(44.))
-                                    .gap(px(9.))
-                                    .px(px(12.))
-                                    .when(i % 2 == 1, |d| d.bg(rgb(CONTROL)))
-                                    .when(active, |d| {
-                                        d.bg(gpui::rgb(crate::appearance::selection_color(true)))
-                                            .text_color(gpui::rgb(
-                                                crate::appearance::selection_text(),
+                column()
+                    .flex_1()
+                    .min_h_0()
+                    .track_focus(&self.search.results_focus)
+                    .child(
+                        uniform_list(
+                            "match-list",
+                            self.search.ranked_header_rows()
+                                + self.search.ranked.len()
+                                + self.search.ordinary_count(),
+                            cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
+                                range
+                                    .map(|row_index| {
+                                        let Some(i) =
+                                            row_index.checked_sub(this.search.ranked_header_rows())
+                                        else {
+                                            return row()
+                                                .h(px(44.))
+                                                .px(px(12.))
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .child("Best Matches")
+                                                .into_any_element();
+                                        };
+                                        let hit = this.search.hit(i);
+                                        let hit_id = hit.id;
+                                        let target = hit.target.clone();
+                                        let dir = matches!(target, HitTarget::Folder(_));
+                                        let chat = matches!(target, HitTarget::Chat { .. });
+                                        let menu_target = match &target {
+                                            HitTarget::Folder(path) | HitTarget::File(path) => {
+                                                Some(path.clone())
+                                            }
+                                            HitTarget::Chat { .. } => None,
+                                        };
+                                        let view = cx.weak_entity();
+                                        let generation = this.search.generation;
+                                        let active = this
+                                            .search
+                                            .chosen
+                                            .as_ref()
+                                            .is_some_and(|hit| hit.id == hit_id);
+                                        let open_target = target.clone();
+                                        let row = row()
+                                            .id(("hit", i))
+                                            .key_context("SearchResult")
+                                            .on_action(cx.listener(
+                                                move |this, _: &OpenMatch, w, cx| {
+                                                    if this.search.open
+                                                        && this.search.generation == generation
+                                                    {
+                                                        this.open_search_result(
+                                                            open_target.clone(),
+                                                            w,
+                                                            cx,
+                                                        );
+                                                    }
+                                                    cx.stop_propagation();
+                                                },
                                             ))
-                                    })
-                                    .control_feedback()
-                                    .when(!chat, |d| d.child(glyph(dir, false, 18.)))
-                                    .when(chat, |d| d.child(icon("chat", 18., BLUE)))
-                                    .child(
-                                        column()
-                                            .min_w_0()
-                                            .child(div().truncate().child(hit.title.clone()))
-                                            .child(caption(hit.detail.clone()).truncate()),
-                                    )
-                                    .when_some(hit.folder.clone(), |row, folder| {
-                                        row.child(
-                                            caption(folder).ml_auto().max_w(px(180.)).truncate(),
-                                        )
-                                    });
-                                let row = Description::new(
-                                    (
-                                        "search-hit",
-                                        crate::accessibility::id((
-                                            generation, &target, &hit.title, i,
-                                        ))
-                                        .0,
-                                    ),
-                                    Role::ListBoxOption,
-                                    hit.title.clone(),
-                                )
-                                .properties(|node| {
-                                    node.set_selected(active);
-                                    node.set_description(hit.detail.clone());
-                                })
-                                .press(
-                                    row,
-                                    cx.listener(move |this, event: &gpui::ClickEvent, w, cx| {
-                                        if this.search.generation != generation || !this.search.open
-                                        {
-                                            return;
-                                        }
-                                        if event.click_count() > 1 || chat {
-                                            this.open_search_result(target.clone(), w, cx);
-                                        } else {
-                                            this.select_search_result(target.clone(), cx);
-                                        }
-                                    }),
-                                );
-                                match menu_target {
-                                    Some(path) => row
-                                        .context_menu(("search-context-menu", i), move |m, _, _| {
-                                            super::commands::place_menu(
-                                                m,
-                                                view.clone(),
-                                                path.clone(),
-                                                dir,
+                                            .h(px(44.))
+                                            .gap(px(9.))
+                                            .px(px(12.))
+                                            .when(i % 2 == 1, |d| d.bg(rgb(CONTROL)))
+                                            .when(active, |d| {
+                                                d.bg(gpui::rgb(crate::appearance::selection_color(
+                                                    true,
+                                                )))
+                                                .text_color(gpui::rgb(
+                                                    crate::appearance::selection_text(),
+                                                ))
+                                            })
+                                            .control_feedback()
+                                            .when(!chat, |d| d.child(glyph(dir, false, 18.)))
+                                            .when(chat, |d| d.child(icon("chat", 18., BLUE)))
+                                            .child(
+                                                column()
+                                                    .min_w_0()
+                                                    .child(
+                                                        div().truncate().child(hit.title.clone()),
+                                                    )
+                                                    .child(caption(hit.detail.clone()).truncate()),
                                             )
+                                            .when_some(hit.folder.clone(), |row, folder| {
+                                                row.child(
+                                                    caption(folder)
+                                                        .ml_auto()
+                                                        .max_w(px(180.))
+                                                        .truncate(),
+                                                )
+                                            });
+                                        let row = Description::new(
+                                            ("search-hit", hit_id),
+                                            Role::ListBoxOption,
+                                            hit.title.clone(),
+                                        )
+                                        .properties(|node| {
+                                            node.set_selected(active);
+                                            node.set_description(hit.detail.clone());
                                         })
-                                        .into_any_element(),
-                                    None => row.into_any_element(),
-                                }
-                            })
-                            .collect()
-                    }),
-                )
-                .track_scroll(self.search.scroll.clone())
-                .flex_1(),
+                                        .press(
+                                            row,
+                                            cx.listener(
+                                                move |this, event: &gpui::ClickEvent, w, cx| {
+                                                    if this.search.generation != generation
+                                                        || !this.search.open
+                                                    {
+                                                        return;
+                                                    }
+                                                    if event.click_count() > 1 || chat {
+                                                        this.open_search_result(
+                                                            target.clone(),
+                                                            w,
+                                                            cx,
+                                                        );
+                                                    } else {
+                                                        this.select_search_result(
+                                                            hit_id,
+                                                            target.clone(),
+                                                            cx,
+                                                        );
+                                                        this.search.results_focus.focus(w);
+                                                    }
+                                                },
+                                            ),
+                                        );
+                                        match menu_target {
+                                            Some(path) => row
+                                                .context_menu(
+                                                    ("search-context-menu", hit_id),
+                                                    move |m, _, _| {
+                                                        super::commands::place_menu(
+                                                            m,
+                                                            view.clone(),
+                                                            path.clone(),
+                                                            dir,
+                                                        )
+                                                    },
+                                                )
+                                                .into_any_element(),
+                                            None => row.into_any_element(),
+                                        }
+                                    })
+                                    .collect()
+                            }),
+                        )
+                        .track_scroll(self.search.scroll.clone())
+                        .flex_1(),
+                    ),
             ),
         );
         body.when(self.search.pages.partial && self.search.pages.error.is_none(), |body| {
@@ -545,29 +675,45 @@ impl FileManager {
             cx.emit(tabs::TabEvent::Navigated);
         }
     }
-    pub(super) fn choose_search_result(&mut self, cx: &mut Context<Self>) {
-        let mut hits = self.search.ranked.iter().chain(&self.search.hits);
-        let index = self
+    pub(super) fn choose_search_result(
+        &mut self,
+        forward: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let count = self.search.ranked.len() + self.search.ordinary_count();
+        let current = self
             .search
             .chosen
             .as_ref()
-            .and_then(|current| hits.clone().position(|hit| &hit.target == current))
-            .map_or(0, |i| i + 1);
-        if let Some(next) = hits.nth(index) {
-            self.select_search_result(next.target.clone(), cx);
+            .and_then(|chosen| (0..count).find(|&i| self.search.hit(i).id == chosen.id));
+        let index = match current {
+            Some(i) if forward => i + 1,
+            Some(i) => i.saturating_sub(1),
+            None if forward => 0,
+            None => count.saturating_sub(1),
+        };
+        if index < count {
+            let next = self.search.hit(index);
+            self.select_search_result(next.id, next.target.clone(), cx);
             self.search.scroll.scroll_to_item(
                 index + self.search.ranked_header_rows(),
-                gpui::ScrollStrategy::Bottom,
+                if forward {
+                    gpui::ScrollStrategy::Bottom
+                } else {
+                    gpui::ScrollStrategy::Top
+                },
             );
+            self.search.results_focus.focus(w);
             cx.notify();
         }
     }
 
-    fn select_search_result(&mut self, target: HitTarget, cx: &mut Context<Self>) {
-        if self.search.chosen.as_ref() == Some(&target) {
+    fn select_search_result(&mut self, id: u64, target: HitTarget, cx: &mut Context<Self>) {
+        if self.search.chosen.as_ref().is_some_and(|hit| hit.id == id) {
             return;
         }
-        self.search.chosen = Some(target);
+        self.search.chosen = Some(ChosenHit { id, target });
         self.refresh_search_inspector(cx);
     }
 
@@ -577,6 +723,12 @@ impl FileManager {
             self.show_history(cx);
         }
         cx.notify();
+    }
+
+    fn open_chosen_hit(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(target) = self.search.chosen.as_ref().map(|hit| hit.target.clone()) {
+            self.open_search_result(target, w, cx);
+        }
     }
 
     pub(super) fn open_search_result(
@@ -597,9 +749,6 @@ impl FileManager {
     }
 
     pub fn toggle_search(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.special == Some(SpecialPlace::Recents) {
-            return;
-        }
         if self.search.open {
             let was_inspecting = self.search.chosen.is_some();
             self.search.close(w, cx);
@@ -614,8 +763,10 @@ impl FileManager {
             self.search.open = true;
             let hint = if self.is_trash() {
                 "Search Trash"
+            } else if self.special == Some(SpecialPlace::Recents) {
+                "Search Recents"
             } else if self.folder.is_some() {
-                "Search Files and Chats"
+                "Search Files"
             } else {
                 "Search Names and File Text"
             };
@@ -637,7 +788,10 @@ impl FileManager {
         if !resume {
             let was_inspecting = self.search.chosen.take().is_some();
             self.search.generation += 1;
+            self.search.page_work = None;
+            self.search.ranking.clear();
             self.search.hits.clear();
+            self.search.text_hits.clear();
             self.search.ranked.clear();
             self.search.pages = Default::default();
             self.search.scroll = Default::default();
@@ -646,9 +800,31 @@ impl FileManager {
             }
         }
         self.search.stopped = false;
+        self.search.limited = false;
         self.search.running = !query.is_empty();
         cx.notify();
         if query.is_empty() {
+            return;
+        }
+        if self.special == Some(SpecialPlace::Recents) {
+            self.search.running = false;
+            let query = query.to_lowercase();
+            self.search.hits = self
+                .entries
+                .iter()
+                .filter(|entry| entry.name.to_lowercase().contains(&query))
+                .map(|entry| Hit {
+                    id: next_hit_id(),
+                    target: HitTarget::File(entry.path.clone()),
+                    title: entry.name.clone(),
+                    detail: entry
+                        .path
+                        .parent()
+                        .map_or_else(String::new, |path| path.display().to_string()),
+                    folder: None,
+                    rank: None,
+                })
+                .collect();
             return;
         }
         let hidden = self.hidden;
@@ -662,7 +838,24 @@ impl FileManager {
                 &self.folders,
             );
         }
-        cx.spawn(async move |this, cx| {
+        if resume {
+            let owed: Vec<_> = self
+                .search
+                .ranking
+                .values()
+                .filter(|rank| !rank.complete)
+                .map(|rank| (rank.folder.clone(), rank.within.clone()))
+                .collect();
+            for (folder, within) in owed {
+                self.rank_search(folder, within, query.clone(), generation, cx);
+            }
+        }
+        self.search.running = !self.search.pages.pending.is_empty();
+        if !self.search.running {
+            return;
+        }
+        let limit = self.search.ordinary_count().saturating_add(RESULTS_PER_RUN);
+        self.search.page_work = Some(cx.spawn(async move |this, cx| {
             if !resume {
                 cx.background_executor()
                     .timer(Duration::from_millis(180))
@@ -671,11 +864,6 @@ impl FileManager {
             loop {
                 let request = this.update(cx, |this, cx| {
                     if this.search.generation != generation || !this.search.open {
-                        return None;
-                    }
-                    if this.search.stopped {
-                        this.search.running = false;
-                        cx.notify();
                         return None;
                     }
                     let request = this.search.pages.pending.front().cloned()?;
@@ -709,8 +897,10 @@ impl FileManager {
                     {
                         this.accept_page(page, &target);
                     }
+                    this.search.limited = !this.search.pages.pending.is_empty()
+                        && this.search.ordinary_count() >= limit;
                     this.search.running =
-                        !this.search.pages.pending.is_empty() && !this.search.stopped;
+                        !this.search.pages.pending.is_empty() && !this.search.limited;
                     cx.notify();
                     this.search.running
                 });
@@ -718,8 +908,7 @@ impl FileManager {
                     break;
                 }
             }
-        })
-        .detach();
+        }));
     }
     fn accept_page(&mut self, page: SearchPage, target: &SearchTarget) {
         let root = target.root();
@@ -732,6 +921,7 @@ impl FileManager {
             _ => None,
         };
         self.search.hits.extend(page.names.into_iter().map(|m| Hit {
+            id: next_hit_id(),
             target: if m.kind == "folder" {
                 HitTarget::Folder(root.join(&m.path))
             } else {
@@ -742,25 +932,16 @@ impl FileManager {
             folder: folder_label.clone(),
             rank: None,
         }));
-        self.search.hits.extend(page.files.into_iter().map(|m| Hit {
-            target: HitTarget::File(root.join(&m.path)),
-            title: format!("{} · {}", m.path, m.line),
-            detail: m.preview,
-            folder: folder_label.clone(),
-            rank: None,
-        }));
-        if let SearchTarget::Connected { folder, .. } = target {
-            self.search.hits.extend(page.chats.into_iter().map(|m| Hit {
-                target: HitTarget::Chat {
-                    folder: folder.id.clone(),
-                    id: m.conversation_id,
-                },
-                title: m.title,
-                detail: format!("Chat · {}", m.preview),
+        self.search
+            .text_hits
+            .extend(page.files.into_iter().map(|m| Hit {
+                id: next_hit_id(),
+                target: HitTarget::File(root.join(&m.path)),
+                title: format!("{} · {}", m.path, m.line),
+                detail: m.preview,
                 folder: folder_label.clone(),
                 rank: None,
             }));
-        }
     }
 
     fn rank_search(
@@ -772,6 +953,20 @@ impl FileManager {
         cx: &mut Context<Self>,
     ) {
         const LIMIT: usize = 8;
+        let id = folder.id.clone();
+        let ranking = self
+            .search
+            .ranking
+            .entry(id.clone())
+            .or_insert_with(|| Ranking {
+                folder: folder.clone(),
+                within: within.clone(),
+                work: None,
+                complete: false,
+            });
+        if ranking.complete || ranking.work.is_some() {
+            return;
+        }
         let state = self.state.clone();
         let show_folder = self.search.scope == Scope::AllConnectedFolders;
         let work = cx.background_executor().spawn(async move {
@@ -813,6 +1008,7 @@ impl FileManager {
                             None => h.excerpt,
                         };
                         Some(Hit {
+                            id: next_hit_id(),
                             title,
                             target,
                             detail,
@@ -823,11 +1019,15 @@ impl FileManager {
                     .collect(),
             )
         });
-        cx.spawn(async move |this, cx| {
+        ranking.work = Some(cx.spawn(async move |this, cx| {
             let result = work.await;
             let _ = this.update(cx, |this, cx| {
                 if this.search.generation != generation {
                     return;
+                }
+                if let Some(rank) = this.search.ranking.get_mut(&id) {
+                    rank.complete = true;
+                    rank.work = None;
                 }
                 if let Ok(hits) = result {
                     this.search.ranked.extend(hits);
@@ -839,11 +1039,10 @@ impl FileManager {
                             .then_with(|| b_score.total_cmp(&a_score))
                     });
                     this.search.ranked.truncate(LIMIT);
-                    cx.notify();
                 }
+                cx.notify();
             });
-        })
-        .detach();
+        }));
     }
 }
 

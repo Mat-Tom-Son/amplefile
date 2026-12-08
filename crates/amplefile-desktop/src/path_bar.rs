@@ -293,7 +293,7 @@ impl FileManager {
                 String::new()
             }
         } else if self.search.open {
-            format!("{} results", self.search.hits.len())
+            self.search.status()
         } else if self.selected.is_empty() {
             places::item_count(self.entries.len())
         } else {
@@ -338,7 +338,12 @@ impl FileManager {
                         ),
                 )
             });
-        Description::new("path-bar", Role::Navigation, "Path").wrap(bar)
+        div()
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .children(self.edits.jobs.clone())
+            .child(Description::new("path-bar", Role::Navigation, "Path").wrap(bar))
     }
 }
 

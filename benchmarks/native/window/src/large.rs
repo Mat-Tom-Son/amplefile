@@ -164,14 +164,28 @@ impl Trial<'_> {
         )
     }
 }
-pub(super) fn measure(release: &Path, rust: &Path, out: &Path, pairs: usize) -> Result<()> {
+pub(super) fn measure(
+    baseline: &Path,
+    rust: &Path,
+    out: &Path,
+    pairs: usize,
+    native_pair: bool,
+) -> Result<()> {
     let display = Display::open()?;
     let manager = display
         .manager()?
         .ok_or("The large-folder probe needs its own window manager")?;
     let temp = TempDir::new()?;
     let mut raw = json!({"version":1,"manager":manager,"display":"1440x900 at 24-bit; each client 1280x800", "pollMs":8,"wheelClicksPerTrial":12,
-        "candidateBinarySha256":sha(rust)?,"candidateEngineSha256":sha(&rust.with_file_name("amplefile-engine"))?,"releaseBinarySha256":sha(release)?,"releaseAsarSha256":sha(&release.with_file_name("resources").join("app.asar"))?,"trials":[]});
+        "candidateBinarySha256":sha(rust)?,"candidateEngineSha256":sha(&rust.with_file_name("amplefile-engine"))?,"trials":[]});
+    if native_pair {
+        raw["baselineBinarySha256"] = json!(sha(baseline)?);
+        raw["baselineEngineSha256"] = json!(sha(&baseline.with_file_name("amplefile-engine"))?);
+    } else {
+        raw["releaseBinarySha256"] = json!(sha(baseline)?);
+        raw["releaseAsarSha256"] =
+            json!(sha(&baseline.with_file_name("resources").join("app.asar"))?);
+    }
     let bytes = match env::var_os("AMPLEFILE_WINDOW_ORACLE_FILE") {
         Some(file) => fs::read(file)?,
         None => include_bytes!("../oracles/masks.json").to_vec(),
@@ -181,14 +195,21 @@ pub(super) fn measure(release: &Path, rust: &Path, out: &Path, pairs: usize) -> 
     for count in [10_000, 100_000] {
         let folder = directory(&temp.path().join(count.to_string()), count)?;
         for pair in 0..pairs {
-            for released in [pair % 2 == 0, pair % 2 != 0] {
-                let app = if released { "released" } else { "rust" };
+            for before in [pair % 2 == 0, pair % 2 != 0] {
+                let released = before && !native_pair;
+                let app = if released {
+                    "released"
+                } else if before {
+                    "baseline"
+                } else {
+                    "rust"
+                };
                 let label = format!("{count}-{app}-{pair}");
                 let scratch = temp.path().join(&label);
                 profile(&scratch, &folder)?;
                 let layout = Layout::for_app(released, false, &oracle);
                 let trial = Trial {
-                    binary: if released { release } else { rust },
+                    binary: if before { baseline } else { rust },
                     released,
                     scratch: &scratch,
                     folder: &folder,
@@ -223,6 +244,12 @@ pub(super) fn measure(release: &Path, rust: &Path, out: &Path, pairs: usize) -> 
         || raw["candidateEngineSha256"] != sha(&rust.with_file_name("amplefile-engine"))?
     {
         return Err("Candidate changed during measurement".into());
+    }
+    if native_pair
+        && (raw["baselineBinarySha256"] != sha(baseline)?
+            || raw["baselineEngineSha256"] != sha(&baseline.with_file_name("amplefile-engine"))?)
+    {
+        return Err("Baseline changed during measurement".into());
     }
     Ok(())
 }

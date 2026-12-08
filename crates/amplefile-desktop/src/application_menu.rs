@@ -1,73 +1,269 @@
 //! Linux file-window application menu and window actions.
 use super::*;
+use crate::menus::{MenuButton, PopupMenu, PopupMenuItem};
+use crate::semantics::Description;
+use accesskit::Role;
+use gpui::{Div, WeakEntity, div};
+use std::sync::{Arc, Mutex};
 
 actions!(application_menu, [CloseWindow, ToggleFullscreen]);
 
-pub(super) fn bind(cx: &mut App) {
+pub(super) fn bind(state: &Path, cx: &mut App) {
+    RecentFolders::install(state, cx);
     cx.bind_keys([
         KeyBinding::new("ctrl-shift-w", CloseWindow, None),
         KeyBinding::new("f11", ToggleFullscreen, None),
     ]);
-    cx.set_menus(vec![
-        Menu {
-            name: "File".into(),
-            items: vec![
-                MenuItem::action("New Window", NewWindow),
-                MenuItem::action("New Tab", tabs::NewTab),
-                MenuItem::action("New Connected Folder", NewConnectedFolder),
-                MenuItem::action("Connect Folder...", ConnectExistingFolder),
-                MenuItem::action("Open Terminal Here", commands::Terminal),
-                MenuItem::separator(),
-                MenuItem::action("New Chat", NewWorkerChat),
-                MenuItem::action("Refresh", Refresh),
-                MenuItem::action("Get Info", GetInfo),
-                MenuItem::separator(),
-                MenuItem::action("Settings...", settings::OpenSettings),
-                MenuItem::separator(),
-                MenuItem::action("Close Tab", tabs::CloseTab),
-                MenuItem::action("Close Window", CloseWindow),
-                MenuItem::action("Quit", Quit),
-            ],
-        },
-        Menu {
-            name: "Edit".into(),
-            items: vec![
-                MenuItem::action("Undo", file_actions::UndoFile),
-                MenuItem::action("Redo", file_actions::RedoFile),
-                MenuItem::separator(),
-                MenuItem::action("Cut", file_actions::CutFiles),
-                MenuItem::action("Copy", file_actions::CopyFiles),
-                MenuItem::action("Paste", file_actions::PasteFiles),
-                MenuItem::action("Delete", file_actions::TrashFiles),
-                MenuItem::separator(),
-                MenuItem::action("Select All", SelectAll),
-            ],
-        },
-        Menu {
-            name: "View".into(),
-            items: vec![
-                MenuItem::action("Toggle AmpleFile Agent", agent::ToggleAgent),
-                MenuItem::separator(),
-                MenuItem::action("Show Hidden Files", ShowHidden),
-                MenuItem::action("Show Tab Bar", tabs::ToggleTabBar),
-                MenuItem::action("Show Previous Tab", tabs::PriorTab),
-                MenuItem::action("Show Next Tab", tabs::NextTab),
-                MenuItem::separator(),
-                MenuItem::action("Toggle Full Screen", ToggleFullscreen),
-            ],
-        },
-        Menu {
-            name: "Help".into(),
-            items: vec![
-                MenuItem::action("Shortcut Keys", settings::ShowShortcuts),
-                MenuItem::separator(),
-                MenuItem::action("About AmpleFile", settings::AboutAmpleFile),
-            ],
-        },
-    ]);
 }
 
-pub(super) fn window_actions(body: gpui::Div) -> gpui::Div {
+pub(super) fn bar(
+    view: &Entity<FileManager>,
+    show_tab_bar: bool,
+    cx: &App,
+) -> impl IntoElement + use<> {
+    let focus = view.read(cx).focus.clone();
+    let owner = view.downgrade();
+    let file = MenuButton::application("File", focus.clone(), move |menu, w, cx| {
+        file_menu(menu, w, cx, &owner)
+    });
+    let edit = MenuButton::application("Edit", focus.clone(), |menu, _, _| {
+        menu.command("Undo", Box::new(file_actions::UndoFile))
+            .command("Redo", Box::new(file_actions::RedoFile))
+            .separator()
+            .command("Cut", Box::new(file_actions::CutFiles))
+            .command("Copy", Box::new(file_actions::CopyFiles))
+            .command("Paste", Box::new(file_actions::PasteFiles))
+            .command("Delete", Box::new(file_actions::TrashFiles))
+            .separator()
+            .command("Select All", Box::new(SelectAll))
+    });
+    let owner = view.downgrade();
+    let view = MenuButton::application("View", focus.clone(), move |menu, _, cx| {
+        let hidden = owner.upgrade().is_some_and(|view| view.read(cx).hidden);
+        menu.command("Toggle AmpleFile Agent", Box::new(agent::ToggleAgent))
+            .separator()
+            .toggle("Show Hidden Files", Box::new(ShowHidden), hidden)
+            .toggle("Show Tab Bar", Box::new(tabs::ToggleTabBar), show_tab_bar)
+            .command("Show Previous Tab", Box::new(tabs::PriorTab))
+            .command("Show Next Tab", Box::new(tabs::NextTab))
+            .separator()
+            .command("Toggle Full Screen", Box::new(ToggleFullscreen))
+    });
+    let help = MenuButton::application("Help", focus, |menu, _, _| {
+        menu.command("Shortcut Keys", Box::new(settings::ShowShortcuts))
+            .separator()
+            .command(
+                concat!("About AmpleFile ", env!("CARGO_PKG_VERSION")),
+                Box::new(settings::AboutAmpleFile),
+            )
+    });
+    Description::new("application-menu", Role::MenuBar, "Application Menu").wrap(
+        div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .child(file)
+            .child(edit)
+            .child(view)
+            .child(help),
+    )
+}
+
+fn file_menu(
+    menu: PopupMenu,
+    w: &mut Window,
+    cx: &mut Context<PopupMenu>,
+    owner: &WeakEntity<FileManager>,
+) -> PopupMenu {
+    let view = owner.upgrade();
+    let current = view.as_ref().map(|view| view.read(cx));
+    let terminal = current.is_some_and(|view| view.special.is_none());
+    let new_chat = current.is_some_and(|view| view.special.is_none() && view.folder.is_some());
+    let recent = current
+        .map(|view| recent_entries(&cx.global::<RecentFolders>().ids(), &view.folders))
+        .unwrap_or_default();
+    let owner_for_items = owner.clone();
+    let terminal_owner = owner.clone();
+    menu.command("New Window", Box::new(NewWindow))
+        .command("New Tab", Box::new(tabs::NewTab))
+        .command("New Connected Folder", Box::new(NewConnectedFolder))
+        .command("Connect Folder...", Box::new(ConnectExistingFolder))
+        .submenu("Open Recent", w, cx, move |mut menu, _, _| {
+            let owner = owner_for_items.clone();
+            for (label, id) in &recent {
+                let id = id.clone();
+                let owner = owner.clone();
+                menu = menu.entry(PopupMenuItem::new(label.clone()).on_click(move |_, w, cx| {
+                    let _ = owner.update(cx, |view, cx| {
+                        let folder = view.folders.iter().find(|folder| folder.id == id);
+                        if let Some(folder) = folder {
+                            view.go(folder.root.clone(), w, cx);
+                        }
+                    });
+                }));
+            }
+            menu.when(!recent.is_empty(), |menu| menu.separator())
+                .entry(
+                    PopupMenuItem::new("Clear Menu")
+                        .disabled(recent.is_empty())
+                        .on_click(move |_, _, cx| {
+                            let (answer, result) = async_channel::bounded(1);
+                            if !cx
+                                .global::<RecentFolders>()
+                                .send(RecentChange::Clear(answer))
+                            {
+                                return;
+                            }
+                            let owner = owner.clone();
+                            cx.spawn(async move |cx| {
+                                if let Ok(Err(error)) = result.recv().await {
+                                    let _ = owner.update(cx, |view, cx| {
+                                        view.error = Some(error.to_string());
+                                        cx.notify();
+                                    });
+                                }
+                            })
+                            .detach();
+                        }),
+                )
+        })
+        .entry(
+            PopupMenuItem::new("Open Terminal Here")
+                .disabled(!terminal)
+                .on_click(move |_, w, cx| {
+                    let _ = terminal_owner.update(cx, |view, cx| {
+                        if view.special.is_none() {
+                            view.terminal_here(view.path.clone(), w, cx);
+                        }
+                    });
+                }),
+        )
+        .separator()
+        .entry(
+            PopupMenuItem::new("New Chat")
+                .action(Box::new(NewWorkerChat))
+                .disabled(!new_chat),
+        )
+        .command("Refresh", Box::new(Refresh))
+        .command("Get Info", Box::new(GetInfo))
+        .separator()
+        .command("Settings...", Box::new(settings::OpenSettings))
+        .separator()
+        .command("Close Tab", Box::new(tabs::CloseTab))
+        .command("Close Window", Box::new(CloseWindow))
+        .command("Quit", Box::new(Quit))
+}
+
+enum RecentChange {
+    Visit(String),
+    Clear(async_channel::Sender<std::io::Result<()>>),
+}
+
+struct RecentFolders {
+    saved: Arc<Mutex<Vec<String>>>,
+    changes: async_channel::Sender<RecentChange>,
+}
+
+impl gpui::Global for RecentFolders {}
+
+impl RecentFolders {
+    fn install(state: &Path, cx: &mut App) {
+        let path = state.join("native-window/recent-connected-folders.json");
+        let (changes, queue) = async_channel::unbounded();
+        let saved = Arc::new(Mutex::new(Vec::new()));
+        let snapshot = saved.clone();
+        let (finished, done) = async_channel::bounded(1);
+        cx.background_executor()
+            .spawn(async move {
+                let mut ids: Vec<String> =
+                    preferences::read(&path).ok().flatten().unwrap_or_default();
+                publish_recent(&snapshot, &ids);
+                while let Ok(change) = queue.recv().await {
+                    let next = match &change {
+                        RecentChange::Visit(id) if ids.first() == Some(id) => continue,
+                        RecentChange::Visit(id) => std::iter::once(id.clone())
+                            .chain(ids.iter().filter(|saved| *saved != id).cloned())
+                            .take(10)
+                            .collect(),
+                        RecentChange::Clear(_) => Vec::new(),
+                    };
+                    let result = preferences::write(&path, &next);
+                    if result.is_ok() {
+                        ids = next;
+                        publish_recent(&snapshot, &ids);
+                    }
+                    match change {
+                        RecentChange::Clear(answer) => {
+                            let _ = answer.try_send(result);
+                        }
+                        RecentChange::Visit(_) => {
+                            if let Err(error) = result {
+                                eprintln!("Could not save Open Recent: {error}");
+                            }
+                        }
+                    }
+                }
+                let _ = finished.try_send(());
+            })
+            .detach();
+        cx.set_global(Self {
+            saved,
+            changes: changes.clone(),
+        });
+        cx.on_app_quit(move |_| {
+            changes.close();
+            let done = done.clone();
+            async move {
+                let _ = done.recv().await;
+            }
+        })
+        .detach();
+    }
+
+    fn send(&self, change: RecentChange) -> bool {
+        self.changes.try_send(change).is_ok()
+    }
+
+    fn ids(&self) -> Vec<String> {
+        self.saved
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone()
+    }
+}
+
+fn publish_recent(snapshot: &Mutex<Vec<String>>, ids: &[String]) {
+    *snapshot.lock().unwrap_or_else(|error| error.into_inner()) = ids.to_vec();
+}
+
+pub(super) fn record_recent(folder: &ConnectedFolder, cx: &App) {
+    cx.global::<RecentFolders>()
+        .send(RecentChange::Visit(folder.id.clone()));
+}
+
+fn recent_entries(ids: &[String], registry: &[ConnectedFolder]) -> Vec<(String, String)> {
+    let folders: Vec<_> = ids
+        .iter()
+        .filter_map(|id| registry.iter().find(|f| &f.id == id))
+        .collect();
+    let home = env::var_os("HOME").map(PathBuf::from);
+    folders
+        .iter()
+        .map(|folder| {
+            let mut label = folder.name.clone();
+            if folders.iter().filter(|f| f.name == folder.name).count() > 1 {
+                let path = home
+                    .as_ref()
+                    .and_then(|home| folder.root.strip_prefix(home).ok())
+                    .map_or_else(|| folder.root.clone(), |path| Path::new("~").join(path));
+                label.push_str(&format!(" ({})", path.display()));
+            }
+            (label, folder.id.clone())
+        })
+        .collect()
+}
+
+pub(super) fn window_actions(body: Div) -> Div {
     body.on_action(|_: &CloseWindow, w, _| w.remove_window())
         .on_action(|_: &ToggleFullscreen, w, _| w.toggle_fullscreen())
 }

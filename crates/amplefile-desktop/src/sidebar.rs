@@ -11,6 +11,7 @@ use crate::views::{
 };
 use accesskit::Role;
 pub(super) use folder_tree::FolderTree;
+use folder_tree::VisibleFolder;
 use gpui::{ClickEvent, Div, FontWeight, MouseButton, Stateful, WeakEntity, div};
 use gpui_component::{Placement, tooltip::Tooltip};
 use std::io;
@@ -162,12 +163,12 @@ impl FileManager {
         path: PathBuf,
         label: String,
         glyph_name: &'static str,
-        connected: bool,
+        connected: Option<&VisibleFolder<'_>>,
         added: bool,
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let active = self.special.is_none()
-            && if connected {
+            && if connected.is_some() {
                 self.folder
                     .as_ref()
                     .is_some_and(|folder| folder.root == path)
@@ -186,72 +187,62 @@ impl FileManager {
             .px(px(12.))
             .rounded(px(6.))
             .filled_feedback(rgb(selection_marker(active)))
-            .when(connected, |d| {
+            .when_some(connected, |d, item| {
                 d.child(styled_glyph(
                     true,
                     true,
-                    self.folders
-                        .iter()
-                        .find(|f| f.root == target)
-                        .and_then(|f| self.extras.styles.get(&f.id)),
+                    self.extras.styles.get(&item.folder.id),
                     18.,
                 ))
             })
-            .when(!connected, |d| d.child(icon(glyph_name, 17., BLUE)))
-            .when(!connected && glyph_name == "documents", |d| {
+            .when(connected.is_none(), |d| {
+                d.child(icon(glyph_name, 17., BLUE))
+            })
+            .when(connected.is_none() && glyph_name == "documents", |d| {
                 d.children(self.tour.mark(tour::Step::Make, cx))
             })
-            .when(connected && active, |d| {
+            .when(connected.is_some() && active, |d| {
                 d.children(self.tour.mark(tour::Step::Storage, cx))
             })
             .child(div().min_w_0().truncate().child(label.clone()));
+        let parent = connected
+            .filter(|item| item.parent)
+            .map(|item| (item.folder.id.clone(), item.open));
         let place = sidebar_navigation(
             Description::new(("sidebar-place", id), Role::Button, label)
                 .properties(|node| node.set_selected(active)),
             crate::transfers::destination(place, drop_target, cx),
             Location::Folder(path.clone()),
             move |this, w, cx| {
-                if connected {
-                    let parent = this
-                        .sidebar_folders(cx)
-                        .find(|item| item.folder.root == path && item.parent)
-                        .map(|item| (item.folder.id.clone(), item.open));
-                    if let Some((id, open)) = parent {
-                        let at_top = this.special.is_none() && this.path == path;
-                        this.expand_sidebar_folder(&id, !(at_top && open), cx);
-                    }
+                if let Some((id, open)) = &parent {
+                    let at_top = this.special.is_none() && this.path == path;
+                    this.expand_sidebar_folder(id, !(at_top && *open), cx);
                 }
                 this.go(path.clone(), w, cx);
             },
             cx,
         );
-        let context = self
-            .folders
-            .iter()
-            .find(|f| connected && f.root == target)
-            .cloned();
-        place.context_menu(("sidebar-place-menu", id), move |menu, _, _| {
+        let connected = connected.is_some();
+        place.context_menu(("sidebar-place-menu", id), move |menu, _, cx| {
             if !connected {
                 return standard_folder_menu(menu, &view, &target, added);
             }
-            if let Some(folder) = &context {
-                crate::folder_actions::sidebar_menu(menu, view.clone(), folder.clone())
-            } else {
-                menu
-            }
+            let Some(view_entity) = view.upgrade() else {
+                return menu;
+            };
+            let current = view_entity.read(cx);
+            let Some(folder) = current
+                .sidebar_tree
+                .index(&target)
+                .and_then(|index| current.folders.get(index))
+            else {
+                return menu;
+            };
+            crate::folder_actions::sidebar_menu(menu, view.clone(), folder.clone())
         })
     }
     pub(super) fn sidebar(&mut self, window: &Window, cx: &Context<Self>) -> impl IntoElement {
         let frame_time = self.extras.branches.motion.update(window);
-        for folder in self
-            .sidebar_tree
-            .parent_indices()
-            .filter_map(|index| self.folders.get(index))
-        {
-            self.sidebar_focus
-                .entry(folder.id.clone())
-                .or_insert_with(|| cx.focus_handle());
-        }
         let mut body = column()
             .id("sidebar-places")
             .flex_1()
@@ -342,7 +333,7 @@ impl FileManager {
                 ),
         );
         for (index, (path, label, icon)) in self.standard.iter().enumerate() {
-            if self.folders.iter().any(|f| f.root == *path) {
+            if self.sidebar_tree.contains(path) {
                 continue;
             }
             standard = standard.child(self.place(
@@ -350,7 +341,7 @@ impl FileManager {
                 path.clone(),
                 label.clone(),
                 icon,
-                false,
+                None,
                 false,
                 cx,
             ));
@@ -358,7 +349,7 @@ impl FileManager {
         let added = Self::added_places(cx);
         let mut next_id = self.standard.len();
         for path in added {
-            if self.folders.iter().any(|f| f.root == *path) {
+            if self.sidebar_tree.contains(path) {
                 continue;
             }
             standard = standard.child(self.place(
@@ -366,7 +357,7 @@ impl FileManager {
                 path.clone(),
                 places::folder_name(path),
                 "folder",
-                false,
+                None,
                 true,
                 cx,
             ));
@@ -456,7 +447,7 @@ impl FileManager {
                 f.root.clone(),
                 f.name.clone(),
                 "folder",
-                true,
+                Some(&item),
                 false,
                 cx,
             ));

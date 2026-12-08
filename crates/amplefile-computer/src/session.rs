@@ -15,6 +15,7 @@ use std::{
 use tokio::sync::{watch, Mutex as AsyncMutex};
 use uuid::Uuid;
 mod action;
+mod note;
 mod observations;
 mod outline;
 mod outputs;
@@ -30,7 +31,7 @@ fn native_error(error: crate::ProtocolError) -> io::Error {
     if error.message == crate::atspi::SETUP_GUIDANCE {
         return bad(error.message);
     }
-    io::Error::other(error)
+    io::Error::other(error.message)
 }
 #[cfg(target_os = "macos")]
 fn native_error(error: impl std::error::Error + Send + Sync + 'static) -> io::Error {
@@ -307,8 +308,13 @@ impl Service {
             .find(|c| c.id == id)
             .ok_or_else(|| bad("This observation has expired or belongs to another Chat."))?
             .clone();
-        if matches!(name, "inspect_ui" | "expand_ui") {
+        if name == "inspect_ui" {
             return cap.inspect(name, args);
+        }
+        if name == "expand_ui" {
+            return data
+                .expand(&s.native, &cap, args, self.epoch(cap.root.pid))
+                .await;
         }
         if self.epoch(cap.root.pid) != cap.epoch {
             return Err(bad(
@@ -317,7 +323,7 @@ impl Service {
         }
         match name {
             "search_ui" => {
-                let initial = cap.inspect(name, args)?;
+                let initial = cap.search(args)?;
                 if cap.search_has_actionable_match(&initial) {
                     return Ok(initial);
                 }
@@ -336,7 +342,7 @@ impl Service {
                 let Some(latest) = data.captures.last() else {
                     return Ok(initial);
                 };
-                let mut result = latest.inspect(name, args)?;
+                let mut result = latest.search(args)?;
                 if let Some(text) = result["content"][0]["text"].as_str() {
                     let note = if latest.text_search_allowed {
                         "The observation was refreshed to check for more text."
@@ -411,14 +417,37 @@ impl Service {
                 self.changed(cap.root.pid);
                 let mut results = Vec::new();
                 let mut interrupted = false;
+                let dispatch_deadline = Instant::now() + Duration::from_secs(90);
                 for op in ops {
                     if *stop.borrow() {
                         return Ok(action::stopped(results, false));
                     }
+                    let text_units = op["params"]["text"]
+                        .as_str()
+                        .map_or(0, |text| text.encode_utf16().count());
+                    let remaining = dispatch_deadline.saturating_duration_since(Instant::now());
+                    let timeout = remaining.min(Duration::from_millis(
+                        (text_units as u64 * 25 + 4000).max(15000),
+                    ));
                     let result = tokio::select! {
                         biased;
                         _ = stop.changed() => return Ok(action::stopped(results, true)),
-                        result = action::deliver(&s.native, op, &s.stop) => result,
+                        result = action::bounded_delivery(action::deliver(&s.native, op, &s.stop), timeout) => result,
+                    };
+                    let result = match result {
+                        Err(_) => return Ok(action::uncertain(
+                            results,
+                            "Computer helper 'act' timed out; its external effects are uncertain.",
+                        )),
+                        Ok(Err(error)) if error["code"] == "interrupted_unknown" => {
+                            return Ok(action::uncertain(
+                                results,
+                                error["message"]
+                                    .as_str()
+                                    .unwrap_or("The action may have been delivered."),
+                            ));
+                        }
+                        Ok(result) => result,
                     };
                     match result {
                         Ok(v) => {
@@ -497,7 +526,17 @@ impl Service {
                     _ if results.iter().any(|step| step["outcome"] == "unknown") => "uncertain",
                     _ => "worked",
                 };
-                if let Some(successor) = data.captures.last() {
+                if let Some(successor) = data.captures.last_mut() {
+                    let acted = args["actions"]
+                        .as_array()
+                        .and_then(|actions| actions.get(results.len().saturating_sub(1)))
+                        .filter(|_| {
+                            results
+                                .last()
+                                .is_some_and(|step| step["outcome"] != "didnt")
+                        })
+                        .and_then(|action| action["ref"].as_str());
+                    successor.note_after_action(&mut next, acted);
                     observations::replace_with_diff(&mut next, &cap, successor);
                     if let Some(actions) = args["actions"]
                         .as_array()

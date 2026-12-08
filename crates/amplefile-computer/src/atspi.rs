@@ -71,6 +71,8 @@ pub struct NodeSnapshot {
     pub bounds: Option<Rect>,
     pub is_secure: bool,
     pub depth: usize,
+    pub focusable: bool,
+    pub focused: bool,
     pub native_id: String,
     pub identity_readable: bool,
     pub truncated: bool,
@@ -92,6 +94,8 @@ impl NodeSnapshot {
             bounds: None,
             is_secure: false,
             depth: 0,
+            focusable: false,
+            focused: false,
             native_id: String::new(),
             identity_readable: true,
             truncated: false,
@@ -164,6 +168,18 @@ impl AtspiClient {
             Ok(proxy) => proxy.get_property(property).await.unwrap_or_default(),
             Err(_) => String::new(),
         }
+    }
+
+    async fn focus_state(&self, accessible: &AccessibleRef) -> (bool, bool) {
+        let Ok(proxy) = self.proxy(accessible, ACCESSIBLE).await else {
+            return (false, false);
+        };
+        let Ok(bits) = proxy.call::<_, _, Vec<u32>>("GetState", &()).await else {
+            return (false, false);
+        };
+        let state = bits.first().copied().unwrap_or(0);
+        // The AT-SPI StateType values FOCUSABLE and FOCUSED occupy bits 11 and 12.
+        (state & (1 << 11) != 0, state & (1 << 12) != 0)
     }
 
     async fn role(&self, accessible: &AccessibleRef) -> String {
@@ -319,6 +335,7 @@ impl AtspiClient {
                 }
             }
             incomplete |= truncated;
+            let (focusable, focused) = self.focus_state(&accessible).await;
             result.push(NodeSnapshot {
                 reference: String::new(),
                 bounds: self.bounds(&accessible).await,
@@ -332,6 +349,8 @@ impl AtspiClient {
                 interfaces,
                 is_secure,
                 depth,
+                focusable,
+                focused,
                 identity_readable,
                 truncated,
                 value_readable,
@@ -447,14 +466,14 @@ pub fn outline_json(root: &RootSnapshot, nodes: &[NodeSnapshot], _max_nodes: usi
             "valueReadable": node.value_readable,
             "actions": actions,
             "canPress": can_press,
-            "canFocus": false,
+            "canFocus": node.focusable,
             "canSetValue": can_set_value,
             "canScroll": false,
             "canIncrement": false,
             "canDecrement": false,
             "isTextInput": can_set_value,
             "rect": rect,
-            "focused": false,
+            "focused": node.focused,
             "offscreen": node.bounds.is_none(),
             "pictureOnly": false,
             "truncated": node.truncated,

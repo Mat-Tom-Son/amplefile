@@ -75,26 +75,14 @@ impl FileManager {
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(self.place_name()),
                 )
-                .when(self.is_trash(), |d| {
-                    d.child(
-                        Description::new("toolbar-search", Role::Button, "Search").press(
-                            button("trash-search", "Search", "search", self.search.open),
-                            cx.listener(|v, _, w, cx| v.toggle_search(w, cx)),
-                        ),
-                    )
-                })
-                .when(!self.is_trash(), |d| {
-                    d.child(
-                        Description::new("toolbar-refresh", Role::Button, "Refresh").press(
-                            button("recent-refresh", "Refresh", "refresh", false),
-                            cx.listener(|this, _, w, cx| this.load(w, cx)),
-                        ),
-                    )
-                })
+                .child(
+                    Description::new("toolbar-search", Role::Button, "Search").press(
+                        button("special-search", "Search", "search", self.search.open),
+                        cx.listener(|v, _, w, cx| v.toggle_search(w, cx)),
+                    ),
+                )
                 .child(self.toolbar_panel(cx));
         }
-        let organize = self.folder.clone();
-        let target = self.path.clone();
         let view = cx.weak_entity();
         let focus = self.focus.clone();
         row()
@@ -148,30 +136,11 @@ impl FileManager {
                     ),
                 ),
             )
-            .child(MenuButton::action(focus.clone(), move |menu, _, _| {
-                crate::folder_actions::menu(
-                    super::commands::place_menu(
-                        menu.action_context(focus.clone()),
-                        view.clone(),
-                        target.clone(),
-                        true,
-                    ),
-                    view.clone(),
-                    organize.clone(),
-                )
-                .separator()
-                .command("New Folder…", Box::new(super::file_actions::NewFolder))
-                .command("Paste", Box::new(super::file_actions::PasteFiles))
-                .separator()
-                .command("Refresh", Box::new(Refresh))
-                .command("Show Hidden Files", Box::new(ShowHidden))
-            }))
-            .child(
-                Description::new("toolbar-refresh", Role::Button, "Refresh").press(
-                    button("refresh", "Refresh", "refresh", false),
-                    cx.listener(|this, _, w, cx| this.load(w, cx)),
-                ),
-            )
+            .when_some(self.folder.clone(), |toolbar, folder| {
+                toolbar.child(MenuButton::action(focus, move |menu, _, _| {
+                    crate::folder_actions::menu(menu, view.clone(), folder.clone())
+                }))
+            })
             .child(
                 Description::new("toolbar-search", Role::Button, "Search").press(
                     button("find", "Search", "search", self.search.open),

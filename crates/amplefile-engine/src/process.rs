@@ -487,8 +487,53 @@ pub(crate) struct Sink<'a> {
     reply_len: usize,
     thought: Option<(String, Instant, String)>,
     next_thought: usize,
+    picture_calls: std::collections::HashMap<String, String>,
 }
+fn copilot_instructions_token(record: &TurnRecord, session: &str, instructions: &str) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    let mut hash = Sha256::new();
+    for value in [
+        session,
+        record.request.model.as_deref().unwrap_or(""),
+        instructions,
+    ] {
+        hash.update((value.len() as u64).to_be_bytes());
+        hash.update(value);
+    }
+    hash.finalize().into()
+}
+
 impl Sink<'_> {
+    fn copilot_instructions_path(&self, record: &TurnRecord) -> std::path::PathBuf {
+        self.engine
+            .inner
+            .store
+            .session_path(&record.request, record.connected_folder_id.as_deref())
+            .with_extension("copilot-instructions")
+    }
+
+    pub(super) fn copilot_instructions_due(
+        &self,
+        record: &TurnRecord,
+        session: &str,
+        instructions: &str,
+    ) -> bool {
+        let token = copilot_instructions_token(record, session, instructions);
+        std::fs::read(self.copilot_instructions_path(record))
+            .ok()
+            .as_deref()
+            != Some(token.as_slice())
+    }
+
+    pub(super) fn remember_copilot_instructions(
+        &self,
+        record: &TurnRecord,
+        session: &str,
+        instructions: &str,
+    ) -> io::Result<()> {
+        let token = copilot_instructions_token(record, session, instructions);
+        crate::store::atomic(&self.copilot_instructions_path(record), &token)
+    }
     pub fn save_native_children(
         &mut self,
         nodes: &[crate::NativeChild],
@@ -524,6 +569,38 @@ impl Sink<'_> {
     }
     pub fn tool(&mut self, id: &str, name: &str, status: &str) -> io::Result<()> {
         self.tool_detail(id, name, status, None)
+    }
+
+    pub fn bind_picture_call(&mut self, id: &str, tool: &str, args: &Value) -> io::Result<()> {
+        let direct = matches!(tool, "generate_image" | "mcp__amplefile__generate_image");
+        let proxy = matches!(tool, "tool_call" | "mcp__amplefile__tool_call")
+            && args["name"] == "generate_image";
+        if !(direct || proxy)
+            || id.is_empty()
+            || id.len() > 1024
+            || self.picture_calls.contains_key(id)
+        {
+            return Ok(());
+        }
+        let Some(call) = args["amplefileCall"]
+            .as_str()
+            .and_then(|call| crate::harness_tool::call_id(self.id, call).ok())
+        else {
+            return Ok(());
+        };
+        let canonical = crate::generated_image::activity_id(call);
+        self.engine.update(self.id, false, |record| {
+            if let Some(index) = record.tools.iter().position(|step| step.id == id) {
+                if record.tools.iter().any(|step| step.id == canonical) {
+                    record.tools.remove(index);
+                } else {
+                    record.tools[index].id = canonical.clone();
+                    record.tools[index].name = "generate_image".into();
+                }
+            }
+        })?;
+        self.picture_calls.insert(id.to_owned(), canonical);
+        Ok(())
     }
 
     pub fn tool_detail(
@@ -612,6 +689,9 @@ impl Sink<'_> {
             .filter(|s| !s.is_empty())
             .map(|s| s.chars().take(8192).collect());
         let save = self.checkpoint_due();
+        let (id, name) = self.picture_calls.get(id).map_or((id, name), |canonical| {
+            (canonical.as_str(), "generate_image")
+        });
         self.engine.update(self.id, save, |r| {
             if let Some(t) = r.tools.iter_mut().find(|t| t.id == id) {
                 t.status = status.into();
@@ -766,6 +846,7 @@ pub(crate) fn run(
         reply_len: 0,
         thought: None,
         next_thought: 0,
+        picture_calls: Default::default(),
         cwd: &record.request.cwd,
         files: Default::default(),
     };
@@ -897,7 +978,10 @@ pub(crate) fn run(
     let mut wire = Wire::launch_command(command, &args, &request.cwd, cancel.clone())?;
     wire.turn = Some((engine.clone(), request.id));
     if let Some(policy) = claude_policy {
-        policy.select(&mut wire)?;
+        let mode = policy.select(&mut wire)?;
+        if let Some(turn) = crate::lock(&engine.inner.state).active.get_mut(&request.id) {
+            turn.runtime_mode = mode;
+        }
     }
     let result = match request.harness {
         Harness::Codex => protocol::codex(&mut wire, &mut sink, record, &standing, &pictures),

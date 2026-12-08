@@ -1,8 +1,8 @@
-use crate::appearance::theme::Color;
 use super::*;
 use crate::appearance::rgb;
-use gpui::{Div, Image, ImageFormat, ObjectFit, SharedString, div, img, uniform_list};
+use crate::appearance::theme::Color;
 use crate::controls::Button;
+use gpui::{Div, Image, ImageFormat, ObjectFit, SharedString, div, img, uniform_list};
 use rustix::fs::{Mode, OFlags};
 use std::{
     fs::File,
@@ -46,10 +46,13 @@ pub enum Body {
     Loading,
     Text(Vec<SharedString>, bool),
     Picture(Arc<Image>),
+    Unsupported,
     Message(String),
 }
 pub struct Preview {
     key: Fingerprint,
+    kind: amplefile_core::EntryKind,
+    kind_label: String,
     page: u32,
     version: u64,
     pub body: Body,
@@ -71,6 +74,9 @@ fn image_kind(ext: &str) -> bool {
         ext,
         "jpg" | "jpeg" | "gif" | "png" | "webp" | "bmp" | "svg" | "avif"
     )
+}
+fn thumbnail_kind(ext: &str) -> bool {
+    ext == "pdf" || (ext != "svg" && image_kind(ext))
 }
 fn invalid(s: impl ToString) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, s.to_string())
@@ -216,7 +222,7 @@ fn load(key: &Fingerprint, page: u32) -> io::Result<Body> {
         .take(4096)
         .any(|b| *b == 0 || (b < &9) || (14..32).contains(b))
     {
-        return Ok(Body::Message("No preview available".into()));
+        return Ok(Body::Unsupported);
     }
     let text = String::from_utf8_lossy(&bytes);
     Ok(Body::Text(
@@ -236,12 +242,16 @@ impl FileManager {
             return;
         };
         let key = Fingerprint::from(file);
+        let kind = file.kind;
+        let kind_label = places::kind_label(file);
         let regular = file.kind == amplefile_core::EntryKind::File;
         if self.preview.as_ref().is_none_or(|p| p.key != key) {
             self.select(i, false, false, window, cx);
             let focus = cx.focus_handle();
             self.preview = Some(Preview {
                 key,
+                kind,
+                kind_label,
                 page: 1,
                 version: 0,
                 focus,
@@ -254,7 +264,7 @@ impl FileManager {
         if regular {
             self.read_preview(cx)
         } else if let Some(p) = &mut self.preview {
-            p.body = Body::Message("No preview available".into());
+            p.body = Body::Unsupported;
             cx.notify()
         }
     }
@@ -287,7 +297,7 @@ impl FileManager {
     }
     pub fn thumbnail(&mut self, file: &FileEntry, cx: &mut Context<Self>) -> Option<Arc<Image>> {
         let kind = ext(&file.path);
-        if file.kind != amplefile_core::EntryKind::File || (!image_kind(&kind) && kind != "pdf") {
+        if file.kind != amplefile_core::EntryKind::File || !thumbnail_kind(&kind) {
             return None;
         }
         let key = Fingerprint::from(file);
@@ -403,6 +413,24 @@ impl FileManager {
                         .child(img(pic.clone()).size_full().object_fit(ObjectFit::Contain)),
                 )
             }
+            Body::Unsupported => {
+                panel = panel.child(
+                    div()
+                        .flex_1()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .justify_center()
+                        .gap_3()
+                        .child(crate::views::entry_glyph(
+                            &p.key.path,
+                            p.kind == amplefile_core::EntryKind::Folder,
+                            76.,
+                        ))
+                        .child(p.kind_label.clone())
+                        .children(p.key.size.map(places::bytes)),
+                )
+            }
             Body::Message(message) => {
                 panel = panel.child(message.clone()).child(
                     Button::new("retry-preview")
@@ -460,5 +488,28 @@ impl FileManager {
                     .wrap(panel),
                 ),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unsupported_binary_has_metadata_and_svg_remains_previewable() -> io::Result<()> {
+        let fixture = tempfile::tempdir()?;
+        let doc = fixture.path().join("Notes.docx");
+        std::fs::write(&doc, b"PK\x03\x04\0\0")?;
+        let svg = fixture.path().join("Artwork.SVG");
+        std::fs::write(&svg, br#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="red"/></svg>"#)?;
+        let key = |path| Fingerprint {
+            path,
+            size: None,
+            modified: None,
+        };
+        assert!(matches!(load(&key(doc), 1)?, Body::Unsupported));
+        assert!(!thumbnail_kind(&ext(&svg)));
+        assert!(matches!(load(&key(svg), 1)?, Body::Picture(_)));
+        Ok(())
     }
 }

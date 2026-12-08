@@ -1,6 +1,6 @@
 mod appearance;
-mod display;
 mod dialog_motion;
+mod display;
 mod file_undo;
 mod frames;
 mod large;
@@ -466,7 +466,10 @@ fn main() -> Result<()> {
         return Ok(());
     }
     let frames = a.first().is_some_and(|arg| arg == "--frames");
-    let large = a.first().is_some_and(|v| v == "--large-folders");
+    let native_pair = a
+        .first()
+        .is_some_and(|v| v == "--compare-native-large-folders");
+    let large = native_pair || a.first().is_some_and(|v| v == "--large-folders");
     let appearance = a.first().is_some_and(|v| v == "--appearance");
     let burst_undo = a.first().is_some_and(|v| v == "--file-undo-burst");
     let undo = burst_undo || a.first().is_some_and(|v| v == "--file-undo");
@@ -518,7 +521,7 @@ fn main() -> Result<()> {
         return wheel::measure(&rust, &out, pairs);
     }
     if large {
-        return large::measure(&release, &rust, &out, pairs);
+        return large::measure(&release, &rust, &out, pairs, native_pair);
     }
     let temp = TempDir::new()?;
     let fixture = fixture(temp.path())?;

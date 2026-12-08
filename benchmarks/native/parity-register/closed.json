@@ -2612,5 +2612,114 @@
     "merge": "ca2f2a81",
     "status": "blocked",
     "note": "Needs a packaged document reader, decoder or OCR model"
+  },
+  "BE-ENG-043": {
+    "merge": "b54bab12",
+    "note": "Engine parity, fourth pass"
+  },
+  "BE-ENG-061": {
+    "merge": "b54bab12",
+    "note": "Engine parity, fourth pass"
+  },
+  "BE-ENG-067": {
+    "merge": "b54bab12",
+    "note": "Engine parity, fourth pass"
+  },
+  "BE-ENG-070": {
+    "merge": "b54bab12",
+    "note": "Engine parity, fourth pass"
+  },
+  "BE-ENG-076": {
+    "merge": "b54bab12",
+    "note": "Engine parity, fourth pass"
+  },
+  "BE-ENG-096": {
+    "merge": "b54bab12",
+    "note": "Engine parity, fourth pass"
+  },
+  "BE-ENG-099": {
+    "merge": "b54bab12",
+    "note": "Engine parity, fourth pass"
+  },
+  "BE-ENG-116": {
+    "merge": "b54bab12",
+    "note": "Engine parity, fourth pass"
+  },
+  "BE-ENG-118": {
+    "merge": "b54bab12",
+    "note": "Engine parity, fourth pass"
+  },
+  "BE-ENG-120": {
+    "merge": "b54bab12",
+    "note": "Engine parity, fourth pass"
+  },
+  "BE-ENG-126": {
+    "merge": "b54bab12",
+    "note": "Engine parity, fourth pass"
+  },
+  "FE-WIN-002": {
+    "merge": "8a8fdb00",
+    "note": "File window parity, third pass"
+  },
+  "FE-WIN-005": {
+    "merge": "8a8fdb00",
+    "note": "File window parity, third pass"
+  },
+  "FE-WIN-028": {
+    "merge": "8a8fdb00",
+    "note": "File window parity, third pass"
+  },
+  "FE-WIN-029": {
+    "merge": "8a8fdb00",
+    "note": "File window parity, third pass"
+  },
+  "FE-WIN-053": {
+    "merge": "8a8fdb00",
+    "note": "File window parity, third pass"
+  },
+  "FE-WIN-101": {
+    "merge": "8a8fdb00",
+    "note": "File window parity, third pass"
+  },
+  "FE-WIN-102": {
+    "merge": "8a8fdb00",
+    "note": "File window parity, third pass"
+  },
+  "FE-WIN-108": {
+    "merge": "8a8fdb00",
+    "note": "File window parity, third pass"
+  },
+  "FE-WIN-115": {
+    "merge": "8a8fdb00",
+    "note": "File window parity, third pass"
+  },
+  "FE-WIN-116": {
+    "merge": "8a8fdb00",
+    "note": "File window parity, third pass"
+  },
+  "FE-WIN-058": {
+    "merge": "8a8fdb00",
+    "note": "File window parity, third pass"
+  },
+  "FE-WIN-066": {
+    "merge": "8a8fdb00",
+    "note": "File window parity, third pass"
+  },
+  "FE-WIN-068": {
+    "merge": "8a8fdb00",
+    "note": "File window parity, third pass"
+  },
+  "FE-WIN-071": {
+    "merge": "8a8fdb00",
+    "note": "File window parity, third pass"
+  },
+  "FE-WIN-085": {
+    "merge": "8a8fdb00",
+    "note": "File window parity, third pass"
+  },
+  "FE-SET-102": {
+    "merge": "",
+    "status": "invalid",
+    "note": "The register expected both buttons on the left for close:minimize; 0.4.1 treats the colon as the boundary between sides, and the preview matches 0.4.1"
   }
 }

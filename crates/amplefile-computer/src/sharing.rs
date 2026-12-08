@@ -18,12 +18,15 @@ struct State {
     target: Option<String>,
     devices: u64,
     owner: Option<String>,
+    last_owner: Option<String>,
     lease: Option<String>,
     root: Option<String>,
     observed: Option<Observation>,
     busy: bool,
 }
 type Point = (f64, f64);
+const STALE_SCREEN: &str =
+    "Shared-screen state is unavailable. Find the current shared screen and observe it again.";
 
 #[derive(Clone)]
 struct Observation {
@@ -47,6 +50,16 @@ impl Sharing {
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .owner
+            .as_deref()?
+            .parse()
+            .ok()
+    }
+
+    pub fn scope_task(&self) -> Option<Uuid> {
+        self.state
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .last_owner
             .as_deref()?
             .parse()
             .ok()
@@ -142,7 +155,7 @@ impl Sharing {
     }
     pub(super) fn revoke(&self, key: &str) -> Option<Arc<Transport>> {
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
-        if state.owner.as_deref() != Some(key) {
+        if state.last_owner.as_deref() != Some(key) {
             return None;
         }
         std::mem::take(&mut *state).wire
@@ -216,7 +229,7 @@ impl Sharing {
                 if find {
                     return Ok(Some(data(json!({"roots":[],"totalMatches":0}))));
                 }
-                return Err(fail("Screen sharing has ended."));
+                return Err(fail(STALE_SCREEN));
             };
             if s.owner.as_deref().is_some_and(|v| v != key) {
                 return Err(fail("Another Chat is using this shared desktop."));
@@ -230,9 +243,7 @@ impl Sharing {
                     || stored
                         && q["stateId"].as_str() != s.observed.as_ref().map(|o| o.id.as_str()))
             {
-                return Err(fail(
-                    "Shared-screen state is unavailable. Find the current shared screen and observe it again.",
-                ));
+                return Err(fail(STALE_SCREEN));
             }
             if observe && q["mode"] == "semantic" {
                 return Err(fail("A shared screen is visual-only. Use visual or fused observation; no accessibility identity has been established."));
@@ -254,15 +265,13 @@ impl Sharing {
             } else {
                 None
             };
-            let wire = s
-                .wire
-                .clone()
-                .ok_or_else(|| fail("Screen sharing has ended."))?;
+            let wire = s.wire.clone().ok_or_else(|| fail(STALE_SCREEN))?;
             let root = s
                 .root
                 .get_or_insert_with(|| format!("@rshare-{}", Uuid::new_v4().simple()))
                 .clone();
             s.owner = Some(key.into());
+            s.last_owner = Some(key.into());
             s.busy = true;
             (
                 wire,
@@ -413,9 +422,13 @@ fn shared_actions(q: &Value, mut point: Option<Point>) -> io::Result<(Vec<Value>
         .filter(|v| (1..=20).contains(&v.len()))
         .ok_or_else(|| fail("Use 1 to 20 actions."))?;
     let coordinates = |v: &Value| {
-        v["x"]
+        let pair = match v.as_array().map(Vec::as_slice) {
+            Some([x, y]) => (x, y),
+            _ => (&v["x"], &v["y"]),
+        };
+        pair.0
             .as_f64()
-            .zip(v["y"].as_f64())
+            .zip(pair.1.as_f64())
             .ok_or_else(|| fail("A shared-screen action needs image coordinates."))
     };
     let mut out = Vec::with_capacity(actions.len());

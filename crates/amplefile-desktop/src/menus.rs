@@ -4,9 +4,9 @@ use crate::semantics::{Click, Description};
 use accesskit::Role;
 use gpui::{
     AnyElement, App, Context, Corner, DismissEvent, ElementId, Entity, FocusHandle, Focusable,
-    InteractiveElement, IntoElement, MouseButton, MouseDownEvent, OwnedMenuItem, ParentElement,
-    Pixels, Point, RenderOnce, SharedString, StyleRefinement, Styled, Subscription, WeakEntity,
-    Window, anchored, canvas, deferred, div, prelude::*, px,
+    InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement, Pixels, Point,
+    RenderOnce, SharedString, StyleRefinement, Styled, Subscription, WeakEntity, Window, anchored,
+    canvas, deferred, div, prelude::*, px,
 };
 use std::{cell::RefCell, rc::Rc};
 
@@ -120,13 +120,17 @@ impl MenuButton {
         }
     }
 
-    fn application(menu: gpui::OwnedMenu, focus: FocusHandle) -> Self {
+    pub(crate) fn application(
+        label: &'static str,
+        focus: FocusHandle,
+        builder: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
+    ) -> Self {
         Self {
-            id: menu.name.clone().into(),
-            label: menu.name,
+            id: label.into(),
+            label: label.into(),
             role: Role::MenuItem,
             command_focus: Some(focus),
-            builder: Rc::new(move |popup, _, _| populate(popup, &menu.items)),
+            builder: Rc::new(builder),
             caption: None,
             dropdowns: None,
         }
@@ -205,31 +209,6 @@ impl RenderOnce for MenuButton {
             .children(popup.map(|menu| anchor_dropdown(menu, px(25.))));
         desc.wrap(button)
     }
-}
-
-fn populate(mut popup: PopupMenu, items: &[OwnedMenuItem]) -> PopupMenu {
-    for item in items {
-        popup = match item {
-            OwnedMenuItem::Separator => popup.separator(),
-            OwnedMenuItem::Action { name, action, .. } => {
-                popup.command(name.clone(), action.boxed_clone())
-            }
-            // The Linux file-window catalog only contains commands and separators.
-            _ => popup,
-        };
-    }
-    popup
-}
-
-pub(crate) fn application_bar(focus: FocusHandle, cx: &App) -> impl IntoElement {
-    Description::new("application-menu", Role::MenuBar, "Application Menu").wrap(
-        div().flex().items_center().gap_1().children(
-            cx.get_menus()
-                .unwrap_or_default()
-                .into_iter()
-                .map(|menu| MenuButton::application(menu, focus.clone())),
-        ),
-    )
 }
 
 fn popup_properties(node: &mut accesskit::Node, open: bool) {
