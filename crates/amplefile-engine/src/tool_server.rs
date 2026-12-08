@@ -163,7 +163,7 @@ impl ToolServer {
                     .is_some_and(|name| name.starts_with("chat_"))
             });
         }
-        list.extend(amplefile_computer::catalog());
+        list.extend(amplefile_computer::catalog().iter().cloned());
         list
     }
     fn validate(&self, name: &str, input: &Value) -> io::Result<()> {

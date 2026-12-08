@@ -26,12 +26,15 @@ mod x11;
 #[cfg(target_os = "linux")]
 use error::{ErrorCode, ProtocolError};
 
-pub fn catalog() -> Vec<Value> {
-    if cfg!(target_os = "linux") {
-        let mut tools: Vec<Value> =
-            serde_json::from_str(include_str!("catalog.json")).expect("compiled tool schemas");
-        #[cfg(target_os = "linux")]
-        if x11::SessionKind::detect() != x11::SessionKind::Wayland {
+pub fn catalog() -> &'static [Value] {
+    use std::sync::LazyLock;
+    #[cfg(target_os = "linux")]
+    {
+        static WAYLAND: LazyLock<Vec<Value>> = LazyLock::new(|| {
+            serde_json::from_str(include_str!("catalog.json")).expect("compiled Linux tool schemas")
+        });
+        static WITHOUT_SHARING: LazyLock<Vec<Value>> = LazyLock::new(|| {
+            let mut tools = WAYLAND.clone();
             if let Some(roots) = tools.iter_mut().find(|tool| tool["name"] == "find_roots") {
                 let kind = &mut roots["inputSchema"]["properties"]["kind"];
                 if let Some(values) = kind["enum"].as_array_mut() {
@@ -39,13 +42,23 @@ pub fn catalog() -> Vec<Value> {
                 }
                 kind["description"] = json!("Filter by root kind.");
             }
+            tools
+        });
+        if x11::SessionKind::detect() == x11::SessionKind::Wayland {
+            &WAYLAND
+        } else {
+            &WITHOUT_SHARING
         }
-        tools
-    } else if cfg!(target_os = "macos") {
-        serde_json::from_str(include_str!("catalog-mac.json")).expect("compiled Mac tool schemas")
-    } else {
-        Vec::new()
     }
+    #[cfg(target_os = "macos")]
+    {
+        static MAC: LazyLock<Vec<Value>> = LazyLock::new(|| {
+            serde_json::from_str(include_str!("catalog-mac.json")).expect("compiled Mac tool schemas")
+        });
+        &MAC
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    &[]
 }
 
 pub struct ComputerControl {
