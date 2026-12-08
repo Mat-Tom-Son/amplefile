@@ -175,6 +175,9 @@ try:
     (base/"home/release-turn").touch()
     on("Succeeded · ",prefix=True);on("Run "+other)
     attest("Settings discovered a run started by the external CLI after the page was already open, then observed its settlement.")
+    call(build/"amplefile-desktop","--agent")
+    agent=xwindow("^AmpleFile Agent")
+    until(lambda:draft()==final,"the exact Agent draft after reopening")
     focus(agent);call(xd,"key","Right","Return")
     def sent():
         for path in (stages/".amplefile/conversations").glob("*.jsonl"):
