@@ -85,7 +85,28 @@ pub(super) fn scenario(evidence: &Path) -> Result<()> {
     let locate = |word: &str| label_position(w, evidence, &[word], panel);
     let click = |label: &str| click_label_in(w, evidence, &[label], None, panel, "1");
     let selected = |file: &str| -> Result<()> {
-        atspi::wait_for(&bus, &format!("Copy {}", folder.join(file).display()))?;
+        let expected = folder.join(file);
+        let name = expected
+            .file_name()
+            .and_then(OsStr::to_str)
+            .ok_or("Invalid fixture filename")?;
+        let parent = expected.parent().ok_or("Missing fixture parent")?;
+        let item = accessibility.find(atspi::Role::ListItem, name)?;
+        wait_until(
+            || {
+                let location = fs::read(state.join("native-window/tabs.json"))
+                    .ok()
+                    .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+                    .and_then(|tabs| {
+                        let active = tabs["active"].as_u64()? as usize;
+                        serde_json::from_value::<Vec<u8>>(tabs["tabs"][active]["location"].clone())
+                            .ok()
+                    });
+                location.as_deref() == Some(parent.as_os_str().as_encoded_bytes())
+                    && item.is_selected(&bus).unwrap_or(false)
+            },
+            &format!("selected file {file} in its containing folder"),
+        )?;
         atspi::wait_for(&bus, "Message Worker")?;
         Ok(())
     };
