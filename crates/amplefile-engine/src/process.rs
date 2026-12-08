@@ -488,7 +488,51 @@ pub(crate) struct Sink<'a> {
     thought: Option<(String, Instant, String)>,
     next_thought: usize,
 }
+fn copilot_instructions_token(record: &TurnRecord, session: &str, instructions: &str) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    let mut hash = Sha256::new();
+    for value in [
+        session,
+        record.request.model.as_deref().unwrap_or(""),
+        instructions,
+    ] {
+        hash.update((value.len() as u64).to_be_bytes());
+        hash.update(value);
+    }
+    hash.finalize().into()
+}
+
 impl Sink<'_> {
+    fn copilot_instructions_path(&self, record: &TurnRecord) -> std::path::PathBuf {
+        self.engine
+            .inner
+            .store
+            .session_path(&record.request, record.connected_folder_id.as_deref())
+            .with_extension("copilot-instructions")
+    }
+
+    pub(super) fn copilot_instructions_due(
+        &self,
+        record: &TurnRecord,
+        session: &str,
+        instructions: &str,
+    ) -> bool {
+        let token = copilot_instructions_token(record, session, instructions);
+        std::fs::read(self.copilot_instructions_path(record))
+            .ok()
+            .as_deref()
+            != Some(token.as_slice())
+    }
+
+    pub(super) fn remember_copilot_instructions(
+        &self,
+        record: &TurnRecord,
+        session: &str,
+        instructions: &str,
+    ) -> io::Result<()> {
+        let token = copilot_instructions_token(record, session, instructions);
+        crate::store::atomic(&self.copilot_instructions_path(record), &token)
+    }
     pub fn save_native_children(
         &mut self,
         nodes: &[crate::NativeChild],

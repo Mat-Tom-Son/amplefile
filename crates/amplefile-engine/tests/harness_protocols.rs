@@ -749,6 +749,11 @@ fn peer(mode: &str) {
             }
             Some("session/set_config_option") => response(id, json!({})),
             Some("session/prompt") => {
+                if text.ends_with("inspect Copilot standing instructions") {
+                    fs::write("copilot-prompt.txt", text).unwrap();
+                    response(id, json!({"stopReason":"end_turn"}));
+                    continue;
+                }
                 if text.ends_with("verify native background wait") {
                     let update = |detail| note("session/update", json!({"sessionId":session,"update":detail}));
                     update(json!({"sessionUpdate":"tool_call","toolCallId":"fixture-shell",
@@ -1317,6 +1322,7 @@ fn main() {
             automatic_title_suite();
             budget_suite();
             collaboration_suite();
+            copilot_instructions_suite();
             request_latest_turn();
             free_text_answers();
             automatic_delivery_suite();
@@ -1846,6 +1852,47 @@ fn collaboration_suite() {
     assert_eq!(reopened.requests(Some(&a.id)).unwrap().len(), 8);
     println!(
         "PASS machine-local Agent Chat, request lineage, folder-scoped handoff, report file digest, exactly-once answer, stopped questions, and restart."
+    );
+}
+
+fn copilot_instructions_suite() {
+    let scratch = tempfile::tempdir().unwrap();
+    let state = scratch.path().join("state");
+    let work = scratch.path().join("work");
+    fs::create_dir(&work).unwrap();
+    let folder = amplefile_core::Registry::connect(&state, &work).unwrap();
+    let engine = Engine::open_with_programs(
+        &state,
+        HashMap::from([(Harness::Copilot, env::current_exe().unwrap())]),
+    )
+    .unwrap();
+    let inspect = || {
+        let mut turn = request(
+            &work,
+            Harness::Copilot,
+            "inspect Copilot standing instructions",
+        );
+        turn.chat_id = "copilot-instructions".into();
+        let id = turn.id;
+        engine.start_worker(turn, &folder.id).unwrap();
+        let done = wait(&engine, id, |record| record.status.is_terminal());
+        assert_eq!(done.status, TurnStatus::Succeeded, "{done:?}");
+        fs::read_to_string(work.join("copilot-prompt.txt")).unwrap()
+    };
+    let first = inspect();
+    assert!(first.starts_with("<amplefile_instructions>\n\nAmpleFile's standing instructions"));
+    assert!(first.contains("You are this Connected Folder's Worker"));
+    assert!(!inspect().contains("<amplefile_instructions>"));
+    amplefile_core::set_worker_instructions(&state, &folder.id, "Use metric units.", true).unwrap();
+    let edited = inspect();
+    assert!(edited.starts_with("<amplefile_instructions>"));
+    assert!(edited.contains("Use metric units."));
+    assert!(!inspect().contains("<amplefile_instructions>"));
+    amplefile_core::set_worker_instructions(&state, &folder.id, "", false).unwrap();
+    fs::remove_file(work.join("copilot-prompt.txt")).unwrap();
+    engine.shutdown();
+    println!(
+        "PASS Copilot receives standing instructions on the first prompt and after an instruction edit."
     );
 }
 

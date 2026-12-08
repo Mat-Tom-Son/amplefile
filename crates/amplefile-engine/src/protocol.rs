@@ -695,10 +695,22 @@ pub fn acp(
                 "This harness did not complete compaction.",
             ));
         }
+        if record.request.harness == crate::Harness::Copilot
+            && let Err(error) = sink.remember_copilot_instructions(record, &session, "")
+        {
+            eprintln!("Could not reset Copilot's Chat instructions: {error}");
+        }
         return Ok(());
     }
-    let prompt = if standing.is_empty() || system {
+    let copilot = record.request.harness == crate::Harness::Copilot;
+    let instructions_due = !copilot || sink.copilot_instructions_due(record, &session, standing);
+    let prompt = if standing.is_empty() || system || !instructions_due {
         record.request.prompt.clone()
+    } else if copilot {
+        format!(
+            "<amplefile_instructions>\n\nAmpleFile's standing instructions for this Chat. They hold for the whole Chat and are not part of the person's message.\n\n{standing}\n\n</amplefile_instructions>\n\n{}",
+            record.request.prompt
+        )
     } else {
         format!("{standing}\n\n{}", record.request.prompt)
     };
@@ -782,6 +794,14 @@ pub fn acp(
                     sink.usage(crate::usage::antigravity(&result, model))?;
                 }
                 if !background.hold(wire) {
+                    if copilot
+                        && instructions_due
+                        && !standing.is_empty()
+                        && let Err(error) =
+                            sink.remember_copilot_instructions(record, &session, standing)
+                    {
+                        eprintln!("Could not remember Copilot's Chat instructions: {error}");
+                    }
                     return Ok(());
                 }
             }
