@@ -45,6 +45,12 @@ stderr and exit 2 in Terminal and JSON. Both shipped shims route this
 family through the same command selection as other unrecognized verbs.
 [Released](released-flags.json) · [Native](native-flags.json) · [Comparison](flags.json)
 
+The third CLI pass matched 80 cases against the installed release. The added
+refusals cover nil and non-RFC request UUIDs, integer bounds for History,
+Search, Chat and job output, and contradictory selection and ranked-search
+flags. Each case compares the JSON shape, exit status and error message.
+[Third-pass comparison](cli3-flags.json)
+
 Build the existing `profile_journey` and `compare_contracts` tools. For each
 side create a separate root under the current worktree's `target/` directory
 with `home`, `config`, `data`, `cache`, `runtime` and `state` subdirectories.

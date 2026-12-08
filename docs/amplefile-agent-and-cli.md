@@ -63,6 +63,10 @@ the released CLI. In Terminal, receipted commands print a readable response
 and `Receipt: <uuid>`. Scripts can keep using the versioned envelope with
 `--json`.
 
+In long Automation journals, the preview's `automations receipts` prints
+the newest 50 rows in append order. The shipped 0.4.1 Terminal command
+selects the oldest 50 rows in its window.
+
 These commands are preview-only. The shipped 0.4.1 CLI uses its original command set.
 
 - `requests checklist --task <id> --items <json>` updates the live task's
