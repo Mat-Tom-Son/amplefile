@@ -333,7 +333,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_input_value("A draft from the screen reader")?;
     wait_for(&bus, "Send Message")?;
     activate(&bus, "Search")?;
-    activate(&bus, picture_fixture::TITLE)?;
+    activate(&bus, &format!("{} — Accessibility folder", picture_fixture::TITLE))?;
     wait_for(&bus, "Open Verified fixture.png")?;
     let picture_name = "Verified fixture.png";
     let picture_file = folder.join(picture_name);
