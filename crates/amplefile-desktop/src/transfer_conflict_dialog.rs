@@ -397,7 +397,7 @@ mod tests {
 
     #[test]
     fn decisions_keep_earlier_answers_and_apply_merge_to_remaining_conflicts() {
-        let review: Review = serde_json::from_value(serde_json::json!({
+        let mut review: Review = serde_json::from_value(serde_json::json!({
             "token":"fixture", "conflicts":[
                 {"key":"one","name":"one","source":{"kind":"file","modifiedAt":""},"existing":{"kind":"file","modifiedAt":""},"canMerge":false},
                 {"key":"two","name":"two","source":{"kind":"folder","modifiedAt":""},"existing":{"kind":"folder","modifiedAt":""},"canMerge":true,"insideClashes":null},
@@ -412,6 +412,8 @@ mod tests {
             Some("Items inside with the same names, if merged:")
         );
         assert!(inside_caption(&review.conflicts[2]).is_none());
+        review.conflicts[2].inside_clashes = Some(12345);
+        assert_eq!(inside_caption(&review.conflicts[2]).as_deref(), Some("12,345 items inside with the same name, if merged:"));
         decisions.all = true;
         decisions.inside = InsideChoice::Replace;
         assert!(decisions.answer(&review.conflicts[1], ConflictChoice::Merge, 3));

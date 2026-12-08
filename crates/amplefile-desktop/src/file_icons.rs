@@ -226,6 +226,30 @@ mod tests {
     }
 
     #[test]
+    fn file_row_artwork_tracks_registration_and_kind_changes_on_the_same_path() {
+        let path = PathBuf::from("/example/Report.pdf");
+        let mut entry = FileEntry {
+            name: "Report.pdf".into(),
+            path: path.clone(),
+            kind: EntryKind::File,
+            size_bytes: Some(70),
+            modified: None,
+        };
+        let mut cache = EntryIcons::default();
+        assert!(matches!(cache.get(&entry), EntryIcon::File(icon) if icon.dark.as_ref() == "file-artwork/file-type-pdf.svg"));
+        entry.kind = EntryKind::Folder;
+        assert!(matches!(cache.get(&entry), EntryIcon::Folder(None)));
+        let folder: ConnectedFolder = serde_json::from_value(serde_json::json!({
+            "name": "Accounts", "id": "space-1234567890abcdef", "connectedFolderRoot": path,
+            "location": {"kind":"linked"}, "createdAt": "", "updatedAt": ""
+        })).unwrap();
+        cache.set_membership(&[folder]);
+        assert!(matches!(cache.get(&entry), EntryIcon::Folder(Some(id)) if id == "space-1234567890abcdef"));
+        cache.set_membership(&[]);
+        assert!(matches!(cache.get(&entry), EntryIcon::Folder(None)));
+    }
+
+    #[test]
     fn connected_symbols_use_the_complete_fluent_catalog() {
         assert_eq!(FOLDERS.len(), 223);
         let icons = ["leaf", "cat", "rocket", "document-pdf"].map(|name| {
