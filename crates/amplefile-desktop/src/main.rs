@@ -166,6 +166,7 @@ struct FileManager {
     entry_icons: file_icons::EntryIcons,
     drive_space: Option<String>,
     selected: BTreeSet<PathBuf>,
+    selection_rectangle: Option<file_list::SelectionRectangle>,
     background_menu: file_menu_popup::FileMenuPopup,
     item_menu: file_menu_popup::FileMenuPopup,
     reveal_on_load: Option<PathBuf>,
@@ -255,6 +256,7 @@ impl FileManager {
             entry_icons: Default::default(),
             drive_space: None,
             selected: BTreeSet::new(),
+            selection_rectangle: None,
             background_menu: Default::default(),
             item_menu: Default::default(),
             reveal_on_load: None,
@@ -317,6 +319,9 @@ impl FileManager {
             view.observe_chat_sidebar(window, cx);
             cx.observe_window_activation(window, |view, w, cx| {
                 view.chat_window_activation(w);
+                if !w.is_window_active() && view.selection_rectangle.take().is_some() {
+                    cx.notify();
+                }
                 if w.is_window_active() {
                     if view.front_tab && view.is_trash() {
                         view.read_trash(w, cx);
@@ -546,6 +551,7 @@ impl FileManager {
         self.anchor = None;
         self.type_select = Default::default();
         self.scroll = Default::default();
+        self.selection_rectangle = None;
         self.chat.reset(window, cx);
         self.load(window, cx);
     }

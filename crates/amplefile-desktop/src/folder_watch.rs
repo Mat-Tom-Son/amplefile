@@ -425,6 +425,7 @@ impl FileManager {
         renames: Vec<(PathBuf, PathBuf)>,
         cx: &mut Context<Self>,
     ) {
+        self.selection_rectangle = None;
         let mut cursor = self
             .cursor
             .and_then(|i| self.entries.get(i))

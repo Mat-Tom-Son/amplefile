@@ -1,0 +1,222 @@
+#!/usr/bin/python3
+"""Measure the 100,000-file window and verify selection with real X11 input."""
+import ctypes as c
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import time
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "benchmarks/native/accessibility"))
+import parity as at
+
+COUNT = 100_000
+
+
+class Pixels:
+    class Image(c.Structure):
+        _fields_ = [("width", c.c_int), ("height", c.c_int), ("offset", c.c_int),
+                    ("format", c.c_int), ("data", c.c_void_p)]
+
+    def __init__(self, window):
+        self.x11 = c.CDLL("libX11.so.6")
+        self.xtest = c.CDLL("libXtst.so.6")
+        display = c.c_void_p
+        self.x11.XOpenDisplay.restype = display
+        self.x11.XCloseDisplay.argtypes = [display]
+        self.x11.XFlush.argtypes = [display]
+        self.x11.XGetImage.argtypes = [display, c.c_ulong, c.c_int, c.c_int,
+                                     c.c_uint, c.c_uint, c.c_ulong, c.c_int]
+        self.x11.XGetImage.restype = c.POINTER(self.Image)
+        self.x11.XDestroyImage.argtypes = [c.POINTER(self.Image)]
+        self.x11.XWarpPointer.argtypes = [display, c.c_ulong, c.c_ulong, c.c_int,
+                                        c.c_int, c.c_uint, c.c_uint, c.c_int, c.c_int]
+        self.xtest.XTestFakeButtonEvent.argtypes = [display, c.c_uint, c.c_int, c.c_ulong]
+        self.display = self.x11.XOpenDisplay(None)
+        assert self.display
+        self.window = window
+
+    def close(self):
+        self.x11.XCloseDisplay(self.display)
+
+    def read(self, region):
+        x, y, width, height = region
+        image = self.x11.XGetImage(self.display, self.window, x, y, width, height, -1, 2)
+        assert image
+        try:
+            return c.string_at(image.contents.data, width * height * 4)
+        finally:
+            self.x11.XDestroyImage(image)
+
+    def move(self, x, y):
+        self.x11.XWarpPointer(self.display, 0, self.window, 0, 0, 0, 0, x, y)
+        self.x11.XFlush(self.display)
+
+    def button(self, number, pressed):
+        self.xtest.XTestFakeButtonEvent(self.display, number, int(pressed), 0)
+        self.x11.XFlush(self.display)
+
+    def click(self, number=1):
+        self.button(number, True)
+        self.button(number, False)
+
+    def latency(self, region, action):
+        old = self.read(region)
+        start = time.monotonic_ns()
+        action()
+        until = start + 2_000_000_000
+        while time.monotonic_ns() < until:
+            if self.read(region) != old:
+                return round((time.monotonic_ns() - start) / 1e6, 3)
+            time.sleep(.008)
+        return None
+
+
+def row_name(i):
+    return f"Item-{i:06}.txt"
+
+
+def selected_items():
+    return [n.name for n in at.tree() if n.name.startswith("Item-")
+            and n.getRoleName() in ("list item", "table cell") and at.selected(n)]
+
+
+def run(executable, mode, verify, capped=False):
+    assert os.environ.get("DISPLAY") and os.environ.get("DBUS_SESSION_BUS_ADDRESS")
+    target = ROOT / "target"
+    with tempfile.TemporaryDirectory(prefix="filewin5-window-", dir=target) as tmp:
+        work = Path(tmp)
+        folder = work / "Window Trial"
+        folder.mkdir()
+        for i in range(1, (250_000 if capped else COUNT) + 1):
+            (folder / row_name(i)).touch()
+        for variable, part in (
+            ("HOME", "home"), ("XDG_CONFIG_HOME", "config"), ("XDG_DATA_HOME", "data"),
+            ("XDG_CACHE_HOME", "cache"), ("XDG_RUNTIME_DIR", "runtime"),
+            ("AMPLEFILE_DESKTOP_STATE_DIR", "state"),
+        ):
+            path = work / part
+            path.mkdir(mode=0o700)
+            os.environ[variable] = str(path)
+        os.environ.update(AMPLEFILE_DISABLE_LOGIN_SHELL_ENV="1", GSETTINGS_BACKEND="memory",
+                          XDG_SESSION_TYPE="x11", XDG_CURRENT_DESKTOP="KDE", NO_AT_BRIDGE="0")
+        os.environ.pop("WAYLAND_DISPLAY", None)
+        os.environ.pop("WAYLAND_SOCKET", None)
+        os.environ.setdefault("VK_DRIVER_FILES", "/usr/share/vulkan/icd.d/lvp_icd.x86_64.json")
+        prefs = work / "state/native-window"
+        prefs.mkdir()
+        (prefs / "tour-done.json").write_text("true\n")
+        (prefs / "tabs.json").write_text(json.dumps({
+            "version": 1, "active": 0, "show_bar": False, "tabs": [{
+                "location": list(os.fsencode(folder)), "back": [], "forward": [],
+                "view": {"panel": False, "selected": [], "offset": [0, 0],
+                         "chat": None, "query": None, "history": False},
+            }],
+        }))
+        if mode == "icons":
+            (prefs / "views").mkdir()
+            key = hashlib.sha256(os.fsencode(folder)).hexdigest()
+            (prefs / "views" / f"{key}.json").write_text(
+                '{"mode":"Icons","sort":"Name","descending":false}')
+        with at.private_accessibility(at.portal_frontend()), at.process(
+            executable, folder, stderr=(work / "desktop.log").open("w")
+        ):
+            try:
+                window = at.focus_window("AmpleFile", (1280, 800))
+                node = at.named(row_name(1), "table cell" if mode == "icons" else "list item")
+                if capped:
+                    note = ("Some items are not shown. This folder holds more than the 200,000 "
+                            "items AmpleFile lists at once.")
+                    at.named(note, "status bar")
+                    at.activate(node)
+                    at.key("End")
+                    last = at.named(row_name(200_000), "list item")
+                    at.eventually("the final retained row is selected", lambda: at.selected(last))
+                    print(json.dumps({"files": 250_000, "lastVisible": last.name, "note": note}))
+                    return
+                pixels = Pixels(window)
+                try:
+                    x, y, _, height = node.queryComponent().getExtents(at.at.WINDOW_COORDS)
+                    px, py = x + 30, y + height // 2
+                    pixels.move(px, py)
+                    time.sleep(.15)
+                    select = pixels.latency((x + 4, y + 3, 90, 8), pixels.click)
+                    at.eventually("item selected", lambda: row_name(1) in selected_items())
+                    pixels.move(px + 10, py + 5)
+                    time.sleep(.15)
+                    wheel = [pixels.latency((x + 8, y + 25, 122, 140), lambda: pixels.click(5))]
+                    for _ in range(7):
+                        time.sleep(.18)
+                        wheel.append(pixels.latency((x + 8, y + 25, 122, 140),
+                                                    lambda: pixels.click(5)))
+                    at.key("Home")
+                    at.eventually("first item visible again", lambda:
+                                  any(n.name == row_name(1) for n in at.tree()))
+                    if verify:
+                        assert select is not None and all(n is not None for n in wheel), (select, wheel)
+                    # Start beside the name in List and inside the empty right gutter in Icons.
+                    start_x = 1262 if mode == "icons" else x + 300
+                    end_x = x + 44
+                    anchor_y = y + 4
+                    pixels.move(start_x, anchor_y)
+                    time.sleep(.12)
+                    pixels.button(1, True)
+                    try:
+                        draw = pixels.latency((x + 160, y + height + 10, 70, 14),
+                                              lambda: pixels.move(end_x, y + height * 3))
+                    finally:
+                        pixels.button(1, False)
+                    if verify:
+                        assert draw is not None, (x, y, height, selected_items())
+                        at.eventually("rectangle selected the first three items", lambda:
+                                      {row_name(i) for i in range(1, 4)} <= set(selected_items()))
+                        verify_modifiers_and_scroll(pixels, mode, x, y, height)
+                    print(json.dumps({"files": COUNT, "mode": mode, "selectedMs": select,
+                                      "wheelMs": wheel, "rectangleDrawMs": draw,
+                                      "assertedRectangle": verify,
+                                      "load": os.getloadavg()[0]}))
+                finally:
+                    pixels.close()
+            except Exception:
+                print((work / "desktop.log").read_text(), file=sys.stderr)
+                raise
+            finally:
+                at.subprocess.run([executable, "--quit"], timeout=8, check=False)
+
+
+def verify_modifiers_and_scroll(pixels, mode, x, y, h):
+    # Independently start a marquee with each additive modifier; the previous
+    # band must remain selected while a lower row becomes selected.
+    end = x + 45
+    begin = 1262 if mode == "icons" else x + 300
+    for modifier, row in (("Shift_L", 3), ("Control_L", 4)):
+        with at.keycodes() as code, at.hold(code, [modifier]):
+            pixels.move(begin, y + h * row + 5)
+            pixels.button(1, True)
+            pixels.move(end, y + h * (row + 1) - 5)
+            time.sleep(.15)
+            pixels.button(1, False)
+        at.eventually(f"{modifier} preserved the first row", lambda:
+                      row_name(1) in selected_items() and len(selected_items()) > row)
+    pixels.move(begin, y + 4)
+    pixels.button(1, True)
+    try:
+        pixels.move(end, 766)
+        time.sleep(.3)
+        old = pixels.read((x + 10, y + h, 130, 90))
+        at.eventually("held pointer scrolls the viewport", lambda:
+                      pixels.read((x + 10, y + h, 130, 90)) != old)
+    finally:
+        pixels.button(1, False)
+
+
+if __name__ == "__main__":
+    try:
+        run(str(Path(sys.argv[1]).resolve()), sys.argv[2], "--verify" in sys.argv[3:],
+            "--cap" in sys.argv[3:])
+    except at.InitialTreeUnavailable as error:
+        print(error, file=sys.stderr)
+        sys.exit(75)

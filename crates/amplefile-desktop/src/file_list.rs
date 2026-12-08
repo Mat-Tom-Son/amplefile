@@ -1,5 +1,7 @@
 mod listing;
+mod selection_rectangle;
 pub(crate) use listing::Listing;
+pub(crate) use selection_rectangle::SelectionRectangle;
 
 use super::*;
 use crate::appearance::{rgb, theme::Color};
@@ -287,7 +289,7 @@ impl FileManager {
     fn entry(&mut self, i: usize, window: &Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         let file = self.entries[i].clone();
         let changed = self.worker_changed(&file.path);
-        let selected = self.selected.contains(&file.path);
+        let selected = self.rectangle_selected(i, self.selected.contains(&file.path));
         let cut = crate::file_clipboard::is_cut(&file.path, cx);
         let hidden = file.name.starts_with('.');
         let name_opacity = if cut {
@@ -346,8 +348,8 @@ impl FileManager {
             }));
         if grid {
             out = out
-                .w(px(104.))
-                .h(px(96.))
+                .w(px(selection_rectangle::GRID_WIDTH))
+                .h(px(selection_rectangle::GRID_HEIGHT))
                 .flex_col()
                 .justify_center()
                 .gap(px(7.))
@@ -420,32 +422,40 @@ impl FileManager {
                         .truncate(),
                 );
         } else {
+            let mut name = row()
+                .id(("entry-name", i))
+                .max_w_full()
+                .min_w_0()
+                .gap(px(7.))
+                .on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(|this, _, _, _| {
+                        this.selection_rectangle = None;
+                    }),
+                )
+                .child(
+                    self.list_entry_glyph(&file, 19.)
+                        .when_some(name_opacity, |icon, opacity| icon.opacity(opacity)),
+                )
+                .child(
+                    div()
+                        .min_w_0()
+                        .when_some(name_opacity, |name, opacity| name.opacity(opacity))
+                        .truncate()
+                        .child(file.name.clone()),
+                )
+                .when(changed, |r| {
+                    r.child(worker_change_dot(i, selected && focused))
+                });
+            if !self.folders.iter().any(|f| f.root == file.path) {
+                let drag = crate::transfers::Dragged::from_row(file.path.clone(), cx.weak_entity());
+                name = name.on_drag(drag, |drag, _, _, cx| drag.begin(cx));
+            }
             out = out
                 .h(px(crate::appearance::row_height()))
                 .w_full()
                 .px(px(8.))
-                .child(
-                    row()
-                        .flex_1()
-                        .min_w_0()
-                        .gap(px(7.))
-                        .pr(px(8.))
-                        .child(
-                            self.list_entry_glyph(&file, 19.)
-                                .when_some(name_opacity, |icon, opacity| icon.opacity(opacity)),
-                        )
-                        .child(
-                            div()
-                                .min_w_0()
-                                .when(!changed, |d| d.flex_1())
-                                .when_some(name_opacity, |name, opacity| name.opacity(opacity))
-                                .truncate()
-                                .child(file.name.clone()),
-                        )
-                        .when(changed, |r| {
-                            r.child(worker_change_dot(i, selected && focused))
-                        }),
-                );
+                .child(row().flex_1().min_w_0().pr(px(8.)).child(name));
             if !self.compact(window) {
                 out = out.child(
                     caption(file.modified.map(date).unwrap_or_default())
@@ -483,7 +493,7 @@ impl FileManager {
                 );
             }
         }
-        if !self.folders.iter().any(|f| f.root == file.path) {
+        if (grid || self.special.is_some()) && !self.folders.iter().any(|f| f.root == file.path) {
             let drag = crate::transfers::Dragged::from_row(file.path.clone(), cx.weak_entity());
             out = out.on_drag(drag, |drag, _, _, cx| drag.begin(cx));
         }
@@ -831,11 +841,17 @@ impl FileManager {
                 }
             })),
         )
-        .wrap(list.relative().child(crate::controls::scrollbar(
-            "file-scrollbar",
-            &self.scroll,
-            self.focus.clone(),
-        )));
+        .wrap(
+            list.relative()
+                .when(self.special.is_none() && !self.entries.is_empty(), |list| {
+                    list.child(self.selection_rectangle(columns, cx))
+                })
+                .child(crate::controls::scrollbar(
+                    "file-scrollbar",
+                    &self.scroll,
+                    self.focus.clone(),
+                )),
+        );
         area = area.child(listing);
         area.child(self.path_bar(window, cx))
     }
