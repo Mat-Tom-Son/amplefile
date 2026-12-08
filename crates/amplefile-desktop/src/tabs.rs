@@ -48,6 +48,7 @@ pub enum TabEvent {
     Navigated,
     Open(PathBuf),
     OpenSpecial(SpecialPlace),
+    OpenSidebar(Location, bool),
 }
 impl EventEmitter<TabEvent> for FileManager {}
 
@@ -350,6 +351,9 @@ impl FileTabs {
                     }
                     TabEvent::Open(path) => this.open(path.clone(), window, cx),
                     TabEvent::OpenSpecial(place) => this.open_special(*place, window, cx),
+                    TabEvent::OpenSidebar(location, behind) => {
+                        this.open_location(location.clone(), *behind, window, cx)
+                    }
                 }),
             );
             tab.view = Some(view);
@@ -496,23 +500,40 @@ impl FileTabs {
         }
     }
     fn open_special(&mut self, place: SpecialPlace, window: &mut Window, cx: &mut Context<Self>) {
-        if self.tabs.len() >= 64 {
-            return;
-        }
-        let mut saved = SavedTab::at(&self.tabs[self.active].path(cx));
-        match place {
-            SpecialPlace::Recents => saved.recents = true,
-            SpecialPlace::Trash => saved.trash = Some(Default::default()),
-        }
-        self.tabs.push(Tab::from(saved));
-        self.activate(self.tabs.len() - 1, window, cx)
+        self.open_location(Location::Special(place), false, window, cx);
     }
     fn open(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_location(Location::Folder(path), false, window, cx);
+    }
+    fn open_location(
+        &mut self,
+        location: Location,
+        behind: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.tabs.len() >= 64 {
             return;
         }
-        self.tabs.push(Tab::from(SavedTab::at(&path)));
-        self.activate(self.tabs.len() - 1, window, cx)
+        let saved = match location {
+            Location::Folder(path) => SavedTab::at(&path),
+            Location::Special(place) => {
+                let mut saved = SavedTab::at(&self.tabs[self.active].path(cx));
+                match place {
+                    SpecialPlace::Recents => saved.recents = true,
+                    SpecialPlace::Trash => saved.trash = Some(Default::default()),
+                }
+                saved
+            }
+        };
+        let index = self.active + 1;
+        self.tabs.insert(index, Tab::from(saved));
+        if behind {
+            self.save(cx);
+            cx.notify();
+        } else {
+            self.activate(index, w, cx);
+        }
     }
     fn close(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if self.tabs.len() == 1 {

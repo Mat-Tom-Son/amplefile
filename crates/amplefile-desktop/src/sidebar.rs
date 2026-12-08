@@ -7,7 +7,7 @@ use crate::views::{
     BLUE, MUTED, column, icon, row, selection_marker, styled_glyph, with_separator,
 };
 pub(super) use folder_tree::FolderTree;
-use gpui::{Div, FontWeight, WeakEntity, div};
+use gpui::{ClickEvent, Div, FontWeight, MouseButton, Stateful, WeakEntity, div};
 use gpui_component::{
     Placement,
     menu::{ContextMenuExt, DropdownMenu, PopupMenu, PopupMenuItem},
@@ -199,8 +199,11 @@ impl FileManager {
             .when(connected && active, |d| {
                 d.children(self.tour.mark(tour::Step::Storage, cx))
             })
-            .child(div().min_w_0().truncate().child(label))
-            .on_click(cx.listener(move |this, _, w, cx| {
+            .child(div().min_w_0().truncate().child(label));
+        let place = sidebar_navigation(
+            place,
+            Location::Folder(path.clone()),
+            move |this, w, cx| {
                 if connected {
                     let parent = this
                         .sidebar_folders(cx)
@@ -212,7 +215,9 @@ impl FileManager {
                     }
                 }
                 this.go(path.clone(), w, cx);
-            }));
+            },
+            cx,
+        );
         let context = self
             .folders
             .iter()
@@ -257,7 +262,14 @@ impl FileManager {
                     )))
                     .child(icon("history", 17., BLUE))
                     .child("Recents")
-                    .on_click(cx.listener(|this, _, w, cx| this.go_recent(w, cx)))
+                    .map(|row| {
+                        sidebar_navigation(
+                            row,
+                            Location::Special(SpecialPlace::Recents),
+                            |this, w, cx| this.go_recent(w, cx),
+                            cx,
+                        )
+                    })
                     .context_menu({
                         let view = cx.weak_entity();
                         move |menu, _, _| {
@@ -288,7 +300,14 @@ impl FileManager {
                     .filled_feedback(rgb(selection_marker(self.is_trash())))
                     .child(icon("trash", 17., BLUE))
                     .child("Trash")
-                    .on_click(cx.listener(|v, _, w, cx| v.go_special(SpecialPlace::Trash, w, cx)))
+                    .map(|row| {
+                        sidebar_navigation(
+                            row,
+                            Location::Special(SpecialPlace::Trash),
+                            |this, w, cx| this.go_special(SpecialPlace::Trash, w, cx),
+                            cx,
+                        )
+                    })
                     .context_menu(|menu, _, _| {
                         menu.menu("Open in New Tab", Box::new(crate::trash::OpenTrashTab))
                     }),
@@ -420,14 +439,20 @@ impl FileManager {
                 .px(px(12.))
                 .rounded(px(6.))
                 .when(available, |d| {
-                    d.control_feedback()
-                        .on_click(cx.listener(move |this, _, w, cx| {
-                            if let Some(p) = &target.mount_point {
-                                this.go(p.clone(), w, cx)
-                            } else {
-                                this.drive_action(target.clone(), false, w, cx)
-                            }
+                    let d = d.control_feedback();
+                    if let Some(path) = &target.mount_point {
+                        let path = path.clone();
+                        sidebar_navigation(
+                            d,
+                            Location::Folder(path.clone()),
+                            move |this, w, cx| this.go(path.clone(), w, cx),
+                            cx,
+                        )
+                    } else {
+                        d.on_click(cx.listener(move |this, _, w, cx| {
+                            this.drive_action(target.clone(), false, w, cx)
                         }))
+                    }
                 })
                 .child(icon("drive", 17., BLUE))
                 .child(
@@ -489,6 +514,35 @@ impl FileManager {
                     })),
             )
     }
+}
+
+fn sidebar_navigation(
+    row: Stateful<Div>,
+    target: Location,
+    open: impl Fn(&mut FileManager, &mut Window, &mut Context<FileManager>) + 'static,
+    cx: &Context<FileManager>,
+) -> Stateful<Div> {
+    let middle = target.clone();
+    row.on_click(cx.listener(move |this, event: &ClickEvent, w, cx| {
+        let modifiers = event.modifiers();
+        let new_tab = if cfg!(target_os = "macos") {
+            modifiers.platform
+        } else {
+            modifiers.control
+        };
+        if new_tab {
+            cx.emit(tabs::TabEvent::OpenSidebar(target.clone(), false));
+        } else {
+            open(this, w, cx);
+        }
+    }))
+    .on_mouse_up(
+        MouseButton::Middle,
+        cx.listener(move |_, _, _, cx| {
+            cx.emit(tabs::TabEvent::OpenSidebar(middle.clone(), true));
+            cx.stop_propagation();
+        }),
+    )
 }
 
 fn standard_folder_menu(
