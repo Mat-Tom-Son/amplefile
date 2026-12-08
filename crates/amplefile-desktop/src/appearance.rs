@@ -47,9 +47,42 @@ impl Colors {
 static SYSTEM_FONT: OnceLock<Option<String>> = OnceLock::new();
 
 #[cfg(target_os = "linux")]
-fn gnome_interface_font() -> Option<String> {
+fn gnome_font_family(setting: &str) -> Option<&str> {
+    let (family, size) = setting
+        .trim()
+        .strip_prefix('\'')?
+        .strip_suffix('\'')?
+        .rsplit_once(' ')?;
+    let size = size.parse::<f32>().ok()?;
+    (!family.is_empty() && size.is_finite() && size > 0.).then_some(family)
+}
+
+#[cfg(target_os = "linux")]
+fn desktop_interface_font() -> Option<String> {
+    let gnome = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|desktop| {
+        desktop
+            .split(':')
+            .any(|name| name.eq_ignore_ascii_case("gnome"))
+    });
+    let configured = gnome
+        .then(|| {
+            let output = std::process::Command::new("gsettings")
+                .args(["get", "org.gnome.desktop.interface", "font-name"])
+                .output()
+                .ok()?;
+            if !output.status.success() {
+                return None;
+            }
+            let setting = std::str::from_utf8(&output.stdout).ok()?;
+            gnome_font_family(setting).map(str::to_owned)
+        })
+        .flatten();
     let result = std::process::Command::new("fc-match")
-        .args(["-f", "%{family}", "system-ui"])
+        .args([
+            "-f",
+            "%{family}",
+            configured.as_deref().unwrap_or("system-ui"),
+        ])
         .output()
         .ok()?;
     let names = String::from_utf8(result.stdout).ok()?;
@@ -535,7 +568,7 @@ pub fn refresh_device(cx: &mut App) {
         #[cfg(target_os = "linux")]
         let font_initialized = SYSTEM_FONT.get().is_some();
         #[cfg(target_os = "linux")]
-        SYSTEM_FONT.get_or_init(gnome_interface_font);
+        SYSTEM_FONT.get_or_init(desktop_interface_font);
         #[cfg(not(target_os = "linux"))]
         let font_initialized = true;
         (amplefile_platform::device_appearance(), !font_initialized)

@@ -277,3 +277,14 @@ fn high_contrast_strengthens_field_edges_independently_of_card_edges() {
         assert_eq!(resolve(Color::FieldBorder, prefs, device, colors).a, 0.50);
     }
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn gnome_font_name_keeps_the_family_and_ignores_gsettings_point_size() {
+    assert_eq!(
+        gnome_font_family("'Adwaita Sans 11'\n"),
+        Some("Adwaita Sans")
+    );
+    assert_eq!(gnome_font_family("'Inter 12.5'"), Some("Inter"));
+    assert_eq!(gnome_font_family("No such schema"), None);
+}
