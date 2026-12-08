@@ -212,8 +212,9 @@ message in the portable Chat. The Worker receives pre-turn History coverage,
 the Roles of its directly nested Connected Folders, and resolved mentions from
 the composer. The AmpleFile Agent receives a current registry snapshot. The
 Engine sends standing instructions through the harness's system or developer
-appendix where available. With a text-only ACP adapter, the Engine prepends them
-on each turn so that resumed sessions use updated Worker instructions and Roles.
+appendix where available. Copilot gets the standing instructions in the first
+prompt of a session and after compaction, a model change or an instruction edit.
+Other text-only ACP adapters receive them with each turn.
 
 ## Background jobs
 
@@ -231,6 +232,9 @@ this contract without a new lifecycle:
   the output. Delivery is recorded by job id. A finished job does not wait for
   delegated children, and the Limits switch, Stop fences, and "restart never
   replays" all apply.
+- **A service runs independently of request completion.** Its end updates
+  the job record. It does not start a follow-up turn. A running service still
+  blocks deletion of its owning Chat or Connected Folder and stops on Quit.
 - **Output stays machine-local.** Only what a turn reads or the follow-up
   carries enters a Chat.
 
