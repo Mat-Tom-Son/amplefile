@@ -767,7 +767,7 @@ fn main() {
         };
         cx.bind_keys([
             KeyBinding::new(&format!("{cmd}-n"), NewWindow, None),
-            KeyBinding::new(&format!("{cmd}-shift-a"), agent::OpenAgent, None),
+            KeyBinding::new(&format!("{cmd}-j"), agent::OpenAgent, None),
             KeyBinding::new(&format!("{cmd}-o"), ConnectExistingFolder, None),
             KeyBinding::new(&format!("{cmd}-r"), Refresh, None),
             KeyBinding::new(&format!("{cmd}-f"), search::FindFiles, None),
@@ -807,15 +807,11 @@ fn main() {
             KeyBinding::new(&format!("{cmd}-l"), FocusChat, None),
             KeyBinding::new(&format!("{cmd}-,"), settings::OpenSettings, None),
         ]);
-        if cfg!(target_os = "macos") {
-            cx.bind_keys([KeyBinding::new("cmd-j", agent::OpenAgent, None)]);
-        }
         cx.set_menus(vec![
             Menu {
                 name: "AmpleFile".into(),
                 items: vec![
                     MenuItem::action("Settings…", settings::OpenSettings),
-                    MenuItem::action("AmpleFile Agent", agent::OpenAgent),
                     #[cfg(not(target_os = "linux"))]
                     MenuItem::action("Quit AmpleFile", Quit),
                 ],
@@ -873,6 +869,7 @@ fn main() {
                     MenuItem::action("Show Tab Bar", tabs::ToggleTabBar),
                     MenuItem::action("Search", search::FindFiles),
                     MenuItem::action("Show or Hide Panel", TogglePanel),
+                    MenuItem::action("Toggle AmpleFile Agent", agent::OpenAgent),
                 ],
             },
             Menu {
@@ -911,7 +908,7 @@ fn main() {
             )
         });
         let agent_state = state.clone();
-        cx.on_action(move |_: &agent::OpenAgent, cx| agent::open(agent_state.clone(), cx));
+        cx.on_action(move |_: &agent::OpenAgent, cx| agent::toggle(agent_state.clone(), None, cx));
         let new_path = home.clone();
         cx.on_action(move |_: &NewWindow, cx| window_book::new(new_path.clone(), cx));
         let quit_state = state.clone();

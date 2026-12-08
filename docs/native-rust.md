@@ -78,6 +78,15 @@ Expand a Chat in the sidebar to see its delegated work. Open a child to read its
 
 The [Linux file window and Chat parity inventory](../benchmarks/native/product-parity/README.md) records paired observations, release model requests and remaining native work.
 
+### AmpleFile Agent
+
+**View → Toggle AmpleFile Agent** (Ctrl+J on Linux) opens or closes the
+400 × 560 AmpleFile Agent popover. On X11 it opens near the invoking
+window's top-right corner or the tray-supplied point, and requests
+exclusion from the taskbar and pager. Wayland gives GPUI a floating
+toplevel whose position and taskbar treatment are controlled by the
+compositor. StatusNotifier does not expose the tray icon rectangle.
+
 ### Tour and folder settings
 
 The first file window offers a tour. **Settings → About → Take the Tour** reopens it over the file manager. The tour walks through making or connecting a folder. Its AI Agent Apps step shows provider readiness, offers the same setup actions as Settings, and lets the person search and save the Worker Model without leaving the tour.

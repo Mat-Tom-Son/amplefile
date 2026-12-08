@@ -1,12 +1,24 @@
 use super::*;
+mod window;
 use amplefile_host::HostClient;
 use gpui::Global;
 pub const SCOPE: &str = "amplefile-agent";
 actions!(management, [OpenAgent]);
 struct AgentHandle(gpui::AnyWindowHandle, gpui::WeakEntity<FileManager>);
 impl Global for AgentHandle {}
-pub fn open(state: PathBuf, cx: &mut App) {
-    open_at(state, None, cx)
+pub fn toggle(state: PathBuf, anchor: Option<(i32, i32)>, cx: &mut App) {
+    if let Some(handle) = cx.try_global::<AgentHandle>().map(|h| h.0)
+        && handle.update(cx, |_, w, cx| {
+            if let Some(AgentHandle(_, view)) = cx.try_global::<AgentHandle>() {
+                let view = view.clone();
+                let _ = view.update(cx, |this, cx| this.stash_draft(cx));
+            }
+            w.remove_window();
+        }).is_ok()
+    {
+        return;
+    }
+    open_at(state, anchor, cx);
 }
 pub fn open_at(state: PathBuf, anchor: Option<(i32, i32)>, cx: &mut App) {
     if let Some(handle) = cx.try_global::<AgentHandle>().map(|h| h.0)
@@ -14,35 +26,10 @@ pub fn open_at(state: PathBuf, anchor: Option<(i32, i32)>, cx: &mut App) {
     {
         return;
     }
-    let mut bounds = Bounds::centered(None, size(px(510.), px(720.)), cx);
-    if let Some((x, y)) = anchor {
-        let p = gpui::point(px(x as f32), px(y as f32));
-        if let Some(screen) = cx
-            .displays()
-            .iter()
-            .map(|d| d.bounds())
-            .find(|b| b.contains(&p))
-        {
-            bounds.size.width = bounds.size.width.min(screen.size.width);
-            bounds.size.height = bounds.size.height.min(screen.size.height);
-            bounds.origin = gpui::point(
-                (p.x - bounds.size.width / 2.)
-                    .clamp(screen.origin.x, screen.right() - bounds.size.width),
-                p.y.clamp(screen.origin.y, screen.bottom() - bounds.size.height),
-            );
-        }
-    }
-    let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(bounds)),
-        window_min_size: Some(size(px(340.), px(340.))),
-        titlebar: Some(TitlebarOptions {
-            title: Some("AmpleFile Agent".into()),
-            ..Default::default()
-        }),
-        app_id: Some("com.amplefile.desktop.rust-development".into()),
-        ..Default::default()
-    };
+    let options = window::options(anchor, cx);
     if let Err(e) = cx.open_window(options, move |w, cx| {
+        #[cfg(target_os = "linux")]
+        window::skip_taskbar(w);
         let view = cx.new(|cx| FileManager::surface(state.join("management"), state, true, w, cx));
         cx.set_global(AgentHandle(w.window_handle(), view.downgrade()));
         cx.new(|cx| Root::new(view, w, cx))
@@ -56,7 +43,7 @@ pub fn open_draft(state: PathBuf, text: String, cx: &mut App) -> std::io::Result
             "The AmpleFile Agent draft is too long or empty.",
         ));
     }
-    open(state, cx);
+    open_at(state, None, cx);
     let handle = cx
         .try_global::<AgentHandle>()
         .ok_or_else(|| std::io::Error::other("Could not open the AmpleFile Agent."))?;

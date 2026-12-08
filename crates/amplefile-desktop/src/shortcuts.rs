@@ -49,7 +49,7 @@ pub(super) fn bindings(cx: &App) -> Vec<(&'static str, &'static str, String)> {
             &ConnectExistingFolder,
         ),
         ("AmpleFile", "Refresh", &Refresh),
-        ("AmpleFile", "AmpleFile Agent", &agent::OpenAgent),
+        ("AmpleFile", "Toggle AmpleFile Agent", &agent::OpenAgent),
         ("AmpleFile", "Settings", &settings::OpenSettings),
         ("AmpleFile", "Shortcut Keys", &settings::ShowShortcuts),
         ("AmpleFile", "Quit", &Quit),
