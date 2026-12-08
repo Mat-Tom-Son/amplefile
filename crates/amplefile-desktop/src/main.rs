@@ -799,6 +799,7 @@ fn main() {
                 items: vec![
                     MenuItem::action("Settings…", settings::OpenSettings),
                     MenuItem::action("AmpleFile Agent", agent::OpenAgent),
+                    #[cfg(not(target_os = "linux"))]
                     MenuItem::action("Quit AmpleFile", Quit),
                 ],
             },
@@ -828,6 +829,10 @@ fn main() {
                     ),
                     MenuItem::action("Connect This Folder", ConnectFolder),
                     MenuItem::action("Save Checkpoint", file_actions::SaveCheckpoint),
+                    #[cfg(target_os = "linux")]
+                    MenuItem::separator(),
+                    #[cfg(target_os = "linux")]
+                    MenuItem::action("Quit", Quit),
                 ],
             },
             Menu {

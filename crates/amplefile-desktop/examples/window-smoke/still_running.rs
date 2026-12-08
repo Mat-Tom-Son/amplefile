@@ -197,7 +197,9 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         "fresh Quit fixture",
     )?;
     let id = visible("^Notice Fixture").unwrap();
-    xd(&["windowfocus", &id, "key", "ctrl+q"])?;
+    xd(&["windowfocus", &id])?;
+    click_label_in(&id, evidence, &["File"], None, Some((115, 0, 167, 32)), "1")?;
+    click_label(&id, evidence, &["Quit"], None)?;
     wait_until(
         || quit.0.try_wait().is_ok_and(|status| status.is_some()),
         "File → Quit",
