@@ -228,7 +228,7 @@ impl Automations {
                 && let Some(id) = r["runId"].as_str()
             {
                 lock(&svc.inner.runs).insert(id.into(), r.clone());
-                if r["outcome"] == "accepted" {
+                if matches!(r["outcome"].as_str(), Some("accepted" | "queued")) {
                     unfinished.insert(id.to_owned(), r);
                 } else {
                     unfinished.remove(id);
@@ -242,6 +242,12 @@ impl Automations {
     fn recover_interrupted_runs(&self, unfinished: BTreeMap<String, Value>) -> io::Result<()> {
         let mut state = lock(&self.inner.state);
         for mut run in unfinished.into_values() {
+            if run["outcome"] == "queued" {
+                run["outcome"] = "skipped".into();
+                run["detail"] = "AmpleFile exited before this queued run could start.".into();
+                self.append(run)?;
+                continue;
+            }
             // The accepted receipt is durable before the schedule claim. Consume
             // that slot before recording interruption so it can never be replayed.
             if let Some(id) = run["automationId"].as_str()
@@ -731,8 +737,7 @@ impl Automations {
         }
         if state.active.len() >= self.inner.capacity || !state.queued.is_empty() {
             let admission = queue::Admission::new(run_id, id, cause, &row);
-            let result = admission.receipt("queued");
-            lock(&self.inner.runs).insert(admission.run.clone(), result.clone());
+            let result = self.append(admission.receipt("queued"))?;
             state.queued.push_back(admission);
             return Ok(result);
         }

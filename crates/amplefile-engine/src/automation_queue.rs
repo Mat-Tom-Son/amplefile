@@ -252,6 +252,55 @@ mod tests {
     }
 
     #[test]
+    fn a_queued_run_is_receipted_before_acknowledgement_and_skipped_once_on_restart() -> io::Result<()> {
+        let fixture = tempfile::tempdir()?;
+        let profile = fixture.path().join("state");
+        let source = fixture.path().join("source");
+        let target = fixture.path().join("target");
+        fs::create_dir(&source)?;
+        fs::create_dir(&target)?;
+        fs::write(source.join("notes.txt"), b"source bytes")?;
+        let source = Registry::connect(&profile, &source)?;
+        let target = Registry::connect(&profile, &target)?;
+        let engine = Engine::open_with_programs(&profile, HashMap::new())?;
+        let id = "automation-queued-restart";
+        let declaration = json!({
+            "kind":"amplefile.automation","version":5,"id":id,"createdBy":"human",
+            "createdAt":"2025-01-01T00:00:00.000Z","title":"Queued copy",
+            "trigger":{"kind":"manual"},
+            "steps":[{"kind":"files","id":"copy","fromConnectedFolder":source.id,
+                "from":{"kind":"paths","paths":["notes.txt"]},
+                "toConnectedFolder":target.id,"to":"Inbox"}]
+        });
+        let pinned = Automations::declaration(declaration.clone())?;
+        let service = Automations::open_with_capacity(&profile, engine.clone(), 0)?;
+        service.enable(Uuid::new_v4(), "cli", declaration, super::super::field(&pinned, "digest")?)?;
+        let request = Uuid::new_v4();
+        let queued = service.run(request, "cli", id)?;
+        assert_eq!(queued["outcome"], "queued");
+        assert!(service.receipts(Some(id))?.contains(&queued));
+        drop(service); // Model a lost process without its graceful Quit path.
+
+        let run = super::super::field(&queued, "runId")?;
+        for _ in 0..2 {
+            let reopened = Automations::open(&profile, engine.clone())?;
+            let result = reopened.run_status(run)?;
+            assert_eq!(result["outcome"], "skipped");
+            assert_eq!(result["detail"], "AmpleFile exited before this queued run could start.");
+            assert_eq!(result["cause"], queued["cause"]);
+            assert_eq!(
+                reopened.receipts(Some(id))?.iter()
+                    .filter(|row| row["runId"] == run)
+                    .map(|row| row["outcome"].as_str().unwrap())
+                    .collect::<Vec<_>>(),
+                ["queued", "skipped"]
+            );
+            assert!(!target.root.join("Inbox").exists());
+        }
+        Ok(())
+    }
+
+    #[test]
     fn scheduled_and_manual_admissions_share_free_slots_and_honor_revocation() -> io::Result<()> {
         let scratch = tempfile::tempdir()?;
         let profile = scratch.path().join("state");
