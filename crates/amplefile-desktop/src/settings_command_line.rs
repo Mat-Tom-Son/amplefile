@@ -9,9 +9,9 @@ impl Settings {
             });
         }
         let installed = self.data["installed"] == true;
-        let path = self.data["commandPath"].as_str().unwrap_or("amplefile");
+        let command = self.data["command"].as_str().unwrap_or("amplefile-native");
+        let path = self.data["commandPath"].as_str().unwrap_or(command);
         let packaged = self.data["packagedCommand"].as_str();
-        let command = self.data["command"].as_str().unwrap_or("amplefile");
         let skill_text = self.data["skillText"].as_str().unwrap_or_default();
         let mut terminal = row().child(div().flex_1().child(command.to_owned()));
         if installed || self.data["legacyLink"].is_string() {
