@@ -406,7 +406,13 @@ impl Contents<'_> {
             target,
             &[Action::Focus, Action::SetValue],
         );
-        node.set_value(input.read(cx).value().to_string());
+        let value = input.read(cx).value();
+        let mut text = Node::new(Role::TextRun);
+        text.set_character_lengths(value.chars().map(|c| c.len_utf8() as u8).collect::<Vec<_>>());
+        text.set_value(value.to_string());
+        let text_id = id(("input-text", key));
+        node.push_child(text_id);
+        self.rows.push((text_id, text));
         if input.read(cx).focus_handle(cx).is_focused(w) {
             self.focus = key
         }
@@ -750,7 +756,9 @@ fn build(
             },
             Target::AgentChats,
         );
-        t.button(&mut root, "New Chat", Target::NewAgentChat);
+        if !v.agent_send_pending() {
+            t.button(&mut root, "New Chat", Target::NewAgentChat);
+        }
         if history.is_none() {
             t.text(&mut root, "agent-chat-title", v.agent_chat_title());
             if v.chat.unavailable {
@@ -1434,6 +1442,9 @@ fn act(
             cx,
         ),
         Target::Composer | Target::Find | Target::ModelFilter => {
+            if target == Target::Composer && v.agent_send_pending() {
+                return;
+            }
             let input = if target == Target::Composer {
                 &v.chat.input
             } else if target == Target::ModelFilter {

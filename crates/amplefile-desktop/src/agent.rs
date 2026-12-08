@@ -2,6 +2,7 @@ use super::*;
 mod history;
 mod history_view;
 mod references;
+mod submission;
 mod view;
 mod window;
 use amplefile_host::HostClient;
@@ -128,6 +129,7 @@ pub fn open_draft(state: PathBuf, text: String, cx: &mut App) -> std::io::Result
 #[derive(Default)]
 pub struct State {
     pub(super) loading_chat: bool,
+    pub(crate) sending: bool,
     pending_drafts: Vec<String>,
     load_error: Option<String>,
     has_received_focus: bool,
@@ -163,8 +165,12 @@ impl FileManager {
             self.folder.as_ref().map(|f| (f.root.clone(), f.id.clone()))
         }
     }
+    pub(crate) fn agent_send_pending(&self) -> bool {
+        self.agent && self.agent_state.sending
+    }
+
     pub(crate) fn new_agent_chat(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.agent_state.loading_chat || self.agent_state.load_error.is_some() {
+        if self.agent_state.loading_chat || self.agent_state.load_error.is_some() || self.agent_state.sending {
             return;
         }
         let draft = self
@@ -215,8 +221,10 @@ impl FileManager {
             s.set_placeholder("Message the AmpleFile Agent", w, cx)
         });
         let state = self.state.clone();
-        let work = cx.background_executor().spawn(async move {
+        let executor = cx.background_executor().clone();
+        let work = executor.clone().spawn(async move {
             let client = HostClient::launch(&state)?;
+            submission::wait_for_agent_send(&state, &executor).await?;
             let records = client.list_agent()?;
             let chats = amplefile_core::list_chats(&state.join("management"))?;
             let folders = amplefile_core::Registry::load(&state)?.folders().to_vec();

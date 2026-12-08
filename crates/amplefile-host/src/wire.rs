@@ -131,6 +131,9 @@ pub enum Command {
         id: Uuid,
         action: crate::WindowAction,
     },
+    SubmitAgentDraft {
+        id: Uuid,
+    },
     StartAgent {
         #[serde(default)]
         attachments: Vec<String>,

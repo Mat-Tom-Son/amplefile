@@ -22,7 +22,7 @@ impl FileManager {
             controls::Button,
             views::{MUTED, icon, row, with_separator},
         };
-        use gpui_component::tooltip::Tooltip;
+        use gpui_component::{Disableable, tooltip::Tooltip};
 
         let history = self
             .agent_history
@@ -81,6 +81,7 @@ impl FileManager {
             })
             .child(
                 cap("agent-new-chat", "New Chat", "agent-new-chat")
+                    .disabled(self.agent_send_pending())
                     .on_click(cx.listener(|this, _, w, cx| this.new_agent_chat(w, cx))),
             )
             .when(!history && child.is_none(), |pane| {

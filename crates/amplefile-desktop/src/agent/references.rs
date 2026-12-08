@@ -42,7 +42,7 @@ impl FileManager {
     }
 
     fn stage_agent_references(&mut self, references: Vec<String>, cx: &mut Context<Self>) {
-        if self.chat.id.is_empty() || self.chat.child.is_some() || references.is_empty() {
+        if self.agent_send_pending() || self.chat.id.is_empty() || self.chat.child.is_some() || references.is_empty() {
             return;
         }
         let state = self.state.clone();

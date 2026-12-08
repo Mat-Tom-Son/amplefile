@@ -137,6 +137,11 @@ def main():
                 return None
             return until(find, f"AT-SPI control {label!r}")
 
+        def text_value(label):
+            text = accessible(label).get_text_iface()
+            assert text is not None, label
+            return text.get_text(0, text.get_character_count())
+
         def activate(label):
             control = accessible(label, actionable=True)
             action = control.get_action_iface()
@@ -292,6 +297,7 @@ def main():
             x11.focus(window)
             time.sleep(.3)
             capture(window, "restored-draft")
+            assert text_value("Message the AmpleFile Agent") == "saved draft"
             checks["draftPersisted"] = True
             # Stage a clipboard URL and a real Xdnd URI without sending either.
             # Start the source before focusing the Agent so it cannot dismiss it.
@@ -344,8 +350,20 @@ def main():
             until(lambda: any(row.get("role") == "assistant" for row in agent_messages()), "the fixture reply")
             checks["workerMentionDelivered"] = True
 
-            x11.type("fixture waiting")
+            # Submit a new draft and shift focus in the same keystroke sequence.
+            x11.type("send and dismiss fixture waiting")
             x11.key("Return")
+            x11.focus(main_window)
+            until(lambda: not agent_window(), "dismissal directly after submitting")
+            window = show(main_window)
+            x11.focus(window)
+            assert text_value("Message the AmpleFile Agent") == ""
+            submitted = [row for row in agent_messages()
+                         if row.get("role") == "user" and row.get("content") == "send and dismiss fixture waiting"]
+            assert len(submitted) == 1, submitted
+            x11.key("Return")
+            assert len([row for row in agent_messages() if row.get("content") == "send and dismiss fixture waiting"]) == 1
+            checks["sentDraftCannotReplay"] = True
             calls = scratch / "home/peer/calls.jsonl"
             until(lambda: calls.exists() and "fixture waiting" in calls.read_text(), "a running turn")
             time.sleep(.4)

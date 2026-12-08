@@ -1,5 +1,7 @@
 //! A window can disappear while its Worker runs. One private Engine process
 //! per app profile owns turns; windows and the CLI only hold client handles.
+mod agent_submission;
+pub use agent_submission::{AgentDraft, AgentSendReply, AgentSubmission, agent_submission_path};
 mod appearance;
 mod chat_edit;
 mod chat_queue;
@@ -665,6 +667,7 @@ impl Server {
                 value["receiptId"]=serde_json::json!(id);
                 Ok(value)
             }),
+            Command::SubmitAgentDraft { id } => self.submit_agent_draft(id),
             Command::StartAgent { request, surface, attachments, addressed_connected_folder_ids } =>
                 self.perform(request.id, "agent.send", surface, || {
                     let _fence = self.work_fence.read()
@@ -985,6 +988,9 @@ fn serve_with_owner(root: &Path, desktop_lease: Option<Arc<fs::File>>) -> io::Re
         }
     }
     let engine = Engine::open(root)?;
+    if let Err(error) = agent_submission::recover(root, &engine) {
+        eprintln!("Could not reconcile the AmpleFile Agent draft: {error}");
+    }
     #[cfg(target_os = "linux")]
     let _status_item = linux_tray::start(root, &engine);
     let index = amplefile_core::SmartSearchService::start(root)?;

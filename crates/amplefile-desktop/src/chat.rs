@@ -122,7 +122,7 @@ impl ChatPanel {
 
     /// Restore an inactive field as initial text. Editing through the toolkit
     /// starts its caret timer even when that field is not focused or visible.
-    fn load_text(&mut self, text: String, window: &mut Window, cx: &mut Context<FileManager>) {
+    pub(super) fn load_text(&mut self, text: String, window: &mut Window, cx: &mut Context<FileManager>) {
         let input = self.input.read(cx);
         let unchanged = if text.is_empty() {
             input.text().len() == 0
@@ -373,7 +373,7 @@ impl FileManager {
         self.chat.input.update(cx, |input, cx| input.focus(w, cx));
     }
 
-    fn enter_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn enter_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.chat.tab != PanelTab::Chat {
             self.chat.return_to_history = self.chat.tab == PanelTab::History;
             self.chat.tab = PanelTab::Chat;
@@ -462,6 +462,7 @@ impl FileManager {
 
     pub fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.chat.unavailable
+            || self.agent_send_pending()
             || self.chat.child.is_some()
             || self.chat_lifecycle() != amplefile_core::ChatLifecycle::Active
         {
@@ -529,6 +530,10 @@ impl FileManager {
                 false,
                 cx,
             );
+        }
+        if agent && consume_draft {
+            self.submit_agent_message(&prompt, window, cx);
+            return;
         }
         let addressed = self.addressed_workers(&prompt);
         let message = prompt.clone();

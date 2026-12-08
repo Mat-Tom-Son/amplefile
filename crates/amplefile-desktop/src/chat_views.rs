@@ -518,6 +518,7 @@ impl FileManager {
                             .map(|input| self.delivery_input(input, mention_keys, cx))
                             .child(
                                 Input::new(&self.chat.input)
+                                    .disabled(self.agent_send_pending())
                                     .w(input_width)
                                     .appearance(false),
                             )

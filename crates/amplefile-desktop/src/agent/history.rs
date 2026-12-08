@@ -177,6 +177,9 @@ impl FileManager {
     }
 
     pub(crate) fn select_agent_chat(&mut self, id: String, w: &mut Window, cx: &mut Context<Self>) {
+        if self.agent_send_pending() {
+            return;
+        }
         if let Some(history) = &mut self.agent_history {
             if history.busy {
                 return;
@@ -380,7 +383,7 @@ impl FileManager {
         let Some(history) = &mut self.agent_history else {
             return;
         };
-        if history.busy {
+        if history.busy || self.agent_state.sending {
             return;
         }
         history.busy = true;
