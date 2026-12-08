@@ -192,6 +192,10 @@ impl Stage {
             name,
         })
     }
+    pub(crate) fn track_cleanup(&mut self, records: OwnedFd) {
+        self.cleanup_note = Some((records, self.name.clone()));
+    }
+
 }
 impl Drop for Stage {
     fn drop(&mut self) {

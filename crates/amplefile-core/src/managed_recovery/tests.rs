@@ -78,7 +78,9 @@ fn scenario(name: &str, fault_at: Step, restore: bool) {
             fired = true;
             match step {
                 Step::BeforePublish | Step::BeforeClaim => disk::write(&changed, b"late bytes"),
-                Step::Published | Step::Discarded => Err(io::Error::other("injected interruption")),
+                Step::Published | Step::Discarded | Step::CopyPrepared => {
+                    Err(io::Error::other("injected interruption"))
+                }
             }
         }))
     });
@@ -203,3 +205,90 @@ both_directions!(
     delete_exposes_partial_original,
     restore_keeps_partial_archive
 );
+
+fn abandoned_stage(name: &str, restore: bool) {
+    let Some((state, linked)) = child(name) else {
+        return;
+    };
+    disk::create_dir(&state).unwrap();
+    let folder = create_managed_folder(&state, "Studio").unwrap();
+    let bytes = b"the only user file";
+    disk::write(folder.root.join("document"), bytes).unwrap();
+    let prior = restore.then(|| {
+        let result = delete_managed_folder(&state, &folder, "fixture").unwrap();
+        result["recentlyDeleted"]["entryId"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    });
+    let workspace = if restore {
+        folder.root.parent().unwrap().to_owned()
+    } else {
+        state.join("recently-deleted/incoming")
+    };
+    let during_copy = state.clone();
+    let during_workspace = workspace.clone();
+    FAULT.with_borrow_mut(|hook| {
+        *hook = Some(Box::new(move |step| {
+            if step != Step::CopyPrepared {
+                return Ok(());
+            }
+            let lease = root_dir_no_link(&during_copy)?;
+            fs::flock(&lease, FlockOperation::NonBlockingLockExclusive)
+                .expect("copy holds the registry lock");
+            // A separate mutation can run before publication and must leave the
+            // live stage in place. Then fail like a process that never ran Drop.
+            drop(lease);
+            create_managed_folder(&during_copy, "Created during copy")?;
+            assert!(stage_exists(&during_workspace));
+            Err(io::Error::other("copy process interrupted"))
+        }))
+    });
+    let failed = match &prior {
+        Some(id) => restore_managed_folder(&state, id),
+        None => delete_managed_folder(&state, &folder, "fixture"),
+    };
+    FAULT.with_borrow_mut(|hook| *hook = None);
+    assert!(
+        failed
+            .unwrap_err()
+            .to_string()
+            .contains("copy process interrupted")
+    );
+    assert!(!state.join(INTENT).exists());
+    assert!(stage_exists(&workspace));
+    registry_usable(&state, &linked);
+    assert!(!stage_exists(&workspace));
+    assert!(
+        disk::read_dir(state.join("native-managed-staging"))
+            .unwrap()
+            .next()
+            .is_none()
+    );
+    let entries = list_recently_deleted(&state).unwrap();
+    assert!(entries.damaged.is_empty());
+    assert_eq!(entries.entries.len(), usize::from(restore));
+    if let Some(id) = prior {
+        restore_managed_folder(&state, &id).unwrap();
+    }
+    assert_eq!(disk::read(folder.root.join("document")).unwrap(), bytes);
+}
+
+fn stage_exists(workspace: &Path) -> bool {
+    disk::read_dir(workspace).unwrap().flatten().any(|entry| {
+        entry
+            .file_name()
+            .to_string_lossy()
+            .starts_with(".amplefile-copy-")
+    })
+}
+
+#[test]
+fn abandoned_delete_stage_is_collected() {
+    abandoned_stage("abandoned_delete_stage_is_collected", false);
+}
+
+#[test]
+fn abandoned_restore_stage_is_collected() {
+    abandoned_stage("abandoned_restore_stage_is_collected", true);
+}
