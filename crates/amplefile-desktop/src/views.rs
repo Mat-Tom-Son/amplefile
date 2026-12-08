@@ -262,12 +262,11 @@ impl FileManager {
             )
         })
     }
-    fn sidebar(&mut self, window: &Window, cx: &Context<Self>) -> Div {
+    fn sidebar(&mut self, window: &Window, cx: &Context<Self>) -> impl IntoElement {
         let frame_time = self.extras.branches.motion.update(window);
         let recents = self.special == Some(SpecialPlace::Recents);
         let trash = self.is_trash();
         let recent_row = Description::new("recent-place-control", Role::Button, "Recents")
-            .under(accesskit::NodeId(2))
             .properties(|node| node.set_selected(recents))
             .press(
                 row()
@@ -301,7 +300,6 @@ impl FileManager {
                 }
             });
         let trash_row = Description::new("trash-place-control", Role::Button, "Trash")
-            .under(accesskit::NodeId(2))
             .properties(|node| node.set_selected(trash))
             .press(
                 row()
@@ -337,7 +335,6 @@ impl FileManager {
             .child(trash_row)
             .child(
                 Description::new("standard-folders", Role::Group, "Standard Folders")
-                    .under(accesskit::NodeId(2))
                     .wrap(standard),
             );
         let mut folders = column()
@@ -428,16 +425,14 @@ impl FileManager {
         body = body
             .child(
                 Description::new("connected-folders", Role::Group, "Connected Folders")
-                    .under(accesskit::NodeId(2))
                     .wrap(folders.children(self.tour.mark(tour::Step::Folders, cx))),
             )
             .child(
                 Description::new("drives", Role::Group, "Drives")
-                    .under(accesskit::NodeId(2))
                     .wrap(drives),
             );
         let chats = self.sidebar_chats(frame_time, cx);
-        column()
+        let pane = column()
             .flex_shrink_0()
             .w(px(self.side_width(window)))
             .h_full()
@@ -449,6 +444,7 @@ impl FileManager {
                 ),
             )
             .child(
+                Description::new("sidebar-settings", Role::Button, "Settings").press(
                 row()
                     .id("settings-sidebar")
                     .relative()
@@ -460,16 +456,18 @@ impl FileManager {
                     .rounded_md()
                     .control_feedback()
                     .child(icon("settings", 17., BLUE))
-                    .child("Settings")
-                    .on_click(cx.listener(|this, _, _, cx| {
+                    .child("Settings"),
+                    cx.listener(|this, _, _, cx| {
                         crate::settings::open(
                             this.state.clone(),
                             this.folder.clone(),
                             crate::settings::Page::Appearance,
                             cx,
                         )
-                    })),
-            )
+                    }),
+                ),
+            );
+        Description::new("file-sidebar", Role::Navigation, "Sidebar").wrap(pane)
     }
     fn toolbar(&self, cx: &Context<Self>) -> Div {
         if self.special.is_some() {

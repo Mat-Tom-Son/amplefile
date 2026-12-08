@@ -271,6 +271,13 @@ impl FileManager {
             .iter()
             .filter(|(_, status)| matches!(status, Some(Status::Question | Status::NewReply)))
             .count();
+        let fold_label = if folded && attention > 0 {
+            format!("Show Chats, {attention} needing attention")
+        } else if folded {
+            "Show Chats".into()
+        } else {
+            "Hide Chats".into()
+        };
         let mut chats = column()
             .id("sidebar-chats")
             .relative()
@@ -290,6 +297,7 @@ impl FileManager {
                     .mb(px(5.))
                     .child(
                         Button::new("fold-sidebar-chats")
+                            .accessible_as(Role::Button, fold_label)
                             .compact()
                             .ghost()
                             .gap(px(4.))
@@ -427,6 +435,11 @@ impl FileManager {
                 let child = branch.child;
                 let folder = record.folder.clone();
                 let id = child.chat.clone();
+                let selected = self.chat.child.as_ref().is_some_and(|current| {
+                    current.folder == child.folder && current.chat == child.chat
+                });
+                let label = format!("{}, {}", child.title, child.status);
+                let key = SharedString::from(format!("child-chat-{}-{id}", folder.id));
                 let content = row()
                     .id(SharedString::from(format!(
                         "child-row-{}-{}",
@@ -450,22 +463,27 @@ impl FileManager {
                             .child(div().truncate().child(child.title.clone()))
                             .child(caption(self.child_meta(child)).truncate()),
                     )
-                    .when(branch.interactive, |r| {
-                        r.on_click(cx.listener(move |v, _, w, cx| {
+                    .when(branch.fraction < 1., |row| {
+                        row.relative()
+                            .top(px(-7. * (1. - branch.fraction)))
+                            .opacity(branch.fraction)
+                    });
+                let content = if branch.interactive {
+                    Description::new(key, Role::Button, label)
+                        .properties(|node| node.set_selected(selected))
+                        .press(content, cx.listener(move |v, _, w, cx| {
                             v.visit_chat(folder.clone(), id.clone(), w, cx)
                         }))
-                    });
+                        .into_any_element()
+                } else {
+                    content.into_any_element()
+                };
                 chats = chats.child(if branch.fraction < 1. {
                     div()
                         .flex_shrink_0()
                         .overflow_hidden()
                         .h(px(37. * branch.fraction))
-                        .child(
-                            content
-                                .relative()
-                                .top(px(-7. * (1. - branch.fraction)))
-                                .opacity(branch.fraction),
-                        )
+                        .child(content)
                         .into_any_element()
                 } else {
                     content.into_any_element()
@@ -475,6 +493,7 @@ impl FileManager {
         if self.extras.chats.len() > 6 {
             chats = chats.child(
                 Button::new("more-sidebar-chats")
+                    .accessible()
                     .ghost()
                     .compact()
                     .label(if self.extras.branches.show_all {

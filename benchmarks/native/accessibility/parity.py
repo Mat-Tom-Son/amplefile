@@ -405,6 +405,15 @@ def dialogs(exe, folder, scratch):
     with process(exe, str(folder), stderr=(scratch / "desktop.log").open("w")):
         try:
             focus_window("AmpleFile", (1100, 740))
+            activate(named("Go to Folder", "button", named("Path", "landmark")))
+            path_dialog = named("Go to Folder", "dialog")
+            path_field = named("Folder or file path", "combo box", path_dialog)
+            assert path_field.queryEditableText().setTextContents(str(folder / "Conflict"))
+            completions = named("Completions", "list box", path_dialog)
+            named("Conflict source", "list item", completions)
+            assert all(node.name != "Settings" for node in tree())
+            activate(named("Close Go to Folder", "button", path_dialog))
+            named("Settings", "button", named("Sidebar", "landmark"))
             view = named("View", "panel")
             icons = named("Icons", "toggle button", view)
             listing = named("List", "toggle button", view)
@@ -569,9 +578,10 @@ def chooser(exe, folder, scratch):
         names = [n.name for n in tree(items) if n.getRoleName() == "table row"]
         assert names.index("part2.md") < names.index("Part10.py"), names
         activate(named("Name", "column header", items))
-        eventually("descending natural order", lambda: (
-            names := [n.name for n in tree(items) if n.getRoleName() == "table row"]
-        ).index("Part10.py") < names.index("part2.md"))
+        def descending():
+            names = [n.name for n in tree(items) if n.getRoleName() == "table row"]
+            return {"Part10.py", "part2.md"}.issubset(names) and names.index("Part10.py") < names.index("part2.md")
+        eventually("descending natural order", descending)
         activate(filter_control)
         menu = named("File type", "menu")
         key("Escape")

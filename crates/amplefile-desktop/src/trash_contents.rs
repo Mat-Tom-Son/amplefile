@@ -1,5 +1,8 @@
 use crate::appearance::theme::Color;
 use super::*;
+use crate::semantics::{Click, Description};
+use accesskit::{Action, Role};
+use std::rc::Rc;
 use crate::trash::{self, Column};
 use gpui_component::Sizable;
 
@@ -51,10 +54,13 @@ impl FileManager {
                 .justify_center()
                 .gap(px(8.));
             if let Some(e) = &self.error {
-                empty = empty.child(format!("Couldn’t load the Trash. {e}")).child(
-                    text_button("trash-retry", "Try Again")
-                        .on_click(cx.listener(|v, _, w, cx| v.read_trash(w, cx))),
-                );
+                let message = format!("Couldn’t load the Trash. {e}");
+                empty = empty
+                    .child(Description::new("trash-error", Role::Alert, message.clone()).wrap(caption(message)))
+                    .child(Description::new("trash-retry", Role::Button, "Try Again").press(
+                        text_button("trash-retry", "Try Again"),
+                        cx.listener(|v, _, w, cx| v.read_trash(w, cx)),
+                    ));
             } else {
                 empty = empty.child(caption("Loading Trash…"));
             }
@@ -78,6 +84,7 @@ impl FileManager {
             .when(selected && contents.put_back_available, |d| {
                 d.child(
                     Button::new("put-back")
+                        .accessible()
                         .compact()
                         .small()
                         .label("Put Back")
@@ -88,6 +95,7 @@ impl FileManager {
             .when(selected, |d| {
                 d.child(
                     Button::new("delete-immediately")
+                        .accessible()
                         .compact()
                         .small()
                         .label("Delete Immediately…")
@@ -97,6 +105,7 @@ impl FileManager {
             })
             .child(
                 Button::new("empty-trash")
+                    .accessible()
                     .compact()
                     .small()
                     .text_color(crate::appearance::rgb(Color::DangerText))
@@ -137,8 +146,10 @@ impl FileManager {
                     .child(caption(notice.clone()))
                     .when(self.trash.restored.is_some(), |r| {
                         r.child(
-                            text_button("show-put-back", "Show")
-                                .on_click(cx.listener(|v, _, w, cx| v.show_put_back(w, cx))),
+                            Description::new("show-put-back", Role::Button, "Show").press(
+                                text_button("show-put-back", "Show"),
+                                cx.listener(|v, _, w, cx| v.show_put_back(w, cx)),
+                            ),
                         )
                     }),
             );
@@ -155,7 +166,19 @@ impl FileManager {
                 ""
             };
             head = head.child(
-                cell(widths[i], i)
+                Description::new(("trash-column", i), Role::ColumnHeader, key.label())
+                .properties(|node| {
+                    if self.trash.saved.sort == key {
+                        let ascending = self.trash.saved.ascending;
+                        node.set_sort_direction(if ascending {
+                            accesskit::SortDirection::Ascending
+                        } else {
+                            accesskit::SortDirection::Descending
+                        });
+                        node.set_description(if ascending { "Ascending" } else { "Descending" });
+                    }
+                })
+                .press(cell(widths[i], i)
                     .id(("trash-column", i))
                     .truncate()
                     .control_feedback()
@@ -167,8 +190,9 @@ impl FileManager {
                             Column::Location if pane_width < 500. => "Location",
                             _ => key.label(),
                         }
-                    )))
-                    .on_click(cx.listener(move |v, _, _, cx| v.sort_trash(key, cx))),
+                    ))),
+                    cx.listener(move |v, _, _, cx| v.sort_trash(key, cx)),
+                ),
             );
         }
         list = list.child(head);
@@ -243,14 +267,11 @@ impl FileManager {
                                             .child(div().w_full().min_w_0().truncate().child(txt)),
                                     );
                                 }
-                                r = r
-                                    .relative()
-                                    .children(v.accessibility.trash_row_bounds(&item.id, cx));
                                 let id = item.id.clone();
-                                r.on_click(cx.listener(move |v, e: &ClickEvent, w, cx| {
+                                let select: Click = Rc::new(cx.listener(move |v, e: &ClickEvent, w, cx| {
                                     cx.stop_propagation();
-                                    let row = v.trash.visible.iter().position(|&i| {
-                                        v.trash.list.as_ref().is_some_and(|l| l.items[i].id == id)
+                                    let row = (0..v.trash.visible.len()).position(|i| {
+                                        v.trash.item(i).is_some_and(|item| item.id == id)
                                     });
                                     if let Some(row) = row {
                                         let m = e.modifiers();
@@ -271,7 +292,23 @@ impl FileManager {
                                             v.put_back(w, cx);
                                         }
                                     }
-                                }))
+                                }));
+                                let click = select.clone();
+                                let key = crate::accessibility::id(("trash-item", &item.id));
+                                Description::new(("trash-item", key.0), Role::ListBoxOption, item.name.clone())
+                                    .identified_by(key)
+                                    .properties(|node| {
+                                        node.set_selected(selected);
+                                        node.set_size_of_set(v.trash.visible.len());
+                                        node.set_position_in_set(i + 1);
+                                        node.set_description(format!(
+                                            "Was in {}, deleted {}, {}",
+                                            trash::location_text(item), trash::deleted_text(item), trash::size_text(item),
+                                        ));
+                                    })
+                                    .actions(&[Action::Focus, Action::Click, Action::ScrollIntoView],
+                                        Rc::new(move |_, w, cx| select(&ClickEvent::default(), w, cx)))
+                                    .wrap(r.on_click(move |event, w, cx| click(event, w, cx)))
                             })
                         })
                         .collect()
@@ -280,7 +317,30 @@ impl FileManager {
             .track_scroll(self.scroll.clone())
             .size_full();
             list = list.child(
-                div()
+                Description::new("trash-items", Role::ListBox, "Trash contents")
+                .focused_with(self.focus.clone())
+                .properties(|node| {
+                    node.set_multiselectable();
+                    if let Some(item) = self.trash.cursor().and_then(|i| self.trash.item(i)) {
+                        node.set_active_descendant(crate::accessibility::id(("trash-item", &item.id)));
+                    }
+                })
+                .actions(&[Action::ScrollUp, Action::ScrollDown], Rc::new(cx.listener(
+                    |v, req: &accesskit::ActionRequest, w, cx| {
+                        let page = ((f32::from(w.bounds().size.height) / 32.).floor() as usize)
+                            .saturating_sub(3).max(1);
+                        let current = v.trash.cursor().unwrap_or(0);
+                        let index = if req.action == Action::ScrollDown {
+                            current.saturating_add(page)
+                        } else {
+                            current.saturating_sub(page)
+                        };
+                        if !v.trash.visible.is_empty() {
+                            v.select_trash(index.min(v.trash.visible.len() - 1), false, false, w, cx);
+                        }
+                    },
+                )))
+                .wrap(div()
                     .id("trash-list-background")
                     .flex_1()
                     .min_h_0()
@@ -290,7 +350,7 @@ impl FileManager {
                         v.focus.focus(w);
                         cx.notify();
                     }))
-                    .child(rows),
+                    .child(rows)),
             );
         }
         if contents.truncated {

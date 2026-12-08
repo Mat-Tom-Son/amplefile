@@ -185,6 +185,7 @@ impl FileManager {
         );
         Some(
             Button::new(SharedString::from(format!("branch-{}-{}", folder, id)))
+                .accessible_as(accesskit::Role::Button, label.clone())
                 .ghost()
                 .compact()
                 .w(px(20.))

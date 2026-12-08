@@ -14,7 +14,7 @@ use gpui_component::input::InputState;
 use std::{cell::RefCell, collections::{HashMap, HashSet}, rc::Rc};
 
 pub(crate) type ComponentActions = HashMap<NodeId, Callback>;
-pub(crate) type Callback = Rc<dyn Fn(ActionRequest, &mut Window, &mut App)>;
+pub(crate) type Callback = Rc<dyn Fn(&ActionRequest, &mut Window, &mut App)>;
 pub(crate) type Click = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 #[derive(Default)]
@@ -86,9 +86,6 @@ impl Frame {
         }
         for (key, node) in &mut self.nodes {
             if let Some(children) = self.children.remove(key) {
-                if node.active_descendant().is_some_and(|id| !children.contains(&id)) {
-                    node.clear_active_descendant();
-                }
                 node.set_children(children);
             } else {
                 node.clear_active_descendant();
@@ -98,15 +95,6 @@ impl Frame {
             if let Some(children) = self.children.remove(key) {
                 for child in children {
                     node.push_child(child);
-                }
-            }
-        }
-        // A legacy page or modal may omit a parent used by migrated controls.
-        // Keep the controls reachable while the two representations coexist.
-        if let Some((_, root)) = update.nodes.iter_mut().find(|(key, _)| *key == ROOT) {
-            for children in self.children.into_values() {
-                for child in children {
-                    root.push_child(child);
                 }
             }
         }
@@ -147,6 +135,11 @@ mod tests {
             let update = TreeUpdate {
                 nodes: projected,
                 focus: if legacy { LEGACY } else { ROOT },
+        let available: Option<HashSet<_>> = self
+            .nodes
+            .iter()
+            .any(|(_, node)| node.active_descendant().is_some())
+            .then(|| self.nodes.iter().map(|(key, _)| *key).collect());
                 tree: Some(TreeInfo::new(ROOT)),
                 tree_id: TreeId::ROOT,
             };
@@ -164,7 +157,10 @@ mod tests {
                     frame.actions.insert(CONFIRM, Rc::new(|_, _, _| {}));
                 }
                 frame.children.insert(MODAL, children);
-            } else {
+            }
+            if let Some(active) = node.active_descendant()
+                && !available.as_ref().is_some_and(|ids| ids.contains(&active))
+            {
                 frame.children.insert(ROOT, vec![BACKGROUND]);
             }
             frame.nodes.push((BACKGROUND, Node::new(Role::Button)));
@@ -194,7 +190,7 @@ pub(crate) fn dispatch(
 ) -> Option<impl FnOnce(&mut Window, &mut App) + use<>> {
     let callback = actions.get(&req.target_node)?.clone();
     let request = req.clone();
-    Some(move |w: &mut Window, cx: &mut App| callback(request, w, cx))
+    Some(move |w: &mut Window, cx: &mut App| callback(&request, w, cx))
 }
 
 /// A portal window is independent of the file window and its tabs.
@@ -366,11 +362,6 @@ impl Description {
         self
     }
 
-    pub(crate) fn under(mut self, parent: NodeId) -> Self {
-        self.parent = Some(parent);
-        self
-    }
-
     pub(crate) fn press(
         self,
         element: Stateful<Div>,
@@ -418,6 +409,14 @@ impl gpui::RenderOnce for Press {
             .clone();
         let handler = self.handler.clone();
         self.description
+    pub(crate) fn actions(mut self, actions: &[Action], handle: Callback) -> Self {
+        for &action in actions {
+            self.node.add_action(action);
+        }
+        self.callback = Some(handle);
+        self
+    }
+
             .focused_with(focus.clone())
             .click(self.handler)
             .wrap(
@@ -457,7 +456,7 @@ pub(crate) fn input(
     let weak = state.downgrade();
     desc.callback = Some(Rc::new(move |req, w, cx| {
         if let Some(state) = weak.upgrade()
-            && let (Action::SetValue, Some(ActionData::Value(value))) = (req.action, req.data)
+            && let (Action::SetValue, Some(ActionData::Value(value))) = (req.action, &req.data)
         {
             state.update(cx, |input, cx| input.set_value(value.to_string(), w, cx));
         }
@@ -537,6 +536,11 @@ impl Element for SemanticElement {
         w: &mut Window,
         cx: &mut App,
     ) {
+    pub(crate) fn properties(mut self, configure: impl FnOnce(&mut Node)) -> Self {
+        configure(&mut self.description.node);
+        self
+    }
+
         let key = self
             .description
             .node_id
@@ -598,19 +602,17 @@ impl Element for SemanticElement {
                 let callback = desc.callback.clone();
                 frame.actions.insert(
                     key,
-                    Rc::new(move |req, w, cx| {
-                        if req.action == Action::Focus {
-                            if let Some(focus) = &focus {
-                                focus.focus(w);
-                                w.refresh();
-                            }
+                    Rc::new(move |req: &ActionRequest, w, cx| {
+                        if req.action == Action::Focus && let Some(focus) = &focus {
+                            focus.focus(w);
+                            w.refresh();
                         } else if let Some(callback) = &callback {
                             callback(req, w, cx);
                         }
                     }),
                 );
             }
-            if node.role() == Role::TextInput
+            if matches!(node.role(), Role::TextInput | Role::EditableComboBox)
                 && let Some(value) = node.value()
             {
                 let text_id = accessibility::id(("component-input-text", key));

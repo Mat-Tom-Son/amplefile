@@ -29,26 +29,9 @@ enum Target {
     TourCode(amplefile_engine::Harness, Uuid),
     Files,
     File(PathBuf),
-    Chat(String, String),
-    Branch(String, String),
     Child(String),
-    ShowChats,
-    FoldChats,
-    TrashRow(String),
-    TrashSort(trash::Column),
-    PutBack,
-    DeleteTrash,
-    EmptyTrash,
-    TrashRetry,
-    ShowPutBack,
-    GoToPath,
     ConnectFromInfo,
     SetUpPanelAi,
-    Crumb(PathBuf, bool),
-    PathField,
-    CompletePath(PathBuf),
-    DismissPath,
-    Settings,
     Back,
     Forward,
     Search,
@@ -77,9 +60,6 @@ enum Target {
     MoreHistory,
     RetryHistory,
     RelatedFile(PathBuf),
-    ReceiptFile(PathBuf),
-    ReceiptUndo(String),
-    ReceiptDone(String),
     MeasureFolder(PathBuf),
     RemoveInfoReference(String),
     QuestionOption(String, String),
@@ -257,13 +237,6 @@ impl Accessibility {
             px((row.x0 / scale) as f32),
             px((row.y1 / scale) as f32),
         ))
-    }
-    pub fn trash_row_bounds(
-        &self,
-        id: &str,
-        cx: &Context<FileManager>,
-    ) -> Option<gpui::AnyElement> {
-        self.control_bounds(|| Target::TrashRow(id.into()), cx)
     }
     pub fn search_input_bounds(&self, cx: &Context<FileManager>) -> Option<gpui::AnyElement> {
         self.control_bounds(|| Target::Find, cx)
@@ -524,14 +497,9 @@ impl Contents<'_> {
         w: &Window,
         cx: &App,
     ) {
-        let role = if matches!(target, Target::PathField) {
-            Role::EditableComboBox
-        } else {
-            Role::TextInput
-        };
         let (key, mut node) = self.node(
             parent,
-            role,
+            Role::TextInput,
             label,
             target,
             &[Action::Focus, Action::SetValue],
@@ -576,57 +544,6 @@ fn build(
     });
     if let Some((owner, history, title)) = crate::dialog::current_history(w, cx) {
         version_history_accessibility::dialog(owner, history, title, &mut t, &mut root, cx);
-        t.rows.push((ROOT, root));
-        return TreeUpdate {
-            nodes: t.rows,
-            tree: Some(TreeInfo::new(ROOT)),
-            tree_id: TreeId::ROOT,
-            focus: t.focus,
-        };
-    }
-    if let Some(sheet) = v.path_sheet.as_ref().and_then(WeakEntity::upgrade) {
-        let sheet = sheet.read(cx);
-        let mut dialog = Node::new(Role::Dialog);
-        dialog.set_label("Go to Folder");
-        dialog.set_modal();
-        t.input(
-            &mut dialog,
-            "Folder or file path",
-            Target::PathField,
-            &sheet.input,
-            w,
-            cx,
-        );
-        let field = t.rows.len() - 1;
-        let mut options = Node::new(Role::ListBox);
-        options.set_label("Completions");
-        for (index, item) in sheet.rows.iter().enumerate() {
-            let (key, mut option) = t.node(
-                &mut options,
-                Role::ListBoxOption,
-                places::folder_name(&item.path),
-                Target::CompletePath(item.path.clone()),
-                &[Action::Click],
-            );
-            let selected = sheet.active == Some(index);
-            option.set_selected(selected);
-            if selected {
-                t.rows[field].1.set_active_descendant(key);
-            }
-            t.rows.push((key, option));
-        }
-        let options_id = id("path-completions");
-        t.rows[field].1.set_expanded(!sheet.rows.is_empty());
-        t.rows[field].1.set_controls(vec![options_id]);
-        dialog.push_child(options_id);
-        t.rows.push((options_id, options));
-
-        if let Some(msg) = &sheet.message {
-            t.text(&mut dialog, "path-status", msg.clone());
-        }
-        t.button(&mut dialog, "Close", Target::DismissPath);
-        root.push_child(NodeId(4));
-        t.rows.push((NodeId(4), dialog));
         t.rows.push((ROOT, root));
         return TreeUpdate {
             nodes: t.rows,
@@ -756,80 +673,6 @@ fn build(
             }
             t.rows.push((key, divider));
         }
-        let mut nav = Node::new(Role::Navigation);
-        nav.set_label("Sidebar");
-        if let Some(folded) = v.sidebar_chats_folded() {
-            let rows = v.ordered_chats();
-            use crate::sidebar_chats::Status;
-            let attention = rows
-                .iter()
-                .filter(|(_, status)| matches!(status, Some(Status::Question | Status::NewReply)))
-                .count();
-            let label = if folded && attention > 0 {
-                format!("Show Chats, {attention} needing attention")
-            } else if folded {
-                "Show Chats".into()
-            } else {
-                "Hide Chats".into()
-            };
-            t.button(&mut nav, label, Target::FoldChats);
-            if !folded {
-                for (c, _) in rows.into_iter().take(if v.extras.branches.show_all {
-                    usize::MAX
-                } else {
-                    6
-                }) {
-                    let f = &c.folder.id;
-                    let branches = &v.extras.branches;
-                    if branches.children(f, &c.chat.id).next().is_some() {
-                        let expanded = branches.expanded.contains(&(f.clone(), c.chat.id.clone()));
-                        t.button(
-                            &mut nav,
-                            format!(
-                                "{} child Chats of {}",
-                                if expanded { "Hide" } else { "Show" },
-                                c.chat.title
-                            ),
-                            Target::Branch(f.clone(), c.chat.id.clone()),
-                        );
-                    }
-                    for (_, child) in branches.visible(f, &c.chat.id) {
-                        t.button(
-                            &mut nav,
-                            format!("{}, {}", child.title, child.status),
-                            Target::Chat(f.clone(), child.chat.clone()),
-                        );
-                        if branches.children(f, &child.chat).next().is_some() {
-                            let expanded =
-                                branches.expanded.contains(&(f.clone(), child.chat.clone()));
-                            t.button(
-                                &mut nav,
-                                format!(
-                                    "{} child Chats of {}",
-                                    if expanded { "Hide" } else { "Show" },
-                                    child.title
-                                ),
-                                Target::Branch(f.clone(), child.chat.clone()),
-                            );
-                        }
-                    }
-                }
-                if v.extras.chats.len() > 6 {
-                    t.button(
-                        &mut nav,
-                        if v.extras.branches.show_all {
-                            "Show Less"
-                        } else {
-                            "Show All"
-                        },
-                        Target::ShowChats,
-                    );
-                }
-            }
-        }
-        t.button(&mut nav, "Settings", Target::Settings);
-        root.push_child(NodeId(2));
-        t.rows.push((NodeId(2), nav));
         for (label, target, enabled) in [
             ("Back", Target::Back, !v.direction.is_empty()),
             ("Forward", Target::Forward, !v.forward.is_empty()),
@@ -846,27 +689,6 @@ fn build(
             }
             t.rows.push((key, node));
         }
-        let mut path = Node::new(Role::Navigation);
-        path.set_label("Path");
-        t.button(&mut path, "Go to Folder", Target::GoToPath);
-        for segment in v.path_segments(w) {
-            let (key, mut crumb) = t.node(
-                &mut path,
-                if segment.opens {
-                    Role::Link
-                } else {
-                    Role::Button
-                },
-                segment.label,
-                Target::Crumb(segment.path, segment.opens),
-                &[Action::Click],
-            );
-            crumb.set_description(segment.detail);
-            t.rows.push((key, crumb));
-        }
-        let path_id = id("path-bar");
-        root.push_child(path_id);
-        t.rows.push((path_id, path));
         t.button(&mut root, "Search", Target::Search);
         let (id, mut panel) = t.node(
             &mut root,
@@ -891,53 +713,9 @@ fn build(
                 cx,
             );
         }
-        if v.is_trash() {
-            if v.error.is_some() && v.trash.list.is_none() {
-                t.button(&mut root, "Try Again", Target::TrashRetry);
-            }
-            if let Some(l) = &v.trash.list {
-                for column in trash::Column::ALL {
-                    let (key, mut node) = t.node(
-                        &mut root,
-                        Role::ColumnHeader,
-                        column.label(),
-                        Target::TrashSort(column),
-                        &[Action::Click],
-                    );
-                    if v.trash.saved.sort == column {
-                        let ascending = v.trash.saved.ascending;
-                        node.set_sort_direction(if ascending {
-                            accesskit::SortDirection::Ascending
-                        } else {
-                            accesskit::SortDirection::Descending
-                        });
-                        node.set_description(if ascending { "Ascending" } else { "Descending" });
-                    }
-                    t.rows.push((key, node));
-                }
-                if v.trash.busy.is_none() {
-                    if l.total_items > 0 || l.stray_records > 0 {
-                        t.button(&mut root, "Empty Trash…", Target::EmptyTrash);
-                    }
-                    if v.trash.can_restore() {
-                        t.button(&mut root, "Put Back", Target::PutBack);
-                    }
-                    if !v.trash.saved.selected.is_empty() {
-                        t.button(&mut root, "Delete Immediately…", Target::DeleteTrash);
-                    }
-                }
-                if v.trash.restored.is_some() {
-                    t.button(&mut root, "Show", Target::ShowPutBack);
-                }
-            }
-        }
-        if !v.search.open || v.is_trash() {
-            let len = if v.is_trash() {
-                v.trash.visible.len()
-            } else {
-                v.entries.len()
-            };
-            let cols = if v.is_trash() { 1 } else { v.columns(w) };
+        if !v.search.open && !v.is_trash() {
+            let len = v.entries.len();
+            let cols = v.columns(w);
             let (list_id, mut list) = t.node(
                 &mut root,
                 Role::ListBox,
@@ -974,28 +752,6 @@ fn build(
                 v.cursor
                     .filter(|i| *i < v.entries.len() && !(*i >= top && *i < end)),
             ) {
-                if v.is_trash() {
-                    if let Some(item) = v.trash.item(i) {
-                        let (key, mut node) = t.node(
-                            &mut list,
-                            Role::ListBoxOption,
-                            item.name.clone(),
-                            Target::TrashRow(item.id.clone()),
-                            &[Action::Focus, Action::Click, Action::ScrollIntoView],
-                        );
-                        node.set_selected(v.trash.saved.selected.contains(&item.id));
-                        node.set_size_of_set(len);
-                        node.set_position_in_set(i + 1);
-                        node.set_description(format!(
-                            "Was in {}, deleted {}, {}",
-                            trash::location_text(item),
-                            trash::deleted_text(item),
-                            trash::size_text(item)
-                        ));
-                        t.rows.push((key, node));
-                    }
-                    continue;
-                }
                 let e = &v.entries[i];
                 let (key, mut node) = t.node(
                     &mut list,
@@ -1395,35 +1151,6 @@ fn build(
                 }
             }
             chat::PanelTab::History => {
-                if let Some(receipt) = v.visible_worker_receipt() {
-                    t.text(
-                        &mut root,
-                        "worker-receipt",
-                        format!(
-                            "The Worker changed {}. {}",
-                            places::item_count(receipt.count()),
-                            receipt.summary()
-                        ),
-                    );
-                    for (i, (p, verb)) in receipt.files().take(4).enumerate() {
-                        let label = format!("{verb} {}", places::folder_name(p));
-                        if verb == "Removed" {
-                            t.text(&mut root, ("receipt-removed", i), label);
-                        } else {
-                            t.button(&mut root, label, Target::ReceiptFile(p.to_owned()));
-                        }
-                    }
-                    t.button(
-                        &mut root,
-                        "Undo Worker Changes",
-                        Target::ReceiptUndo(receipt.before_checkpoint_id.clone()),
-                    );
-                    t.button(
-                        &mut root,
-                        "Done",
-                        Target::ReceiptDone(receipt.before_checkpoint_id.clone()),
-                    );
-                }
                 let file = v.history_file().is_some();
                 t.text(
                     &mut root,
@@ -1859,61 +1586,14 @@ fn act(
                 });
             }
         }
-        Target::GoToPath => v.open_path_sheet(w, cx),
-        Target::Crumb(path, opens) => {
-            if v.path_segments(w)
-                .iter()
-                .any(|segment| segment.path == path)
-            {
-                if opens {
-                    if path != v.path {
-                        v.go(path, w, cx);
-                    }
-                } else {
-                    v.copy_path_segment(&path, cx);
-                }
-            }
-        }
-        Target::PathField | Target::CompletePath(_) | Target::DismissPath => {
-            if let Some(sheet) = v.path_sheet.as_ref().and_then(WeakEntity::upgrade) {
-                match target {
-                    Target::PathField => sheet.read(cx).input.clone().update(cx, |field, cx| {
-                        field.focus(w, cx);
-                        if let (Action::SetValue, Some(ActionData::Value(value))) =
-                            (req.action, req.data)
-                        {
-                            field.set_value(value.into_string(), w, cx);
-                        }
-                    }),
-                    Target::CompletePath(path)
-                        if sheet.read(cx).rows.iter().any(|row| row.path == path) =>
-                    {
-                        sheet.update(cx, |sheet, cx| {
-                            sheet.open(path.to_string_lossy().into_owned(), w, cx)
-                        })
-                    }
-                    Target::DismissPath => {
-                        crate::dialog::close(w, cx);
-                        v.path_sheet = None;
-                        v.focus.focus(w);
-                        cx.notify();
-                    }
-                    _ => {}
-                }
-            }
-        }
         Target::Files => match req.action {
             Action::Focus => v.focus.focus(w),
             Action::ScrollDown | Action::ScrollUp => {
                 let page = ((f32::from(w.bounds().size.height) / 32.).floor() as usize)
                     .saturating_sub(3)
                     .max(1)
-                    * if v.is_trash() { 1 } else { v.columns(w) };
-                let (cur, len) = if v.is_trash() {
-                    (v.trash.cursor().unwrap_or(0), v.trash.visible.len())
-                } else {
-                    (v.cursor.unwrap_or(0), v.entries.len())
-                };
+                    * v.columns(w);
+                let (cur, len) = (v.cursor.unwrap_or(0), v.entries.len());
                 let i = if req.action == Action::ScrollDown {
                     cur.saturating_add(page)
                 } else {
@@ -1928,34 +1608,7 @@ fn act(
                 v.select(i, false, false, w, cx);
             }
         }
-        Target::Chat(owner, chat) => {
-            if let Some(f) = v.folders.iter().find(|f| f.id == owner).cloned() {
-                v.visit_chat(f, chat, w, cx)
-            }
-        }
-        Target::TrashRow(id) => {
-            if let Some(i) = v
-                .trash
-                .visible
-                .iter()
-                .position(|&idx| v.trash.list.as_ref().is_some_and(|l| l.items[idx].id == id))
-            {
-                v.select_trash(i, false, false, w, cx);
-            }
-        }
-        Target::TrashSort(c) => v.sort_trash(c, cx),
-        Target::PutBack => v.put_back(w, cx),
-        Target::ShowPutBack => v.show_put_back(w, cx),
-        Target::DeleteTrash => v.confirm_trash_delete(w, cx),
-        Target::EmptyTrash => v.confirm_empty_trash(w, cx),
-        Target::TrashRetry => v.read_trash(w, cx),
         Target::SmartSearch => v.open_smart_search(cx),
-        Target::Settings => crate::settings::open(
-            v.state.clone(),
-            v.folder.clone(),
-            crate::settings::Page::Appearance,
-            cx,
-        ),
         Target::Back => v.history_back(w, cx),
         Target::Forward => v.history_forward(w, cx),
         Target::Search => v.toggle_search(w, cx),
@@ -2025,12 +1678,6 @@ fn act(
             }
         }
         Target::Child(chat) => v.open_chat(chat, w, cx),
-        Target::Branch(folder, chat) => v.toggle_branch(&folder, &chat, cx),
-        Target::FoldChats => v.toggle_sidebar_chats(cx),
-        Target::ShowChats => {
-            v.extras.branches.show_all = !v.extras.branches.show_all;
-            cx.notify();
-        }
         Target::Info => v.focus_inspector_tab(false, w, cx),
         Target::History => v.focus_inspector_tab(true, w, cx),
         Target::OpenVersionHistory(path) => {
@@ -2043,35 +1690,6 @@ fn act(
         Target::ConnectFromInfo => v.connect(w, cx),
         Target::SetUpPanelAi => v.open_panel_ai_setup(w, cx),
         Target::Restore(action) | Target::UndoRestore(action) => v.restore_history(action, w, cx),
-        Target::ReceiptFile(path) => {
-            if v.chat.tab == chat::PanelTab::History
-                && v.chat.worker_changes.as_ref().is_some_and(|r| {
-                    r.files()
-                        .take(4)
-                        .any(|(p, verb)| p == path && verb != "Removed")
-                })
-            {
-                v.reveal_inspected_file(&path, w, cx)
-            }
-        }
-        Target::ReceiptUndo(id) => {
-            if v.chat
-                .worker_changes
-                .as_ref()
-                .is_some_and(|r| r.before_checkpoint_id == id)
-            {
-                v.undo_worker_interval(w, cx);
-            }
-        }
-        Target::ReceiptDone(id) => {
-            if v.chat
-                .worker_changes
-                .as_ref()
-                .is_some_and(|r| r.before_checkpoint_id == id)
-            {
-                v.dismiss_worker_receipt(cx);
-            }
-        }
         Target::RelatedFile(path) => v.show_related_file(path, w, cx),
         Target::RetryHistory => v.show_history(cx),
         Target::RemoveInfoReference(path) => {
