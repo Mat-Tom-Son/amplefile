@@ -78,7 +78,13 @@ fn compress_roundtrip_hides_metadata_preserves_links_and_produces_targeted_histo
 }
 #[test]
 fn compress_and_extract_round_trip_more_than_200000_entries() -> io::Result<()> {
-    let (_fixture, state, root) = setup()?;
+    // Over 400,000 directory entries and a large archive: keep them on disk under
+    // Cargo's target directory, not in a RAM-backed /tmp.
+    let fixture = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
+    let state = fixture.path().join("state");
+    let root = fixture.path().join("notes");
+    fs::create_dir(&root)?;
+    Registry::connect(&state, &root)?;
     let source = root.join("Collection");
     fs::create_dir(&source)?;
     for group in 0..100 {
