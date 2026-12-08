@@ -39,6 +39,25 @@ def click(x, y):
     time.sleep(0.15)
 
 
+def drag(source, target):
+    x, y = source
+    to_x, to_y = target
+    motion(display, 0, x, y, 0)
+    sync(display, 0)
+    time.sleep(0.08)
+    button(display, 1, 1, 0)
+    sync(display, 0)
+    time.sleep(0.08)
+    try:
+        for point_x, point_y in ((x + 30, y), (to_x + 30, to_y), (to_x, to_y)):
+            motion(display, 0, point_x, point_y, 0)
+            sync(display, 0)
+            time.sleep(0.09)
+    finally:
+        button(display, 1, 0, 0)
+        sync(display, 0)
+
+
 def run(work, bins, action):
     home, profile, folder, fixtures = (work / name for name in ("home", "profile", "Projects", "bin"))
     for directory in (home, profile, folder, fixtures):
@@ -84,28 +103,45 @@ def run(work, bins, action):
                           "Crash continuity Wait across closed windows")
             task = started["taskId"]
             wait_for((home / "turn-started").exists, "the Worker protocol peer")
-            renamed = cli("files", "rename", "--connected-folder", scope,
-                          "--path", source.name, "--name", "cli-notes.txt")
-            time.sleep(0.5)
-            front(win)
-            assert focused_window() == win
-            click(305, 134)
-            keys("F2")
-            time.sleep(0.25)
-            subprocess.run(["import", "-window", "root", work / "rename-dialog.png"], check=True)
-            keys("Control_L+a")
-            type_name("window-notes.txt")
-            keys("Return")
-            destination = folder / "window-notes.txt"
-            reason = "pre_rename"
+            if action == "rename":
+                renamed = cli("files", "rename", "--connected-folder", scope,
+                              "--path", source.name, "--name", "cli-notes.txt")
+                time.sleep(0.5)
+                front(win)
+                assert focused_window() == win
+                click(305, 134)
+                keys("F2")
+                time.sleep(0.25)
+                subprocess.run(["import", "-window", "root", work / "rename-dialog.png"], check=True)
+                keys("Control_L+a")
+                type_name("window-notes.txt")
+                keys("Return")
+                destination = folder / "window-notes.txt"
+                reason = "pre_rename"
+            else:
+                moved = cli("files", "move", "--connected-folder", scope,
+                            "--path", source.name, "--to", "Inbox")
+                assert (inbox / source.name).read_text() == "Original project notes.\n"
+                # Move a different file with the pointer in the same turn.
+                pointer_source = folder / "drag.txt"
+                pointer_source.write_bytes((inbox / source.name).read_bytes())
+                time.sleep(0.4)
+                front(win)
+                drag((305, 134), (305, 160))
+                destination = inbox / pointer_source.name
+                reason = "pre_move"
             wait_for(destination.is_file, f"the window {action}")
             assert not source.exists()
             assert destination.read_text() == "Original project notes.\n"
             records = [json.loads(file.read_text()) for file in
                        profile.glob("state/connected-folders/*/history/checkpoints/*.json")]
             points = [record for record in records if record["reason"] == reason]
-            assert len(points) == 2, points
-            assert renamed["safetyCheckpointId"] in {point["checkpointId"] for point in points}
+            if action == "rename":
+                assert len(points) == 2, points
+                assert renamed["safetyCheckpointId"] in {point["checkpointId"] for point in points}
+            else:
+                assert moved["safetyCheckpointId"] in {point["checkpointId"] for point in points}
+                assert not pointer_source.exists()
             status = cli("chat", "status", "--connected-folder", scope, "--task", task)
             assert status["task"]["state"] in ("running", "working"), status
             print(json.dumps({"action": action, "worker": status["task"]["state"],
