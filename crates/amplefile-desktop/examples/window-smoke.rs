@@ -1453,7 +1453,7 @@ fn main() -> Result<()> {
     let evidence = env::temp_dir().join(format!("amplefile-window-smoke-{}", Uuid::new_v4()));
     fs::create_dir(&evidence)?;
     let runtime = tempfile::Builder::new().prefix("af").tempdir()?;
-    let mut virtual_display = Command::new("xvfb-run");
+    let mut virtual_display = Command::new("dbus-run-session");
     virtual_display.env("XDG_RUNTIME_DIR", runtime.path());
     if env::var_os("VK_DRIVER_FILES").is_none()
         && let Some(driver) = fs::read_dir("/usr/share/vulkan/icd.d")
@@ -1471,19 +1471,6 @@ fn main() -> Result<()> {
     {
         virtual_display.env("VK_DRIVER_FILES", driver);
     }
-    let display_number = (200 + Uuid::new_v4().as_u128() % 30000).to_string();
-    virtual_display.args([
-        "-n",
-        &display_number,
-        "-s",
-        if reference {
-            "-noreset -screen 0 1920x1200x24"
-        } else if questions {
-            "-noreset -screen 0 1440x900x24"
-        } else {
-            "-noreset -screen 0 1280x800x24"
-        },
-    ]);
     if tray {
         let bus = evidence.join("session.conf");
         std::fs::write(
@@ -1496,13 +1483,9 @@ fn main() -> Result<()> {
             .env("HOME", &home)
             .env("XDG_DATA_HOME", home.join(".local/share"))
             .env("XDG_CONFIG_HOME", home.join(".config"))
-            .env("XDG_CACHE_HOME", home.join(".cache"));
-        virtual_display
-            .arg("dbus-run-session")
-            .arg(format!("--config-file={}", bus.display()))
-            .arg("--");
-    }
-    if !tray {
+            .env("XDG_CACHE_HOME", home.join(".cache"))
+            .arg(format!("--config-file={}", bus.display()));
+    } else {
         let bus_home = evidence.join("a11y-profile");
         fs::create_dir(&bus_home)?;
         virtual_display
@@ -1510,11 +1493,25 @@ fn main() -> Result<()> {
             .env("XDG_CONFIG_HOME", bus_home.join("config"))
             .env("XDG_DATA_HOME", bus_home.join("data"))
             .env("XDG_CACHE_HOME", bus_home.join("cache"))
-            .env("GSETTINGS_BACKEND", "memory")
-            .arg("dbus-run-session")
-            .arg("--");
+            .env("GSETTINGS_BACKEND", "memory");
     }
     virtual_display
+        .args(["--", "xvfb-run", "-a", "-s"])
+        .arg(if reference {
+            "-noreset -screen 0 1920x1200x24"
+        } else if questions {
+            "-noreset -screen 0 1440x900x24"
+        } else {
+            "-noreset -screen 0 1280x800x24"
+        })
+        .arg("-e")
+        .arg(evidence.join("display.log"))
+        .args([
+            "sh",
+            "-c",
+            "dbus-update-activation-environment DISPLAY XAUTHORITY && exec \"$@\"",
+            "sh",
+        ])
         .arg(env::current_exe()?)
         .arg(if setup {
             "--setup-display"
@@ -1539,10 +1536,8 @@ fn main() -> Result<()> {
         })
         .arg(&evidence)
         .env_remove("WAYLAND_DISPLAY")
-        .env(
-            "DBUS_SESSION_BUS_ADDRESS",
-            format!("unix:path={}", evidence.join("unused-bus").display()),
-        );
+        .env_remove("DBUS_SESSION_BUS_ADDRESS")
+        .env_remove("AT_SPI_BUS_ADDRESS");
     if reference {
         virtual_display.arg(args.next().ok_or("Choose a screenshot output file")?);
     }

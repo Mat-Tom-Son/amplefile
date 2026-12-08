@@ -109,9 +109,10 @@ fn main() -> Result<()> {
             .stderr(stderr.reopen()?)
             .status()?;
         if !status.success() {
-            return Err(
-                format!("{name} {}\n{}", status, fs::read_to_string(stderr.path())?,).into(),
-            );
+            // xvfb-run can forward the nested command's stderr to stdout.
+            let child_output = fs::read_to_string(stdout.path())?;
+            let wrapper_errors = fs::read_to_string(stderr.path())?;
+            return Err(format!("{name} {status}\n{child_output}{wrapper_errors}").into());
         }
         let mut proof: Value = fs::read_to_string(stdout.path())?
             .lines()
