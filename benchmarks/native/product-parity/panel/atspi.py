@@ -95,9 +95,10 @@ elif scenario == "appearance-ready":
         time.sleep(.1)
     else:
         raise AssertionError("Appearance Options stayed disabled after saving")
-elif scenario == "appearance-command":
-    options = named("Appearance Options", at.ROLE_PUSH_BUTTON)
-    assert options.queryAction().doAction(0)
+elif scenario in {"appearance-command", "appearance-menu-item"}:
+    if scenario == "appearance-command":
+        options = named("Appearance Options", at.ROLE_PUSH_BUTTON)
+        assert options.queryAction().doAction(0)
     for attempt in range(50):
         try:
             matches = [node for node in descendants(at.Registry.getDesktop(0))

@@ -206,7 +206,8 @@ def run(options, accessibility=None):
                     node = native_control("Send Message", Atspi.Role.PUSH_BUTTON)
                     if node:
                         node.clear_cache_single()
-                        return node.get_action_iface()
+                        if node.get_state_set().contains(Atspi.StateType.SENSITIVE):
+                            return node.get_action_iface()
                 assert until(action, "the enabled Send Message button").do_action(0)
 
             def open_workshop_chat():
@@ -398,8 +399,10 @@ def run(options, accessibility=None):
             assert [step["paths"] for step in steps[3:]] == [
                 ["notes.md"], *[[f"extra-{i:02}.txt"] for i in range(1, 7)],
             ]
-            assert steps[1]["detail"].startswith("printf")
+            assert steps[0]["paths"] == ["ideas.md"]
+            assert steps[1]["detail"] == "printf 'Read the Workshop notes' "
             assert steps[2]["detail"] == "- Draft\n+ Workshop draft"
+            assert steps[2]["paths"] == ["ideas.md"]
             command = steps[1]["detail"]
             diff = steps[2]["detail"]
             summary = "Read a file, ran a command, edited a file, wrote 7 files"
@@ -465,7 +468,7 @@ def run(options, accessibility=None):
             assert not stored(draft_text)
             # The label and both lines sit inside the transcript bubble, left of Edit.
             assert ink_bands("queued", (1122, 603, 1200, 674)) >= 3
-            display.click(1227, 679)
+            assert native_button("Edit Queued Message").get_action_iface().do_action(0)
             until(lambda: queue()["draft"] is None, "Edit returning the full bubble to the Message Box")
             display.key("Control_L+Return")
             until(lambda: (draft := queue()["draft"]) and draft["content"] == draft_text, "requeuing the full bubble")

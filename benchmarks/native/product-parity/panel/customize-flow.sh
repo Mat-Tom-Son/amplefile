@@ -98,8 +98,9 @@ INNER
     rg -q 'A timeline' "$folder/.amplefile/role.json"
     python3 "$PANEL_SCRIPT_DIR/atspi.py" appearance-ready
 fi
-python3 "$PANEL_SCRIPT_DIR/atspi.py" appearance-command Export
+python3 "$PANEL_SCRIPT_DIR/atspi.py" act "Appearance Options"
 capture customize-options
+python3 "$PANEL_SCRIPT_DIR/atspi.py" appearance-menu-item Export
 export_path="$base/field-notes-appearance.connected-folder.json"
 for _ in $(seq 1 25); do
     test ! -e "$export_path" || break
