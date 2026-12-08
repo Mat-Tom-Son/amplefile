@@ -1,4 +1,6 @@
 import sys
+import time
+from gi.repository import GLib
 import pyatspi as at
 
 def descendants(parent):
@@ -27,7 +29,6 @@ elif scenario in {"select-icon", "select-color"}:
     assert node.queryAction().doAction(0)
 elif scenario == "color":
     assert named("Use Rose Color", at.ROLE_TOGGLE_BUTTON).getState().contains(at.STATE_PRESSED)
-    assert named("Connected Folder color presets", at.ROLE_PANEL)
 elif scenario == "selected-icon-page":
     assert named("Use Smile Icon", at.ROLE_TOGGLE_BUTTON).getState().contains(at.STATE_PRESSED)
     assert not any(node.name == "Use Folder Icon" for node in tree)
@@ -36,7 +37,64 @@ elif scenario == "bad-role":
     retry = named("Try Again", at.ROLE_PUSH_BUTTON)
     assert retry.queryAction().doAction(0)
 elif scenario == "recovered-role":
-    named("Role Purpose", at.ROLE_ENTRY)
+    named("About Role", at.ROLE_PUSH_BUTTON)
+    named("About Instructions", at.ROLE_PUSH_BUTTON)
+    assert named("Edit Role", at.ROLE_PUSH_BUTTON).queryAction().doAction(0)
+elif scenario == "add-role-entry":
+    named("Purpose", at.ROLE_ENTRY)
+    assert named("Add Ask It For entry", at.ROLE_PUSH_BUTTON).queryAction().doAction(0)
+elif scenario == "fill-role-entry":
+    assert named("Ask It For, entry 1", at.ROLE_ENTRY).queryEditableText().setTextContents("A timeline")
+elif scenario == "save-role":
+    assert named("Save Role", at.ROLE_PUSH_BUTTON).queryAction().doAction(0)
+elif scenario == "contrast-warning":
+    assert any(node.name == "Choose a higher-contrast accent." for node in tree)
+elif scenario == "appearance-ready":
+    for _ in range(30):
+        try:
+            options = next(node for node in descendants(at.Registry.getDesktop(0))
+                           if node.name == "Appearance Options")
+            if options.getState().contains(at.STATE_ENABLED):
+                break
+        except (GLib.Error, StopIteration):
+            pass
+        time.sleep(.1)
+    else:
+        raise AssertionError("Appearance Options stayed disabled after saving")
+elif scenario == "focus-instructions":
+    assert named("Instructions", at.ROLE_ENTRY).queryComponent().grabFocus()
+elif scenario == "close-customize":
+    assert named("Close Customize Connected Folder", at.ROLE_PUSH_BUTTON).queryAction().doAction(0)
+elif scenario == "customize-closed":
+    for _ in range(30):
+        try:
+            apps = [app for app in at.Registry.getDesktop(0) if app.name == "amplefile-desktop"]
+            if apps and not any(node.name == "Close Customize Connected Folder"
+                                for app in apps for node in descendants(app)):
+                break
+        except GLib.Error:
+            pass
+        time.sleep(.1)
+    else:
+        raise AssertionError("Customize stayed open in the file window")
+elif scenario == "open-announcement-chat":
+    matches = [node for node in tree if node.name.startswith("Live Reply — Test Folder")]
+    assert len(matches) == 1, [(node.name, node.getRoleName()) for node in tree]
+    assert matches[0].queryAction().doAction(0)
+elif scenario in {"find", "act"}:
+    label = sys.argv[2]
+    for _ in range(50):
+        try:
+            matches = [node for node in descendants(at.Registry.getDesktop(0)) if node.name == label]
+            if len(matches) == 1:
+                if scenario == "act":
+                    assert matches[0].queryAction().doAction(0)
+                break
+        except GLib.Error:
+            pass
+        time.sleep(.1)
+    else:
+        raise AssertionError(label)
 elif scenario == "root":
     assert not any(node.name == "Connect This Folder" for node in tree)
     assert named("Set Up AI…", at.ROLE_PUSH_BUTTON)

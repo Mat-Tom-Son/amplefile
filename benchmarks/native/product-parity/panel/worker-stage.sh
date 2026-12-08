@@ -1,19 +1,16 @@
 input click 1194 324
 sleep .45
-win=$(input window 'Customize Connected Folder' 325 64 630 672)
+win=$(input window AmpleFile 0 0 1280 800)
 input focus "$win"
-input click 918 686 5
-input click 918 686 5
-input click 918 686 5
+input click 880 703 5
+input click 880 703 5
+input click 880 703 5
 capture worker-fields
-input click 600 576
+python3 "$PANEL_SCRIPT_DIR/atspi.py" focus-instructions
 input type 'Summarize field notes'
-input click 920 94
-sleep .6
-if input window 'Customize Connected Folder' >/dev/null; then
-    echo 'Customize stayed open after a successful save.' >&2
-    exit 1
-fi
+input click 888 89
+capture worker-closed
+python3 "$PANEL_SCRIPT_DIR/atspi.py" customize-closed
 python3 - "$AMPLEFILE_DESKTOP_STATE_DIR/model-preferences.json" "$id" <<'PY'
 import json, sys
 file, folder = sys.argv[1:]

@@ -55,7 +55,8 @@ messages, Work progress, questions, and work steps. The window-level
 projection still supplies the guided tour, Version History, Info details and
 setup, History entries and restore controls, Chat navigation and pictures,
 reference removal, model and Context controls, Agent Chat history, and
-file-window notices. Settings and Customize have their own publishers.
+file-window notices. Settings publishes its page and Customize publishes the
+controls in its file-window dialog.
 The Role editor and Recently Deleted attach their descriptions and actions to
 the visible controls. Only the front modal exposes controls and focus.
 The file window and chooser
@@ -127,7 +128,17 @@ An open Worker Chat shows its title, conversation and message box. Back returns 
 The transcript shows the request’s Work progress, including its checklist,
 delegated Workers and selected result files. When delegated results are ready
 for a manual follow-up, **Continue with Saved Results** starts the next turn
-of the same request. [Delegated request window journey](../benchmarks/native/product-parity/request-work/README.md)
+of the same request in the Worker Chat or the AmpleFile Agent. Work progress
+shows questions below the checklist. Typed answers return when you switch
+back to the Chat in the same window. A saved answer is offered as
+**Continue with Saved Answer**. [Delegated request window journey](../benchmarks/native/product-parity/request-work/README.md)
+
+The transcript folds completed tool steps and opens recorded reasoning,
+commands and edits on demand. File names in steps open the scoped file.
+Available files written or edited in a reply appear in **Files from this reply**.
+The latest saved reply can show a **Turn Summary** and a suggested prompt
+that fills the composer. Generated pictures can be copied, opened in the
+system viewer or retried when their preview fails to load.
 
 Type `@` to address other Workers. Nested Connected Folders come first, followed by containing folders and the remaining Workers. A Worker's Role purpose appears beneath its name and updates when the Role changes. Use the arrow keys to move through the choices, Return or Tab to insert one, and Escape to close the list. The originating Worker receives the named destinations and hands off the relevant parts. Shift+Return inserts a line break.
 
@@ -139,7 +150,9 @@ An ordinary reply to the Chat's latest request waiting on the person answers its
 
 A model's available token counts appear under **Context**. Use **Compact Chat** or `/compact` to compact a saved session when its adapter offers it. Pi accepts optional instructions. A successful compaction appends a notice and keeps the earlier messages available.
 
-Keyboard navigation in the transcript takes Home, End, Page Up and Page Down. [Worker Chat checks](../benchmarks/native/product-parity/worker-chat/README.md)
+The preview reads the transcript when the Chat opens and draws long Chats
+with a virtual list. Home and End reach the first and last available messages
+in one step. Page Up and Page Down scroll through the transcript. [Worker Chat checks](../benchmarks/native/product-parity/worker-chat/README.md)
 
 Drag across a reply to select text. The message’s Copy action copies its original Markdown. Click a filename in a Worker paragraph, list, quote or table cell to reveal the file and keep the Chat open. Inline code can name a file. Fenced code stays literal. Its Copy button copies just the code, including indentation and line breaks. AmpleFile checks that the target still belongs to the Connected Folder and is unambiguous when clicked. [Chat layout and file links](../benchmarks/native/product-parity/chat-layout/README.md)
 
@@ -231,13 +244,13 @@ On Linux, a logind sleep notification interrupts active Automation runs and hold
 Scheduled runs, folder-change runs and **Run Now** share 64 concurrent slots. Eligible admissions wait in arrival order. A folder removal can hold affected runs while unrelated admissions proceed. A durable queue receipt records the reviewed declaration’s digest and trigger cause before the caller sees a queued response. The executor rechecks the enablement before claiming an occurrence or starting a step. After a crash, the Engine records a skipped result for each abandoned admission. Turning off an Automation, sleep and Quit also cancel pending admissions. An unlaunched one-time slot remains eligible for catch-up when its policy is `run`, and records a skipped run and completion when its policy is `skip`. A due one-time slot that overlaps its manual copy records a skip and remains pending until that copy settles.
 Removing a Connected Folder reserves it, stops the Automations that reference it, and waits for their running hops to drain before removing the registration or moving a managed folder. Other unfinished requests still prevent removal. Enabled Automations that referenced the removed folder become suspended.
 
-In **Customize Connected Folder**, edit the Name, search the release’s icon catalog, and choose a color from the presets or enter a custom hex value. The preview uses the window’s folder artwork. **Appearance Options** imports and exports version-1 appearance proposals, including the version-2 color identity. The Worker section offers a model override and saves Instructions when you leave the field or press Command+Return on Mac (Ctrl+Return on Linux). An unreadable Role shows its error and can be re-read in place.
+**Customize Connected Folder** opens in the file window. Edit the Name, search the release’s icon catalog, and choose a color from the presets or enter a custom hex value. **Appearance Options** imports and exports version-1 appearance proposals, including the version-2 color identity. On Linux the Import picker offers JSON files. The Worker section offers a model override and saves Instructions when you leave the field or press Command+Return on Mac (Ctrl+Return on Linux). Role opens as a summary with **Edit** or **Add Role**. Its editor has separate entries for Ask It For, Produces, and Accepts. An unreadable Role shows its error and can be re-read in place.
 Saving a Role checks the fields edited in that window against their values when it opened. A concurrent change to one of those fields produces a conflict naming the field. Clearing a list removes that field and preserves the rest of the Role.
 
 Connecting a folder with invalid identity metadata writes a valid portable manifest while leaving its content in place. Reopening or acting in a registered folder repairs missing or invalid metadata using its registered identity.
 An explicit reconnect refuses an identity that another registration still owns. A newer portable manifest retains its version and unknown fields when AmpleFile updates its known fields.
 
-Choose **Smart Search** in a Connected Folder’s Info panel to start indexing. Once enabled, the same tile opens the folder’s Smart Search controls in Customize. The section shows the index phase, Pause or Resume when applicable, the known counts, and **Read Text in Pictures and Scans**. **Settings → Search** shows the status of each enabled folder and controls indexing across this computer. Details can list the files needing attention and reveal one in the file window. On Linux, **Settings → File Manager** names the current default folder handler and the previous app the preview can restore. File Reveal and the file picker have preview-specific service identities. The folder default control is unavailable while the released AmpleFile owns that setting. When both pickers are enabled, the release keeps priority and each app can turn off its own picker. On startup or when turned off, the preview removes shared entries left by older preview builds once their markers and launch commands identify them.
+Choose **Smart Search** in a Connected Folder’s Info panel to start indexing. Once enabled, the same tile scrolls Customize to the folder’s Smart Search controls. The section shows the index phase, Pause or Resume when applicable, the known counts, and **Read Text in Pictures and Scans**. Details can list the files needing attention in pages of 50 and reveal one in the file window. **Settings → Search** shows the status of each enabled folder and controls indexing across this computer. On Linux, **Settings → File Manager** names the current default folder handler and the previous app the preview can restore. File Reveal and the file picker have preview-specific service identities. The folder default control is unavailable while the released AmpleFile owns that setting. When both pickers are enabled, the release keeps priority and each app can turn off its own picker. On startup or when turned off, the preview removes shared entries left by older preview builds once their markers and launch commands identify them.
 
 For an indexed file, **Related** in Info shows matching files from that Connected Folder. Selecting a result opens its folder and selects the file. **History** shows the newest 50 checkpoints for the folder and versions for a selected file. A Connected Folder file’s **Version History** menu entry opens its saved versions. Compare a saved version with the current file or another saved version, inspect the line changes, or open Technical Details. Saved Text, Current Text, and Raw Difference scroll in their own views. Escape and Alt+Left return from Compare to the version list. Version History, Compare, and Restore publish their controls to the window’s accessibility tree. Restoring from that dialog confirms first, then offers Undo. After a Worker changes files, its receipt can reveal them. **Done** clears the receipt and the markers on affected files and folders. [Inspector checks](../benchmarks/native/product-parity/inspector/checks.json) · [Panel parity checks](../benchmarks/native/product-parity/panel/README.md)
 

@@ -100,11 +100,13 @@ def main(activate_work_control=None):
     modes.add_argument("--panel-history", action="store_true", help="remember History across folder changes and relaunch")
     modes.add_argument("--folder-size", action="store_true", help="check automatic, partial, cached and failed folder sizes")
     modes.add_argument("--tour", action="store_true", help="walk through the returning tour with no Chats")
+    modes.add_argument("--first-tour", action="store_true", help="use the real file controls in the first tour")
     modes.add_argument("--customize-model", action="store_true", help="save a Worker model in Customize")
     modes.add_argument("--transcript-navigation", action="store_true", help="navigate a long Chat with the wheel and keyboard")
     modes.add_argument("--steps", action="store_true", help="check the saved reply's work steps")
     modes.add_argument("--acp-peer", type=Path, help="check Context with the harness_protocols fixture")
     modes.add_argument("--interrupted-reply", action="store_true", help="continue an interrupted reply")
+    modes.add_argument("--landing", action="store_true", help="check a saved Turn Summary and suggested follow-up")
     options = parser.parse_args()
     output, build = options.output.resolve(), options.build.resolve()
     assert os.environ.get("DBUS_SESSION_BUS_ADDRESS"), "Use dbus-run-session"
@@ -127,7 +129,8 @@ def main(activate_work_control=None):
     choices.mkdir()
     (choices / "settings.json").write_text('{"version":1,"continuationsEnabled":false}\n')
     (state / "native-window").mkdir()
-    (state / "native-window/tour-done.json").write_text("true\n")
+    if not options.first_tour:
+        (state / "native-window/tour-done.json").write_text("true\n")
     fixture = Path(__file__).resolve().parents[1] / "worker-chat/pi-fixture.py"
     if options.acp_peer:
         (bin_dir / "copilot").symlink_to(options.acp_peer.resolve())
@@ -137,11 +140,21 @@ def main(activate_work_control=None):
     elif not options.no_ai:
         shutil.copy(fixture, bin_dir / "pi")
         (bin_dir / "pi").chmod(0o700)
+    if options.steps:
+        opener = bin_dir / "xdg-open"
+        opener.write_text('#!/bin/sh\nprintf "%s\\n" "$1" > "$HOME/fixture-opened"\n')
+        opener.chmod(0o700)
     env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(output / "config"),
                XDG_DATA_HOME=str(output / "data"), XDG_CACHE_HOME=str(output / "cache"),
                XDG_RUNTIME_DIR=str(output / "runtime"), AMPLEFILE_DESKTOP_STATE_DIR=str(state),
                AMPLEFILE_STATE_DIR=str(state), AMPLEFILE_DISABLE_LOGIN_SHELL_ENV="1",
                XDG_SESSION_TYPE="x11", PATH=f"{bin_dir}:/usr/bin:/bin")
+    if options.first_tour:
+        (home / "Documents").mkdir()
+        (home / "Downloads").mkdir()
+        (output / "config").mkdir()
+        (output / "config/user-dirs.dirs").write_text(
+            'XDG_DOCUMENTS_DIR="$HOME/Documents"\nXDG_DOWNLOAD_DIR="$HOME/Downloads"\n')
     if not (options.steps or options.interrupted_reply):
         env["AMPLEFILE_WORK_JOURNEY"] = "1"
     env.pop("WAYLAND_DISPLAY", None)
@@ -174,7 +187,7 @@ def main(activate_work_control=None):
         def painted():
             frame, image = screenshot()
             lines = ocr.lines(image, *rectangle)
-            if options.question_card or options.single_choice or options.interrupted_reply or options.steps or options.acp_peer or options.panel_history or options.folder_size or options.tour or options.customize_model or "Continue with Saved Results" in labels or rectangle[3] < 40:
+            if options.question_card or options.single_choice or options.interrupted_reply or options.steps or options.landing or options.acp_peer or options.panel_history or options.folder_size or options.tour or options.first_tour or options.customize_model or "Continue with Saved Results" in labels or rectangle[3] < 40:
                 lines.extend(ocr.lines(image, *rectangle, high_contrast=True))
             positions = {}
             for label in labels:
@@ -204,6 +217,12 @@ def main(activate_work_control=None):
         position = visible(None, [label], rectangle)[label]
         if activate_work_control is None or not activate_work_control(label):
             display.click(*position)
+        return position
+
+    def absent(label, rectangle=(946, 72, 334, 665)):
+        _, frame = screenshot()
+        lines = ocr.lines(frame, *rectangle) + ocr.lines(frame, *rectangle, high_contrast=True)
+        assert not any(label.casefold() in text.casefold() for text, _ in lines), lines
 
     def scope(folder):
         return ("--connected-folder", folder.name)
@@ -230,13 +249,71 @@ def main(activate_work_control=None):
                                start_new_session=True)
         try:
             until((state / "native-host/cli-session").exists, "interactive Engine")
-            display.focus(until(lambda: display.client(launch_folder.name), "1280×800 window"))
+            first_window = until(lambda: display.client(launch_folder.name), "1280×800 window")
+            display.focus(first_window)
+            if options.first_tour:
+                center = (250, 140, 770, 570)
+                click("Start Tour", center)
+                visible(None, ["Connect Any Folder"], center)
+                display.click(773, 495)
+                make_card = (235, 49, 330, 410)
+                visible(None, ["Try a Folder"], make_card)
+                fixture = home / "Documents/AmpleFile"
+                fixture.write_text("An existing file")
+                display.click(319, 189)
+                visible("create-refused", ["AmpleFile couldn't make the folder"], make_card)
+                assert fixture.read_text() == "An existing file"
+                click("Choose Another Folder", make_card)
+                visible("standard-folders", ["Documents", "Downloads", "Choose a Folder", "New Folder"], make_card)
+                fixture.unlink()
+                display.click(319, 189)
+                visible("wait-for-open", ["Double-click AmpleFile to open it"], (220, 60, 1000, 560))
+                display.click(304, 134)
+                display.click(304, 134)
+                visible("wait-for-connect", ["Click Connect This Folder in Info"], (220, 60, 1060, 560))
+                click("Connect This Folder", (978, 90, 295, 650))
+                until((fixture / ".amplefile/connected-folder.json").exists, "connected through Info")
+                connected_card = (235, 205, 320, 235)
+                visible(None, ["Connected Folder", "Skip"], connected_card)
+                click("Skip", connected_card)
+                offer = visible("setup-offer", ["Set Up This Folder", "Set Up for Me", "No Thanks"],
+                                (946, 72, 334, 700))
+                frame = Image.open(output / "setup-offer.png").convert("RGB")
+                primary = frame.getpixel((offer["Set Up for Me"][0], offer["Set Up for Me"][1] - 9))
+                secondary = frame.getpixel((offer["No Thanks"][0], offer["No Thanks"][1] - 9))
+                assert max(primary) - min(primary) > max(secondary) - min(secondary) + 32
+                (output / "receipt.json").write_text(json.dumps({
+                    "finding": ["FE-PANEL-129", "FE-PANEL-134", "FE-PANEL-135", "FE-PANEL-136"],
+                    "states": observed,
+                }, indent=2) + "\n")
+                return
             act("connected-folders", "register", "--path", str(parent))
             root_chat = "brief-review"
             transcript = parent / ".amplefile/conversations" / f"{root_chat}.jsonl"
             transcript.parent.mkdir(exist_ok=True)
             transcript.write_text('{"id":"title","kind":"conversation_title","role":"system",'
                                   '"content":"Brief Review","createdAt":"2026-01-01T12:00:00Z"}\n')
+            if options.landing:
+                with transcript.open("a") as log:
+                    for index, title in enumerate(("Old brief summary", "Checked the workshop brief")):
+                        log.write(json.dumps({
+                            "id": f"landing-{index}", "role": "assistant",
+                            "content": "The brief is ready.", "createdAt": "2026-01-01T12:01:00Z",
+                            "landing": {"summary": title, "nextActions": ["Check the outline"],
+                                        "followUpPrompt": "Expand the outline"},
+                        }) + "\n")
+                before = transcript.read_bytes()
+                display.key("Control_L+r", "Control_L+r")
+                select_folder_chat(parent, "Brief Review")
+                visible("latest-landing", ["Turn Summary", "Checked the workshop brief"])
+                click("Expand the outline", (950, 620, 330, 130))
+                visible("draft-filled", ["Expand the outline"], (991, 710, 200, 53))
+                assert transcript.read_bytes() == before
+                (output / "receipt.json").write_text(json.dumps({
+                    "finding": ["FE-PANEL-066", "FE-PANEL-067"], "states": observed,
+                    "transcriptUnchanged": True,
+                }, indent=2) + "\n")
+                return
             if options.no_ai:
                 with transcript.open("a") as log:
                     log.write('{"id":"earlier","role":"user","content":"Read the introduction",'
@@ -292,10 +369,9 @@ def main(activate_work_control=None):
                 display.key("Control_L+r", "Control_L+r")
                 click("Workshop", (0, 170, 220, 200))
                 click("Customize")
-                customize = until(lambda: display.client("Customize Connected Folder", (500, 650)),
-                                  "Customize window")
-                display.focus(customize)
-                contents = (385, 85, 510, 625)
+                visible("customize-dialog", ["Customize Connected Folder"], (350, 48, 580, 730))
+                assert display.client("Customize Connected Folder", (500, 600)) is None
+                contents = (360, 84, 560, 620)
                 scroll = lambda: display.click(700, 600, button=5)
                 fields = visible("customize-worker-model", ["Fixture Model", "Instructions"],
                                  contents, on_miss=scroll)
@@ -388,7 +464,7 @@ def main(activate_work_control=None):
                     display.key("Control_L+i")
                     visible("unmeasured-current-folder", ["Calculate Size"])
                     click("Calculate Size")
-                    visible("measured-current-folder", ["16.0 KB"])
+                    visible("measured-current-folder", ["16 KB"])
                     display.key("Control_L+r", "Control_L+r")
                     click("Workshop", (0, 170, 220, 200))
                     files_rect = (250, 120, 450, 530)
@@ -490,13 +566,32 @@ def main(activate_work_control=None):
                     display.key("Control_L+r", "Control_L+r")
                     select_folder_chat(parent, "Brief Review")
                     visible("folded-steps", ["Read a file, ran a command"])
+                    click("Thought for")
+                    visible("recorded-reasoning", ["Check the outline before revising"])
+                    click("Thought for")
                     click("Read a file")
                     visible("expanded-steps", ["Read ideas.md"])
+                    click("Read ideas.md")
+                    opened = home / "fixture-opened"
+                    until(opened.exists, "the Work-step link handed the file to the desktop")
+                    assert opened.read_text().strip() == str(parent / "ideas.md")
                     click("Ran printf")
                     visible("recorded-command", ["Recorded Command", "Read the Workshop notes"])
-                    click("Edited a file")
+                    click("Edited ideas.md")
                     visible("captured-edit", ["Captured when this edit completed", "Workshop draft"])
-                    finding = "FE-PANEL-062"
+                    visible("reply-files", ["Files from this reply", "Edited ideas.md", "Saved notes.md"])
+                    opened.unlink()
+                    click("Saved notes.md")
+                    until(opened.exists, "the reply file link handed the file to the desktop")
+                    assert opened.read_text().strip() == str(parent / "notes.md")
+                    click("Show All")
+                    visible("all-reply-files", ["Saved extra-06.txt"])
+                    display.move(1231, 777)
+                    visible("context-tooltip", ["tokens processed in this Chat"], (650, 530, 630, 262))
+                    display.click(1231, 777)
+                    visible("context-meter", ["12.3K of 200K tokens", "tokens processed in this Chat"],
+                            (920, 545, 360, 250))
+                    finding = ["FE-PANEL-055", "FE-PANEL-062", "FE-PANEL-063", "FE-PANEL-064"]
                 else:
                     with transcript.open("a") as log:
                         log.write(json.dumps({
@@ -507,10 +602,13 @@ def main(activate_work_control=None):
                     display.key("Control_L+r", "Control_L+r")
                     select_folder_chat(parent, "Brief Review")
                     visible("interrupted-reply", ["AmpleFile Closed During This Reply", "Continue"])
-                    click("Continue")
+                    position = click("Continue")
+                    display.click(*position)
                     until(lambda: "Continue where you left off." in transcript.read_text(),
                           "the new continuation message")
                     visible("resumed-reply", ["A reply from the fixture"])
+                    messages = [json.loads(line) for line in transcript.read_text().splitlines()]
+                    assert sum(message["content"] == "Continue where you left off." for message in messages) == 1
                     finding = "FE-PANEL-059"
                 (output / "receipt.json").write_text(json.dumps({
                     "finding": finding, "window": [1280, 800], "states": observed,
@@ -539,6 +637,7 @@ def main(activate_work_control=None):
             display.move(935, 470)
             gate(parent, "release").touch()
             visible("collaborating", ["Working with Other Workers", "Research"])
+            absent("Continue with Saved Results")
 
             def root_before_child(snapshot=None):
                 labels = visible(snapshot, ["Brief Review", "New Chat"], (5, 365, 210, 180))
@@ -553,14 +652,33 @@ def main(activate_work_control=None):
                 "--question", "Which figures should I use?", "--option", "Use the latest figures")
             gate(child, "release").touch()
             visible("waiting", ["Waiting for a Worker", "Needs Your Answer", "Review the figures"])
+            absent("Continue with Saved Results")
             if activate_work_control is None:
                 visible(None, ["Question"], (5, 365, 210, 180))
                 assert root_before_child("attention-held")
                 display.move(935, 470)
                 until(lambda: not root_before_child(), "Question first after the pointer leaves")
                 assert not root_before_child("attention-reordered")
+                child_row = visible(None, ["New Chat"], (5, 365, 210, 180))["New Chat"]
+                display.move(*child_row)
+                visible("question-row-tooltip", ["Asked You a Question"], (25, 365, 690, 210))
+                display.click(196, child_row[1] + 8)
+                visible("chat-actions", ["Rename", "Delete"], (5, 360, 510, 375))
+                display.key("Escape")
+                display.move(1050, 737)
+                visible("draft-placeholder", ["Draft for Next Message"], (994, 723, 180, 26))
+                display.click(1050, 737)
+                display.type("Keep this for later")
+                visible("draft-while-waiting", ["Send this draft after the current work finishes"],
+                        (965, 675, 310, 106))
+                display.key("Control_L+a", "BackSpace")
             select_folder_chat(child, "New Chat")
             visible("question", ["Needs Your Answer", "Which figures should I use"])
+            click("Or write your own answer")
+            display.type("Keep my draft")
+            select_folder_chat(parent, "Brief Review")
+            select_folder_chat(child, "New Chat")
+            visible("question-draft-restored", ["Keep my draft"])
             click("Use the latest figures")
             until(lambda: gate(child, "answer-entered").exists(), "one admitted child answer")
             answer_task = work_record(child_chat)["turns"][-1]["taskId"]
@@ -572,7 +690,21 @@ def main(activate_work_control=None):
             select_folder_chat(parent, "Brief Review")
             visible("ready", ["The delegated work is ready", "Continue with Saved Results",
                               "figures.txt", "Research", "Review the figures"])
-            click("Continue with Saved Results")
+            if activate_work_control is None:
+                subprocess.run([desktop, "--new-window", parent], env=env, timeout=8, check=True)
+                second = until(lambda: display.client("Workshop", exclude=first_window), "second file window")
+                display.focus(second)
+                select_folder_chat(parent, "Brief Review")
+                second_position = visible("ready-in-second-window", ["Continue with Saved Results"])["Continue with Saved Results"]
+                display.focus(first_window)
+                position = click("Continue with Saved Results")
+                display.click(*position)
+                display.focus(second)
+                display.click(*second_position)
+                display.focus(first_window)
+            else:
+                position = click("Continue with Saved Results")
+                display.click(*position)
             until(lambda: gate(parent, "continuation-entered").exists(), "admitted parent continuation")
             visible("continuing", ["Continuing with results or questions", "Review the figures"])
             gate(parent, "continuation-release").touch()

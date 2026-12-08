@@ -24,9 +24,17 @@ Pass `--question-card` to drive a structured question through the Claude fixture
 
 Pass `--steps` to verify the saved reply’s folded summary and its named read step. [Steps receipt](steps.json)
 
+The panel3 steps journey expands a recorded thought, follows the exact read
+step link through a disposable desktop opener, and expands the reply’s file
+list beyond five files. [Panel3 steps receipt](../panel/panel3/work-steps.json)
+
+Pass `--landing` to read the latest Turn Summary and fill the composer from
+its suggested prompt. It checks that filling the composer leaves the saved
+conversation unchanged. [Turn Summary receipt](../panel/panel3/turn-summary.json)
+
 Pass `--interrupted-reply` to open a saved interruption and click **Continue**. The fixture supplies the persisted interruption record. The journey checks the real send path and the subsequent reply. [Interruption receipt](interrupted-reply.json)
 
-The default journey also checks the sidebar while the delegated question arrives. Its Working Chats keep their order under the pointer. The Chat with the question rises to the top when the pointer leaves. [Chat attention receipt](attention.json)
+The default journey also checks the sidebar while the delegated question arrives. Its Working Chats keep their order under the pointer. The Chat with the question rises to the top when the pointer leaves. It types an answer, switches Chats, and checks the draft on return. It verifies that Continue is absent while the child runs or waits, then attempts continuation twice in the first window and again from a second window. The durable journal contains one parent continuation. [Chat attention receipt](attention.json) · [Panel3 Work receipt](../panel/panel3/continued-work.json)
 
 The steps journey also opens the command and the edit separately and reads their captured content. [Step details receipt](step-details.json)
 
@@ -41,6 +49,10 @@ Pass `--acp-peer PATH` with the Engine’s `harness_protocols` test executable t
 Hovering the disabled Compact Chat control says **This harness does not offer compaction**. [Compaction tooltip receipt](compaction-hint.json)
 
 Pass `--folder-size` to drive the Info panel with ordinary folders. The driver selects a folder and reads its size without clicking a measurement action. [Automatic measurement receipt](automatic-size.json)
+
+The panel3 run starts on an ordinary folder and waits for **Calculate Size**
+before looking for its size. It then checks automatic measurement for a
+selection, the cache, and the partial and failed reads. [Panel3 Info receipt](../panel/panel3/folder-size.json)
 
 The partial measurement checks **More than 2 items** and the tooltip after an unreadable child is skipped. [Partial size receipt](partial-size.json)
 
@@ -57,5 +69,7 @@ The same long-Chat run scrolls away from the reply with the wheel, clicks **Late
 Pass `--tour` to replay the tour from About in an empty Connected Folder. The Settings step describes the Settings control and offers Done and Skip. The driver checks the rendered step and that the first Tab reaches Skip. [Tour Settings receipt](tour-settings.json)
 
 The Chats step in the tour uses its empty-state copy when there are zero Chats. [Tour Chats receipt](tour-empty-chats.json)
+
+Pass `--first-tour` to check the Standard Folders, the folder creation error, the file row opening the folder, and the Connect This Folder control in Info. After connecting the folder, the journey checks the primary Set Up for Me action. [First tour receipt](../panel/panel3/first-tour.json)
 
 Pass `--customize-model` to choose a second fixture model in the Worker section of Customize. The host’s Worker settings read confirms the saved model. [Customize model receipt](customize-model.json)
