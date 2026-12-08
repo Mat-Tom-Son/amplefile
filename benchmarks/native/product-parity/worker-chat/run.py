@@ -490,11 +490,13 @@ def main():
             time.sleep(.5)
             display.type("return to composer")
             display.key("Control_L+Return")
-            time.sleep(.45)
+            until(lambda: (draft := queue()["draft"]) and draft["content"] == "return to composer",
+                  "the follow-up queued before Stop")
             display.key("Control_L+period")
-            time.sleep(.8)
+            until(lambda: queue()["draft"] is None and saved_draft() == "return to composer",
+                  "Stop restored the follow-up to the Message Box")
             assert not stored("return to composer")
-            display.key("Return")
+            display.key("Control_L+l", "Return")
             until(lambda: stored("return to composer"), "queued draft restored by Stop")
             checks["stopRestoresQueue"] = True
             time.sleep(.4)
