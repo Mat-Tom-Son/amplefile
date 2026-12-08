@@ -1730,12 +1730,14 @@ fn the_cli_session_rejects_wrong_tokens_and_rotates_on_restart() -> io::Result<(
     assert_eq!(original.len(), 64);
     assert!(original.bytes().all(|byte| byte.is_ascii_hexdigit()));
 
-    let mut wrong = original.clone().into_bytes();
-    wrong[0] = if wrong[0] == b'0' { b'1' } else { b'0' };
-    fs::write(&path, wrong)?;
-    let rejected = cli_error(profile.cli(&["agent", "list"])?, 4, "permissionDenied");
-    assert_eq!(rejected["error"]["message"], "Invalid Engine session");
-    assert!(rejected.get("receiptId").is_none());
+    for position in [0, 32, 63] {
+        let mut wrong = original.clone().into_bytes();
+        wrong[position] = if wrong[position] == b'0' { b'1' } else { b'0' };
+        fs::write(&path, wrong)?;
+        let rejected = cli_error(profile.cli(&["agent", "list"])?, 4, "permissionDenied");
+        assert_eq!(rejected["error"]["message"], "Invalid Engine session");
+        assert!(rejected.get("receiptId").is_none());
+    }
 
     profile.stop()?;
     assert!(!path.exists());

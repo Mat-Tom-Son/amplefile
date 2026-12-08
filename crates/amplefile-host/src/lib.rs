@@ -55,6 +55,8 @@ pub use wire::{ReceiptError, Surface};
 
 use amplefile_engine::{Engine, TurnRecord, TurnRequest};
 use endpoint::{Endpoint, private_directory, state_directory};
+use hmac::digest::CtOutput;
+use sha2::Sha512;
 use std::{
     fs, io,
     os::unix::{
@@ -166,14 +168,28 @@ struct Server {
     peers: AtomicUsize,
     request_budget: wire::RequestBudget,
 }
+
+fn session_token_matches(expected: &str, presented: &str) -> bool {
+    let (Ok(expected), Ok(presented)) = (
+        <[u8; 64]>::try_from(expected.as_bytes()),
+        <[u8; 64]>::try_from(presented.as_bytes()),
+    ) else {
+        return false;
+    };
+    CtOutput::<Sha512>::new(expected.into()) == CtOutput::<Sha512>::new(presented.into())
+}
+
 impl Server {
     fn dispatch(self: &Arc<Self>, request: Request) -> Response {
-        let cli_session = request.token == self.cli_token && request.command.available_to_cli();
+        let cli_session = session_token_matches(&self.cli_token, &request.token)
+            && request.command.available_to_cli();
         let harness_session = matches!(&request.command,
             Command::HarnessTool { task, .. } if self.engine.authorize_harness_token(*task, &request.token)
         );
         if request.version != wire::VERSION
-            || !(request.token == self.token || cli_session || harness_session)
+            || !(session_token_matches(&self.token, &request.token)
+                || cli_session
+                || harness_session)
         {
             return Response::from_result::<()>(Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
