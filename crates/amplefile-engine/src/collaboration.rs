@@ -160,6 +160,12 @@ impl Engine {
         }
         action()
     }
+    pub fn has_running_worker(&self, folder_id: &str) -> bool {
+        lock(&self.inner.state).active.values().any(|turn| {
+            !turn.record.is_agent && turn.record.connected_folder_id.as_deref() == Some(folder_id)
+        })
+    }
+
     pub fn has_unsettled_work(&self, folder_id: &str) -> bool {
         self.unsettled_locked(&lock(&self.inner.state), folder_id)
     }

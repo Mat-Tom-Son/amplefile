@@ -1593,15 +1593,31 @@ impl Automations {
         folder_ids: &[String],
         effect: impl FnOnce() -> io::Result<T>,
     ) -> io::Result<T> {
+        self.with_idle_folders(
+            folder_ids,
+            |_, _| {
+                io::Error::new(
+                    io::ErrorKind::WouldBlock,
+                    "An Automation is using an affected Connected Folder.",
+                )
+            },
+            effect,
+        )
+    }
+
+    /// Supply a refusal for the first folder reserved for removal or an Automation.
+    pub fn with_idle_folders<T>(
+        &self,
+        folder_ids: &[String],
+        refusal: impl FnOnce(&str, bool) -> io::Error,
+        effect: impl FnOnce() -> io::Result<T>,
+    ) -> io::Result<T> {
         let state = lock(&self.inner.state);
-        if folder_ids
+        if let Some(folder) = folder_ids
             .iter()
-            .any(|folder| Self::busy_folder(&state, folder))
+            .find(|folder| Self::busy_folder(&state, folder))
         {
-            return Err(io::Error::new(
-                io::ErrorKind::WouldBlock,
-                "An Automation is using an affected Connected Folder.",
-            ));
+            return Err(refusal(folder, state.removing.contains(folder)));
         }
         let result = effect();
         drop(state);

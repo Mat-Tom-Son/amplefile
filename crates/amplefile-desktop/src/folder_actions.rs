@@ -14,24 +14,58 @@ pub fn menu(
     folder: Option<ConnectedFolder>,
 ) -> PopupMenu {
     let Some(folder) = folder else { return menu };
+    connected_menu(menu.separator(), view, folder, false)
+}
+
+pub(super) fn sidebar_menu(
+    menu: PopupMenu,
+    view: WeakEntity<FileManager>,
+    folder: ConnectedFolder,
+) -> PopupMenu {
+    let menu = crate::commands::folder_navigation_menu(menu, &view, &folder.root);
+    connected_menu(menu, view, folder, true)
+}
+
+fn connected_menu(
+    menu: PopupMenu,
+    view: WeakEntity<FileManager>,
+    folder: ConnectedFolder,
+    from_sidebar: bool,
+) -> PopupMenu {
     let target = folder.clone();
     let owner = view.clone();
-    let menu = menu
-        .separator()
-        .entry(
-            PopupMenuItem::new("Customize Connected Folder").on_click(move |_, _, cx| {
-                if let Some(view) = owner.upgrade() {
-                    crate::customize::open(target.clone(), view.read(cx).state.clone(), cx);
-                }
-            }),
-        );
+    let menu = menu.entry(PopupMenuItem::new("Customize Connected Folder").on_click(
+        move |_, _, cx| {
+            if let Some(view) = owner.upgrade() {
+                crate::customize::open(target.clone(), view.read(cx).state.clone(), cx);
+            }
+        },
+    ));
     let organizer = view.clone();
     let target = folder.clone();
-    let menu = menu.entry(PopupMenuItem::new("Organize").on_click(move |_, w, cx| {
+    let mut menu = menu.entry(PopupMenuItem::new("Organize").on_click(move |_, w, cx| {
         let _ = organizer.update(cx, |v, cx| {
             v.folder_prompt(target.clone(), Choice::Organize, w, cx)
         });
     }));
+    if from_sidebar {
+        let owner = view.clone();
+        let path = folder.root.clone();
+        menu = menu.entry(
+            PopupMenuItem::new("Open Terminal Here").on_click(move |_, w, cx| {
+                let _ = owner.update(cx, |v, cx| v.terminal_here(path.clone(), w, cx));
+            }),
+        );
+        #[cfg(target_os = "macos")]
+        {
+            let path = folder.root.clone();
+            menu = menu.entry(
+                PopupMenuItem::new("Show in Finder").on_click(move |_, _, cx| {
+                    cx.reveal_path(&path);
+                }),
+            );
+        }
+    }
     let (item, confirm, body) = match folder.location.storage.as_str() {
         "linked" => (
             "Disconnect…",

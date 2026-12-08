@@ -270,6 +270,24 @@ pub fn registrations_changed(folders: &[ConnectedFolder], cx: &mut App) {
     }
 }
 
+pub(super) fn sidebar_folder_removed(path: &Path, folders: &[ConnectedFolder], cx: &mut App) {
+    let Some(book) = cx.try_global::<Book>() else {
+        return;
+    };
+    let windows: Vec<_> = book
+        .active
+        .values()
+        .map(|window| (window.handle, window.tabs.clone()))
+        .collect();
+    for (handle, tabs) in windows {
+        let _ = handle.update(cx, |_, w, cx| {
+            let _ = tabs.update(cx, |tabs, cx| {
+                tabs.sidebar_folder_removed(path, folders, w, cx)
+            });
+        });
+    }
+}
+
 pub fn closed(cx: &mut App) {
     let live = cx.windows();
     let Some(book) = cx.try_global::<Book>() else {
@@ -385,6 +403,14 @@ pub fn front_folder(cx: &App) -> Option<ConnectedFolder> {
         .upgrade()?
         .read(cx)
         .front_folder(cx)
+}
+
+pub(super) fn front_folder_path(cx: &App) -> Option<PathBuf> {
+    let book = cx.try_global::<Book>()?;
+    let tabs = book.active.get(&book.saved.front)?.tabs.upgrade()?;
+    let view = tabs.read(cx).front_view()?;
+    let view = view.read(cx);
+    view.special.is_none().then(|| view.path.clone())
 }
 
 pub(super) fn front_window(cx: &App) -> Option<AnyWindowHandle> {

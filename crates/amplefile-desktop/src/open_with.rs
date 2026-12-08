@@ -32,15 +32,16 @@ pub(super) fn item(view: WeakEntity<FileManager>, target: PathBuf) -> PopupMenuI
                     menu.action_context(focus).label("Loading…")
                 });
                 let loading_view = loading.downgrade();
-                this.background_menu.show(position, loading, w, cx);
+                this.item_menu
+                    .show(position, loading, w, cx, |view| &mut view.item_menu);
                 let file = target.clone();
                 let lookup = cx
                     .background_executor()
                     .spawn(async move { cache::applications(&file) });
-                this.background_menu.pending = Some(cx.spawn_in(w, async move |view, cx| {
+                this.item_menu.pending = Some(cx.spawn_in(w, async move |view, cx| {
                     let apps = lookup.await;
                     let _ = view.update_in(cx, |this, w, cx| {
-                        if !this.front_tab || !this.background_menu.showing(&loading_view) {
+                        if !this.front_tab || !this.item_menu.showing(&loading_view) {
                             return;
                         }
                         let focus = this.focus.clone();
@@ -53,7 +54,8 @@ pub(super) fn item(view: WeakEntity<FileManager>, target: PathBuf) -> PopupMenuI
                                 cx,
                             )
                         });
-                        this.background_menu.show(position, menu, w, cx);
+                        this.item_menu
+                            .show(position, menu, w, cx, |view| &mut view.item_menu);
                     });
                 }));
             });

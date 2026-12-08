@@ -726,6 +726,7 @@ struct Server {
     scheduler: management::Scheduler,
     ledger: Mutex<Ledger>,
     work_fence: std::sync::RwLock<()>,
+    index: amplefile_core::SmartSearchService,
     engine: Engine,
     root: PathBuf,
     cli_token: String,
@@ -860,6 +861,8 @@ impl Server {
             Command::ResolveModel{scope,chat}=>Response::from_result(self.engine.resolve_model(scope.as_deref(),chat.as_deref())),
             Command::ChooseModel{id,surface,scope,chat,choice}=>self.perform(id,"connected-folders.worker.model",surface,||self.engine.choose_model(scope.as_deref(),chat.as_deref(),choice)),
             Command::CompactChat { id, scope, chat, instructions } => self.perform(id, "chat.compact", Surface::MainWindow, || {
+                let _read = self.work_fence.read()
+                    .map_err(|_| io::Error::other("Active work reservation unavailable"))?;
                 self.engine.compact(id, scope.as_deref(), &chat, instructions.as_deref())
             }),
             Command::SetModelReasoning{id,scope,chat,expected,level}=>self.perform(id,"connected-folders.worker.reasoning",Surface::MainWindow,||self.engine.set_reasoning(&scope,chat.as_deref(),Some(&expected),&level).map(|_| ())),
@@ -1112,6 +1115,7 @@ fn serve_with_owner(root: &Path, desktop_lease: Option<Arc<fs::File>>) -> io::Re
         ledger: Mutex::new(ledger),
         cli_token,
         work_fence: std::sync::RwLock::default(),
+        index,
         engine,
         root: root.canonicalize()?,
         token,
@@ -1188,7 +1192,7 @@ fn serve_with_owner(root: &Path, desktop_lease: Option<Arc<fs::File>>) -> io::Re
     let _ = retention.join();
     #[cfg(target_os = "linux")]
     drop(power_watch);
-    index.shutdown();
+    server.index.shutdown();
     server.automations.shutdown();
     server.engine.shutdown();
     let _ = fs::remove_file(state.join("session"));

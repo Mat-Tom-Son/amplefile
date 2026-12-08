@@ -406,8 +406,12 @@
       },
       "closeWhen": "With XDG_DOCUMENTS_DIR=\"$HOME/Docs\" the Documents row opens ~/Docs; with XDG_DESKTOP_DIR=\"$HOME\" no Desktop row appears.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "a604dd1c",
+        "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+      }
     },
     {
       "id": "FE-WIN-003",
@@ -431,8 +435,12 @@
       },
       "closeWhen": "A + on the Standard Folders heading adds a chosen folder as a sidebar row that survives relaunch.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "a604dd1c",
+        "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+      }
     },
     {
       "id": "FE-WIN-014",
@@ -569,8 +577,12 @@
       },
       "closeWhen": "Search shows All Connected Folders and this folder as scopes and the first returns hits from every Connected Folder.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "a604dd1c",
+        "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+      }
     },
     {
       "id": "FE-WIN-110",
@@ -3900,8 +3912,12 @@
       },
       "closeWhen": "An added sidebar folder's menu offers Remove from Sidebar and the row leaves.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "a604dd1c",
+        "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+      }
     },
     {
       "id": "FE-WIN-005",
@@ -3951,8 +3967,12 @@
       },
       "closeWhen": "Right-clicking Documents offers Connect This Folder, which registers it.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "a604dd1c",
+        "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+      }
     },
     {
       "id": "FE-WIN-008",
@@ -3975,8 +3995,12 @@
       },
       "closeWhen": "A grandchild Connected Folder is indented one step more than its parent and sits beneath it.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "a604dd1c",
+        "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+      }
     },
     {
       "id": "FE-WIN-009",
@@ -4213,8 +4237,12 @@
       },
       "closeWhen": "Ctrl-clicking Documents opens a new front tab; middle-clicking opens one behind.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "a604dd1c",
+        "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+      }
     },
     {
       "id": "FE-WIN-026",
@@ -4238,8 +4266,13 @@
       },
       "closeWhen": "The owner decides the cut stands or a browser surface is added.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "blocked",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "a604dd1c",
+        "status": "blocked",
+        "note": "Browser pane: declared scope cut"
+      }
     },
     {
       "id": "FE-WIN-028",
@@ -4414,11 +4447,16 @@
       },
       "closeWhen": "A file's menu offers Attach to Chat and the file appears as a chip in the message box.",
       "confidence": "verified",
-      "status": "open",
+      "status": "invalid",
       "slice": "FE-WIN",
       "relatedSlices": [
         "FE-PANEL"
-      ]
+      ],
+      "resolution": {
+        "merge": "",
+        "status": "invalid",
+        "note": "0.4.1 never shows this item: itemMenuCapabilities and selectionMenuCapabilities always return attach:false and upload:false (web-local/src/components/file-manager/file-manager-menus.ts)"
+      }
     },
     {
       "id": "FE-WIN-039",
@@ -4441,8 +4479,12 @@
       },
       "closeWhen": "Right-clicking a subfolder with files copied offers Paste Here and pastes into it.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "a604dd1c",
+        "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+      }
     },
     {
       "id": "FE-WIN-040",
@@ -4464,8 +4506,13 @@
       },
       "closeWhen": "A folder's menu offers Add Files Here… and the chosen files are copied in.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "invalid",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "",
+        "status": "invalid",
+        "note": "0.4.1 never shows this item: itemMenuCapabilities and selectionMenuCapabilities always return attach:false and upload:false (web-local/src/components/file-manager/file-manager-menus.ts)"
+      }
     },
     {
       "id": "FE-WIN-042",
@@ -4488,8 +4535,12 @@
       },
       "closeWhen": "A subfolder's menu offers Connect This Folder and it appears nested in the sidebar.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "a604dd1c",
+        "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+      }
     },
     {
       "id": "FE-WIN-043",
@@ -4513,8 +4564,12 @@
       },
       "closeWhen": "A link's menu offers Show Original and the window opens the target's folder with it selected.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "a604dd1c",
+        "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+      }
     },
     {
       "id": "FE-WIN-045",
@@ -4538,8 +4593,12 @@
       },
       "closeWhen": "Copy Paths on a three-item selection puts three lines on the clipboard.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "a604dd1c",
+        "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+      }
     },
     {
       "id": "FE-WIN-051",
@@ -4562,8 +4621,12 @@
       },
       "closeWhen": "Double-clicking a link to a folder opens the target folder inside AmpleFile; a broken link shows a message.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "a604dd1c",
+        "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+      }
     },
     {
       "id": "FE-WIN-053",
@@ -4729,8 +4792,12 @@
       },
       "closeWhen": "Ctrl+N from a window showing ~/Projects opens a window at ~/Projects.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "a604dd1c",
+        "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+      }
     },
     {
       "id": "FE-WIN-082",
@@ -4783,11 +4850,15 @@
       },
       "closeWhen": "A Smart Search query shows a Best Matches heading with page/line locations above the ordinary results.",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
       "slice": "FE-WIN",
       "relatedSlices": [
         "BE-DOM"
-      ]
+      ],
+      "resolution": {
+        "merge": "a604dd1c",
+        "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+      }
     },
     {
       "id": "FE-WIN-100",
@@ -13485,8 +13556,12 @@
       },
       "closeWhen": "The Linux sidebar menus match 0.4.1's items, or the extra items are accepted as intended.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "a604dd1c",
+        "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+      }
     },
     {
       "id": "FE-WIN-011",
@@ -13703,8 +13778,12 @@
       },
       "closeWhen": "A file's menu offers Duplicate.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "a604dd1c",
+        "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+      }
     },
     {
       "id": "FE-WIN-038",
@@ -13726,8 +13805,12 @@
       },
       "closeWhen": "A folder row's menu offers New Folder Here… and creates inside that folder.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "a604dd1c",
+        "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+      }
     },
     {
       "id": "FE-WIN-041",
@@ -13749,8 +13832,12 @@
       },
       "closeWhen": "A folder's menu offers Refresh.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "a604dd1c",
+        "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+      }
     },
     {
       "id": "FE-WIN-044",
@@ -13774,8 +13861,12 @@
       },
       "closeWhen": "Labels match the item kind.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "a604dd1c",
+        "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+      }
     },
     {
       "id": "FE-WIN-046",
@@ -13798,8 +13889,12 @@
       },
       "closeWhen": "A Connected Folder file's menu reads Delete File.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "a604dd1c",
+        "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+      }
     },
     {
       "id": "FE-WIN-047",
@@ -13822,8 +13917,12 @@
       },
       "closeWhen": "A .docx row's menu reads Open in Word.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "a604dd1c",
+        "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+      }
     },
     {
       "id": "FE-WIN-048",
@@ -13845,8 +13944,12 @@
       },
       "closeWhen": "Labels name the item or the count.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "a604dd1c",
+        "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+      }
     },
     {
       "id": "FE-WIN-049",
@@ -13868,8 +13971,12 @@
       },
       "closeWhen": "Right-clicking an unselected file selects it and Info follows.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "a604dd1c",
+        "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+      }
     },
     {
       "id": "FE-WIN-050",
@@ -14132,8 +14239,12 @@
       },
       "closeWhen": "With three tabs and the first in front, Ctrl+T inserts the new tab second.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "a604dd1c",
+        "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+      }
     },
     {
       "id": "FE-WIN-067",
@@ -14397,8 +14508,12 @@
       },
       "closeWhen": "Shift+Ctrl+W closes the window with all its tabs.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "a604dd1c",
+        "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+      }
     },
     {
       "id": "FE-WIN-081",
@@ -14421,8 +14536,12 @@
       },
       "closeWhen": "Both items appear in View.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "a604dd1c",
+        "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+      }
     },
     {
       "id": "FE-WIN-083",
@@ -14467,8 +14586,12 @@
       },
       "closeWhen": "Edit → Select All selects every item.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "a604dd1c",
+        "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+      }
     },
     {
       "id": "FE-WIN-085",
@@ -14513,8 +14636,12 @@
       },
       "closeWhen": "Accepted as intended or removed.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "a604dd1c",
+        "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+      }
     },
     {
       "id": "FE-WIN-087",
@@ -14537,8 +14664,12 @@
       },
       "closeWhen": "Accepted as intended or removed.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "a604dd1c",
+        "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+      }
     },
     {
       "id": "FE-WIN-088",
@@ -14560,11 +14691,15 @@
       },
       "closeWhen": "Accepted as intended or removed.",
       "confidence": "verified",
-      "status": "open",
+      "status": "closed",
       "slice": "FE-WIN",
       "relatedSlices": [
         "BE-DOM"
-      ]
+      ],
+      "resolution": {
+        "merge": "a604dd1c",
+        "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+      }
     },
     {
       "id": "FE-WIN-089",
@@ -15092,8 +15227,12 @@
       },
       "closeWhen": "The README row reflects the current dividers.",
       "confidence": "verified",
-      "status": "open",
-      "slice": "FE-WIN"
+      "status": "closed",
+      "slice": "FE-WIN",
+      "resolution": {
+        "merge": "a604dd1c",
+        "note": "File window parity: menus contract, sidebar, search, tabs, eject"
+      }
     },
     {
       "id": "FE-PANEL-012",

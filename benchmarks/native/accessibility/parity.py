@@ -360,7 +360,7 @@ def file_window(exe, folder, scratch):
             bar = named("Application Menu", "menu bar")
             for label in ("Back", "Forward"):
                 assert not named(label, "button").getState().contains(at.STATE_SENSITIVE)
-            for label in ("File", "Edit", "View", "Go"):
+            for label in ("File", "Edit", "View", "Help"):
                 named(label, "menu item", bar)
             named("Minimize", "button")
             named("Maximize", "button")
@@ -415,6 +415,7 @@ def file_window(exe, folder, scratch):
             key("F10", "Shift_L")
             item_menu = named("Context Menu", "menu")
             named("Open", "menu item", item_menu)
+            assert not {"Attach to Chat", "Add Files Here…"}.intersection(node.name for node in tree(item_menu))
             key("Escape")
             eventually("context menu dismissed", lambda: not any(n.name == "Context Menu" for n in tree()))
             eventually("keyboard context menu restored file focus", lambda: focused(source_folder))
@@ -426,14 +427,14 @@ def file_window(exe, folder, scratch):
             source = named("Parity note.txt", "list item")
             eventually("copy source selected", lambda: selected(source))
             activate(named("Edit", "menu item"))
-            activate(named("Copy Files", "menu item", named("Edit", "menu")))
+            activate(named("Copy", "menu item", named("Edit", "menu")))
             activate(named(folder.name, "button"))
             activate(named("Conflict destination", "list item"))
             path_bar = named("Path", "landmark")
             activate(named("Conflict destination", "link", path_bar))
             named("Conflict destination — AmpleFile", "frame")
             activate(named("Edit", "menu item"))
-            activate(named("Paste Files", "menu item", named("Edit", "menu")))
+            activate(named("Paste", "menu item", named("Edit", "menu")))
             conflict = named("“Parity note.txt” already exists in Conflict destination", "dialog")
             keep = named("Keep Both", "button", conflict)
             eventually("Keep Both focused", lambda: focused(keep))
@@ -451,7 +452,7 @@ def file_window(exe, folder, scratch):
             print("Copy conflict resolved through AT-SPI Keep Both")
 
             activate(named("Edit", "menu item"))
-            activate(named("Paste Files", "menu item", named("Edit", "menu")))
+            activate(named("Paste", "menu item", named("Edit", "menu")))
             conflict = named("“Parity note.txt” already exists in Conflict destination", "dialog")
             eventually("Keep Both focused after repeated paste", lambda: focused(named("Keep Both", "button", conflict)))
             key("Escape")
@@ -459,7 +460,7 @@ def file_window(exe, folder, scratch):
             assert len(list(dest.glob("*.txt"))) == 4
 
             activate(named("Edit", "menu item"))
-            activate(named("Paste Files", "menu item", named("Edit", "menu")))
+            activate(named("Paste", "menu item", named("Edit", "menu")))
             conflict = named("“Parity note.txt” already exists in Conflict destination", "dialog")
             eventually("Keep Both focused before Return", lambda: focused(named("Keep Both", "button", conflict)))
             key("Return")

@@ -29,6 +29,10 @@ mod file_clipboard;
 mod file_delete_dialog;
 mod file_icons;
 mod file_jobs;
+mod file_menu;
+mod file_menu_popup;
+mod item_menu;
+mod navigation;
 mod file_undo;
 mod folder_actions;
 mod folder_panel;
@@ -63,6 +67,7 @@ mod search;
 mod semantics;
 mod settings;
 mod shortcuts;
+mod sidebar;
 mod sidebar_chats;
 mod smart_search;
 #[cfg(target_os = "macos")]
@@ -79,6 +84,8 @@ mod views;
 mod window_book;
 #[cfg(target_os = "linux")]
 mod window_titlebar;
+#[cfg(target_os = "linux")]
+mod application_menu;
 
 use amplefile_core::{ConnectedFolder, FileEntry, state_root};
 use gpui::{
@@ -136,6 +143,9 @@ struct FileManager {
     agent: bool,
     ready_marker: Option<PathBuf>,
     standard: Vec<(PathBuf, String, &'static str)>,
+    sidebar_tree: sidebar::FolderTree,
+    sidebar_focus: HashMap<String, FocusHandle>,
+    sidebar_location: Option<PathBuf>,
     state: PathBuf,
     path: PathBuf,
     folder: Option<ConnectedFolder>,
@@ -146,7 +156,8 @@ struct FileManager {
     entry_icons: file_icons::EntryIcons,
     drive_space: Option<String>,
     selected: BTreeSet<PathBuf>,
-    background_menu: background_menu::BackgroundMenu,
+    background_menu: file_menu_popup::FileMenuPopup,
+    item_menu: file_menu_popup::FileMenuPopup,
     reveal_on_load: Option<PathBuf>,
     cursor: Option<usize>,
     anchor: Option<usize>,
@@ -217,6 +228,9 @@ impl FileManager {
             agent,
             ready_marker: None,
             standard: standard_folders(),
+            sidebar_tree: Default::default(),
+            sidebar_focus: HashMap::new(),
+            sidebar_location: None,
             panes: panes::Panes::new(&state, cx),
             extras: folder_panel::FolderPanel::new(&state),
             state,
@@ -229,6 +243,7 @@ impl FileManager {
             drive_space: None,
             selected: BTreeSet::new(),
             background_menu: Default::default(),
+            item_menu: Default::default(),
             reveal_on_load: None,
             cursor: None,
             anchor: None,
@@ -275,6 +290,7 @@ impl FileManager {
         trash::observe(window, cx);
         smart_search::observe(cx);
         if !agent {
+            view.observe_sidebar(cx);
             let host_state = view.state.clone();
             cx.background_executor()
                 .spawn(async move {
@@ -306,11 +322,20 @@ impl FileManager {
 
     fn replace_folders(&mut self, folders: Vec<ConnectedFolder>) {
         self.entry_icons.set_membership(&folders);
+        self.sidebar_tree = sidebar::FolderTree::new(&folders);
+        let parents: BTreeSet<_> = self
+            .sidebar_tree
+            .parent_indices()
+            .filter_map(|index| folders.get(index))
+            .map(|folder| &folder.id)
+            .collect();
+        self.sidebar_focus.retain(|id, _| parents.contains(id));
         self.folders = folders;
     }
 
     fn load(&mut self, window: &Window, cx: &mut Context<Self>) {
         self.background_menu = Default::default();
+        self.item_menu = Default::default();
         self.watch_folder(false, window, cx);
         self.refresh_drives(false, cx);
         if self.is_trash() {
@@ -374,6 +399,7 @@ impl FileManager {
                         }
                         this.read_smart_search(cx);
                         this.replace_folders(snapshot.folders);
+                        this.reveal_sidebar_parents(cx);
                         this.refresh_worker_registry(window, cx);
                         this.read_sidebar_chats(false, cx);
                         this.read_templates(false, cx);
@@ -454,6 +480,7 @@ impl FileManager {
         self.preview = None;
         self.trash.leave();
         self.search.close(window, cx);
+        self.sidebar_location = None;
         self.stash_draft(cx);
         window.set_window_title(&format!(
             "{} — AmpleFile",
@@ -621,10 +648,10 @@ impl FileManager {
         let Some(e) = self.entries.get(index) else {
             return;
         };
-        if matches!(e.kind, amplefile_core::EntryKind::Folder) {
-            self.go(e.path.clone(), window, cx)
-        } else {
-            cx.open_with_system(&e.path)
+        match e.kind {
+            amplefile_core::EntryKind::Folder => self.go(e.path.clone(), window, cx),
+            amplefile_core::EntryKind::Symlink => self.open_link(e.path.clone(), false, window, cx),
+            _ => cx.open_with_system(&e.path),
         }
     }
     fn sort_by(&mut self, sort: Sort, window: &Window, cx: &mut Context<Self>) {
@@ -852,6 +879,9 @@ fn main() {
             KeyBinding::new(&format!("{cmd}-l"), FocusChat, None),
             KeyBinding::new(&format!("{cmd}-,"), settings::OpenSettings, None),
         ]);
+        #[cfg(target_os = "linux")]
+        application_menu::bind(cx);
+        #[cfg(not(target_os = "linux"))]
         cx.set_menus(vec![
             Menu {
                 name: "AmpleFile".into(),
@@ -973,7 +1003,10 @@ fn main() {
             agent::toggle(agent_state.clone(), None, cx)
         });
         let new_path = home.clone();
-        cx.on_action(move |_: &NewWindow, cx| window_book::new(new_path.clone(), cx));
+        cx.on_action(move |_: &NewWindow, cx| {
+            let path = window_book::front_folder_path(cx).unwrap_or_else(|| new_path.clone());
+            window_book::new(path, cx);
+        });
         let quit_state = state.clone();
         cx.on_action(move |_: &Quit, cx| {
             window_book::before_quit(cx);
