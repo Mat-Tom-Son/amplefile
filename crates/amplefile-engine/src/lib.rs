@@ -74,6 +74,7 @@ pub const DELEGATED_FOLLOW_UP_NOTE: &str =
     "Continuing with results or questions from delegated work.";
 mod store;
 mod tool_catalog;
+mod tool_search;
 mod tool_server;
 mod turn_context;
 mod turn_failure;

@@ -332,24 +332,13 @@ impl ToolServer {
         if name == "tool_search" {
             let query = args["query"]
                 .as_str()
-                .filter(|s| s.len() <= 500)
-                .ok_or_else(|| invalid("Provide a search of up to 500 bytes."))?
-                .to_lowercase();
-            let items = self
-                .catalog()
-                .into_iter()
-                .filter(|v| {
-                    let text = format!(
-                        "{} {}",
-                        v["name"].as_str().unwrap_or(""),
-                        v["description"].as_str().unwrap_or("")
-                    )
-                    .to_lowercase();
-                    query.split_whitespace().all(|q| text.contains(q))
-                })
-                .take(30)
-                .collect::<Vec<_>>();
-            let result = json!({"tools":items});
+                .filter(|s| s.encode_utf16().count() <= 500)
+                .ok_or_else(|| invalid("Provide a search of up to 500 characters."))?;
+            let result = crate::tool_search::search(
+                self.catalog(),
+                query,
+                self.harness == crate::Harness::Antigravity,
+            )?;
             return Ok(
                 json!({"content":[{"type":"text","text":serde_json::to_string(&result)?}],"structuredContent":result}),
             );
