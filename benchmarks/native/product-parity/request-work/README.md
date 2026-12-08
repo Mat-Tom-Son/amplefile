@@ -55,3 +55,5 @@ Pass `--transcript-navigation` to open a Chat with 2,000 saved replies. Home and
 The same long-Chat run scrolls away from the reply with the wheel, clicks **Latest**, and verifies that the last reply is visible again. [Latest jump receipt](latest-jump.json)
 
 Pass `--tour` to replay the tour from About in an empty Connected Folder. The Settings step describes the Settings control and offers Done and Skip. The driver checks the rendered step and that the first Tab reaches Skip. [Tour Settings receipt](tour-settings.json)
+
+The Chats step in the tour uses its empty-state copy when there are zero Chats. [Tour Chats receipt](tour-empty-chats.json)
