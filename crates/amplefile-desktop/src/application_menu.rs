@@ -111,7 +111,10 @@ fn file_menu(
                             .disabled(recent.is_empty())
                             .on_click(move |_, _, cx| {
                                 let (answer, result) = async_channel::bounded(1);
-                                if !cx.global::<RecentFolders>().send(RecentChange::Clear(answer)) {
+                                if !cx
+                                    .global::<RecentFolders>()
+                                    .send(RecentChange::Clear(answer))
+                                {
                                     return;
                                 }
                                 let owner = owner.clone();
