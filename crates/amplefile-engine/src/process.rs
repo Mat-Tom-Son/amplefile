@@ -637,7 +637,8 @@ pub(crate) fn run(
             "The Connected Folder moved before compaction.",
         ));
     }
-    let standing = crate::turn_context::standing(&engine.inner.store.base, &prepared, automation_title)?;
+    let standing =
+        crate::turn_context::standing(&engine.inner.store.base, &prepared, automation_title)?;
     let context = crate::turn_context::turn(engine, &prepared, before)?;
     let (refs, pictures) = crate::attachments::context(engine, &prepared)?;
     if !refs.is_empty() {

@@ -15,7 +15,11 @@ const WORKER_GUIDE: &str = include_str!("../resources/instructions/worker.md");
 const AGENT_GUIDE: &str = include_str!("../resources/instructions/amplefile-agent.md");
 const TOOL_FEEDBACK: &str = include_str!("../resources/instructions/tool-feedback.md");
 
-pub(crate) fn standing(state: &Path, record: &TurnRecord, automation_title: Option<&str>) -> io::Result<String> {
+pub(crate) fn standing(
+    state: &Path,
+    record: &TurnRecord,
+    automation_title: Option<&str>,
+) -> io::Result<String> {
     if record.request_id.is_none() || record.picture_child {
         return Ok(String::new());
     }
