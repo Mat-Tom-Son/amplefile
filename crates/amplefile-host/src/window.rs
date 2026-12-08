@@ -553,6 +553,11 @@ impl Server {
         };
         match action {
             WindowAction::Create { parent, .. } => add(parent),
+            WindowAction::NewFolderWithSelection { .. } => {
+                if let Some(path) = result["path"].as_str() {
+                    add(Path::new(path));
+                }
+            }
             WindowAction::Rename { path, .. } => add(path),
             WindowAction::Trash { .. } => paths("trashed").for_each(add),
             WindowAction::Paste { .. } | WindowAction::ResolveTransfer { .. } => {
