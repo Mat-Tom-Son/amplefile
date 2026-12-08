@@ -219,6 +219,7 @@ pub fn render(
                 && settings.file_manager_feedback.picker_changed)
                 .then(|| "Your choice takes effect at your next sign-in.".into())
         });
+        let accessible_description = detail.as_deref().unwrap_or(description).to_owned();
         let mut text = div()
             .flex()
             .flex_col()
@@ -275,7 +276,7 @@ pub fn render(
                         .accessible_as(accesskit::Role::Switch, label)
                         .accessible_properties(move |node| {
                             node.set_toggled(enabled.into());
-                            node.set_description(description);
+                            node.set_description(accessible_description);
                         })
                         .on_click(
                             cx.listener(move |this, _, _, cx| change(this, index, !enabled, cx)),
