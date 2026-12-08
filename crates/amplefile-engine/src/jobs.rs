@@ -720,7 +720,10 @@ impl Jobs {
         for id in &ids {
             remove(&self.dir.join(id), true)?;
         }
-        discard(&self.dir.join("jobs.jsonl"), &ids, "jobId")?;
+        // A fallback to the previous generation must not resurrect expired
+        // jobs. Retire its records before the live journal under the same intent.
+        discard(&self.dir.join(PREVIOUS_JOURNAL), &ids, "jobId")?;
+        discard(&self.dir.join(JOURNAL), &ids, "jobId")?;
         for id in &ids {
             state.records.remove(id);
         }
@@ -761,7 +764,8 @@ mod tests {
             state: Mutex::new(State::default()),
             changed: Condvar::new(),
         };
-        prior["state"] = "succeeded".into();
+        prior["state"] = "exited".into();
+        prior["settledAt"] = "2026-12-08T00:00:00.000Z".into();
         jobs.save(&mut lock(&jobs.state), &prior)?;
         let live = dir.join(JOURNAL);
         let previous = dir.join(PREVIOUS_JOURNAL);
@@ -772,6 +776,10 @@ mod tests {
         assert_eq!(read_records(&live, &previous)?[job], prior);
         assert!(live.is_file());
         assert_ne!(fs::metadata(&live)?.ino(), fs::metadata(&previous)?.ino());
+        assert_eq!(jobs.purge(u64::MAX)?, 1);
+        assert!(!read_records(&live, &previous)?.contains_key(job));
+        fs::remove_file(&live)?;
+        assert!(!read_records(&live, &previous)?.contains_key(job));
         Ok(())
     }
 }
