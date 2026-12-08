@@ -79,7 +79,24 @@ fn main() -> io::Result<()> {
     let refreshed = control.call(owner, "observe_ui", json!({"root":r,"mode":"visual"}))?;
     let refreshed = details(&refreshed)?;
     let state = &refreshed["stateId"];
-    let result=control.call(owner,"act_ui",json!({"stateId":state,"actions":[{"action":"click","x":500,"y":160},{"action":"typeText","text":"AmpleFile native portal qualification."},{"action":"keypress","keys":["Ctrl","s"]}]}))?;
+    let result=control.call(owner,"act_ui",json!({
+        "stateId": state,
+        "actions": [
+            {
+                "action": "click",
+                "x": 500,
+                "y": 160
+            },
+            {
+                "action": "typeText",
+                "text": "AmpleFile native portal qualification."
+            },
+            {
+                "action": "keypress",
+                "keys": ["Ctrl","s"]
+            }
+        ]
+    }))?;
     let next = details(&result)?;
     assert_eq!(next["inputSent"], true);
     assert_eq!(next["actionCount"], 3);
@@ -165,7 +182,24 @@ fn main() -> io::Result<()> {
     println!(
         "{}",
         serde_json::to_string_pretty(
-            &json!({"session":"GNOME Wayland with PipeWire, portal and libei","frame":{"width":o["frame"]["width"],"height":o["frame"]["height"]},"checks":["no grant before the person starts sharing","real GTK portal dialog accepted inside disposable GNOME","input and capture from selected monitor","another accepted turn could not observe this root","actual pointer click, typed text and Ctrl+S persisted expected bytes","old observation rejected","model and native refusals preserved the share","scroll defaulted its horizontal delta and kept the previous action point",format!("{scenario} closed the native session and a fresh turn found no shared screen")]})
+            &json!({
+                "session": "GNOME Wayland with PipeWire, portal and libei",
+                "frame": {
+                    "width": o["frame"]["width"],
+                    "height": o["frame"]["height"]
+                },
+                "checks": [
+                    "no grant before the person starts sharing",
+                    "real GTK portal dialog accepted inside disposable GNOME",
+                    "input and capture from selected monitor",
+                    "another accepted turn could not observe this root",
+                    "actual pointer click, typed text and Ctrl+S persisted expected bytes",
+                    "old observation rejected",
+                    "model and native refusals preserved the share",
+                    "scroll defaulted its horizontal delta and kept the previous action point",
+                    format!("{scenario} closed the native session and a fresh turn found no shared screen")
+                ]
+            })
         )?
     );
     Ok(())

@@ -537,7 +537,20 @@ fn physical_act(
         }
     }
     Ok(
-        json!({"outcome":"unknown","performed":{"grounding":"coordinates","delivery":"hid","mechanism":"xtest","deltaSource":"snapshot","windowId":owning_window},"evidence":{"mechanism":"xtest","windowId":owning_window}}),
+        json!({
+            "outcome": "unknown",
+            "performed": {
+                "grounding": "coordinates",
+                "delivery": "hid",
+                "mechanism": "xtest",
+                "deltaSource": "snapshot",
+                "windowId": owning_window
+            },
+            "evidence": {
+                "mechanism": "xtest",
+                "windowId": owning_window
+            }
+        }),
     )
 }
 
@@ -569,7 +582,13 @@ pub(crate) async fn read_text(
     let limit = args["limit"].as_u64().unwrap_or(12288).clamp(1, 12288) as i32;
     let (text, total) = client.text_page(&live.accessible, offset, limit).await?;
     Ok(
-        json!({"text":text,"offset":offset,"limit":limit,"totalChars":total,"hasMore":offset.saturating_add(limit)<total}),
+        json!({
+            "text": text,
+            "offset": offset,
+            "limit": limit,
+            "totalChars": total,
+            "hasMore": offset.saturating_add(limit)<total
+        }),
     )
 }
 
@@ -893,7 +912,24 @@ mod tests {
 
     #[test]
     fn outline_rects_follow_image_scaling() {
-        let mut outline = json!({"rect":{"x":100,"y":50,"w":400,"h":200},"text":[{"rect":{"x":20,"y":10,"w":40,"h":20}}]});
+        let mut outline = json!({
+            "rect": {
+                "x": 100,
+                "y": 50,
+                "w": 400,
+                "h": 200
+            },
+            "text": [
+                {
+                    "rect": {
+                        "x": 20,
+                        "y": 10,
+                        "w": 40,
+                        "h": 20
+                    }
+                }
+            ]
+        });
         scale_outline_rects(&mut outline, 0.5, 0.25);
         assert_eq!(
             outline["rect"],

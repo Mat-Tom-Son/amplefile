@@ -849,7 +849,11 @@ mod tests {
         assert!(text.contains("  @e166 dialog \"Status\""), "{text}");
         assert_eq!(rows[2]["foldedChildren"], 160);
 
-        let broad = json!({"ref":"window","role":"window","children":(0..160).map(|n| element(format!("button-{n}"))).collect::<Vec<_>>()});
+        let broad = json!({
+            "ref": "window",
+            "role": "window",
+            "children": (0..160).map(|n| element(format!("button-{n}"))).collect::<Vec<_>>()
+        });
         nodes.clear();
         flatten(&broad, None, 0, &mut nodes);
         let (rows, text, truncated) = folded_outline(&nodes);

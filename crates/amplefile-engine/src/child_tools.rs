@@ -32,7 +32,13 @@ impl Engine {
             let node = &child["record"];
             if node["parentRequestId"].as_str() == r.request_id.as_deref() {
                 return Ok(
-                    json!({"taskId":node["taskId"],"requestId":node["requestId"],"connectedFolderId":node["owner"]["connectedFolderId"],"conversationId":node["owner"]["conversationId"],"state":node["state"]}),
+                    json!({
+                        "taskId": node["taskId"],
+                        "requestId": node["requestId"],
+                        "connectedFolderId": node["owner"]["connectedFolderId"],
+                        "conversationId": node["owner"]["conversationId"],
+                        "state": node["state"]
+                    }),
                 );
             }
             return Err(missing());
@@ -63,9 +69,36 @@ impl Engine {
             let runtime_modes = if h.status.harness == Harness::ClaudeCode {
                 if parent.request.harness == Harness::ClaudeCode { vec![runtime] } else { vec!["full-access", "auto", "default"] }
             } else { vec!["full-access"] };
-            json!({"providerInstanceId":h.status.harness,"driverKind":h.status.harness,"displayName":h.status.harness.label(),"models":matching.iter().take(cap).map(|m|json!({"id":m.id,"label":m.name})).collect::<Vec<_>>(),"omittedModels":matching.len().saturating_sub(cap),"canRunChildTask":can,"canRunCrossProviderChildTask":can,"runtimeModes":runtime_modes,"constraints":if can{vec![]}else{vec![h.status.detail.unwrap_or_else(||"This AI agent app is unavailable.".into())]}})
+            json!({
+                "providerInstanceId": h.status.harness,
+                "driverKind": h.status.harness,
+                "displayName": h.status.harness.label(),
+                "models": matching.iter().take(cap).map(|m|json!({"id":m.id,"label":m.name})).collect::<Vec<_>>(),
+                "omittedModels": matching.len().saturating_sub(cap),
+                "canRunChildTask": can,
+                "canRunCrossProviderChildTask": can,
+                "runtimeModes": runtime_modes,
+                "constraints": if can{vec![]}else{vec![h.status.detail.unwrap_or_else(||"This AI agent app is unavailable.".into())]}
+            })
         }).collect::<Vec<_>>();
-        json!({"parentThreadId":parent.request.chat_id,"inheritedProviderInstanceId":parent.request.harness,"inheritedModel":parent.request.model,"runtimeMode":runtime,"interactionMode":"default","providers":providers,"features":{"appOwnedSubagents":true,"asyncPolling":true,"cancellation":true,"batchThreadCreation":false,"threadManagement":true,"incrementalThreadRead":true,"scheduledTasks":false,"maxBatchThreads":1}})
+        json!({
+            "parentThreadId": parent.request.chat_id,
+            "inheritedProviderInstanceId": parent.request.harness,
+            "inheritedModel": parent.request.model,
+            "runtimeMode": runtime,
+            "interactionMode": "default",
+            "providers": providers,
+            "features": {
+                "appOwnedSubagents": true,
+                "asyncPolling": true,
+                "cancellation": true,
+                "batchThreadCreation": false,
+                "threadManagement": true,
+                "incrementalThreadRead": true,
+                "scheduledTasks": false,
+                "maxBatchThreads": 1
+            }
+        })
     }
     pub(super) fn start_child(
         &self,
@@ -213,7 +246,15 @@ impl Engine {
                 self.note_child_read(&parent.request.id.to_string(), current, ready)?;
                 if !orchestrated {
                     return Ok(
-                        json!({"taskId":task,"conversationId":r.request.chat_id,"connectedFolderId":r.connected_folder_id,"state":graph["state"],"waitState":if is_waiting{"waiting"}else if ready{"settled"}else{"running"},"results":shown["results"],"questions":shown["questions"]}),
+                        json!({
+                            "taskId": task,
+                            "conversationId": r.request.chat_id,
+                            "connectedFolderId": r.connected_folder_id,
+                            "state": graph["state"],
+                            "waitState": if is_waiting{"waiting"}else if ready{"settled"}else{"running"},
+                            "results": shown["results"],
+                            "questions": shown["questions"]
+                        }),
                     );
                 }
                 let status = if is_waiting {
@@ -250,7 +291,37 @@ impl Engine {
                     None
                 };
                 return Ok(
-                    json!({"taskId":task,"childThreadId":r.request.chat_id,"childRunId":current,"childNodeId":task,"status":status,"workState":if ready{"result_available"}else if pending&&r.status.is_terminal(){"waiting_for_children"}else{"working"},"hasPendingChildRuns":pending&&r.status.is_terminal(),"latestTerminalRunId":r.status.is_terminal().then_some(task),"latestTerminalStatus":ready.then_some(status),"latestTerminalSummary":summary,"latestTerminalResultContextTransferId":null,"providerInstanceId":r.request.harness,"model":r.request.model,"executedModel":r.usage.as_ref().map(|u|&u.model_id),"summary":summary,"resultContextTransferId":null,"hasPendingQuestion":is_waiting,"pendingApproval":r.interaction.as_ref().map(|i|json!({"requestId":i.id,"kind":i.kind,"runId":task})),"waitTimedOut":!wait.is_zero()&&!ready&&!is_waiting}),
+                    json!({
+                        "taskId": task,
+                        "childThreadId": r.request.chat_id,
+                        "childRunId": current,
+                        "childNodeId": task,
+                        "status": status,
+                        "workState": if ready {
+                            "result_available"
+                        } else if pending && r.status.is_terminal() {
+                            "waiting_for_children"
+                        } else {
+                            "working"
+                        },
+                        "hasPendingChildRuns": pending&&r.status.is_terminal(),
+                        "latestTerminalRunId": r.status.is_terminal().then_some(task),
+                        "latestTerminalStatus": ready.then_some(status),
+                        "latestTerminalSummary": summary,
+                        "latestTerminalResultContextTransferId": null,
+                        "providerInstanceId": r.request.harness,
+                        "model": r.request.model,
+                        "executedModel": r.usage.as_ref().map(|u|&u.model_id),
+                        "summary": summary,
+                        "resultContextTransferId": null,
+                        "hasPendingQuestion": is_waiting,
+                        "pendingApproval": r.interaction.as_ref().map(|i| json!({
+                            "requestId": i.id,
+                            "kind": i.kind,
+                            "runId": task
+                        })),
+                        "waitTimedOut": !wait.is_zero()&&!ready&&!is_waiting
+                    }),
                 );
             }
             std::thread::sleep(

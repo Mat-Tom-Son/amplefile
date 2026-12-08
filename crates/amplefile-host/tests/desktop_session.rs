@@ -842,7 +842,11 @@ fn new_session_keeps_receipts_and_reversible_file_effects() -> io::Result<()> {
     let data = home.join("xdg-data");
     fs::create_dir_all(&folder)?;
     fs::create_dir_all(state.join("requests"))?;
-    let prior = serde_json::json!({"version":1,"lastPurgeAt":chrono::Utc::now().to_rfc3339(),"continuationsEnabled":true});
+    let prior = serde_json::json!({
+        "version": 1,
+        "lastPurgeAt": chrono::Utc::now().to_rfc3339(),
+        "continuationsEnabled": true
+    });
     fs::write(
         state.join("requests/settings.json"),
         serde_json::to_vec(&prior)?,

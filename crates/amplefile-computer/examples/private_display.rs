@@ -232,7 +232,19 @@ fn main() -> io::Result<()> {
     let next = call(
         "first",
         "act_ui",
-        json!({"stateId":state,"actions":[{"action":"press","ref":save}],"expect":{"text":"Saved Winter report","timeoutMs":2000}}),
+        json!({
+            "stateId": state,
+            "actions": [
+                {
+                    "action": "press",
+                    "ref": save
+                }
+            ],
+            "expect": {
+                "text": "Saved Winter report",
+                "timeoutMs": 2000
+            }
+        }),
     )?;
     let state = next["stateId"].as_str().ok_or_else(|| missing("stateId"))?;
     let observed = call(
@@ -312,7 +324,20 @@ fn main() -> io::Result<()> {
         let clicked = call(
             "first",
             "act_ui",
-            json!({"stateId":state,"actions":[{"action":"click","x":x,"y":y}],"expect":{"text":"(2)","timeoutMs":1200}}),
+            json!({
+                "stateId": state,
+                "actions": [
+                    {
+                        "action": "click",
+                        "x": x,
+                        "y": y
+                    }
+                ],
+                "expect": {
+                    "text": "(2)",
+                    "timeoutMs": 1200
+                }
+            }),
         )?;
         assert!(clicked["stateId"].is_string());
         let after = call(

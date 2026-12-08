@@ -150,10 +150,40 @@ impl Steering {
             return Ok(());
         }
         let status=match self.harness{
-            Harness::Antigravity=>wire.request("session/prompt",json!({"sessionId":self.session,"prompt":[{"type":"text","text":request.text}]})).map(|id|json!(id)),
-            Harness::ClaudeCode=>{let id=request.receipt.to_string();wire.send(json!({"type":"user","uuid":id,"session_id":self.session,"parent_tool_use_id":null,"message":{"role":"user","content":request.text}})).map(|_|json!(id))},
-            Harness::Codex=>wire.request("turn/steer",json!({"threadId":self.session,"expectedTurnId":self.turn,"input":[{"type":"text","text":request.text}]})).map(|id|json!(id)),
-            Harness::Pi=>{let id=request.receipt.to_string();wire.send(json!({"id":id,"type":"steer","message":request.text})).map(|_|json!(id))},
+            Harness::Antigravity=>wire.request("session/prompt",json!({
+                "sessionId": self.session,
+                "prompt": [
+                    {
+                        "type": "text",
+                        "text": request.text
+                    }
+                ]
+            })).map(|id|json!(id)),
+            Harness::ClaudeCode=>{let id=request.receipt.to_string();wire.send(json!({
+                "type": "user",
+                "uuid": id,
+                "session_id": self.session,
+                "parent_tool_use_id": null,
+                "message": {
+                    "role": "user",
+                    "content": request.text
+                }
+            })).map(|_|json!(id))},
+            Harness::Codex=>wire.request("turn/steer",json!({
+                "threadId": self.session,
+                "expectedTurnId": self.turn,
+                "input": [
+                    {
+                        "type": "text",
+                        "text": request.text
+                    }
+                ]
+            })).map(|id|json!(id)),
+            Harness::Pi=>{let id=request.receipt.to_string();wire.send(json!({
+                "id": id,
+                "type": "steer",
+                "message": request.text
+            })).map(|_|json!(id))},
             _=>Err(invalid("This harness does not expose acknowledged live steering.")),
         };
         match status {

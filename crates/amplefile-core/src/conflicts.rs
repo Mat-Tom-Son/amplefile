@@ -768,7 +768,11 @@ impl Staged {
                 answer.partial = true;
                 if result.partly_removed {
                     answer.moves.push(movement);
-                    answer.partly_removed.push(json!({"path":self.unit.source,"error":result.note,"retained":result.retained}));
+                    answer.partly_removed.push(json!({
+                        "path": self.unit.source,
+                        "error": result.note,
+                        "retained": result.retained
+                    }));
                 } else {
                     answer.copies.push(movement);
                     answer.not_removed.push(self.unit.source.clone());
@@ -992,7 +996,9 @@ fn finish_arrivals(
     })();
     if let Err(e) = result {
         answer.partial = true;
-        answer.failed.get_or_insert_with(||json!({"error":format!("The transfer landed, but its History record could not be saved: {e}")}));
+        answer.failed.get_or_insert_with(||json!({
+            "error": format!("The transfer landed, but its History record could not be saved: {e}")
+        }));
     }
 }
 pub fn execute_transfer(

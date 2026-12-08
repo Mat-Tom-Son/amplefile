@@ -513,7 +513,13 @@ impl Server {
                         };
                         match effect{
                             Ok(undo)=>{trashed.push(entry.path);if let Some(record)=undo{recovery.push(record);}},
-                            Err(error) if !trashed.is_empty()=>return Ok(json!({"trashed":trashed,"recoveries":recovery,"partial":true,"failedPath":entry.path,"error":error.to_string()})),
+                            Err(error) if !trashed.is_empty()=>return Ok(json!({
+                                "trashed": trashed,
+                                "recoveries": recovery,
+                                "partial": true,
+                                "failedPath": entry.path,
+                                "error": error.to_string()
+                            })),
                             Err(error)=>return Err(error),
                         }
                     }
@@ -647,7 +653,17 @@ impl Server {
             (place()?, None)
         };
         Ok(
-            json!({"restored":true,"path":destination,"name":destination.file_name().map(|n|n.to_string_lossy()),"renamed":destination.file_name()!=original.file_name(),"recreatedFolders":created,"restorePoint":restore_point,"sourceRetained":!moved.original_removed,"partlyRemoved":moved.partly_removed,"note":moved.note}),
+            json!({
+                "restored": true,
+                "path": destination,
+                "name": destination.file_name().map(|n|n.to_string_lossy()),
+                "renamed": destination.file_name()!=original.file_name(),
+                "recreatedFolders": created,
+                "restorePoint": restore_point,
+                "sourceRetained": !moved.original_removed,
+                "partlyRemoved": moved.partly_removed,
+                "note": moved.note
+            }),
         )
     }
     #[cfg(target_os = "macos")]

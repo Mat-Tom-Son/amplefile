@@ -62,7 +62,12 @@ fn real_directory_service_pairs() -> Result<(), Box<dyn std::error::Error>> {
             &rows.next().ok_or("release process exited")??,
         )?)
     };
-    let mut raw = json!({"version":1,"releaseServiceSha256":format!("{:x}",Sha256::digest(fs::read(reference)?)),"binarySha256":format!("{:x}",Sha256::digest(fs::read(env::current_exe()?)?)),"trials":[]});
+    let mut raw = json!({
+        "version": 1,
+        "releaseServiceSha256": format!("{:x}",Sha256::digest(fs::read(reference)?)),
+        "binarySha256": format!("{:x}",Sha256::digest(fs::read(env::current_exe()?)?)),
+        "trials": []
+    });
     for count in [10_000, 100_000] {
         let folder = scratch.path().join(count.to_string());
         fs::create_dir(&folder)?;

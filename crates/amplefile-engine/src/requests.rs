@@ -490,7 +490,11 @@ impl Graph {
             results.push(result);
         }
         Ok(
-            json!({"record":r,"questions":rows(r,"questionIds").filter_map(|k|self.questions.get(k.as_str()?)).collect::<Vec<_>>(),"results":results}),
+            json!({
+                "record": r,
+                "questions": rows(r,"questionIds").filter_map(|k|self.questions.get(k.as_str()?)).collect::<Vec<_>>(),
+                "results": results
+            }),
         )
     }
     pub fn direct_children(&self, task: Uuid, scope: Option<&str>) -> io::Result<Value> {
@@ -507,7 +511,14 @@ impl Graph {
                 .get(child.as_str().ok_or_else(missing)?)
                 .filter(|n| n["parentRequestId"].as_str() == Some(id.as_str()))
                 .ok_or_else(missing)?;
-            children.push(json!({"taskId":rows(node,"turns").last().map(|v|&v["taskId"]),"requestId":node["requestId"],"conversationId":node["owner"]["conversationId"],"connectedFolderId":node["owner"]["connectedFolderId"],"state":node["state"],"resultAvailable":rows(node,"results").next().is_some()}));
+            children.push(json!({
+                "taskId": rows(node,"turns").last().map(|v|&v["taskId"]),
+                "requestId": node["requestId"],
+                "conversationId": node["owner"]["conversationId"],
+                "connectedFolderId": node["owner"]["connectedFolderId"],
+                "state": node["state"],
+                "resultAvailable": rows(node,"results").next().is_some()
+            }));
         }
         Ok(json!({"children":children}))
     }
@@ -531,8 +542,18 @@ impl Graph {
         }
         let show = self.show(id)?;
         Ok(
-            json!({"record":{"requestId":id,"parentRequestId":caller,"state":child["state"],"owner":child["owner"],"updatedAt":child["updatedAt"],"taskId":rows(child,"turns").last().map(|t|&t["taskId"])},
-            "questions":show["questions"].as_array().into_iter().flatten().filter(|q|q["respondent"]=="parent").collect::<Vec<_>>(),"results":show["results"]}),
+            json!({
+                "record": {
+                    "requestId": id,
+                    "parentRequestId": caller,
+                    "state": child["state"],
+                    "owner": child["owner"],
+                    "updatedAt": child["updatedAt"],
+                    "taskId": rows(child,"turns").last().map(|t|&t["taskId"])
+                },
+                "questions": show["questions"].as_array().into_iter().flatten().filter(|q|q["respondent"]=="parent").collect::<Vec<_>>(),
+                "results": show["results"]
+            }),
         )
     }
     pub fn authorize_chat(&self, caller: &Value, folder: &str, chat: &str) -> io::Result<()> {
@@ -616,7 +637,15 @@ impl Graph {
         if self.tasks.contains_key(&task.to_string()) {
             return Err(invalid("An existing request already owns this task."));
         }
-        let turn = json!({"taskId":task,"acceptedAt":at,"role":"origin","state":"running","settledAt":null,"messageId":null,"error":null});
+        let turn = json!({
+            "taskId": task,
+            "acceptedAt": at,
+            "role": "origin",
+            "state": "running",
+            "settledAt": null,
+            "messageId": null,
+            "error": null
+        });
         let mut c = Changes::default();
         if matches!(
             admission,
@@ -720,7 +749,44 @@ impl Graph {
                     (_, false, "cli") => "cli",
                     _ => "connected-folder",
                 };
-                c.records.push(json!({"schema":"amplefile.request.v1","requestId":rid,"kind":kind,"rootId":root,"parentRequestId":parent_id,"parentTaskId":parent,"depth":depth,"owner":owner,"surface":surface,"createdAt":at,"updatedAt":at,"settledAt":null,"deadline":null,"state":"working","turns":[turn],"childRequestIds":[],"questionIds":[],"results":[],"usage":{"turns":0,"inputTokens":0,"outputTokens":0,"amountUsdComplete":true},"continuationCount":0,"deliveredChildTaskIds":[],"continuationState":null,"stopRequestedAt":null,"limitHit":null,"reconciledAt":null,"remote":null,"assignment":projection,"content":projection,"attachments":record.attachments.iter().map(|a|a.reference()).collect::<Vec<_>>(),"actions":[],"continuedFromTaskId":null}));
+                c.records.push(json!({
+                    "schema": "amplefile.request.v1",
+                    "requestId": rid,
+                    "kind": kind,
+                    "rootId": root,
+                    "parentRequestId": parent_id,
+                    "parentTaskId": parent,
+                    "depth": depth,
+                    "owner": owner,
+                    "surface": surface,
+                    "createdAt": at,
+                    "updatedAt": at,
+                    "settledAt": null,
+                    "deadline": null,
+                    "state": "working",
+                    "turns": [turn],
+                    "childRequestIds": [],
+                    "questionIds": [],
+                    "results": [],
+                    "usage": {
+                        "turns": 0,
+                        "inputTokens": 0,
+                        "outputTokens": 0,
+                        "amountUsdComplete": true
+                    },
+                    "continuationCount": 0,
+                    "deliveredChildTaskIds": [],
+                    "continuationState": null,
+                    "stopRequestedAt": null,
+                    "limitHit": null,
+                    "reconciledAt": null,
+                    "remote": null,
+                    "assignment": projection,
+                    "content": projection,
+                    "attachments": record.attachments.iter().map(|a|a.reference()).collect::<Vec<_>>(),
+                    "actions": [],
+                    "continuedFromTaskId": null
+                }));
                 rid
             }
             Admission::Delivery(batch) => {
@@ -897,7 +963,23 @@ impl Graph {
         }
         let at = stamp(now());
         let qid = id("q", receipt);
-        let mut q = json!({"schema":"amplefile.request-question.v1","questionId":qid,"requestId":r["requestId"],"rootId":r["rootId"],"taskId":task,"respondent":respondent,"text":text,"askedAt":at,"updatedAt":at,"expiresAt":null,"state":"open","answer":null,"answeredAt":null,"continuationTaskId":null,"answeredByConnectedFolderId":null});
+        let mut q = json!({
+            "schema": "amplefile.request-question.v1",
+            "questionId": qid,
+            "requestId": r["requestId"],
+            "rootId": r["rootId"],
+            "taskId": task,
+            "respondent": respondent,
+            "text": text,
+            "askedAt": at,
+            "updatedAt": at,
+            "expiresAt": null,
+            "state": "open",
+            "answer": null,
+            "answeredAt": null,
+            "continuationTaskId": null,
+            "answeredByConnectedFolderId": null
+        });
         if asynchronous {
             q["asynchronous"] = true.into();
         }
@@ -947,11 +1029,27 @@ impl Graph {
         let at = stamp(now());
         let result_id = id("res", receipt);
         let rid = string(&r, "requestId")?;
-        let result = json!({"schema":"amplefile.request-result.v1","resultId":result_id,"requestId":rid,"rootId":r["rootId"],"taskId":task,"recordedAt":at,"receiptId":receipt,"envelope":envelope});
+        let result = json!({
+            "schema": "amplefile.request-result.v1",
+            "resultId": result_id,
+            "requestId": rid,
+            "rootId": r["rootId"],
+            "taskId": task,
+            "recordedAt": at,
+            "receiptId": receipt,
+            "envelope": envelope
+        });
         push(
             &mut r,
             "results",
-            json!({"resultId":result_id,"taskId":task,"outcome":envelope["outcome"],"recordedAt":at,"receiptId":receipt,"fileCount":file_count}),
+            json!({
+                "resultId": result_id,
+                "taskId": task,
+                "outcome": envelope["outcome"],
+                "recordedAt": at,
+                "receiptId": receipt,
+                "fileCount": file_count
+            }),
         )?;
         r["updatedAt"] = json!(at);
         self.commit(Changes {
@@ -979,7 +1077,15 @@ impl Graph {
             Some(v) => v,
             None => return Err(invalid("Invalid job state.")),
         };
-        let mut row = json!({"jobId":id,"taskId":job["taskId"],"name":job["name"],"state":state,"startedAt":job["createdAt"],"settledAt":job["settledAt"],"exitCode":job["exitCode"]});
+        let mut row = json!({
+            "jobId": id,
+            "taskId": job["taskId"],
+            "name": job["name"],
+            "state": state,
+            "startedAt": job["createdAt"],
+            "settledAt": job["settledAt"],
+            "exitCode": job["exitCode"]
+        });
         if job["service"] == true {
             row["service"] = true.into();
         }
@@ -1246,7 +1352,10 @@ impl Graph {
             }
             payload["results"] = json!(reports);
             let questions=rows(child,"questionIds").filter_map(|q|self.questions.get(q.as_str()?)).filter(|q|q["respondent"]=="parent" && q["state"]=="open" && q["taskId"]==task)
-                .map(|q|json!({"questionId":q["questionId"],"text":q["text"].as_str().unwrap_or("").chars().take(16_384).collect::<String>()})).collect::<Vec<_>>();
+                .map(|q|json!({
+                    "questionId": q["questionId"],
+                    "text": q["text"].as_str().unwrap_or("").chars().take(16_384).collect::<String>()
+                })).collect::<Vec<_>>();
             payload["questions"] = json!(questions);
             tasks.push(task.into());
             releases.push(payload);
@@ -1268,7 +1377,10 @@ impl Graph {
             let files = self.base.parent().ok_or_else(|| invalid("Missing request profile folder."))?.join("jobs").join(&jid);
             let counts = serde_json::json!({"bytes":0,"lines":0,"droppedBytes":0,"droppedLines":0});
             let output = crate::job_output::read(&files, &counts, None, Some(100))?;
-            releases.push(json!({"job":job,"output":output["content"].as_str().unwrap_or("").chars().take(8192).collect::<String>()}));
+            releases.push(json!({
+                "job": job,
+                "output": output["content"].as_str().unwrap_or("").chars().take(8192).collect::<String>()
+            }));
             jobs.push(jid);
             if jobs.len() >= 16 {
                 break;

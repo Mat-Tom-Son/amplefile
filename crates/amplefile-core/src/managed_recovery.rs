@@ -1105,7 +1105,24 @@ pub fn delete_managed_folder(
     let restore_by =
         (now + chrono::Duration::days(days as i64)).to_rfc3339_opts(SecondsFormat::Millis, true);
     let size = crate::measure_folder_size(&f.root)?;
-    let mut m = json!({"version":1,"id":id,"kind":"connected-folder","reason":"connected-folders.delete","connectedFolderId":f.id,"connectedFolderName":f.name,"originalPath":f.root,"sizeBytes":size.bytes,"deletedAt":now.to_rfc3339_opts(SecondsFormat::Millis,true),"restoreBy":restore_by,"receiptId":receipt,"payload":{"kind":"tree","name":base},"complete":false});
+    let mut m = json!({
+        "version": 1,
+        "id": id,
+        "kind": "connected-folder",
+        "reason": "connected-folders.delete",
+        "connectedFolderId": f.id,
+        "connectedFolderName": f.name,
+        "originalPath": f.root,
+        "sizeBytes": size.bytes,
+        "deletedAt": now.to_rfc3339_opts(SecondsFormat::Millis,true),
+        "restoreBy": restore_by,
+        "receiptId": receipt,
+        "payload": {
+            "kind": "tree",
+            "name": base
+        },
+        "complete": false
+    });
     if !size.complete {
         m["sizeApproximate"] = json!(true);
     }
@@ -1276,7 +1293,20 @@ pub fn restore_managed_folder(state: &Path, id: &str) -> io::Result<Value> {
         run_new_transfer(state, &lease, store, &entries, initial, Some(copy))?
     };
     Ok(
-        json!({"kind":"connected-folder","entryId":id,"connectedFolder":{"id":f.id,"name":f.name,"connectedFolderRoot":path},"connectedFolderRoot":path,"renamed":path!=original,"partlyRemoved":restored.retained.as_ref().is_some_and(|r| r.partly_removed),"retainedOriginal":restored.retained.as_ref().map(|r| &r.path),"note":restored.retained.as_ref().map(|r| &r.note)}),
+        json!({
+            "kind": "connected-folder",
+            "entryId": id,
+            "connectedFolder": {
+                "id": f.id,
+                "name": f.name,
+                "connectedFolderRoot": path
+            },
+            "connectedFolderRoot": path,
+            "renamed": path!=original,
+            "partlyRemoved": restored.retained.as_ref().is_some_and(|r| r.partly_removed),
+            "retainedOriginal": restored.retained.as_ref().map(|r| &r.path),
+            "note": restored.retained.as_ref().map(|r| &r.note)
+        }),
     )
 }
 

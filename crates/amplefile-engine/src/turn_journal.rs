@@ -81,13 +81,20 @@ fn terminal(status: TurnStatus) -> &'static str {
 }
 fn row(r: &TurnRecord, status: &str) -> io::Result<Value> {
     let mut row = json!({
-        "schema":"amplefile.turn.v1", "turnId":r.request.id, "requestId":r.request.id,
-        "requestDigest":digest(r)?, "userMessageId":r.user_message_id(),
-        "userMessageCreatedAt":stamp(r.started_at_ms), "connectedFolderId":r.connected_folder_id.as_deref().unwrap_or("amplefile-agent"),
-        "conversationId":r.request.chat_id, "actorKind":r.actor_kind.as_deref().unwrap_or("system"),
-        "status": status, "userMessagePersisted":r.user_message_persisted,
-        "acceptedAt":stamp(r.started_at_ms), "updatedAt":stamp(r.ended_at_ms.unwrap_or(r.started_at_ms)),
-        "assistantText":bounded(&r.reply,2_000_000)
+        "schema": "amplefile.turn.v1",
+        "turnId": r.request.id,
+        "requestId": r.request.id,
+        "requestDigest": digest(r)?,
+        "userMessageId": r.user_message_id(),
+        "userMessageCreatedAt": stamp(r.started_at_ms),
+        "connectedFolderId": r.connected_folder_id.as_deref().unwrap_or("amplefile-agent"),
+        "conversationId": r.request.chat_id,
+        "actorKind": r.actor_kind.as_deref().unwrap_or("system"),
+        "status": status,
+        "userMessagePersisted": r.user_message_persisted,
+        "acceptedAt": stamp(r.started_at_ms),
+        "updatedAt": stamp(r.ended_at_ms.unwrap_or(r.started_at_ms)),
+        "assistantText": bounded(&r.reply,2_000_000)
     });
     if r.status.is_terminal() {
         if !r.reply.is_empty() {

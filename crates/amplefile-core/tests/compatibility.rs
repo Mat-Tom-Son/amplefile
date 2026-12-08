@@ -263,7 +263,18 @@ fn reads_existing_profile_chat_role_and_machine_history() -> io::Result<()> {
             .to_string(),
     )?;
     let legacy_id = read_identity(&root)?.unwrap().id;
-    let row = json!({"id":legacy_id,"name":"Linux test folder","connectedFolderRoot":root,"location":{"kind":"local","storage":"linked"},"createdAt":"2026-12-07T06:30:00.076Z","updatedAt":"2026-12-07T06:30:04.062Z","carriedFromRelease":true});
+    let row = json!({
+        "id": legacy_id,
+        "name": "Linux test folder",
+        "connectedFolderRoot": root,
+        "location": {
+            "kind": "local",
+            "storage": "linked"
+        },
+        "createdAt": "2026-12-07T06:30:00.076Z",
+        "updatedAt": "2026-12-07T06:30:04.062Z",
+        "carriedFromRelease": true
+    });
     fs::write(
         state.join(REGISTRY),
         json!({"version":1,"connectedFolders":[row],"pendingRemovals":[],"futureOption":true})

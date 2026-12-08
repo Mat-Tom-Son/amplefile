@@ -440,7 +440,12 @@ impl Engine {
                 if journal(&root.join(base).join(file),|v|{
                 if !matches!(v["outcome"].as_str(),Some("ok"|"error")){return;}
                 let command=field(&v,"command");let msg=if v["outcome"]=="ok"{format!("Performed {command}{}",if v["checkpointId"].is_string(){" — restore point saved"}else{""})}else{format!("{command} failed")};
-                changes.push(make(format!("act-receipts:{}",field(&v,"requestId")),field(&v,"at"),"act-performed",&msg,v["connectedFolderId"].as_str(),json!({"requestId":v["requestId"],"taskId":v["taskId"],"checkpointId":v["checkpointId"],"conversationId":v["conversationId"]})));
+                changes.push(make(format!("act-receipts:{}",field(&v,"requestId")),field(&v,"at"),"act-performed",&msg,v["connectedFolderId"].as_str(),json!({
+                    "requestId": v["requestId"],
+                    "taskId": v["taskId"],
+                    "checkpointId": v["checkpointId"],
+                    "conversationId": v["conversationId"]
+                })));
             }).is_err(){unavailable.insert("act-receipts");}
             }
         }
@@ -524,7 +529,22 @@ impl Engine {
             }
         }
         Ok(
-            json!({"kind":"amplefile.overview.experimental","version":0,"composedAt":at,"cursor":cursor,"running":running,"needsYou":needs,"changes":changes,"seen":seen,"truncated":{"running":rt,"needsYou":nt,"changes":ct||overflow},"unavailable":unavailable}),
+            json!({
+                "kind": "amplefile.overview.experimental",
+                "version": 0,
+                "composedAt": at,
+                "cursor": cursor,
+                "running": running,
+                "needsYou": needs,
+                "changes": changes,
+                "seen": seen,
+                "truncated": {
+                    "running": rt,
+                    "needsYou": nt,
+                    "changes": ct||overflow
+                },
+                "unavailable": unavailable
+            }),
         )
     }
 }

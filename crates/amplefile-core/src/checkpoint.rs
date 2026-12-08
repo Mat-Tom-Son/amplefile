@@ -987,7 +987,11 @@ fn persist(
         atomic_json(
             history,
             "meta.json",
-            &serde_json::json!({"schemaVersion":"0.2.0","connectedFolderRoot":scope.path,"createdAt":summary.created_at}),
+            &serde_json::json!({
+                "schemaVersion": "0.2.0",
+                "connectedFolderRoot": scope.path,
+                "createdAt": summary.created_at
+            }),
             false,
         )?;
     }

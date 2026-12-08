@@ -26,7 +26,20 @@ impl Attachment {
         json!({"kind":self.kind,"target":self.target,"name":self.name})
     }
     pub fn portable(&self) -> Value {
-        let mut a = json!({"sourcePath":self.target,"sourceFileName":self.name,"sourceSizeBytes":self.size_bytes,"mode":"path_only_reference","includedInPrompt":false,"reason":null,"estimatedTokens":0,"budgetTokens":0,"provenance":[],"warnings":[],"userLabel":if self.kind=="folder"{"Folder"}else{"File"},"detail":"Attached from this Connected Folder."});
+        let mut a = json!({
+            "sourcePath": self.target,
+            "sourceFileName": self.name,
+            "sourceSizeBytes": self.size_bytes,
+            "mode": "path_only_reference",
+            "includedInPrompt": false,
+            "reason": null,
+            "estimatedTokens": 0,
+            "budgetTokens": 0,
+            "provenance": [],
+            "warnings": [],
+            "userLabel": if self.kind=="folder"{"Folder"}else{"File"},
+            "detail": "Attached from this Connected Folder."
+        });
         if self.kind == "folder" {
             a["sourceKind"] = "folder".into();
         }

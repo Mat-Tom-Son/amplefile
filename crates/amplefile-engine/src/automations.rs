@@ -438,7 +438,11 @@ impl Automations {
             rows.push_back(receipt::project(&row));
         })?;
         Ok(
-            json!({"receipts":rows.into_iter().rev().collect::<Vec<_>>(),"truncated":truncated,"damagedLineCount":damaged}),
+            json!({
+                "receipts": rows.into_iter().rev().collect::<Vec<_>>(),
+                "truncated": truncated,
+                "damagedLineCount": damaged
+            }),
         )
     }
     pub fn list(&self) -> io::Result<Vec<Value>> {
@@ -586,7 +590,15 @@ impl Automations {
         let rows = next["automations"].as_array_mut().ok_or_else(|| invalid("Invalid Automation registry."))?;
         rows.retain(|r| r["declaration"]["id"] != id);
         rows.push(row.clone());
-        self.append(json!({"scope":"automation","outcome":"enabled","automationId":id,"digest":sum,"requestId":receipt,"surface":surface,"title":v["title"]}))?;
+        self.append(json!({
+            "scope": "automation",
+            "outcome": "enabled",
+            "automationId": id,
+            "digest": sum,
+            "requestId": receipt,
+            "surface": surface,
+            "title": v["title"]
+        }))?;
         self.save(&next)?;
         state.file = next;
         self.cancel_queued(&mut state, |admission| admission.automation == id,
@@ -627,7 +639,14 @@ impl Automations {
         row["health"] = "disabled".into();
         row["disabledAt"] = stamp(now()).into();
         let result = row.clone();
-        self.append(json!({"scope":"automation","outcome":"disabled","automationId":id,"digest":row["digest"],"requestId":receipt,"surface":surface}))?;
+        self.append(json!({
+            "scope": "automation",
+            "outcome": "disabled",
+            "automationId": id,
+            "digest": row["digest"],
+            "requestId": receipt,
+            "surface": surface
+        }))?;
         self.save(&next)?;
         state.file = next;
         self.cancel_queued(
@@ -862,7 +881,15 @@ impl Automations {
                 store::atomic(&path, b"")?;
             }
         }
-        let accepted=self.append(json!({"scope":"run","outcome":"accepted","automationId":id,"runId":run_id,"digest":row["digest"],"cause":cause,"title":row["declaration"]["title"]}))?;
+        let accepted=self.append(json!({
+            "scope": "run",
+            "outcome": "accepted",
+            "automationId": id,
+            "runId": run_id,
+            "digest": row["digest"],
+            "cause": cause,
+            "title": row["declaration"]["title"]
+        }))?;
         if let Err(error) = self.claim_slot(&mut state, id, &accepted) {
             lock(&self.inner.runs).records.remove(&run_id);
             return Err(error);
@@ -928,7 +955,15 @@ impl Automations {
         let mut failure: Option<(String, io::Error)> = None;
         let mut partial = false;
         for step in row["declaration"]["steps"].as_array().ok_or_else(|| invalid("Invalid Automation steps."))? {
-            let mut hop = json!({"scope":"hop","outcome":"accepted","automationId":id,"runId":run,"hopId":step["id"],"hopKind":step["kind"],"digest":row["digest"]});
+            let mut hop = json!({
+                "scope": "hop",
+                "outcome": "accepted",
+                "automationId": id,
+                "runId": run,
+                "hopId": step["id"],
+                "hopKind": step["kind"],
+                "digest": row["digest"]
+            });
             if cancel.load(Ordering::Acquire) || failure.is_some() {
                 hop["outcome"] = "skipped".into();
                 hop["detail"] = if cancel.load(Ordering::Acquire) {
@@ -1609,7 +1644,13 @@ impl Automations {
                 {
                     let changed = w.pending.iter().cloned().collect::<Vec<_>>();
                     let sum = digest(&json!(w.baseline))?;
-                    let mut c = json!({"kind":"files-changed","connectedFolderId":folder.id,"snapshotDigest":sum,"changedCount":changed.len(),"changedPaths":changed.iter().take(crate::limits::PLACEHOLDER_ITEMS).collect::<Vec<_>>()});
+                    let mut c = json!({
+                        "kind": "files-changed",
+                        "connectedFolderId": folder.id,
+                        "snapshotDigest": sum,
+                        "changedCount": changed.len(),
+                        "changedPaths": changed.iter().take(crate::limits::PLACEHOLDER_ITEMS).collect::<Vec<_>>()
+                    });
                     if followed {
                         c["followUp"] = json!({"count":changed.len()})
                     }
@@ -1740,11 +1781,20 @@ impl Automations {
         {
             let automation = field(&r["declaration"], "id")?.to_owned();
             r["health"] = "suspended".into();
-            r["suspension"] = json!({"at":stamp(now()),"missingConnectedFolderIds":[id],"reRegisteredConnectedFolderIds":[]});
+            r["suspension"] = json!({
+                "at": stamp(now()),
+                "missingConnectedFolderIds": [id],
+                "reRegisteredConnectedFolderIds": []
+            });
             if let Some(name) = &name {
                 r["suspension"]["reason"] = format!("{name} is no longer available. Review the automation before turning it on again.").into();
             }
-            self.append(json!({"scope":"automation","outcome":"suspended","automationId":automation,"digest":r["digest"]}))?;
+            self.append(json!({
+                "scope": "automation",
+                "outcome": "suspended",
+                "automationId": automation,
+                "digest": r["digest"]
+            }))?;
             missing.push(automation);
         }
         if !missing.is_empty() {

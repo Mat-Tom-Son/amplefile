@@ -48,7 +48,13 @@ fn main() -> io::Result<()> {
         .into_iter()
         .find(|v| v.status.harness == harness)
         .ok_or_else(|| io::Error::other("Missing harness catalog entry."))?;
-    let mut result = json!({"discoveryMs":catalog_ms,"mode":mode,"harness":target.status.harness,"readiness":target.status.readiness,"models":target.models.iter().map(|m|json!({"id":m.id,"name":m.name})).collect::<Vec<_>>()});
+    let mut result = json!({
+        "discoveryMs": catalog_ms,
+        "mode": mode,
+        "harness": target.status.harness,
+        "readiness": target.status.readiness,
+        "models": target.models.iter().map(|m|json!({"id":m.id,"name":m.name})).collect::<Vec<_>>()
+    });
     if mode == "timeout" {
         assert_eq!(
             target.status.readiness,
@@ -126,7 +132,15 @@ fn main() -> io::Result<()> {
                 let portable = messages
                     .iter()
                     .any(|m| m.role == "assistant" && m.content.trim() == marker);
-                result["turn"] = json!({"status":turn.status,"selectedModel":model.id,"exactReply":turn.reply.trim()==marker,"portableReply":portable,"externalSession":turn.session_id.is_some(),"durationMs":at.elapsed().as_millis(),"reportedUsage":turn.usage});
+                result["turn"] = json!({
+                    "status": turn.status,
+                    "selectedModel": model.id,
+                    "exactReply": turn.reply.trim()==marker,
+                    "portableReply": portable,
+                    "externalSession": turn.session_id.is_some(),
+                    "durationMs": at.elapsed().as_millis(),
+                    "reportedUsage": turn.usage
+                });
                 let persisted = fs::read(
                     amplefile_engine::turn_updates_dir(&state).join(format!("{id}.json")),
                 )?;

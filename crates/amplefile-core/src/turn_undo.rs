@@ -240,6 +240,11 @@ pub fn undo_worker_changes(
         }
     }
     Ok(
-        json!({"safetyCheckpointId":restored.safety_checkpoint_id,"undone":expected.keys().collect::<Vec<_>>(),"kept":kept,"noEarlierVersion":changes.no_earlier}),
+        json!({
+            "safetyCheckpointId": restored.safety_checkpoint_id,
+            "undone": expected.keys().collect::<Vec<_>>(),
+            "kept": kept,
+            "noEarlierVersion": changes.no_earlier
+        }),
     )
 }

@@ -125,7 +125,10 @@ impl Engine {
             publish(&source.root, folder, &destination, &rows)?;
             (count, original, rows.last().expect("The copy always includes the destination Chat record").id.clone())
         };
-        let mut result = json!({"conversation":amplefile_core::chat_summary(&source.root,&destination)?,"copiedMessages":copied});
+        let mut result = json!({
+            "conversation": amplefile_core::chat_summary(&source.root,&destination)?,
+            "copiedMessages": copied
+        });
         if let Some(point) = original
             && let Some(parent) = self.list(Some(chat))?.into_iter().find(|r| {
                 r.assistant_message_id() == point

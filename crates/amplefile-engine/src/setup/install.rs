@@ -452,7 +452,17 @@ pub(super) fn install_npm_package(
         hash.update(manager.as_os_str().as_bytes());
         let tag = format!("{:x}", hash.finalize());
         let receipt = dir.join(format!("github-copilot-cli-{}.json", &tag[..16]));
-        let meta = json!({"agentId":"github-copilot-cli","agentVersion":version,"distribution":"npx","packageSpec":format!("{package}@{version}"),"managerPath":manager,"binDirectory":dest.join("bin"),"executablePath":dest.join("bin/copilot"),"packageRoot":dest.join("lib/node_modules").join(package),"packageVersion":version});
+        let meta = json!({
+            "agentId": "github-copilot-cli",
+            "agentVersion": version,
+            "distribution": "npx",
+            "packageSpec": format!("{package}@{version}"),
+            "managerPath": manager,
+            "binDirectory": dest.join("bin"),
+            "executablePath": dest.join("bin/copilot"),
+            "packageRoot": dest.join("lib/node_modules").join(package),
+            "packageVersion": version
+        });
         crate::store::atomic(&receipt, &serde_json::to_vec(&meta)?)?;
         crate::store::atomic(&file, &serde_json::to_vec(&row)?)?;
     }
@@ -526,6 +536,10 @@ mod tests {
                     .is_err()
             );
         }
-        assert!(verified_url(&json!({"version":"1.4.9","url":"https://storage.googleapis.com/antigravity-public/antigravity-cli/1.4.9-1/linux-x64/cli_linux_x64.tar.gz","sha512":"a".repeat(128)})).is_err());
+        assert!(verified_url(&json!({
+            "version": "1.4.9",
+            "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.4.9-1/linux-x64/cli_linux_x64.tar.gz",
+            "sha512": "a".repeat(128)
+        })).is_err());
     }
 }

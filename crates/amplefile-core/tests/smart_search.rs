@@ -147,7 +147,11 @@ fn release_relevance_corpus() -> io::Result<()> {
             .zip(expected["results"].as_array().unwrap())
         {
             let response = smart_search(&state, &folder, q["query"].as_str().unwrap(), 10)?;
-            let native:Vec<_>=response.hits.iter().map(|h|serde_json::json!({"path":h.path,"strength":h.strength,"reasons":h.reasons})).collect();
+            let native:Vec<_>=response.hits.iter().map(|h|serde_json::json!({
+                "path": h.path,
+                "strength": h.strength,
+                "reasons": h.reasons
+            })).collect();
             let hits: Vec<_> = response
                 .hits
                 .iter()
@@ -159,7 +163,13 @@ fn release_relevance_corpus() -> io::Result<()> {
                 .iter()
                 .filter_map(|v| v["path"].as_str())
                 .collect();
-            per_query.push(serde_json::json!({"query":q["query"],"kind":q["kind"],"relevant":q["relevant"],"release":old,"rust":native}));
+            per_query.push(serde_json::json!({
+                "query": q["query"],
+                "kind": q["kind"],
+                "relevant": q["relevant"],
+                "release": old,
+                "rust": native
+            }));
             if std::env::var_os("AMPLEFILE_INDEX_MODEL").is_some() {
                 assert_eq!(response.coverage["ranking"], "hybrid");
                 let relevant = q["relevant"].as_array().unwrap();
@@ -209,12 +219,26 @@ fn release_relevance_corpus() -> io::Result<()> {
                     raw.push(serde_json::json!({"round":round,"id":id,"us":us}));
                 }
             }
-            timing_profiles.push(serde_json::json!({"phase":phase,"release":expected["timings"],"rust":raw,"node":expected["node"]}));
+            timing_profiles.push(serde_json::json!({
+                "phase": phase,
+                "release": expected["timings"],
+                "rust": raw,
+                "node": expected["node"]
+            }));
         }
         eprintln!(
             "{phase}: release top-result agreement {top1}/64, identical lists {exact}/64, hit overlap {overlap}/{total}, relevant in top three {relevant3}/{answerable}"
         );
-        profiles.push(serde_json::json!({"phase":phase,"top1Agreement":top1,"identicalOrderedLists":exact,"hitOverlap":overlap,"releaseHits":total,"relevantTop3":relevant3,"answerable":answerable,"queries":per_query}));
+        profiles.push(serde_json::json!({
+            "phase": phase,
+            "top1Agreement": top1,
+            "identicalOrderedLists": exact,
+            "hitOverlap": overlap,
+            "releaseHits": total,
+            "relevantTop3": relevant3,
+            "answerable": answerable,
+            "queries": per_query
+        }));
         if std::env::var_os("AMPLEFILE_INDEX_MODEL").is_some() {
             assert!(relevant3 == answerable && top1 >= 63 && overlap * 100 >= 98 * total);
         } else {
@@ -278,7 +302,14 @@ fn release_relevance_corpus() -> io::Result<()> {
         let mut f = fs::File::create(output)?;
         serde_json::to_writer(
             &mut f,
-            &serde_json::json!({"schemaVersion":1,"platform":std::env::consts::OS,"architecture":std::env::consts::ARCH,"documents":corpus["documents"].as_object().unwrap().len(),"hashes":hashes,"profiles":profiles}),
+            &serde_json::json!({
+                "schemaVersion": 1,
+                "platform": std::env::consts::OS,
+                "architecture": std::env::consts::ARCH,
+                "documents": corpus["documents"].as_object().unwrap().len(),
+                "hashes": hashes,
+                "profiles": profiles
+            }),
         )?;
         std::io::Write::write_all(&mut f, b"\n")?;
     }
@@ -299,7 +330,19 @@ fn release_relevance_corpus() -> io::Result<()> {
         let f = fs::File::create(output)?;
         serde_json::to_writer(
             f,
-            &serde_json::json!({"schemaVersion":1,"ranking":model,"platform":std::env::consts::OS,"architecture":std::env::consts::ARCH,"rustBuild":"release","timing":"warm full query, microseconds, 3 permutations after 64 untimed queries","queries":64,"documents":30,"relevanceSha256":format!("{:x}",source_hash.finalize()),"rustTestBinarySha256":format!("{:x}",binary_hash.finalize()),"profiles":timing_profiles}),
+            &serde_json::json!({
+                "schemaVersion": 1,
+                "ranking": model,
+                "platform": std::env::consts::OS,
+                "architecture": std::env::consts::ARCH,
+                "rustBuild": "release",
+                "timing": "warm full query, microseconds, 3 permutations after 64 untimed queries",
+                "queries": 64,
+                "documents": 30,
+                "relevanceSha256": format!("{:x}",source_hash.finalize()),
+                "rustTestBinarySha256": format!("{:x}",binary_hash.finalize()),
+                "profiles": timing_profiles
+            }),
         )?;
     }
     assert!(Path::new(&dbdir).join("index.sqlite").exists());

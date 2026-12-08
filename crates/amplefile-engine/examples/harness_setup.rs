@@ -60,7 +60,19 @@ fn main() -> io::Result<()> {
             use sha2::{Digest, Sha256};
             let mut digest = Sha256::new();
             io::copy(&mut fs::File::open(env::current_exe()?)?, &mut digest)?;
-            let body = serde_json::json!({"scenario":"fresh-harness-setup","platform":env::consts::OS,"architecture":env::consts::ARCH,"measuredAt":chrono::DateTime::<chrono::Utc>::from(std::time::SystemTime::now()).to_rfc3339(),"passed":true,"source":"crates/amplefile-engine/examples/harness_setup.rs","sourceSha256":format!("{:x}",Sha256::digest(include_bytes!("harness_setup.rs"))),"verifierSha256":format!("{:x}",digest.finalize()),"observations":String::from_utf8_lossy(&output.stdout).lines().collect::<Vec<_>>(),"reproduce":"cargo run --offline -p amplefile-engine --example harness_setup -- antigravity copilot pi --receipt <output.json>","isolation":"temporary empty HOME and application state, clear credential environment, no display or user session bus; only official vendor downloads, no cloud inference"});
+            let body = serde_json::json!({
+                "scenario": "fresh-harness-setup",
+                "platform": env::consts::OS,
+                "architecture": env::consts::ARCH,
+                "measuredAt": chrono::DateTime::<chrono::Utc>::from(std::time::SystemTime::now()).to_rfc3339(),
+                "passed": true,
+                "source": "crates/amplefile-engine/examples/harness_setup.rs",
+                "sourceSha256": format!("{:x}",Sha256::digest(include_bytes!("harness_setup.rs"))),
+                "verifierSha256": format!("{:x}",digest.finalize()),
+                "observations": String::from_utf8_lossy(&output.stdout).lines().collect::<Vec<_>>(),
+                "reproduce": "cargo run --offline -p amplefile-engine --example harness_setup -- antigravity copilot pi --receipt <output.json>",
+                "isolation": "temporary empty HOME and application state, clear credential environment, no display or user session bus; only official vendor downloads, no cloud inference"
+            });
             let path = std::path::Path::new(receipt);
             let mut f = tempfile::NamedTempFile::new_in(
                 path.parent()

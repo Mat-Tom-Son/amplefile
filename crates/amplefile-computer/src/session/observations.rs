@@ -316,7 +316,14 @@ mod tests {
             let before = capture("old", case.before);
             let mut after = capture("new", case.after);
             stabilize(&before.nodes, &mut after.nodes);
-            let mut result = json!({"content":[{"type":"text","text":"Observed window\n\nOutline (fixture):\nfull snapshot"}]});
+            let mut result = json!({
+                "content": [
+                    {
+                        "type": "text",
+                        "text": "Observed window\n\nOutline (fixture):\nfull snapshot"
+                    }
+                ]
+            });
             replace_with_diff(&mut result, &before, &after);
             let text = result["content"][0]["text"].as_str().unwrap();
             let expected = if case.changes.is_empty() {

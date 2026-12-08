@@ -302,7 +302,17 @@ impl Pending {
                     .map(|q| (q.prompt.clone(), json!(values(&v[&q.id]).join(", "))))
                     .collect::<serde_json::Map<_, _>>();
                 input["answers"] = Value::Object(answers);
-                json!({"type":"control_response","response":{"subtype":"success","request_id":self.req,"response":{"behavior":"allow","updatedInput":input}}})
+                json!({
+                    "type": "control_response",
+                    "response": {
+                        "subtype": "success",
+                        "request_id": self.req,
+                        "response": {
+                            "behavior": "allow",
+                            "updatedInput": input
+                        }
+                    }
+                })
             }
             Callback::Pi("confirm") => {
                 json!({"type":"extension_ui_response","id":self.req,"confirmed":v["decision"]=="yes"})

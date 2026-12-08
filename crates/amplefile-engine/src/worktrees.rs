@@ -155,7 +155,9 @@ impl Worktrees {
         }
         if action == WorktreeAction::List {
             return Ok(
-                json!({"worktrees":self.records()?.into_values().filter(|v|v["sourceConnectedFolderId"]==owner).collect::<Vec<_>>() }),
+                json!({
+                    "worktrees": self.records()?.into_values().filter(|v|v["sourceConnectedFolderId"]==owner).collect::<Vec<_>>()
+                }),
             );
         }
         if action == WorktreeAction::Create {
@@ -197,7 +199,14 @@ impl Worktrees {
                 return Err(invalid("The managed working copies directory moved."));
             }
             let path = self.copies.join(&id);
-            let mut v = json!({"id":id,"sourceConnectedFolderId":owner,"source":source.root,"path":path,"commit":commit,"state":"creating"});
+            let mut v = json!({
+                "id": id,
+                "sourceConnectedFolderId": owner,
+                "source": source.root,
+                "path": path,
+                "commit": commit,
+                "state": "creating"
+            });
             self.save(&v)?;
             let result = (|| -> io::Result<String> {
                 git(

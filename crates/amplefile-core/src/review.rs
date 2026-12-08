@@ -3,7 +3,13 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 const MAX: u64 = 4 * 1024 * 1024;
 fn limits() -> Value {
-    json!({"maxFileBytes":MAX,"maxDiffBytes":MAX,"maxDiffLines":200000,"maxLineCharacters":65536,"maxDiffCells":16000000})
+    json!({
+        "maxFileBytes": MAX,
+        "maxDiffBytes": MAX,
+        "maxDiffLines": 200000,
+        "maxLineCharacters": 65536,
+        "maxDiffCells": 16000000
+    })
 }
 fn checkpoint(history: &OwnedFd, id: &str) -> io::Result<Checkpoint> {
     if !id.strip_prefix("cp-").is_some_and(|p| {
@@ -234,7 +240,15 @@ fn page(history: &OwnedFd, obs: &Value, offset: u64, length: usize) -> io::Resul
     if offset > total {
         return Err(invalid("Byte offset is beyond the saved file."));
     }
-    let mut base = json!({"offsetBytes":offset,"lengthBytes":0,"totalBytes":total,"nextOffsetBytes":null,"complete":false,"hashSha256":hash,"hashVerified":false});
+    let mut base = json!({
+        "offsetBytes": offset,
+        "lengthBytes": 0,
+        "totalBytes": total,
+        "nextOffsetBytes": null,
+        "complete": false,
+        "hashSha256": hash,
+        "hashVerified": false
+    });
     let mut file = match object(history, hash) {
         Ok(f) => f,
         Err(_) => return Ok(Some(set(base, "unavailable", Some("missing_blob")))),
@@ -392,7 +406,15 @@ pub fn compare_history_file(
     check_path(&scope, path)?;
     scope.verify_root()?;
     Ok(
-        json!({"schemaVersion":1,"path":path,"before":before,"after":after,"change":change,"diff":diff,"limits":limits()}),
+        json!({
+            "schemaVersion": 1,
+            "path": path,
+            "before": before,
+            "after": after,
+            "change": change,
+            "diff": diff,
+            "limits": limits()
+        }),
     )
 }
 fn make_diff(path: &str, before: &Value, after: &Value) -> Value {

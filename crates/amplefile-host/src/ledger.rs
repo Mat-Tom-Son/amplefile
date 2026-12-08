@@ -743,7 +743,14 @@ mod tests {
         let old = Uuid::new_v4();
         let act = Uuid::new_v4();
         let row = |id, command: &str, at: &str| {
-            json!({"v":3,"at":at,"requestId":id,"command":command,"outcome":"accepted","surface":"cli"}).to_string()+"\n"
+            json!({
+                "v": 3,
+                "at": at,
+                "requestId": id,
+                "command": command,
+                "outcome": "accepted",
+                "surface": "cli"
+            }).to_string()+"\n"
         };
         fs::write(
             tmp.path().join("act.jsonl"),
@@ -779,7 +786,18 @@ mod tests {
     fn release_ids_keep_their_outcome_and_undo_through_upgrade() -> io::Result<()> {
         let tmp = tempfile::tempdir()?;
         let id = Uuid::new_v4();
-        let prior = json!({"v":3,"at":"2026-01-01T00:00:00.000Z","requestId":id,"command":"files.create","outcome":"ok","connectedFolderId":"space-0123456789abcdef","undoRef":{"kind":"created-path","value":"notes"}});
+        let prior = json!({
+            "v": 3,
+            "at": "2026-01-01T00:00:00.000Z",
+            "requestId": id,
+            "command": "files.create",
+            "outcome": "ok",
+            "connectedFolderId": "space-0123456789abcdef",
+            "undoRef": {
+                "kind": "created-path",
+                "value": "notes"
+            }
+        });
         fs::write(tmp.path().join("act.1.jsonl"), prior.to_string() + "\n")?;
         let mut ledger = Ledger::open(tmp.path())?;
         assert_eq!(

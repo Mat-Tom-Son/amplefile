@@ -174,7 +174,13 @@ fn page(e: &CFType, offset: usize, limit: usize) -> io::Result<Value> {
         return Err(unavailable("This control became protected."));
     }
     Ok(
-        json!({"text":value.chars().take(limit).collect::<String>(),"offset":start,"limit":limit,"totalChars":count,"hasMore":start+len<count}),
+        json!({
+            "text": value.chars().take(limit).collect::<String>(),
+            "offset": start,
+            "limit": limit,
+            "totalChars": count,
+            "hasMore": start+len<count
+        }),
     )
 }
 pub fn diagnostics(prompt: bool) -> Value {
@@ -187,7 +193,12 @@ pub fn diagnostics(prompt: bool) -> Value {
             AXIsProcessTrusted()
         }
     };
-    json!({"protocolVersion":7,"accessibility":accessibility,"screenRecording":unsafe{CGPreflightScreenCaptureAccess()},"pid":std::process::id()})
+    json!({
+        "protocolVersion": 7,
+        "accessibility": accessibility,
+        "screenRecording": unsafe{CGPreflightScreenCaptureAccess()},
+        "pid": std::process::id()
+    })
 }
 #[derive(Clone)]
 struct Root {
@@ -269,7 +280,16 @@ impl Session {
                 } else {
                     "window"
                 };
-                rows.push(json!({"rootRef":reference,"title":root.title,"appName":root.name,"bundleId":root.bundle,"pid":pid,"kind":kind,"isFocused":root.focused,"zOrder":rows.len()}));
+                rows.push(json!({
+                    "rootRef": reference,
+                    "title": root.title,
+                    "appName": root.name,
+                    "bundleId": root.bundle,
+                    "pid": pid,
+                    "kind": kind,
+                    "isFocused": root.focused,
+                    "zOrder": rows.len()
+                }));
                 roots.insert(reference, root);
             }
         }
@@ -485,7 +505,17 @@ fn snapshot(
         .map(|c| snapshot(look, &c, Some(id.clone()), depth + 1, complete, deadline))
         .filter(|v| !v.is_null())
         .collect();
-    json!({"ref":id,"role":role.trim_start_matches("AX"),"title":name,"description":desc,"value":val,"valueReadable":readable,"canPress":press,"canSetValue":can_set,"children":children})
+    json!({
+        "ref": id,
+        "role": role.trim_start_matches("AX"),
+        "title": name,
+        "description": desc,
+        "value": val,
+        "valueReadable": readable,
+        "canPress": press,
+        "canSetValue": can_set,
+        "children": children
+    })
 }
 fn condition(look: &Look, p: &Value) -> io::Result<Value> {
     let mut fresh = Look {

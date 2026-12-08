@@ -948,7 +948,11 @@ fn run_pass(
     sync.chats()?;
     sync.next_slice()?;
     sync.collect_unreferenced()?;
-    let walk = json!({"complete":sync.complete,"stoppedBy":if sync.complete{None}else{Some("bound-or-unreadable")},"excluded":{}});
+    let walk = json!({
+        "complete": sync.complete,
+        "stoppedBy": if sync.complete{None}else{Some("bound-or-unreadable")},
+        "excluded": {}
+    });
     for (key, value) in [
         ("walk", walk.to_string()),
         ("lastSyncAt", sync.now.clone()),

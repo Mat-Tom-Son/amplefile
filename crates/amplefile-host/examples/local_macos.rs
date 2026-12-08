@@ -105,7 +105,11 @@ fn main() -> Result<()> {
     put(
         &inside.join("Resources/source.json"),
         &serde_json::to_vec_pretty(&json!({
-            "schema":"amplefile.computer-helper-source.v2","protocolVersion":7,"target":"arm64-apple-macosx14.0","implementation":"rust","engineCdhash":engine_cdhash(&bin.join("amplefile-engine"))?
+            "schema": "amplefile.computer-helper-source.v2",
+            "protocolVersion": 7,
+            "target": "arm64-apple-macosx14.0",
+            "implementation": "rust",
+            "engineCdhash": engine_cdhash(&bin.join("amplefile-engine"))?
         }))?,
     )?;
     plist(

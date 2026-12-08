@@ -71,7 +71,15 @@ impl Automations {
                     "The Automation changed after deletion was prepared.",
                 ));
             }
-            self.append(json!({"scope":"automation","outcome":"deleted","automationId":id,"digest":current["digest"],"requestId":receipt,"surface":surface,"detail":format!("Deleted from {}. Receipts are retained; audit records survive the object.",current["health"].as_str().unwrap_or("disabled"))}))?;
+            self.append(json!({
+                "scope": "automation",
+                "outcome": "deleted",
+                "automationId": id,
+                "digest": current["digest"],
+                "requestId": receipt,
+                "surface": surface,
+                "detail": format!("Deleted from {}. Receipts are retained; audit records survive the object.",current["health"].as_str().unwrap_or("disabled"))
+            }))?;
             let mut next = state.file.clone();
             next["automations"]
                 .as_array_mut()
@@ -117,8 +125,21 @@ impl Automations {
         if original["digest"] != sum {
             return Err(invalid("The saved Automation digest changed."));
         }
-        let restored = json!({"declaration":d,"digest":sum,"health":"disabled","grants":[],"disabledAt":claim["deletedAt"]});
-        let result = json!({"automationId":id,"restored":true,"health":"disabled","digest":sum,"sourceReceiptId":source_receipt,"requestId":receipt});
+        let restored = json!({
+            "declaration": d,
+            "digest": sum,
+            "health": "disabled",
+            "grants": [],
+            "disabledAt": claim["deletedAt"]
+        });
+        let result = json!({
+            "automationId": id,
+            "restored": true,
+            "health": "disabled",
+            "digest": sum,
+            "sourceReceiptId": source_receipt,
+            "requestId": receipt
+        });
         let reserved = claim["restoring"].as_str();
         if reserved.is_some_and(|id| id != receipt.to_string()) {
             return Err(invalid("Another restore already owns this declaration."));
@@ -134,7 +155,15 @@ impl Automations {
             claim["restoring"] = json!(receipt);
             save(&path, &claim)?;
             // 'disabled' is the release journal's existing inert outcome.
-            self.append(json!({"scope":"automation","outcome":"disabled","automationId":id,"digest":sum,"requestId":receipt,"surface":surface,"detail":"Restored the deleted declaration. Enable it to run."}))?;
+            self.append(json!({
+                "scope": "automation",
+                "outcome": "disabled",
+                "automationId": id,
+                "digest": sum,
+                "requestId": receipt,
+                "surface": surface,
+                "detail": "Restored the deleted declaration. Enable it to run."
+            }))?;
             let mut next = state.file.clone();
             next["automations"].as_array_mut().ok_or_else(|| invalid("Invalid Automation registry."))?.push(restored);
             self.save(&next)?;

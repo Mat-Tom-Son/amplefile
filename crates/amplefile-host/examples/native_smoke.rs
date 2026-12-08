@@ -80,9 +80,25 @@ fn handle_model(mut stream: TcpStream, nonce: &str) -> Result<()> {
                     .is_some_and(|t| t.iter().any(|v| v["function"]["name"] == "bash")),
                 "Real harness did not offer bash",
             )?;
-            let arguments = json!({"command":"amplefile-native context --json && amplefile-native files create --connected-folder 'Test Folder' --path worker-created.txt --json","timeout":10}).to_string();
+            let arguments = json!({
+                "command": "amplefile-native context --json && amplefile-native files create --connected-folder 'Test Folder' --path worker-created.txt --json",
+                "timeout": 10
+            }).to_string();
             (
-                json!({"role":"assistant","tool_calls":[{"index":0,"id":"call_scope","type":"function","function":{"name":"bash","arguments":arguments}}]}),
+                json!({
+                    "role": "assistant",
+                    "tool_calls": [
+                        {
+                            "index": 0,
+                            "id": "call_scope",
+                            "type": "function",
+                            "function": {
+                                "name": "bash",
+                                "arguments": arguments
+                            }
+                        }
+                    ]
+                }),
                 "tool_calls",
             )
         }
@@ -124,10 +140,33 @@ fn handle_model(mut stream: TcpStream, nonce: &str) -> Result<()> {
         "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n"
     )?;
     for (delta, reason) in [(delta, Value::Null), (json!({}), json!(reason))] {
-        let event = json!({"id":"local-fixture","object":"chat.completion.chunk","created":1,"model":"local","choices":[{"index":0,"delta":delta,"finish_reason":reason}]});
+        let event = json!({
+            "id": "local-fixture",
+            "object": "chat.completion.chunk",
+            "created": 1,
+            "model": "local",
+            "choices": [
+                {
+                    "index": 0,
+                    "delta": delta,
+                    "finish_reason": reason
+                }
+            ]
+        });
         write!(stream, "data: {event}\n\n")?;
     }
-    let usage = json!({"id":"local-fixture","object":"chat.completion.chunk","created":1,"model":"local","choices":[],"usage":{"prompt_tokens":16,"completion_tokens":4,"total_tokens":20}});
+    let usage = json!({
+        "id": "local-fixture",
+        "object": "chat.completion.chunk",
+        "created": 1,
+        "model": "local",
+        "choices": [],
+        "usage": {
+            "prompt_tokens": 16,
+            "completion_tokens": 4,
+            "total_tokens": 20
+        }
+    });
     write!(stream, "data: {usage}\n\n")?;
     write!(stream, "data: [DONE]\n\n")?;
     stream.flush()?;
@@ -323,7 +362,31 @@ fn main() -> Result<()> {
     fs::write(
         fixture.root.path().join("pi/models.json"),
         serde_json::to_vec(
-            &json!({"providers":{"amplefile-local":{"api":"openai-completions","apiKey":"synthetic-local-test","baseUrl":format!("http://{addr}/v1"),"models":[{"id":"local","name":"Local fixture","reasoning":false,"input":["text"],"contextWindow":32768,"maxTokens":1024,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0}}]}}}),
+            &json!({
+                "providers": {
+                    "amplefile-local": {
+                        "api": "openai-completions",
+                        "apiKey": "synthetic-local-test",
+                        "baseUrl": format!("http://{addr}/v1"),
+                        "models": [
+                            {
+                                "id": "local",
+                                "name": "Local fixture",
+                                "reasoning": false,
+                                "input": ["text"],
+                                "contextWindow": 32768,
+                                "maxTokens": 1024,
+                                "cost": {
+                                    "input": 0,
+                                    "output": 0,
+                                    "cacheRead": 0,
+                                    "cacheWrite": 0
+                                }
+                            }
+                        ]
+                    }
+                }
+            }),
         )?,
     )?;
     fs::write(
@@ -524,10 +587,39 @@ fn main() -> Result<()> {
             )),
         );
     }
-    let proof = json!({"scenario":"native-worker-restart","platform":env::consts::OS,"architecture":env::consts::ARCH,"passed":true,
-        "binary_sha256":hashes,"measured_at":chrono::Utc::now().to_rfc3339(),"build_directory":fixture.bin,"harness":pi,"model":"scripted loopback HTTP","model_requests":calls_before,"turnUsage":usage,
-        "first_frame":serde_json::from_slice::<Value>(&fs::read(first)?)?,"restart_frame":serde_json::from_slice::<Value>(&fs::read(second)?)?,
-        "checks":["desktop renders real folder","host started by window","portable identity","externally installed Pi executes scoped Rust CLI","exact reply","replay refused","rotated token","same message after restart","two portable messages","receipt survived","no model redispatch","original bytes unchanged","saved Worker model","portable file import","Worker file creation with safety checkpoint","History and request survived restart"]});
+    let proof = json!({
+        "scenario": "native-worker-restart",
+        "platform": env::consts::OS,
+        "architecture": env::consts::ARCH,
+        "passed": true,
+        "binary_sha256": hashes,
+        "measured_at": chrono::Utc::now().to_rfc3339(),
+        "build_directory": fixture.bin,
+        "harness": pi,
+        "model": "scripted loopback HTTP",
+        "model_requests": calls_before,
+        "turnUsage": usage,
+        "first_frame": serde_json::from_slice::<Value>(&fs::read(first)?)?,
+        "restart_frame": serde_json::from_slice::<Value>(&fs::read(second)?)?,
+        "checks": [
+            "desktop renders real folder",
+            "host started by window",
+            "portable identity",
+            "externally installed Pi executes scoped Rust CLI",
+            "exact reply",
+            "replay refused",
+            "rotated token",
+            "same message after restart",
+            "two portable messages",
+            "receipt survived",
+            "no model redispatch",
+            "original bytes unchanged",
+            "saved Worker model",
+            "portable file import",
+            "Worker file creation with safety checkpoint",
+            "History and request survived restart"
+        ]
+    });
     let mut output = fs::OpenOptions::new()
         .write(true)
         .create_new(true)

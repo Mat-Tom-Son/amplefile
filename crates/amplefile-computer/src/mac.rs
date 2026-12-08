@@ -288,7 +288,18 @@ impl Bridge {
         }
         let ready = d["accessibility"] == true;
         Ok(
-            json!({"state":if ready{"ready"}else{"setup_required"},"detail":if ready{"Mac accessibility is ready."}else{"Allow AmpleFile Computer in Privacy & Security → Accessibility."},"checkedAt":chrono::Utc::now().to_rfc3339(),"facts":{"supportedOS":true,"platform":"macos","accessibility":ready,"screenRecording":d["screenRecording"],"visualCapture":false}}),
+            json!({
+                "state": if ready{"ready"}else{"setup_required"},
+                "detail": if ready{"Mac accessibility is ready."}else{"Allow AmpleFile Computer in Privacy & Security → Accessibility."},
+                "checkedAt": chrono::Utc::now().to_rfc3339(),
+                "facts": {
+                    "supportedOS": true,
+                    "platform": "macos",
+                    "accessibility": ready,
+                    "screenRecording": d["screenRecording"],
+                    "visualCapture": false
+                }
+            }),
         )
     }
 }

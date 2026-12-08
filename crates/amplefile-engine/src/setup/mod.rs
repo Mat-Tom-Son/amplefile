@@ -313,11 +313,18 @@ fn save_settings(engine: &Engine, h: Harness) -> io::Result<()> {
         Harness::Antigravity => ("antigravity", json!({})),
         Harness::Pi => (
             "pi",
-            json!({"launchArgs":"--no-extensions --no-skills --no-prompt-templates","binaryPath":root.join("tools/pi/bin/pi")}),
+            json!({
+                "launchArgs": "--no-extensions --no-skills --no-prompt-templates",
+                "binaryPath": root.join("tools/pi/bin/pi")
+            }),
         ),
         Harness::Copilot => (
             "acpRegistry",
-            json!({"agentId":"github-copilot-cli","distribution":"auto","registryIconUrl":"https://cdn.agentclientprotocol.com/registry/v1/latest/github-copilot-cli.svg"}),
+            json!({
+                "agentId": "github-copilot-cli",
+                "distribution": "auto",
+                "registryIconUrl": "https://cdn.agentclientprotocol.com/registry/v1/latest/github-copilot-cli.svg"
+            }),
         ),
         Harness::ClaudeCode => return Ok(()),
     };

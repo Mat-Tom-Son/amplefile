@@ -183,7 +183,14 @@ mod tests {
     use super::*;
     #[test]
     fn running_step_settles_and_partial_survives_a_successful_run() {
-        let entry = |scope: &str, outcome: &str| json!({"at":"2026-12-01T00:00:00Z","scope":scope,"runId":"r","outcome":outcome,"hopId":"a","hopKind":"chat"});
+        let entry = |scope: &str, outcome: &str| json!({
+            "at": "2026-12-01T00:00:00Z",
+            "scope": scope,
+            "runId": "r",
+            "outcome": outcome,
+            "hopId": "a",
+            "hopKind": "chat"
+        });
         let mut rows = VecDeque::from([entry("run", "accepted"), entry("hop", "accepted")]);
         assert_eq!(
             history(rows.clone(), false, 0)["runs"][0]["hops"][0]["outcome"],

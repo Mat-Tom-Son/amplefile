@@ -95,23 +95,77 @@ fn peer(mode: &str) {
             }
             let denied = fs::read_to_string("disabled-claude-modes").unwrap_or_default();
             let success = !denied.lines().any(|s| Some(s) == mode.as_str());
-            emit(json!({"type":"control_response","response":{"request_id":v["request_id"],"subtype":if success {"success"} else {"error"},"response":{"mode":mode}}}));
+            emit(json!({
+                "type": "control_response",
+                "response": {
+                    "request_id": v["request_id"],
+                    "subtype": if success {"success"} else {"error"},
+                    "response": {
+                        "mode": mode
+                    }
+                }
+            }));
             if success { claude_mode = mode.as_str().unwrap().to_owned(); }
             continue;
         }
         if mode == "claude" && v["type"] == "control_request" {
             emit(
-                json!({"type":"control_response","response":{"request_id":"models","subtype":"success","response":{"models":[{"resolvedModel":"claude-test","value":"sonnet","displayName":"Claude test","supportedEffortLevels":["low","high"]}]}}}),
+                json!({
+                    "type": "control_response",
+                    "response": {
+                        "request_id": "models",
+                        "subtype": "success",
+                        "response": {
+                            "models": [
+                                {
+                                    "resolvedModel": "claude-test",
+                                    "value": "sonnet",
+                                    "displayName": "Claude test",
+                                    "supportedEffortLevels": ["low","high"]
+                                }
+                            ]
+                        }
+                    }
+                }),
             );
             continue;
         }
         if mode == "pi" && v["type"] == "get_state" {
-            emit(json!({"type":"response","id":"probe","success":true,"data":{"model":{"provider":"fixture","id":"small"},"thinkingLevel":"medium"}}));
+            emit(json!({
+                "type": "response",
+                "id": "probe",
+                "success": true,
+                "data": {
+                    "model": {
+                        "provider": "fixture",
+                        "id": "small"
+                    },
+                    "thinkingLevel": "medium"
+                }
+            }));
             continue;
         }
         if mode == "pi" && v["type"] == "get_available_models" {
             emit(
-                json!({"type":"response","id":"models","success":true,"data":{"models":[{"provider":"fixture","id":"small","name":"Small","reasoning":true,"thinkingLevelMap":{"minimal":null,"xhigh":"high"}}]}}),
+                json!({
+                    "type": "response",
+                    "id": "models",
+                    "success": true,
+                    "data": {
+                        "models": [
+                            {
+                                "provider": "fixture",
+                                "id": "small",
+                                "name": "Small",
+                                "reasoning": true,
+                                "thinkingLevelMap": {
+                                    "minimal": null,
+                                    "xhigh": "high"
+                                }
+                            }
+                        ]
+                    }
+                }),
             );
             continue;
         }
@@ -127,7 +181,15 @@ fn peer(mode: &str) {
         }
         if mode == "pi" && v["type"] == "compact" {
             emit(
-                json!({"type":"response","id":id,"command":"compact","success":true,"data":{"summary":"shorter context"}}),
+                json!({
+                    "type": "response",
+                    "id": id,
+                    "command": "compact",
+                    "success": true,
+                    "data": {
+                        "summary": "shorter context"
+                    }
+                }),
             );
             continue;
         }
@@ -135,10 +197,28 @@ fn peer(mode: &str) {
             let prompt = v["message"]["content"].as_str().unwrap_or_default();
             if prompt.ends_with("record work activity") {
                 emit(
-                    json!({"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"thinking","thinking":""}}}),
+                    json!({
+                        "type": "stream_event",
+                        "event": {
+                            "type": "content_block_start",
+                            "content_block": {
+                                "type": "thinking",
+                                "thinking": ""
+                            }
+                        }
+                    }),
                 );
                 emit(
-                    json!({"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"Check the source."}}}),
+                    json!({
+                        "type": "stream_event",
+                        "event": {
+                            "type": "content_block_delta",
+                            "delta": {
+                                "type": "thinking_delta",
+                                "thinking": "Check the source."
+                            }
+                        }
+                    }),
                 );
                 emit(json!({"type":"stream_event","event":{"type":"content_block_stop"}}));
                 emit(json!({"type":"assistant","message":{"content":[
@@ -218,7 +298,26 @@ fn peer(mode: &str) {
                 .ends_with("interactive")
             {
                 let answer = human(
-                    json!({"type":"control_request","request_id":"claude-q","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[{"question":"Which format?","options":[{"label":"Text"}]}]}}}),
+                    json!({
+                        "type": "control_request",
+                        "request_id": "claude-q",
+                        "request": {
+                            "subtype": "can_use_tool",
+                            "tool_name": "AskUserQuestion",
+                            "input": {
+                                "questions": [
+                                    {
+                                        "question": "Which format?",
+                                        "options": [
+                                            {
+                                                "label": "Text"
+                                            }
+                                        ]
+                                    }
+                                ]
+                            }
+                        }
+                    }),
                 );
                 assert_eq!(answer["response"]["response"]["behavior"], "allow");
                 assert_eq!(
@@ -229,15 +328,54 @@ fn peer(mode: &str) {
                     json!({"type":"assistant","message":{"content":[{"type":"tool_use","id":"action","name":"Read"}]}}),
                 );
                 emit(
-                    json!({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"action","content":"sample"}]}}),
+                    json!({
+                        "type": "user",
+                        "message": {
+                            "content": [
+                                {
+                                    "type": "tool_result",
+                                    "tool_use_id": "action",
+                                    "content": "sample"
+                                }
+                            ]
+                        }
+                    }),
                 );
             }
             emit(json!({"type":"system","subtype":"init","session_id":"claude-session"}));
             emit(
-                json!({"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Hel"}}}),
+                json!({
+                    "type": "stream_event",
+                    "event": {
+                        "type": "content_block_delta",
+                        "delta": {
+                            "type": "text_delta",
+                            "text": "Hel"
+                        }
+                    }
+                }),
             );
             emit(
-                json!({"type":"result","subtype":"success","is_error":false,"result":"Hello","session_id":"claude-session","usage":{"input_tokens":3,"cache_read_input_tokens":2,"cache_creation_input_tokens":4,"output_tokens":6},"modelUsage":{"fixture":{"costUSD":0.25,"inputTokens":9,"outputTokens":6}}}),
+                json!({
+                    "type": "result",
+                    "subtype": "success",
+                    "is_error": false,
+                    "result": "Hello",
+                    "session_id": "claude-session",
+                    "usage": {
+                        "input_tokens": 3,
+                        "cache_read_input_tokens": 2,
+                        "cache_creation_input_tokens": 4,
+                        "output_tokens": 6
+                    },
+                    "modelUsage": {
+                        "fixture": {
+                            "costUSD": 0.25,
+                            "inputTokens": 9,
+                            "outputTokens": 6
+                        }
+                    }
+                }),
             );
             return;
         }
@@ -247,7 +385,21 @@ fn peer(mode: &str) {
                 json!({"type":"response","id":id,"command":"steer","success":true,"data":{"disposition":"queued"}}),
             );
             emit(
-                json!({"type":"agent_end","messages":[{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":"followed the steer"}]}]}),
+                json!({
+                    "type": "agent_end",
+                    "messages": [
+                        {
+                            "role": "assistant",
+                            "stopReason": "stop",
+                            "content": [
+                                {
+                                    "type": "text",
+                                    "text": "followed the steer"
+                                }
+                            ]
+                        }
+                    ]
+                }),
             );
             emit(json!({"type":"agent_settled"}));
             return;
@@ -293,7 +445,15 @@ fn peer(mode: &str) {
                 .is_some_and(|s| s.ends_with("wait to steer"))
             {
                 emit(
-                    json!({"type":"response","command":"prompt","id":"start","success":true,"data":{"disposition":"started"}}),
+                    json!({
+                        "type": "response",
+                        "command": "prompt",
+                        "id": "start",
+                        "success": true,
+                        "data": {
+                            "disposition": "started"
+                        }
+                    }),
                 );
                 continue;
             }
@@ -313,14 +473,44 @@ fn peer(mode: &str) {
             emit(json!({"type":"response","id":"start","success":true}));
             for _ in 0..2 {
                 emit(
-                    json!({"type":"message_end","message":{"role":"assistant","model":"small","provider":"fixture","usage":{"input":3,"cacheRead":2,"cacheWrite":4,"output":6,"cost":{"total":0.125}}}}),
+                    json!({
+                        "type": "message_end",
+                        "message": {
+                            "role": "assistant",
+                            "model": "small",
+                            "provider": "fixture",
+                            "usage": {
+                                "input": 3,
+                                "cacheRead": 2,
+                                "cacheWrite": 4,
+                                "output": 6,
+                                "cost": {
+                                    "total": 0.125
+                                }
+                            }
+                        }
+                    }),
                 );
             }
             emit(
                 json!({"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"Hel"}}),
             );
             emit(
-                json!({"type":"agent_end","messages":[{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":"Hello"}]}]}),
+                json!({
+                    "type": "agent_end",
+                    "messages": [
+                        {
+                            "role": "assistant",
+                            "stopReason": "stop",
+                            "content": [
+                                {
+                                    "type": "text",
+                                    "text": "Hello"
+                                }
+                            ]
+                        }
+                    ]
+                }),
             );
             emit(json!({"type":"agent_settled"}));
             return;
@@ -334,7 +524,19 @@ fn peer(mode: &str) {
                 if mode == "codex" {
                     json!({"userAgent":"test"})
                 } else {
-                    json!({"protocolVersion":1,"agentInfo":{"name":"fixture","version":"1.5.25"},"agentCapabilities":{"loadSession":true,"promptCapabilities":{"image":true}}})
+                    json!({
+                        "protocolVersion": 1,
+                        "agentInfo": {
+                            "name": "fixture",
+                            "version": "1.5.25"
+                        },
+                        "agentCapabilities": {
+                            "loadSession": true,
+                            "promptCapabilities": {
+                                "image": true
+                            }
+                        }
+                    })
                 },
             ),
             Some("initialized") => {}
@@ -347,7 +549,28 @@ fn peer(mode: &str) {
             ),
             Some("model/list") => response(
                 id,
-                json!({"data":[{"id":"fast","displayName":"Fast","isDefault":true},{"id":"deep","displayName":"Deep","supportedReasoningEfforts":[{"reasoningEffort":"low"},{"reasoningEffort":"high"}],"defaultReasoningEffort":"low"}]}),
+                json!({
+                    "data": [
+                        {
+                            "id": "fast",
+                            "displayName": "Fast",
+                            "isDefault": true
+                        },
+                        {
+                            "id": "deep",
+                            "displayName": "Deep",
+                            "supportedReasoningEfforts": [
+                                {
+                                    "reasoningEffort": "low"
+                                },
+                                {
+                                    "reasoningEffort": "high"
+                                }
+                            ],
+                            "defaultReasoningEffort": "low"
+                        }
+                    ]
+                }),
             ),
             Some("thread/start" | "thread/fork") => {
                 standing = params["developerInstructions"]
@@ -378,7 +601,15 @@ fn peer(mode: &str) {
                 response(id, json!({"turnId":held_turn}));
                 note(
                     "item/completed",
-                    json!({"threadId":session,"turnId":held_turn,"item":{"type":"agentMessage","id":"a","text":"followed the steer"}}),
+                    json!({
+                        "threadId": session,
+                        "turnId": held_turn,
+                        "item": {
+                            "type": "agentMessage",
+                            "id": "a",
+                            "text": "followed the steer"
+                        }
+                    }),
                 );
                 note(
                     "turn/completed",
@@ -615,20 +846,104 @@ fn peer(mode: &str) {
                 }
                 if prompt == "inspect child protocol" {
                     for (parent, child) in [("foreign", "unrelated"), (session.as_str(), "reader"), ("reader", "reviewer")] {
-                        note("thread/started", json!({"thread":{"id":child,"source":{"subAgent":{"thread_spawn":{"parent_thread_id":parent,"agent_nickname":child}}}}}));
-                        note("item/completed", json!({"threadId":parent,"turnId":turn,"item":{"type":"collabAgentToolCall","id":format!("spawn-{child}"),"tool":"spawnAgent","senderThreadId":parent,"receiverThreadIds":[child],"prompt":"Check tax","model":"fixture","agentsStates":{child:{"status":"running"}}}}));
+                        note("thread/started", json!({
+                            "thread": {
+                                "id": child,
+                                "source": {
+                                    "subAgent": {
+                                        "thread_spawn": {
+                                            "parent_thread_id": parent,
+                                            "agent_nickname": child
+                                        }
+                                    }
+                                }
+                            }
+                        }));
+                        note("item/completed", json!({
+                            "threadId": parent,
+                            "turnId": turn,
+                            "item": {
+                                "type": "collabAgentToolCall",
+                                "id": format!("spawn-{child}"),
+                                "tool": "spawnAgent",
+                                "senderThreadId": parent,
+                                "receiverThreadIds": [child],
+                                "prompt": "Check tax",
+                                "model": "fixture",
+                                "agentsStates": {child:{"status":"running"}}
+                            }
+                        }));
                     }
                     note("turn/started", json!({"threadId":"reviewer","turn":{"id":"child-turn"}}));
-                    let answer = human(json!({"jsonrpc":"2.0","id":701,"method":"item/tool/requestUserInput","params":{"threadId":"reviewer","turnId":"child-turn","itemId":"child-question","questions":[{"id":"format","question":"Which format?","options":[{"label":"Text"}],"isOther":false}],"isBlocking":true}}));
+                    let answer = human(json!({
+                        "jsonrpc": "2.0",
+                        "id": 701,
+                        "method": "item/tool/requestUserInput",
+                        "params": {
+                            "threadId": "reviewer",
+                            "turnId": "child-turn",
+                            "itemId": "child-question",
+                            "questions": [
+                                {
+                                    "id": "format",
+                                    "question": "Which format?",
+                                    "options": [
+                                        {
+                                            "label": "Text"
+                                        }
+                                    ],
+                                    "isOther": false
+                                }
+                            ],
+                            "isBlocking": true
+                        }
+                    }));
                     assert_eq!(answer["result"]["answers"]["format"]["answers"], json!(["Text"]));
-                    note("item/completed", json!({"threadId":"reviewer","turnId":"child-turn","item":{"type":"agentMessage","id":"child-reply","text":"Child-only result"}}));
-                    note("turn/completed", json!({"threadId":"reviewer","turn":{"id":"child-turn","status":"completed"}}));
-                    note("item/completed", json!({"threadId":session,"turnId":turn,"item":{"type":"collabAgentToolCall","tool":"wait","senderThreadId":session,"agentsStates":{"reader":{"status":"completed","message":"Reader done"}}}}));
+                    note("item/completed", json!({
+                        "threadId": "reviewer",
+                        "turnId": "child-turn",
+                        "item": {
+                            "type": "agentMessage",
+                            "id": "child-reply",
+                            "text": "Child-only result"
+                        }
+                    }));
+                    note("turn/completed", json!({
+                        "threadId": "reviewer",
+                        "turn": {
+                            "id": "child-turn",
+                            "status": "completed"
+                        }
+                    }));
+                    note("item/completed", json!({
+                        "threadId": session,
+                        "turnId": turn,
+                        "item": {
+                            "type": "collabAgentToolCall",
+                            "tool": "wait",
+                            "senderThreadId": session,
+                            "agentsStates": {
+                                "reader": {
+                                    "status": "completed",
+                                    "message": "Reader done"
+                                }
+                            }
+                        }
+                    }));
                 }
                 if input.contains("generate-fixture-picture-error") {
                     note(
                         "turn/completed",
-                        json!({"threadId":session,"turn":{"id":turn,"status":"failed","error":{"message":"Synthetic image service failure."}}}),
+                        json!({
+                            "threadId": session,
+                            "turn": {
+                                "id": turn,
+                                "status": "failed",
+                                "error": {
+                                    "message": "Synthetic image service failure."
+                                }
+                            }
+                        }),
                     );
                     continue;
                 }
@@ -654,12 +969,43 @@ fn peer(mode: &str) {
                         .unwrap();
                     note(
                         "item/completed",
-                        json!({"threadId":session,"turnId":turn,"item":{"id":"fixture-picture","type":"imageGeneration","status":"completed","result":STANDARD.encode(bytes.get_ref())}}),
+                        json!({
+                            "threadId": session,
+                            "turnId": turn,
+                            "item": {
+                                "id": "fixture-picture",
+                                "type": "imageGeneration",
+                                "status": "completed",
+                                "result": STANDARD.encode(bytes.get_ref())
+                            }
+                        }),
                     );
                 }
                 if prompt == "interactive" {
                     let a = human(
-                        json!({"jsonrpc":"2.0","id":999,"method":"item/tool/requestUserInput","params":{"threadId":session,"turnId":turn,"itemId":"q","questions":[{"id":"format","question":"Which format?","options":[{"label":"Text"}],"isOther":false}],"isBlocking":true}}),
+                        json!({
+                            "jsonrpc": "2.0",
+                            "id": 999,
+                            "method": "item/tool/requestUserInput",
+                            "params": {
+                                "threadId": session,
+                                "turnId": turn,
+                                "itemId": "q",
+                                "questions": [
+                                    {
+                                        "id": "format",
+                                        "question": "Which format?",
+                                        "options": [
+                                            {
+                                                "label": "Text"
+                                            }
+                                        ],
+                                        "isOther": false
+                                    }
+                                ],
+                                "isBlocking": true
+                            }
+                        }),
                     );
                     assert_eq!(a["result"]["answers"]["format"]["answers"], json!(["Text"]));
                     note(
@@ -668,7 +1014,15 @@ fn peer(mode: &str) {
                     );
                     note(
                         "item/completed",
-                        json!({"threadId":session,"turnId":turn,"item":{"type":"commandExecution","id":"action","status":"completed"}}),
+                        json!({
+                            "threadId": session,
+                            "turnId": turn,
+                            "item": {
+                                "type": "commandExecution",
+                                "id": "action",
+                                "status": "completed"
+                            }
+                        }),
                     );
                 }
                 if prompt.starts_with("finish on signal") || prompt == "fail on signal" {
@@ -682,7 +1036,23 @@ fn peer(mode: &str) {
                     fs::write("generated.md", "reported write").unwrap();
                     note(
                         "item/completed",
-                        json!({"threadId":session,"turnId":turn,"item":{"type":"fileChange","id":"edit","status":"completed","changes":[{"path":"generated.md","kind":{"type":"add"}}]}}),
+                        json!({
+                            "threadId": session,
+                            "turnId": turn,
+                            "item": {
+                                "type": "fileChange",
+                                "id": "edit",
+                                "status": "completed",
+                                "changes": [
+                                    {
+                                        "path": "generated.md",
+                                        "kind": {
+                                            "type": "add"
+                                        }
+                                    }
+                                ]
+                            }
+                        }),
                     );
 
                     fs::write("outside.md", "unattributed output").unwrap();
@@ -708,11 +1078,39 @@ fn peer(mode: &str) {
                 for (total, input, output) in [(500, 3, 2), (500, 3, 2), (504, 4, 4)] {
                     note(
                         "thread/tokenUsage/updated",
-                        json!({"threadId":session,"turnId":"different-turn","tokenUsage":{"total":{"inputTokens":9000,"outputTokens":9000},"last":{"inputTokens":8000,"outputTokens":8000}}}),
+                        json!({
+                            "threadId": session,
+                            "turnId": "different-turn",
+                            "tokenUsage": {
+                                "total": {
+                                    "inputTokens": 9000,
+                                    "outputTokens": 9000
+                                },
+                                "last": {
+                                    "inputTokens": 8000,
+                                    "outputTokens": 8000
+                                }
+                            }
+                        }),
                     );
                     note(
                         "thread/tokenUsage/updated",
-                        json!({"threadId":session,"turnId":turn,"tokenUsage":{"total":{"inputTokens":total,"outputTokens":total},"last":{"inputTokens":input,"outputTokens":output,"totalTokens":input+output},"modelContextWindow":65536}}),
+                        json!({
+                            "threadId": session,
+                            "turnId": turn,
+                            "tokenUsage": {
+                                "total": {
+                                    "inputTokens": total,
+                                    "outputTokens": total
+                                },
+                                "last": {
+                                    "inputTokens": input,
+                                    "outputTokens": output,
+                                    "totalTokens": input+output
+                                },
+                                "modelContextWindow": 65536
+                            }
+                        }),
                     );
                 }
                 if prompt == "wait" {
@@ -721,7 +1119,16 @@ fn peer(mode: &str) {
                 if matches!(prompt, "fail" | "fail on signal") {
                     note(
                         "turn/completed",
-                        json!({"threadId":session,"turn":{"id":turn,"status":"failed","error":{"message":"synthetic provider failure"}}}),
+                        json!({
+                            "threadId": session,
+                            "turn": {
+                                "id": turn,
+                                "status": "failed",
+                                "error": {
+                                    "message": "synthetic provider failure"
+                                }
+                            }
+                        }),
                     );
                     continue;
                 }
@@ -741,7 +1148,22 @@ fn peer(mode: &str) {
                 session = Uuid::new_v4().to_string();
                 response(
                     id,
-                    json!({"sessionId":session,"configOptions":[{"id":"model","category":"model","currentValue":"small","options":[{"name":"Small","value":"small"}]}]}),
+                    json!({
+                        "sessionId": session,
+                        "configOptions": [
+                            {
+                                "id": "model",
+                                "category": "model",
+                                "currentValue": "small",
+                                "options": [
+                                    {
+                                        "name": "Small",
+                                        "value": "small"
+                                    }
+                                ]
+                            }
+                        ]
+                    }),
                 );
             }
             Some("session/load") => {
@@ -782,23 +1204,60 @@ fn peer(mode: &str) {
                     update(json!({"sessionUpdate":"agent_message_chunk",
                         "content":{"type":"text","text":"\nThe prompt returned"}}));
                     background_fixture_gate("finish-background");
-                    update(json!({"sessionUpdate":"tool_call_update","toolCallId":"fixture-shell","status":"completed"}));
+                    update(json!({
+                        "sessionUpdate": "tool_call_update",
+                        "toolCallId": "fixture-shell",
+                        "status": "completed"
+                    }));
                     return;
                 }
                 if text == "/compact" {
                     assert!(!Path::new("no-acp-compaction").exists());
                     note(
                         "session/update",
-                        json!({"sessionId":session,"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"private compaction status"}}}),
+                        json!({
+                            "sessionId": session,
+                            "update": {
+                                "sessionUpdate": "agent_message_chunk",
+                                "content": {
+                                    "type": "text",
+                                    "text": "private compaction status"
+                                }
+                            }
+                        }),
                     );
                     response(id, json!({"stopReason":"end_turn"}));
                     return;
                 }
                 if text.ends_with("inspect child protocol") {
                     for (id, mcp) in [("native-worker", false), ("unrelated", true)] {
-                        note("session/update",json!({"sessionId":session,"update":{"sessionUpdate":"tool_call","toolCallId":id,"kind":"other","title":"invoke_subagent","status":"in_progress","rawInput":{"Role":"Reviewer","Prompt":"Check tax"},"_meta":{"is_mcp_tool_call":mcp}}}));
+                        note("session/update",json!({
+                            "sessionId": session,
+                            "update": {
+                                "sessionUpdate": "tool_call",
+                                "toolCallId": id,
+                                "kind": "other",
+                                "title": "invoke_subagent",
+                                "status": "in_progress",
+                                "rawInput": {
+                                    "Role": "Reviewer",
+                                    "Prompt": "Check tax"
+                                },
+                                "_meta": {
+                                    "is_mcp_tool_call": mcp
+                                }
+                            }
+                        }));
                     }
-                    note("session/update",json!({"sessionId":session,"update":{"sessionUpdate":"tool_call_update","toolCallId":"native-worker","status":"completed","rawOutput":"Child-only result"}}));
+                    note("session/update",json!({
+                        "sessionId": session,
+                        "update": {
+                            "sessionUpdate": "tool_call_update",
+                            "toolCallId": "native-worker",
+                            "status": "completed",
+                            "rawOutput": "Child-only result"
+                        }
+                    }));
                 }
                 if text.ends_with("wait to steer") {
                     held_turn = id.to_string();
@@ -809,7 +1268,16 @@ fn peer(mode: &str) {
                     response(&original, json!({"stopReason":"end_turn"}));
                     note(
                         "session/update",
-                        json!({"sessionId":session,"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"followed the steer"}}}),
+                        json!({
+                            "sessionId": session,
+                            "update": {
+                                "sessionUpdate": "agent_message_chunk",
+                                "content": {
+                                    "type": "text",
+                                    "text": "followed the steer"
+                                }
+                            }
+                        }),
                     );
                     response(id, json!({"stopReason":"end_turn"}));
                     continue;
@@ -864,24 +1332,66 @@ fn peer(mode: &str) {
                     writeln!(edited, "{session}").unwrap();
                     note(
                         "session/update",
-                        json!({"sessionId":session,"update":{"sessionUpdate":"tool_call","toolCallId":"action","title":"Read","status":"in_progress"}}),
+                        json!({
+                            "sessionId": session,
+                            "update": {
+                                "sessionUpdate": "tool_call",
+                                "toolCallId": "action",
+                                "title": "Read",
+                                "status": "in_progress"
+                            }
+                        }),
                     );
                     note(
                         "session/update",
-                        json!({"sessionId":session,"update":{"sessionUpdate":"tool_call_update","toolCallId":"action","status":"completed"}}),
+                        json!({
+                            "sessionId": session,
+                            "update": {
+                                "sessionUpdate": "tool_call_update",
+                                "toolCallId": "action",
+                                "status": "completed"
+                            }
+                        }),
                     );
                 }
                 note(
                     "session/update",
-                    json!({"sessionId":"foreign","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"NEVER"}}}),
+                    json!({
+                        "sessionId": "foreign",
+                        "update": {
+                            "sessionUpdate": "agent_message_chunk",
+                            "content": {
+                                "type": "text",
+                                "text": "NEVER"
+                            }
+                        }
+                    }),
                 );
                 note(
                     "session/update",
-                    json!({"sessionId":session,"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Hello"}}}),
+                    json!({
+                        "sessionId": session,
+                        "update": {
+                            "sessionUpdate": "agent_message_chunk",
+                            "content": {
+                                "type": "text",
+                                "text": "Hello"
+                            }
+                        }
+                    }),
                 );
                 response(
                     id,
-                    json!({"stopReason":"end_turn","usage":{"inputTokens":5,"outputTokens":6,"cachedReadTokens":11,"thoughtTokens":3,"totalTokens":22}}),
+                    json!({
+                        "stopReason": "end_turn",
+                        "usage": {
+                            "inputTokens": 5,
+                            "outputTokens": 6,
+                            "cachedReadTokens": 11,
+                            "thoughtTokens": 3,
+                            "totalTokens": 22
+                        }
+                    }),
                 );
             }
             _ => {}
@@ -1290,7 +1800,9 @@ fn main() {
             let mut prompt=String::new();
             io::stdin().read_to_string(&mut prompt).unwrap();
             assert!(args.iter().any(|a|a=="--ephemeral") && args.iter().any(|a|a=="read-only"));
-            let reply = if prompt.contains("invalid auxiliary title") {"{}".to_owned()} else {json!({"title":"Cedar Delivery Timing"}).to_string()};
+            let reply = if prompt.contains("invalid auxiliary title") {"{}".to_owned()} else {json!({
+                "title": "Cedar Delivery Timing"
+            }).to_string()};
             emit(json!({"type":"item.completed","item":{"type":"agent_message","text":reply}}));
             emit(json!({"type":"turn.completed"}));
         }
@@ -1381,7 +1893,13 @@ fn turn_context_suite() {
     .unwrap();
     let worker = request(&work, Harness::Codex, "inspect Worker context");
     let worker_id = worker.id;
-    let fixture = json!({"state":state,"owner":owner.id,"nested":nested.id,"unrelated":unrelated.id,"parent":worker_id});
+    let fixture = json!({
+        "state": state,
+        "owner": owner.id,
+        "nested": nested.id,
+        "unrelated": unrelated.id,
+        "parent": worker_id
+    });
     let write = |cwd: &Path, data: &Value| {
         fs::write(cwd.join("context-fixture.json"), data.to_string()).unwrap()
     };
@@ -1616,7 +2134,23 @@ fn collaboration_suite() {
     );
     amplefile_core::append_chat_message_pinned(&docs, &a.id, "imported", &old_msg).unwrap();
     fs::create_dir_all(state.join("turns")).unwrap();
-    let journal = json!({"schema":"amplefile.turn.v1","turnId":old,"requestId":"earlier-act","requestDigest":"fixture","userMessageId":"previous-user","userMessageCreatedAt":"2025-01-01T00:00:00.000Z","connectedFolderId":a.id,"conversationId":"imported","actorKind":"cli","status":"succeeded","userMessagePersisted":true,"acceptedAt":"2025-01-01T00:00:00.000Z","updatedAt":"2025-01-01T00:00:01.000Z","assistantText":"Older excerpt","messageId":"previous-reply"});
+    let journal = json!({
+        "schema": "amplefile.turn.v1",
+        "turnId": old,
+        "requestId": "earlier-act",
+        "requestDigest": "fixture",
+        "userMessageId": "previous-user",
+        "userMessageCreatedAt": "2025-01-01T00:00:00.000Z",
+        "connectedFolderId": a.id,
+        "conversationId": "imported",
+        "actorKind": "cli",
+        "status": "succeeded",
+        "userMessagePersisted": true,
+        "acceptedAt": "2025-01-01T00:00:00.000Z",
+        "updatedAt": "2025-01-01T00:00:01.000Z",
+        "assistantText": "Older excerpt",
+        "messageId": "previous-reply"
+    });
     fs::write(state.join("turns/turns.jsonl"), format!("{journal}\n")).unwrap();
     assert_eq!(
         engine.recorded_turn(&old, Some(&a.id)).unwrap()["assistantText"],
@@ -3206,7 +3740,13 @@ fn claude_login_suite() {
     let engine = Engine::open_with_programs(&state, programs.clone()).unwrap();
     let login_file = state.join("native-engine-v1/claude-fixture-login.json");
     let configure = |method: &str, expiry: &str| {
-        fs::write(&login_file, json!({"loggedIn":true,"authMethod":method, "apiProvider":"firstParty","loginExpiresAt":expiry,"email":"fixture@example.invalid"}).to_string()).unwrap();
+        fs::write(&login_file, json!({
+            "loggedIn": true,
+            "authMethod": method,
+            "apiProvider": "firstParty",
+            "loginExpiresAt": expiry,
+            "email": "fixture@example.invalid"
+        }).to_string()).unwrap();
     };
     let ready = |engine: &Engine, refresh| {
         engine
@@ -3315,8 +3855,29 @@ fn installed_suite() {
     )
     .unwrap();
     symlink(&target, release.join("antigravity")).unwrap();
-    fs::write(release.join(".install-complete.json"),json!({"releaseId":rid,"executable":{"name":"antigravity","bytes":fs::metadata(&target).unwrap().len()}}).to_string()).unwrap();
-    fs::write(tmp.join("userdata/settings.json"),json!({"providerInstances":{"codex":{"driver":"codex","config":{"setupMode":"managed"}},"antigravity":{"driver":"antigravity"},"claudeAgent":{"enabled":false}}}).to_string()).unwrap();
+    fs::write(release.join(".install-complete.json"),json!({
+        "releaseId": rid,
+        "executable": {
+            "name": "antigravity",
+            "bytes": fs::metadata(&target).unwrap().len()
+        }
+    }).to_string()).unwrap();
+    fs::write(tmp.join("userdata/settings.json"),json!({
+        "providerInstances": {
+            "codex": {
+                "driver": "codex",
+                "config": {
+                    "setupMode": "managed"
+                }
+            },
+            "antigravity": {
+                "driver": "antigravity"
+            },
+            "claudeAgent": {
+                "enabled": false
+            }
+        }
+    }).to_string()).unwrap();
     let e = Engine::open(&state).unwrap();
     for (h, expected) in [
         (Harness::Pi, pi),
@@ -3359,7 +3920,19 @@ fn retention_suite() {
     let new_at = "2099-01-01T00:00:00.000Z";
     let mut record = fs::File::create(state.join("requests/requests.jsonl")).unwrap();
     for (id, root, when) in [(old, old, at), (hold, hold, at), (fresh, hold, new_at)] {
-        writeln!(record,"{}",json!({"schema":"amplefile.request.v1","requestId":id,"rootId":root,"state":"done","settledAt":when,"turns":[],"owner":{"conversationId":"archive"},"results":[],"questionIds":if id==old{vec![question]}else{vec![]}})).unwrap();
+        writeln!(record,"{}",json!({
+            "schema": "amplefile.request.v1",
+            "requestId": id,
+            "rootId": root,
+            "state": "done",
+            "settledAt": when,
+            "turns": [],
+            "owner": {
+                "conversationId": "archive"
+            },
+            "results": [],
+            "questionIds": if id==old{vec![question]}else{vec![]}
+        })).unwrap();
     }
     fs::write(
         state.join("requests/questions.jsonl"),
@@ -3380,7 +3953,15 @@ fn retention_suite() {
     .unwrap();
     fs::create_dir_all(state.join("jobs").join(job)).unwrap();
     fs::write(state.join("jobs").join(job).join("output.log"), "expired").unwrap();
-    fs::write(state.join("jobs/jobs.jsonl"),format!("{}\n",json!({"schema":"amplefile.job.v1","jobId":job,"requestId":old,"state":"exited","settledAt":at,"createdAt":at,"name":"fixture"}))).unwrap();
+    fs::write(state.join("jobs/jobs.jsonl"),format!("{}\n",json!({
+        "schema": "amplefile.job.v1",
+        "jobId": job,
+        "requestId": old,
+        "state": "exited",
+        "settledAt": at,
+        "createdAt": at,
+        "name": "fixture"
+    }))).unwrap();
     let e = Engine::open_with_programs(state, HashMap::new()).unwrap();
     let outcome = e.purge_if_due().unwrap();
     assert_eq!(outcome["requestsPurged"], 1, "{outcome}");
@@ -3440,11 +4021,53 @@ fn automation_suite() {
     );
     assert!(svc.list().unwrap().is_empty());
     let id = "automation-12345678";
-    let decl = json!({"kind":"amplefile.automation","version":6,"id":id,"createdBy":"human","createdAt":"2025-01-01T00:00:00.000Z","title":"Prepare meeting note","trigger":{"kind":"manual"},"steps":[
-        {"kind":"chat","id":"write","connectedFolder":a.id,"message":"make a meeting note","model":{"provider":"codex","id":"fast"}},
-        {"kind":"agent","id":"fixture-edit","message":format!("Fixture edit after capture: {}",one.join("meeting.txt").display())},
-        {"kind":"files","id":"deliver","fromConnectedFolder":a.id,"from":{"kind":"step-created-files","step":"write","extensions":[".txt"],"maxFiles":5,"maxTotalBytes":1024},"toConnectedFolder":b.id,"to":"Inbox"},
-        {"kind":"agent","id":"notify","message":"Delivered {{steps.write.createdFiles}}"}]});
+    let decl = json!({
+        "kind": "amplefile.automation",
+        "version": 6,
+        "id": id,
+        "createdBy": "human",
+        "createdAt": "2025-01-01T00:00:00.000Z",
+        "title": "Prepare meeting note",
+        "trigger": {
+            "kind": "manual"
+        },
+        "steps": [
+            {
+                "kind": "chat",
+                "id": "write",
+                "connectedFolder": a.id,
+                "message": "make a meeting note",
+                "model": {
+                    "provider": "codex",
+                    "id": "fast"
+                }
+            },
+            {
+                "kind": "agent",
+                "id": "fixture-edit",
+                "message": format!("Fixture edit after capture: {}",one.join("meeting.txt").display())
+            },
+            {
+                "kind": "files",
+                "id": "deliver",
+                "fromConnectedFolder": a.id,
+                "from": {
+                    "kind": "step-created-files",
+                    "step": "write",
+                    "extensions": [".txt"],
+                    "maxFiles": 5,
+                    "maxTotalBytes": 1024
+                },
+                "toConnectedFolder": b.id,
+                "to": "Inbox"
+            },
+            {
+                "kind": "agent",
+                "id": "notify",
+                "message": "Delivered {{steps.write.createdFiles}}"
+            }
+        ]
+    });
     fs::create_dir(two.join("Inbox")).unwrap();
     fs::write(one.join("preflight.txt"), "must stay in the source").unwrap();
     let check_id = "automation-model-pin";
@@ -3580,7 +4203,14 @@ fn automation_suite() {
     let partial_id = "automation-partial01";
     let mut partial = decl.clone();
     partial["id"] = partial_id.into();
-    partial["steps"] = json!([{"kind":"chat","id":"write","connectedFolder":a.id,"message":"finish on signal partial"}]);
+    partial["steps"] = json!([
+        {
+            "kind": "chat",
+            "id": "write",
+            "connectedFolder": a.id,
+            "message": "finish on signal partial"
+        }
+    ]);
     let pinned = amplefile_engine::Automations::declaration(partial.clone()).unwrap();
     svc.enable(
         Uuid::new_v4(),
@@ -3769,7 +4399,18 @@ fn automation_suite() {
     assert!(svc.restore_deleted(Uuid::new_v4(), "cli", deleted).is_err());
     let mut watch = decl.clone();
     watch["id"] = "automation-watch123".into();
-    watch["trigger"] = json!({"kind":"files-changed","connectedFolder":a.id,"watch":{"kind":"tree","path":"","recursive":false,"extensions":[".md"]},"debounceSeconds":1,"cooldownMinutes":0});
+    watch["trigger"] = json!({
+        "kind": "files-changed",
+        "connectedFolder": a.id,
+        "watch": {
+            "kind": "tree",
+            "path": "",
+            "recursive": false,
+            "extensions": [".md"]
+        },
+        "debounceSeconds": 1,
+        "cooldownMinutes": 0
+    });
     watch["trigger"]["ifMissed"] = "run".into();
     watch["steps"] =
         json!([{"kind":"agent","id":"notify","message":"Files: {{trigger.changedFiles}}."}]);
@@ -3913,7 +4554,14 @@ fn automation_suite() {
     svc.tick().unwrap();
     let mut writes = decl.clone();
     writes["id"] = "automation-recorded01".into();
-    writes["steps"] = json!([{"kind":"chat","id":"write","connectedFolder":a.id,"message":"write two files and report one"}]);
+    writes["steps"] = json!([
+        {
+            "kind": "chat",
+            "id": "write",
+            "connectedFolder": a.id,
+            "message": "write two files and report one"
+        }
+    ]);
     let sum = amplefile_engine::Automations::declaration(writes.clone()).unwrap();
     svc.enable(
         Uuid::new_v4(),
@@ -4416,7 +5064,15 @@ fn product_tools() {
         checklist(json!([])).unwrap()["content"][0]["text"],
         "Checklist cleared."
     );
-    let direct = json!({"prompt":"generate-fixture-picture","path":"Pictures/orchid.png","shape":"wide","model":{"provider":"codex","id":"codex"}});
+    let direct = json!({
+        "prompt": "generate-fixture-picture",
+        "path": "Pictures/orchid.png",
+        "shape": "wide",
+        "model": {
+            "provider": "codex",
+            "id": "codex"
+        }
+    });
     let refusal = call(
         parent.request.id,
         Uuid::new_v4(),
@@ -4567,7 +5223,14 @@ fn product_tools() {
             .to_string(),
         "Choose an image path outside hidden Git folders."
     );
-    let named = image(json!({"prompt":"A calm teal banner, no text","shape":"wide","model":{"provider":"codex","id":"codex"}})).unwrap();
+    let named = image(json!({
+        "prompt": "A calm teal banner, no text",
+        "shape": "wide",
+        "model": {
+            "provider": "codex",
+            "id": "codex"
+        }
+    })).unwrap();
     assert_eq!(named["name"], "A calm teal banner.png");
     let fixture_picture = |prompt| {
         json!({

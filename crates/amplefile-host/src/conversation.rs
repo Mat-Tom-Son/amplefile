@@ -262,9 +262,20 @@ fn request_ref(r: &Value, scope: Option<&str>) -> Value {
     } else {
         r["rootId"].clone()
     };
-    json!({"id":r["requestId"],"rootId":root,"kind":r["kind"],"state":r["state"],"depth":r["depth"],
-        "connectedFolderId":r["owner"]["connectedFolderId"],"connectedFolderName":r["owner"]["connectedFolderName"],"conversationId":r["owner"]["conversationId"],
-        "deadline":r["deadline"],"openQuestions":0,"children":count(&r["childRequestIds"]),"results":count(&r["results"])})
+    json!({
+        "id": r["requestId"],
+        "rootId": root,
+        "kind": r["kind"],
+        "state": r["state"],
+        "depth": r["depth"],
+        "connectedFolderId": r["owner"]["connectedFolderId"],
+        "connectedFolderName": r["owner"]["connectedFolderName"],
+        "conversationId": r["owner"]["conversationId"],
+        "deadline": r["deadline"],
+        "openQuestions": 0,
+        "children": count(&r["childRequestIds"]),
+        "results": count(&r["results"])
+    })
 }
 fn question_ref(q: &Value) -> Value {
     let mut answer = json!({});
@@ -294,7 +305,14 @@ fn question_ref(q: &Value) -> Value {
 fn waiting_ref(questions: &[&Value]) -> Option<Value> {
     let q = questions.iter().min_by_key(|q| q["askedAt"].as_str())?;
     Some(
-        json!({"questionId":q["questionId"],"requestId":q["requestId"],"respondent":q["respondent"],"question":q["text"],"askedAt":q["askedAt"],"expiresAt":q["expiresAt"]}),
+        json!({
+            "questionId": q["questionId"],
+            "requestId": q["requestId"],
+            "respondent": q["respondent"],
+            "question": q["text"],
+            "askedAt": q["askedAt"],
+            "expiresAt": q["expiresAt"]
+        }),
     )
 }
 fn question_pending(q: &Value) -> bool {
@@ -392,7 +410,19 @@ impl Server {
             Ok(row) => row,
             Err(e) if e.kind() == io::ErrorKind::NotFound && !result => {
                 return Ok(
-                    json!({"task":{"taskId":task,"state":"unknown","conversationId":null,"messageId":null,"error":null,"endedAt":null},"request":null,"waiting":null,"waitState":"settled"}),
+                    json!({
+                        "task": {
+                            "taskId": task,
+                            "state": "unknown",
+                            "conversationId": null,
+                            "messageId": null,
+                            "error": null,
+                            "endedAt": null
+                        },
+                        "request": null,
+                        "waiting": null,
+                        "waitState": "settled"
+                    }),
                 );
             }
             Err(e) => return Err(e),
@@ -432,7 +462,17 @@ impl Server {
                 .as_ref()
                 .map(|d| completed_envelope(d, task, &reply.content));
             return Ok(
-                json!({"conversationId":row["conversationId"],"task":{"taskId":task,"state":row["state"],"endedAt":row["endedAt"]},"message":message(&reply),"request":request,"result":envelope}),
+                json!({
+                    "conversationId": row["conversationId"],
+                    "task": {
+                        "taskId": task,
+                        "state": row["state"],
+                        "endedAt": row["endedAt"]
+                    },
+                    "message": message(&reply),
+                    "request": request,
+                    "result": envelope
+                }),
             );
         }
         Ok(
@@ -621,7 +661,19 @@ impl Server {
                 match self.by_task(scope, task.parse().map_err(|_| absent("Task"))?) {
                     Ok(r) => self.task_status(&r, scope)?,
                     Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                        json!({"task":{"taskId":task,"state":"unknown","conversationId":null,"messageId":null,"error":null,"endedAt":null},"request":null,"waiting":null,"waitState":"settled"})
+                        json!({
+                            "task": {
+                                "taskId": task,
+                                "state": "unknown",
+                                "conversationId": null,
+                                "messageId": null,
+                                "error": null,
+                                "endedAt": null
+                            },
+                            "request": null,
+                            "waiting": null,
+                            "waitState": "settled"
+                        })
                     }
                     Err(e) => return Err(e),
                 }
@@ -672,7 +724,17 @@ impl Server {
                     .ok_or_else(|| absent("Turn response"))?;
                 let envelope =
                     completed_envelope(&detail, &r.request.id.to_string(), &reply.content);
-                json!({"conversationId":r.request.chat_id,"task":{"taskId":r.request.id,"state":"succeeded","endedAt":r.ended_at_ms.and_then(timestamp)},"message":message(reply),"request":status["request"],"result":envelope})
+                json!({
+                    "conversationId": r.request.chat_id,
+                    "task": {
+                        "taskId": r.request.id,
+                        "state": "succeeded",
+                        "endedAt": r.ended_at_ms.and_then(timestamp)
+                    },
+                    "message": message(reply),
+                    "request": status["request"],
+                    "result": envelope
+                })
             }
             ConversationAct::Result {
                 selection: Selection::Chat(chat),
@@ -696,7 +758,13 @@ impl Server {
                 let running = self
                     .latest(scope, &chat)?
                     .is_some_and(|r| !r.status.is_terminal());
-                json!({"conversationId":chat,"state":if running{"running"}else{"idle"},"total":rows.len(),"lastAssistant":last,"messages":rows.iter().skip(rows.len().saturating_sub(limit)).map(message).collect::<Vec<_>>()})
+                json!({
+                    "conversationId": chat,
+                    "state": if running{"running"}else{"idle"},
+                    "total": rows.len(),
+                    "lastAssistant": last,
+                    "messages": rows.iter().skip(rows.len().saturating_sub(limit)).map(message).collect::<Vec<_>>()
+                })
             }
             ConversationAct::Ask {
                 task,
@@ -726,7 +794,12 @@ impl Server {
                             .ok_or_else(|| absent("Request"))?,
                     )
                     .into();
-                json!({"taskId":task,"redirectedToPerson":respondent=="parent" && asked["respondent"]=="person","question":question_ref(&asked),"request":request})
+                json!({
+                    "taskId": task,
+                    "redirectedToPerson": respondent=="parent" && asked["respondent"]=="person",
+                    "question": question_ref(&asked),
+                    "request": request
+                })
             }
             ConversationAct::Answer { question, answer } => {
                 let _fence = self
@@ -746,7 +819,11 @@ impl Server {
                             .ok_or_else(|| absent("Request"))?,
                     )
                     .into();
-                let mut result = json!({"question":question_ref(&asked),"continuation":turn.as_ref().map(sent),"request":request});
+                let mut result = json!({
+                    "question": question_ref(&asked),
+                    "continuation": turn.as_ref().map(sent),
+                    "request": request
+                });
                 if turn.is_none() {
                     result["queued"] = true.into();
                 }
@@ -923,7 +1000,14 @@ impl Server {
         }
         v["openQuestions"] = open_questions(&detail).into();
         v["turns"] = Value::Array(record["turns"].as_array().into_iter().flatten().map(|turn|
-            json!({"taskId":turn["taskId"],"role":turn["role"],"state":turn["state"],"acceptedAt":turn["acceptedAt"],"settledAt":turn["settledAt"],"error":turn["error"]})
+            json!({
+                "taskId": turn["taskId"],
+                "role": turn["role"],
+                "state": turn["state"],
+                "acceptedAt": turn["acceptedAt"],
+                "settledAt": turn["settledAt"],
+                "error": turn["error"]
+            })
         ).collect());
         v["jobs"] = record.get("jobs").cloned().unwrap_or_else(|| json!([]));
         v["questions"] = detail["questions"].clone();
@@ -958,15 +1042,20 @@ fn attachment_dispositions(attachments: &Value, actions: &Value) -> Value {
         if attachment["kind"] != "url" && let Some(target) = attachment.get("target") {
             if let Some(placed) = actions.iter().find(|action| matches_source(action, target)) {
                 return json!({
-                    "attachment":attachment,"status":"placed",
-                    "connectedFolderId":placed["connectedFolderId"],"connectedFolderName":placed["connectedFolderName"],
-                    "copied":placed.get("copied").cloned().unwrap_or_else(|| json!([])), "checkpointId":placed["checkpointId"]
+                    "attachment": attachment,
+                    "status": "placed",
+                    "connectedFolderId": placed["connectedFolderId"],
+                    "connectedFolderName": placed["connectedFolderName"],
+                    "copied": placed.get("copied").cloned().unwrap_or_else(|| json!([])),
+                    "checkpointId": placed["checkpointId"]
                 });
             }
             if let Some(registered) = actions.iter().find(|action| matches_folder(action, target)) {
                 return json!({
-                    "attachment":attachment,"status":"registered",
-                    "connectedFolderId":registered["connectedFolderId"],"connectedFolderName":registered["connectedFolderName"]
+                    "attachment": attachment,
+                    "status": "registered",
+                    "connectedFolderId": registered["connectedFolderId"],
+                    "connectedFolderName": registered["connectedFolderName"]
                 });
             }
         }

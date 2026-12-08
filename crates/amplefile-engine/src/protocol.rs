@@ -362,12 +362,27 @@ pub fn claude(
         json!(record.request.prompt)
     } else {
         let mut parts = vec![json!({"type":"text","text":record.request.prompt})];
-        parts.extend(pictures.iter().map(|p|json!({"type":"image","source":{"type":"base64","media_type":p.media,"data":p.data}})));
+        parts.extend(pictures.iter().map(|p|json!({
+            "type": "image",
+            "source": {
+                "type": "base64",
+                "media_type": p.media,
+                "data": p.data
+            }
+        })));
         json!(parts)
     };
     wire.set_cancel(json!({"type":"control_request","request_id":"amplefile-stop","request":{"subtype":"interrupt"}}));
     let prompt_id = record.request.id.to_string();
-    wire.send(json!({"type":"user","uuid":prompt_id,"message":{"role":"user","content":content},"parent_tool_use_id":null}))?;
+    wire.send(json!({
+        "type": "user",
+        "uuid": prompt_id,
+        "message": {
+            "role": "user",
+            "content": content
+        },
+        "parent_tool_use_id": null
+    }))?;
     let mut children=vec![];
     let mut steerable = false;
     let mut session = record.session_id.clone();
@@ -568,7 +583,14 @@ pub fn claude(
 }
 
 pub fn acp_init(wire: &mut Wire) -> io::Result<Value> {
-    let info=wire.call("initialize",json!({"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"amplefile","version":env!("CARGO_PKG_VERSION")}}))?;
+    let info=wire.call("initialize",json!({
+        "protocolVersion": 1,
+        "clientCapabilities": {},
+        "clientInfo": {
+            "name": "amplefile",
+            "version": env!("CARGO_PKG_VERSION")
+        }
+    }))?;
     if info["protocolVersion"] != 1 {
         return Err(io::Error::other(
             "The agent does not support ACP version 1.",

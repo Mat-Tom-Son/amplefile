@@ -107,7 +107,22 @@ impl ArchiveReview {
             .ok_or_else(|| invalid("Choose an archive."))?
             .join(&self.name);
         Ok(Some(
-            json!({"path":null,"mode":"extract","written":[],"restorePoints":[],"merged":[],"replaced":[],"skipped":[{"path":skipped,"reason":"chosen"}],"cancelled":false,"partial":false}),
+            json!({
+                "path": null,
+                "mode": "extract",
+                "written": [],
+                "restorePoints": [],
+                "merged": [],
+                "replaced": [],
+                "skipped": [
+                    {
+                        "path": skipped,
+                        "reason": "chosen"
+                    }
+                ],
+                "cancelled": false,
+                "partial": false
+            }),
         ))
     }
 }

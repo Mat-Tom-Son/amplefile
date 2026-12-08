@@ -457,7 +457,12 @@ fn read(command: &'static str, root: &Path, scope: OptionalScope) -> io::Result<
     let active = explicit.or_else(|| reg.context(&cwd));
     let data = match command {
         "context" => {
-            json!({"cwd":cwd,"connectedFolder":active.map(|f|summary(&reg,f,true,false)).transpose()?,"selectedPath":null,"activeSurface":null})
+            json!({
+                "cwd": cwd,
+                "connectedFolder": active.map(|f|summary(&reg,f,true,false)).transpose()?,
+                "selectedPath": null,
+                "activeSurface": null
+            })
         }
         "tasks.list" => {
             let tasks = match active {
@@ -520,7 +525,12 @@ fn execute(cli: Action) -> io::Result<Output> {
             let help = help::text(&topic);
             Ok(Output::read(
                 "help",
-                json!({"product":"AmpleFile","protocolVersion":1,"topic":(!topic.is_empty()).then(||topic.join(" ")),"text":help}),
+                json!({
+                    "product": "AmpleFile",
+                    "protocolVersion": 1,
+                    "topic": (!topic.is_empty()).then(||topic.join(" ")),
+                    "text": help
+                }),
             ))
         }
         Action::Skill => Ok(Output::read(

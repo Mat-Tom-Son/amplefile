@@ -1070,8 +1070,13 @@ impl Server {
         let mut tasks = Vec::new();
         for task in self.engine.list(None)? {
             if task.connected_folder_id.as_ref() == Some(&folder.id) && !task.status.is_terminal() {
-                tasks.push(serde_json::json!({"id":task.request.id,"label":if task.compaction {"Chat compaction"} else {"Worker turn"},
-                    "status":"running","connectedFolderId":folder.id,"updatedAt":conversation::timestamp(task.started_at_ms)}));
+                tasks.push(serde_json::json!({
+                    "id": task.request.id,
+                    "label": if task.compaction {"Chat compaction"} else {"Worker turn"},
+                    "status": "running",
+                    "connectedFolderId": folder.id,
+                    "updatedAt": conversation::timestamp(task.started_at_ms)
+                }));
             }
         }
         Ok(tasks)

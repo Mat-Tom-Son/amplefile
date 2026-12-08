@@ -194,7 +194,11 @@ impl Server {
                     Ok(choice) => json!({"provider":choice.id,"id":choice.model}),
                     Err(_) => Value::Null,
                 };
-                let available_models=catalog.iter().filter(|row|row.ready()).flat_map(|row|row.models.iter().map(|model|json!({"provider":row.status.harness,"id":model.id,"name":model.name}))).collect::<Vec<_>>();
+                let available_models=catalog.iter().filter(|row|row.ready()).flat_map(|row|row.models.iter().map(|model|json!({
+                    "provider": row.status.harness,
+                    "id": model.id,
+                    "name": model.name
+                }))).collect::<Vec<_>>();
                 let instructions = amplefile_core::worker_instructions(&self.root, &f.id)?;
                 json!({"model":model,"availableModels":available_models,"instructions":instructions})
             }

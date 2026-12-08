@@ -98,7 +98,12 @@ impl Server {
         };
         let end = offset.saturating_add(limit).min(items.len());
         Ok(
-            json!({field:&items[offset..end],"total":items.len(),"sourceVersion":version,"nextCursor":(end<items.len()).then(||tag(end))}),
+            json!({
+                field: &items[offset..end],
+                "total": items.len(),
+                "sourceVersion": version,
+                "nextCursor": (end < items.len()).then(|| tag(end))
+            }),
         )
     }
     pub(crate) fn history(
@@ -152,10 +157,16 @@ impl Server {
                 self.automations
                     .note_placed_files(Some(&f.id), parent, &paths);
                 Ok(
-                    json!({"restored":r.restored,"checkpointId":r.checkpoint_id,"safetyCheckpointId":r.safety_checkpoint_id,
-                    "restoredFileCount":r.restored_files.len(),"deletedFileCount":r.deleted_files.len(),
-                    "movedEntryCount":r.moved_entries.len(),"unchangedFileCount":r.unchanged_files,
-                    "skippedLargeFileCount":r.skipped_large_files.len()}),
+                    json!({
+                        "restored": r.restored,
+                        "checkpointId": r.checkpoint_id,
+                        "safetyCheckpointId": r.safety_checkpoint_id,
+                        "restoredFileCount": r.restored_files.len(),
+                        "deletedFileCount": r.deleted_files.len(),
+                        "movedEntryCount": r.moved_entries.len(),
+                        "unchangedFileCount": r.unchanged_files,
+                        "skippedLargeFileCount": r.skipped_large_files.len()
+                    }),
                 )
             }
             HistoryAct::List(page) => {

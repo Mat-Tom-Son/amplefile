@@ -364,7 +364,24 @@ fn keep_in_recently_deleted(
     let payload = ensure_dir_at(&dir, "payload")?;
     let restore_by =
         (now + chrono::Duration::days(days as i64)).to_rfc3339_opts(SecondsFormat::Millis, true);
-    let mut manifest = json!({"version":1,"id":id,"kind":src.kind,"reason":"files.delete","connectedFolderId":owner.id,"connectedFolderName":owner.name,"originalPath":src.path,"sizeBytes":0,"deletedAt":now.to_rfc3339_opts(SecondsFormat::Millis,true),"restoreBy":restore_by,"receiptId":receipt,"payload":{"kind":"tree","name":src.name},"complete":false});
+    let mut manifest = json!({
+        "version": 1,
+        "id": id,
+        "kind": src.kind,
+        "reason": "files.delete",
+        "connectedFolderId": owner.id,
+        "connectedFolderName": owner.name,
+        "originalPath": src.path,
+        "sizeBytes": 0,
+        "deletedAt": now.to_rfc3339_opts(SecondsFormat::Millis,true),
+        "restoreBy": restore_by,
+        "receiptId": receipt,
+        "payload": {
+            "kind": "tree",
+            "name": src.name
+        },
+        "complete": false
+    });
     if let Some(title) = src.chat_title {
         manifest["reason"] = json!(if owner.id == AGENT_SCOPE {
             "agent.chat.delete"
@@ -893,7 +910,15 @@ pub fn restore_recently_deleted(state: &Path, id: &str) -> io::Result<RestoredEn
         let retained = restore_chat_payload(&entries, id, &initial, || chat_directory(&scope))?;
         return Ok(RestoredEntry {
             entry: view(&initial, &registry),
-            restored: json!({"kind":"chat","conversationId":deleted_chat_id(&initial),"connectedFolder":{"id":folder.id,"name":folder.name},"recoveryRetained":retained}),
+            restored: json!({
+                "kind": "chat",
+                "conversationId": deleted_chat_id(&initial),
+                "connectedFolder": {
+                    "id": folder.id,
+                    "name": folder.name
+                },
+                "recoveryRetained": retained
+            }),
         });
     }
     let dir = child_dir(&entries, id)?;
@@ -988,7 +1013,18 @@ pub fn restore_recently_deleted(state: &Path, id: &str) -> io::Result<RestoredEn
     if !transfer.original_removed {
         return Ok(RestoredEntry {
             entry: view(&m, &registry),
-            restored: json!({"kind":m["kind"],"connectedFolder":{"id":folder.id,"name":folder.name},"path":final_path,"safetyCheckpointId":id_cp,"recoveryRetained":true,"partlyRemoved":transfer.partly_removed,"note":transfer.note}),
+            restored: json!({
+                "kind": m["kind"],
+                "connectedFolder": {
+                    "id": folder.id,
+                    "name": folder.name
+                },
+                "path": final_path,
+                "safetyCheckpointId": id_cp,
+                "recoveryRetained": true,
+                "partlyRemoved": transfer.partly_removed,
+                "note": transfer.note
+            }),
         });
     }
     fs::fsync(&parent)?;
@@ -999,7 +1035,16 @@ pub fn restore_recently_deleted(state: &Path, id: &str) -> io::Result<RestoredEn
     fs::fsync(&entries)?;
     Ok(RestoredEntry {
         entry: view(&m, &registry),
-        restored: json!({"kind":m["kind"],"connectedFolder":{"id":folder.id,"name":folder.name},"path":final_path,"renamed":chosen!=name,"safetyCheckpointId":id_cp}),
+        restored: json!({
+            "kind": m["kind"],
+            "connectedFolder": {
+                "id": folder.id,
+                "name": folder.name
+            },
+            "path": final_path,
+            "renamed": chosen!=name,
+            "safetyCheckpointId": id_cp
+        }),
     })
 }
 

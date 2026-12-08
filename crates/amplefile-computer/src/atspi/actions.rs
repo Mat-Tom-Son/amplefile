@@ -10,7 +10,14 @@ fn preflight(message: &str) -> ProtocolError {
     ProtocolError::new(message, ErrorCode::InvalidRequest)
 }
 fn result(outcome: &str, value: Option<&str>) -> Value {
-    let mut result = json!({"outcome":outcome,"performed":{"grounding":"description","delivery":"ax","deltaSource":"snapshot"}});
+    let mut result = json!({
+        "outcome": outcome,
+        "performed": {
+            "grounding": "description",
+            "delivery": "ax",
+            "deltaSource": "snapshot"
+        }
+    });
     if let Some(value) = value {
         result["evidence"] = json!({"value":value});
     }

@@ -727,7 +727,16 @@ impl crate::Engine {
                 duration_ms: None,
             })
         })?;
-        let mut result = json!({"imageId":image.id,"file":file,"name":image.name,"path":image.path,"mimeType":image.mime_type,"width":image.width,"height":image.height,"model":model_info});
+        let mut result = json!({
+            "imageId": image.id,
+            "file": file,
+            "name": image.name,
+            "path": image.path,
+            "mimeType": image.mime_type,
+            "width": image.width,
+            "height": image.height,
+            "model": model_info
+        });
         if direct && !references.is_empty() {
             result["referencesUnused"] = json!(true);
         }

@@ -179,7 +179,12 @@ mod tests {
     use super::*;
     #[test]
     fn values_are_literal_and_the_receipt_contains_each_name_once() {
-        let cause = json!({"kind":"files-changed","changedPaths":["{{trigger.summary}}","control\u{202e}"],"changedCount":2,"connectedFolderId":"folder"});
+        let cause = json!({
+            "kind": "files-changed",
+            "changedPaths": ["{{trigger.summary}}","control\u{202e}"],
+            "changedCount": 2,
+            "connectedFolderId": "folder"
+        });
         let (message, values) = resolve(
             "{{trigger.changedFiles}}; {{trigger.summary}}; {{trigger.changedFiles}}",
             &json!({}),

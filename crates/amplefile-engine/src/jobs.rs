@@ -382,7 +382,38 @@ impl Jobs {
                 .collect::<String>(),
             &suffix[..8]
         );
-        let mut r = json!({"schema":"amplefile.job.v1","jobId":id,"taskId":task,"requestId":source.record.request_id,"conversationId":source.record.request.chat_id,"name":name,"command":command,"cwd":cwd,"surface":"cli","state":"accepted","createdAt":at,"updatedAt":at,"startedAt":null,"endedAt":null,"settledAt":null,"pid":null,"processStartedAt":null,"timeoutSeconds":timeout,"exitCode":null,"signal":null,"stoppedBy":null,"error":null,"output":{"bytes":0,"lines":0,"droppedBytes":0,"droppedLines":0},"history":null,"delivery":null});
+        let mut r = json!({
+            "schema": "amplefile.job.v1",
+            "jobId": id,
+            "taskId": task,
+            "requestId": source.record.request_id,
+            "conversationId": source.record.request.chat_id,
+            "name": name,
+            "command": command,
+            "cwd": cwd,
+            "surface": "cli",
+            "state": "accepted",
+            "createdAt": at,
+            "updatedAt": at,
+            "startedAt": null,
+            "endedAt": null,
+            "settledAt": null,
+            "pid": null,
+            "processStartedAt": null,
+            "timeoutSeconds": timeout,
+            "exitCode": null,
+            "signal": null,
+            "stoppedBy": null,
+            "error": null,
+            "output": {
+                "bytes": 0,
+                "lines": 0,
+                "droppedBytes": 0,
+                "droppedLines": 0
+            },
+            "history": null,
+            "delivery": null
+        });
         if let Some(owner) = owner {
             r["connectedFolderId"] = json!(owner);
         }
@@ -543,7 +574,13 @@ impl Jobs {
                 &snap.checkpoint.checkpoint_id,
             )?;
             Ok(
-                json!({"status":"captured","checkpointId":snap.checkpoint.checkpoint_id,"fileCount":snap.checkpoint.file_count,"skippedFileCount":skipped.values().sum::<usize>(),"skippedByReason":skipped}),
+                json!({
+                    "status": "captured",
+                    "checkpointId": snap.checkpoint.checkpoint_id,
+                    "fileCount": snap.checkpoint.file_count,
+                    "skippedFileCount": skipped.values().sum::<usize>(),
+                    "skippedByReason": skipped
+                }),
             )
         })();
         result.unwrap_or_else(|err| json!({"status":"unavailable","reason":err.to_string()}))
