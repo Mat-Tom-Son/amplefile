@@ -122,28 +122,41 @@ def main():
         from gi.repository import Atspi, GLib
 
         agent_controls = False
+        agent_pid = None
 
-        def find_accessible(label, actionable=False, role=None, scope=None):
-            try:
-                todo = [Atspi.get_desktop(0) if scope is None else scope]
-                visited = 0
-                while todo and visited < 1000:
-                    node = todo.pop()
-                    visited += 1
-                    if (node.get_name() == label
-                            and (role is None or node.get_role() == role)
-                            and (not actionable or node.get_action_iface() is not None)):
-                        return node
+        def accessibility_nodes(scope=None):
+            root = Atspi.get_desktop(0) if scope is None else scope
+            root.clear_cache()
+            todo = [root]
+            visited = 0
+            while todo and visited < 1000:
+                node = todo.pop()
+                visited += 1
+                try:
+                    if node.get_role() == Atspi.Role.APPLICATION:
+                        node.clear_cache()
+                    yield node
                     todo.extend(child for i in range(node.get_child_count())
                                 if (child := node.get_child_at_index(i)) is not None)
-            except GLib.Error:
-                return None
+                except GLib.Error:
+                    continue
+
+        def find_accessible(label, actionable=False, role=None, scope=None, pid=None):
+            for node in accessibility_nodes(scope):
+                try:
+                    if (node.get_name() == label
+                            and (role is None or node.get_role() == role)
+                            and (pid is None or node.get_process_id() == pid)
+                            and (not actionable or node.get_action_iface() is not None)):
+                        return node
+                except GLib.Error:
+                    continue
             return None
 
         def find_control(label, actionable=False, role=None):
             scope = None
             if agent_controls:
-                scope = find_accessible("AmpleFile Agent", role=Atspi.Role.FRAME)
+                scope = find_accessible("AmpleFile Agent", role=Atspi.Role.FRAME, pid=agent_pid)
                 if scope is None:
                     return None
             return find_accessible(label, actionable, role=role, scope=scope)
@@ -305,6 +318,7 @@ def main():
             until(lambda: not agent_window(), "Ctrl+J closing the Agent opened from View")
             checks["viewMenuToggleFirst"] = True
         agent_controls = True
+        agent_pid = child.pid
         window = show(main_window)
         x11.focus(window)
         time.sleep(.5)
@@ -599,6 +613,7 @@ def main():
             with (scratch / "retry.log").open("w") as log:
                 retry_process = subprocess.Popen([retry_desktop, "--agent"], env=retry_env,
                                                  stdout=log, stderr=log, start_new_session=True)
+            agent_pid = retry_process.pid
             window = until(agent_window, "the Agent launched with its Engine absent")
             x11.focus(window)
             accessible("Try Again")
@@ -650,9 +665,24 @@ def main():
             with (scratch / "retry.log").open("a") as log:
                 retry_process = subprocess.Popen([retry_desktop, "--agent"], env=retry_env,
                                                  stdout=log, stderr=log, start_new_session=True)
+            agent_pid = retry_process.pid
             window = until(agent_window, "the popover-only session reopening")
             x11.focus(window)
-            accessible("The first reply is finished.", role=Atspi.Role.PARAGRAPH)
+            try:
+                accessible("Message the AmpleFile Agent", role=Atspi.Role.ENTRY)
+                accessible("The first reply is finished.", role=Atspi.Role.PARAGRAPH)
+            except AssertionError:
+                capture(window, "popover-only-reopened")
+                frame = find_accessible("AmpleFile Agent", role=Atspi.Role.FRAME, pid=agent_pid)
+                if frame is not None:
+                    nodes = []
+                    for node in accessibility_nodes(frame):
+                        try:
+                            nodes.append((node.get_role_name(), node.get_name()))
+                        except GLib.Error:
+                            continue
+                    (output / "native-popover-only-accessibility.json").write_text(json.dumps(nodes, indent=2))
+                raise
             accessible("Remove Attachment fixture.txt")
             checks["pendingReferenceResumes"] = True
             assert text_value("Message the AmpleFile Agent") == ""
