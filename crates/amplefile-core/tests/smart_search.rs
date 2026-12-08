@@ -1062,3 +1062,44 @@ fn agent_index_tracks_chat_changes_and_excludes_the_live_request_before_ranking(
     assert!(search(None)?.hits.is_empty());
     Ok(())
 }
+
+#[test]
+fn recall_reports_the_actual_files_bound_in_the_index_walk() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let state = temp.path().join("state");
+    let root = temp.path().join("Workshop");
+    fs::create_dir(&root)?;
+    let folder = Registry::connect(&state, &root)?;
+    let source = root.join("seed.txt");
+    let incoming = temp.path().join("incoming");
+    fs::create_dir(&incoming)?;
+    fs::write(&source, b"common index fixture")?;
+    for number in 0..50_000 {
+        fs::hard_link(&source, incoming.join(format!("{number}.txt")))?;
+    }
+    set_smart_search_enabled(&state, &folder, true)?;
+    assert_eq!(refresh_smart_search(&state, &folder)?.files, Some(1));
+
+    // Model a previously indexed tree using the live entry's recorded identity.
+    // The test exercises the complete 50,001-file walk without 50,000 fsyncs
+    // for duplicate content that the normal second pass already has.
+    let folder_state = fs::read_dir(state.join("state/connected-folders"))?
+        .next()
+        .expect("Connected Folder state")?
+        .path();
+    let index = rusqlite::Connection::open(folder_state.join("index/index.sqlite"))
+        .map_err(io::Error::other)?;
+    index.execute_batch(
+        "WITH RECURSIVE paths(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM paths WHERE i < 49999)
+         INSERT INTO files(path,size,mtime_ms,identity,sha256,status,indexed_at,reader_version)
+         SELECT 'incoming/' || i || '.txt',size,mtime_ms,identity,sha256,status,indexed_at,reader_version
+         FROM paths JOIN files ON files.path='seed.txt';",
+    ).map_err(io::Error::other)?;
+    drop(index);
+    fs::rename(&incoming, root.join("incoming"))?;
+    refresh_smart_search(&state, &folder)?;
+    let result = smart_search(&state, &folder, "fixture", 1)?;
+    assert_eq!(result.coverage["walk"]["stoppedBy"], "files");
+    assert_eq!(result.coverage["walk"]["complete"], false);
+    Ok(())
+}

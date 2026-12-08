@@ -247,6 +247,7 @@ struct Sync<'a, 's> {
     files: usize,
     observed: Vec<ObservedFile>,
     complete: bool,
+    walk_stopped_by: Option<&'static str>,
     chats_complete: bool,
     pictures: bool,
 }
@@ -313,10 +314,6 @@ impl Sync<'_, '_> {
         }
         for entry in fs::Dir::read_from(dir)? {
             self.check_running()?;
-            if self.visited >= MAX_WALK || self.files >= 50_000 {
-                self.complete = false;
-                break;
-            }
             let entry = entry?;
             let Ok(name) = entry.file_name().to_str() else {
                 self.complete = false;
@@ -324,6 +321,14 @@ impl Sync<'_, '_> {
             };
             if matches!(name, "." | "..") {
                 continue;
+            }
+            if matches!(self.walk_stopped_by, Some("files" | "entries")) {
+                break;
+            }
+            if self.visited >= MAX_WALK {
+                self.complete = false;
+                self.walk_stopped_by = Some("entries");
+                break;
             }
             self.visited += 1;
             let path = rel.join(name);
@@ -343,7 +348,15 @@ impl Sync<'_, '_> {
                         self.walk(&child, &path, git, depth + 1)?
                     }
                 }
-                DiskType::Directory => self.complete = false,
+                DiskType::Directory => {
+                    self.complete = false;
+                    self.walk_stopped_by.get_or_insert("depth");
+                }
+                DiskType::RegularFile if self.files >= 50_000 => {
+                    self.complete = false;
+                    self.walk_stopped_by = Some("files");
+                    break;
+                }
                 DiskType::RegularFile => {
                     self.files += 1;
                     let name_in_index = path_text(&path)?;
@@ -963,6 +976,7 @@ fn run_pass(
         files: 0,
         observed: Vec::new(),
         complete: true,
+        walk_stopped_by: None,
         chats_complete: true,
     };
     sync.commit()?;
@@ -978,7 +992,7 @@ fn run_pass(
     sync.collect_unreferenced()?;
     let walk = json!({
         "complete": sync.complete,
-        "stoppedBy": if sync.complete{None}else{Some("bound-or-unreadable")},
+        "stoppedBy": sync.walk_stopped_by,
         "excluded": {}
     });
     for (key, value) in [
