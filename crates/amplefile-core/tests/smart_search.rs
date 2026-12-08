@@ -925,3 +925,139 @@ fn released_ignore_rules_control_live_and_ranked_results_up_to_the_500_rule_limi
     assert_eq!(paths, ["a1.txt", "last.txt"]);
     Ok(())
 }
+
+#[test]
+fn agent_index_tracks_chat_changes_and_excludes_the_live_request_before_ranking() -> io::Result<()>
+{
+    use amplefile_core::{
+        ChatExclusion, SmartSearchService, append_agent_chat_message, delete_agent_chat,
+        smart_search_agent_chats,
+    };
+    use std::time::{Duration, Instant};
+
+    let temp = tempfile::tempdir()?;
+    let state = temp.path().join("state");
+    fs::create_dir(&state)?;
+    let indexer = SmartSearchService::start_with_power(&state, || false)?;
+    let add = |chat, id: &str, text: &str, after| {
+        append_agent_chat_message(
+            &state,
+            chat,
+            &ChatMessage::turn(
+                id.into(),
+                "user",
+                text.into(),
+                if after {
+                    1_800_000_000_000
+                } else {
+                    1_700_000_000_000
+                },
+            ),
+        )
+    };
+    add(
+        "Earlier",
+        "archived",
+        "The iridescent kingfisher appeared",
+        false,
+    )?;
+    add(
+        "Current",
+        "past",
+        "An iridescent dragonfly flew overhead",
+        false,
+    )?;
+    add(
+        "Current",
+        "current",
+        "Is an iridescent moth nocturnal?",
+        true,
+    )?;
+    let worker = temp.path().join("Studio");
+    fs::create_dir(&worker)?;
+    let folder = Registry::connect(&state, &worker)?;
+    set_smart_search_enabled(&state, &folder, true)?;
+    append_chat_message_pinned(
+        &worker,
+        &folder.id,
+        "worker-chat",
+        &ChatMessage::turn(
+            "worker".into(),
+            "user",
+            "Iridescent starlings".into(),
+            1_700_000_000_000,
+        ),
+    )?;
+
+    let deadline = Instant::now() + Duration::from_secs(12);
+    loop {
+        let results = smart_search_agent_chats(&state, "iridescent", 10, None)?;
+        if results.coverage["chatMessages"] == 3 {
+            assert_eq!(results.hits.len(), 3);
+            assert!(
+                results
+                    .hits
+                    .iter()
+                    .any(|h| h.message_id.as_deref() == Some("archived"))
+            );
+            assert!(
+                results
+                    .hits
+                    .iter()
+                    .all(|h| h.conversation_id.as_deref() != Some("worker-chat"))
+            );
+            break;
+        }
+        assert!(Instant::now() < deadline, "{results:?}");
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    let search = |from| {
+        smart_search_agent_chats(
+            &state,
+            "iridescent",
+            10,
+            Some(ChatExclusion {
+                conversation_id: "Current",
+                from,
+            }),
+        )
+    };
+    assert_eq!(
+        search(None)?.hits[0].message_id.as_deref(),
+        Some("archived")
+    );
+    let hits = search(Some("2027-01-15T08:00:00.000Z"))?.hits;
+    assert_eq!(hits.len(), 2);
+    assert!(
+        !hits
+            .iter()
+            .any(|hit| hit.message_id.as_deref() == Some("current"))
+    );
+
+    delete_agent_chat(&state, "Earlier", "agent-index-journey")?;
+    add(
+        "Follow-up",
+        "new",
+        "An iridescent shell was recovered",
+        true,
+    )?;
+    let deadline = Instant::now() + Duration::from_secs(12);
+    loop {
+        let hits = search(None)?.hits;
+        if hits.iter().any(|h| h.message_id.as_deref() == Some("new")) {
+            assert_eq!(hits.len(), 1);
+            break;
+        }
+        assert!(Instant::now() < deadline, "{hits:?}");
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    indexer.shutdown();
+    amplefile_core::set_smart_search_master(&state, false)?;
+    assert!(
+        !state
+            .join("state/amplefile-agent/index/index.sqlite")
+            .exists()
+    );
+    assert!(search(None)?.hits.is_empty());
+    Ok(())
+}

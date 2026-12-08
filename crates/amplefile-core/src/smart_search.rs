@@ -11,8 +11,9 @@ mod reader;
 #[path = "semantic.rs"]
 mod semantic;
 pub use rank::{
-    AcrossRecallResult, RecallGroup, RecallHit, RecallOptions, RecallResult, order_across_hits,
-    related_files, smart_search, smart_search_everywhere, smart_search_scoped,
+    AcrossRecallResult, ChatExclusion, RecallGroup, RecallHit, RecallOptions, RecallResult,
+    order_across_hits, related_files, smart_search, smart_search_agent_chats,
+    smart_search_everywhere, smart_search_scoped,
 };
 #[path = "search_settings.rs"]
 mod settings;
@@ -61,10 +62,33 @@ fn preferences(root: &OwnedFd) -> io::Result<serde_json::Map<String, Value>> {
     }
     Ok(Default::default())
 }
+const AGENT_INDEX_SCOPE: &str = "amplefile-agent";
+
+fn agent_index_scope(state: &Path, write: bool) -> io::Result<Option<Scope>> {
+    let profile = root_dir(state)?;
+    let Some(root) = optional(child_dir(&profile, "management"))? else {
+        return Ok(None);
+    };
+    let open = if write { ensure_dir_at } else { child_dir };
+    let folder_state = optional((|| open(&open(&profile, "state")?, AGENT_INDEX_SCOPE))())?;
+    Ok(Some(Scope {
+        _state_lease: Some(profile),
+        root,
+        nested: Vec::new(),
+        nested_ids: HashSet::new(),
+        id: AGENT_INDEX_SCOPE.into(),
+        path: state.join("management"),
+        folder_state,
+        agent_chats: true,
+    }))
+}
 fn mode(scope: &Scope) -> io::Result<String> {
     let root = scope.state_lease()?;
     if !settings::enabled_at(root)? {
         return Ok("off".into());
+    }
+    if scope.agent_chats {
+        return Ok("on".into());
     }
     let rows = preferences(root)?;
     Ok(rows
@@ -144,11 +168,13 @@ fn open_db(scope: &Scope, state: &Path, write: bool) -> io::Result<Option<Connec
     else {
         return Ok(None);
     };
-    let path = state
-        .canonicalize()?
-        .join("state/connected-folders")
-        .join(state_key(&scope.path))
-        .join("index");
+    let state = state.canonicalize()?.join("state");
+    let path = if scope.agent_chats {
+        state.join(AGENT_INDEX_SCOPE)
+    } else {
+        state.join("connected-folders").join(state_key(&scope.path))
+    }
+    .join("index");
     let dm = std::fs::symlink_metadata(&path)?;
     let held = fs::fstat(&dir)?;
     if dm.dev() != crate::portable::device(&held) || dm.ino() != held.st_ino {
@@ -249,9 +275,10 @@ fn status(scope: &Scope, state: &Path) -> io::Result<SmartSearchStatus> {
     let indexing_now = mode == "on" && refresh_in_progress(scope)?;
     let mut result = SmartSearchStatus {
         master_enabled: settings::enabled_at(scope.state_lease()?)?,
-        pictures: preferences(scope.state_lease()?)?
-            .get(&scope.id)
-            .is_none_or(|v| v["pictures"] != false),
+        pictures: !scope.agent_chats
+            && preferences(scope.state_lease()?)?
+                .get(&scope.id)
+                .is_none_or(|v| v["pictures"] != false),
         indexing_now,
         progress: (mode == "on")
             .then(|| progress::read(scope, indexing_now))

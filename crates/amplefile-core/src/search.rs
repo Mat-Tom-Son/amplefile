@@ -456,6 +456,7 @@ pub fn search_standard_folder(
         nested,
         nested_ids,
         folder_state: None,
+        agent_chats: false,
         id: "standard-folder".into(),
     };
     run_search(scope, query, options, Some(&owners), true, false)

@@ -665,10 +665,14 @@ impl Sync<'_, '_> {
         Ok(())
     }
     fn chats(&mut self) -> io::Result<()> {
-        let root = child_dir(&self.policy.scope.root, ".amplefile")?;
         let meta = self.policy.scope.path.join(".amplefile");
-        (self.monitor)(&meta);
-        if let Some(logs) = optional(child_dir(&root, "conversations"))? {
+        let root = optional(child_dir(&self.policy.scope.root, ".amplefile"))?;
+        if root.is_some() {
+            (self.monitor)(&meta);
+        }
+        if let Some(root) = root
+            && let Some(logs) = optional(child_dir(&root, "conversations"))?
+        {
             (self.monitor)(&meta.join("conversations"));
             for entry in fs::Dir::read_from(&logs)? {
                 self.check_running()?;
@@ -834,7 +838,28 @@ pub(super) fn refresh_watching(
     cancelled: &dyn Fn() -> bool,
 ) -> io::Result<(SmartSearchStatus, bool)> {
     let scope = Scope::new(state, folder, true)?;
-    if mode(&scope)? != "on" {
+    refresh_scope(state, &scope, monitor, cancelled)
+}
+
+pub(super) fn refresh_agent_watching(
+    state: &Path,
+    monitor: &mut dyn FnMut(&Path),
+    cancelled: &dyn Fn() -> bool,
+) -> io::Result<bool> {
+    let Some(scope) = agent_index_scope(state, true)? else {
+        return Ok(false);
+    };
+    monitor(&scope.path);
+    refresh_scope(state, &scope, monitor, cancelled).map(|(_, more)| more)
+}
+
+fn refresh_scope(
+    state: &Path,
+    scope: &Scope,
+    monitor: &mut dyn FnMut(&Path),
+    cancelled: &dyn Fn() -> bool,
+) -> io::Result<(SmartSearchStatus, bool)> {
+    if mode(scope)? != "on" {
         return Err(invalid(
             "Enable Smart Search before indexing this Connected Folder.",
         ));
@@ -860,23 +885,23 @@ pub(super) fn refresh_watching(
             Err(e) => return Err(e.into()),
         }
     }
-    if mode(&scope)? != "on" {
+    if mode(scope)? != "on" {
         return Err(invalid("Smart Search is paused."));
     }
     let mut progress = progress::Pass::start(record);
-    let result = run_pass(&scope, state, monitor, cancelled, &mut progress);
+    let result = run_pass(scope, state, monitor, cancelled, &mut progress);
     if result
         .as_ref()
         .is_err_and(|error| error.kind() != io::ErrorKind::Interrupted)
         && !cancelled()
-        && mode(&scope).is_ok_and(|mode| mode == "on")
+        && mode(scope).is_ok_and(|mode| mode == "on")
     {
         progress.fail();
     }
     drop(progress);
     drop(lock);
     let more = result?;
-    Ok((status(&scope, state)?, more))
+    Ok((status(scope, state)?, more))
 }
 
 fn run_pass(
@@ -889,9 +914,10 @@ fn run_pass(
     let db = open_db(scope, state, true)?.ok_or_else(|| invalid("Missing Smart Search index."))?;
     db.execute_batch("CREATE TEMP TABLE seen_files(path TEXT PRIMARY KEY); CREATE TEMP TABLE seen_chats(id TEXT PRIMARY KEY);").map_err(sql)?;
     let tx = Transaction::new_unchecked(&db, TransactionBehavior::Immediate).map_err(sql)?;
-    let pictures = preferences(scope.state_lease()?)?
-        .get(&scope.id)
-        .is_none_or(|v| v["pictures"] != false);
+    let pictures = !scope.agent_chats
+        && preferences(scope.state_lease()?)?
+            .get(&scope.id)
+            .is_none_or(|v| v["pictures"] != false);
     let picture_reading = if pictures { "yes" } else { "no" };
     let previous = tx
         .query_row(
@@ -940,9 +966,11 @@ fn run_pass(
         chats_complete: true,
     };
     sync.commit()?;
-    sync.walk(&scope.root, Path::new(""), &mut Vec::new(), 0)?;
-    let reading = sync.compare_files()?;
-    sync.read_files(reading, progress)?;
+    if !scope.agent_chats {
+        sync.walk(&scope.root, Path::new(""), &mut Vec::new(), 0)?;
+        let reading = sync.compare_files()?;
+        sync.read_files(reading, progress)?;
+    }
     sync.start_slice()?;
     progress.phase(IndexPhase::ReadingChats, None);
     sync.chats()?;

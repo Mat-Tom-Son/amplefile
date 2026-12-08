@@ -244,6 +244,7 @@ struct Scope {
     id: String,
     path: PathBuf,
     folder_state: Option<OwnedFd>,
+    agent_chats: bool,
 }
 impl Scope {
     fn new(state: &Path, folder: &ConnectedFolder, write: bool) -> io::Result<Self> {
@@ -299,6 +300,7 @@ impl Scope {
             id: folder.id.clone(),
             path: folder.root.clone(),
             folder_state,
+            agent_chats: false,
         })
     }
     fn contains(&self, path: &Path) -> io::Result<()> {
@@ -321,9 +323,15 @@ impl Scope {
         let current = crate::portable::root_dir_no_link(&self.path)?;
         let a = fs::fstat(&self.root)?;
         let b = fs::fstat(&current)?;
-        if a.st_dev != b.st_dev
-            || a.st_ino != b.st_ino
-            || identity_from(json_at(
+        if (a.st_dev, a.st_ino) != (b.st_dev, b.st_ino) {
+            return Err(invalid(if self.agent_chats {
+                "The AmpleFile Agent Chat directory changed during indexing."
+            } else {
+                "The Connected Folder changed during this operation."
+            }));
+        }
+        if !self.agent_chats
+            && identity_from(json_at(
                 &child_dir(&current, ".amplefile")?,
                 MANIFEST,
                 1024 * 1024,
@@ -1154,11 +1162,11 @@ fn checkpoint_file_delta(
 #[path = "smart_search.rs"]
 mod smart_search;
 pub use smart_search::{
-    AcrossRecallResult, INDEX_ATTENTION_PAGE_SIZE, IndexAttention, IndexPhase, IndexProgress,
-    RecallGroup, RecallHit, RecallOptions, RecallResult, SmartSearchService, SmartSearchStatus,
-    folder_suggestion_context, order_across_hits, refresh_smart_search, related_files,
-    set_smart_search_enabled, smart_search, smart_search_attention, smart_search_everywhere,
-    smart_search_scoped, smart_search_status,
+    AcrossRecallResult, ChatExclusion, INDEX_ATTENTION_PAGE_SIZE, IndexAttention, IndexPhase,
+    IndexProgress, RecallGroup, RecallHit, RecallOptions, RecallResult, SmartSearchService,
+    SmartSearchStatus, folder_suggestion_context, order_across_hits, refresh_smart_search,
+    related_files, set_smart_search_enabled, smart_search, smart_search_agent_chats,
+    smart_search_attention, smart_search_everywhere, smart_search_scoped, smart_search_status,
 };
 
 #[path = "recents.rs"]

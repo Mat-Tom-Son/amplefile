@@ -114,7 +114,10 @@ impl Signals {
             if parent == root
                 && matches!(
                     name,
-                    "connected-folder-registry.json" | "smart-search.json" | "search-index-off"
+                    "connected-folder-registry.json"
+                        | "smart-search.json"
+                        | "search-index-off"
+                        | "management"
                 )
             {
                 pending.reconcile = true;
@@ -373,6 +376,7 @@ fn run(state: PathBuf, signals: Arc<Signals>, power: PowerMonitor) {
         installed: BTreeMap::new(),
     };
     let mut opted = BTreeMap::new();
+    let mut agent_enabled = false;
     let mut parked = BTreeSet::new();
     while let Some((reconcile, mut dirty)) = signals.take(
         watches.degraded,
@@ -386,26 +390,36 @@ fn run(state: PathBuf, signals: Arc<Signals>, power: PowerMonitor) {
             let config = (|| -> io::Result<_> {
                 let profile = root_dir(&state)?;
                 if !settings::enabled_at(&profile)? {
-                    return Ok(BTreeMap::new());
+                    return Ok((false, BTreeMap::new()));
                 }
                 let rows = preferences(&profile)?;
                 let reg = Registry::load(&state)?;
-                Ok(reg
-                    .folders()
-                    .iter()
-                    .filter(|f| rows.get(&f.id).is_some_and(|r| r["mode"] == "on"))
-                    .map(|f| (f.id.clone(), f.clone()))
-                    .collect::<BTreeMap<_, _>>())
+                Ok((
+                    true,
+                    reg.folders()
+                        .iter()
+                        .filter(|f| rows.get(&f.id).is_some_and(|r| r["mode"] == "on"))
+                        .map(|f| (f.id.clone(), f.clone()))
+                        .collect::<BTreeMap<_, _>>(),
+                ))
             })();
             match config {
-                Ok(registered) => opted = registered,
+                Ok((enabled, registered)) => {
+                    opted = registered;
+                    agent_enabled = enabled;
+                }
                 Err(_) => {
                     watches.degraded = true;
                     continue;
                 }
             }
-            watches.rebalance(opted.keys().cloned());
-            dirty.extend(opted.keys().cloned());
+            let scopes: Vec<_> = opted
+                .keys()
+                .cloned()
+                .chain(agent_enabled.then(|| AGENT_INDEX_SCOPE.to_owned()))
+                .collect();
+            watches.rebalance(scopes.iter().cloned());
+            dirty.extend(scopes);
         }
         let revision = signals.revision.load(Ordering::Acquire);
         let cancelled = || {
@@ -417,9 +431,10 @@ fn run(state: PathBuf, signals: Arc<Signals>, power: PowerMonitor) {
             if cancelled() {
                 break;
             }
-            let Some(folder) = opted.get(&id) else {
+            let folder = opted.get(&id);
+            if folder.is_none() && !(id == AGENT_INDEX_SCOPE && agent_enabled) {
                 continue;
-            };
+            }
             if power.paused() {
                 parked.insert(id);
                 continue;
@@ -429,11 +444,9 @@ fn run(state: PathBuf, signals: Arc<Signals>, power: PowerMonitor) {
             };
             let scan_cancelled =
                 || cancelled() || scan.cancelled.load(Ordering::Acquire) || power.paused();
-            let meta = folder.root.join(".amplefile");
+            let root = folder.map_or_else(|| state.join("management"), |f| f.root.clone());
+            let meta = root.join(".amplefile");
             let logs = meta.join("conversations");
-            let settings = state
-                .join("state/connected-folders")
-                .join(state_key(&folder.root));
             let mut seen = BTreeSet::new();
             let mut subscribe = |path: &Path| {
                 let rule = if path == meta {
@@ -446,9 +459,20 @@ fn run(state: PathBuf, signals: Arc<Signals>, power: PowerMonitor) {
                 // The walk opened this directory under its pinned root before requesting the watch.
                 watches.install(path, rule, &mut seen)
             };
-            match sync::refresh_watching(&state, folder, &mut subscribe, &scan_cancelled) {
-                Ok((_, more)) => {
-                    watches.install(&settings, Watch::State(id.clone()), &mut seen);
+            let outcome = if let Some(folder) = folder {
+                sync::refresh_watching(&state, folder, &mut subscribe, &scan_cancelled)
+                    .map(|(_, more)| more)
+            } else {
+                sync::refresh_agent_watching(&state, &mut subscribe, &scan_cancelled)
+            };
+            match outcome {
+                Ok(more) => {
+                    if let Some(folder) = folder {
+                        let settings = state
+                            .join("state/connected-folders")
+                            .join(state_key(&folder.root));
+                        watches.install(&settings, Watch::State(id.clone()), &mut seen);
+                    }
                     watches.retain(|path, w| w.id() != id || seen.contains(path));
                     if more {
                         signals.dirty(id);
@@ -516,10 +540,7 @@ impl SmartSearchService {
         })
     }
     pub fn folder_changed(&self, id: &str) {
-        let mut pending = self.signals.pending();
-        pending.dirty.insert(id.to_owned());
-        pending.started.get_or_insert_with(Instant::now);
-        self.signals.wake.notify_one();
+        self.signals.dirty(id.to_owned());
     }
 
     pub fn wake(&self) {
