@@ -186,6 +186,34 @@ Every timed window reached the final filename. [Both final-build runs](filewin4-
 | 10,000 | 583.5 → 708.2 ms | 212.9 → 184.2 ms | 67.7 → 67.6 ms |
 | 100,000 | 2,161.1 → 1,871.8 ms | 279.0 → 200.9 ms | 79.2 → 77.1 ms |
 
+#### Independent review reruns
+
+The same List pilot timed six alternating pairs per size in each rerun.
+Selection starts immediately after the first three rows become visible and
+ends when the selected filename and size appear in Info. The paired column
+takes the median of candidate minus baseline within each alternating pair.
+
+| Comparison with `d29ca9a1` | Files | Baseline → candidate | Median paired change |
+| --- | ---: | ---: | ---: |
+| Original `b04ea613` run | 10,000 | 252.1 → 265.1 ms | +15.6 ms |
+| Exact same executables, rerun | 10,000 | 181.6 → 192.1 ms | +5.4 ms |
+| Merged preview before review fixes | 10,000 | 264.5 → 262.2 ms | −35.0 ms |
+| Review build | 10,000 | 265.4 → 195.2 ms | −38.7 ms |
+| Original `b04ea613` run | 100,000 | 209.7 → 208.8 ms | +0.7 ms |
+| Exact same executables, rerun | 100,000 | 187.5 → 223.8 ms | +9.9 ms |
+| Merged preview before review fixes | 100,000 | 245.0 → 264.0 ms | −13.0 ms |
+| Review build | 100,000 | 322.1 → 321.3 ms | +23.7 ms |
+
+At 10,000 files, five UI-thread profiles sampled 36 alternating selections
+between the first two files at 500 Hz. Window drawing accounted for 3,309–6,506
+samples per launch. Selection accounted for 14–30 and Info for 30–54.
+The baseline had four samples comparing paths inside Info in one launch and
+zero in the other. The other builds had zero. The exact historical repeat's
+paired increase fits inside an 8 ms polling interval, and the review build
+improved in five of six 10,000-file pairs. The draws and refresh loop dominated
+the profiles. The traces did not isolate a reproducible selection or Info
+regression. [Timings, load, binary hashes and profile summaries](filewin4-selection.json)
+
 The final file-window build passed the five targeted walks on a private AT-SPI
 session. The broader window walk also exercised application menus, toolbar
 order, tab focus, Search, scroll without losing the selection, and a copy
@@ -217,6 +245,21 @@ document reader. The CPU comparison runs with
 `cargo test -p amplefile-desktop --locked --offline -j 2 large_listing_selection_timing -- --ignored --nocapture`.
 [Raw timings and executable hashes](filewin4-multi-selection.json)
 
+### Worker activity during a turn
+
+The release aggregates activity when it receives Chat updates. Running turns
+take priority over unread replies, and a folded parent includes its descendants.
+The preview now updates its folder activity when Chat snapshots or read markers
+change. A 400 ms timer steps the Working dot, and Reduce Motion leaves it steady.
+
+The same parked nested Worker ran in each of three alternating A/B pairs.
+Over six seconds without input or screenshots, median desktop CPU fell from
+153.2% to 19.5% of one core on Xvfb and lavapipe. Before releasing each Worker,
+the walk checked the visible pulse. After completion it checked the green
+unread dot and its movement to the child when the parent was opened.
+`AMPLEFILE_ACTIVITY_CPU_SAMPLE` gives the `folder-activity` AT-SPI walk an
+output path for the CPU sample. [Raw samples and executable hashes](filewin4-worker-cpu.json)
+
 ## Register disposition
 
 The numbers below use the `FE-WIN-` prefix. The coordinator owns the register.
@@ -236,7 +279,7 @@ The numbers below use the `FE-WIN-` prefix. The coordinator owns the register.
 | Closed | 085 | The driver checks the Help menu's **Shortcut Keys** and **About AmpleFile** items. |
 | Closed | 101–102, 108 | The file-navigation driver checks Down to select, then Return to open, single-click selection, and Ctrl+F keeping Search open. |
 | Closed | 115–116 | The binary Preview and SVG test checks the fallback path and the separate thumbnail policy. The isolated controls run also checked the DOCX metadata and SVG tile. |
-| Closed | 009 | The AT-SPI journey folds both levels, reopens the focused parent with Right, closes it with Left, verifies the disclosure after Quit, and opens both ancestors by visiting the nested folder. Commit `5876ec61`. |
+| Closed | 009 | The AT-SPI journey folds both levels, reopens the focused parent with Right, closes it with Left, verifies the disclosure after Quit, and opens both ancestors by visiting the nested folder. A table covers the already-open and already-closed keys, modifiers and caret activation. |
 | Closed | 014 | The AT-SPI drive fixture checks a live Worker refusal naming both the Connected Folder and drive. The mounted fixture remains available until the turn completes. Commit `9ccac2e5`. |
 | Blocked | 013 | The host and platform fixtures cover whole-disk eject behavior. Final qualification needs a physical two-partition USB device. |
 | Closed | 023–025 | The AT-SPI journey asserts the order of the toolbar controls, the absence of Action and Refresh from an ordinary folder toolbar, and all three linked Connected Folder Action entries in order. |
@@ -246,15 +289,15 @@ The numbers below use the `FE-WIN-` prefix. The coordinator owns the register.
 | Partial | 083 | Unmodified F11 entered and exited full screen in both 0.4.1 and the merged preview under X11. Whole-window zoom remains open. [X11 checks and measured release zoom](filewin4-view.json) |
 | Closed | 093–094, 098–100, 104, 106–107 | Search assertions cover the count states, result headers, promotion of duplicate text hits, the 10,000-result pause, resumption to 10,003, nested-folder wording and scope, empty results, and exclusion of Chats from ordinary matches. |
 | Closed | 097 | Stop keeps published Best Matches and cancels outstanding ranked work, as in 0.4.1. The deterministic test delivers an old reply after Stop and again after Keep Searching has retried that folder. Only the new reply changes Best Matches. |
-| Closed | 103 | The AT-SPI journey clicks the named Worker row from plain-folder Search and presses Return in Connected Folder Search. Each creates a Chat in the intended Connected Folder. Commit `bbc5032f`. |
+| Closed | 103 | The AT-SPI journey uses the first Connected Folder from a new plain-folder window, then the last one shown, and checks Return in Connected Folder Search. It restores an unavailable destination and checks that the failed Ask stays canceled. |
 | Closed | 112–113 | Transfer progress uses the existing window strip. The isolated driver checks fast copy, a Cut move, and a slow copy with its current item and Stop above the path bar. Core and Engine process tests cover both sides of publication, merge cleanup and the act receipt. Commits `60b7778d`, `7fd5873f`. |
 | Blocked | 026 | The owner deferred the in-app Browser. |
 | Partial | 017 | New Reply appeared with its badge after a local Worker request. The three-status order still needs a dedicated window assertion. |
-| Closed | 010 | A disposable nested Worker makes its closed parent's dot pulse, then marks the unread reply in green. Opening the parent moves the mark to the child. Commits `63219b0c`, `0910e2ea`. |
+| Closed | 010 | A disposable nested Worker makes its closed parent's dot pulse, then marks the unread reply in green. Opening the parent moves the mark to the child. The table-driven test covers archive and Working priority. |
 | Closed | 012 | The mounted drive menu's enabled commands match the [released contract](drive-menu-contract.json). The window opens File System in a new tab. Commit `a1beb719`. |
 | Open | 011, 015–016, 020 | Drive free space, drive discovery, eject navigation and update rows. |
 | Closed | 050, 054 | The window drivers check foreground and background folder-row gestures and compare hidden-file text pixels against their ordinary appearance. |
-| Closed | 061 | Paste with an empty clipboard produces a painted error card and an assertive announcement. The journey activates Dismiss Notification and checks the card disappears. Commit `81441579`. |
+| Closed | 061 | Privately observed 0.4.1 centering Path copied over the list and stacking repeats. AT-SPI walks verify centered error, ordinary and success cards, independent dismissal, hover-paused timeout, a dismissed folder warning after reload, and Trash Put Back → Show selecting the restored file. |
 | Open | 027, 030, 052, 056, 062–064 | File-list presentation, selection rectangle, link metadata, measured sizes and view memory. |
 | Open | 067, 069–070, 072 | Tab reordering, titles, keyboard navigation and tab limit. |
 | Open | 074–075 | New Window offset and window title. |
