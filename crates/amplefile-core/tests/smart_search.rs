@@ -687,3 +687,24 @@ fn smart_search_indexes_gitignored_files_but_skips_gitignored_directories() -> i
     assert_eq!(paths, ["personal.txt"]);
     Ok(())
 }
+
+#[test]
+fn old_or_unversioned_preferences_do_not_opt_in_a_folder() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let state = temp.path().join("state");
+    let root = temp.path().join("Project");
+    fs::create_dir(&root)?;
+    let folder = Registry::connect(&state, &root)?;
+    fs::write(root.join("notes.txt"), "private text")?;
+    let path = state.join("smart-search.json");
+    for raw in [
+        serde_json::json!({&folder.id:{"mode":"on"}}),
+        serde_json::json!({"version":1,"folders":{&folder.id:{"mode":"on"}}}),
+        serde_json::json!({"version":3,"folders":{&folder.id:{"mode":"on"}}}),
+    ] {
+        fs::write(&path, serde_json::to_vec(&raw)?)?;
+        assert!(!smart_search_status(&state, &folder)?.enabled);
+        assert!(refresh_smart_search(&state, &folder).is_err());
+    }
+    Ok(())
+}

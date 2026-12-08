@@ -50,17 +50,7 @@ fn preferences(root: &OwnedFd) -> io::Result<serde_json::Map<String, Value>> {
             .cloned()
             .ok_or_else(|| invalid("Malformed Smart Search preferences."));
     }
-    let mut rows = v
-        .as_object()
-        .cloned()
-        .ok_or_else(|| invalid("Malformed Smart Search preferences."))?;
-    rows.retain(|id, row| {
-        !(id != "amplefile-agent"
-            && row["mode"] == "on"
-            && row["pictures"] != false
-            && row["dirty"] == true)
-    });
-    Ok(rows)
+    Ok(Default::default())
 }
 fn mode(scope: &Scope) -> io::Result<String> {
     let root = scope._state_lease.as_ref().unwrap();
