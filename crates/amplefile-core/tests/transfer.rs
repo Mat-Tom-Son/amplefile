@@ -415,3 +415,29 @@ fn restart_returns_interrupted_staged_originals_on_both_volumes_without_displaci
     }
     Ok(())
 }
+
+#[test]
+fn transfer_review_accepts_five_thousand_items_and_refuses_larger_selections() -> io::Result<()> {
+    let fixture = tempfile::tempdir()?;
+    let state = fixture.path().join("state");
+    let source = fixture.path().join("source");
+    let destination = fixture.path().join("destination");
+    for dir in [&state, &source, &destination] {
+        fs::create_dir(dir)?;
+    }
+    let mut paths = Vec::new();
+    for n in 0..5_000 {
+        let file = source.join(format!("item-{n}"));
+        fs::File::create(&file)?;
+        paths.push(file);
+    }
+    for cut in [false, true] {
+        assert!(amplefile_core::review_transfer(&state, &paths, &destination, cut).is_ok());
+    }
+    paths.push(source.join("extra"));
+    assert_eq!(
+        amplefile_core::review_transfer(&state, &paths, &destination, false).unwrap_err().to_string(),
+        "Choose items to copy or move."
+    );
+    Ok(())
+}

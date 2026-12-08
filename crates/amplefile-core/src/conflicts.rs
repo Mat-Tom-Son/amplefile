@@ -268,8 +268,8 @@ pub fn review_transfer(
     destination: &Path,
     cut: bool,
 ) -> io::Result<TransferReview> {
-    if sources.is_empty() || sources.len() > 10_000 {
-        return Err(invalid("Choose one to 10,000 source items."));
+    if sources.is_empty() || sources.len() > 5_000 {
+        return Err(invalid("Choose items to copy or move."));
     }
     let lease = root_dir(state)?;
     fs::flock(&lease, FlockOperation::LockShared)?;
