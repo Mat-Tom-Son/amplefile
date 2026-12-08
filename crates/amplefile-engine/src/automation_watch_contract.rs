@@ -1,5 +1,15 @@
 use super::*;
 
+fn wait_for_run(service: &Automations, run: &str) -> io::Result<()> {
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while service.run_status(run)?["outcome"] == "accepted" {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(service.run_status(run)?["outcome"], "succeeded");
+    Ok(())
+}
+
 #[test]
 fn skip_watch_rebaselines_after_sleep_and_a_failed_scan() -> io::Result<()> {
     let temp = tempfile::tempdir()?;
@@ -57,12 +67,7 @@ fn skip_watch_rebaselines_after_sleep_and_a_failed_scan() -> io::Result<()> {
         .expect("the observer accepts a run after a live change");
     assert_eq!(accepted["cause"]["changedPaths"], json!(["Incoming/live.txt"]));
     let run = field(accepted, "runId")?;
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    while service.run_status(run)?["outcome"] == "accepted" {
-        assert!(std::time::Instant::now() < deadline);
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    assert_eq!(service.run_status(run)?["outcome"], "succeeded");
+    wait_for_run(&service, run)?;
     assert_eq!(fs::read(destination.join("Inbox/live.txt"))?, b"arrived while watching");
     service.disable(Uuid::new_v4(), "cli", id)?;
 
@@ -82,6 +87,63 @@ fn skip_watch_rebaselines_after_sleep_and_a_failed_scan() -> io::Result<()> {
         .expect("the opted-in watch catches up after sleep");
     assert_eq!(accepted["cause"]["changedPaths"], json!(["Incoming/catch-up.txt"]));
     assert_eq!(accepted["cause"]["catchUp"], json!({"reason":"asleep","count":1}));
+    service.shutdown();
+    engine.shutdown();
+    Ok(())
+}
+
+#[test]
+fn interval_run_takes_an_owed_folder_baseline_before_copying() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let profile = temp.path().join("state");
+    let source = temp.path().join("source");
+    let destination = temp.path().join("destination");
+    fs::create_dir(&source)?;
+    fs::create_dir_all(destination.join("Inbox"))?;
+    fs::write(source.join("from-interval.md"), b"placed by the run")?;
+    let a = Registry::connect(&profile, &source)?;
+    let b = Registry::connect(&profile, &destination)?;
+    let engine = Engine::open_with_programs(&profile, HashMap::new())?;
+    let service = Automations::open(&profile, engine.clone())?;
+    let interval = json!({
+        "kind":"amplefile.automation","version":5,"id":"automation-firstslot","createdBy":"human",
+        "createdAt":"2025-01-01T00:00:00.000Z","title":"Deliver every minute",
+        "trigger":{"kind":"interval","intervalMinutes":1},
+        "steps":[{"kind":"files","id":"copy","fromConnectedFolder":a.id,"from":{
+            "kind":"paths","paths":["from-interval.md"]},"toConnectedFolder":b.id,"to":"Inbox"}]
+    });
+    let watch = json!({
+        "kind":"amplefile.automation","version":5,"id":"automation-owedwatch","createdBy":"human",
+        "createdAt":"2025-01-01T00:00:00.000Z","title":"Catch up on incoming files",
+        "trigger":{"kind":"files-changed","connectedFolder":b.id,"watch":{
+            "kind":"tree","path":"Inbox","recursive":false,"extensions":[".md"]
+        },"ifMissed":"run","debounceSeconds":1,"cooldownMinutes":0},
+        "steps":[{"kind":"files","id":"copy","fromConnectedFolder":b.id,"from":{
+            "kind":"paths","paths":["Inbox/while-closed.md"]},"toConnectedFolder":a.id,"to":"Caught Up"}]
+    });
+    let enable = |doc: Value| {
+        let pinned = Automations::declaration(doc.clone())?;
+        service.enable(Uuid::new_v4(), "cli", doc, field(&pinned, "digest")?)
+    };
+    let interval = enable(interval)?;
+    let watch = enable(watch)?;
+    service.shutdown();
+    drop(service);
+    fs::write(destination.join("Inbox/while-closed.md"), b"arrived while closed")?;
+
+    let service = Automations::open(&profile, engine.clone())?;
+    let ms = now();
+    service.tick_one(&interval, ms + 61000)?;
+    let runs = service.receipts(Some("automation-firstslot"))?;
+    let run = runs.iter().find(|r| r["outcome"] == "accepted").unwrap();
+    wait_for_run(&service, field(run, "runId")?)?;
+    service.tick_one(&watch, ms + 62000)?;
+    let runs = service.receipts(Some("automation-owedwatch"))?;
+    let run = runs.iter().find(|r| r["outcome"] == "accepted").unwrap();
+    assert_eq!(run["cause"]["catchUp"], json!({"reason":"closed","count":1}));
+    assert_eq!(run["cause"]["changedPaths"], json!(["Inbox/while-closed.md"]));
+    wait_for_run(&service, field(run, "runId")?)?;
+    assert_eq!(fs::read(source.join("Caught Up/while-closed.md"))?, b"arrived while closed");
     service.shutdown();
     engine.shutdown();
     Ok(())

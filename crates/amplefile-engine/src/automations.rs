@@ -23,6 +23,9 @@ use std::{
     time::Duration,
 };
 
+#[path = "automation_observation.rs"]
+mod observation;
+
 #[path = "automation_receipt.rs"]
 mod receipt;
 
@@ -563,6 +566,9 @@ impl Automations {
                 io::ErrorKind::WouldBlock,
                 "This Automation is busy.",
             ));
+        }
+        if state.active.is_empty() {
+            self.take_first_looks(&mut state);
         }
         for watcher in state.file["automations"]
             .as_array()
@@ -1108,43 +1114,8 @@ impl Automations {
                     return Ok(());
                 }
                 let w = st.watch.entry(id.into()).or_default();
-                let saved = saved_snapshot::Saved::new(&self.inner.root, id, trigger)?;
-                let keep = trigger["ifMissed"] == "run";
-                let current = match current {
-                    Ok(current) => current,
-                    Err(e) => {
-                        w.begin_gap("unavailable", keep);
-                        return Err(e);
-                    }
-                };
-                let gap = w.gap.take();
-                let first = w.baseline.is_none();
-                let restored = keep && first && saved.load(w);
-                let changed_baseline = w.baseline.as_ref() != Some(&current);
-                if let Some(prev) = &w.baseline {
-                    let changes = automation_watch::changes(prev, &current, w.working);
-                    let changes = changes
-                        .into_iter()
-                        .filter(|p| {
-                            current
-                                .get(p)
-                                .is_some_and(|v| !w.suppressed.contains(&v.file_id()))
-                        })
-                        .collect::<Vec<_>>();
-                    if !changes.is_empty() && !w.followup {
-                        if keep && w.owed_catchup.is_none() {
-                            w.owed_catchup = gap.or(restored.then_some("closed")).map(str::to_owned);
-                        }
-                        w.owed_followup |= w.working;
-                        w.pending.extend(changes);
-                        w.due = ms + trigger["debounceSeconds"].as_u64().unwrap_or(1) * 1000;
-                    }
-                }
+                w.refresh(&self.inner.root, id, trigger, current, ms)?;
                 let followed = w.owed_followup;
-                w.working = false;
-                w.followup = false;
-                w.suppressed.clear();
-                w.baseline = Some(current);
                 let mut cause = None;
                 if !w.pending.is_empty()
                     && ms >= w.due
@@ -1163,9 +1134,6 @@ impl Automations {
                         c["catchUp"] = json!({"reason":reason,"count":changed.len()});
                     }
                     cause = Some(c);
-                }
-                if keep && (first || changed_baseline || cause.is_some() || saved.dirty()) {
-                    saved.save(w, ms)?;
                 }
                 if let Some(c) = cause {
                     let key = occurrence(&format!("{}:{}", w.last_run, c["snapshotDigest"]));
