@@ -139,35 +139,8 @@ pub fn enter(
         ));
         (rendezvous.join("window.sock"), address, directory)
     };
-    match flock(&lock, FlockOperation::NonBlockingLockExclusive) {
-        Ok(()) => {}
-        Err(e) if e == rustix::io::Errno::WOULDBLOCK => {
-            let start = Instant::now();
-            let mut socket = loop {
-                match UnixStream::connect(&address) {
-                    Ok(s) => break s,
-                    Err(e) => {
-                        if start.elapsed() >= Duration::from_secs(3) {
-                            return Err(e);
-                        }
-                        std::thread::sleep(Duration::from_millis(30))
-                    }
-                }
-            };
-            socket.set_read_timeout(Some(Duration::from_secs(3)))?;
-            socket.set_write_timeout(Some(Duration::from_secs(3)))?;
-            serde_json::to_writer(&mut socket, intent)?;
-            socket.shutdown(std::net::Shutdown::Write)?;
-            let mut ack = [0; 1];
-            socket.read_exact(&mut ack)?;
-            if ack != [1] {
-                return Err(io::Error::other(
-                    "The running window could not open the folder.",
-                ));
-            }
-            return Ok(None);
-        }
-        Err(e) => return Err(e.into()),
+    if !lock_or_forward(&lock, &address, intent)? {
+        return Ok(None);
     }
     if std::fs::symlink_metadata(&path).is_ok() {
         std::fs::remove_file(&path)?;
@@ -200,8 +173,11 @@ pub fn enter(
                     .flatten();
                 let ok = intent
                     .filter(Intent::valid)
-                    .is_some_and(|intent| tx.try_send(intent).is_ok());
+                    .is_some_and(|intent| tx.send_blocking(intent).is_ok());
                 let _ = stream.write_all(&[u8::from(ok)]);
+                if tx.is_closed() {
+                    break;
+                }
             }
         })?;
     Ok(Some((
@@ -213,4 +189,86 @@ pub fn enter(
         }),
         rx,
     )))
+}
+
+fn lock_or_forward(lock: &File, address: &Path, intent: &Intent) -> io::Result<bool> {
+    let startup_deadline = Instant::now() + Duration::from_secs(30);
+    let mut socket = loop {
+        match flock(lock, FlockOperation::NonBlockingLockExclusive) {
+            Ok(()) => return Ok(true),
+            Err(error) if error == rustix::io::Errno::WOULDBLOCK => {}
+            Err(error) => return Err(error.into()),
+        }
+        match UnixStream::connect(address) {
+            Ok(socket) => break socket,
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+                ) && Instant::now() < startup_deadline =>
+            {
+                // A lock holder can disappear before binding the socket.
+                std::thread::sleep(Duration::from_millis(30));
+            }
+            Err(error) => return Err(error),
+        }
+    };
+    socket.set_write_timeout(Some(Duration::from_secs(3)))?;
+    serde_json::to_writer(&mut socket, intent)?;
+    socket.shutdown(std::net::Shutdown::Write)?;
+    // A valid launch waits for space in the primary's bounded queue.
+    // If the primary exits, EOF reports the failed handoff without replaying it.
+    let mut ack = [0; 1];
+    socket.read_exact(&mut ack)?;
+    if ack != [1] {
+        return Err(io::Error::other(
+            "The running window could not open the folder.",
+        ));
+    }
+    Ok(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_busy_primary_queues_another_real_launch() -> io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let (primary, queue) = enter(tmp.path(), &Intent::NewWindow)?.expect("first desktop");
+        let fill = || enter(tmp.path(), &Intent::NewWindow);
+        for _ in 0..32 {
+            assert!(fill()?.is_none());
+        }
+        let profile = tmp.path().to_owned();
+        let (done, finished) = std::sync::mpsc::channel();
+        let secondary = std::thread::spawn(move || {
+            let result = enter(&profile, &Intent::Agent(Some((42, 16))));
+            let _ = done.send(result.map(|primary| primary.is_none()));
+        });
+        let early = finished.recv_timeout(Duration::from_secs(4));
+        // Make space even if the assertion below reports a regression.
+        assert!(matches!(queue.recv_blocking(), Ok(Intent::NewWindow)));
+        secondary.join().expect("secondary launch panicked");
+        assert!(matches!(
+            early,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+        ));
+        assert!(
+            finished
+                .recv_timeout(Duration::from_secs(2))
+                .expect("forwarded launch reply")?
+        );
+        for _ in 0..31 {
+            assert!(matches!(queue.recv_blocking(), Ok(Intent::NewWindow)));
+        }
+        assert!(matches!(
+            queue.recv_blocking(),
+            Ok(Intent::Agent(Some((42, 16))))
+        ));
+        queue.close();
+        assert!(fill().is_err());
+        drop(primary);
+        Ok(())
+    }
 }
