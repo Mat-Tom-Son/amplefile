@@ -485,6 +485,9 @@ pub(super) fn bounded_fingerprint(
             for e in fs::Dir::read_from(&child)? {
                 let e = e?;
                 if !matches!(e.file_name().to_bytes(), b"." | b"..") {
+                    if names.len() >= *remaining {
+                        return Err(invalid("The folder exceeds the verification limit."));
+                    }
                     names.push(e.file_name().to_owned())
                 }
             }

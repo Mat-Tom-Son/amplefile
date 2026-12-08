@@ -10,6 +10,7 @@ use std::{
 };
 
 const AGENT_SCOPE: &str = "amplefile-agent";
+const RECOVERY_WALK_LIMIT: usize = 64 * 1024;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1040,7 +1041,7 @@ fn purge_record(
         return Err(invalid("This entry contains unrecognized records."));
     }
     let name = CString::new(id).unwrap();
-    let pin = match entries::fingerprint(entries, &name) {
+    let pin = match entries::bounded_fingerprint(entries, &name, RECOVERY_WALK_LIMIT + 1) {
         Ok(v) => v,
         Err(_) => {
             m["held"] = json!({"reason":"unreadable","noticedAt":now.to_rfc3339_opts(SecondsFormat::Millis,true)});
@@ -1060,7 +1061,7 @@ fn purge_record(
     // On a failed recheck restore the intact record, never erase it.
     let mut stage = stage;
     stage.preserve = true;
-    if !matches!(entries::fingerprint(&stage.dir, &name), Ok(actual) if actual == pin) {
+    if !matches!(entries::bounded_fingerprint(&stage.dir, &name, RECOVERY_WALK_LIMIT + 1), Ok(actual) if actual == pin) {
         fs::renameat_with(&stage.dir, id, entries, id, RenameFlags::NOREPLACE)?;
         stage.preserve = false;
         return Err(invalid(
@@ -1106,7 +1107,16 @@ pub fn review_deleted_item(state: &Path, id: &str, reviewed: Option<&str>) -> io
         }
         return Ok(json!({"id":id,"deleted":true}));
     }
-    let pin = entries::fingerprint(&entries, &CString::new(id).unwrap())?;
+    let name = CString::new(id).map_err(io::Error::other)?;
+    let pin = match entries::bounded_fingerprint(&entries, &name, RECOVERY_WALK_LIMIT + 1) {
+        Ok(pin) => pin,
+        Err(_) => {
+            let mut held = record;
+            held["held"] = json!({"reason":"unreadable","noticedAt":Utc::now().to_rfc3339_opts(SecondsFormat::Millis,true)});
+            atomic_json(&dir, "manifest.json", &held, true)?;
+            return Err(invalid("This item is held in Recently Deleted."));
+        }
+    };
     Ok(
         json!({"id":id,"name":record.get("displayName").unwrap_or(&record["payload"]["name"]),"review":format!("{:x}", Sha256::digest(&pin))}),
     )

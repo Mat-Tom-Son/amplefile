@@ -296,6 +296,35 @@ fn restore_recreates_missing_ancestors_and_refuses_a_replaced_parent_link() -> i
 }
 
 #[test]
+fn retention_holds_a_payload_past_the_release_walk_budget() -> io::Result<()> {
+    let scratch = tempdir()?;
+    let state = scratch.path().join("state");
+    let root = scratch.path().join("folder");
+    fs::create_dir_all(root.join("collection"))?;
+    let folder = Registry::connect(&state, &root)?;
+    symlink("absent", root.join("collection/link"))?;
+    let row = delete_entry(&state, &folder, Path::new("collection"), "large-tree")?;
+    let id = row.recovery["entryId"].as_str().unwrap();
+    let entry = state.join("recently-deleted/entries").join(id);
+    let payload = entry.join("payload/collection");
+    for group in 0..64 {
+        let bytes = scratch.path().join(format!("shared-bytes-{group}"));
+        fs::write(&bytes, b"x")?;
+        for number in group * 1024..((group + 1) * 1024).min(65_534) {
+            fs::hard_link(&bytes, payload.join(number.to_string()))?;
+        }
+    }
+    let next_month = std::time::SystemTime::now() + std::time::Duration::from_secs(31 * 86400);
+    let report = amplefile_core::purge_expired_recently_deleted(&state, next_month)?;
+    assert_eq!(report.held, [id]);
+    assert!(report.purged.is_empty());
+    assert_eq!(fs::read(payload.join("65533"))?, b"x");
+    let listing = list_recently_deleted(&state)?;
+    assert_eq!(listing.entries[0]["held"]["reason"], "unreadable");
+    Ok(())
+}
+
+#[test]
 fn reviewed_permanent_deletion_pins_one_payload_and_refuses_held_records() -> io::Result<()> {
     use amplefile_core::review_deleted_item;
     let temp = tempdir()?;
