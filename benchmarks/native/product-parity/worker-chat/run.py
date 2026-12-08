@@ -172,12 +172,15 @@ def main():
             gi.require_version("Atspi", "2.0")
             from gi.repository import Atspi, GLib
 
-            def native_control(name, role):
+            def native_control(name, role, chat_status=False):
                 todo = [Atspi.get_desktop(0)]
                 try:
                     while todo:
                         node = todo.pop()
-                        if node.get_role() == role and node.get_name() == name:
+                        label = node.get_name() or ""
+                        if chat_status:
+                            label = label.partition(" · ")[0]
+                        if node.get_role() == role and label == name:
                             return node
                         todo.extend(child for i in range(node.get_child_count())
                                     if (child := node.get_child_at_index(i)) is not None)
@@ -191,8 +194,13 @@ def main():
                 composer = native_control("Message Worker", Atspi.Role.ENTRY)
                 return native_bounds(composer).height if composer else None
 
-            def native_button(name):
-                return until(lambda: native_control(name, Atspi.Role.PUSH_BUTTON), name)
+            def native_button(name, chat_status=False):
+                return until(lambda: native_control(name, Atspi.Role.PUSH_BUTTON, chat_status), name)
+
+            def open_workshop_chat():
+                item = native_button("Workshop Plan — Workshop", chat_status=True)
+                assert item.get_action_iface().do_action(0)
+                until(lambda: display.client("Workshop"), "opening Workshop Plan")
 
         child = launch()
         token = state / ("cli/act-token.json" if release else "native-host/cli-session")
@@ -369,12 +377,12 @@ def main():
             display.type("redirect")
             display.key("Return")
             until((home / "peer/steer-entered").exists, "steering acknowledgement barrier")
-            display.click(75, 265)
-            assert display.client("Research")
+            assert native_button("Research").get_action_iface().do_action(0)
+            until(lambda: display.client("Research"), "Research while steering is acknowledged")
             pause_steer.unlink()
             assert until(lambda: stored("redirect"), "the same-turn message")["delivery"] == "steer"
             until(lambda: stored("The steered reply is finished."), "the steered reply")
-            display.click(80, 449)
+            open_workshop_chat()
             time.sleep(.4)
             display.key("Return")
             time.sleep(.3)
@@ -429,9 +437,9 @@ def main():
 
             act("chat", "archive", *chat)
             time.sleep(.55)
-            display.click(75, 265)
+            assert native_button("Research").get_action_iface().do_action(0)
             until(lambda: display.client("Research"), "leaving the archived Chat")
-            display.click(80, 449)
+            open_workshop_chat()
             until(lambda: display.client("Workshop"), "opening the archived sidebar Chat")
             time.sleep(.7)
             capture("archived")
@@ -449,7 +457,7 @@ def main():
 
             display.click(1050, 730)
             display.type("draft through quit")
-            display.click(50, 416)
+            assert native_button("Hide Chats").get_action_iface().do_action(0)
             until(lambda: (state / "native-window/chats-folded.json").exists(), "the Chats disclosure")
             assert json.loads((state / "native-window/chats-folded.json").read_text()) is True
             close(child)
@@ -459,10 +467,10 @@ def main():
             time.sleep(1)
             capture("folded-after-quit", ready=lambda: ink("folded-after-quit", (26, 408, 65, 433)) > 10)
             assert ink("folded-after-quit", (46, 441, 140, 477)) == 0, "Folded rows returned after Quit"
-            display.click(50, 416)
+            assert native_button("Show Chats").get_action_iface().do_action(0)
             until(lambda: json.loads((state / "native-window/chats-folded.json").read_text()) is False,
                   "the reopened Chats disclosure")
-            display.click(80, 449)
+            open_workshop_chat()
             display.key("Return")
             until(lambda: stored("draft through quit"), "the draft after relaunch")
             checks["draftAfterQuit"] = True
