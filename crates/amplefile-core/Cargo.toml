@@ -19,6 +19,7 @@ sha2 = "0.10"
 base64 = "0.22"
 xattr = "1"
 ignore = "0.4"
+regex = "1"
 notify = "7"
 uuid = { version = "1", features = ["v4"] }
 rusqlite = { version = "0.43.0", features = ["bundled"] }

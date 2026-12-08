@@ -2201,3 +2201,60 @@ fn question_choices_refuse_duplicates_and_multiline_values_before_waiting() -> i
     );
     Ok(())
 }
+
+#[test]
+fn role_cli_reports_the_released_flag_and_storage_refusals() -> io::Result<()> {
+    let mut profile = Profile::new()?;
+    let host = profile.start()?;
+    let root = profile.scratch.join("Workshop");
+    fs::create_dir(&root)?;
+    let connected = host.register(Uuid::new_v4(), &root, amplefile_host::Surface::Cli)?;
+    let folder = connected["id"].as_str().expect("folder id");
+    let role = root.join(".amplefile/role.json");
+    let content = br#"{"version":2,"purpose":"Read with the newer app."}"#;
+    fs::write(&role, content)?;
+    let long_purpose = "a".repeat(281);
+    let long_entry = "a".repeat(141);
+    for (flags, expected, code, exit) in [
+        (
+            vec!["--purpose", long_purpose.as_str()],
+            "--purpose must be at most 280 characters and one line.",
+            "usage",
+            2,
+        ),
+        (
+            vec!["--accepts", long_entry.as_str()],
+            "--accepts entries must each be at most 140 characters and one line.",
+            "usage",
+            2,
+        ),
+        (
+            vec!["--purpose", "First\nSecond"],
+            "--purpose must be at most 280 characters and one line.",
+            "usage",
+            2,
+        ),
+        (
+            vec!["--purpose", "New value"],
+            "This folder's Role was written by a newer version of AmpleFile, so this version will not change it. Update AmpleFile to edit it.",
+            "conflict",
+            5,
+        ),
+    ] {
+        let mut args = vec![
+            "connected-folders",
+            "role",
+            "set",
+            "--connected-folder",
+            folder,
+        ];
+        args.extend(flags);
+        let output = profile.cli(&args)?;
+        assert_eq!(output.status.code(), Some(exit), "{:?}", output);
+        let error: Value = serde_json::from_slice(&output.stderr)?;
+        assert_eq!(error["error"]["code"], code);
+        assert_eq!(error["error"]["message"], expected);
+        assert_eq!(fs::read(&role)?, content);
+    }
+    Ok(())
+}

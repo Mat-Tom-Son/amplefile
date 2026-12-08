@@ -330,10 +330,49 @@ pub(super) fn product_tools() {
     #[cfg(target_os = "linux")]
     {
         use std::os::unix::fs::PermissionsExt;
+        let indexer = amplefile_core::SmartSearchService::start(&state).unwrap();
+        amplefile_core::append_agent_chat_message(
+            &state,
+            "agent-older-chat",
+            &ChatMessage::turn(
+                "agent-old-message".into(),
+                "user",
+                "indigo agenda notes".into(),
+                1000,
+            ),
+        )
+        .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(12);
+        loop {
+            let indexed =
+                amplefile_core::smart_search_agent_chats(&state, "indigo", 4, None).unwrap();
+            if !indexed.hits.is_empty() {
+                break;
+            }
+            assert!(Instant::now() < deadline, "{indexed:?}");
+            std::thread::sleep(Duration::from_millis(30));
+        }
         let mut agent = request(&root, Harness::Pi, "wait to steer");
         agent.chat_id = "agent-picture-fixture".into();
         let agent = e.start_agent(agent, "popover", None).unwrap();
         wait(&e, agent.request.id, |r| r.can_steer);
+        let earlier = call(
+            agent.request.id,
+            Uuid::new_v4(),
+            "recall",
+            json!({"query":"indigo","scope":"my-chats"}),
+        )
+        .unwrap();
+        assert_eq!(earlier["hits"].as_array().unwrap().len(), 1);
+        assert_eq!(earlier["hits"][0]["conversationId"], "agent-older-chat");
+        assert_eq!(earlier["hits"][0]["messageId"], "agent-old-message");
+        assert!(
+            earlier["coverage"]
+                .as_str()
+                .unwrap()
+                .contains("Searched your own earlier Chats")
+        );
+        indexer.shutdown();
         let agent_picture = |extra: Value| {
             let mut args = direct.clone();
             args.as_object_mut().unwrap().remove("path");

@@ -429,11 +429,9 @@ pub(super) fn index_pending(
         .map_err(sql)?;
     let mut endings = 0;
     for (chunk, tries) in waiting {
-        verify()?;
         let bytes: Vec<u8> = read.query_row([chunk], |row| row.get(0)).map_err(sql)?;
         let body = rank::inflate(&bytes)?;
         let result = try_embedding(&body, false, None);
-        verify()?;
         if matches!(result, Err(EmbeddingMiss::Unavailable)) {
             return Ok(false);
         }

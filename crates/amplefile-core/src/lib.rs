@@ -24,6 +24,8 @@ pub use registry::{
 #[cfg(target_os = "linux")]
 pub use checkpoint::ImagePublication;
 
+pub use checkpoint::{IgnoreUpdate, set_ignored};
+
 pub use checkpoint::{
     FileVersion, RestoredFile, SavedCheckpoint, current_version_hash, list_file_versions,
     read_file_version, restore_file_version, save_checkpoint,
@@ -47,8 +49,9 @@ pub use folder::path_reserved as is_reserved_path;
 pub use registry::assert_plain_path;
 
 pub use checkpoint::{
-    TurnCheckpointCoverage, TurnFileChanges, checkpoint_changed_files, checkpoint_created_files,
-    finish_turn_checkpoint, start_turn_checkpoint, start_turn_checkpoint_with_coverage,
+    TurnCheckpointCoverage, TurnFileChanges, capture_turn_checkpoint, checkpoint_changed_files,
+    checkpoint_created_files, finish_turn_checkpoint, start_turn_checkpoint,
+    start_turn_checkpoint_with_coverage, turn_checkpoint_changes,
 };
 
 pub use checkpoint::{
@@ -64,11 +67,11 @@ pub use checkpoint::{
 };
 
 pub use checkpoint::{
-    AcrossRecallResult, INDEX_ATTENTION_PAGE_SIZE, IndexAttention, IndexPhase, IndexProgress,
-    RecallGroup, RecallHit, RecallOptions, RecallResult, SmartSearchService, SmartSearchStatus,
-    folder_suggestion_context, order_across_hits, refresh_smart_search, related_files,
-    set_smart_search_enabled, smart_search, smart_search_attention, smart_search_everywhere,
-    smart_search_scoped, smart_search_status,
+    AcrossRecallResult, ChatExclusion, INDEX_ATTENTION_PAGE_SIZE, IndexAttention, IndexPhase,
+    IndexProgress, RecallGroup, RecallHit, RecallOptions, RecallResult, SmartSearchService,
+    SmartSearchStatus, folder_suggestion_context, order_across_hits, refresh_smart_search,
+    related_files, set_smart_search_enabled, smart_search, smart_search_agent_chats,
+    smart_search_attention, smart_search_everywhere, smart_search_scoped, smart_search_status,
 };
 
 mod instructions;

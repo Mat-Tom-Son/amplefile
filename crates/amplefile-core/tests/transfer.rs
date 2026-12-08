@@ -507,3 +507,77 @@ fn transfer_review_accepts_five_thousand_items_and_refuses_larger_selections() -
     );
     Ok(())
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn cross_volume_cut_names_the_recently_deleted_original_when_history_skips_bytes() -> io::Result<()>
+{
+    use amplefile_core::{
+        FileOperation, execute_transfer_with_progress, list_recently_deleted,
+        restore_recently_deleted, review_transfer,
+    };
+    use std::io::{Seek, SeekFrom, Write};
+
+    let temp = tempfile::tempdir()?;
+    let destination = tempfile::Builder::new()
+        .prefix("amplefile-cross-volume-cut-")
+        .tempdir_in("/dev/shm")?;
+    assert_ne!(
+        fs::metadata(temp.path())?.dev(),
+        fs::metadata(destination.path())?.dev()
+    );
+    let state = temp.path().join("state");
+    let root = temp.path().join("Workshop");
+    let source = root.join("Project");
+    fs::create_dir_all(&source)?;
+    let folder = Registry::connect(&state, &root)?;
+    let mut file = fs::File::create(source.join("large.txt"))?;
+    file.seek(SeekFrom::Start(100 * 1024 * 1024))?;
+    file.write_all(b"last byte range")?;
+    fs::write(source.join("note.txt"), b"smaller neighbor")?;
+    let review = review_transfer(
+        &state,
+        std::slice::from_ref(&source),
+        destination.path(),
+        true,
+    )?;
+    let progress = FileOperation::default();
+    let answer = execute_transfer_with_progress(
+        &state,
+        &review,
+        &Default::default(),
+        "cross-volume-cut",
+        &progress,
+        |_, _, _| Err(io::Error::other("No replacement was requested.")),
+    )?;
+    assert!(!answer.partial, "{answer:?}");
+    let status = progress.status();
+    assert_eq!(status.items_done, 1);
+    assert!(status.bytes_done > 0, "{status:?}");
+    assert!(!progress.stop());
+    assert!(!source.exists());
+    assert_eq!(answer.moves.len(), 1);
+    assert_eq!(answer.recently_deleted.len(), 1);
+    assert_eq!(answer.recently_deleted[0]["path"], "Project");
+    let entry = answer.recently_deleted[0]["entryId"]
+        .as_str()
+        .expect("entry id");
+    let listing = list_recently_deleted(&state)?;
+    assert_eq!(listing.entries[0]["connectedFolderId"], folder.id);
+    assert_eq!(listing.entries[0]["uncovered"][0]["reason"], "too_large");
+
+    restore_recently_deleted(&state, entry)?;
+    let mut restored = fs::File::open(source.join("large.txt"))?;
+    restored.seek(SeekFrom::Start(100 * 1024 * 1024))?;
+    let mut tail = String::new();
+    std::io::Read::read_to_string(&mut restored, &mut tail)?;
+    assert_eq!(tail, "last byte range");
+    assert_eq!(fs::read(source.join("note.txt"))?, b"smaller neighbor");
+    let arrived = destination.path().join("Project");
+    assert_eq!(
+        fs::metadata(arrived.join("large.txt"))?.len(),
+        restored.metadata()?.len()
+    );
+    assert_eq!(fs::read(arrived.join("note.txt"))?, b"smaller neighbor");
+    Ok(())
+}

@@ -575,6 +575,18 @@ fn worker_undo_pins_both_ends_of_moves_and_keeps_later_edits() -> io::Result<()>
     fs::write(root.join("edit"), "keep me")?;
     fs::write(root.join("move"), "a later occupant")?;
     let undo = undo_worker_changes(&state, &folder, &before, &after)?;
+    let undo_id = undo["safetyCheckpointId"]
+        .as_str()
+        .expect("undo safety checkpoint");
+    let checkpoints = list_checkpoints(&state, &root)?;
+    let safety = checkpoints
+        .iter()
+        .find(|cp| cp.checkpoint_id == undo_id)
+        .expect("safety History row");
+    assert_eq!(
+        safety.label.as_deref(),
+        Some("Before undoing the Worker’s changes")
+    );
     assert_eq!(undo["kept"], serde_json::json!(["edit", "move", "moved"]));
     assert_eq!(fs::read(root.join("another"))?, b"another");
     assert_eq!(fs::read(root.join("remove"))?, b"remove");
@@ -658,5 +670,55 @@ fn failed_delete_does_not_displace_an_older_checkpoint() -> io::Result<()> {
             .iter()
             .all(|entry| entry.checkpoint_id != first)
     );
+    Ok(())
+}
+
+#[test]
+fn worker_undo_distinguishes_no_change_later_edits_and_online_only_originals() -> io::Result<()> {
+    use amplefile_core::{finish_turn_checkpoint, start_turn_checkpoint, undo_worker_changes};
+
+    let temp = tempdir()?;
+    let state = temp.path().join("state");
+    let root = temp.path().join("Workshop");
+    fs::create_dir(&root)?;
+    let folder = Registry::connect(&state, &root)?;
+    let before = start_turn_checkpoint(&state, &folder)?;
+    let refusal = |after: &str| {
+        undo_worker_changes(&state, &folder, &before, after)
+            .unwrap_err()
+            .to_string()
+    };
+    assert_eq!(
+        refusal(&before),
+        "The Worker's turn changed nothing to undo."
+    );
+    let note = root.join("note.txt");
+    fs::write(&note, b"Worker output")?;
+    let after = finish_turn_checkpoint(&state, &folder, &before)?.after_checkpoint_id;
+    fs::write(&note, b"Later edit")?;
+    assert_eq!(
+        refusal(&after),
+        "Everything the Worker changed has changed again since, so nothing was undone: note.txt."
+    );
+    assert_eq!(fs::read(&note)?, b"Later edit");
+
+    // Simulate a portable 0.4.1 checkpoint from a volume reporting offline files.
+    let profile = fs::read_dir(state.join("state/connected-folders"))?
+        .next()
+        .expect("Connected Folder state")?
+        .path();
+    let manifest = profile
+        .join("history/checkpoints")
+        .join(format!("{before}.json"));
+    let mut checkpoint: serde_json::Value = serde_json::from_slice(&fs::read(&manifest)?)?;
+    checkpoint["skippedFiles"] = serde_json::json!([
+        {"path": "note.txt", "sizeBytes": 4000, "reason": "not_downloaded"},
+    ]);
+    fs::write(manifest, serde_json::to_vec(&checkpoint)?)?;
+    assert_eq!(
+        refusal(&after),
+        "History holds no earlier version of what the Worker changed, because it was online-only when the turn began, so nothing was undone: note.txt."
+    );
+    assert_eq!(fs::read(note)?, b"Later edit");
     Ok(())
 }
