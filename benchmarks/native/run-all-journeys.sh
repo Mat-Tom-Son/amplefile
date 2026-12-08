@@ -199,7 +199,20 @@ launch_paths() {
 }
 
 terminal_window() {
-    /usr/bin/python3 "$parity/terminal-window.py" "$build/amplefile-desktop" "$(dirname "$evidence")"
+    local attempt profile status
+    for attempt in 1 2 3; do
+        profile="$evidence-$attempt"
+        if fixture "$profile" session 1280x900 /usr/bin/python3 \
+            "$parity/terminal-window.py" "$build/amplefile-desktop" "$profile"; then
+            return 0
+        else
+            status=$?
+        fi
+        if [[ $status -ne 75 || $attempt -eq 3 ]]; then
+            return "$status"
+        fi
+        echo 'Retrying the terminal fixture in a fresh session after the initial AT-SPI tree failed to arrive.' >&2
+    done
 }
 
 worker_chat() {
@@ -364,7 +377,7 @@ for side in release preview; do
 done
 journey launch-paths-native 1280x900 launch_paths "$build/amplefile-desktop" native
 journey launch-paths-release 1280x900 launch_paths "$release" released
-journey terminal-window 1280x900 terminal_window
+journey terminal-window self terminal_window
 journey appimage-activation self /usr/bin/python3 "$parity/appimage-activation.py" "${AMPLEFILE_JOURNEY_APPIMAGE:-}"
 journey clipboard-x11 self /usr/bin/python3 "$native/window/clipboard/nautilus-x11.py" "$build/amplefile-desktop" '{evidence}'
 journey clipboard-wayland self bash "$native/window/qualify-wayland-clipboard.sh" "$build" '{evidence}'
