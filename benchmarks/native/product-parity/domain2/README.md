@@ -1,5 +1,7 @@
 # Domain parity pass 2 against Linux 0.4.1
 
+The [review follow-up](review.md) supersedes the first-pass evidence for private deletion recovery, newer manifests, and restore attribution.
+
 The lane started from `717d7df1` with 96 open BE-DOM findings. It closes 28 against their register acceptance conditions. The other 68 remain open. No register findings are classified as partial or blocked. The broader Automation contract still has gaps described below. The register was left for the coordinator.
 
 The installed Linux release and Rust preview ran at 1280 × 800 on isolated Xvfb displays with private D-Bus sessions. The release observations included Recently Deleted and Automations in Settings. The preview's X11 driver exercises the file window, Chat composer, Customize, Info, and Settings, then checks filesystem, CLI and receipt state. Worker and model traffic use private protocol peers. [Release Recently Deleted](release-recently-deleted.png) · [Preview Recently Deleted](recently-deleted.png) · [Previous domain pass](../domain/README.md)

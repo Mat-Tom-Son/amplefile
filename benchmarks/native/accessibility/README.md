@@ -53,6 +53,14 @@ continue with saved results. Build the CLI alongside the desktop and Engine.
 benchmarks/native/accessibility/run-parity.sh target/debug/amplefile-desktop request-work
 ```
 
+The `domain-controls` journey uses AT-SPI to edit and save a Role, verify
+that a Delete Now confirmation hides the underlying controls, and restore a
+private file from Recently Deleted. Build the CLI beside the desktop and Engine.
+
+```sh
+benchmarks/native/accessibility/run-parity.sh target/debug/amplefile-desktop domain-controls
+```
+
 ### Idle CPU with accessibility enabled
 
 The `caret-idle` journey verifies a focused input and observes its caret
