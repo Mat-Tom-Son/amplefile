@@ -332,12 +332,11 @@ impl FileManager {
             return;
         }
         if !refresh && self.chat.models.needs_setup() {
-            settings::open(
-                self.state.clone(),
-                self.folder.clone(),
-                settings::Page::Providers,
-                cx,
-            );
+            if self.agent {
+                settings::open(self.state.clone(), None, settings::Page::Providers, cx);
+            } else {
+                settings::connect_your_ai(self, w, cx);
+            }
             return;
         }
         if self.chat.models.open && !refresh {

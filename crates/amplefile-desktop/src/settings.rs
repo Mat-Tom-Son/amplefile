@@ -26,6 +26,9 @@ use super::*;
 use crate::appearance::rgb;
 use amplefile_engine::{HarnessModels, HarnessReadiness, ModelChoice};
 use amplefile_host::{ComputerControlAction, HostClient, ManagementAct, Surface};
+#[path = "settings_connect_ai.rs"]
+mod connect_ai;
+pub(super) use connect_ai::open as connect_your_ai;
 #[path = "settings_computer.rs"]
 mod computer;
 use gpui::{Div, FontWeight, div};

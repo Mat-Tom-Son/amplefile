@@ -1880,8 +1880,11 @@ impl FileManager {
         } else if !self.loading && self.special.is_none() {
             view = view.child(
                 column().p(px(14.)).child(
-                    text_button("connect", "Connect This Folder").relative().children(self.tour.mark(tour::Step::Connect,cx))
-                        .on_click(cx.listener(|this, _, w, cx| this.connect(w, cx))),
+                    row().gap(px(6.)).flex_wrap()
+                        .child(text_button("connect", "Connect This Folder").relative().children(self.tour.mark(tour::Step::Connect,cx))
+                            .on_click(cx.listener(|this, _, w, cx| this.connect(w, cx))))
+                        .child(text_button("connect-ai", "Set Up AI…")
+                            .on_click(cx.listener(|this, _, w, cx| settings::connect_your_ai(this, w, cx)))),
                 ),
             );
         }
