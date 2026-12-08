@@ -217,6 +217,71 @@ fn linked_disconnect_uses_the_registered_id_without_touching_portable_content() 
 }
 
 #[test]
+fn startup_settles_released_requests_and_allows_deleting_their_chats() -> io::Result<()> {
+    let scratch = tempfile::tempdir()?;
+    let state = scratch.path().join("profile");
+    let home = scratch.path().join("home");
+    let root = home.join("Projects");
+    fs::create_dir_all(&root)?;
+    let folder = amplefile_core::Registry::connect(&state, &root)?;
+    fs::create_dir_all(state.join("requests"))?;
+    fs::create_dir_all(state.join("turns"))?;
+    let original = "2026-01-05T10:20:30.000Z";
+    let inputs = [
+        ("req-20260105102030-02020202", "chat-interrupted", "turn-old-running"),
+        ("req-20260105102030-03030303", "chat-completed", "turn-old-completed"),
+    ];
+    let mut requests = String::new();
+    for (request, chat, task) in inputs {
+        amplefile_core::append_chat_message_pinned(
+            &root, &folder.id, chat,
+            &amplefile_core::ChatMessage::turn("question".into(), "user", "Keep this transcript.".into(), 1),
+        )?;
+        requests.push_str(&format!("{}\n", serde_json::json!({
+            "schema":"amplefile.request.v1","requestId":request,"kind":"connected-folder",
+            "rootId":request,"parentRequestId":null,"parentTaskId":null,"depth":0,
+            "owner":{"connectedFolderId":folder.id,"conversationId":chat},"surface":"main-window",
+            "createdAt":original,"updatedAt":original,"settledAt":null,"deadline":null,
+            "state":"working","turns":[{"taskId":task,"state":"running","role":"origin",
+                "acceptedAt":original,"settledAt":null,"messageId":null,"error":null}],
+            "childRequestIds":[],"questionIds":[],"results":[],
+            "usage":{"turns":0,"inputTokens":0,"outputTokens":0,"amountUsdComplete":true},
+            "continuationCount":0,"deliveredChildTaskIds":[],"continuationState":null,
+            "stopRequestedAt":null,"limitHit":null,"reconciledAt":null,
+            "content":"Keep this transcript.","attachments":[]
+        })));
+    }
+    fs::write(state.join("requests/requests.jsonl"), requests)?;
+    fs::write(state.join("turns/turns.jsonl"), format!("{}\n", serde_json::json!({
+        "schema":"amplefile.turn.v1","turnId":inputs[1].2,"requestId":"released-act",
+        "requestDigest":"fixture","connectedFolderId":folder.id,"conversationId":inputs[1].1,
+        "status":"succeeded","userMessageId":"question","userMessageCreatedAt":original,
+        "userMessagePersisted":true,"acceptedAt":original,"updatedAt":original,
+        "messageId":"completed-reply","assistantText":"Done.","actorKind":"person"
+    })))?;
+
+    let (_session, window, _) = start(&state, &home, &home.join("data"))?;
+    let read = |id| window.request_read(Uuid::new_v4(), &home, Some(id));
+    let interrupted = read(inputs[0].0)?;
+    assert_eq!(interrupted["request"]["state"], "failed");
+    assert!(interrupted["request"]["reconciledAt"].is_string());
+    assert_eq!(interrupted["request"]["turns"][0]["state"], "interrupted");
+    assert_eq!(interrupted["request"]["turns"][0]["error"], "AmpleFile closed before this turn finished.");
+    let completed = read(inputs[1].0)?;
+    assert_eq!(completed["request"]["state"], "done");
+    assert_eq!(completed["request"]["turns"][0]["state"], "succeeded");
+    assert!(window.list(None)?.is_empty(), "startup dispatched an old request");
+    let result = window.act(
+        Uuid::new_v4(), &folder.id,
+        FolderAct::ChatEdit(amplefile_host::ChatEdit::Delete(inputs[0].1.into())),
+        Surface::MainWindow,
+    )?;
+    assert!(result["recentlyDeleted"]["entryId"].is_string());
+    assert!(!root.join(".amplefile/conversations").join(format!("{}.jsonl", inputs[0].1)).exists());
+    Ok(())
+}
+
+#[test]
 fn startup_recovers_a_released_managed_folder_claim() -> io::Result<()> {
     use std::os::unix::fs::MetadataExt;
     let scratch = tempfile::tempdir()?;

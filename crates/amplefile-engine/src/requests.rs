@@ -1514,8 +1514,91 @@ impl Graph {
         for id in ids {
             self.refresh(&id)?
         }
+        self.recover_released(store)
+    }
+
+    fn recover_released(&mut self, store: &Store) -> io::Result<()> {
+        let mut requests: Vec<_> = self.records.values().filter(|row| {
+            row["schema"] == "amplefile.request.v1"
+                && row["requestId"].as_str().is_some_and(|id| !self.owners.join(id).is_file())
+                && matches!(row["state"].as_str(), Some("working" | "handed_off" | "waiting"))
+        }).collect();
+        requests.sort_unstable_by_key(|row| {
+            (std::cmp::Reverse(row["depth"].as_u64()), row["createdAt"].as_str(), row["requestId"].as_str())
+        });
+        let wanted = requests.iter().flat_map(|row| rows(row, "turns"))
+            .filter(|turn| matches!(turn["state"].as_str(), Some("running" | "accepted")))
+            .filter_map(|turn| turn["taskId"].as_str()).collect();
+        let journal = store.journal.latest_for(&wanted)?;
+        let requests: Vec<_> = requests.iter().filter_map(|row| row["requestId"].as_str().map(str::to_owned)).collect();
+        let at = stamp(now());
+        for request in requests {
+            let mut row = self.records[&request].clone();
+            if !matches!(row["state"].as_str(), Some("working" | "handed_off" | "waiting"))
+                || row["reconciledAt"].as_str().is_some()
+                && !rows(&row, "turns").any(|turn| matches!(turn["state"].as_str(), Some("running" | "accepted")))
+            {
+                continue;
+            }
+            reconcile_released_request(&mut row, &journal, &at)?;
+            self.commit(Changes { records: vec![row], ..Default::default() })?;
+            self.refresh(&request)?;
+        }
         Ok(())
     }
+}
+
+fn reconcile_released_request(
+    row: &mut Value,
+    journal: &HashMap<String, Value>,
+    at: &str,
+) -> io::Result<()> {
+    const INTERRUPTED: &str = "AmpleFile closed before this turn finished.";
+    let scope = row["owner"]["connectedFolderId"].as_str()
+        .unwrap_or("amplefile-agent").to_owned();
+    let chat = string(&row["owner"], "conversationId")?;
+    let mut usage = row["usage"].clone();
+    if let Some(turns) = row["turns"].as_array_mut() {
+        for turn in turns.iter_mut().filter(|turn| matches!(turn["state"].as_str(), Some("running" | "accepted"))) {
+            let recovered = turn["taskId"].as_str().and_then(|task| journal.get(task)).filter(|turn| {
+                turn["connectedFolderId"] == scope && turn["conversationId"] == chat
+                    && matches!(turn["status"].as_str(), Some("succeeded" | "failed" | "aborted" | "interrupted"))
+            });
+            if let Some(recovered) = recovered {
+                turn["state"] = recovered["status"].clone();
+                turn["settledAt"] = recovered["updatedAt"].as_str().unwrap_or(at).into();
+                for field in ["messageId", "error"] {
+                    if recovered[field].is_string() {
+                        turn[field] = recovered[field].clone();
+                    }
+                }
+                if let Ok(meter) = serde_json::from_value(recovered["usage"].clone()) {
+                    crate::usage::accumulate(&mut usage, &meter);
+                }
+            } else {
+                turn["state"] = "interrupted".into();
+                turn["settledAt"] = at.into();
+                turn["error"] = INTERRUPTED.into();
+            }
+        }
+    }
+    row["usage"] = usage;
+    if let Some(jobs) = row["jobs"].as_array_mut() {
+        for job in jobs.iter_mut().filter(|job| job["state"] == "running") {
+            job["state"] = "interrupted".into();
+            job["settledAt"] = at.into();
+        }
+    }
+    if row["engineChild"].is_object() && row["turns"][0]["state"] == "interrupted" {
+        row["engineChild"]["status"] = "interrupted".into();
+        row["engineChild"]["summary"] = INTERRUPTED.into();
+    }
+    if row["continuationState"] == "pending" {
+        row["continuationState"] = "failed".into();
+    }
+    row["reconciledAt"] = at.into();
+    row["updatedAt"] = at.into();
+    Ok(())
 }
 
 fn compact_journal(path: &Path, records: &BTreeMap<String, Value>) -> io::Result<u64> {
