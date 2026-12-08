@@ -157,8 +157,7 @@ other watches compare as usual. A follow-up's cause adds
 `followUp: {"count": n}`, where `count` of `changedCount` paths arrived during
 a run; `{{trigger.summary}}`, `amplefile automations receipts`, and Settings'
 run history say so, naming a catch-up too when the run is both, and Settings
-shows a follow-up still waiting. The CLI lists the retained receipts from
-earliest to latest. A run that starts before a watch's first look
+shows a follow-up still waiting. A run that starts before a watch's first look
 after earlier runs, or before its first look at all after launch, wake, or
 Turn On, takes that look before its first step, so a run that begins first
 never hides what arrives. On volumes that reuse file ids — FAT, exFAT, or some

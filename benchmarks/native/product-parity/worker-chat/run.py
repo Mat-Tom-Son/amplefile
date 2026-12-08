@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Exercise the installed-reference or native Worker Chat on private Xvfb."""
 import argparse
-import ast
 import ctypes
 import hashlib
 import json

@@ -163,6 +163,14 @@ pub fn scenario(evidence: &Path) -> Result<()> {
     let second =
         accessibility.find(atspi::Role::Button, "Second Workshop Chat — Focus Workshop")?;
     let (x, y, width, height) = second.screen_bounds(&bus)?;
+    let focus_composer = |label| {
+        let input = accessibility.find_when(atspi::Role::Entry, label, atspi::in_active_window)?;
+        input.grab_focus(&bus)?;
+        wait_until(
+            || input.is_focused(&bus).unwrap_or(false),
+            "the Worker Message Box has focus",
+        )
+    };
     let pid = engine.0.id().to_string();
     // Only stop the child launched above, and resume before any host assertion.
     assert!(
@@ -185,7 +193,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         "click",
         "1",
     ])?;
-    focus_composer()?;
+    focus_composer("Message Worker")?;
     xd(&["type", "Shortcut sends once"])?;
     atspi::wait_for(&bus, "Send Message")?;
     let composer = accessibility.find(atspi::Role::Entry, "Message Worker")?;
@@ -237,7 +245,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         || atspi::flat(&bus).is_ok_and(|nodes| !nodes.iter().any(|n| n.name == "Stop Worker")),
         "window observes the settled reply",
     )?;
-    focus_composer()?;
+    focus_composer("Message Worker")?;
     xd(&["type", "Focus still here"])?;
     xd(&["key", "Return"])?;
     wait_until(
@@ -263,7 +271,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
             .iter()
             .any(|n| n.name == "Info" || n.name == "History")
     );
-    focus_composer()?;
+    focus_composer("Message Worker")?;
     xd(&["type", "Wait across closed windows during Back"])?;
     xd(&["key", "Return"])?;
     atspi::wait_for(&bus, "Stop Worker")?;
@@ -273,7 +281,7 @@ pub fn scenario(evidence: &Path) -> Result<()> {
         == "Wait across closed windows during Back"
         && !t.status.is_terminal()));
     fs::write(home.join("release-turn"), b"continue")?;
-    focus_composer()?;
+    focus_composer("Work in Focus Workshop")?;
     xd(&["type", "Start a separate Chat from History"])?;
     xd(&["key", "Return"])?;
     wait_until(

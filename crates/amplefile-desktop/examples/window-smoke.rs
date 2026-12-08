@@ -27,6 +27,9 @@ mod engine_lifetime;
 #[path = "window-smoke/file_navigation.rs"]
 mod file_navigation;
 #[cfg(target_os = "linux")]
+#[path = "window-smoke/file_window.rs"]
+mod file_window;
+#[cfg(target_os = "linux")]
 #[path = "window-smoke/folder_actions.rs"]
 mod folder_actions;
 #[cfg(target_os = "linux")]
@@ -57,6 +60,9 @@ mod still_running;
 #[cfg(target_os = "linux")]
 #[path = "window-smoke/tour.rs"]
 mod tour;
+#[cfg(target_os = "linux")]
+#[path = "window-smoke/transfer_jobs.rs"]
+mod transfer_jobs;
 #[cfg(target_os = "linux")]
 #[path = "window-smoke/trash_tab.rs"]
 mod trash_tab;
@@ -1468,7 +1474,8 @@ fn main() -> Result<()> {
     #[cfg(target_os = "linux")]
     if mode.as_deref() == Some(OsStr::new("--file-window-display")) {
         return file_window::scenario(&PathBuf::from(
-            args.next().ok_or("Missing file-window evidence directory")?,
+            args.next()
+                .ok_or("Missing file-window evidence directory")?,
         ));
     }
     #[cfg(target_os = "linux")]
