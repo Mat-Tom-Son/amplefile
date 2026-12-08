@@ -1,13 +1,10 @@
 use super::*;
-use crate::history_comparison::TextSource;
+use crate::history_comparison::{DIFF_VIEW_ROWS, ROW_HEIGHT, TEXT_VIEW_ROWS, TextSource};
 use crate::version_history::{
     HistoryDialog, RESTORE_DETAIL, VersionHistory, source_label, version_date,
 };
 use amplefile_core::EntryKind;
 use gpui::SharedString;
-
-const DIFF_ROWS: usize = 13;
-const TEXT_ROWS: usize = 15;
 
 #[derive(Clone, Hash, PartialEq, Eq)]
 pub(super) enum Control {
@@ -193,7 +190,7 @@ fn comparison(
                 tree.text(&mut section, ("comparison-result", i), line);
             }
             button(tree, &mut section, "Compare Again", Control::CompareAgain);
-            let range = visible_rows(&history.diff_scroll, result.row_count(), DIFF_ROWS);
+            let range = visible_rows(&history.diff_scroll, result.row_count(), DIFF_VIEW_ROWS);
             let start = range.start;
             let end = range.end;
             for i in range {
@@ -204,7 +201,7 @@ fn comparison(
                     tree,
                     &mut section,
                     "Previous Difference Lines",
-                    Control::DiffPage(start.saturating_sub(DIFF_ROWS)),
+                    Control::DiffPage(start.saturating_sub(DIFF_VIEW_ROWS)),
                 );
             }
             if end < result.row_count() {
@@ -240,7 +237,7 @@ fn comparison(
                     control.set_expanded(scroll.is_some());
                     tree.rows.push((key, control));
                     if let Some(scroll) = scroll {
-                        let range = visible_rows(scroll, text.row_count(), TEXT_ROWS);
+                        let range = visible_rows(scroll, text.row_count(), TEXT_VIEW_ROWS);
                         let start = range.start;
                         let end = range.end;
                         for i in range {
@@ -251,7 +248,7 @@ fn comparison(
                                 tree,
                                 &mut section,
                                 format!("Previous Lines in {label}"),
-                                Control::TextPage(source, start.saturating_sub(TEXT_ROWS)),
+                                Control::TextPage(source, start.saturating_sub(TEXT_VIEW_ROWS)),
                             );
                         }
                         if end < text.row_count() {
@@ -286,12 +283,7 @@ fn visible_rows(
         .deferred_scroll_to_item
         .as_ref()
         .map(|item| item.item_index)
-        .unwrap_or_else(|| {
-            scroll.last_item_size.map_or(0, |size| {
-                (-f32::from(scroll.base_handle.offset().y) / f32::from(size.item.height).max(1.))
-                    .max(0.) as usize
-            })
-        });
+        .unwrap_or_else(|| (-f32::from(scroll.base_handle.offset().y) / ROW_HEIGHT) as usize);
     let start = top.min(count.saturating_sub(page));
     start..(start + page).min(count)
 }

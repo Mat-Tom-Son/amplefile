@@ -5,8 +5,11 @@ mod history_text;
 use crate::{appearance::rgb, controls::Button, views::caption};
 use gpui::{Div, FontWeight, SharedString, div, uniform_list};
 use gpui_component::{Selectable as _, h_flex, v_flex};
-pub(super) use history_text::HistoryText;
+pub(super) use history_text::{HistoryText, TEXT_VIEW_ROWS};
 use serde::Deserialize;
+
+pub(super) const ROW_HEIGHT: f32 = 22.;
+pub(super) const DIFF_VIEW_ROWS: usize = 13;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -304,7 +307,7 @@ pub(super) fn render(
                             Kind::Same | Kind::Note => ("", None),
                         };
                         h_flex()
-                            .h(px(22.))
+                            .h(px(ROW_HEIGHT))
                             .gap(px(5.))
                             .px(px(6.))
                             .font_family("monospace")
@@ -319,7 +322,9 @@ pub(super) fn render(
         )
         .track_scroll(view.diff_scroll.clone())
         .w_full()
-        .h(px((comparison.lines.rows.len().min(13) * 22) as f32))
+        .h(px(
+            comparison.lines.rows.len().min(DIFF_VIEW_ROWS) as f32 * ROW_HEIGHT
+        ))
         .with_horizontal_sizing_behavior(gpui::ListHorizontalSizingBehavior::Unconstrained);
         body = body.child(list);
     }

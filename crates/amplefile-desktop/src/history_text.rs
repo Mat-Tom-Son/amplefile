@@ -1,4 +1,5 @@
 //! Index History text once so the window only shapes visible rows.
+use super::ROW_HEIGHT;
 use gpui::{
     IntoElement, ListHorizontalSizingBehavior, ParentElement, SharedString, Styled,
     UniformListScrollHandle, div, px, uniform_list,
@@ -8,7 +9,7 @@ use std::sync::Arc;
 
 // Keep shaping bounded even when one saved line contains the entire file.
 const ROW_BYTES: usize = 4096;
-const ROW_HEIGHT: f32 = 22.;
+pub(crate) const TEXT_VIEW_ROWS: usize = 15;
 
 #[derive(Clone)]
 pub(crate) struct HistoryText {
@@ -91,7 +92,7 @@ impl HistoryText {
         .with_horizontal_sizing_behavior(ListHorizontalSizingBehavior::Unconstrained)
         .flex_shrink_0()
         .w_full()
-        .h(px(rows.clamp(1, 15) as f32 * ROW_HEIGHT))
+        .h(px(rows.clamp(1, TEXT_VIEW_ROWS) as f32 * ROW_HEIGHT))
     }
 }
 
