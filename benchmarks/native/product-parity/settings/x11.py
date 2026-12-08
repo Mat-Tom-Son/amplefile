@@ -57,9 +57,13 @@ class Attributes(C.Structure):
         ("do_not_propagate", C.c_long), ("override_redirect", I), ("screen", P)]
 get_attributes = api(L, "XGetWindowAttributes", I, P, W, C.POINTER(Attributes))
 
-def viewable(win):
+def attributes(win):
     a = Attributes()
-    return get_attributes(display, win, C.byref(a)) and a.map_state == 2 and a.width > 200
+    return a if get_attributes(display, win, C.byref(a)) else None
+
+def viewable(win):
+    a = attributes(win)
+    return a is not None and a.map_state == 2 and a.width > 200
 
 def focused_window():
     window, revert = W(), I()

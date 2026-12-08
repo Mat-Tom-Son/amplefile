@@ -24,6 +24,13 @@ pub enum ManagementAct {
         days: u64,
     },
     AgentOverview,
+    RenameAgentChat {
+        chat: String,
+        title: String,
+    },
+    DeleteAgentChat {
+        chat: String,
+    },
     MarkOverviewSeen {
         cursor: String,
     },
@@ -98,6 +105,8 @@ impl ManagementAct {
                 | Self::CommandLineStatus
                 | Self::SetContinuations { .. }
                 | Self::SetRetention { .. }
+                | Self::RenameAgentChat { .. }
+                | Self::DeleteAgentChat { .. }
                 | Self::MarkOverviewSeen { .. }
                 | Self::FolderAutomationSuggestions { .. }
                 | Self::SetTemplateEnabled { .. }
@@ -109,6 +118,8 @@ impl ManagementAct {
             Self::SetContinuations { .. } => "requests.continuations",
             Self::SetRetention { .. } => "recently-deleted.retention",
             Self::AgentOverview => "agent.overview",
+            Self::RenameAgentChat { .. } => "agent.chat.rename",
+            Self::DeleteAgentChat { .. } => "agent.chat.delete",
             Self::MarkOverviewSeen { .. } => "agent.overview.seen",
             Self::StopAgent { .. } => "agent.stop",
             Self::CommandLineStatus => "command-line.status",
@@ -224,6 +235,10 @@ impl Server {
                 Ok(json!({"retentionDays":days}))
             }
             ManagementAct::AgentOverview => self.engine.overview(None),
+            ManagementAct::RenameAgentChat { chat, title } => {
+                self.rename_agent_chat(receipt, &chat, &title)
+            }
+            ManagementAct::DeleteAgentChat { chat } => self.delete_agent_chat(receipt, &chat),
             ManagementAct::MarkOverviewSeen { cursor } => {
                 self.engine.mark_overview_seen(s, &cursor)
             }
@@ -322,6 +337,20 @@ impl Server {
                             "Missing Connected Folder identity.",
                         )
                     })?;
+                if folder == "amplefile-agent"
+                    && entry["reason"] == "agent.chat.delete"
+                    && let Some(chat) = entry["originalPath"]
+                        .as_str()
+                        .and_then(|path| path.strip_prefix(".amplefile/conversations/"))
+                        .and_then(|path| path.strip_suffix(".jsonl"))
+                        .filter(|id| amplefile_core::valid_chat_id(id))
+                {
+                    return self.engine.while_agent_chat_settled(chat, || {
+                        Ok(json!(amplefile_core::restore_recently_deleted(
+                            &self.root, &id
+                        )?))
+                    });
+                }
                 service.while_folder_idle(folder, || {
                     if self.engine.has_unsettled_work(folder) {
                         return Err(io::Error::new(

@@ -85,6 +85,7 @@ pub(super) fn bindings(cx: &App) -> Vec<(&'static str, &'static str, String)> {
         ),
         ("AmpleFile", "Open Settings.", &settings::OpenSettings),
         ("AmpleFile", "Open Shortcut Keys.", &settings::ShowShortcuts),
+        ("AmpleFile", "Quit", &Quit),
     ];
     let keymap = cx.key_bindings();
     let keys = keymap.borrow();

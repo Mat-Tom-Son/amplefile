@@ -8,7 +8,7 @@ import sys
 import time
 import uuid
 
-from x11 import capture, click, focused_window, front, keys, title, wait_window, windows
+from x11 import attributes, capture, click, focused_window, front, keys, title, wait_window, windows
 
 WORK = Path(sys.argv[1])
 STATE = Path(os.environ["AMPLEFILE_DESKTOP_STATE_DIR"])
@@ -211,7 +211,7 @@ def tab_journey(win):
     settle(lambda: "Files" in title(win), "Closing Inbox did not return to Files")
 
 
-def agent_journey(win):
+def agent_journey(app, win):
     keys("Control_L+j")
     agent = wait_window("AmpleFile Agent")
     front(agent)
@@ -222,7 +222,9 @@ def agent_journey(win):
     agent = wait_window("AmpleFile Agent")
     front(agent)
     capture(agent, "native-agent-before-settings")
-    click(432, 737)
+    frame = attributes(agent)
+    assert frame is not None and (frame.width, frame.height) == (400, 560)
+    click(frame.x + 62, frame.y + frame.height - 17)
     settle(lambda: focused_window() == win and len(windows()) == 1,
            "Set Up AI did not raise the Agent's file window")
     time.sleep(0.5)
@@ -237,18 +239,29 @@ def agent_journey(win):
     capture(win, "native-settings-from-agent")
     keys("Escape", "Control_L+j")
     agent = wait_window("AmpleFile Agent")
-    front(win)
-    keys("Control_L+w")
-    settle(lambda: dict(windows()).keys() == {agent}, "Closing the last file window also closed the Agent")
     front(agent)
-    keys("Control_L+comma")
-    restored = wait_window("z-destination")
-    settle(lambda: focused_window() == restored and len(windows()) == 1,
-           "Settings did not restore and raise the file window from the Agent")
-    time.sleep(0.5)
-    capture(restored, "native-settings-from-agent-restored")
-    print("Agent Settings focused the existing file window and restored its saved folder after close", flush=True)
-    return restored
+    front(win)
+    settle(lambda: agent not in dict(windows()), "The Agent did not dismiss on focus loss")
+    keys("Control_L+w")
+    app.wait(timeout=10)
+    with (WORK / "native.log").open("a") as log:
+        agent_app = subprocess.Popen(
+            [REPO / "target/debug/amplefile-desktop", "--agent"], start_new_session=True,
+            stdout=log, stderr=subprocess.STDOUT,
+        )
+    try:
+        agent = wait_window("AmpleFile Agent")
+        front(agent)
+        settle(lambda: dict(windows()).keys() == {agent}, "The Agent-only launch opened a file window")
+        keys("Control_L+comma")
+        restored = wait_window("z-destination")
+        settle(lambda: focused_window() == restored and len(windows()) == 1,
+               "Settings did not restore and raise the file window from the Agent")
+        time.sleep(0.5)
+        capture(restored, "native-settings-from-agent-restored")
+        print("Agent Settings focused the existing file window and restored its saved folder after close", flush=True)
+    finally:
+        terminate(agent_app, locals().get("restored") or locals().get("agent"))
 
 
 def exercise_native():
@@ -316,9 +329,16 @@ def exercise_native():
         settle(lambda: not victim.exists(), "Explicit confirmation did not delete the folder")
         print("Connected Folder delete default-cancel and explicit confirmation passed", flush=True)
 
-        click(310, 135)
-        keys("F2")
-        time.sleep(0.4)
+        def open_rename():
+            if center_pixels() != file_view:
+                return True
+            # The previous Delete can finish on disk before its refreshed
+            # file list is ready for the next selection.
+            click(310, 135)
+            keys("F2")
+            return False
+
+        settle(open_rename, "The Rename dialog did not paint after Delete")
         capture(win, "native-rename")
         keys("w", "a", "t", "c", "h", "e", "d", "Return")
         renamed = scratch / "watched"
@@ -393,7 +413,7 @@ def exercise_native():
         click(63, 242)
         time.sleep(0.5)
         transfer_journey(win, scratch)
-        win = agent_journey(win)
+        agent_journey(app, win)
     finally:
         terminate(app, win)
 

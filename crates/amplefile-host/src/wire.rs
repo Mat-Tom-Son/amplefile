@@ -135,9 +135,14 @@ pub enum Command {
         id: Uuid,
         action: crate::WindowAction,
     },
+    SubmitAgentDraft {
+        id: Uuid,
+    },
     StartAgent {
         #[serde(default)]
         attachments: Vec<String>,
+        #[serde(default)]
+        addressed_connected_folder_ids: Vec<String>,
         request: TurnRequest,
         surface: Surface,
     },

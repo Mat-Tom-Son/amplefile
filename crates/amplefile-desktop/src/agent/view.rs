@@ -1,0 +1,226 @@
+use super::*;
+use crate::appearance::{rgb, theme::Color};
+
+impl FileManager {
+    pub(crate) fn agent_chat_title(&self) -> String {
+        if let Some(child) = self.selected_child() {
+            return child.title.clone();
+        }
+        self.chat
+            .chats
+            .iter()
+            .find(|chat| chat.id == self.chat.id)
+            .map_or_else(|| "New Chat".into(), |chat| chat.title.clone())
+    }
+
+    pub(crate) fn agent_load_error(&self) -> Option<&str> {
+        self.agent_state.load_error.as_deref()
+    }
+
+    fn agent_header(&self, cx: &Context<Self>) -> gpui::Div {
+        use crate::{
+            controls::Button,
+            views::{MUTED, icon, row, with_separator},
+        };
+        use gpui_component::{Disableable, tooltip::Tooltip};
+
+        let history = self
+            .agent_history
+            .as_ref()
+            .is_some_and(|history| history.open);
+        let child = self.selected_child();
+        let title = if history {
+            "Chats".into()
+        } else {
+            self.agent_chat_title()
+        };
+        let cap = |id, label, glyph| {
+            Button::new(id)
+                .ghost()
+                .compact()
+                .size(px(25.))
+                .p_0()
+                .child(icon(glyph, 14., MUTED))
+                .tooltip(label)
+        };
+        let pane = row()
+            .w_full()
+            .h(px(44.))
+            .flex_shrink_0()
+            .px(px(14.))
+            .gap(px(5.))
+            .when(history, |pane| {
+                pane.child(
+                    cap("agent-back", "Back", "back")
+                        .on_click(cx.listener(|this, _, w, cx| this.toggle_agent_chats(w, cx))),
+                )
+            })
+            .when(!history && child.is_some(), |pane| {
+                pane.child(
+                    cap("agent-parent", "Back to Parent Chat", "back")
+                        .on_click(cx.listener(|this, _, w, cx| this.chat_back(w, cx))),
+                )
+            })
+            .child(
+                gpui::div()
+                    .id("agent-title")
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .child(title.clone())
+                    .when(!history, |label| {
+                        label.tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
+                    }),
+            )
+            .when(!history, |pane| {
+                pane.child(
+                    cap("agent-conversations", "Chats", "history")
+                        .on_click(cx.listener(|this, _, w, cx| this.toggle_agent_chats(w, cx))),
+                )
+            })
+            .child(
+                cap("agent-new-chat", "New Chat", "agent-new-chat")
+                    .disabled(self.agent_send_pending())
+                    .on_click(cx.listener(|this, _, w, cx| this.new_agent_chat(w, cx))),
+            )
+            .when(!history && child.is_none(), |pane| {
+                let harness = self
+                    .chat
+                    .turns
+                    .last()
+                    .filter(|turn| !turn.status.is_terminal())
+                    .map(|turn| turn.request.harness)
+                    .or_else(|| self.chat.models.selected.as_ref().map(|choice| choice.id))
+                    .or_else(|| self.chat.turns.last().map(|turn| turn.request.harness));
+                pane.children(harness.map(|harness| {
+                    use amplefile_engine::Harness::*;
+                    let asset = match harness {
+                        ClaudeCode => "harness-claude",
+                        Codex => "harness-codex",
+                        Antigravity => "harness-antigravity",
+                        Copilot => "harness-copilot",
+                        Pi => "harness-pi",
+                    };
+                    Button::new("agent-harness")
+                        .ghost()
+                        .compact()
+                        .child(crate::views::icon(asset, 14., crate::views::MUTED))
+                        .tooltip(harness.label())
+                }))
+            });
+        with_separator(pane, gpui_component::Placement::Bottom)
+    }
+
+    pub(crate) fn render_agent(&mut self, w: &mut Window, cx: &mut Context<Self>) -> gpui::Div {
+        use crate::{
+            controls::Button,
+            views::{caption, column},
+        };
+
+        let pane = column()
+            .relative()
+            .track_focus(&self.focus)
+            .key_context("AgentPopover")
+            .capture_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, w, cx| {
+                if event.keystroke.key == "escape" && !this.agent_escape_in_composer(w, cx) {
+                    if this.agent_history.as_ref().is_some_and(|h| h.open) {
+                        this.agent_history_escape(w, cx);
+                    } else if this.selected_child().is_some() {
+                        this.chat_back(w, cx);
+                    } else {
+                        this.dismiss_agent(w, cx);
+                    }
+                    cx.stop_propagation();
+                }
+            }))
+            .on_action(
+                cx.listener(|this, _: &crate::tabs::CloseTab, w, cx| this.dismiss_agent(w, cx)),
+            )
+            .on_action(cx.listener(|this, _: &ToggleAgent, w, cx| this.dismiss_agent(w, cx)))
+            .on_action(cx.listener(|this, _: &StopWorker, w, cx| this.stop(w, cx)))
+            .size_full()
+            .bg(rgb(Color::Panel))
+            .text_color(rgb(Color::Text))
+            .font_family(crate::appearance::interface_family())
+            .text_size(px(crate::appearance::text_size()))
+            .child(self.agent_header(cx));
+        let pane = if let Some(error) = &self.agent_state.load_error {
+            pane.child(
+                column()
+                    .p(px(12.))
+                    .gap(px(7.))
+                    .child("The AmpleFile Agent is unavailable.")
+                    .child(caption(error.clone()))
+                    .child(
+                        Button::new("retry-agent")
+                            .compact()
+                            .label("Try Again")
+                            .on_click(cx.listener(|this, _, w, cx| this.load_agent(w, cx))),
+                    ),
+            )
+        } else if self.agent_state.loading_chat {
+            pane.child(column().p(px(12.)).child(caption("Loading Chat…")))
+        } else if let Some(history) = self.agent_history_contents(cx) {
+            pane.child(history)
+        } else if self.chat.unavailable {
+            pane.child(
+                column()
+                    .p(px(12.))
+                    .gap(px(7.))
+                    .child("This Chat is unavailable.")
+                    .child(
+                        Button::new("choose-agent-chat")
+                            .compact()
+                            .label("Choose Another Chat")
+                            .on_click(cx.listener(|this, _, w, cx| this.toggle_agent_chats(w, cx))),
+                    ),
+            )
+        } else {
+            pane.children(self.agent_background_work(cx))
+                .child(column().flex_1().min_h_0().child(self.inspector(w, cx)))
+        };
+        column().size_full().child(
+            column()
+                .size_full()
+                .relative()
+                .id("agent-drop-target")
+                .capture_action(cx.listener(Self::capture_agent_paste))
+                .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| {
+                    this.drop_agent_paths(paths.paths(), cx);
+                    cx.stop_propagation();
+                }))
+                .on_drop(
+                    cx.listener(|this, drag: &crate::transfers::Dragged, _, cx| {
+                        this.drop_agent_paths(&drag.paths(), cx);
+                        cx.stop_propagation();
+                    }),
+                )
+                .child(pane)
+                .when(cx.has_active_drag(), |pane| {
+                    pane.child(
+                        gpui::div()
+                            .absolute()
+                            .inset_0()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .border_2()
+                            .border_color(rgb(crate::views::BLUE))
+                            .bg(rgb(Color::Panel))
+                            .child(
+                                column()
+                                    .items_center()
+                                    .gap(px(4.))
+                                    .child(
+                                        gpui::div()
+                                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                                            .child("Drop to Add"),
+                                    )
+                                    .child(caption("Files, folders, or links")),
+                            ),
+                    )
+                }),
+        )
+    }
+}

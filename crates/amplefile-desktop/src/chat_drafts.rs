@@ -22,7 +22,8 @@ pub(super) fn read(state: &Path, key: &(String, String)) -> Option<Draft> {
 
 impl FileManager {
     pub(super) fn schedule_draft_write(&mut self, cx: &mut Context<Self>) {
-        if self.agent
+        self.update_agent_draft_presence(cx);
+        if self.agent_send_pending()
             || self.chat.id.is_empty()
             || self.chat.child.is_some()
             || self.chat.tab != crate::chat::PanelTab::Chat
@@ -38,7 +39,7 @@ impl FileManager {
     }
 
     pub(super) fn flush_chat_draft(&self, cx: &App) {
-        if self.agent
+        if self.agent_send_pending()
             || self.chat.id.is_empty()
             || self.chat.child.is_some()
             || self.chat.tab != crate::chat::PanelTab::Chat
@@ -49,10 +50,11 @@ impl FileManager {
             return;
         };
         // Another tab or the CLI may have moved this Chat to Recently Deleted.
-        if !root
-            .join(".amplefile/conversations")
-            .join(format!("{}.jsonl", self.chat.id))
-            .is_file()
+        if !self.is_agent_new_draft()
+            && !root
+                .join(".amplefile/conversations")
+                .join(format!("{}.jsonl", self.chat.id))
+                .is_file()
         {
             return;
         }

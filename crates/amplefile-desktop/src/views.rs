@@ -1188,138 +1188,13 @@ impl FileManager {
         content
     }
 
-    fn agent_overview(&self, cx: &Context<Self>) -> Stateful<Div> {
-        let mut block = column()
-            .id("agent-overview")
-            .flex_1()
-            .w_full()
-            .min_h_0()
-            .overflow_y_scroll()
-            .p(px(12.))
-            .gap(px(9.));
-        let mut header = row()
-            .justify_between()
-            .child(div().font_weight(FontWeight::SEMIBOLD).child("Overview"))
-            .child(
-                button("overview-refresh", "Refresh Overview", "refresh", false)
-                    .on_click(cx.listener(|this, _, _, cx| this.read_overview(cx))),
-            );
-        if let Some(cursor) = self
-            .overview
-            .data
-            .as_ref()
-            .and_then(|d| {
-                d["cursor"]
-                    .as_str()
-                    .filter(|c| !c.is_empty() && d["seen"]["popover"].as_str() != Some(*c))
-            })
-            .map(str::to_owned)
-        {
-            header = header.child(text_button("mark-seen", "Mark Seen").on_click(
-                cx.listener(move |this, _, _, cx| this.mark_overview_seen(cursor.clone(), cx)),
-            ));
-        }
-        block = block.child(header);
-        if let Some(e) = &self.overview.error {
-            return block.child(caption(e.clone()));
-        }
-        let Some(data) = &self.overview.data else {
-            return block.child(caption("Loading…"));
-        };
-        let mut empty = true;
-        for (key, label) in [
-            ("needsYou", "Needs You"),
-            ("running", "Running"),
-            ("changes", "Recent Changes"),
-        ] {
-            let rows = data[key].as_array().map(Vec::as_slice).unwrap_or_default();
-            if !rows.is_empty() {
-                empty = false;
-                block = block.child(
-                    div()
-                        .mt(px(6.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(label),
-                );
-            }
-            for entry in rows {
-                if let Some(text) = entry["headline"].as_str() {
-                    block = block.child(
-                        column()
-                            .rounded_md()
-                            .p(px(8.))
-                            .bg(rgb(CONTROL))
-                            .child(text.to_owned())
-                            .child(caption(entry["at"].as_str().unwrap_or("").to_owned())),
-                    );
-                }
-            }
-        }
-        if empty {
-            block = block.child(caption("No recent activity"));
-        }
-        block
-    }
-    fn agent_header(&self, cx: &Context<Self>) -> Div {
-        let chats = self.chat.chats.clone();
-        let view = cx.weak_entity();
-        row()
-            .w_full()
-            .h(px(44.))
-            .map(|pane| with_separator(pane, Placement::Bottom))
-            .px(px(10.))
-            .gap(px(8.))
-            .child(
-                div()
-                    .flex_1()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child("AmpleFile Agent"),
-            )
-            .child(
-                text_button(
-                    "toggle-overview",
-                    if self.overview.open {
-                        "Chat"
-                    } else {
-                        "Overview"
-                    },
-                )
-                .on_click(cx.listener(|this, _, _, cx| this.show_overview(cx))),
-            )
-            .child(self.attachment_menu(cx))
-            .child(
-                Button::new("agent-conversations")
-                    .compact()
-                    .label("Chats")
-                    .dropdown_menu(move |mut menu, _, _| {
-                        for chat in &chats {
-                            let id = chat.id.clone();
-                            let view = view.clone();
-                            menu = menu.item(
-                                gpui_component::menu::PopupMenuItem::new(chat.title.clone())
-                                    .on_click(move |_, w, cx| {
-                                        let _ = view.update(cx, |this, cx| {
-                                            this.open_chat(id.clone(), w, cx)
-                                        });
-                                    }),
-                            );
-                        }
-                        menu
-                    }),
-            )
-            .child(
-                button("agent-new-chat", "New Chat", "plus", false).on_click(cx.listener(
-                    |this, _, w, cx| {
-                        this.open_chat(format!("conversation-{}", Uuid::new_v4()), w, cx)
-                    },
-                )),
-            )
-    }
-    fn inspector(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let hint=self.composer_hint();
-        if self.chat.refs.placeholder!=hint {
-            self.chat.refs.placeholder=hint.clone();
-            self.chat.input.update(cx,|input,cx|input.set_placeholder(hint,window,cx));
+    pub(super) fn inspector(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let hint = self.composer_hint();
+        if self.chat.refs.placeholder != hint {
+            self.chat.refs.placeholder = hint.clone();
+            self.chat
+                .input
+                .update(cx, |input, cx| input.set_placeholder(hint, window, cx));
         }
         let frame = self.panel_motion.sample(Some(self.chat.tab), !self.extras.templates_collapsed, window);
         let tab = self.chat.tab;
@@ -1333,7 +1208,7 @@ impl FileManager {
             .flex_shrink_0()
             .h_full()
             .bg(rgb(INSPECT))
-            .map(|pane| with_separator(pane, Placement::Left))
+            .when(!self.agent, |pane| with_separator(pane, Placement::Left))
             .when(
                 !self.agent && self.folder.is_some() && tab != PanelTab::Chat,
                 |d| {
@@ -1347,15 +1222,46 @@ impl FileManager {
                     )
                 },
             )
-            .when(!self.agent && tab == PanelTab::Chat && self.chat.child.is_none(), |d| d.child(self.worker_chat_header(cx)))
-            .when(self.agent, |d| d.w_full().when(self.chat.child.is_none(),|d|d.child(self.agent_header(cx))));
-        if let Some(child)=self.selected_child().cloned().filter(|_|tab==PanelTab::Chat){
-            let parent=self.parent_chat_title(&child);
-            let depth=self.extras.branches.find(&child.folder,&child.parent).is_some();
-            view=view.child(row().h(px(38.)).px(px(8.)).gap(px(4.))
-                .child(Button::new("back-from-child").ghost().compact().child(icon("back",14.,MUTED)).label(parent)
-                .on_click(cx.listener(|v,_,w,cx|v.chat_back(w,cx)))))
-                .child(column().px(px(12.)).gap(px(3.)).child(div().font_weight(FontWeight::SEMIBOLD).child(child.title.clone())).child(caption(self.child_meta(&child))))
+            .when(
+                !self.agent && tab == PanelTab::Chat && self.chat.child.is_none(),
+                |d| d.child(self.worker_chat_header(cx)),
+            )
+            .when(self.agent, |d| d.w_full());
+        if let Some(child) = self
+            .selected_child()
+            .cloned()
+            .filter(|_| tab == PanelTab::Chat)
+        {
+            let parent = self.parent_chat_title(&child);
+            let depth = self
+                .extras
+                .branches
+                .find(&child.folder, &child.parent)
+                .is_some();
+            view = view
+                .when(!self.agent, |view| {
+                    view.child(
+                        row().h(px(38.)).px(px(8.)).gap(px(4.)).child(
+                            Button::new("back-from-child")
+                                .ghost()
+                                .compact()
+                                .child(icon("back", 14., MUTED))
+                                .label(parent)
+                                .on_click(cx.listener(|v, _, w, cx| v.chat_back(w, cx))),
+                        ),
+                    )
+                })
+                .child(
+                    column()
+                        .px(px(12.))
+                        .gap(px(3.))
+                        .when(!self.agent, |column| {
+                            column.child(
+                                div().font_weight(FontWeight::SEMIBOLD).child(child.title.clone()),
+                            )
+                        })
+                        .child(caption(self.child_meta(&child))),
+                )
                 .children(self.child_links(cx));
             if let Some((task,key))=&child.native {
                 let current=self.chat.turns.iter().find(|t|t.request.id==*task).and_then(|t|t.native_children.iter().find(|n|n.id==*key));
@@ -1369,10 +1275,11 @@ impl FileManager {
             }else{
                 view=view.child(self.transcript(window,cx)).children(self.question_cards(cx));
             }
-            return view.child(div().px(px(12.)).py(px(8.)).child(caption(if depth{"Follow up in the original Chat."}else{"Follow up in the parent Chat."})));
-        }
-        if self.agent && self.overview.open {
-            return view.child(self.agent_overview(cx));
+            return view.child(div().px(px(12.)).py(px(8.)).child(caption(if depth {
+                "Follow up in the original Chat."
+            } else {
+                "Follow up in the parent Chat."
+            })));
         }
         match tab {
             PanelTab::Info => {
@@ -1423,7 +1330,14 @@ impl FileManager {
             return view.child(banner);
         }
         if connected {
-            let mut footer = column().relative().w_full().p(px(10.)).gap(px(6.));
+            let mut footer = column()
+                .relative()
+                .w_full()
+                .p(px(10.))
+                .gap(px(6.))
+                .when(self.agent, |footer| {
+                    footer.px(px(12.)).pb(px(3.)).gap(px(2.))
+                });
             if !self.agent && self.chat.tab == PanelTab::Info && !self.chat.has_message {
                 for (i, label) in self.suggested_requests().into_iter().enumerate() {
                     let prompt = label.clone();
@@ -1457,18 +1371,11 @@ impl Render for FileManager {
         if self.chat.tab == PanelTab::Chat {
             self.prepare_question_inputs(window, cx);
         }
-        self.sync_tour(window,cx);
+        self.sync_tour(window, cx);
+        self.prepare_agent_history();
         self.accessibility.update(self, window, cx);
         if self.agent {
-            return column()
-                .track_focus(&self.focus)
-                .on_action(|_: &crate::tabs::CloseTab, w, _| w.remove_window())
-                .size_full()
-                .bg(rgb(INSPECT))
-                .text_color(rgb(TEXT))
-                .font_family(crate::appearance::interface_family())
-                .text_size(px(crate::appearance::text_size() + 1.))
-                .child(self.inspector(window, cx));
+            return self.render_agent(window, cx);
         }
         let tour=self.tour_overlay(window,cx);
         if !self.panel {

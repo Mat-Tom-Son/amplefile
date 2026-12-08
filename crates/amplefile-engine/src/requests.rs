@@ -17,7 +17,7 @@ use std::{
 };
 
 mod work_view;
-pub use work_view::{ChatWork, WorkFile, WorkerChatActivity};
+pub use work_view::{ChatWork, WorkFile, WorkPlacement, WorkerChatActivity};
 
 pub(crate) fn missing() -> io::Error {
     io::Error::new(io::ErrorKind::NotFound, "The requested work was not found.")
@@ -1127,11 +1127,16 @@ impl Graph {
             template,
         }))
     }
-    pub fn unsettled(&self, folder_id: &str) -> bool {self.unsettled_chat(folder_id, None)}
-    pub fn unsettled_chat(&self, folder_id:&str, chat:Option<&str>)->bool {
+    pub fn unsettled(&self, folder_id: &str) -> bool {
+        self.unsettled_chat(Some(folder_id), None)
+    }
+    pub fn unsettled_chat(&self, folder_id: Option<&str>, chat: Option<&str>) -> bool {
         self.records.values().any(|r| {
-            r["owner"]["connectedFolderId"] == folder_id
-                && chat.is_none_or(|id| r["owner"]["conversationId"] == id || rows(r,"turns").any(|t|t["conversationId"]==id))
+            r["owner"]["connectedFolderId"].as_str() == folder_id
+                && chat.is_none_or(|id| {
+                    r["owner"]["conversationId"] == id
+                        || rows(r, "turns").any(|t| t["conversationId"] == id)
+                })
                 && (matches!(
                     r["state"].as_str(),
                     Some("waiting" | "working" | "handed_off")

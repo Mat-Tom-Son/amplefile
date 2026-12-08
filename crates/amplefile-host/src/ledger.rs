@@ -520,7 +520,12 @@ fn receipt_fields(name: &str, data: &Value) -> serde_json::Map<String, Value> {
         "recently-deleted.restore" if data["restored"]["kind"] == "connected-folder" => {
             text(&["/restored/connectedFolderRoot"]).map(|v| ("connected-folder-root", v.into()))
         }
-        "chat.rename" => text(&["/priorTitle"]).map(|v| ("chat-title", v.to_owned())),
+        "chat.rename" | "agent.chat.rename" => {
+            text(&["/priorTitle"]).map(|v| ("chat-title", v.to_owned()))
+        }
+        "agent.chat.delete" => {
+            text(&["/recentlyDeleted/entryId"]).map(|v| ("recently-deleted-entry", v.to_owned()))
+        }
         "connected-folders.rename" => {
             text(&["/priorName"]).map(|v| ("connected-folder-name", v.to_owned()))
         }

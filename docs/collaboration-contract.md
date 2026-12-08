@@ -19,6 +19,12 @@ read-only helpers. A synchronous collaboration question ends its turn. An asynch
 reads working during its asking turn and waiting afterward; an accepted answer
 starts its single continuation only when the Chat is idle.
 
+In the native preview, the AmpleFile Agent's popover reads the same
+request graph as a Worker Chat for questions, child outcomes and result
+files. Its placement trail also reads the Agent request's recorded file
+and Connected Folder actions. Stop uses the popover's surface identity
+and reports the turns it stopped or whether the work had already ended.
+
 ## The rules
 
 - **Send readiness.** Worker and AmpleFile Agent messages from the window,
