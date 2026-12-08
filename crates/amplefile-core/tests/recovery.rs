@@ -266,7 +266,10 @@ fn registration_and_store_errors_leave_original_intact() -> io::Result<()> {
     fs::create_dir_all(&child)?;
     let folder = Registry::connect(&state, &root)?;
     Registry::connect(&state, &child)?;
-    assert!(delete_entry(&state, &folder, Path::new("folder"), "test").is_err());
+    let error = delete_entry(&state, &folder, Path::new("folder"), "test").unwrap_err();
+    let manager = if cfg!(target_os = "macos") { "Finder" } else { "your file manager" };
+    assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+    assert_eq!(error.to_string(), format!("folder holds the folder/nested Connected Folder, which has its own Worker. Remove that Connected Folder from AmpleFile first, or change it in {manager}."));
     assert!(child.exists());
     fs::create_dir_all(root.join("ordinary/.pi"))?;
     fs::write(root.join("ordinary/user.data"), "all there")?;

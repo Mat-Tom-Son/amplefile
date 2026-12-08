@@ -810,10 +810,8 @@ fn copy_batch<T>(
     if let CopySources::Paths { paths, owner } = sources {
         for source in paths {
             let (physical, source_dir) = if let Some(owner) = owner {
+                owner.check_nested(source, true)?;
                 let (dir, _) = owner.parent(source)?;
-                if owner.nested.iter().any(|nested| nested.starts_with(source)) {
-                    return Err(invalid("This selection contains another Connected Folder."));
-                }
                 (owner.path.join(source), dir)
             } else {
                 let source = std::path::absolute(source)?;

@@ -85,8 +85,11 @@ fn refuses_crossing_nested_ownership_and_rolls_back_a_batch_with_an_invalid_sour
         )
         .is_err()
     );
+    let error = create_entry(&state, &parent, Path::new("nested/escaped"), EntryKind::File)
+        .unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+    assert_eq!(error.to_string(), "nested/escaped belongs to the nested Connected Folder. Open that Connected Folder to change it.");
     for path in [
-        "nested/escaped",
         "../escaped",
         ".pi/escaped",
         "CON.txt",
