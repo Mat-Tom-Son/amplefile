@@ -1808,3 +1808,41 @@ fn mutation_output_names_the_effect_and_links_to_its_receipt() -> io::Result<()>
     assert!(status["conversation"]["archivedAt"].is_string());
     Ok(())
 }
+
+#[test]
+fn chat_result_returns_more_than_sixteen_mib_through_the_host_socket() -> io::Result<()> {
+    let mut profile = Profile::new()?;
+    profile.start()?;
+    let folder = profile.success(&["connected-folders", "create", "--name", "Long Chat"])?;
+    let id = field(&folder["connectedFolder"], "id");
+    let root = PathBuf::from(field(&folder["connectedFolder"], "connectedFolderRoot"));
+    let created = profile.success(&["chat", "create", "--connected-folder", id])?;
+    let chat = field(&created["conversation"], "id");
+    // Each durable message stays below the per-message limit. Together they
+    // exceed the old wire limit without launching a real model.
+    const MESSAGE_LEN: usize = 7 * 1024 * 1024;
+    for (index, marker) in ["a", "b", "c"].into_iter().enumerate() {
+        amplefile_core::append_chat_message_pinned(
+            &root,
+            id,
+            chat,
+            &amplefile_core::ChatMessage::turn(
+                Uuid::new_v4().to_string(),
+                "assistant",
+                marker.repeat(MESSAGE_LEN),
+                1_800_000_000_000 + index as u64,
+            ),
+        )?;
+    }
+    let result = profile.success(&[
+        "chat", "result", "--connected-folder", id, "--conversation", chat, "--messages", "3",
+    ])?;
+    let messages = result["messages"].as_array().expect("Chat result messages");
+    assert_eq!(messages.len(), 3);
+    for (message, marker) in messages.iter().zip([b'a', b'b', b'c']) {
+        let content = field(message, "content");
+        assert_eq!(content.len(), MESSAGE_LEN);
+        assert!(content.bytes().all(|byte| byte == marker));
+    }
+    Ok(())
+}

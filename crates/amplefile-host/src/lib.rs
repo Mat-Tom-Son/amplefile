@@ -394,7 +394,7 @@ impl HostClient {
         let request_id = self
             .cli_timeout
             .map(|_| receipt.unwrap_or_else(Uuid::new_v4));
-        wire::write(
+        wire::write_request(
             &mut stream,
             &Request {
                 version: wire::VERSION,
@@ -403,7 +403,7 @@ impl HostClient {
                 command,
             },
         )?;
-        let response = wire::read::<Response>(&mut stream).map_err(|error| {
+        let response = wire::read_response(&mut stream).map_err(|error| {
             match self.cli_timeout.zip(request_id) {
                 Some((timeout, request_id)) => {
                     cli_transport_error(error, timeout, request_id, receipt)
@@ -1115,11 +1115,11 @@ impl Server {
     fn handle(self: &Arc<Self>, mut stream: UnixStream) -> io::Result<()> {
         stream.set_read_timeout(Some(IO_TIMEOUT))?;
         stream.set_write_timeout(Some(IO_TIMEOUT))?;
-        let reply = match wire::read(&mut stream) {
+        let reply = match wire::read_request(&mut stream) {
             Ok(request) => self.dispatch(request),
             Err(e) => Response::from_result::<()>(Err(e)),
         };
-        wire::write(stream, &reply)
+        wire::write_response(stream, &reply)
     }
 }
 
@@ -1353,9 +1353,9 @@ mod transport_tests {
             }
         };
         stream.set_read_timeout(Some(Duration::from_secs(3)))?;
-        let request: Request = wire::read(&mut stream)?;
+        let request: Request = wire::read_request(&mut stream)?;
         assert!(matches!(request.command, Command::Ping));
-        wire::write(&mut stream, &Response::from_result(Ok(())))?;
+        wire::write_response(&mut stream, &Response::from_result(Ok(())))?;
         waiter.join().expect("the startup waiter panicked")?;
         assert_eq!(
             listener.accept().err().unwrap().kind(),
@@ -1376,7 +1376,7 @@ mod transport_tests {
         let (release, hold) = std::sync::mpsc::channel::<()>();
         let request = thread::spawn(move || -> io::Result<Uuid> {
             let (mut stream, _) = listener.accept()?;
-            let request: Request = wire::read(&mut stream)?;
+            let request: Request = wire::read_request(&mut stream)?;
             assert!(matches!(request.command, Command::Ping));
             let _ = hold.recv();
             request

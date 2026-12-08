@@ -5,7 +5,8 @@ use std::io::{self, Read, Write};
 use std::path::PathBuf;
 use uuid::Uuid;
 
-const MAX_FRAME: usize = 16 * 1024 * 1024;
+const MAX_REQUEST: usize = 128 * 1024 * 1024;
+const MAX_RESPONSE: usize = 256 * 1024 * 1024;
 pub const VERSION: u8 = 1;
 
 #[derive(Serialize, Deserialize)]
@@ -363,29 +364,54 @@ impl Response {
         }
     }
 }
-pub fn write<T: Serialize>(mut to: impl Write, value: &T) -> io::Result<()> {
-    let bytes = serde_json::to_vec(value)?;
-    if bytes.len() > MAX_FRAME {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "Engine response is too large",
-        ));
-    }
-    to.write_all(&(bytes.len() as u32).to_be_bytes())?;
-    to.write_all(&bytes)
+pub fn write_request(to: impl Write, request: &Request) -> io::Result<()> {
+    write(to, request, MAX_REQUEST)
 }
-pub fn read<T: DeserializeOwned>(mut from: impl Read) -> io::Result<T> {
-    let mut header = [0; 4];
-    from.read_exact(&mut header)?;
-    let len = u32::from_be_bytes(header) as usize;
-    if len > MAX_FRAME {
+
+pub fn read_request(from: impl Read) -> io::Result<Request> {
+    read(from, MAX_REQUEST)
+}
+
+pub fn write_response(to: impl Write, response: &Response) -> io::Result<()> {
+    write(to, response, MAX_RESPONSE)
+}
+
+pub fn read_response(from: impl Read) -> io::Result<Response> {
+    read(from, MAX_RESPONSE)
+}
+
+fn write<T: Serialize>(mut to: impl Write, value: &T, limit: usize) -> io::Result<()> {
+    let bytes = serde_json::to_vec(value)?;
+    if bytes.len() > limit {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "Engine message is too large",
         ));
     }
-    let mut bytes = vec![0; len];
-    from.read_exact(&mut bytes)?;
+    to.write_all(&(bytes.len() as u32).to_be_bytes())?;
+    to.write_all(&bytes)
+}
+
+fn read<T: DeserializeOwned>(mut from: impl Read, limit: usize) -> io::Result<T> {
+    let mut header = [0; 4];
+    from.read_exact(&mut header)?;
+    let len = u32::from_be_bytes(header) as usize;
+    if len > limit {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Engine message is too large",
+        ));
+    }
+    // Allocate as bytes arrive. Unfinished requests may advertise the full limit
+    // without making every peer reserve it before sending any data.
+    let mut bytes = Vec::new();
+    from.take(len as u64).read_to_end(&mut bytes)?;
+    if bytes.len() != len {
+        return Err(io::Error::new(
+            io::ErrorKind::UnexpectedEof,
+            "Engine closed an incomplete message",
+        ));
+    }
     Ok(serde_json::from_slice(&bytes)?)
 }
 
@@ -416,11 +442,15 @@ mod tests {
     fn rejects_an_oversized_frame_before_reading_any_body() {
         // Supplying only the header distinguishes the frame limit from an EOF
         // encountered while trying to allocate and read the advertised body.
-        let wire = ((MAX_FRAME + 1) as u32).to_be_bytes();
-        let error = read::<Response>(wire.as_slice())
-            .err()
-            .expect("Oversized frame accepted");
-        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
-        assert_eq!(error.to_string(), "Engine message is too large");
+        let request = ((MAX_REQUEST + 1) as u32).to_be_bytes();
+        let response = ((MAX_RESPONSE + 1) as u32).to_be_bytes();
+        for error in [
+            read_request(request.as_slice()).err(),
+            read_response(response.as_slice()).err(),
+        ] {
+            let error = error.expect("Oversized frame accepted");
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+            assert_eq!(error.to_string(), "Engine message is too large");
+        }
     }
 }

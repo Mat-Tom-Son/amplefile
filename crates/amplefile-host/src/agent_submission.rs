@@ -46,7 +46,7 @@ pub struct AgentSendReply(UnixStream);
 
 impl AgentSendReply {
     pub fn wait(mut self) -> io::Result<TurnRecord> {
-        wire::read::<Response>(&mut self.0)?.into_result()
+        wire::read_response(&mut self.0)?.into_result()
     }
 }
 
@@ -58,7 +58,7 @@ impl HostClient {
         stream.set_write_timeout(Some(Duration::from_millis(300)))?;
         // This small frame commits the handoff. No UI work waits for a reply
         // or for the host to select a model or start the turn.
-        wire::write(
+        wire::write_request(
             &mut stream,
             &Request {
                 version: wire::VERSION,
